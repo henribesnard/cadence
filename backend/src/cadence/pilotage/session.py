@@ -1,0 +1,552 @@
+"""`SessionWorkflow` : une session, pilotée par la machine à états (`spec` § 2.2, 3.4).
+
+Un workflow par session, d'identifiant déterministe `session-{projet}-{numero}`. Il garde
+la `Session` du domaine, reçoit des événements et applique la table de transitions de la
+session 04 ; il n'y a aucune règle de gestion ici, seulement l'exécution des actions
+rendues par la table.
+
+Sources d'événements :
+
+- signaux : `dependances_evaluees` et `creneau_libre` (envoyés par `ProjetWorkflow`),
+  `reponse_humaine`, `abandon`, `blocage` (changement de spécification), `ci_changee` ;
+- fin d'une `PasseWorkflow` enfant, traduite en événement par `regles.evenement_de_fin`.
+
+Les événements sont traités un par un, dans l'ordre d'arrivée. Chaque transition est
+écrite en base avec son événement de journal (`enregistrer_transition`). Une transition
+non prévue crée une escalade technique : jamais de passage silencieux (`spec` § 3.4).
+"""
+
+import asyncio
+import contextlib
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from temporalio import workflow
+from temporalio.exceptions import ChildWorkflowError
+
+with workflow.unsafe.imports_passed_through():
+    from cadence.adaptateurs.interface import OrdreDePasse
+    from cadence.domaine.etats import (
+        CategorieEscalade,
+        Etat,
+        Session,
+        TransitionInterdite,
+        TypePasse,
+        appliquer,
+    )
+    from cadence.domaine.etats.actions import (
+        Action,
+        ArreterPasse,
+        ConsignerDecision,
+        CreerEscalade,
+        EnregistrerSuitesProposees,
+        EscaladerDemandeAgent,
+        Fusionner,
+        InvaliderRecette,
+        LancerPasse,
+        PasserPrPrete,
+        RelacherDependantes,
+        RelancerPasse,
+        VerifierConditionsFusion,
+    )
+    from cadence.domaine.etats.evenements import (
+        EVENEMENTS_FIN_DE_PASSE,
+        Abandon,
+        BlocageDemande,
+        ConditionsFusionEvaluees,
+        CreneauLibre,
+        DependancesEvaluees,
+        Evenement,
+        ReponseHumaine,
+    )
+    from cadence.github.faux_depot import FaitsFusion
+    from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
+    from cadence.pilotage.regles import (
+        branche_de_session,
+        choisir_agent,
+        en_json,
+        est_rapport_de_recette,
+        evenement_de_fin,
+        id_passe,
+    )
+    from cadence.pilotage.types import (
+        ACTEUR_ORCHESTRATEUR,
+        EcritureDecision,
+        EcritureEscalade,
+        EcritureEvenement,
+        EcritureTransition,
+        EntreePasse,
+        EntreeSession,
+        Issue,
+        IssuePasse,
+        LectureFaitsFusion,
+        ReponsePorteur,
+        TransitionAppliquee,
+        VueSession,
+    )
+
+
+@dataclass
+class _Arrivee:
+    """Un événement en attente de traitement, avec son origine."""
+
+    evenement: Evenement
+    acteur: str
+    passe: int | None = None
+    """Numéro de la passe dont l'événement marque la fin (pour écarter un résultat périmé)."""
+    donnees: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class _PasseLancee:
+    numero: int
+    type_passe: TypePasse
+    agent: str
+    passe_id: Any
+    handle: Any
+
+
+@workflow.defn(name="SessionWorkflow")
+class SessionWorkflow:
+    @workflow.init
+    def __init__(self, entree: EntreeSession) -> None:
+        self._entree = entree
+        self._session = Session(entree.numero, etat=entree.etat, recettes_max=entree.recettes_max)
+        self._file: list[_Arrivee] = []
+        self._reverifier_fusion = False
+        self._historique: list[TransitionAppliquee] = []
+        self._agents_ayant_touche: set[str] = set()
+        self._nb_passes = 0
+        self._passe: _PasseLancee | None = None
+        self._derniere_issue: IssuePasse | None = None
+        self._taches: list[asyncio.Task[None]] = []
+        self._rappels: list[asyncio.Task[None]] = []
+        self._escalade_ouverte: Any = None
+        self._reponse: ReponsePorteur | None = None
+        self._cout = Decimal(0)
+        self._branche = branche_de_session(entree.numero, entree.nom)
+        self._commit_depart: str | None = None
+        self._pr_numero: int | None = None
+        self._sequence = 0
+        self._passe_precedente_agent: str | None = None
+
+    # --- Signaux et requêtes ---------------------------------------------------------
+
+    @workflow.signal(name="dependances_evaluees")
+    def dependances_evaluees(self, faits: DependancesEvaluees) -> None:
+        self._file.append(_Arrivee(faits, ACTEUR_ORCHESTRATEUR))
+
+    @workflow.signal(name="creneau_libre")
+    def creneau_libre(self, faits: CreneauLibre) -> None:
+        self._file.append(_Arrivee(faits, ACTEUR_ORCHESTRATEUR))
+
+    @workflow.signal(name="reponse_humaine")
+    def reponse_humaine(self, reponse: ReponsePorteur) -> None:
+        self._reponse = reponse
+        self._file.append(
+            _Arrivee(ReponseHumaine(decision_consignee=False), reponse.auteur, donnees={})
+        )
+
+    @workflow.signal(name="abandon")
+    def abandon(self, auteur: str) -> None:
+        self._file.append(_Arrivee(Abandon(), auteur))
+
+    @workflow.signal(name="blocage")
+    def blocage(self, motif: str) -> None:
+        self._file.append(_Arrivee(BlocageDemande(motif), ACTEUR_ORCHESTRATEUR))
+
+    @workflow.signal(name="ci_changee")
+    def ci_changee(self) -> None:
+        self._reverifier_fusion = True
+
+    @workflow.query(name="vue")
+    def vue(self) -> VueSession:
+        return VueSession(
+            numero=self._session.numero,
+            etat=self._session.etat,
+            passe_en_cours=self._session.passe_en_cours is not None,
+            nb_passes=self._nb_passes,
+            cout_eur=self._cout,
+        )
+
+    @workflow.query(name="historique")
+    def historique(self) -> list[TransitionAppliquee]:
+        return list(self._historique)
+
+    @workflow.query(name="agents_ayant_touche")
+    def agents_ayant_touche(self) -> list[str]:
+        return sorted(self._agents_ayant_touche)
+
+    # --- Boucle principale -------------------------------------------------------------
+
+    @workflow.run
+    async def run(self, entree: EntreeSession) -> VueSession:
+        while not self._session.est_finale:
+            await workflow.wait_condition(lambda: bool(self._file) or self._reverifier_fusion)
+            if self._file:
+                await self._traiter(self._file.pop(0))
+            else:
+                self._reverifier_fusion = False
+                if self._session.etat is Etat.A_FUSIONNER:
+                    await self._verifier_fusion()
+        # Une passe arrêtée (abandon) finit de s'annuler avant la fin du workflow.
+        for rappel in self._rappels:
+            rappel.cancel()
+        await asyncio.gather(*self._taches)
+        return self.vue()
+
+    async def _traiter(self, arrivee: _Arrivee) -> None:
+        evenement = arrivee.evenement
+        courante = self._passe.numero if self._passe else None
+        if arrivee.passe is not None and arrivee.passe != courante:
+            await self._journaliser(
+                "passe.resultat_ignore",
+                arrivee.acteur,
+                {"passe": arrivee.passe, "evenement": en_json(evenement)},
+            )
+            return
+        avant = self._session
+        try:
+            resultat = appliquer(avant, evenement)
+        except TransitionInterdite as erreur:
+            await self._journaliser(
+                "transition.interdite",
+                arrivee.acteur,
+                {"etat": avant.etat.value, "evenement": en_json(evenement), "erreur": str(erreur)},
+            )
+            await self._escalader(CategorieEscalade.TECHNIQUE, str(erreur))
+            await self._notifier()
+            return
+        self._session = resultat.session
+        passe_id = self._passe.passe_id if self._passe else None
+        if isinstance(evenement, EVENEMENTS_FIN_DE_PASSE) and arrivee.passe is not None:
+            self._passe = None
+        self._historique.append(
+            TransitionAppliquee(
+                nom=resultat.transition,
+                de=avant.etat,
+                vers=resultat.session.etat,
+                evenement=type(evenement).__name__,
+                acteur=arrivee.acteur,
+            )
+        )
+        await workflow.execute_activity(
+            "enregistrer_transition",
+            EcritureTransition(
+                evenement=self._ecriture(
+                    "session.transition",
+                    arrivee.acteur,
+                    {
+                        "de": avant.etat.value,
+                        "vers": resultat.session.etat.value,
+                        "transition": resultat.transition,
+                        "evenement": en_json(evenement),
+                        "actions": [en_json(a) for a in resultat.actions],
+                        "recettes_refusees": resultat.session.nb_recettes_refusees,
+                        "echecs_consecutifs": resultat.session.echecs_consecutifs,
+                        **arrivee.donnees,
+                    },
+                    passe_id=passe_id if arrivee.passe is not None else None,
+                ),
+                etat=resultat.session.etat,
+                nb_recettes_refusees=resultat.session.nb_recettes_refusees,
+                branche=self._branche if self._commit_depart is not None else None,
+                pr_numero=self._pr_numero,
+            ),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        for action in resultat.actions:
+            await self._executer(action)
+        if resultat.transition.endswith("/en-attente"):
+            self._rappels.append(asyncio.create_task(self._rappel_fusion()))
+        await self._notifier()
+
+    # --- Actions -----------------------------------------------------------------------
+
+    async def _executer(self, action: Action) -> None:
+        match action:
+            case LancerPasse(type_passe=type_passe):
+                await self._lancer(type_passe, changer=False)
+            case RelancerPasse(changer_agent=changer):
+                # La table a reporté le type de la dernière passe sur `passe_en_cours`.
+                type_passe = self._session.passe_en_cours or TypePasse.DEVELOPPEMENT
+                await self._lancer(type_passe, changer=changer)
+            case ArreterPasse():
+                await self._arreter()
+            case PasserPrPrete():
+                await self._activite("passer_pr_prete", self._branche)
+            case VerifierConditionsFusion():
+                await self._verifier_fusion()
+            case Fusionner():
+                sha = await self._activite("fusionner", self._branche, result_type=str)
+                await self._journaliser(
+                    "session.fusionnee",
+                    ACTEUR_ORCHESTRATEUR,
+                    {"branche": self._branche, "pr": self._pr_numero, "commit": sha},
+                )
+            case RelacherDependantes():
+                await self._journaliser("session.dependantes_relachees", ACTEUR_ORCHESTRATEUR)
+            case EnregistrerSuitesProposees():
+                await self._journaliser(
+                    "suites.proposees", ACTEUR_ORCHESTRATEUR, {"reserves": self._reserves()}
+                )
+            case InvaliderRecette(motif=motif):
+                await self._journaliser("recette.invalidee", ACTEUR_ORCHESTRATEUR, {"motif": motif})
+            case CreerEscalade(categorie=categorie, motif=motif):
+                await self._escalader(categorie, motif)
+            case EscaladerDemandeAgent():
+                await self._escalader_demande_agent()
+            case ConsignerDecision():
+                await self._consigner_decision()
+
+    async def _lancer(self, type_passe: TypePasse, changer: bool) -> None:
+        precedent = self._passe_precedente_agent
+        agent = choisir_agent(type_passe, self._agents_ayant_touche, precedent, changer)
+        if agent is None:
+            await self._escalader(
+                CategorieEscalade.TECHNIQUE, f"aucun agent disponible pour la passe {type_passe}"
+            )
+            return
+        if type_passe is not TypePasse.RECETTE:
+            self._agents_ayant_touche.add(agent)
+        if self._commit_depart is None:
+            self._commit_depart = await self._activite(
+                "preparer_branche", self._branche, result_type=str
+            )
+        self._nb_passes += 1
+        passe_id = self._nouvel_id()
+        entree = self._entree
+        ordre = OrdreDePasse(
+            passe_id=passe_id,
+            session_numero=entree.numero,
+            type_passe=type_passe,
+            agent=agent,
+            depot=entree.depot,
+            branche=self._branche,
+            commit_depart=self._commit_depart,
+            prompt=f"Passe {type_passe.value} de la session {entree.numero} : {entree.nom}",
+            duree_max=entree.reglages.duree_max_passe,
+        )
+        handle = await workflow.start_child_workflow(
+            PasseWorkflow.run,
+            EntreePasse(
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                numero_passe=self._nb_passes,
+                ordre=ordre,
+                adaptateur=entree.adaptateur,
+                reglages=entree.reglages,
+            ),
+            id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
+        )
+        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle)
+        self._passe = passe
+        self._passe_precedente_agent = agent
+        self._taches.append(asyncio.create_task(self._attendre(passe)))
+
+    async def _attendre(self, passe: _PasseLancee) -> None:
+        """Attend la fin de la passe enfant et la traduit en événement."""
+        try:
+            issue: IssuePasse = await passe.handle
+        except (ChildWorkflowError, asyncio.CancelledError) as erreur:
+            if self._passe is None or self._passe.numero != passe.numero:
+                return  # passe arrêtée par l'Orchestrateur (abandon, blocage)
+            cause = getattr(erreur, "cause", erreur)
+            self._file.append(
+                _Arrivee(
+                    evenement_de_fin(
+                        IssuePasse(
+                            Issue.ECHEC,
+                            motif=f"passe en erreur : {cause}",
+                        ),
+                        self._entree.numero,
+                        passe.type_passe,
+                        passe.agent,
+                        self._agents_ayant_touche,
+                    ),
+                    passe.agent,
+                    passe=passe.numero,
+                )
+            )
+            return
+        if issue.resultat is not None:
+            self._cout += issue.resultat.cout_eur
+        if issue.faits is not None and issue.faits.pr_numero is not None:
+            self._pr_numero = issue.faits.pr_numero
+        self._derniere_issue = issue
+        evenement = evenement_de_fin(
+            issue, self._entree.numero, passe.type_passe, passe.agent, self._agents_ayant_touche
+        )
+        if (
+            passe.type_passe is TypePasse.RECETTE
+            and issue.faits is not None
+            and any(
+                not est_rapport_de_recette(f, self._entree.numero)
+                for f in issue.faits.fichiers_passe
+            )
+        ):
+            # La recette a touché au code (RG-03) : son agent ne peut plus recetter (RG-02).
+            self._agents_ayant_touche.add(passe.agent)
+        self._file.append(
+            _Arrivee(
+                evenement,
+                passe.agent,
+                passe=passe.numero,
+                donnees={"passe": passe.numero, "type_passe": passe.type_passe.value},
+            )
+        )
+
+    async def _arreter(self) -> None:
+        passe = self._passe
+        self._passe = None
+        if passe is not None and not passe.handle.done():
+            passe.handle.cancel()
+
+    async def _verifier_fusion(self) -> None:
+        faits: FaitsFusion = await self._activite(
+            "faits_fusion",
+            LectureFaitsFusion(self._branche, self._entree.numero),
+            result_type=FaitsFusion,
+        )
+        evenement = ConditionsFusionEvaluees(
+            ci_verte=faits.ci_verte,
+            verdict_sur_dernier_commit_de_code=faits.verdict_sur_dernier_commit_de_code,
+            rapports_presents=faits.rapports_presents,
+            conflit=faits.conflit,
+        )
+        self._file.insert(0, _Arrivee(evenement, ACTEUR_ORCHESTRATEUR))
+
+    async def _rappel_fusion(self) -> None:
+        with contextlib.suppress(asyncio.CancelledError):
+            await workflow.sleep(self._entree.reglages.intervalle_fusion)
+            self._reverifier_fusion = True
+
+    def _reserves(self) -> list[str]:
+        issue = self._derniere_issue
+        if issue is None or issue.resultat is None or issue.resultat.compte_rendu is None:
+            return []
+        return list(issue.resultat.compte_rendu.reserves)
+
+    async def _escalader(
+        self,
+        categorie: CategorieEscalade | str,
+        question: str,
+        options: tuple[str, ...] = (),
+        recommandation: str | None = None,
+    ) -> None:
+        escalade_id = self._nouvel_id()
+        categorie = CategorieEscalade(categorie)
+        await self._activite(
+            "creer_escalade",
+            EcritureEscalade(
+                escalade_id=escalade_id,
+                projet_id=self._entree.projet_id,
+                organisation_id=self._entree.organisation_id,
+                session_numero=self._entree.numero,
+                categorie=categorie.value,
+                question=question,
+                options=options,
+                recommandation=recommandation,
+            ),
+        )
+        self._escalade_ouverte = escalade_id
+        await self._journaliser(
+            "escalade.creee",
+            ACTEUR_ORCHESTRATEUR,
+            {"escalade": str(escalade_id), "categorie": categorie.value, "question": question},
+        )
+
+    async def _escalader_demande_agent(self) -> None:
+        issue = self._derniere_issue
+        compte_rendu = issue.resultat.compte_rendu if issue and issue.resultat else None
+        besoins = compte_rendu.besoins_humains if compte_rendu else ()
+        if not besoins:
+            await self._escalader(
+                CategorieEscalade.DECISION_PRODUIT, "L'agent s'est déclaré bloqué sans préciser."
+            )
+            return
+        besoin = besoins[0]
+        categorie = (
+            besoin.categorie
+            if besoin.categorie in CategorieEscalade.__members__
+            else CategorieEscalade.DECISION_PRODUIT
+        )
+        await self._escalader(categorie, besoin.question, besoin.options, besoin.recommandation)
+
+    async def _consigner_decision(self) -> None:
+        """RG-11 : consigne la réponse, puis la rend utilisable par la machine à états."""
+        reponse = self._reponse
+        if self._escalade_ouverte is not None and reponse is not None:
+            await self._activite(
+                "consigner_decision",
+                EcritureDecision(
+                    decision_id=self._nouvel_id(),
+                    escalade_id=self._escalade_ouverte,
+                    organisation_id=self._entree.organisation_id,
+                    reponse=reponse.reponse,
+                    auteur=reponse.auteur,
+                    horodatage=workflow.now(),
+                ),
+            )
+            await self._journaliser(
+                "decision.consignee",
+                reponse.auteur,
+                {"escalade": str(self._escalade_ouverte), "reponse": reponse.reponse},
+            )
+            self._escalade_ouverte = None
+        auteur = reponse.auteur if reponse else ACTEUR_ORCHESTRATEUR
+        self._file.insert(0, _Arrivee(ReponseHumaine(decision_consignee=True), auteur))
+
+    # --- Outils ------------------------------------------------------------------------
+
+    async def _notifier(self) -> None:
+        if self._entree.projet_workflow_id is not None:
+            await workflow.get_external_workflow_handle(self._entree.projet_workflow_id).signal(
+                "session_changee", self.vue()
+            )
+
+    def _nouvel_id(self) -> Any:
+        self._sequence += 1
+        return nouvel_id(self._sequence)
+
+    def _ecriture(
+        self,
+        type_evenement: str,
+        acteur: str,
+        donnees: dict[str, Any] | None = None,
+        passe_id: Any = None,
+    ) -> EcritureEvenement:
+        return EcritureEvenement(
+            id=self._nouvel_id(),
+            projet_id=self._entree.projet_id,
+            organisation_id=self._entree.organisation_id,
+            type=type_evenement,
+            acteur=acteur,
+            horodatage=workflow.now(),
+            donnees=donnees or {},
+            session_numero=self._entree.numero,
+            passe_id=passe_id,
+        )
+
+    async def _journaliser(
+        self,
+        type_evenement: str,
+        acteur: str,
+        donnees: dict[str, Any] | None = None,
+        passe_id: Any = None,
+    ) -> None:
+        await self._activite(
+            "journaliser", self._ecriture(type_evenement, acteur, donnees, passe_id)
+        )
+
+    async def _activite(self, nom: str, argument: Any, result_type: type | None = None) -> Any:
+        return await workflow.execute_activity(
+            nom,
+            argument,
+            result_type=result_type,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )

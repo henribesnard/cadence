@@ -42,15 +42,24 @@ def uuid7() -> uuid.UUID:
                 _derniere_ms += 1
                 _compteur = secrets.randbits(11)
         ms, rand_a = _derniere_ms, _compteur
-    rand_b = secrets.randbits(62)
-    valeur = (ms & ((1 << 48) - 1)) << 80
-    valeur |= 0x7 << 76
-    valeur |= rand_a << 64
-    valeur |= 0b10 << 62
-    valeur |= rand_b
-    return uuid.UUID(int=valeur)
+    return uuid7_depuis(ms, rand_a, secrets.randbits(62))
 
 
 def horodatage_uuid7(identifiant: uuid.UUID) -> int:
     """Horodatage Unix en millisecondes contenu dans un UUID v7."""
     return identifiant.int >> 80
+
+
+def uuid7_depuis(ms: int, rand_a: int, rand_b: int) -> uuid.UUID:
+    """UUID v7 calculé à partir de ses champs, sans horloge ni aléa propres.
+
+    Sert aux workflows Temporal, qui doivent rester déterministes : ils fournissent
+    l'horodatage (`workflow.now()`) et l'aléa (`workflow.random()`) ; un rejeu de
+    l'historique redonne le même identifiant, ce qui rend les écritures idempotentes.
+    """
+    valeur = (ms & ((1 << 48) - 1)) << 80
+    valeur |= 0x7 << 76
+    valeur |= (rand_a & _MASQUE_12_BITS) << 64
+    valeur |= 0b10 << 62
+    valeur |= rand_b & ((1 << 62) - 1)
+    return uuid.UUID(int=valeur)

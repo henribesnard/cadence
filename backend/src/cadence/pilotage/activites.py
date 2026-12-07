@@ -1,0 +1,440 @@
+"""Activités Temporal du pilotage : base de données, dépôt et agents.
+
+Les workflows ne font aucune entrée-sortie : tout passe par ces activités. Chacune est
+**idempotente**, car Temporal peut la rejouer après la perte d'un worker :
+
+- les identifiants (événement, passe, escalade, décision) sont fixés par le workflow, de
+  façon déterministe, et les insertions ignorent une ligne déjà présente ;
+- les mises à jour posent des valeurs absolues (état, compteur), jamais des incréments ;
+- les adaptateurs d'agents sont idempotents par `passe_id` (`adaptateurs.interface`).
+
+Les reprises sont celles de Temporal (politique de relance des activités) : aucune boucle
+de relance n'est écrite ici.
+"""
+
+import asyncio
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+from cadence.adaptateurs.interface import (
+    AdaptateurAgent,
+    EtatPasse,
+    OrdreDePasse,
+    PoigneePasse,
+    ResultatPasse,
+)
+from cadence.domaine.etats.modele import Etat
+from cadence.github.faux_depot import FaitsFusion, FaitsPasse, FauxDepot
+from cadence.persistance.modeles import (
+    Decision,
+    Dependance,
+    Escalade,
+    Evenement,
+    Jalon,
+    Passe,
+    Projet,
+    Session,
+    SessionJalon,
+    Verdict,
+)
+from cadence.pilotage.regles import en_json
+from cadence.pilotage.types import (
+    ACTEUR_ORCHESTRATEUR,
+    CloturePasse,
+    EcritureDecision,
+    EcritureEscalade,
+    EcritureEvenement,
+    EcritureTransition,
+    LectureFaitsFusion,
+    LectureFaitsPasse,
+    LecturePlan,
+    OuverturePasse,
+    SessionPlanifiee,
+    SuiviPasse,
+)
+
+
+class DonneeIntrouvable(ApplicationError):
+    """Ligne attendue absente : erreur non relançable (relancer ne la ferait pas apparaître)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, type="DonneeIntrouvable", non_retryable=True)
+
+
+class ActivitesPersistance:
+    """Écritures et lectures en base pour le compte des workflows."""
+
+    def __init__(self, fabrique: async_sessionmaker[AsyncSession]) -> None:
+        self.fabrique = fabrique
+
+    @staticmethod
+    async def _session_id(
+        bd: AsyncSession, organisation_id: Any, projet_id: Any, numero: str, verrou: bool = False
+    ) -> Any:
+        requete = select(Session.id).where(
+            Session.organisation_id == organisation_id,
+            Session.projet_id == projet_id,
+            Session.numero == numero,
+        )
+        if verrou:
+            requete = requete.with_for_update()
+        session_id = await bd.scalar(requete)
+        if session_id is None:
+            raise DonneeIntrouvable(f"session {numero} introuvable dans le projet {projet_id}")
+        return session_id
+
+    @staticmethod
+    async def _inserer_evenement(
+        bd: AsyncSession, ecriture: EcritureEvenement, session_id: Any
+    ) -> None:
+        donnees = {**en_json(ecriture.donnees), "horodatage": ecriture.horodatage.isoformat()}
+        await bd.execute(
+            insert(Evenement)
+            .values(
+                id=ecriture.id,
+                organisation_id=ecriture.organisation_id,
+                projet_id=ecriture.projet_id,
+                session_id=session_id,
+                passe_id=ecriture.passe_id,
+                type=ecriture.type,
+                acteur=ecriture.acteur,
+                donnees=donnees,
+            )
+            .on_conflict_do_nothing(index_elements=[Evenement.id])
+        )
+
+    @activity.defn(name="charger_plan")
+    async def charger_plan(self, lecture: LecturePlan) -> list[SessionPlanifiee]:
+        """Lit les sessions du projet, leurs dépendances (par numéro) et leurs jalons."""
+        org, projet_id = lecture.organisation_id, lecture.projet_id
+        async with self.fabrique() as bd:
+            if await bd.scalar(select(Projet.id).where(Projet.id == projet_id)) is None:
+                raise DonneeIntrouvable(f"projet {projet_id} introuvable")
+            sessions = list(
+                await bd.scalars(
+                    select(Session)
+                    .where(Session.organisation_id == org, Session.projet_id == projet_id)
+                    .order_by(Session.numero)
+                )
+            )
+            numeros = {s.id: s.numero for s in sessions}
+            dependances: dict[Any, list[str]] = {s.id: [] for s in sessions}
+            for lien in await bd.scalars(
+                select(Dependance).where(
+                    Dependance.organisation_id == org, Dependance.session_id.in_(numeros)
+                )
+            ):
+                dependances[lien.session_id].append(numeros[lien.depend_de_session_id])
+            jalons_ouverts = set(
+                await bd.scalars(
+                    select(SessionJalon.session_id)
+                    .join(Jalon, Jalon.id == SessionJalon.jalon_id)
+                    .where(SessionJalon.organisation_id == org, Jalon.etat != "LEVE")
+                )
+            )
+        return [
+            SessionPlanifiee(
+                numero=s.numero,
+                nom=s.nom,
+                etat=Etat(s.etat),
+                dependances=tuple(sorted(dependances[s.id])),
+                fichiers=tuple(s.fichiers_declares),
+                jalons_leves=s.id not in jalons_ouverts,
+            )
+            for s in sessions
+        ]
+
+    @activity.defn(name="journaliser")
+    async def journaliser(self, ecriture: EcritureEvenement) -> None:
+        """Ajoute un événement au journal (sans effet s'il y est déjà)."""
+        async with self.fabrique() as bd, bd.begin():
+            session_id = None
+            if ecriture.session_numero is not None:
+                session_id = await self._session_id(
+                    bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero
+                )
+            await self._inserer_evenement(bd, ecriture, session_id)
+
+    @activity.defn(name="enregistrer_transition")
+    async def enregistrer_transition(self, ecriture: EcritureTransition) -> None:
+        """Écrit l'état de la session et l'événement de la transition, dans une transaction."""
+        evenement = ecriture.evenement
+        if evenement.session_numero is None:
+            raise DonneeIntrouvable("transition sans numéro de session")
+        async with self.fabrique() as bd, bd.begin():
+            session_id = await self._session_id(
+                bd,
+                evenement.organisation_id,
+                evenement.projet_id,
+                evenement.session_numero,
+                verrou=True,
+            )
+            valeurs: dict[str, Any] = {
+                "etat": ecriture.etat.value,
+                "nb_recettes_refusees": ecriture.nb_recettes_refusees,
+            }
+            if ecriture.branche is not None:
+                valeurs["branche"] = ecriture.branche
+            if ecriture.pr_numero is not None:
+                valeurs["pr_numero"] = ecriture.pr_numero
+            await bd.execute(update(Session).where(Session.id == session_id).values(**valeurs))
+            await self._inserer_evenement(bd, evenement, session_id)
+
+    @activity.defn(name="ouvrir_passe")
+    async def ouvrir_passe(self, ouverture: OuverturePasse) -> None:
+        async with self.fabrique() as bd, bd.begin():
+            session_id = await self._session_id(
+                bd, ouverture.organisation_id, ouverture.projet_id, ouverture.session_numero
+            )
+            await bd.execute(
+                insert(Passe)
+                .values(
+                    id=ouverture.passe_id,
+                    organisation_id=ouverture.organisation_id,
+                    session_id=session_id,
+                    numero=ouverture.numero,
+                    type=ouverture.type_passe.value,
+                    etat="EN_COURS",
+                    debut=ouverture.debut,
+                    commit_debut=ouverture.commit_debut,
+                    compte_rendu={"agent": ouverture.agent},
+                )
+                .on_conflict_do_nothing(index_elements=[Passe.id])
+            )
+            await self._inserer_evenement(
+                bd,
+                EcritureEvenement(
+                    id=ouverture.evenement_id,
+                    projet_id=ouverture.projet_id,
+                    organisation_id=ouverture.organisation_id,
+                    type="passe.lancee",
+                    acteur=ACTEUR_ORCHESTRATEUR,
+                    horodatage=ouverture.debut,
+                    donnees={
+                        "numero": ouverture.numero,
+                        "type_passe": ouverture.type_passe.value,
+                        "agent": ouverture.agent,
+                    },
+                    passe_id=ouverture.passe_id,
+                ),
+                session_id,
+            )
+
+    @activity.defn(name="clore_passe")
+    async def clore_passe(self, cloture: CloturePasse) -> None:
+        resultat = cloture.resultat
+        compte_rendu = resultat.compte_rendu if resultat else None
+        async with self.fabrique() as bd, bd.begin():
+            passe = await bd.scalar(
+                select(Passe).where(
+                    Passe.id == cloture.passe_id, Passe.organisation_id == cloture.organisation_id
+                )
+            )
+            if passe is None:
+                raise DonneeIntrouvable(f"passe {cloture.passe_id} introuvable")
+            passe.etat = cloture.etat
+            passe.fin = cloture.fin
+            passe.motif_echec = cloture.motif_echec
+            if resultat is not None:
+                passe.cout_eur = resultat.cout_eur
+                if compte_rendu is not None:
+                    passe.compte_rendu = {
+                        **(passe.compte_rendu or {}),
+                        **en_json(compte_rendu),
+                    }
+                    if compte_rendu.commits:
+                        passe.commit_fin = compte_rendu.commits[-1]
+            if compte_rendu is not None and compte_rendu.verdict is not None:
+                await bd.execute(
+                    insert(Verdict)
+                    .values(
+                        organisation_id=cloture.organisation_id,
+                        passe_id=cloture.passe_id,
+                        valeur=compte_rendu.verdict.value,
+                        defauts=[
+                            {"critere": f"bloquant {i + 1}"}
+                            for i in range(compte_rendu.criteres_bloquants_en_echec)
+                        ],
+                        commit_recette=compte_rendu.commits[-1] if compte_rendu.commits else None,
+                    )
+                    .on_conflict_do_nothing(index_elements=[Verdict.passe_id])
+                )
+            await self._inserer_evenement(
+                bd,
+                EcritureEvenement(
+                    id=cloture.evenement_id,
+                    projet_id=cloture.projet_id,
+                    organisation_id=cloture.organisation_id,
+                    type="passe.terminee",
+                    acteur=str((passe.compte_rendu or {}).get("agent", ACTEUR_ORCHESTRATEUR)),
+                    horodatage=cloture.fin,
+                    donnees={
+                        "etat": cloture.etat,
+                        "motif_echec": cloture.motif_echec,
+                        "cout_eur": str(resultat.cout_eur) if resultat else None,
+                        "verdict": compte_rendu.verdict.value
+                        if compte_rendu and compte_rendu.verdict
+                        else None,
+                    },
+                    passe_id=cloture.passe_id,
+                ),
+                passe.session_id,
+            )
+
+    @activity.defn(name="creer_escalade")
+    async def creer_escalade(self, ecriture: EcritureEscalade) -> None:
+        async with self.fabrique() as bd, bd.begin():
+            session_id = await self._session_id(
+                bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero
+            )
+            await bd.execute(
+                insert(Escalade)
+                .values(
+                    id=ecriture.escalade_id,
+                    organisation_id=ecriture.organisation_id,
+                    projet_id=ecriture.projet_id,
+                    session_id=session_id,
+                    categorie=ecriture.categorie,
+                    question=ecriture.question,
+                    options=list(ecriture.options),
+                    recommandation=ecriture.recommandation,
+                )
+                .on_conflict_do_nothing(index_elements=[Escalade.id])
+            )
+
+    @activity.defn(name="consigner_decision")
+    async def consigner_decision(self, ecriture: EcritureDecision) -> None:
+        """RG-11 : la réponse est consignée (escalade répondue, décision) avant usage.
+
+        Le fichier ADR versionné et les notifications arrivent avec la session 07 ; on
+        enregistre ici le chemin où il sera écrit.
+        """
+        async with self.fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Escalade)
+                .where(
+                    Escalade.id == ecriture.escalade_id,
+                    Escalade.organisation_id == ecriture.organisation_id,
+                )
+                .values(
+                    etat="REPONDUE",
+                    reponse=ecriture.reponse,
+                    repondu_par=ecriture.auteur,
+                    repondu_le=ecriture.horodatage,
+                )
+            )
+            await bd.execute(
+                insert(Decision)
+                .values(
+                    id=ecriture.decision_id,
+                    organisation_id=ecriture.organisation_id,
+                    escalade_id=ecriture.escalade_id,
+                    fichier_adr=f"docs/decisions/{ecriture.escalade_id}.md",
+                )
+                .on_conflict_do_nothing(index_elements=[Decision.escalade_id])
+            )
+
+    def toutes(self) -> list[Any]:
+        return [
+            self.charger_plan,
+            self.journaliser,
+            self.enregistrer_transition,
+            self.ouvrir_passe,
+            self.clore_passe,
+            self.creer_escalade,
+            self.consigner_decision,
+        ]
+
+
+class ActivitesDepot:
+    """Lectures et écritures sur le dépôt (faux dépôt en mémoire jusqu'à la session 14)."""
+
+    def __init__(self, depot: FauxDepot) -> None:
+        self.depot = depot
+
+    @activity.defn(name="preparer_branche")
+    async def preparer_branche(self, branche: str) -> str:
+        """Crée la branche de session depuis `main` ; renvoie le commit de départ."""
+        return self.depot.creer_branche(branche).base
+
+    @activity.defn(name="faits_passe")
+    async def faits_passe(self, lecture: LectureFaitsPasse) -> FaitsPasse:
+        return self.depot.faits_passe(lecture.branche, lecture.numero, lecture.passe_id)
+
+    @activity.defn(name="faits_fusion")
+    async def faits_fusion(self, lecture: LectureFaitsFusion) -> FaitsFusion:
+        return self.depot.faits_fusion(lecture.branche, lecture.numero)
+
+    @activity.defn(name="passer_pr_prete")
+    async def passer_pr_prete(self, branche: str) -> None:
+        self.depot.passer_pr_prete(branche)
+
+    @activity.defn(name="fusionner")
+    async def fusionner(self, branche: str) -> str:
+        return self.depot.fusionner(branche)
+
+    @activity.defn(name="ci_main_verte")
+    async def ci_main_verte(self) -> bool:
+        return self.depot.ci_main_verte
+
+    def toutes(self) -> list[Any]:
+        return [
+            self.preparer_branche,
+            self.faits_passe,
+            self.faits_fusion,
+            self.passer_pr_prete,
+            self.fusionner,
+            self.ci_main_verte,
+        ]
+
+
+class ActivitesAgent:
+    """Pilotage des adaptateurs d'agents (`spec` § 3.5)."""
+
+    def __init__(self, adaptateurs: Mapping[str, AdaptateurAgent]) -> None:
+        self.adaptateurs = dict(adaptateurs)
+
+    def _adaptateur(self, nom: str) -> AdaptateurAgent:
+        try:
+            return self.adaptateurs[nom]
+        except KeyError:
+            raise DonneeIntrouvable(f"adaptateur d'agent inconnu : {nom}") from None
+
+    @activity.defn(name="demarrer_passe")
+    async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
+        """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
+        return await self._adaptateur(adaptateur).demarrer(ordre)
+
+    @activity.defn(name="suivre_passe")
+    async def suivre_passe(self, suivi: SuiviPasse) -> EtatPasse:
+        """Observe la passe pendant au plus `fenetre`, avec battements de cœur.
+
+        Rend dès que la passe est finie, ou `EN_COURS` à la fin de la fenêtre : le
+        workflow reprend alors l'observation après une minuterie durable.
+        """
+        adaptateur = self._adaptateur(suivi.poignee.adaptateur)
+        boucle = asyncio.get_running_loop()
+        fin = boucle.time() + suivi.fenetre.total_seconds()
+        while True:
+            etat = await adaptateur.etat(suivi.poignee)
+            activity.heartbeat(etat.value)
+            if etat is not EtatPasse.EN_COURS or boucle.time() >= fin:
+                return etat
+            await asyncio.sleep(suivi.pas.total_seconds())
+
+    @activity.defn(name="resultat_passe")
+    async def resultat_passe(self, poignee: PoigneePasse) -> ResultatPasse:
+        return await self._adaptateur(poignee.adaptateur).resultat(poignee)
+
+    @activity.defn(name="annuler_passe")
+    async def annuler_passe(self, poignee: PoigneePasse) -> None:
+        await self._adaptateur(poignee.adaptateur).annuler(poignee)
+
+    def toutes(self) -> list[Any]:
+        return [self.demarrer_passe, self.suivre_passe, self.resultat_passe, self.annuler_passe]
