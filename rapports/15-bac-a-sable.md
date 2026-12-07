@@ -10,7 +10,7 @@
 | Secrets utilisés | aucun |
 | Branche | `session/15-bac-a-sable` |
 | Commit de départ | `87afc38` (main, passe ouverte) |
-| Dernier commit | voir la PR |
+| Dernier commit | voir la PR (CI 6/6 verte sur `44d9852`) |
 | PR | #10 |
 | Durée approximative | 3 h 30 (dont un redémarrage du processus de l'agent) |
 
@@ -37,7 +37,7 @@ Terminé et prêt pour la recette.
 | Une passe joint un domaine autorisé avec un en-tête injecté, et le conteneur ne contient que la fausse valeur | ✅ | `test_domaine_autorise_avec_entete_injecte_et_valeur_factice` (le serveur reçoit la vraie valeur, le conteneur voit `cadence-factice-…`), `test_plusieurs_secrets_pour_un_meme_domaine`, `test_image_node_joint_le_domaine_autorise` |
 | Le conteneur est supprimé en fin de passe, y compris après un échec | ✅ | `test_conteneur_supprime_apres_succes_et_apres_echec`, `test_conteneur_supprime_si_le_lancement_echoue`, `test_conteneur_supprime_si_la_passe_est_annulee`, `test_delai_depasse`, `test_nettoyage_des_passes_orphelines` (conteneur, réseau et configuration du proxy vérifiés absents) |
 | Mode réduit : une seule passe à la fois configurable | ✅ | `CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX=1` ; `test_mode_reduit_une_seule_passe_a_la_fois` (seconde passe refusée sans rien créer, idempotence, puis acceptée) ; `test_mode_reduit` (configuration) |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | voir la PR | CI de la PR ; secrets de test générés aléatoirement à chaque exécution ; aucun nom d'hôte ni adresse réels |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ | CI 6/6 verte sur la PR #10 (`44d9852`) ; secrets de test générés aléatoirement à chaque exécution ; aucun nom d'hôte ni adresse réels |
 
 ## Écarts par rapport au prompt de session
 
@@ -56,6 +56,8 @@ Terminé et prêt pour la recette.
 - `uv` de l'environnement en 0.11 : uv 0.13.13 installé dans un venv temporaire (comme les sessions précédentes).
 - Construction locale des images : le proxy de l'environnement cloud ne relaie pas l'HTTP en clair d'`apt` ; les images de test ont été construites localement avec une copie temporaire des Dockerfiles (sources apt en HTTPS et autorité de l'environnement, hors dépôt). En CI, les Dockerfiles du dépôt sont construits tels quels par la fixture des tests.
 - Un essai a d'abord échoué à cause du test lui-même (urllib privilégie `https_proxy` en minuscules) ; corrigé dans le test.
+- **CI rouge à trois reprises, corrigée** : (1) `containers.create` ne télécharge pas l'image mitmproxy absente (fixture des tests) ; (2) montage imbriqué `/srv/amont` dans `/srv` en lecture seule refusé par overlay2 (fixture) ; (3) le point d'entrée officiel de l'image mitmproxy (`usermod -g <gid>`) échoue quand le groupe de l'hôte n'existe pas dans l'image : le proxy est désormais lancé directement sous l'`uid:gid` du dossier d'état, sans capacité Linux, autorité dans `/etc/cadence/mitmproxy` (essai local avec un uid 1001 et un groupe absent de l'image, puis CI verte).
+- Docker Hub a répondu « 429 Too Many Requests » à un téléchargement local ; sans effet en CI.
 - Redémarrage du processus de l'agent en cours de session : démon Docker relancé, travail déjà commité et poussé.
 
 ## Prochaine étape
@@ -64,4 +66,4 @@ Lancer la recette dans une nouvelle session `CLOUD` (Docker requis) :
 
 > Récupère la branche de la PR #10 (`git fetch origin && git checkout session/15-bac-a-sable && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/15-bac-a-sable.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/15-bac-a-sable.recette.md`, et fusionne la PR si tu la valides.
 
-Suites proposées : refuser au proxy les adresses privées résolues par un domaine autorisé ; essai rootless et emplacement du dossier d'état (tmpfs) au déploiement (27) ; activité Temporal « worker-agents » appelant le runner, avec sa `RetryPolicy` sur `CapaciteAtteinte` (19, 20).
+Suites proposées : télécharger l'image de passe absente dans le runner (aujourd'hui `containers.create` exige l'image présente sur l'hôte) ; refuser au proxy les adresses privées résolues par un domaine autorisé ; essai rootless et emplacement du dossier d'état (tmpfs) au déploiement (27) ; activité Temporal « worker-agents » appelant le runner, avec sa `RetryPolicy` sur `CapaciteAtteinte` (19, 20).
