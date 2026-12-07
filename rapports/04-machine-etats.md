@@ -109,7 +109,7 @@ Suites proposées (hors périmètre) : plafonner les recettes invalidées succes
 | Environnement | `CLOUD` (démon Docker lancé à la main pour les tests d'intégration de S-02) |
 | Secrets utilisés | aucun |
 | Commit de départ | `5aeb4ba` (tête de la branche après la recette n° 1) ; `main` à `8cad443` |
-| Commits | `b5fdac9` (fusion de `main`), `8e0bbe5` (RG-05 et réserves), puis ce rapport |
+| Commits | `b5fdac9` (fusion de `main`, S-02), `8e0bbe5` (RG-05 et réserves), `82b1fdd` (rapport), `f2ce6ea` (fusion de `main`, S-03, sans conflit), puis ce complément |
 | PR | #4 |
 
 ### État à la fin de la passe
@@ -137,11 +137,11 @@ Terminé et prêt pour la recette n° 2.
 | Couverture `domaine.etats` ≥ 95 % | ✅ | 99 % (`coverage report --include=... --fail-under=95`) |
 | Transition absente → `TransitionInterdite` (état, événement) | ✅ | tests inchangés, verts |
 | RG-01 à RG-12 référencées | ✅ | `grep -rho --include='*.py' "RG-[0-9]*" backend/tests \| sort -u` |
-| CI verte, rapport poussé, aucun secret | ✅ | CI de la PR #4 ; suite complète rejouée en local avec PostgreSQL et Temporal : 235 tests verts ; propriétés au profil `recette` (2 000 exemples) vertes |
+| CI verte, rapport poussé, aucun secret | ✅ | CI de la PR #4 verte (5 jobs) sur `f2ce6ea` ; suite complète rejouée en local avec PostgreSQL et Temporal : 235 tests verts avant S-03, 304 après l'intégration de S-03 ; propriétés au profil `recette` (2 000 exemples) vertes |
 
 ### Écarts
 
-Aucun par rapport à la demande de passe 2. Le contrôle de couverture de `domaine.etats` change de job (de `pytest` à `integration`) du fait de la réorganisation de la CI par S-02.
+Aucun par rapport à la demande de passe 2. S-03 a été fusionnée pendant la passe : `main` a été intégré une seconde fois (sans conflit), pour que la recette n° 2 porte sur une branche à jour. Le contrôle de couverture de `domaine.etats` change de job (de `pytest` à `integration`) du fait de la réorganisation de la CI par S-02.
 
 ### Non vérifié / hypothèses
 
