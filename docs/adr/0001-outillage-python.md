@@ -27,6 +27,7 @@ Chaque version est la **dernière publiée** à la date de vérification, lue à
 | pytest | 9.2.0 | 2026-10-27 | PyPI | groupe `dev`, `uv.lock` |
 | pytest-cov | 7.1.0 | 2026-03-21 | PyPI | groupe `dev`, `uv.lock` |
 | import-linter | 2.17 | 2026-11-18 | PyPI | groupe `dev`, `uv.lock` |
+| Hypothesis (ajout session 04, vérifié le 2026-12-07) | 6.170.32 | 2026-12-06 | PyPI (`pypi.org/pypi/hypothesis/json`, `requires_python >= 3.11`) | groupe `dev`, `uv.lock` ; profils `defaut` (200 exemples) et `recette` (2 000) dans `backend/tests/conftest.py` |
 | gitleaks | 8.30.1 | — | tags de `github.com/gitleaks/gitleaks` ; somme SHA-256 lue dans `gitleaks_8.30.1_checksums.txt` de la publication officielle | `GITLEAKS_VERSION` et `GITLEAKS_SHA256` de la CI |
 | actions/checkout | v7.0.1 (`3d3c42e5…`) | — | tags de `github.com/actions/checkout` (`git ls-remote`) | `ci.yml`, épinglée par empreinte |
 | astral-sh/setup-uv | v10.4.2 (`36300bab…`) | — | tags de `github.com/astral-sh/setup-uv` ; entrées `version` et `working-directory` lues dans son `action.yml` | `ci.yml`, épinglée par empreinte |

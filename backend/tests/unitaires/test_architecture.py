@@ -149,3 +149,104 @@ def test_contrat_import_linter_echoue_sur_import_interdit(tmp_path: Path, ligne:
     resultat = _lint_imports(racine)
     assert resultat.returncode != 0, resultat.stdout
     assert "0 kept, 1 broken" in resultat.stdout
+
+
+# --- Session 04 : le domaine reste pur (aucune entrée-sortie, aucun non-déterminisme) ---
+
+MODULES_IMPURS = frozenset(
+    {
+        "asyncio",
+        "glob",
+        "http",
+        "io",
+        "logging",
+        "multiprocessing",
+        "os",
+        "pathlib",
+        "random",
+        "secrets",
+        "select",
+        "shutil",
+        "signal",
+        "socket",
+        "sqlite3",
+        "ssl",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "threading",
+        "time",
+        "urllib",
+        "uuid",
+    }
+)
+"""Modules de la bibliothèque standard qui font des entrées-sorties ou introduisent du hasard."""
+
+FONCTIONS_IMPURES = frozenset({"open", "print", "input", "exec", "eval", "breakpoint"})
+METHODES_HORLOGE = frozenset({"now", "utcnow", "today"})
+
+
+def appels_impurs(racine_sources: Path) -> list[str]:
+    """Imports de modules impurs, appels d'entrée-sortie et lectures d'horloge du domaine."""
+    trouves: list[str] = []
+    for fichier in sorted((racine_sources / "cadence" / "domaine").rglob("*.py")):
+        module = _nom_module(fichier, racine_sources)
+        for noeud in ast.walk(ast.parse(fichier.read_text(encoding="utf-8"))):
+            noms: list[str] = []
+            if isinstance(noeud, ast.Import):
+                noms = [alias.name for alias in noeud.names]
+            elif isinstance(noeud, ast.ImportFrom) and not noeud.level and noeud.module:
+                noms = [noeud.module]
+            trouves.extend(
+                f"{module} importe {nom}" for nom in noms if nom.split(".")[0] in MODULES_IMPURS
+            )
+            if isinstance(noeud, ast.Call):
+                fonction = noeud.func
+                if isinstance(fonction, ast.Name) and fonction.id in FONCTIONS_IMPURES:
+                    trouves.append(f"{module} appelle {fonction.id}()")
+                if isinstance(fonction, ast.Attribute) and fonction.attr in METHODES_HORLOGE:
+                    trouves.append(f"{module} lit l'horloge ({fonction.attr}())")
+    return trouves
+
+
+def test_domaine_livre_sans_entree_sortie() -> None:
+    assert appels_impurs(SOURCES) == []
+
+
+def test_machine_a_etats_et_ordonnancement_dans_le_domaine() -> None:
+    """La machine à états (session 04) vit dans `cadence.domaine`, donc sous ces contrôles."""
+    assert (SOURCES / "cadence" / "domaine" / "etats" / "table.py").is_file()
+    assert (SOURCES / "cadence" / "domaine" / "ordonnancement.py").is_file()
+
+
+@pytest.mark.parametrize(
+    "ligne",
+    [
+        "import os",
+        "from pathlib import Path",
+        "import urllib.request",
+        "from time import sleep",
+        "import random",
+        "x = open('f')",
+        "print('x')",
+        "import datetime\nx = datetime.datetime.now()",
+        "from datetime import date\nx = date.today()",
+    ],
+)
+def test_analyse_detecte_appel_impur(tmp_path: Path, ligne: str) -> None:
+    racine = _copie_avec_module(tmp_path, ligne)
+    assert appels_impurs(racine) != []
+
+
+@pytest.mark.parametrize(
+    "ligne",
+    [
+        "from datetime import datetime, timedelta",
+        "from decimal import Decimal",
+        "import re",
+        "x = sorted([2, 1])",
+    ],
+)
+def test_analyse_accepte_code_pur(tmp_path: Path, ligne: str) -> None:
+    racine = _copie_avec_module(tmp_path, ligne)
+    assert appels_impurs(racine) == []
