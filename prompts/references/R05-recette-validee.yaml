@@ -19,7 +19,7 @@ fichiers:
 
     import re
 
-    _MOTIF = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?$")
+    _MOTIF = re.compile(r"^(?:(\d+)h)?(?:(\d+)m?)?$")
 
 
     def en_secondes(texte: str) -> int:
