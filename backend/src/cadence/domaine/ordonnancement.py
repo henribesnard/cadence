@@ -49,6 +49,8 @@ class ContexteProjet:
     interrupteur_arret: bool
     ci_main_verte: bool
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
+    escalade_suspensive: bool = False
+    """Une escalade de projet ouverte interdit tout nouveau lancement (`spec` § 2.6)."""
 
 
 class Suspension(StrEnum):
@@ -56,6 +58,7 @@ class Suspension(StrEnum):
 
     ARRET = "interrupteur d'arrêt actif"
     CI_MAIN_ROUGE = "RG-12 : CI rouge sur main"
+    ESCALADE = "escalade de projet ouverte"
 
 
 @dataclass(frozen=True)
@@ -156,9 +159,14 @@ def zones_se_recouvrent(a: Iterable[str], b: Iterable[str]) -> bool:
 
 
 def motif_suspension(contexte: ContexteProjet) -> Suspension | None:
-    """Interrupteur d'arrêt, puis RG-12. Le budget (RG-07) est vérifié passe par passe."""
+    """Interrupteur d'arrêt, escalade de projet, puis RG-12.
+
+    Le budget (RG-07) est vérifié passe par passe.
+    """
     if contexte.interrupteur_arret:
         return Suspension.ARRET
+    if contexte.escalade_suspensive:
+        return Suspension.ESCALADE
     if not contexte.ci_main_verte:
         return Suspension.CI_MAIN_ROUGE
     return None
@@ -175,7 +183,7 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
     reparation_requise = suspension is Suspension.CI_MAIN_ROUGE and not any(
         s.reparation and s.etat not in (Etat.FUSIONNEE, Etat.ABANDONNEE) for s in plan.values()
     )
-    if suspension is Suspension.ARRET:
+    if suspension in (Suspension.ARRET, Suspension.ESCALADE):
         return Decision(a_rendre_pretes, (), suspension, False, ())
 
     candidates = [

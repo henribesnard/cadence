@@ -1,0 +1,141 @@
+"""Gabarits français des courriels et du fichier de décision (Jinja2, `spec` § 2.6, 2.8, 3.8).
+
+Les gabarits sont dans `notifications/gabarits/`. Ils ne reçoivent que des fiches de texte
+déjà préparées (jamais la configuration) et **tout** texte rendu (sujet compris) passe par
+`masquer` avant de sortir : aucun courriel ni fichier de décision ne contient de valeur de
+secret, même si un agent en a recopié une dans sa question.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from jinja2 import Environment, PackageLoader, StrictUndefined
+
+from cadence.notifications.masquage import masquer
+
+FUSEAU_DEFAUT = "Europe/Paris"
+LONGUEUR_SUJET_QUESTION = 80
+
+_ENVIRONNEMENT = Environment(
+    loader=PackageLoader("cadence.notifications", "gabarits"),
+    undefined=StrictUndefined,
+    autoescape=False,  # noqa: S701 (texte brut et Markdown, jamais du HTML)
+    keep_trailing_newline=True,
+    trim_blocks=False,
+)
+
+
+@dataclass(frozen=True)
+class FicheEscalade:
+    """Ce qu'un courriel dit d'une escalade, en texte prêt à afficher."""
+
+    projet: str
+    categorie: str
+    question: str
+    contexte: str
+    bloque: str
+    cree_le: str
+    echeance: str
+    lien: str
+    session: str | None = None
+    options: list[tuple[str, str]] = field(default_factory=list)
+    recommandation: str | None = None
+
+
+@dataclass(frozen=True)
+class FicheDecision:
+    """Contenu du fichier `decisions/AAAA-MM-JJ-titre.md`."""
+
+    jour: str
+    projet: str
+    categorie: str
+    escalade_id: str
+    question: str
+    contexte: str
+    decision: str
+    auteur: str
+    session: str | None = None
+    options: list[tuple[str, str]] = field(default_factory=list)
+    recommandation: str | None = None
+
+
+def formater_instant(instant: datetime, fuseau: str = FUSEAU_DEFAUT) -> str:
+    """« 08/12/2026 à 09:15 (heure de Paris) »."""
+    zone = ZoneInfo(fuseau)
+    ville = fuseau.rsplit("/", 1)[-1].replace("_", " ")
+    return f"{instant.astimezone(zone):%d/%m/%Y à %H:%M} (heure de {ville})"
+
+
+def formater_duree(duree: timedelta) -> str:
+    """« 24 h », « 3 jours », « 2 jours et 5 h »."""
+    heures = int(duree.total_seconds() // 3600)
+    jours, reste = divmod(heures, 24)
+    if jours == 0:
+        return f"{heures} h"
+    texte = f"{jours} jour{'s' if jours > 1 else ''}"
+    return f"{texte} et {reste} h" if reste else texte
+
+
+def _sujet(projet: str, prefixe: str, question: str) -> str:
+    question = " ".join(question.split())
+    if len(question) > LONGUEUR_SUJET_QUESTION:
+        question = question[: LONGUEUR_SUJET_QUESTION - 1].rstrip() + "…"
+    return f"[Cadence · {projet}] {prefixe} : {question}"
+
+
+def rendre_escalade(fiche: FicheEscalade, secrets: Sequence[str] = ()) -> tuple[str, str]:
+    """Courriel d'une nouvelle escalade : (sujet, corps)."""
+    corps = _ENVIRONNEMENT.get_template("escalade.txt.j2").render(e=fiche)
+    sujet = _sujet(fiche.projet, fiche.categorie, fiche.question)
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
+def rendre_relance(
+    fiche: FicheEscalade,
+    rang: int,
+    relances_max: int,
+    attente: timedelta,
+    prochaine: str | None,
+    secrets: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Courriel de relance n° `rang` : (sujet, corps)."""
+    corps = _ENVIRONNEMENT.get_template("relance.txt.j2").render(
+        e=fiche,
+        rang=rang,
+        relances_max=relances_max,
+        attente=formater_duree(attente),
+        prochaine=prochaine,
+    )
+    sujet = _sujet(fiche.projet, f"Relance n° {rang}", fiche.question)
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
+def rendre_recapitulatif(
+    projet: str,
+    jour: str,
+    nouvelles: Sequence[FicheEscalade],
+    en_attente: Sequence[FicheEscalade],
+    lien_escalades: str,
+    secrets: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Récapitulatif quotidien des escalades non urgentes : (sujet, corps)."""
+    corps = _ENVIRONNEMENT.get_template("recapitulatif.txt.j2").render(
+        projet=projet,
+        jour=jour,
+        nouvelles=list(nouvelles),
+        en_attente=list(en_attente),
+        lien_escalades=lien_escalades,
+    )
+    nombre = len(nouvelles)
+    sujet = (
+        f"[Cadence · {projet}] Récapitulatif du {jour} : "
+        f"{nombre} question{'s' if nombre > 1 else ''} pour vous"
+    )
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
+def rendre_decision(fiche: FicheDecision, secrets: Sequence[str] = ()) -> str:
+    """Fichier de décision au format ADR, versionné dans le dépôt du projet."""
+    return masquer(_ENVIRONNEMENT.get_template("decision.md.j2").render(d=fiche), secrets)

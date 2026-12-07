@@ -6,7 +6,8 @@ la nomme (`ConfigurationInvalide`). Aucune valeur n'est jamais affichée.
 """
 
 from collections.abc import Mapping
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
@@ -39,12 +40,44 @@ class Configuration(BaseSettings):
         str, Field(min_length=1, description="File de tâches du worker de pilotage.")
     ] = "cadence-pilotage"
 
+    # --- Notifications par courriel (session 07) ---------------------------------------
+    smtp_host: Annotated[
+        str | None,
+        Field(description="Serveur SMTP ; absent : aucun courriel n'est envoyé (journalisé)."),
+    ] = None
+    smtp_port: Annotated[int, Field(ge=1, le=65535, description="Port du serveur SMTP.")] = 587
+    smtp_security: Annotated[
+        Literal["aucune", "starttls", "tls"],
+        Field(description="Chiffrement SMTP : aucune (Mailpit en dev), starttls ou tls."),
+    ] = "starttls"
+    smtp_username: Annotated[str | None, Field(description="Identifiant SMTP.")] = None
+    smtp_password: Annotated[SecretStr | None, Field(description="Mot de passe SMTP.")] = None
+    email_from: Annotated[
+        str, Field(min_length=3, description="Adresse d'expédition des courriels.")
+    ] = "cadence@localhost"
+    email_to: Annotated[
+        str | None,
+        Field(description="Destinataire par défaut (porteur) quand aucun abonnement ne s'applique."),
+    ] = None
+    dashboard_url: Annotated[
+        str,
+        Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
+    ] = "http://127.0.0.1:5173"
+
     @field_validator("database_url")
     @classmethod
     def _verifier_schema(cls, valeur: SecretStr) -> SecretStr:
         if not valeur.get_secret_value().startswith(SCHEMA_BASE_DE_DONNEES):
             raise ValueError(f"l'URL doit commencer par {SCHEMA_BASE_DE_DONNEES}")
         return valeur
+
+    def valeurs_secretes(self) -> tuple[str, ...]:
+        """Valeurs à ne jamais laisser sortir (masquées dans les courriels et décisions)."""
+        url = self.database_url.get_secret_value()
+        valeurs = [url, urlsplit(url).password or ""]
+        if self.smtp_password is not None:
+            valeurs.append(self.smtp_password.get_secret_value())
+        return tuple(v for v in valeurs if v)
 
 
 class _ConfigurationExplicite(Configuration):
