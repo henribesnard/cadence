@@ -86,7 +86,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 
 ## État à la fin de la passe
 
-Terminée : la branche intègre `main`, la PR n'a plus de conflit, la CI est verte (voir la PR). Prête pour une recette n° 2 limitée à la résolution du conflit et aux réserves levées.
+Terminée : la branche intègre `main` (S-02 puis S-03), la PR n'a plus de conflit, la CI est verte sur `5f77f6f`. Prête pour une recette n° 2 limitée à la résolution du conflit et aux réserves levées.
 
 ## Ce qui a été fait
 
@@ -114,7 +114,7 @@ Terminée : la branche intègre `main`, la PR n'a plus de conflit, la CI est ver
 | `pnpm test:e2e` | ✅ 59 tests (axe-core sans violation sur les 48 combinaisons, parcours au clavier, données extrêmes) |
 | Les jobs de S-02 et le job `web` sont présents dans `ci.yml` | ✅ six jobs |
 | La PR ne modifie ni `ROADMAP.md` ni le bloc d'état du `README.md` | ✅ (`git diff origin/main -- ROADMAP.md README.md` vide) |
-| CI de la PR | voir la PR |
+| CI de la PR | ✅ six jobs verts sur `5f77f6f` (ruff, mypy, pytest, integration, gitleaks, web) ; PR fusionnable sans conflit |
 
 ## Prochaine étape
 
