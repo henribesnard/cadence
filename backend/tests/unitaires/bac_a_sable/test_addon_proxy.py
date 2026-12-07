@@ -164,14 +164,40 @@ def test_authentification_refusee(proxy: ProxySortie, autorisation: str | None) 
     assert len(refus(proxy, "sans-passe.jsonl")) == 1
 
 
-def test_requete_http_en_clair_authentifiee(proxy: ProxySortie) -> None:
+def test_requete_http_en_clair_vers_un_domaine_a_secret_refusee(proxy: ProxySortie) -> None:
+    """R1 (recette n° 1) : aucun secret ne part en clair ; la requête est refusée et journalisée."""
     requete = flux(
         "autorise.test", 80, autorisation=auth(str(PASSE), JETON), entete_host="autorise.test"
     )
+    requete.request.headers["Authorization"] = "Bearer cadence-factice-1"
+    proxy.requestheaders(requete)
+    assert requete.response is not None
+    assert requete.response.status_code == 403
+    assert requete.request.headers["Authorization"] == "Bearer cadence-factice-1"
+    assert "Proxy-Authorization" not in requete.request.headers
+    assert [(r.port, r.raison) for r in refus(proxy, f"{PASSE}.jsonl")] == [
+        (80, "requête en clair vers un domaine porteur de secret")
+    ]
+
+
+def test_http_en_clair_dans_un_tunnel_refuse(proxy: ProxySortie) -> None:
+    """CONNECT vers le port 443, puis HTTP sans TLS dans le tunnel : en clair, refusé."""
+    client = tflow.tclient_conn()
+    client.timestamp_tls_setup = None
+    proxy.http_connect(flux("autorise.test", methode=b"CONNECT", autorisation=AUTH, client=client))
+    requete = flux("autorise.test", client=client)
+    proxy.requestheaders(requete)
+    assert requete.response is not None
+    assert requete.response.status_code == 403
+    assert "Authorization" not in requete.request.headers
+
+
+def test_requete_http_en_clair_sans_secret_autorisee(proxy: ProxySortie) -> None:
+    requete = flux("a.cdn.test", 80, autorisation=AUTH, entete_host="a.cdn.test")
     proxy.requestheaders(requete)
     assert requete.response is None
     assert "Proxy-Authorization" not in requete.request.headers
-    assert requete.request.headers["Authorization"] == "Bearer vrai-secret"
+    assert "Authorization" not in requete.request.headers
 
 
 def test_requete_http_en_clair_sans_authentification(proxy: ProxySortie) -> None:

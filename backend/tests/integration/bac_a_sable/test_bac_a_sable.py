@@ -120,6 +120,40 @@ sortie({"cle": cle, "reponse": reponse})
     assert resultat.requetes_refusees == ()
 
 
+async def test_aucun_secret_en_clair(banc: Banc, image_python: str) -> None:
+    """R1 (recette n° 1) : une requête en clair vers un domaine porteur d'un secret est refusée
+    et journalisée ; le serveur ne reçoit jamais le secret en clair. Un domaine autorisé sans
+    secret reste joignable en clair."""
+    script = """
+cle = os.environ["CLE_API"]
+sortie({
+    "clair": requete("http://autorise.test/", {"Authorization": "Bearer " + cle}),
+    "chiffre": requete("https://autorise.test/", {"Authorization": "Bearer " + cle}),
+    "clair_sans_secret": requete("http://autre.test/"),
+})
+"""
+    resultat = await banc.runner().executer(
+        ordre(
+            image_python,
+            script,
+            domaines=("autorise.test", "autre.test"),
+            secrets=(secret_principal(),),
+        )
+    )
+    valeurs = resultat_script(resultat)
+    assert valeurs["clair"] == {"statut": 403}
+    chiffre = valeurs["chiffre"]
+    assert isinstance(chiffre, dict)
+    assert dict(chiffre["corps"]["entetes"])["Authorization"] == VRAI_SECRET
+    clair_sans_secret = valeurs["clair_sans_secret"]
+    assert isinstance(clair_sans_secret, dict)
+    assert clair_sans_secret["statut"] == 200
+    assert "Authorization" not in dict(clair_sans_secret["corps"]["entetes"])
+    assert [(r.hote, r.port, r.raison) for r in resultat.requetes_refusees] == [
+        ("autorise.test", 80, "requête en clair vers un domaine porteur de secret")
+    ]
+
+
 async def test_plusieurs_secrets_pour_un_meme_domaine(banc: Banc, image_python: str) -> None:
     """Deux passes simultanées vers le même domaine, chacune avec ses secrets."""
     script = """

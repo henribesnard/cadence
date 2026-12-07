@@ -227,12 +227,20 @@ def decider(
     hote: str,
     port: int,
     hote_entete: str | None = None,
+    *,
+    en_clair: bool,
 ) -> Decision:
     """Décide si une passe peut joindre `hote:port`.
 
     `hote_entete` est l'hôte annoncé par la requête elle-même (en-tête `Host` ou
     `:authority`) : s'il diffère de la destination réelle, la requête est refusée
     (contournement par en-tête `Host`).
+
+    `en_clair` : la requête circule sans TLS entre le conteneur et le proxy, donc aussi
+    vers le serveur. Une requête en clair vers un domaine porteur d'un secret pour la
+    passe est refusée : un secret ne quitte jamais le proxy en clair (recette n° 1, R1).
+    Pour l'ouverture d'un tunnel (`CONNECT`), qui ne porte aucun en-tête injecté,
+    `en_clair=False`.
     """
     if configuration is None:
         return Decision(False, "passe inconnue, terminée ou jeton invalide")
@@ -244,6 +252,8 @@ def decider(
         return Decision(False, "domaine non autorisé pour la passe")
     if hote_entete is not None and _hote_sans_port(hote_entete) != normaliser_hote(hote):
         return Decision(False, "en-tête Host différent de la destination")
+    if en_clair and configuration.injections_pour(hote):
+        return Decision(False, "requête en clair vers un domaine porteur de secret")
     return AUTORISEE
 
 

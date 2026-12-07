@@ -100,7 +100,9 @@ class ProxySortie:
         if configuration is None:
             self.refuser(flux, passe_id, "authentification de passe absente ou invalide", 407)
             return
-        decision = regles.decider(configuration, flux.request.host, flux.request.port)
+        decision = regles.decider(
+            configuration, flux.request.host, flux.request.port, en_clair=False
+        )
         if not decision.autorisee:
             self.refuser(flux, passe_id, decision.raison)
             return
@@ -120,11 +122,20 @@ class ProxySortie:
             # Relue à chaque requête : une passe terminée perd l'accès sur un tunnel ouvert.
             flux.request.headers.pop(ENTETE_AUTH, None)
             configuration = self.charger(passe_id)
+        # Chiffrée seulement si le client a établi TLS avec le proxy et parle HTTPS : une
+        # requête en clair dans un tunnel (CONNECT puis HTTP) compte comme en clair.
+        chiffree = flux.request.scheme == "https" and flux.client_conn.tls_established
         decision = regles.decider(
-            configuration, flux.request.host, flux.request.port, flux.request.host_header
+            configuration,
+            flux.request.host,
+            flux.request.port,
+            flux.request.host_header,
+            en_clair=not chiffree,
         )
         if not decision.autorisee or configuration is None:
             self.refuser(flux, passe_id, decision.raison)
+            return
+        if not chiffree:  # Défense en profondeur : `decider` a déjà refusé ce cas.
             return
         for injection in configuration.injections_pour(flux.request.host):
             flux.request.headers[injection.entete] = injection.valeur

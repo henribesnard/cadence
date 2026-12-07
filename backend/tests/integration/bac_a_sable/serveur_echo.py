@@ -4,7 +4,7 @@ Usage : python serveur_echo.py <dossier> <nom> [<nom>…]
 
 Crée une autorité de test et un certificat couvrant les noms donnés, écrit le certificat
 de l'autorité dans `<dossier>/ca-amont.pem`, puis répond à toute requête HTTPS sur le
-port 443 par un JSON : méthode, chemin, hôte et en-têtes reçus.
+port 443 (et en clair sur le port 80) par un JSON : méthode, chemin, hôte et en-têtes reçus.
 """
 
 import datetime
@@ -12,6 +12,7 @@ import http.server
 import json
 import ssl
 import sys
+import threading
 from pathlib import Path
 
 from cryptography import x509
@@ -102,5 +103,7 @@ if __name__ == "__main__":
     contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     contexte.load_cert_chain(pem)
     serveur.socket = contexte.wrap_socket(serveur.socket, server_side=True)
+    clair = http.server.ThreadingHTTPServer(("0.0.0.0", 80), Echo)  # noqa: S104
+    threading.Thread(target=clair.serve_forever, daemon=True).start()
     print("pret", flush=True)
     serveur.serve_forever()

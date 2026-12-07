@@ -119,12 +119,17 @@ def test_prefixe_ou_suffixe_colle_jamais_autorise(texte: str) -> None:
 
 def test_decisions() -> None:
     conf = configuration()
-    assert decider(conf, "api.mistral.ai", 443).autorisee
-    assert decider(conf, "api.mistral.ai", 80).autorisee
-    assert decider(None, "api.mistral.ai", 443).raison.startswith("passe inconnue")
-    assert decider(conf, "140.82.112.3", 443).raison == "adresse IP directe interdite"
-    assert decider(conf, "api.mistral.ai", 22).raison == "port 22 interdit"
-    assert decider(conf, "interdit.example", 443).raison == "domaine non autorisé pour la passe"
+    assert decider(conf, "api.mistral.ai", 443, en_clair=False).autorisee
+    assert decider(conf, "api.mistral.ai", 80, en_clair=False).autorisee
+    assert decider(None, "api.mistral.ai", 443, en_clair=False).raison.startswith("passe inconnue")
+    assert (
+        decider(conf, "140.82.112.3", 443, en_clair=False).raison == "adresse IP directe interdite"
+    )
+    assert decider(conf, "api.mistral.ai", 22, en_clair=False).raison == "port 22 interdit"
+    assert (
+        decider(conf, "interdit.example", 443, en_clair=False).raison
+        == "domaine non autorisé pour la passe"
+    )
 
 
 @pytest.mark.parametrize(
@@ -138,7 +143,21 @@ def test_decisions() -> None:
     ],
 )
 def test_entete_host_doit_correspondre(entete: str, autorisee: bool) -> None:
-    assert decider(configuration(), "api.mistral.ai", 443, entete).autorisee is autorisee
+    assert (
+        decider(configuration(), "api.mistral.ai", 443, entete, en_clair=False).autorisee
+        is autorisee
+    )
+
+
+def test_aucun_secret_en_clair() -> None:
+    """R1 (recette n° 1) : une requête en clair vers un domaine porteur de secret est refusée."""
+    conf = configuration()
+    refus = decider(conf, "api.mistral.ai", 80, en_clair=True)
+    assert refus.raison == "requête en clair vers un domaine porteur de secret"
+    # Même sur le port 443 (HTTP en clair dans un tunnel), même chose.
+    assert not decider(conf, "api.mistral.ai", 443, en_clair=True).autorisee
+    # Un domaine sans secret reste joignable en clair.
+    assert decider(conf, "github.com", 80, en_clair=True).autorisee
 
 
 def test_injections_par_domaine_exact() -> None:
