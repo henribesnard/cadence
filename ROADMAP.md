@@ -41,7 +41,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
-| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⏸ Bloquée | #11 |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase B — Interface (sessions 09 à 13)
@@ -185,7 +185,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/07-escalades.md) |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 874c8eb, 77aa323, #11 | bloquée | EscaladeWorkflow (update `repondre` validée, relances 24 h / 72 h par minuteries, annulation), RecapitulatifWorkflow, décision `decisions/AAAA-MM-JJ-titre.md` consignée avant reprise puis réinjectée, notifieur SMTP + gabarits Jinja2 avec masquage, escalades de projet suspensives, ADR 0008 ; 539 tests (essai réel Mailpit), 5 jobs CI verts. **Bloquée** : `gitleaks` signale un JWT factice dans le commit intermédiaire 874c8eb ; réécriture de la branche ou `.gitleaksignore` (empreinte exacte) refusées à l'agent : décision du porteur. | [rapport](rapports/07-escalades.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
