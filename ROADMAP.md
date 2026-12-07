@@ -63,7 +63,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ⬜ À faire | |
-| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
 ## Phase D — Agents (sessions 17 à 21)
@@ -191,3 +191,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | d9297a7, 4213a2d, 5f77f6f, #5 | terminée | `main` intégrée deux fois (S-02 puis S-03) : jobs `integration` et `web` gardés, ADR web renuméroté 0005. Réserves D6 et typographie levées (données fictives cohérentes, liens de retour, espaces insécables). CI verte (6 jobs), PR fusionnable ; D1 à D5 et choix H05 laissés au porteur. | [rapport](rapports/10-design-maquettes.md) |
 | 2 | 2026-12-07 10:40 | Recette n° 2 | Claude Code / CLOUD | #5 (f5ade00), 6408dee | VALIDÉE AVEC RÉSERVES | Conflit résolu sans régression (job `integration` intact, ADR web en 0005) ; clone propre : lint, typage, 64 Vitest, build, 59 Playwright verts ; CI 6/6 verte. D6 et typographie levées ; D1 à D5 restent des suites. | [rapport](rapports/10-design-maquettes.recette.md) |
 | — | 2026-12-07 10:46 | Fusion | Claude Code / CLOUD (agent de recette) | #5 → 0a0aef9 (squash) | fusionnée | PR #5 fusionnée. H05 déjà levé ; S-11 attend encore S-09. Suites : D1 à D5 ; supprimer la branche `captures/10-design-maquettes` (H05 levé). | [rapport](rapports/10-design-maquettes.recette.md) |
+
+### S-15 — Runner de passes et proxy de sortie
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/15-bac-a-sable.md) |
