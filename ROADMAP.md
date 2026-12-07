@@ -155,3 +155,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | 257b113, 56f7e47, bab6336, 3cd67c5, #5 | terminée | Application `web/` (Vite, React, TS strict, Tailwind, shadcn/ui, TanStack, React Flow), jetons clair et sombre, composants, 12 écrans sur données fictives et catalogue ; 64 tests Vitest, 59 Playwright (axe-core sans violation, parcours escalade au clavier) ; CI verte avec job `web`. 48 captures en commentaire de la PR pour le jalon H05. | [rapport](rapports/10-design-maquettes.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #5 | en cours | Recette de la passe 1 en cours. | rapports/10-design-maquettes.recette.md |
