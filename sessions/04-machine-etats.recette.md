@@ -28,7 +28,7 @@ Puis rejouer depuis zéro les commandes d'installation et de test indiquées dan
 ## Essais négatifs
 
 - Envoyer un verdict à une session `PLANIFIEE` : erreur explicite.
-- Quatrième recette refusée : la session part en `BLOQUEE` avec une escalade demandée.
+- Troisième recette refusée : la session part en `BLOQUEE` avec une escalade demandée ; aucune quatrième recette sans décision humaine (lecture de RG-05 précisée le 2026-12-07).
 
 ## Démarrage et fin de session
 

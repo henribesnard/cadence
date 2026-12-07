@@ -163,7 +163,7 @@ Canaux : courriel, notification mobile (application ou ntfy), Slack ou Teams (we
 | RG-02 | L'agent de recette est distinct de tout agent ayant développé ou corrigé la session (instance et modèle ; fournisseur aussi si possible). |
 | RG-03 | L'agent de recette ne pousse que son rapport ; tout autre commit invalide la recette. |
 | RG-04 | Seul l'Orchestrateur fusionne, après revérification des conditions de fusion. |
-| RG-05 | Une session a au plus 3 recettes refusées avant escalade (réglable). |
+| RG-05 | Une session a au plus 3 recettes refusées (réglable) : le 3e refus fait passer la session en `BLOQUÉE` avec une escalade ; aucune nouvelle recette n'est lancée sans décision humaine, et une réponse consignée remet le compteur à 0. *(Précision du 2026-12-07.)* |
 | RG-06 | Une passe dépassant sa durée maximale (défaut 3 h) est arrêtée et comptée en échec. Deux échecs techniques consécutifs → changement d'agent ; trois → escalade. |
 | RG-07 | Aucune passe n'est lancée si le coût engagé plus le coût estimé de la passe dépasse le budget. |
 | RG-08 | Aucun test ne peut être désactivé, ignoré ou supprimé pour obtenir une CI verte ; l'Orchestrateur compare le nombre de tests avant et après chaque PR. |
