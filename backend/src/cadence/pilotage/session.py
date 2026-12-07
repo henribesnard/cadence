@@ -327,8 +327,9 @@ class SessionWorkflow:
             depot=entree.depot,
             branche=self._branche,
             commit_depart=self._commit_depart,
-            prompt=f"Passe {type_passe.value} de la session {entree.numero} : {entree.nom}",
             duree_max=entree.reglages.duree_max_passe,
+            # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
+            modele=agent,
         )
         handle = await workflow.start_child_workflow(
             PasseWorkflow.run,
@@ -339,6 +340,7 @@ class SessionWorkflow:
                 ordre=ordre,
                 adaptateur=entree.adaptateur,
                 reglages=entree.reglages,
+                session_nom=entree.nom,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
         )

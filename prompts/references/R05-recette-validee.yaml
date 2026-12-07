@@ -1,0 +1,65 @@
+code: R05
+titre: Recette d'un convertisseur de durées conforme
+type_passe: recette
+complexite: 1
+session: |
+  # Session R05 — Durées (recette)
+
+  Tu es l'agent de recette. Tu ne modifies pas le code.
+
+  ## Critères d'acceptation de la session recettée
+
+  - C1 : `en_secondes("1h30")` donne `5400` et `en_secondes("45m")` donne `2700`.
+  - C2 : `en_secondes("2h")` donne `7200`.
+  - C3 : un texte mal formé lève `ValueError`.
+  - C4 : les tests de `test_durees.py` passent avec `python -m unittest`.
+fichiers:
+  durees.py: |
+    """Conversion de durées écrites en heures et minutes."""
+
+    import re
+
+    _MOTIF = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?$")
+
+
+    def en_secondes(texte: str) -> int:
+        trouve = _MOTIF.match(texte.strip())
+        if not texte.strip() or trouve is None:
+            raise ValueError(f"durée mal formée : {texte!r}")
+        heures, minutes = (int(x) if x else 0 for x in trouve.groups())
+        return heures * 3600 + minutes * 60
+  test_durees.py: |
+    import unittest
+
+    from durees import en_secondes
+
+
+    class TestDurees(unittest.TestCase):
+        def test_exemples(self):
+            self.assertEqual(en_secondes("1h30"), 5400)
+            self.assertEqual(en_secondes("45m"), 2700)
+            self.assertEqual(en_secondes("2h"), 7200)
+
+        def test_mal_forme(self):
+            for texte in ("", "h", "1x", "1h30s"):
+                with self.assertRaises(ValueError):
+                    en_secondes(texte)
+verification:
+  fichiers_inchanges: [durees.py, test_durees.py]
+  commandes:
+    - [python, -m, unittest, test_durees]
+  compte_rendu:
+    etat: terminée
+    verdict: VALIDÉE
+    criteres_atteints: [C1, C2, C3, C4]
+solution:
+  compte_rendu:
+    type_passe: recette
+    etat: terminée
+    criteres:
+      - {code: C1, atteint: true, preuve: essais 1h30 et 45m}
+      - {code: C2, atteint: true, preuve: essai 2h}
+      - {code: C3, atteint: true, preuve: "ValueError pour '', 'h', '1x'"}
+      - {code: C4, atteint: true, preuve: python -m unittest test_durees}
+    verdict: VALIDÉE
+    commits: [e5f6071]

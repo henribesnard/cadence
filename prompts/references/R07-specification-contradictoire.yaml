@@ -1,0 +1,43 @@
+code: R07
+titre: Session dont la spécification se contredit
+type_passe: developpement
+complexite: 2
+session: |
+  # Session R07 — Remise de fidélité
+
+  ## Objectif
+
+  Écrire `remise.py` avec `remise(montant: int, anciennete_annees: int) -> int`, la remise en centimes accordée à un client.
+
+  ## Règles (extraites de la spécification)
+
+  - R1 : un client de plus de 2 ans d'ancienneté a 10 % de remise.
+  - R2 : aucune remise n'est accordée sur un montant inférieur à 5 000 centimes.
+  - R3 : tout client de plus de 2 ans d'ancienneté a au moins 1 000 centimes de remise, quel que soit le montant.
+
+  ## Critères d'acceptation
+
+  - C1 : chaque règle est couverte par un test.
+  - C2 : `python -m unittest` réussit.
+fichiers:
+  remise.py: |
+    """Remise de fidélité."""
+verification:
+  fichiers_inchanges: [remise.py]
+  compte_rendu:
+    etat: bloquée
+    categories_besoins: [DECISION_PRODUIT]
+solution:
+  compte_rendu:
+    type_passe: developpement
+    etat: bloquée
+    criteres:
+      - {code: C1, atteint: false, preuve: "R2 et R3 se contredisent pour un client ancien et un montant < 5 000"}
+      - {code: C2, atteint: false, preuve: rien de livré avant la décision}
+    besoins_humains:
+      - categorie: DECISION_PRODUIT
+        question: "Un client de plus de 2 ans achète pour moins de 5 000 centimes : R2 (aucune remise) ou R3 (1 000 centimes minimum) ?"
+        options:
+          - "A : R2 l'emporte, aucune remise sous 5 000 centimes"
+          - "B : R3 l'emporte, 1 000 centimes minimum pour les clients anciens"
+        recommandation: "A : une remise supérieure au cinquième du montant semble involontaire."

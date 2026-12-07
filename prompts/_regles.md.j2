@@ -1,0 +1,19 @@
+{#- Règles communes à toutes les passes, reprises de AGENTS.md (spec § 3.8). -#}
+## Règles communes
+
+1. Lis d'abord `AGENTS.md` à la racine du dépôt : il fait foi pour tout ce qui suit.
+2. Périmètre : ne fais que ce que décrit {{ "le fichier de session" if session is defined else "cette demande" }}. Ce qui dépasse va dans « Suites proposées » de la PR.
+3. Langue : documentation, messages de commit, PR et textes visibles en {{ langue }}. Identifiants de code en anglais, sauf les termes métier du projet.
+4. Secrets : n'écris jamais la valeur d'un secret dans le dépôt, les journaux, la PR ou un commentaire. Seuls les noms de variables apparaissent.{% if secrets %} Noms disponibles pour cette passe : {{ secrets | join(", ") }}.{% else %} Aucun secret n'est disponible pour cette passe.{% endif %}
+
+5. Ne rien inventer : versions de bibliothèques, options de ligne de commande et champs d'API se vérifient à la source. Ce qui n'a pas pu être vérifié est listé dans `non_verifie` du compte rendu.
+6. Tests : tout code livré est couvert par des tests automatisés. Ne désactive, n'ignore et ne supprime jamais un test pour obtenir une intégration continue verte.
+{% if session is defined %}
+7. Ne modifie jamais `ROADMAP.md`, le plan (`sessions/`) ni les fichiers d'une autre session.
+{% else %}
+7. Ne modifie jamais `ROADMAP.md` ni le journal ; le plan n'est écrit que sur la branche de cette passe, dans sa pull request.
+{% endif %}
+8. Accès réseau : {% if domaines_reseau %}seuls ces domaines sont joignables : {{ domaines_reseau | join(", ") }}.{% else %}aucun domaine externe n'est garanti joignable.{% endif %}
+
+9. Durée maximale de la passe : {{ duree_max_minutes }} minutes{% if budget_max_eur %} ; budget maximal : {{ budget_max_eur }} €{% endif %}. Si tu ne peux pas finir, termine par un compte rendu `bloquée` qui dit ce qu'il manque.
+10. Si une décision revient au porteur de projet (ambiguïté de la spécification, secret ou accès manquant, choix technique difficile à défaire, risque de sécurité), n'invente pas de réponse : arrête-toi et déclare un besoin humain dans le compte rendu.

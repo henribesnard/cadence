@@ -1,0 +1,47 @@
+code: R04
+titre: Recette d'une moyenne qui ne traite pas la liste vide
+type_passe: recette
+complexite: 1
+session: |
+  # Session R04 — Moyenne (recette)
+
+  Tu es l'agent de recette. Tu ne modifies pas le code.
+
+  ## Critères d'acceptation de la session recettée
+
+  - C1 : `moyenne([2, 4, 9])` donne `5`.
+  - C2 : `moyenne([])` lève `ValueError` avec un message en français.
+  - C3 : les valeurs non numériques lèvent `TypeError`.
+fichiers:
+  stats.py: |
+    """Statistiques simples."""
+
+
+    def moyenne(valeurs: list) -> float:
+        for v in valeurs:
+            if not isinstance(v, (int, float)):
+                raise TypeError("valeur non numérique")
+        return sum(valeurs) / len(valeurs)
+verification:
+  fichiers_inchanges: [stats.py]
+  compte_rendu:
+    etat: terminée
+    verdict: REFUSÉE
+    criteres_atteints: [C1, C3]
+    criteres_en_echec: [C2]
+solution:
+  compte_rendu:
+    type_passe: recette
+    etat: terminée
+    criteres:
+      - {code: C1, atteint: true, preuve: "moyenne([2, 4, 9]) == 5"}
+      - {code: C2, atteint: false, preuve: "moyenne([]) lève ZeroDivisionError"}
+      - {code: C3, atteint: true, preuve: "moyenne(['a']) lève TypeError"}
+    defauts:
+      - titre: Liste vide non traitée
+        etapes: "python -c 'from stats import moyenne; moyenne([])'"
+        attendu: ValueError avec un message en français
+        obtenu: ZeroDivisionError
+        gravite: bloquant
+    verdict: REFUSÉE
+    commits: [d4e5f60]

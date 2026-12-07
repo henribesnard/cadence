@@ -17,6 +17,7 @@ activités : `workflow.now()` et les minuteries de Temporal seulement.
 """
 
 import asyncio
+import dataclasses
 from datetime import timedelta
 from typing import Any
 
@@ -29,6 +30,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.types import (
         CloturePasse,
+        DemandePrompt,
         EntreePasse,
         Issue,
         IssuePasse,
@@ -36,6 +38,7 @@ with workflow.unsafe.imports_passed_through():
         OuverturePasse,
         SuiviPasse,
     )
+    from cadence.prompts.gabarits import PromptRendu
 
 COURTE = timedelta(minutes=1)
 """Durée maximale d'une tentative d'activité courte (base, dépôt, appel d'adaptateur)."""
@@ -60,8 +63,28 @@ class PasseWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreePasse) -> IssuePasse:
-        ordre = entree.ordre
         reglages = entree.reglages
+        rendu: PromptRendu = await workflow.execute_activity(
+            "rendre_prompt",
+            DemandePrompt(
+                type_passe=entree.ordre.type_passe,
+                depot=entree.ordre.depot,
+                session_numero=entree.ordre.session_numero,
+                session_nom=entree.session_nom,
+                branche=entree.ordre.branche,
+                numero_passe=entree.numero_passe,
+                duree_max=entree.ordre.duree_max,
+                commit_depart=entree.ordre.commit_depart,
+                secrets=entree.ordre.secrets_disponibles,
+                domaines_reseau=entree.ordre.domaines_reseau,
+                fichiers_prioritaires=entree.ordre.fichiers_prioritaires,
+            ),
+            result_type=PromptRendu,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        ordre = dataclasses.replace(entree.ordre, prompt=rendu.texte)
+        entree = dataclasses.replace(entree, ordre=ordre)
         await workflow.execute_activity(
             "ouvrir_passe",
             OuverturePasse(
@@ -75,6 +98,10 @@ class PasseWorkflow:
                 debut=workflow.now(),
                 evenement_id=self._nouvel_id(),
                 commit_debut=ordre.commit_depart,
+                gabarit=rendu.gabarit,
+                gabarit_version=rendu.version,
+                prompt=rendu.texte,
+                modele=ordre.modele or ordre.agent,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,

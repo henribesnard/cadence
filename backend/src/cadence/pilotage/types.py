@@ -143,6 +143,25 @@ class EntreePasse:
     ordre: OrdreDePasse
     adaptateur: str = "simule"
     reglages: Reglages = field(default_factory=Reglages)
+    session_nom: str = ""
+    """Nom de la session, pour le prompt rendu (`spec` § 3.8)."""
+
+
+@dataclass(frozen=True)
+class DemandePrompt:
+    """Entrée de l'activité `rendre_prompt` : de quoi rendre l'ordre d'une passe."""
+
+    type_passe: TypePasse
+    depot: str
+    session_numero: str
+    session_nom: str
+    branche: str
+    numero_passe: int
+    duree_max: timedelta
+    commit_depart: str | None = None
+    secrets: tuple[str, ...] = ()
+    domaines_reseau: tuple[str, ...] = ()
+    fichiers_prioritaires: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -206,6 +225,10 @@ class OuverturePasse:
     evenement_id: uuid.UUID
     """Identifiant de l'événement `passe.lancee`, écrit dans la même transaction."""
     commit_debut: str | None = None
+    gabarit: str | None = None
+    gabarit_version: str | None = None
+    prompt: str | None = None
+    modele: str | None = None
 
 
 @dataclass(frozen=True)

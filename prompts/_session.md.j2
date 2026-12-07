@@ -1,0 +1,28 @@
+{#- Contexte commun aux passes d'une session. -#}
+## Contexte
+
+- Projet : {{ projet_nom }} (dépôt `{{ depot }}`)
+- Session {{ session.numero }} : {{ session.nom }}
+- Fichier de session : `{{ session.fichier }}` (seul périmètre ; les sections de la spécification qu'il cite font foi pour le fond)
+- Branche : `{{ branche }}`{% if commit_depart %}, partie du commit `{{ commit_depart }}`{% endif %}
+
+{% if pr_numero %}
+- Pull request : #{{ pr_numero }}
+{% endif %}
+- Passe n° {{ numero_passe }}
+{% if fichiers_prioritaires %}
+
+Fichiers à lire en priorité :
+
+{% for f in fichiers_prioritaires %}
+- `{{ f }}`
+{% endfor %}
+{% endif %}
+{% if decisions %}
+
+Décisions du porteur de projet à appliquer :
+
+{% for d in decisions %}
+- `{{ d }}`
+{% endfor %}
+{% endif %}

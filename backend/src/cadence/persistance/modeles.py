@@ -280,6 +280,14 @@ class Passe(Base):
     jetons_entree: Mapped[int | None]
     jetons_sortie: Mapped[int | None]
     motif_echec: Mapped[str | None] = mapped_column(Text)
+    gabarit: Mapped[str | None] = mapped_column(
+        String(40), comment="Gabarit de l'ordre de passe (spec § 3.8), ex. developpement."
+    )
+    gabarit_version: Mapped[str | None] = mapped_column(
+        String(80), comment="Empreinte sha256 du gabarit et de ses parties incluses."
+    )
+    prompt: Mapped[str | None] = mapped_column(Text, comment="Prompt rendu remis à l'agent.")
+    modele: Mapped[str | None] = mapped_column(String(200), comment="Modèle utilisé par la passe.")
 
 
 class Verdict(Base):
