@@ -186,6 +186,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 22f0710, 350ca42, #12 (remplace #11) | terminée | EscaladeWorkflow (update `repondre` validée, relances 24 h / 72 h par minuteries, annulation), RecapitulatifWorkflow, décision `decisions/AAAA-MM-JJ-titre.md` consignée avant reprise puis réinjectée, notifieur SMTP + gabarits Jinja2 avec masquage, escalades de projet suspensives, ADR 0008 ; 539 tests (essai réel Mailpit), CI 6/6 verte. PR #11 fermée : faux positif `gitleaks` (JWT factice) sur un commit intermédiaire ; contenu reporté en un commit sur `session/07-escalades-v2` (décision du pilote, sans réécriture d'historique). Recette à lancer. | [rapport](rapports/07-escalades.md) |
+| 1 | 2026-12-07 21:02 | Recette n° 1 | Claude Code / CLOUD | #12 (350ca42) | en cours | Passe ouverte. | [rapport](rapports/07-escalades.recette.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
