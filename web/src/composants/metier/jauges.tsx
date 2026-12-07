@@ -24,7 +24,7 @@ const NIVEAUX: Record<
     barre: "bg-etat-alerte",
   },
   depasse: {
-    libelle: "Budget atteint : lancements suspendus",
+    libelle: "Budget atteint : lancements suspendus",
     icone: OctagonX,
     texte: "text-etat-critique-texte",
     barre: "bg-etat-critique",
@@ -115,7 +115,7 @@ export function BarreAvancement({
       <div
         role="img"
         aria-label={`Avancement : ${a.fusionnees} sessions fusionnées sur ${a.utiles}. ${presents
-          .map((e) => `${ETATS[e].libelleCourt} : ${a.parEtat[e]}`)
+          .map((e) => `${ETATS[e].libelleCourt} : ${a.parEtat[e]}`)
           .join(", ")}.`}
         className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
       >

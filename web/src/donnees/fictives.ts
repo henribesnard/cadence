@@ -57,7 +57,7 @@ export const AGENTS: Agent[] = [
     taux_validation: 0.78,
     cout_moyen_session_eur: 3.4,
     nb_passes: 41,
-    quota: "Crédit API : 62,40 € restants",
+    quota: "Crédit API : 62,40 € restants",
     budget_restant_eur: 62.4,
   },
   {
@@ -85,7 +85,7 @@ export const AGENTS: Agent[] = [
     taux_validation: 0.91,
     cout_moyen_session_eur: 2.1,
     nb_passes: 27,
-    quota: "Abonnement : 64 % de la fenêtre utilisée",
+    quota: "Abonnement : 64 % de la fenêtre utilisée",
     budget_restant_eur: null,
   },
   {
@@ -99,7 +99,7 @@ export const AGENTS: Agent[] = [
     taux_validation: 0.74,
     cout_moyen_session_eur: 1.2,
     nb_passes: 12,
-    quota: "Allocation : 38 % utilisée ce mois",
+    quota: "Allocation : 38 % utilisée ce mois",
     budget_restant_eur: null,
   },
   {
@@ -113,7 +113,7 @@ export const AGENTS: Agent[] = [
     taux_validation: 0.69,
     cout_moyen_session_eur: 1.8,
     nb_passes: 9,
-    quota: "Clé plafonnée : 31,10 € restants",
+    quota: "Clé plafonnée : 31,10 € restants",
     budget_restant_eur: 31.1,
   },
   {
@@ -372,11 +372,11 @@ const JALONS: Jalon[] = [
 ];
 
 const RAISONS: Record<string, string> = {
-  "ag-claude-code": "Complexité 2 à 3 : meilleur taux de validation en première recette (91 %).",
-  "ag-devstral": "Complexité 2 : bon rapport coût et validation, crédit API disponible.",
-  "ag-mistral-large": "Complexité 3 et contexte long : modèle de plus haut niveau disponible.",
-  "ag-vibe": "Complexité 1 : allocation d'abonnement peu utilisée ce mois.",
-  "ag-qwen": "Complexité 1 : coût le plus bas parmi les modèles autorisés.",
+  "ag-claude-code": "Complexité 2 à 3 : meilleur taux de validation en première recette (91 %).",
+  "ag-devstral": "Complexité 2 : bon rapport coût et validation, crédit API disponible.",
+  "ag-mistral-large": "Complexité 3 et contexte long : modèle de plus haut niveau disponible.",
+  "ag-vibe": "Complexité 1 : allocation d'abonnement peu utilisée ce mois.",
+  "ag-qwen": "Complexité 1 : coût le plus bas parmi les modèles autorisés.",
 };
 
 function creerSession(g: Gabarit, projetId: string, index: number): Session {
@@ -479,7 +479,7 @@ function passesNominales(sessions: Session[]): Passe[] {
                       gravite: "MINEUR",
                       etapes: "Soumettre le formulaire vide.",
                       attendu: "Message en français.",
-                      obtenu: "« Required field ».",
+                      obtenu: "« Required field ».",
                     },
                   ]
                 : [],
@@ -512,11 +512,11 @@ function passesNominales(sessions: Session[]): Passe[] {
           obtenu: "FAC-2027-0043.",
         },
         {
-          titre: "Libellé « Invoice » resté en anglais dans l'export",
+          titre: "Libellé « Invoice » resté en anglais dans l'export",
           gravite: "MINEUR",
           etapes: "Exporter une facture.",
-          attendu: "« Facture ».",
-          obtenu: "« Invoice ».",
+          attendu: "« Facture ».",
+          obtenu: "« Invoice ».",
         },
       ],
     }),
@@ -551,7 +551,7 @@ function escaladesNominales(): Escalade[] {
         "L'agent a besoin d'une clé de test pour exécuter les tests d'intégration.",
         "Aucune clé n'est déclarée dans les accès du projet.",
       ],
-      question: "Comment voulez-vous débloquer le paiement en ligne ?",
+      question: "Comment voulez-vous débloquer le paiement en ligne ?",
       options: [
         {
           code: "A",
@@ -569,7 +569,7 @@ function escaladesNominales(): Escalade[] {
           code: "C",
           titre: "Retirer le paiement en ligne de la v1",
           consequences:
-            "La session 09 est abandonnée et le portail client n'affiche que les factures. Économie estimée : 9 €.",
+            "La session 09 est abandonnée et le portail client n'affiche que les factures. Économie estimée : 9 €.",
         },
       ],
       recommandation: "A",
@@ -585,13 +585,13 @@ function escaladesNominales(): Escalade[] {
       projet_id: PROJET_PRINCIPAL.id,
       session_numero: "08",
       categorie: "DECISION_PRODUIT",
-      titre: "Numérotation des factures : par année ou continue ?",
+      titre: "Numérotation des factures : par année ou continue ?",
       contexte: [
-        "La spécification exige une numérotation « chronologique et sans rupture ».",
+        "La spécification exige une numérotation « chronologique et sans rupture ».",
         "Elle ne précise pas si la séquence repart à 1 chaque année.",
         "La correction de la session 08 dépend de ce choix.",
       ],
-      question: "Quelle règle de numérotation appliquer ?",
+      question: "Quelle règle de numérotation appliquer ?",
       options: [
         {
           code: "A",
@@ -625,7 +625,7 @@ function escaladesNominales(): Escalade[] {
         "Au rythme actuel, le budget mensuel sera atteint dans environ 4 jours.",
         "À 100 %, aucune nouvelle passe ne sera lancée.",
       ],
-      question: "Que faire du budget de décembre ?",
+      question: "Que faire du budget de décembre ?",
       options: [
         {
           code: "A",
@@ -636,17 +636,17 @@ function escaladesNominales(): Escalade[] {
           code: "B",
           titre: "Garder 250 € et ralentir",
           consequences:
-            "Une seule session à la fois ; la livraison prend environ une semaine de plus.",
+            "Une seule session à la fois ; la livraison prend environ une semaine de plus.",
         },
         {
           code: "C",
           titre: "Exclure Mistral Large",
           consequences:
-            "Coût moyen par session réduit d'environ 20 % ; les sessions complexes passent sur Claude Code.",
+            "Coût moyen par session réduit d'environ 20 % ; les sessions complexes passent sur Claude Code.",
         },
       ],
       recommandation: "B",
-      bloque: "Rien pour l'instant ; les lancements s'arrêteront à 100 %.",
+      bloque: "Rien pour l'instant ; les lancements s'arrêteront à 100 %.",
       echeance: dans(60 * 48),
       etat: "OUVERTE",
       cree_le: ilYA(30),
@@ -664,7 +664,7 @@ function escaladesNominales(): Escalade[] {
         "Les écrans branchés attendent votre validation.",
         "Captures jointes à la PR.",
       ],
-      question: "Les maquettes conviennent-elles ?",
+      question: "Les maquettes conviennent-elles ?",
       options: [
         { code: "A", titre: "Valider", consequences: "Les sessions d'interface démarrent." },
         {
@@ -686,13 +686,13 @@ function escaladesNominales(): Escalade[] {
       projet_id: PROJET_PRINCIPAL.id,
       session_numero: "02",
       categorie: "CHOIX_TECHNIQUE",
-      titre: "PostgreSQL ou SQLite pour la v1 ?",
+      titre: "PostgreSQL ou SQLite pour la v1 ?",
       contexte: [
         "La spécification ne fixe pas le moteur de base.",
         "Le choix est difficile à défaire.",
         "La session 02 attend la réponse.",
       ],
-      question: "Quel moteur de base retenir ?",
+      question: "Quel moteur de base retenir ?",
       options: [
         {
           code: "A",
@@ -743,7 +743,7 @@ function evenementsNominaux(): Evenement[] {
       "11",
       "Développement de la session 11 lancé avec Claude Code (abonnement).",
     ),
-    e(2, 30, "BUDGET_SEUIL", "Orchestrateur", null, "Budget du mois à 82 % : escalade envoyée."),
+    e(2, 30, "BUDGET_SEUIL", "Orchestrateur", null, "Budget du mois à 82 % : escalade envoyée."),
     e(
       3,
       42,
@@ -758,7 +758,7 @@ function evenementsNominaux(): Evenement[] {
       "PASSE_TERMINEE",
       "Claude Code (abonnement)",
       "07",
-      "Développement de la session 07 terminé ; PR #12 prête.",
+      "Développement de la session 07 terminé ; PR #12 prête.",
       2.35,
     ),
     e(
@@ -769,14 +769,14 @@ function evenementsNominaux(): Evenement[] {
       "10",
       "Développement de la session 10 lancé avec Devstral Medium.",
     ),
-    e(6, 87, "VERDICT", "Devstral Medium", "15", "Recette validée : session 15 à fusionner.", 1.3),
+    e(6, 87, "VERDICT", "Devstral Medium", "15", "Recette validée : session 15 à fusionner.", 1.3),
     e(
       7,
       95,
       "ESCALADE_OUVERTE",
       "Orchestrateur",
       "08",
-      "Question au porteur : règle de numérotation des factures.",
+      "Question au porteur : règle de numérotation des factures.",
     ),
     e(
       8,
@@ -784,7 +784,7 @@ function evenementsNominaux(): Evenement[] {
       "ESCALADE_OUVERTE",
       "Orchestrateur",
       "09",
-      "Accès manquant : clé de test du prestataire de paiement.",
+      "Accès manquant : clé de test du prestataire de paiement.",
     ),
     e(
       9,
@@ -792,7 +792,7 @@ function evenementsNominaux(): Evenement[] {
       "PASSE_TERMINEE",
       "Mistral Large",
       "09",
-      "Session 09 bloquée : clé de test absente.",
+      "Session 09 bloquée : clé de test absente.",
       1.7,
     ),
     e(
@@ -801,7 +801,7 @@ function evenementsNominaux(): Evenement[] {
       "VERDICT",
       "Claude Code (abonnement)",
       "08",
-      "Recette refusée : 2 défauts bloquants.",
+      "Recette refusée : 2 défauts bloquants.",
       1.9,
     ),
     e(
@@ -810,11 +810,11 @@ function evenementsNominaux(): Evenement[] {
       "PASSE_TERMINEE",
       "Devstral Medium",
       "08",
-      "Développement de la session 08 terminé ; PR #13 prête.",
+      "Développement de la session 08 terminé ; PR #13 prête.",
       4.6,
     ),
-    e(12, 1320, "JALON_LEVE", "Porteur", null, "Jalon H02 levé : maquettes validées."),
-    e(13, 1500, "FUSION", "Orchestrateur", "06", "PR #10 fusionnée : session 06 terminée."),
+    e(12, 1320, "JALON_LEVE", "Porteur", null, "Jalon H02 levé : maquettes validées."),
+    e(13, 1500, "FUSION", "Orchestrateur", "06", "PR #10 fusionnée : session 06 terminée."),
     e(14, 1510, "CI", "GitHub", "06", "CI verte sur main après la fusion de la session 06."),
     e(
       15,
@@ -822,11 +822,11 @@ function evenementsNominaux(): Evenement[] {
       "VERDICT",
       "Claude Code (abonnement)",
       "06",
-      "Recette validée avec réserves : 1 défaut mineur.",
+      "Recette validée avec réserves : 1 défaut mineur.",
       1.4,
     ),
-    e(16, 2900, "FUSION", "Orchestrateur", "05", "PR #8 fusionnée : session 05 terminée."),
-    e(17, 3400, "FUSION", "Orchestrateur", "04", "PR #6 fusionnée : session 04 terminée."),
+    e(16, 2900, "FUSION", "Orchestrateur", "05", "PR #8 fusionnée : session 05 terminée."),
+    e(17, 3400, "FUSION", "Orchestrateur", "04", "PR #6 fusionnée : session 04 terminée."),
   ];
 }
 
@@ -930,7 +930,7 @@ function jeuExtreme(): JeuDeDonnees {
       numero,
       nom:
         i % 5 === 0
-          ? `Session au titre volontairement très long pour vérifier que rien ne déborde : gestion des remises, des acomptes et des avoirs partiels n° ${i + 1}`
+          ? `Session au titre volontairement très long pour vérifier que rien ne déborde : gestion des remises, des acomptes et des avoirs partiels n° ${i + 1}`
           : `Module ${i + 1}`,
       phase: `${String.fromCharCode(65 + Math.floor(i / 34))} — Lot ${Math.floor(i / 34) + 1}`,
       etat,
@@ -939,7 +939,23 @@ function jeuExtreme(): JeuDeDonnees {
       ...(etat === "PLANIFIEE" || etat === "PRETE" ? {} : { pr: 100 + i }),
     };
   });
-  const sessions = gabarits.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i));
+  const brutes = gabarits.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i));
+  // Une passe en cours par session en développement ou en recette, pour des chiffres cohérents.
+  const agentsActifs = AGENTS.filter((a) => !a.exclu).map((a) => a.id);
+  const passes: Passe[] = brutes
+    .filter((s) => s.etat === "EN_DEVELOPPEMENT" || s.etat === "EN_RECETTE")
+    .map((s, i) =>
+      passe(
+        s.numero,
+        1,
+        s.etat === "EN_RECETTE" ? "RECETTE" : "DEVELOPPEMENT",
+        agentsActifs[i % agentsActifs.length] ?? "ag-devstral",
+        10 + ((i * 17) % 170),
+        null,
+        arrondi(0.4 + tirage() * 4),
+      ),
+    );
+  const sessions = coutsParSession(brutes, passes);
   const premiere = base.escalades[0];
   const escalades: Escalade[] = premiere
     ? Array.from({ length: 12 }, (_, i) => ({
@@ -947,7 +963,7 @@ function jeuExtreme(): JeuDeDonnees {
         id: `es-x-${i}`,
         titre:
           i === 0
-            ? "Escalade au titre exceptionnellement long pour éprouver la mise en page : faut-il conserver la compatibilité avec l'ancien format d'export comptable des factures émises avant la migration ?"
+            ? "Escalade au titre exceptionnellement long pour éprouver la mise en page : faut-il conserver la compatibilité avec l'ancien format d'export comptable des factures émises avant la migration ?"
             : `${premiere.titre} (${i + 1})`,
         echeance: i % 4 === 0 ? ilYA(60 * (i + 1)) : premiere.echeance,
       }))
@@ -964,6 +980,7 @@ function jeuExtreme(): JeuDeDonnees {
       PROJET_SECONDAIRE,
     ],
     sessions,
+    passes,
     escalades,
     couts: coutsNominaux(30, 1.4),
   };

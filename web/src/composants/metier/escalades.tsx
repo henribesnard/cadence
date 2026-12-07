@@ -92,13 +92,13 @@ export function CarteEscalade({
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
         <p className="min-w-0 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">En attente :</span> {escalade.bloque}
+          <span className="font-medium text-foreground">En attente :</span> {escalade.bloque}
         </p>
         <Button asChild size="sm">
           <Link to="/escalades/$escaladeId" params={{ escaladeId: escalade.id }}>
             Répondre
             <ArrowRight aria-hidden="true" />
-            <span className="sr-only"> : {escalade.titre}</span>
+            <span className="sr-only"> : {escalade.titre}</span>
           </Link>
         </Button>
       </div>
@@ -216,7 +216,7 @@ export function FormulaireReponse({
           {enCours ? "Envoi…" : "Envoyer la réponse"}
         </Button>
         <span className="text-xs text-muted-foreground">
-          Option retenue : <strong className="text-foreground">{option}</strong>
+          Option retenue : <strong className="text-foreground">{option}</strong>
         </span>
       </div>
     </form>

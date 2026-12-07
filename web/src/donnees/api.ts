@@ -139,7 +139,7 @@ export const api = {
         type: "ESCALADE_REPONDUE",
         acteur: "Porteur",
         session_numero: escalade.session_numero,
-        resume: `Réponse enregistrée : ${escalade.titre}.`,
+        resume: `Réponse enregistrée : ${escalade.titre}.`,
         cout_eur: null,
       });
       return escalade;

@@ -70,7 +70,7 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
             <FolderGit2 aria-hidden="true" className="size-4" />
           </span>
           {replie ? (
-            <span className="sr-only">Projet {courant?.nom} : changer de projet</span>
+            <span className="sr-only">Projet {courant?.nom} : changer de projet</span>
           ) : (
             <>
               <span className="min-w-0 flex-1">

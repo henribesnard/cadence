@@ -122,7 +122,7 @@ export function EcranAgents() {
         <EtatVide
           icone={Bot}
           titre="Aucun agent disponible"
-          description="Déclarez au moins une clé d'API ou un abonnement dans les réglages : le catalogue des modèles se construit à partir de vos accès."
+          description="Déclarez au moins une clé d'API ou un abonnement dans les réglages : le catalogue des modèles se construit à partir de vos accès."
           action={
             <Button asChild variant="outline">
               <Link to="/reglages">Déclarer un accès</Link>

@@ -102,7 +102,7 @@ export function DialogueRaccourcis() {
   const lignes: { touches: string[]; action: string }[] = [
     { touches: ["Ctrl", "K"], action: "Ouvrir la palette de commandes (⌘ K sur Mac)" },
     { touches: ["?"], action: "Afficher cette aide" },
-    ...NAVIGATION.map((n) => ({ touches: ["g", n.touche], action: `Aller à : ${n.libelle}` })),
+    ...NAVIGATION.map((n) => ({ touches: ["g", n.touche], action: `Aller à : ${n.libelle}` })),
     { touches: ["Échap"], action: "Fermer un panneau ou une fenêtre" },
     { touches: ["↑", "↓"], action: "Changer d'option dans une escalade" },
   ];

@@ -120,8 +120,13 @@ export function ContenuFicheSession({
     return (
       <EtatErreur
         titre={`Session ${numero} introuvable`}
-        description="Elle a peut-être été retirée du plan. Revenez à la liste des sessions."
+        description="Elle a peut-être été retirée du plan ou le lien est ancien."
         onReessayer={() => void requete.refetch()}
+        action={
+          <Button asChild size="sm">
+            <Link to="/sessions">Toutes les sessions</Link>
+          </Button>
+        }
       />
     );
   }
@@ -139,7 +144,7 @@ export function ContenuFicheSession({
   const urlDepot = `https://github.com/${projet?.depot ?? ""}`;
 
   const simuler = (texte: string) => {
-    setMessage(`${texte} — maquette : l'action sera branchée sur l'API à la session 12.`);
+    setMessage(`${texte} — maquette : l'action sera branchée sur l'API à la session 12.`);
   };
 
   return (
@@ -253,7 +258,7 @@ export function ContenuFicheSession({
           <Section titre="Dépendances">
             {session.dependances.length === 0 && session.jalons.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Aucune : la session peut démarrer dès le début du projet.
+                Aucune : la session peut démarrer dès le début du projet.
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -284,7 +289,7 @@ export function ContenuFicheSession({
             )}
             {debloque.length > 0 ? (
               <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-                Débloque : {debloque.map((s) => s.numero).join(", ")}
+                Débloque : {debloque.map((s) => s.numero).join(", ")}
               </p>
             ) : null}
           </Section>
@@ -367,7 +372,7 @@ export function ContenuFicheSession({
                   <DropdownMenuRadioGroup
                     value={session.modele_choisi?.agent_id ?? ""}
                     onValueChange={(v) => {
-                      simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
+                      simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
                     }}
                   >
                     {agents

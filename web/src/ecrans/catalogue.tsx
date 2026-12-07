@@ -92,7 +92,7 @@ export function EcranCatalogue() {
     <div className="space-y-8">
       <EnTeteEcran
         titre="Catalogue des composants"
-        description="Système de design de Cadence : jetons, états et composants, en thème clair et sombre. Référence pour toutes les sessions d'interface (docs/DESIGN.md)."
+        description="Système de design de Cadence : jetons, états et composants, en thème clair et sombre. Référence pour toutes les sessions d'interface (docs/DESIGN.md)."
       />
 
       <Bloc
@@ -135,8 +135,8 @@ export function EcranCatalogue() {
             <p className="text-base font-semibold">Titre de section · 16 px</p>
             <p className="text-sm">Texte courant · 14 px, Inter</p>
             <p className="text-xs text-muted-foreground">Texte secondaire · 12 px</p>
-            <p className="chiffres text-sm">Chiffres tabulaires : 1 234,50 € · 1 h 12</p>
-            <p className="font-mono text-sm">Code et identifiants : session/08-numerotation</p>
+            <p className="chiffres text-sm">Chiffres tabulaires : 1 234,50 € · 1 h 12</p>
+            <p className="font-mono text-sm">Code et identifiants : session/08-numerotation</p>
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap gap-3">
@@ -162,8 +162,8 @@ export function EcranCatalogue() {
               ))}
             </div>
             <p className="text-sm text-muted-foreground">
-              Transitions : 150 ms (rapide) et 200 ms (normale). Pulsation lente de l'état « En
-              développement ». Animations réduites si le système le demande.
+              Transitions : 150 ms (rapide) et 200 ms (normale). Pulsation lente de l'état « En
+              développement ». Animations réduites si le système le demande.
             </p>
           </div>
         </div>
@@ -207,7 +207,7 @@ export function EcranCatalogue() {
       {escalade ? (
         <Bloc
           titre="Carte d'escalade et options"
-          description="Options en cartes avec conséquences, recommandation mise en avant ; flèches pour changer d'option."
+          description="Options en cartes avec conséquences, recommandation mise en avant ; flèches pour changer d'option."
         >
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <CarteEscalade escalade={escalade} />
@@ -308,7 +308,7 @@ export function EcranCatalogue() {
             setPanneau(false);
           }}
           titre="Panneau latéral"
-          description="Détail sans quitter l'écran ; Échap pour fermer."
+          description="Détail sans quitter l'écran ; Échap pour fermer."
         >
           <p className="text-sm text-muted-foreground">Contenu du panneau.</p>
         </PanneauLateral>

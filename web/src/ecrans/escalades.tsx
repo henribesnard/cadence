@@ -100,7 +100,7 @@ export function EcranEscalades() {
                       </div>
                       <p className="mt-1.5 text-sm font-semibold break-words">{e.titre}</p>
                       <p className="mt-1 text-sm">
-                        <span className="text-muted-foreground">Réponse : </span>
+                        <span className="text-muted-foreground">Réponse : </span>
                         {e.reponse}
                       </p>
                       <p className="mt-1 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">

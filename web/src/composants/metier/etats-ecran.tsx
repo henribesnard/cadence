@@ -41,11 +41,14 @@ export function EtatErreur({
   titre = "Impossible de charger ces données",
   description,
   onReessayer,
+  action,
   className,
 }: {
   titre?: string;
   description: string;
   onReessayer?: () => void;
+  /** Lien de sortie (ex. retour à la liste) quand réessayer ne suffit pas. */
+  action?: ReactNode;
   className?: string;
 }) {
   return (
@@ -70,6 +73,7 @@ export function EtatErreur({
           Réessayer
         </Button>
       ) : null}
+      {action}
     </div>
   );
 }

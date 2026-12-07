@@ -104,7 +104,11 @@ export function EcranVueEnsemble() {
         description={
           <>
             Dépôt <span className="font-mono text-xs">{p.depot}</span> · {listeSessions.length}{" "}
-            sessions · {formaterPourcent(avancement.ratio)} fusionnées
+            sessions
+            {avancement.parEtat.ABANDONNEE > 0
+              ? ` dont ${avancement.parEtat.ABANDONNEE} abandonnée${avancement.parEtat.ABANDONNEE > 1 ? "s" : ""}`
+              : ""}{" "}
+            · {formaterPourcent(avancement.ratio)} des sessions utiles fusionnées
           </>
         }
         action={
@@ -148,7 +152,7 @@ export function EcranVueEnsemble() {
             <EtatVide
               icone={Network}
               titre="Pas encore de plan"
-              description="Déposez la spécification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
+              description="Déposez la spécification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
             />
           ) : (
             <div className="space-y-5">
@@ -158,6 +162,7 @@ export function EcranVueEnsemble() {
                 </span>
                 <span className="text-sm text-muted-foreground">
                   sessions fusionnées sur {avancement.utiles}
+                  {avancement.parEtat.ABANDONNEE > 0 ? " (hors abandonnées)" : ""}
                 </span>
               </p>
               <BarreAvancement sessions={listeSessions} />
@@ -225,7 +230,7 @@ export function EcranVueEnsemble() {
               titre="Aucune passe en cours"
               description={
                 p.marche === "EN_PAUSE"
-                  ? "Le projet est en pause : reprenez-le pour relancer les agents."
+                  ? "Le projet est en pause : reprenez-le pour relancer les agents."
                   : "Les prochaines passes démarreront dès qu'une session sera prête."
               }
             />

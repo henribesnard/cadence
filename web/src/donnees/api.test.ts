@@ -53,6 +53,10 @@ describe("scénarios de données", () => {
     expect(() => cheminCritique(jeu.sessions)).not.toThrow();
     const p = jeu.projets[0]!;
     expect(p.cout_engage_eur).toBeGreaterThan(p.budget_total_eur);
+    const actives = jeu.sessions.filter(
+      (s) => s.etat === "EN_DEVELOPPEMENT" || s.etat === "EN_RECETTE",
+    );
+    expect(jeu.passes.filter((x) => x.etat === "EN_COURS")).toHaveLength(actives.length);
   });
   it("vide : aucune session ni escalade", () => {
     const jeu = creerJeu("vide");

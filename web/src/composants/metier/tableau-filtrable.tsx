@@ -143,7 +143,7 @@ export function TableauFiltrable<T>({
           />
           <Input
             type="search"
-            aria-label={`Rechercher dans : ${libelle}`}
+            aria-label={`Rechercher dans : ${libelle}`}
             placeholder="Rechercher…"
             value={recherche}
             onChange={(e) => {

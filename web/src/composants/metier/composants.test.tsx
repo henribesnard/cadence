@@ -91,7 +91,7 @@ describe("JaugeBudget", () => {
       </div>,
     );
     const jauge = screen.getByRole("meter", { name: "Ce mois-ci" });
-    expect(jauge.getAttribute("aria-valuetext")).toMatch(/Budget atteint : lancements suspendus/);
+    expect(jauge.getAttribute("aria-valuetext")).toMatch(/Budget atteint\s: lancements suspendus/);
   });
 });
 

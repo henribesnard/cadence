@@ -135,10 +135,10 @@ export function resumerVerdict(verdict: Verdict): string {
   const mineurs = verdict.defauts.length - bloquants;
   const base = LIBELLES_VERDICT[verdict.valeur];
   if (verdict.valeur === "REFUSEE" && bloquants > 0) {
-    return `${base} : ${bloquants} défaut${bloquants > 1 ? "s" : ""} bloquant${bloquants > 1 ? "s" : ""}`;
+    return `${base} : ${bloquants} défaut${bloquants > 1 ? "s" : ""} bloquant${bloquants > 1 ? "s" : ""}`;
   }
   if (verdict.valeur === "VALIDEE_AVEC_RESERVES" && mineurs > 0) {
-    return `${base} : ${mineurs} défaut${mineurs > 1 ? "s" : ""} mineur${mineurs > 1 ? "s" : ""}`;
+    return `${base} : ${mineurs} défaut${mineurs > 1 ? "s" : ""} mineur${mineurs > 1 ? "s" : ""}`;
   }
   return base;
 }

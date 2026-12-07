@@ -56,8 +56,13 @@ export function EcranEscalade() {
     return (
       <EtatErreur
         titre="Escalade introuvable"
-        description="Elle a peut-être été annulée."
+        description="Elle a peut-être été annulée ou le lien est ancien."
         onReessayer={() => void refetch()}
+        action={
+          <Button asChild size="sm">
+            <Link to="/escalades">Toutes les escalades</Link>
+          </Button>
+        }
       />
     );
   }
@@ -118,7 +123,7 @@ export function EcranEscalade() {
         <p className="mt-3 flex items-start gap-2 rounded-lg bg-muted/60 p-2.5 text-sm">
           <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>
-            <span className="font-medium">En attendant votre réponse : </span>
+            <span className="font-medium">En attendant votre réponse : </span>
             {escalade.bloque}
           </span>
         </p>
@@ -150,7 +155,7 @@ export function EcranEscalade() {
             {repondre.isError ? (
               <EtatErreur
                 className="mt-4"
-                description="La réponse n'a pas été enregistrée. Votre saisie est conservée : réessayez."
+                description="La réponse n'a pas été enregistrée. Votre saisie est conservée : réessayez."
               />
             ) : null}
           </>

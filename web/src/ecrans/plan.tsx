@@ -165,7 +165,7 @@ export function EcranPlan() {
     <div className="flex h-full flex-col gap-4">
       <EnTeteEcran
         titre="Plan"
-        description={`${sessions.length} sessions et leurs dépendances. Le chemin critique est surligné ; sélectionnez une session pour ouvrir sa fiche.`}
+        description={`${sessions.length} sessions et leurs dépendances. Le chemin critique est surligné ; sélectionnez une session pour ouvrir sa fiche.`}
         action={
           <div
             role="group"

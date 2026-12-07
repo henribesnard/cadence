@@ -48,13 +48,13 @@ describe("resumerVerdict", () => {
           { ...defaut, gravite: "MINEUR" },
         ],
       }),
-    ).toBe("Recette refusée : 2 défauts bloquants");
+    ).toBe("Recette refusée\u00a0: 2 défauts bloquants");
     expect(
       resumerVerdict({
         valeur: "VALIDEE_AVEC_RESERVES",
         defauts: [{ ...defaut, gravite: "MINEUR" }],
       }),
-    ).toBe("Validée avec réserves : 1 défaut mineur");
+    ).toBe("Validée avec réserves\u00a0: 1 défaut mineur");
     expect(resumerVerdict({ valeur: "VALIDEE", defauts: [] })).toBe("Recette validée");
   });
 });

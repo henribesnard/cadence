@@ -122,7 +122,7 @@ export function EcranReglages() {
 
   const enregistrer = (e: SubmitEvent) => {
     e.preventDefault();
-    setMessage("Réglages enregistrés (maquette : non transmis au serveur avant la session 13).");
+    setMessage("Réglages enregistrés (maquette : non transmis au serveur avant la session 13).");
   };
 
   return (
@@ -199,7 +199,7 @@ export function EcranReglages() {
         <Bloc
           id="acces"
           titre="Accès"
-          description="Clés d'API et abonnements déclarés. Seuls les noms apparaissent ici ; les valeurs restent dans le coffre."
+          description="Clés d'API et abonnements déclarés. Seuls les noms apparaissent ici ; les valeurs restent dans le coffre."
         >
           {r.secrets.length === 0 ? (
             <p className="text-sm text-muted-foreground">Aucun accès déclaré.</p>
@@ -246,7 +246,7 @@ export function EcranReglages() {
         >
           {agents.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Aucun modèle : déclarez d'abord un accès.
+              Aucun modèle : déclarez d'abord un accès.
             </p>
           ) : (
             <ul className="divide-y rounded-lg border">
@@ -277,7 +277,7 @@ export function EcranReglages() {
         <Bloc
           id="notifications"
           titre="Notifications"
-          description="Canaux par catégorie d'escalade. Sécurité et budget atteint sont envoyés immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
+          description="Canaux par catégorie d'escalade. Sécurité et budget atteint sont envoyés immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
         >
           <div className="space-y-4">
             <div className="max-w-xs space-y-1.5">
@@ -341,8 +341,8 @@ export function EcranReglages() {
           <div className="flex flex-col items-start gap-3 rounded-lg border border-etat-critique/40 bg-etat-critique-fond/60 p-4 sm:flex-row sm:items-center">
             <p className="flex-1 text-sm">
               {arret
-                ? "Arrêt d'urgence actif : aucune passe ne tourne. Reprenez depuis cet écran."
-                : "Les passes en cours seront interrompues et comptées en échec ; leur travail non poussé sera perdu."}
+                ? "Arrêt d'urgence actif : aucune passe ne tourne. Reprenez depuis cet écran."
+                : "Les passes en cours seront interrompues et comptées en échec ; leur travail non poussé sera perdu."}
             </p>
             <AlertDialog>
               <AlertDialogTrigger asChild>
@@ -354,7 +354,7 @@ export function EcranReglages() {
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
-                    {arret ? "Lever l'arrêt d'urgence ?" : "Arrêter toutes les passes maintenant ?"}
+                    {arret ? "Lever l'arrêt d'urgence ?" : "Arrêter toutes les passes maintenant ?"}
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     {arret

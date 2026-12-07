@@ -59,7 +59,7 @@ export function PaletteCommandes() {
                   }}
                 >
                   <Icone aria-hidden="true" className="text-etat-critique-texte" />
-                  <span className="truncate">Répondre : {e.titre}</span>
+                  <span className="truncate">Répondre : {e.titre}</span>
                 </CommandItem>
               );
             })}
