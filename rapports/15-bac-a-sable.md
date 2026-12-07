@@ -67,3 +67,47 @@ Lancer la recette dans une nouvelle session `CLOUD` (Docker requis) :
 > Récupère la branche de la PR #10 (`git fetch origin && git checkout session/15-bac-a-sable && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/15-bac-a-sable.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/15-bac-a-sable.recette.md`, et fusionne la PR si tu la valides.
 
 Suites proposées : télécharger l'image de passe absente dans le runner (aujourd'hui `containers.create` exige l'image présente sur l'hôte) ; refuser au proxy les adresses privées résolues par un domaine autorisé ; essai rootless et emplacement du dossier d'état (tmpfs) au déploiement (27) ; activité Temporal « worker-agents » appelant le runner, avec sa `RetryPolicy` sur `CapaciteAtteinte` (19, 20).
+
+---
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (après la recette n° 1 : `VALIDÉE AVEC RÉSERVES`, fusion différée) |
+| Date | 2026-12-07 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| Secrets utilisés | aucun |
+| Commit de départ | `e934728` (tête de la PR après la recette n° 1) |
+| Dernier commit | voir la PR #10 |
+
+### État à la fin de la passe
+
+Terminé et prêt pour la recette n° 2.
+
+### Ce qui a été fait
+
+- **R2 (fusion différée)** : `main` intégrée par fusion, sans réécriture d'historique (S-07 fusionnée pendant la recette). Conflits résolus en gardant les deux sessions : `pyproject.toml` (`docker` et `jinja2`), `uv.lock` régénéré par `uv lock`, `docs/DEVELOPPEMENT.md` (section des escalades puis celle du bac à sable). **ADR renuméroté `0009`** (`docs/adr/0009-bac-a-sable-et-proxy-de-sortie.md`) selon la décision du pilote (S-18 prendra 0010) ; références mises à jour (code, Dockerfiles, `.env.example`, `infra/README.md`, `DEVELOPPEMENT.md`). Les mentions « ADR 0008 » de la section de développement ci-dessus sont historiques.
+- **R1 (prioritaire)** : un secret ne quitte jamais le proxy en clair. `regles.decider` reçoit `en_clair` (obligatoire, nommé) et refuse une requête en clair vers un domaine porteur d'un secret pour la passe (« requête en clair vers un domaine porteur de secret », 403, journalisée). L'addon tient pour chiffrée une requête seulement si le client a établi TLS avec le proxy **et** si le schéma est `https` : HTTP sur le port 80 comme HTTP sans TLS dans un tunnel `CONNECT` sont en clair. Défense en profondeur : aucune injection hors TLS même si la décision changeait. Un domaine autorisé sans secret reste joignable en clair. Tests : `test_aucun_secret_en_clair` (unitaire et intégration : le serveur d'écho écoute aussi en clair sur le port 80 et ne reçoit jamais le secret), `test_requete_http_en_clair_vers_un_domaine_a_secret_refusee`, `test_http_en_clair_dans_un_tunnel_refuse`, `test_requete_http_en_clair_sans_secret_autorisee`.
+- **R3** : le plafond de passes simultanées est strict pour tout l'hôte : comptage des conteneurs (étiquettes Docker) et création sous un verrou de fichier `fcntl.flock` du dossier d'état, partagé par tous les runners qui l'utilisent. Test `test_plafond_strict_entre_deux_runners` (quatre runners distincts démarrent en même temps avec un plafond de 1 : une seule passe démarre, trois `CapaciteAtteinte`).
+- **R4** : traité par la documentation, pas par les Dockerfiles. Passer les sources apt en HTTPS ne suffit pas dans l'environnement cloud (son proxy réécrit TLS avec sa propre autorité, qu'il faudrait mettre dans l'image) et l'image Node « slim » n'a pas de certificats avant l'installation de `ca-certificates`. Dockerfiles inchangés (construits tels quels en CI et sur l'hôte) ; procédure de construction en cloud dans `docs/DEVELOPPEMENT.md`, justification dans l'ADR 0009 § 6.
+
+### Critères d'acceptation
+
+Inchangés et toujours atteints (voir la section de développement) ; tests du bac à sable : 136 unitaires et 19 d'intégration avec Docker réel.
+
+### Écarts, non vérifié
+
+- Le verrou de R3 vaut pour les runners qui partagent le même dossier d'état (cas prévu : un dossier par hôte) ; deux dossiers d'état sur un même hôte auraient chacun leur plafond.
+- Inchangés par ailleurs : Docker rootless `non vérifié`.
+
+### Problèmes rencontrés
+
+- Le démon Docker de l'environnement s'est arrêté (redémarrage) : relancé à la main.
+
+### Prochaine étape
+
+Recette n° 2 de la PR #10 (nouvelle session `CLOUD`, Docker requis), limitée à la correction : intégration de `main`, ADR 0009, R1, R3, R4.
+
+Suites proposées (inchangées) : télécharger l'image de passe absente dans le runner ; refuser au proxy les adresses privées résolues par un domaine autorisé ; essai rootless et dossier d'état sur tmpfs (27) ; activité Temporal « worker-agents » avec `RetryPolicy` sur `CapaciteAtteinte` (19, 20).
