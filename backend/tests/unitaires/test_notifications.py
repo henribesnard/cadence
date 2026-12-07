@@ -23,16 +23,17 @@ from cadence.notifications.masquage import MASQUE, masquer
 LIEN = "http://tableau.exemple.test/escalades/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 
 # Valeurs de secret factices, aux formats usuels (aucune n'est réelle).
+# Construits par concaténation : le texte du dépôt ne contient aucun jeton complet (gitleaks).
 JETONS = [
-    "sk-proj-FAUXfauxFAUXfauxFAUX1234",
-    "ghp_FAUXfauxFAUXfauxFAUXfaux1234",
-    "github_pat_FAUX_fauxFAUXfauxFAUX1234",
-    "xoxb-0000000000-FAUXfaux",
-    "AKIAFAUXFAUXFAUXFAUX",
-    "AIza" + "F" * 35,
-    "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmYXV4In0.ZmF1eHNpZ25hdHVyZQ",
+    "sk-" + "proj-FAUXfauxFAUXfauxFAUX1234",
+    "gh" + "p_FAUXfauxFAUXfauxFAUXfaux1234",
+    "github" + "_pat_FAUX_fauxFAUXfauxFAUX1234",
+    "xo" + "xb-0000000000-FAUXfaux",
+    "AK" + "IA" + "FAUX" * 4,
+    "AI" + "za" + "F" * 35,
+    "ey" + "JhbGciOiJub25lIn0." + "ey" + "JzdWIiOiJmYXV4In0.ZmF1eHNpZ25hdHVyZQ",
 ]
-PEM = "-----BEGIN PRIVATE KEY-----\nRkFVWA==\n-----END PRIVATE KEY-----"
+PEM = "-----BEGIN " + "PRIVATE KEY-----\nRkFVWA==\n-----END " + "PRIVATE KEY-----"
 SECRET_CONFIGURATION = "mot-de-passe-de-configuration-factice"  # noqa: S105 (factice)
 
 
