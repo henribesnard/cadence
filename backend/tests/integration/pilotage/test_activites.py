@@ -1,0 +1,157 @@
+"""Activités du pilotage appelées directement : idempotence et erreurs non relançables."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.testing import ActivityEnvironment
+
+from aides.pilotage import SessionJouet, creer_projet
+from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse
+from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
+from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.github.faux_depot import FauxDepot
+from cadence.persistance.identifiants import uuid7
+from cadence.persistance.modeles import Evenement, Jalon, Session, SessionJalon
+from cadence.pilotage.activites import (
+    ActivitesAgent,
+    ActivitesDepot,
+    ActivitesPersistance,
+    DonneeIntrouvable,
+)
+from cadence.pilotage.types import (
+    CloturePasse,
+    EcritureEvenement,
+    EcritureTransition,
+    LecturePlan,
+    OuverturePasse,
+    SessionPlanifiee,
+    SuiviPasse,
+)
+
+MAINTENANT = datetime(2026, 12, 7, 12, tzinfo=UTC)
+
+
+def _evenement(projet: uuid.UUID, org: uuid.UUID, numero: str | None) -> EcritureEvenement:
+    return EcritureEvenement(
+        id=uuid7(),
+        projet_id=projet,
+        organisation_id=org,
+        type="essai",
+        acteur="test",
+        horodatage=MAINTENANT,
+        donnees={"etat": Etat.PRETE},
+        session_numero=numero,
+    )
+
+
+async def test_charger_plan_avec_jalon_ouvert(fabrique: async_sessionmaker[AsyncSession]) -> None:
+    projet, org = await creer_projet(
+        fabrique,
+        [
+            SessionJouet("01", "Socle", fichiers=("src/**",)),
+            SessionJouet("02", "Suite", ("01",)),
+        ],
+    )
+    async with fabrique() as bd, bd.begin():
+        jalon = Jalon(organisation_id=org, projet_id=projet, code="H1", libelle="Accès")
+        bd.add(jalon)
+        await bd.flush()
+        session_02 = await bd.scalar(
+            select(Session.id).where(Session.numero == "02", Session.projet_id == projet)
+        )
+        bd.add(SessionJalon(organisation_id=org, session_id=session_02, jalon_id=jalon.id))
+    plan = await ActivitesPersistance(fabrique).charger_plan(LecturePlan(projet, org))
+    assert plan == [
+        SessionPlanifiee("01", "Socle", fichiers=("src/**",)),
+        SessionPlanifiee("02", "Suite", dependances=("01",), jalons_leves=False),
+    ]
+
+
+async def test_erreurs_non_relancables(fabrique: async_sessionmaker[AsyncSession]) -> None:
+    activites = ActivitesPersistance(fabrique)
+    projet, org = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    with pytest.raises(DonneeIntrouvable) as erreur:
+        await activites.charger_plan(LecturePlan(uuid7(), org))
+    assert erreur.value.non_retryable
+    with pytest.raises(DonneeIntrouvable):
+        await activites.journaliser(_evenement(projet, org, "99"))
+    with pytest.raises(DonneeIntrouvable):
+        await activites.enregistrer_transition(
+            EcritureTransition(_evenement(projet, org, None), Etat.PRETE, 0)
+        )
+    with pytest.raises(DonneeIntrouvable):
+        await activites.clore_passe(
+            CloturePasse(uuid7(), projet, org, "01", uuid7(), "TERMINEE", MAINTENANT)
+        )
+    with pytest.raises(DonneeIntrouvable):
+        await ActivitesAgent({}).demarrer_passe(
+            "inconnu", OrdreDePasse(uuid7(), "01", TypePasse.DEVELOPPEMENT, "a", "d", "b")
+        )
+
+
+async def test_ecritures_idempotentes(fabrique: async_sessionmaker[AsyncSession]) -> None:
+    """Une activité rejouée par Temporal n'écrit pas deux fois."""
+    activites = ActivitesPersistance(fabrique)
+    projet, org = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    evenement = _evenement(projet, org, "01")
+    transition = EcritureTransition(evenement, Etat.PRETE, 0, branche="session/01", pr_numero=3)
+    for _ in range(2):
+        await activites.journaliser(_evenement(projet, org, None) if _ else evenement)
+        await activites.enregistrer_transition(transition)
+        ouverture = OuverturePasse(
+            uuid.UUID(int=evenement.id.int + 1),
+            projet,
+            org,
+            "01",
+            1,
+            TypePasse.DEVELOPPEMENT,
+            "dev",
+            MAINTENANT,
+            uuid.UUID(int=evenement.id.int + 2),
+        )
+        await activites.ouvrir_passe(ouverture)
+    async with fabrique() as bd:
+        nombre = await bd.scalar(
+            select(func.count()).select_from(Evenement).where(Evenement.projet_id == projet)
+        )
+        session = await bd.scalar(select(Session).where(Session.projet_id == projet))
+    # 1 événement « essai » de session, 1 de projet (second tour), 1 « passe.lancee ».
+    assert nombre == 3
+    assert session is not None
+    assert (session.etat, session.branche, session.pr_numero) == ("PRETE", "session/01", 3)
+
+
+async def test_suivre_passe_avec_battements() -> None:
+    depot = FauxDepot()
+    agent = AdaptateurSimule(
+        depot, Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.DELAI})
+    )
+    activites = ActivitesAgent({agent.nom: agent})
+    battements: list[object] = []
+    environnement = ActivityEnvironment()
+    environnement.on_heartbeat = lambda *details: battements.append(details)
+    ordre = OrdreDePasse(uuid7(), "01", TypePasse.DEVELOPPEMENT, "dev", "d", "session/01")
+    poignee = await environnement.run(activites.demarrer_passe, agent.nom, ordre)
+    suivi = SuiviPasse(poignee, fenetre=timedelta(milliseconds=50), pas=timedelta(milliseconds=10))
+    assert await environnement.run(activites.suivre_passe, suivi) is EtatPasse.EN_COURS
+    assert len(battements) >= 2
+    await environnement.run(activites.annuler_passe, poignee)
+    assert await environnement.run(activites.suivre_passe, suivi) is EtatPasse.ECHEC
+    resultat = await environnement.run(activites.resultat_passe, poignee)
+    assert resultat.compte_rendu is None
+
+
+async def test_activites_du_depot() -> None:
+    depot = FauxDepot()
+    activites = ActivitesDepot(depot)
+    assert await activites.ci_main_verte()
+    base = await activites.preparer_branche("session/01")
+    assert base == depot.sha_main
+    depot.pousser("session/01", "dev", ("src/a.py",))
+    await activites.passer_pr_prete("session/01")
+    assert depot.branche("session/01").pr_prete
+    sha = await activites.fusionner("session/01")
+    assert depot.sha_main == sha

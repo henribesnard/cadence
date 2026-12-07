@@ -1,0 +1,274 @@
+"""Scénarios d'exception pilotés en temps simulé (environnement de test du SDK Temporal).
+
+Délai dépassé (RG-06, minuterie de 3 h sautée par le serveur de test), trois échecs
+techniques puis escalade, conflit avec `main` au moment de fusionner, abandon d'une session
+dont une passe tourne, et transition non prévue transformée en escalade technique.
+"""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.testing import WorkflowEnvironment
+
+from aides.pilotage import (
+    Banc,
+    SessionJouet,
+    creer_projet,
+    etats_sessions,
+    evenements,
+    passes,
+)
+from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
+from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.persistance.modeles import Escalade, Evenement
+from cadence.pilotage.regles import id_session
+from cadence.pilotage.types import ReponsePorteur
+
+DELAI_MAX = 60.0
+D, R = TypePasse.DEVELOPPEMENT, TypePasse.RECETTE
+UNE_SESSION = [SessionJouet("01", "Socle", fichiers=("src/**",))]
+
+
+async def attendre(condition: Callable[[], Awaitable[bool]], delai: float = DELAI_MAX) -> None:
+    async with asyncio.timeout(delai):
+        while not await condition():
+            await asyncio.sleep(0.02)
+
+
+def transitions(journal: list[tuple[str | None, Evenement]], numero: str = "01") -> list[str]:
+    return [
+        e.donnees["transition"]
+        for n, e in journal
+        if n == numero and e.type == "session.transition"
+    ]
+
+
+async def escalades(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[Escalade]:
+    async with fabrique() as bd:
+        return list(
+            await bd.scalars(
+                select(Escalade).where(Escalade.projet_id == projet_id).order_by(Escalade.id)
+            )
+        )
+
+
+async def test_delai_depasse_puis_relance(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.DELAI}))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    lignes = [p for _, p in await passes(fabrique, projet_id)]
+    assert [(p.type, p.etat) for p in lignes] == [
+        ("DEVELOPPEMENT", "ECHEC"),
+        ("DEVELOPPEMENT", "TERMINEE"),
+        ("RECETTE", "TERMINEE"),
+    ]
+    premiere = lignes[0]
+    assert premiere.motif_echec is not None and premiere.motif_echec.startswith("RG-06")
+    assert premiere.debut is not None and premiere.fin is not None
+    assert premiere.fin - premiere.debut >= DUREE_MAX_PASSE_DEFAUT  # temps simulé
+    assert banc.adaptateur.passes[premiere.id].annulee  # l'agent a été arrêté
+    journal = await evenements(fabrique, projet_id)
+    assert transitions(journal)[2:4] == [
+        "EN_DEVELOPPEMENT/DelaiDepasse/echec-relance",
+        "EN_DEVELOPPEMENT/CreneauLibre/relance",
+    ]
+
+
+async def test_trois_echecs_puis_escalade_technique(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", D, rang): Comportement.ECHEC_TECHNIQUE for rang in (1, 2, 3)})
+    banc = Banc(env.client, fabrique, scenario)
+
+    async def bloquee() -> bool:
+        return (await etats_sessions(fabrique, projet_id)).get("01") == "BLOQUEE"
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(bloquee)
+        assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
+            ("TECHNIQUE", "OUVERTE")
+        ]
+        await env.client.get_workflow_handle(id_session(projet_id, "01")).signal(
+            "reponse_humaine", ReponsePorteur("Relancer avec un autre modèle.")
+        )
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
+        ("TECHNIQUE", "REPONDUE")
+    ]
+    lignes = [p for _, p in await passes(fabrique, projet_id)]
+    agents = [(p.compte_rendu or {})["agent"] for p in lignes]
+    # RG-06 : deux échecs → changement d'agent ; trois → escalade.
+    assert agents[:3] == ["simule-dev-a", "simule-dev-a", "simule-dev-b"]
+    assert transitions(await evenements(fabrique, projet_id))[2:9] == [
+        "EN_DEVELOPPEMENT/PasseEchouee/echec-relance",
+        "EN_DEVELOPPEMENT/CreneauLibre/relance",
+        "EN_DEVELOPPEMENT/PasseEchouee/echec-relance",
+        "EN_DEVELOPPEMENT/CreneauLibre/relance-autre-agent",
+        "EN_DEVELOPPEMENT/PasseEchouee/echec-escalade",
+        "BLOQUEE/ReponseHumaine/decision-a-consigner",
+        "BLOQUEE/ReponseHumaine/reprise-developpement",
+    ]
+
+
+async def test_conflit_a_la_fusion_puis_mise_a_jour(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", R, 1): Comportement.VALIDEE_PUIS_CONFLIT}))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    lignes = [p for _, p in await passes(fabrique, projet_id)]
+    assert [p.type for p in lignes] == ["DEVELOPPEMENT", "RECETTE", "MISE_A_JOUR"]
+    assert transitions(await evenements(fabrique, projet_id))[-4:] == [
+        "A_FUSIONNER/ConditionsFusionEvaluees/conflit",
+        "EN_DEVELOPPEMENT/CreneauLibre/mise-a-jour",
+        "EN_DEVELOPPEMENT/PasseTerminee/mise-a-jour-sans-code",
+        "A_FUSIONNER/ConditionsFusionEvaluees/fusion",
+    ]
+
+
+async def test_abandon_pendant_une_passe_et_transition_interdite(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    plan = [*UNE_SESSION, SessionJouet("02", "Suite", ("01",), ("docs/**",))]
+    projet_id, organisation = await creer_projet(fabrique, plan)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.DELAI}))
+    client = env.client
+
+    async def passe_en_cours() -> bool:
+        return any(p.fin is None for _, p in await passes(fabrique, projet_id))
+
+    async def interdite_journalisee() -> bool:
+        return any(
+            e.type == "transition.interdite" for _, e in await evenements(fabrique, projet_id)
+        )
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(passe_en_cours)
+        # Une réponse humaine alors que 02 n'est pas bloquée : transition non prévue.
+        session_02 = client.get_workflow_handle(id_session(projet_id, "02"))
+        await session_02.signal("reponse_humaine", ReponsePorteur("Réponse sans objet."))
+        await attendre(interdite_journalisee)
+        # Le porteur retire les deux sessions du plan ; la passe de 01 tourne encore.
+        await client.get_workflow_handle(id_session(projet_id, "01")).signal("abandon", "porteur")
+        await session_02.signal("abandon", "porteur")
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.ABANDONNEE, "02": Etat.ABANDONNEE}
+    lignes = [p for _, p in await passes(fabrique, projet_id)]
+    assert [(p.type, p.etat) for p in lignes] == [("DEVELOPPEMENT", "ANNULEE")]
+    assert banc.adaptateur.passes[lignes[0].id].annulee
+    journal = await evenements(fabrique, projet_id)
+    interdites = [(n, e) for n, e in journal if e.type == "transition.interdite"]
+    assert [n for n, _ in interdites] == ["02"]
+    assert interdites[0][1].acteur == "porteur"
+    assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
+        ("TECHNIQUE", "OUVERTE")
+    ]
+    assert transitions(journal, "01")[-1] == "EN_DEVELOPPEMENT/Abandon/passe-en-cours"
+    assert transitions(journal, "02") == ["PLANIFIEE/Abandon/abandon"]
+
+
+async def test_blocage_par_changement_de_specification_pendant_une_passe(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.DELAI}))
+    session = env.client.get_workflow_handle(id_session(projet_id, "01"))
+
+    async def passe_en_cours() -> bool:
+        return any(p.fin is None for _, p in await passes(fabrique, projet_id))
+
+    async def bloquee() -> bool:
+        return (await etats_sessions(fabrique, projet_id)).get("01") == "BLOQUEE"
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(passe_en_cours)
+        await session.signal("blocage", "La spécification du module change.")
+        await attendre(bloquee)
+        await session.signal("reponse_humaine", ReponsePorteur("Plan révisé approuvé."))
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    lignes = [p for _, p in await passes(fabrique, projet_id)]
+    assert [(p.type, p.etat) for p in lignes][:2] == [
+        ("DEVELOPPEMENT", "ANNULEE"),
+        ("DEVELOPPEMENT", "TERMINEE"),
+    ]
+    assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
+        ("VALIDATION_PLAN", "REPONDUE")
+    ]
+    assert "EN_DEVELOPPEMENT/BlocageDemande/passe-en-cours" in transitions(
+        await evenements(fabrique, projet_id)
+    )
+
+
+async def test_fusion_en_attente_d_une_ci_verte(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RG-04 : CI rouge au moment de fusionner, on attend ; `ci_changee` relance la vérification."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", R, 1): Comportement.VALIDEE_PUIS_CI_ROUGE})
+    banc = Banc(env.client, fabrique, scenario)
+
+    async def en_attente() -> bool:
+        return "A_FUSIONNER/ConditionsFusionEvaluees/en-attente" in transitions(
+            await evenements(fabrique, projet_id)
+        )
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(en_attente)
+        # La CI repasse au vert (nouvelle exécution) : GitHub préviendrait par webhook.
+        banc.depot.branche(next(iter(banc.depot.branches))).ci_verte = True
+        await env.client.get_workflow_handle(id_session(projet_id, "01")).signal("ci_changee")
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert transitions(await evenements(fabrique, projet_id))[-2:] == [
+        "A_FUSIONNER/ConditionsFusionEvaluees/en-attente",
+        "A_FUSIONNER/ConditionsFusionEvaluees/fusion",
+    ]
+
+
+async def test_fusion_en_attente_reverifiee_par_minuterie(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Sans signal, la minuterie de 5 min (temps simulé) relance la vérification."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", R, 1): Comportement.VALIDEE_PUIS_CI_ROUGE})
+    banc = Banc(env.client, fabrique, scenario)
+
+    async def en_attente() -> bool:
+        return "A_FUSIONNER/ConditionsFusionEvaluees/en-attente" in transitions(
+            await evenements(fabrique, projet_id)
+        )
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(en_attente)
+        banc.depot.branche(next(iter(banc.depot.branches))).ci_verte = True
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
