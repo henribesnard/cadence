@@ -26,6 +26,7 @@ uv run pytest                    # suite complète (unitaires + intégration), c
 uv run pytest tests/integration  # tests d'intégration seuls
 make worker                      # worker Temporal du pilotage (Ctrl+C pour l'arrêter)
 make infra-down                  # arrêt (volumes conservés)
+uv run cadence-plan valider <racine-du-depot>  # valide un plan (docs/FORMAT-PLAN.md) ; `roadmap` régénère ROADMAP.md
 ```
 
 Tout est décrit dans `infra/docker-compose.dev.yml` (projet `cadence`, ports liés à `127.0.0.1`) :
