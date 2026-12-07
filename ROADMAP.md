@@ -141,6 +141,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | b1a5b7c, a77d06b, #3 | terminée | Compose de dev (PostgreSQL 16, Temporal dev + interface, Mailpit ; projet `cadence`, ports sur 127.0.0.1), configuration validée, SQLAlchemy asynchrone + Alembic, worker et `BonjourWorkflow` ; test de reprise (arrêt propre et SIGKILL) stable, CI à 5 jobs verte avec nouveau job `integration`. Docker lancé à la main, uv 0.13.13 en venv temporaire. | [rapport](rapports/02-infrastructure-locale.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #3 | en cours | Recette lancée. | [rapport](rapports/02-infrastructure-locale.recette.md) |
 
 ### S-04 — Machine à états et règles de gestion (domaine pur)
 
