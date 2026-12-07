@@ -51,7 +51,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | 🔴 À corriger | #5 |
+| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | 🔵 En cours | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
