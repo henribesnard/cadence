@@ -75,11 +75,11 @@ def banc(
     reseau = client_docker.networks.create(f"{prefixe}-externe", driver="bridge")
     echo = client_docker.containers.create(
         IMAGE_PROXY,
-        ["python", "/srv/serveur_echo.py", "/srv/amont", *NOMS_ECHO],
+        ["python", "/srv/script/serveur_echo.py", "/srv/amont", *NOMS_ECHO],
         entrypoint=[],
         name=f"{prefixe}-echo",
         volumes={
-            str(Path(__file__).parent): {"bind": "/srv", "mode": "ro"},
+            str(Path(__file__).parent): {"bind": "/srv/script", "mode": "ro"},
             str(amont): {"bind": "/srv/amont", "mode": "rw"},
         },
         detach=True,
