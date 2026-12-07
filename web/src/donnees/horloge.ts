@@ -1,0 +1,19 @@
+/**
+ * Heure de référence des maquettes. Les données fictives sont datées par rapport à elle,
+ * ce qui rend les captures et les tests reproductibles. Au branchement sur l'API
+ * (session 11), `maintenant()` renverra l'heure réelle.
+ */
+export const MAINTENANT_FICTIF = new Date("2026-12-07T10:30:00+01:00");
+
+export function maintenant(): Date {
+  return new Date(MAINTENANT_FICTIF);
+}
+
+/** Date ISO décalée de `minutes` par rapport à l'heure de référence (négatif = passé). */
+export function ilYA(minutes: number): string {
+  return new Date(MAINTENANT_FICTIF.getTime() - minutes * 60_000).toISOString();
+}
+
+export function dans(minutes: number): string {
+  return ilYA(-minutes);
+}

@@ -1,0 +1,148 @@
+/**
+ * Mise en forme française (docs/DESIGN.md, principe 8) : `Intl` en fr-FR, fuseau
+ * Europe/Paris, montants avec unité, durées lisibles (« 1 h 12 »), dates relatives.
+ */
+import { maintenant } from "@/donnees/horloge";
+import type { CategorieEscalade, TypePasse, ValeurVerdict, Verdict } from "@/donnees/types";
+
+const FUSEAU = "Europe/Paris";
+
+const euros = new Intl.NumberFormat("fr-FR", {
+  style: "currency",
+  currency: "EUR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const eurosRonds = new Intl.NumberFormat("fr-FR", {
+  style: "currency",
+  currency: "EUR",
+  maximumFractionDigits: 0,
+});
+const entiers = new Intl.NumberFormat("fr-FR");
+const pourcents = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
+const dateExacte = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: FUSEAU,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const dateCourte = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: FUSEAU,
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const jourCourt = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: FUSEAU,
+  day: "numeric",
+  month: "short",
+});
+const relatif = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
+
+/** Remplace les espaces insécables Intl par des espaces fines insécables cohérentes. */
+const ESPACE_INSECABLE = new RegExp(String.fromCharCode(0xa0), "g");
+const ESPACE_FINE_INSECABLE = String.fromCharCode(0x202f);
+const normaliser = (s: string) => s.replace(ESPACE_INSECABLE, ESPACE_FINE_INSECABLE);
+
+export function formaterEuros(montant: number, options?: { arrondi?: boolean }): string {
+  return normaliser((options?.arrondi ? eurosRonds : euros).format(montant));
+}
+
+export function formaterNombre(n: number): string {
+  return normaliser(entiers.format(n));
+}
+
+export function formaterPourcent(ratio: number): string {
+  return normaliser(pourcents.format(ratio));
+}
+
+/** Durée lisible : « 45 s », « 12 min », « 1 h 12 », « 2 j 3 h ». */
+export function formaterDuree(millisecondes: number): string {
+  const secondes = Math.max(0, Math.round(millisecondes / 1000));
+  if (secondes < 60) return `${secondes} s`;
+  const minutes = Math.floor(secondes / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const heures = Math.floor(minutes / 60);
+  const reste = minutes % 60;
+  if (heures < 24)
+    return reste === 0 ? `${heures} h` : `${heures} h ${String(reste).padStart(2, "0")}`;
+  const jours = Math.floor(heures / 24);
+  const heuresRestantes = heures % 24;
+  return heuresRestantes === 0 ? `${jours} j` : `${jours} j ${heuresRestantes} h`;
+}
+
+export function dureeEntre(debut: string, fin: string | null): string {
+  const f = fin ? new Date(fin) : maintenant();
+  return formaterDuree(f.getTime() - new Date(debut).getTime());
+}
+
+/** Date relative : « il y a 5 minutes », « dans 2 heures », « hier ». */
+export function formaterRelatif(iso: string, reference: Date = maintenant()): string {
+  const ecart = (new Date(iso).getTime() - reference.getTime()) / 1000;
+  const abs = Math.abs(ecart);
+  if (abs < 45) return "à l'instant";
+  if (abs < 3600) return relatif.format(Math.round(ecart / 60), "minute");
+  if (abs < 86_400) return relatif.format(Math.round(ecart / 3600), "hour");
+  if (abs < 86_400 * 30) return relatif.format(Math.round(ecart / 86_400), "day");
+  return relatif.format(Math.round(ecart / (86_400 * 30)), "month");
+}
+
+/** Date exacte affichée au survol : « lundi 7 décembre 2026 à 10:30 ». */
+export function formaterDateExacte(iso: string): string {
+  return dateExacte.format(new Date(iso));
+}
+
+export function formaterDateCourte(iso: string): string {
+  return dateCourte.format(new Date(iso));
+}
+
+export function formaterJour(iso: string): string {
+  return jourCourt.format(new Date(iso));
+}
+
+export const LIBELLES_TYPE_PASSE: Record<TypePasse, string> = {
+  DEVELOPPEMENT: "Développement",
+  RECETTE: "Recette",
+  CORRECTION: "Correction",
+  MISE_A_JOUR: "Mise à jour",
+};
+
+export const LIBELLES_VERDICT: Record<ValeurVerdict, string> = {
+  VALIDEE: "Recette validée",
+  VALIDEE_AVEC_RESERVES: "Validée avec réserves",
+  REFUSEE: "Recette refusée",
+};
+
+export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
+  DECISION_PRODUIT: "Décision produit",
+  SECRET_ACCES: "Secret ou accès",
+  JALON_HUMAIN: "Jalon humain",
+  VALIDATION_PLAN: "Validation du plan",
+  PLAFOND_PASSES: "Plafond de passes",
+  BUDGET: "Budget",
+  SECURITE: "Sécurité",
+  CHOIX_TECHNIQUE: "Choix technique",
+  LIVRAISON: "Livraison",
+};
+
+/** Résumé d'un verdict en français clair : « Recette refusée : 2 défauts bloquants ». */
+export function resumerVerdict(verdict: Verdict): string {
+  const bloquants = verdict.defauts.filter((d) => d.gravite === "BLOQUANT").length;
+  const mineurs = verdict.defauts.length - bloquants;
+  const base = LIBELLES_VERDICT[verdict.valeur];
+  if (verdict.valeur === "REFUSEE" && bloquants > 0) {
+    return `${base} : ${bloquants} défaut${bloquants > 1 ? "s" : ""} bloquant${bloquants > 1 ? "s" : ""}`;
+  }
+  if (verdict.valeur === "VALIDEE_AVEC_RESERVES" && mineurs > 0) {
+    return `${base} : ${mineurs} défaut${mineurs > 1 ? "s" : ""} mineur${mineurs > 1 ? "s" : ""}`;
+  }
+  return base;
+}
+
+export function pluriel(n: number, singulier: string, plurielForme = `${singulier}s`): string {
+  return `${formaterNombre(n)} ${n > 1 ? plurielForme : singulier}`;
+}

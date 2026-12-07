@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Cadence</title>
+    <script>
+      // Applique le thème avant le premier rendu (évite le flash) : choix enregistré, sinon système.
+      (function () {
+        try {
+          var choix = localStorage.getItem("cadence-theme");
+          var sombre =
+            choix === "sombre" ||
+            (choix !== "clair" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", sombre);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="racine"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

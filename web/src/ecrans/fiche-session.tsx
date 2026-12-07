@@ -1,0 +1,432 @@
+import { Link, useParams } from "@tanstack/react-router";
+import {
+  ArrowRight,
+  Ban,
+  ExternalLink,
+  FileText,
+  GitBranch,
+  GitPullRequest,
+  Lock,
+  RotateCcw,
+  Shuffle,
+  Sparkles,
+  TriangleExclamationPoint,
+} from "lucide-react";
+import { useState } from "react";
+
+import { BadgeEtat, PointEtat } from "@/composants/metier/badge-etat";
+import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
+import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { FrisePasses } from "@/composants/metier/passes";
+import { Champ, Montant } from "@/composants/metier/valeurs";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/composants/ui/alert-dialog";
+import { Button } from "@/composants/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/composants/ui/dropdown-menu";
+import { useAgents, useProjet, useSession, useSessions } from "@/donnees/requetes";
+import type { Defaut, EtatSession, Passe } from "@/donnees/types";
+import { ETATS_TERMINES } from "@/lib/etats";
+import { cn } from "@/lib/utils";
+
+function Complexite({ niveau }: { niveau: 1 | 2 | 3 }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className="flex gap-0.5">
+        {[1, 2, 3].map((n) => (
+          <span
+            key={n}
+            className={cn("h-3 w-1.5 rounded-sm", n <= niveau ? "bg-foreground/70" : "bg-muted")}
+          />
+        ))}
+      </span>
+      {niveau} sur 3
+    </span>
+  );
+}
+
+function CarteDefaut({ defaut }: { defaut: Defaut }) {
+  const bloquant = defaut.gravite === "BLOQUANT";
+  return (
+    <li
+      className={cn(
+        "rounded-lg border p-3",
+        bloquant ? "border-etat-alerte/50 bg-etat-alerte-fond/50" : "bg-muted/40",
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm font-semibold break-words">{defaut.titre}</p>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium",
+            bloquant
+              ? "bg-etat-alerte-fond text-etat-alerte-texte"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {bloquant ? <TriangleExclamationPoint aria-hidden="true" className="size-3.5" /> : null}
+          {bloquant ? "Bloquant" : "Mineur"}
+        </span>
+      </div>
+      <dl className="mt-2 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3">
+        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Étapes</dt>
+        <dd>{defaut.etapes}</dd>
+        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Attendu</dt>
+        <dd>{defaut.attendu}</dd>
+        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Obtenu</dt>
+        <dd>{defaut.obtenu}</dd>
+      </dl>
+    </li>
+  );
+}
+
+const ACTION_PRINCIPALE: Partial<Record<EtatSession, string>> = {
+  A_CORRIGER: "Lancer la correction",
+  PRETE: "Lancer maintenant",
+  BLOQUEE: "Relancer après réponse",
+};
+
+/** Contenu de la fiche, partagé par l'écran et le panneau latéral. */
+export function ContenuFicheSession({
+  numero,
+  dansPanneau = false,
+}: {
+  numero: string;
+  dansPanneau?: boolean;
+}) {
+  const requete = useSession(numero);
+  const { data: agents = [] } = useAgents();
+  const { data: projet } = useProjet();
+  const { data: toutes = [] } = useSessions();
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (requete.isError) {
+    return (
+      <EtatErreur
+        titre={`Session ${numero} introuvable`}
+        description="Elle a peut-être été retirée du plan. Revenez à la liste des sessions."
+        onReessayer={() => void requete.refetch()}
+      />
+    );
+  }
+  if (!requete.data) return <SqueletteEcran />;
+
+  const { session, passes } = requete.data;
+  const agent = agents.find((a) => a.id === session.modele_choisi?.agent_id);
+  const derniereRecette: Passe | undefined = [...passes].reverse().find((p) => p.verdict);
+  const defauts =
+    derniereRecette?.verdict?.valeur === "REFUSEE" ? derniereRecette.verdict.defauts : [];
+  const debloque = toutes.filter((s) => s.dependances.includes(session.numero));
+  const termine = ETATS_TERMINES.has(session.etat);
+  const actionPrincipale = ACTION_PRINCIPALE[session.etat];
+  const nomFichier = session.branche.replace("session/", "");
+  const urlDepot = `https://github.com/${projet?.depot ?? ""}`;
+
+  const simuler = (texte: string) => {
+    setMessage(`${texte} — maquette : l'action sera branchée sur l'API à la session 12.`);
+  };
+
+  return (
+    <div className="space-y-5">
+      {dansPanneau ? null : (
+        <EnTeteEcran
+          titre={`${session.numero} · ${session.nom}`}
+          description={session.phase}
+          action={
+            actionPrincipale ? (
+              <Button
+                onClick={() => {
+                  simuler(actionPrincipale);
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+                {actionPrincipale}
+              </Button>
+            ) : null
+          }
+        />
+      )}
+
+      <BandeauEscalades filtre={(e) => e.session_numero === session.numero} />
+
+      <div className="rounded-xl border bg-card p-4 shadow-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <BadgeEtat etat={session.etat} />
+          {session.chemin_critique ? (
+            <span className="text-xs text-primary">Chemin critique</span>
+          ) : null}
+          {session.nb_recettes_refusees > 0 ? (
+            <span className="text-xs font-medium text-etat-alerte-texte">
+              {session.nb_recettes_refusees} recette{session.nb_recettes_refusees > 1 ? "s" : ""}{" "}
+              refusée
+              {session.nb_recettes_refusees > 1 ? "s" : ""} sur {projet?.recettes_max ?? 3}{" "}
+              autorisées
+            </span>
+          ) : null}
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Champ libelle="Pull request">
+            {session.pr_numero ? (
+              <a
+                href={`${urlDepot}/pull/${session.pr_numero}`}
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <GitPullRequest aria-hidden="true" className="size-3.5" />#{session.pr_numero}
+                <span className="sr-only"> (nouvel onglet)</span>
+              </a>
+            ) : (
+              <span className="text-muted-foreground">Pas encore</span>
+            )}
+          </Champ>
+          <Champ libelle="Complexité">
+            <Complexite niveau={session.complexite} />
+          </Champ>
+          <Champ libelle="Coût cumulé">
+            <Montant eur={session.cout_eur} />
+          </Champ>
+          <Champ libelle="Environnement">{session.environnement}</Champ>
+        </dl>
+        <div className="mt-4 rounded-lg bg-muted/60 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+            Modèle choisi
+          </p>
+          {agent ? (
+            <>
+              <p className="mt-1 text-sm font-semibold">
+                {agent.libelle}{" "}
+                <span className="font-mono text-xs font-normal text-muted-foreground">
+                  {agent.modele}
+                </span>
+              </p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {session.modele_choisi?.raison}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choisi automatiquement au lancement de la première passe.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {defauts.length > 0 ? (
+        <Section titre={`Défauts de la dernière recette (${defauts.length})`}>
+          <ul className="space-y-2.5">
+            {defauts.map((d) => (
+              <CarteDefaut key={d.titre} defaut={d} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-5",
+          !dansPanneau && "lg:grid-cols-[minmax(0,1fr)_320px]",
+        )}
+      >
+        <Section titre="Passes">
+          <FrisePasses passes={passes} agents={agents} />
+        </Section>
+
+        <div className="space-y-5">
+          <Section titre="Dépendances">
+            {session.dependances.length === 0 && session.jalons.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Aucune : la session peut démarrer dès le début du projet.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {session.dependances.map((d) => {
+                  const dep = toutes.find((s) => s.numero === d);
+                  return (
+                    <li key={d}>
+                      <Link
+                        to="/sessions/$numero"
+                        params={{ numero: d }}
+                        className="flex items-center gap-2 rounded-md p-1 text-sm hover:bg-accent"
+                      >
+                        {dep ? <PointEtat etat={dep.etat} /> : null}
+                        <span className="chiffres text-muted-foreground">{d}</span>
+                        <span className="min-w-0 flex-1 truncate">{dep?.nom}</span>
+                        {dep ? <BadgeEtat etat={dep.etat} court taille="sm" /> : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+                {session.jalons.map((j) => (
+                  <li key={j} className="flex items-center gap-2 p-1 text-sm">
+                    <Lock aria-hidden="true" className="size-3.5 text-etat-alerte-texte" />
+                    Jalon humain <strong>{j}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {debloque.length > 0 ? (
+              <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+                Débloque : {debloque.map((s) => s.numero).join(", ")}
+              </p>
+            ) : null}
+          </Section>
+
+          <Section titre="Fichiers et liens">
+            <ul className="space-y-1 text-sm">
+              {[
+                {
+                  icone: FileText,
+                  libelle: "Fichier de session",
+                  chemin: `sessions/${nomFichier}.md`,
+                },
+                {
+                  icone: FileText,
+                  libelle: "Fichier de recette",
+                  chemin: `sessions/${nomFichier}.recette.md`,
+                },
+                {
+                  icone: FileText,
+                  libelle: "Rapport de développement",
+                  chemin: `rapports/${nomFichier}.md`,
+                },
+                { icone: GitBranch, libelle: "Branche", chemin: session.branche },
+              ].map((l) => (
+                <li key={l.libelle}>
+                  <a
+                    href={`${urlDepot}/blob/main/${l.chemin}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 rounded-md p-1 hover:bg-accent"
+                  >
+                    <l.icone aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{l.libelle}</span>
+                      <span className="block truncate font-mono text-xs text-muted-foreground">
+                        {l.chemin}
+                      </span>
+                    </span>
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <span className="sr-only"> (nouvel onglet)</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section titre="Actions">
+            <div className="flex flex-col gap-2">
+              {dansPanneau ? (
+                <Button asChild>
+                  <Link to="/sessions/$numero" params={{ numero: session.numero }}>
+                    Ouvrir la fiche complète
+                    <ArrowRight aria-hidden="true" />
+                  </Link>
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={termine}
+                onClick={() => {
+                  simuler("Relance demandée");
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+                Relancer la session
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" disabled={termine}>
+                    <Shuffle aria-hidden="true" />
+                    Changer de modèle
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-64">
+                  <DropdownMenuLabel>Modèle pour les prochaines passes</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuRadioGroup
+                    value={session.modele_choisi?.agent_id ?? ""}
+                    onValueChange={(v) => {
+                      simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
+                    }}
+                  >
+                    {agents
+                      .filter((a) => !a.exclu)
+                      .map((a) => (
+                        <DropdownMenuRadioItem key={a.id} value={a.id}>
+                          {a.libelle}
+                        </DropdownMenuRadioItem>
+                      ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    disabled={termine}
+                  >
+                    <Ban aria-hidden="true" />
+                    Abandonner la session
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Abandonner la session {session.numero} ?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      La passe en cours sera arrêtée et la session retirée du plan.
+                      {debloque.length > 0
+                        ? ` Les sessions ${debloque.map((s) => s.numero).join(", ")} qui en dépendent resteront bloquées tant que le plan n'est pas modifié.`
+                        : ""}{" "}
+                      Cette action est consignée dans le journal.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Garder la session</AlertDialogCancel>
+                    <AlertDialogAction
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      onClick={() => {
+                        simuler("Abandon demandé");
+                      }}
+                    >
+                      Abandonner
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+              <p role="status" className="text-xs text-muted-foreground">
+                {message}
+              </p>
+            </div>
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function EcranFicheSession() {
+  const { numero } = useParams({ from: "/sessions/$numero" });
+  return <ContenuFicheSession numero={numero} />;
+}

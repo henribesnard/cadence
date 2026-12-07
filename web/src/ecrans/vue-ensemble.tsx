@@ -1,0 +1,304 @@
+import { Link } from "@tanstack/react-router";
+import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide-react";
+
+import { BadgeEtat } from "@/composants/metier/badge-etat";
+import { EnTeteEcran, Section } from "@/composants/metier/ecran";
+import { CarteEscalade } from "@/composants/metier/escalades";
+import { estEnRetard } from "@/lib/escalades";
+import {
+  EtatErreur,
+  EtatVide,
+  SqueletteCartes,
+  SqueletteEcran,
+} from "@/composants/metier/etats-ecran";
+import { BarreAvancement, JaugeBudget } from "@/composants/metier/jauges";
+import { DateRelative, Montant } from "@/composants/metier/valeurs";
+import { Button } from "@/composants/ui/button";
+import {
+  useAgents,
+  useEscalades,
+  useEvenements,
+  usePasses,
+  useProjet,
+  useSessions,
+} from "@/donnees/requetes";
+import type { Escalade } from "@/donnees/types";
+import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
+import { calculerAvancement, cheminCritique } from "@/lib/plan";
+
+function parUrgence(a: Escalade, b: Escalade): number {
+  const ra = estEnRetard(a) ? 0 : 1;
+  const rb = estEnRetard(b) ? 0 : 1;
+  return ra - rb || a.echeance.localeCompare(b.echeance);
+}
+
+function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
+  if (escalades.length === 0) {
+    return (
+      <EtatVide
+        icone={CircleCheck}
+        titre="Rien ne vous attend"
+        description="Aucune décision en attente. Cadence vous préviendra dès qu'un agent aura besoin de vous."
+        className="bg-card"
+      />
+    );
+  }
+  const visibles = escalades.slice(0, 3);
+  return (
+    <section aria-labelledby="titre-escalades" className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="titre-escalades" className="flex items-center gap-2 text-sm font-semibold">
+          Ce qui vous attend
+          <span className="chiffres rounded-full bg-etat-critique-fond px-2 py-0.5 text-xs font-semibold text-etat-critique-texte">
+            {escalades.length}
+          </span>
+        </h2>
+        {escalades.length > visibles.length ? (
+          <Button asChild variant="link" size="sm">
+            <Link to="/escalades">Voir les {escalades.length} escalades</Link>
+          </Button>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {visibles.map((e) => (
+          <CarteEscalade key={e.id} escalade={e} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function EcranVueEnsemble() {
+  const projet = useProjet();
+  const sessions = useSessions();
+  const escalades = useEscalades("OUVERTE");
+  const passes = usePasses();
+  const agents = useAgents();
+  const evenements = useEvenements();
+
+  if (projet.isError || sessions.isError) {
+    return (
+      <EtatErreur
+        description="La vue d'ensemble n'a pas pu être chargée. Vérifiez votre connexion puis réessayez."
+        onReessayer={() => {
+          void projet.refetch();
+          void sessions.refetch();
+        }}
+      />
+    );
+  }
+  if (!projet.data || !sessions.data) return <SqueletteEcran />;
+
+  const p = projet.data;
+  const listeSessions = sessions.data;
+  const avancement = calculerAvancement(listeSessions);
+  const critique = cheminCritique(listeSessions);
+  const enAttente = [...(escalades.data ?? [])].sort(parUrgence);
+  const enCours = (passes.data ?? []).filter((x) => x.etat === "EN_COURS");
+  const plusUrgente = enAttente[0];
+
+  return (
+    <div className="space-y-6">
+      <EnTeteEcran
+        titre={p.nom}
+        description={
+          <>
+            Dépôt <span className="font-mono text-xs">{p.depot}</span> · {listeSessions.length}{" "}
+            sessions · {formaterPourcent(avancement.ratio)} fusionnées
+          </>
+        }
+        action={
+          plusUrgente ? (
+            <Button asChild>
+              <Link to="/escalades/$escaladeId" params={{ escaladeId: plusUrgente.id }}>
+                <Inbox aria-hidden="true" />
+                Répondre à la plus urgente
+              </Link>
+            </Button>
+          ) : (
+            <Button asChild>
+              <Link to="/plan">
+                <Network aria-hidden="true" />
+                Ouvrir le plan
+              </Link>
+            </Button>
+          )
+        }
+      />
+
+      {escalades.isPending ? (
+        <SqueletteCartes nombre={2} className="lg:grid-cols-2" />
+      ) : (
+        <EscaladesEnAttente escalades={enAttente} />
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <Section
+          titre="Avancement"
+          className="lg:col-span-2"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/plan">
+                Plan <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          }
+        >
+          {listeSessions.length === 0 ? (
+            <EtatVide
+              icone={Network}
+              titre="Pas encore de plan"
+              description="Déposez la spécification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
+            />
+          ) : (
+            <div className="space-y-5">
+              <p className="flex items-baseline gap-2">
+                <span className="chiffres text-3xl font-semibold tracking-tight">
+                  {avancement.fusionnees}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  sessions fusionnées sur {avancement.utiles}
+                </span>
+              </p>
+              <BarreAvancement sessions={listeSessions} />
+              {critique.length > 0 ? (
+                <div className="rounded-lg bg-muted/60 p-3">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Route aria-hidden="true" className="size-3.5 text-primary" />
+                    Chemin critique · {critique.length} sessions restantes
+                  </p>
+                  <ol className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                    {critique.slice(0, 12).map((n, i) => (
+                      <li key={n} className="flex items-center gap-1.5">
+                        {i > 0 ? (
+                          <ArrowRight aria-hidden="true" className="size-3 text-muted-foreground" />
+                        ) : null}
+                        <Link
+                          to="/plan"
+                          search={{ session: n }}
+                          className="chiffres rounded-md border bg-card px-1.5 py-0.5 font-medium hover:border-primary"
+                        >
+                          {n}
+                        </Link>
+                      </li>
+                    ))}
+                    {critique.length > 12 ? (
+                      <li className="text-muted-foreground">… et {critique.length - 12} autres</li>
+                    ) : null}
+                  </ol>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </Section>
+
+        <Section
+          titre="Budget"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/couts">
+                Coûts <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          }
+        >
+          <div className="space-y-5">
+            <JaugeBudget
+              libelle="Ce mois-ci"
+              consomme={p.cout_mois_eur}
+              plafond={p.budget_mensuel_eur}
+              seuils={p.seuils_alerte_pct}
+            />
+            <JaugeBudget
+              libelle="Total du projet"
+              consomme={p.cout_engage_eur}
+              plafond={p.budget_total_eur}
+              seuils={p.seuils_alerte_pct}
+            />
+          </div>
+        </Section>
+
+        <Section titre={`Passes en cours (${enCours.length})`} className="lg:col-span-2">
+          {enCours.length === 0 ? (
+            <EtatVide
+              icone={Activity}
+              titre="Aucune passe en cours"
+              description={
+                p.marche === "EN_PAUSE"
+                  ? "Le projet est en pause : reprenez-le pour relancer les agents."
+                  : "Les prochaines passes démarreront dès qu'une session sera prête."
+              }
+            />
+          ) : (
+            <ul className="divide-y">
+              {enCours.map((x) => {
+                const session = listeSessions.find((s) => s.numero === x.session_numero);
+                const agent = agents.data?.find((a) => a.id === x.agent_id);
+                return (
+                  <li
+                    key={x.id}
+                    className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to="/sessions/$numero"
+                        params={{ numero: x.session_numero }}
+                        className="block truncate text-sm font-semibold hover:underline"
+                      >
+                        <span className="chiffres text-muted-foreground">{x.session_numero}</span>{" "}
+                        {session?.nom}
+                      </Link>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {LIBELLES_TYPE_PASSE[x.type]} · {agent?.libelle} ·{" "}
+                        <span className="font-mono">{agent?.modele}</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-4 text-sm">
+                      {session ? <BadgeEtat etat={session.etat} taille="sm" /> : null}
+                      <span className="chiffres w-16 text-right" title="Durée depuis le début">
+                        {dureeEntre(x.debut, null)}
+                      </span>
+                      <Montant eur={x.cout_eur} className="w-16 text-right font-medium" />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
+
+        <Section
+          titre="Activité récente"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/journal">
+                Journal <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          }
+        >
+          {(evenements.data ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">Aucune activité pour l'instant.</p>
+          ) : (
+            <ol className="space-y-3">
+              {(evenements.data ?? []).slice(0, 6).map((e) => (
+                <li key={e.id} className="flex gap-3 text-sm">
+                  <span
+                    aria-hidden="true"
+                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/70"
+                  />
+                  <div className="min-w-0">
+                    <p className="break-words">{e.resume}</p>
+                    <p className="text-xs text-muted-foreground">
+                      <DateRelative iso={e.horodatage} /> · {e.acteur}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Section>
+      </div>
+    </div>
+  );
+}

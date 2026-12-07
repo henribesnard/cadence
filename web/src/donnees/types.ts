@@ -1,0 +1,215 @@
+/**
+ * Types des données affichées, calqués sur le modèle de `spec/SPECIFICATION.md` § 3.3
+ * et les routes du § 3.10. Ils seront remplacés par le client généré depuis l'OpenAPI
+ * (session 09) ; les noms de champs suivent la spécification (snake_case, termes métier
+ * sans accent) pour que ce remplacement soit mécanique.
+ */
+
+export const ETATS_SESSION = [
+  "PLANIFIEE",
+  "PRETE",
+  "EN_DEVELOPPEMENT",
+  "EN_RECETTE",
+  "A_CORRIGER",
+  "A_FUSIONNER",
+  "BLOQUEE",
+  "FUSIONNEE",
+  "ABANDONNEE",
+] as const;
+export type EtatSession = (typeof ETATS_SESSION)[number];
+
+export type EtatProjet =
+  | "CREATION"
+  | "ANALYSE"
+  | "PLANIFICATION"
+  | "EXECUTION"
+  | "RECETTE_FINALE"
+  | "EN_VALIDATION"
+  | "CLOTURE"
+  | "SUSPENDU";
+
+/** Marche globale affichée dans la barre supérieure. */
+export type MarcheProjet = "EN_COURS" | "EN_PAUSE" | "ARRETE";
+
+export type TypePasse = "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR";
+export type EtatPasse = "EN_COURS" | "TERMINEE" | "ECHEC";
+export type ValeurVerdict = "VALIDEE" | "VALIDEE_AVEC_RESERVES" | "REFUSEE";
+export type Gravite = "BLOQUANT" | "MINEUR";
+
+export type CategorieEscalade =
+  | "DECISION_PRODUIT"
+  | "SECRET_ACCES"
+  | "JALON_HUMAIN"
+  | "VALIDATION_PLAN"
+  | "PLAFOND_PASSES"
+  | "BUDGET"
+  | "SECURITE"
+  | "CHOIX_TECHNIQUE"
+  | "LIVRAISON";
+export type EtatEscalade = "OUVERTE" | "REPONDUE" | "ANNULEE";
+
+export interface Projet {
+  id: string;
+  nom: string;
+  depot: string;
+  etat: EtatProjet;
+  marche: MarcheProjet;
+  budget_total_eur: number;
+  budget_mensuel_eur: number;
+  cout_engage_eur: number;
+  cout_mois_eur: number;
+  seuils_alerte_pct: number[];
+  parallelisme_max: number;
+  recettes_max: number;
+  heure_recapitulatif: string;
+}
+
+export interface Defaut {
+  titre: string;
+  gravite: Gravite;
+  etapes: string;
+  attendu: string;
+  obtenu: string;
+}
+
+export interface Verdict {
+  valeur: ValeurVerdict;
+  defauts: Defaut[];
+}
+
+export interface Passe {
+  id: string;
+  session_numero: string;
+  numero: number;
+  type: TypePasse;
+  agent_id: string;
+  etat: EtatPasse;
+  debut: string;
+  fin: string | null;
+  cout_eur: number;
+  jetons_entree: number;
+  jetons_sortie: number;
+  verdict: Verdict | null;
+  motif_echec: string | null;
+}
+
+export interface ChoixModele {
+  agent_id: string;
+  raison: string;
+}
+
+export interface Session {
+  id: string;
+  projet_id: string;
+  numero: string;
+  nom: string;
+  phase: string;
+  etat: EtatSession;
+  priorite: number;
+  complexite: 1 | 2 | 3;
+  environnement: string;
+  branche: string;
+  pr_numero: number | null;
+  dependances: string[];
+  jalons: string[];
+  fichiers_declares: string[];
+  nb_recettes_refusees: number;
+  modele_choisi: ChoixModele | null;
+  modele_impose: string | null;
+  chemin_critique: boolean;
+  cout_eur: number;
+  maj_le: string;
+}
+
+export interface Jalon {
+  id: string;
+  code: string;
+  libelle: string;
+  etat: "A_FAIRE" | "LEVE";
+}
+
+export interface Agent {
+  id: string;
+  libelle: string;
+  adaptateur: "moteur_neutre" | "cli_abonnement" | "simule";
+  fournisseur: string;
+  modele: string;
+  exclu: boolean;
+  impose: boolean;
+  taux_validation: number | null;
+  cout_moyen_session_eur: number | null;
+  nb_passes: number;
+  quota: string;
+  budget_restant_eur: number | null;
+}
+
+export interface OptionEscalade {
+  code: string;
+  titre: string;
+  consequences: string;
+}
+
+export interface Escalade {
+  id: string;
+  projet_id: string;
+  session_numero: string | null;
+  categorie: CategorieEscalade;
+  titre: string;
+  contexte: [string, string, string];
+  question: string;
+  options: OptionEscalade[];
+  recommandation: string;
+  bloque: string;
+  echeance: string;
+  etat: EtatEscalade;
+  cree_le: string;
+  reponse: string | null;
+  repondu_le: string | null;
+}
+
+export type TypeEvenement =
+  | "PASSE_DEMARREE"
+  | "PASSE_TERMINEE"
+  | "VERDICT"
+  | "FUSION"
+  | "ESCALADE_OUVERTE"
+  | "ESCALADE_REPONDUE"
+  | "JALON_LEVE"
+  | "BUDGET_SEUIL"
+  | "CI";
+
+export interface Evenement {
+  id: string;
+  horodatage: string;
+  type: TypeEvenement;
+  acteur: string;
+  session_numero: string | null;
+  resume: string;
+  cout_eur: number | null;
+}
+
+export interface CoutJournalier {
+  jour: string;
+  par_fournisseur: Record<string, number>;
+}
+
+export interface SecretRef {
+  nom: string;
+  type: "CLE_API" | "ABONNEMENT";
+  fournisseur: string;
+  configure: boolean;
+}
+
+export type CanalNotification = "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE";
+
+export interface ReglageNotification {
+  categorie: CategorieEscalade;
+  canaux: CanalNotification[];
+  immediat: boolean;
+}
+
+export interface Reglages {
+  secrets: SecretRef[];
+  notifications: ReglageNotification[];
+  arret_urgence: boolean;
+}

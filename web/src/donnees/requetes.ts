@@ -1,0 +1,115 @@
+/** Requêtes TanStack Query : un point d'entrée par donnée, clés stables. */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { useProjetCourant } from "@/lib/projet-courant";
+
+import { api } from "./api";
+import type { EtatEscalade } from "./types";
+
+export const cles = {
+  projets: ["projets"] as const,
+  projet: (id: string) => ["projets", id] as const,
+  sessions: (id: string) => ["projets", id, "sessions"] as const,
+  session: (id: string, numero: string) => ["projets", id, "sessions", numero] as const,
+  passes: (id: string) => ["projets", id, "passes"] as const,
+  escalades: (id: string, etat?: EtatEscalade) =>
+    ["projets", id, "escalades", etat ?? "toutes"] as const,
+  escalade: (id: string) => ["escalades", id] as const,
+  jalons: ["jalons"] as const,
+  agents: ["agents"] as const,
+  evenements: (id: string) => ["projets", id, "evenements"] as const,
+  couts: (id: string) => ["projets", id, "couts"] as const,
+  reglages: ["reglages"] as const,
+};
+
+export function useProjets() {
+  return useQuery({ queryKey: cles.projets, queryFn: api.listerProjets });
+}
+
+export function useProjet() {
+  const { projetId } = useProjetCourant();
+  return useQuery({ queryKey: cles.projet(projetId), queryFn: () => api.lireProjet(projetId) });
+}
+
+export function useSessions() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.sessions(projetId),
+    queryFn: () => api.listerSessions(projetId),
+  });
+}
+
+export function useSession(numero: string) {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.session(projetId, numero),
+    queryFn: () => api.lireSession(projetId, numero),
+  });
+}
+
+export function usePasses() {
+  const { projetId } = useProjetCourant();
+  return useQuery({ queryKey: cles.passes(projetId), queryFn: () => api.listerPasses(projetId) });
+}
+
+export function useJalons() {
+  return useQuery({ queryKey: cles.jalons, queryFn: api.listerJalons });
+}
+
+export function useEscalades(etat?: EtatEscalade) {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.escalades(projetId, etat),
+    queryFn: () => api.listerEscalades(projetId, etat),
+  });
+}
+
+export function useEscalade(id: string) {
+  return useQuery({ queryKey: cles.escalade(id), queryFn: () => api.lireEscalade(id) });
+}
+
+export function useAgents() {
+  return useQuery({ queryKey: cles.agents, queryFn: api.listerAgents });
+}
+
+export function useEvenements() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.evenements(projetId),
+    queryFn: () => api.listerEvenements(projetId),
+  });
+}
+
+export function useCouts() {
+  const { projetId } = useProjetCourant();
+  return useQuery({ queryKey: cles.couts(projetId), queryFn: () => api.listerCouts(projetId) });
+}
+
+export function useReglages() {
+  return useQuery({ queryKey: cles.reglages, queryFn: api.lireReglages });
+}
+
+export function useRepondreEscalade() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (variables: { id: string; option: string | null; commentaire: string }) =>
+      api.repondreEscalade(variables.id, {
+        option: variables.option,
+        commentaire: variables.commentaire,
+      }),
+    onSuccess: async () => {
+      await client.invalidateQueries();
+    },
+  });
+}
+
+export function useChangerMarche() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (pause: boolean) => api.changerMarche(projetId, pause),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: cles.projets });
+    },
+  });
+}
