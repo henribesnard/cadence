@@ -1,0 +1,253 @@
+import { Link } from "@tanstack/react-router";
+import {
+  Check,
+  ChevronsUpDown,
+  FolderGit2,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
+
+import { Button } from "@/composants/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/composants/ui/dropdown-menu";
+import { Skeleton } from "@/composants/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
+import { useEscalades, useProjets } from "@/donnees/requetes";
+import { useProjetCourant } from "@/lib/projet-courant";
+import { cn } from "@/lib/utils";
+
+import { NAVIGATION } from "./navigation";
+
+export function Logo({ replie = false }: { replie?: boolean }) {
+  return (
+    <span className="flex items-center gap-2">
+      <svg aria-hidden="true" viewBox="0 0 32 32" className="size-7 shrink-0">
+        <rect width="32" height="32" rx="8" className="fill-primary" />
+        <path
+          d="M9 20.5c2.2 0 3-9 5.3-9s2.6 9 4.9 9 2.6-6 4.8-6"
+          fill="none"
+          className="stroke-primary-foreground"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {replie ? (
+        <span className="sr-only">Cadence</span>
+      ) : (
+        <span className="text-[15px] font-semibold tracking-tight">Cadence</span>
+      )}
+    </span>
+  );
+}
+
+/** Sélecteur de projet, en tête de la barre latérale. */
+export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
+  const { data: projets, isPending } = useProjets();
+  const { projetId, choisirProjet } = useProjetCourant();
+  const courant = projets?.find((p) => p.id === projetId) ?? projets?.[0];
+
+  if (isPending) return <Skeleton className="h-11 w-full rounded-lg" />;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          className={cn(
+            "h-auto w-full justify-start gap-2 border bg-card px-2 py-1.5 text-left shadow-1",
+            replie && "justify-center px-0",
+          )}
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+            <FolderGit2 aria-hidden="true" className="size-4" />
+          </span>
+          {replie ? (
+            <span className="sr-only">Projet {courant?.nom} : changer de projet</span>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{courant?.nom}</span>
+                <span className="block truncate text-xs font-normal text-muted-foreground">
+                  {courant?.depot}
+                </span>
+              </span>
+              <span className="sr-only">Changer de projet</span>
+              <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
+            </>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel>Projets</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {projets?.map((p) => (
+          <DropdownMenuItem
+            key={p.id}
+            onSelect={() => {
+              choisirProjet(p.id);
+            }}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{p.nom}</span>
+              <span className="block truncate text-xs text-muted-foreground">{p.depot}</span>
+            </span>
+            {p.id === courant?.id ? <Check aria-hidden="true" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function BadgeCompteur({ nombre, replie }: { nombre: number; replie: boolean }) {
+  if (nombre === 0) return null;
+  return (
+    <span
+      className={cn(
+        "chiffres flex h-5 min-w-5 items-center justify-center rounded-full bg-etat-critique px-1.5 text-[11px] font-semibold text-white dark:text-[oklch(0.15_0.03_25)]",
+        replie ? "absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[10px]" : "ml-auto",
+      )}
+    >
+      {nombre}
+      <span className="sr-only"> en attente</span>
+    </span>
+  );
+}
+
+/** Liens de navigation, partagés par la barre latérale et le tiroir mobile. */
+export function LiensNavigation({
+  replie = false,
+  onNaviguer,
+}: {
+  replie?: boolean;
+  onNaviguer?: () => void;
+}) {
+  const { data: escalades } = useEscalades("OUVERTE");
+  const enAttente = escalades?.length ?? 0;
+  return (
+    <nav aria-label="Navigation principale">
+      <ul className="space-y-0.5">
+        {NAVIGATION.map((n) => {
+          const lien = (
+            <Link
+              to={n.chemin}
+              onClick={onNaviguer}
+              activeOptions={{ exact: n.chemin === "/" }}
+              className={cn(
+                "relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition-colors",
+                "hover:bg-accent hover:text-accent-foreground",
+                "data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-1 data-[status=active]:ring-1 data-[status=active]:ring-border",
+                replie && "justify-center px-0",
+              )}
+            >
+              <n.icone aria-hidden="true" className="size-[18px] shrink-0" />
+              {replie ? (
+                <span className="sr-only">{n.libelle}</span>
+              ) : (
+                <span className="truncate">{n.libelle}</span>
+              )}
+              {n.chemin === "/escalades" ? (
+                <BadgeCompteur nombre={enAttente} replie={replie} />
+              ) : null}
+            </Link>
+          );
+          return (
+            <li key={n.chemin}>
+              {replie ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>{lien}</TooltipTrigger>
+                  <TooltipContent side="right">
+                    {n.libelle}
+                    {n.chemin === "/escalades" && enAttente > 0 ? ` (${enAttente} en attente)` : ""}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                lien
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export function LienCatalogue({
+  replie = false,
+  onNaviguer,
+}: {
+  replie?: boolean;
+  onNaviguer?: () => void;
+}) {
+  return (
+    <Link
+      to="/catalogue"
+      onClick={onNaviguer}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[status=active]:text-foreground",
+        replie && "justify-center px-0",
+      )}
+    >
+      <Palette aria-hidden="true" className="size-[18px] shrink-0" />
+      {replie ? (
+        <span className="sr-only">Catalogue des composants</span>
+      ) : (
+        "Catalogue des composants"
+      )}
+    </Link>
+  );
+}
+
+/** Barre latérale repliable (écrans ≥ 1024 px). */
+export function BarreLaterale({ replie, onBasculer }: { replie: boolean; onBasculer: () => void }) {
+  return (
+    <div className="hidden shrink-0 border-r bg-sidebar lg:block">
+      <aside
+        aria-label="Barre latérale"
+        className={cn(
+          "sticky top-0 flex h-dvh flex-col transition-[width] duration-200",
+          replie ? "w-[68px]" : "w-64",
+        )}
+      >
+        <div className={cn("flex h-14 items-center gap-2 px-4", replie && "justify-center px-0")}>
+          <Link to="/" className="rounded-md">
+            <Logo replie={replie} />
+          </Link>
+        </div>
+        <div className={cn("px-3", replie && "px-2")}>
+          <SelecteurProjet replie={replie} />
+        </div>
+        <div className={cn("mt-4 flex-1 overflow-y-auto px-3", replie && "px-2")}>
+          <LiensNavigation replie={replie} />
+        </div>
+        <div className={cn("space-y-1 border-t p-3", replie && "px-2")}>
+          <LienCatalogue replie={replie} />
+          <Button
+            variant="ghost"
+            onClick={onBasculer}
+            aria-expanded={!replie}
+            className={cn(
+              "h-9 w-full justify-start gap-2.5 px-2.5 font-normal text-muted-foreground",
+              replie && "justify-center px-0",
+            )}
+          >
+            {replie ? (
+              <PanelLeftOpen aria-hidden="true" className="size-[18px]" />
+            ) : (
+              <PanelLeftClose aria-hidden="true" className="size-[18px]" />
+            )}
+            {replie ? <span className="sr-only">Déplier la barre latérale</span> : "Replier"}
+          </Button>
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -64,8 +64,13 @@ La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le M
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
 | `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 %) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
+| `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
 
-Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md), [`adr/0002-temporal-et-mode-de-test.md`](adr/0002-temporal-et-mode-de-test.md) et [`adr/0003-sqlalchemy-et-alembic.md`](adr/0003-sqlalchemy-et-alembic.md). Les choix du modèle de données (UUID v7, contraintes, journal en ajout seul) sont dans [`adr/0004-modele-de-donnees.md`](adr/0004-modele-de-donnees.md).
+Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md), [`adr/0002-temporal-et-mode-de-test.md`](adr/0002-temporal-et-mode-de-test.md), [`adr/0003-sqlalchemy-et-alembic.md`](adr/0003-sqlalchemy-et-alembic.md) et [`adr/0005-outillage-web.md`](adr/0005-outillage-web.md). Les choix du modèle de données (UUID v7, contraintes, journal en ajout seul) sont dans [`adr/0004-modele-de-donnees.md`](adr/0004-modele-de-donnees.md).
+
+## Interface web
+
+Voir [`web/README.md`](../web/README.md) : `cd web && corepack enable && pnpm install --frozen-lockfile && pnpm dev`.
 
 ## Organisation
 

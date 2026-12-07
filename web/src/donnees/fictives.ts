@@ -1,0 +1,1020 @@
+/**
+ * Données fictives des maquettes. Aucune donnée réelle : projets, dépôts, montants et
+ * noms sont inventés. Trois scénarios servent à l'examen et aux essais négatifs :
+ * `nominal`, `extreme` (200 sessions, titres très longs, budget dépassé) et `vide`.
+ */
+import { dans, ilYA } from "./horloge";
+import type {
+  Agent,
+  CoutJournalier,
+  EtatSession,
+  Escalade,
+  Evenement,
+  Jalon,
+  Passe,
+  Projet,
+  Reglages,
+  Session,
+} from "./types";
+
+export type Scenario = "nominal" | "extreme" | "vide";
+
+export interface JeuDeDonnees {
+  projets: Projet[];
+  sessions: Session[];
+  passes: Passe[];
+  jalons: Jalon[];
+  agents: Agent[];
+  escalades: Escalade[];
+  evenements: Evenement[];
+  couts: CoutJournalier[];
+  reglages: Reglages;
+}
+
+/** Générateur pseudo-aléatoire déterministe (mulberry32) : mêmes données à chaque rendu. */
+function aleatoire(graine: number): () => number {
+  let a = graine;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const arrondi = (n: number) => Math.round(n * 100) / 100;
+
+export const AGENTS: Agent[] = [
+  {
+    id: "ag-devstral",
+    libelle: "Devstral Medium",
+    adaptateur: "moteur_neutre",
+    fournisseur: "Mistral",
+    modele: "devstral-medium",
+    exclu: false,
+    impose: false,
+    taux_validation: 0.78,
+    cout_moyen_session_eur: 3.4,
+    nb_passes: 41,
+    quota: "Crédit API : 62,40 € restants",
+    budget_restant_eur: 62.4,
+  },
+  {
+    id: "ag-mistral-large",
+    libelle: "Mistral Large",
+    adaptateur: "moteur_neutre",
+    fournisseur: "Mistral",
+    modele: "mistral-large",
+    exclu: false,
+    impose: false,
+    taux_validation: 0.83,
+    cout_moyen_session_eur: 5.9,
+    nb_passes: 18,
+    quota: "Crédit API partagé avec Devstral",
+    budget_restant_eur: 62.4,
+  },
+  {
+    id: "ag-claude-code",
+    libelle: "Claude Code (abonnement)",
+    adaptateur: "cli_abonnement",
+    fournisseur: "Anthropic",
+    modele: "claude-sonnet",
+    exclu: false,
+    impose: false,
+    taux_validation: 0.91,
+    cout_moyen_session_eur: 2.1,
+    nb_passes: 27,
+    quota: "Abonnement : 64 % de la fenêtre utilisée",
+    budget_restant_eur: null,
+  },
+  {
+    id: "ag-vibe",
+    libelle: "Mistral Vibe (abonnement)",
+    adaptateur: "cli_abonnement",
+    fournisseur: "Mistral",
+    modele: "vibe",
+    exclu: false,
+    impose: false,
+    taux_validation: 0.74,
+    cout_moyen_session_eur: 1.2,
+    nb_passes: 12,
+    quota: "Allocation : 38 % utilisée ce mois",
+    budget_restant_eur: null,
+  },
+  {
+    id: "ag-qwen",
+    libelle: "Qwen3 Coder via OpenRouter",
+    adaptateur: "moteur_neutre",
+    fournisseur: "OpenRouter",
+    modele: "qwen3-coder",
+    exclu: false,
+    impose: false,
+    taux_validation: 0.69,
+    cout_moyen_session_eur: 1.8,
+    nb_passes: 9,
+    quota: "Clé plafonnée : 31,10 € restants",
+    budget_restant_eur: 31.1,
+  },
+  {
+    id: "ag-gpt",
+    libelle: "GPT via OpenRouter",
+    adaptateur: "moteur_neutre",
+    fournisseur: "OpenRouter",
+    modele: "gpt",
+    exclu: true,
+    impose: false,
+    taux_validation: null,
+    cout_moyen_session_eur: null,
+    nb_passes: 0,
+    quota: "Exclu par le porteur",
+    budget_restant_eur: 31.1,
+  },
+];
+
+const PROJET_PRINCIPAL: Projet = {
+  id: "pr-facturation",
+  nom: "Atelier Facturation",
+  depot: "exemple/atelier-facturation",
+  etat: "EXECUTION",
+  marche: "EN_COURS",
+  budget_total_eur: 600,
+  budget_mensuel_eur: 250,
+  cout_engage_eur: 287.4,
+  cout_mois_eur: 205.3,
+  seuils_alerte_pct: [80, 100],
+  parallelisme_max: 3,
+  recettes_max: 3,
+  heure_recapitulatif: "08:00",
+};
+
+const PROJET_SECONDAIRE: Projet = {
+  id: "pr-adherents",
+  nom: "Portail Adhérents",
+  depot: "exemple/portail-adherents",
+  etat: "PLANIFICATION",
+  marche: "EN_PAUSE",
+  budget_total_eur: 400,
+  budget_mensuel_eur: 150,
+  cout_engage_eur: 12.8,
+  cout_mois_eur: 12.8,
+  seuils_alerte_pct: [80, 100],
+  parallelisme_max: 2,
+  recettes_max: 3,
+  heure_recapitulatif: "08:00",
+};
+
+interface Gabarit {
+  numero: string;
+  nom: string;
+  phase: string;
+  etat: EtatSession;
+  dependances?: string[];
+  jalons?: string[];
+  complexite?: 1 | 2 | 3;
+  pr?: number;
+  refus?: number;
+  agent?: string;
+}
+
+const GABARITS: Gabarit[] = [
+  {
+    numero: "01",
+    nom: "Socle du dépôt et intégration continue",
+    phase: "A — Socle",
+    etat: "FUSIONNEE",
+    pr: 1,
+    complexite: 1,
+  },
+  {
+    numero: "02",
+    nom: "Base de données et migrations",
+    phase: "A — Socle",
+    etat: "FUSIONNEE",
+    dependances: ["01"],
+    pr: 3,
+    complexite: 2,
+  },
+  {
+    numero: "03",
+    nom: "Authentification et comptes",
+    phase: "A — Socle",
+    etat: "FUSIONNEE",
+    dependances: ["02"],
+    pr: 5,
+    complexite: 2,
+  },
+  {
+    numero: "04",
+    nom: "Fiches clients",
+    phase: "B — Ventes",
+    etat: "FUSIONNEE",
+    dependances: ["02"],
+    pr: 6,
+    complexite: 1,
+  },
+  {
+    numero: "05",
+    nom: "Catalogue des produits",
+    phase: "B — Ventes",
+    etat: "FUSIONNEE",
+    dependances: ["02"],
+    pr: 8,
+    complexite: 1,
+  },
+  {
+    numero: "06",
+    nom: "Devis",
+    phase: "B — Ventes",
+    etat: "FUSIONNEE",
+    dependances: ["04", "05"],
+    pr: 10,
+    complexite: 2,
+  },
+  {
+    numero: "07",
+    nom: "Création des factures",
+    phase: "C — Facturation",
+    etat: "EN_RECETTE",
+    dependances: ["06"],
+    pr: 12,
+    complexite: 2,
+    agent: "ag-claude-code",
+  },
+  {
+    numero: "08",
+    nom: "Numérotation légale des factures",
+    phase: "C — Facturation",
+    etat: "A_CORRIGER",
+    dependances: ["06"],
+    pr: 13,
+    refus: 1,
+    complexite: 2,
+    agent: "ag-devstral",
+  },
+  {
+    numero: "09",
+    nom: "Paiement en ligne",
+    phase: "C — Facturation",
+    etat: "BLOQUEE",
+    dependances: ["07"],
+    jalons: ["H01"],
+    pr: 15,
+    complexite: 3,
+    agent: "ag-mistral-large",
+  },
+  {
+    numero: "10",
+    nom: "Relances automatiques",
+    phase: "C — Facturation",
+    etat: "EN_DEVELOPPEMENT",
+    dependances: ["06"],
+    pr: 16,
+    complexite: 2,
+    agent: "ag-devstral",
+  },
+  {
+    numero: "11",
+    nom: "Export comptable (FEC)",
+    phase: "D — Comptabilité",
+    etat: "EN_DEVELOPPEMENT",
+    dependances: ["04"],
+    pr: 17,
+    complexite: 3,
+    agent: "ag-claude-code",
+  },
+  {
+    numero: "12",
+    nom: "Tableau de bord des ventes",
+    phase: "D — Comptabilité",
+    etat: "PRETE",
+    dependances: ["06"],
+    complexite: 2,
+  },
+  {
+    numero: "13",
+    nom: "Avoirs et annulations",
+    phase: "C — Facturation",
+    etat: "PLANIFIEE",
+    dependances: ["08"],
+    complexite: 2,
+  },
+  {
+    numero: "14",
+    nom: "Multi-devises",
+    phase: "C — Facturation",
+    etat: "ABANDONNEE",
+    dependances: ["07"],
+    complexite: 3,
+  },
+  {
+    numero: "15",
+    nom: "Notifications par courriel",
+    phase: "B — Ventes",
+    etat: "A_FUSIONNER",
+    dependances: ["03"],
+    pr: 11,
+    complexite: 1,
+    agent: "ag-vibe",
+  },
+  {
+    numero: "16",
+    nom: "Portail client",
+    phase: "E — Portail",
+    etat: "PLANIFIEE",
+    dependances: ["09", "12"],
+    complexite: 3,
+  },
+  {
+    numero: "17",
+    nom: "Recherche globale",
+    phase: "E — Portail",
+    etat: "PLANIFIEE",
+    dependances: ["12"],
+    complexite: 1,
+  },
+  {
+    numero: "18",
+    nom: "Factures en PDF",
+    phase: "C — Facturation",
+    etat: "PLANIFIEE",
+    dependances: ["07", "13"],
+    complexite: 2,
+  },
+  {
+    numero: "19",
+    nom: "Scénarios de bout en bout",
+    phase: "F — Livraison",
+    etat: "PLANIFIEE",
+    dependances: ["16", "18"],
+    complexite: 2,
+  },
+  {
+    numero: "20",
+    nom: "Mise en service",
+    phase: "F — Livraison",
+    etat: "PLANIFIEE",
+    dependances: ["19"],
+    jalons: ["H03"],
+    complexite: 2,
+  },
+];
+
+const JALONS: Jalon[] = [
+  {
+    id: "ja-h01",
+    code: "H01",
+    libelle: "Compte de test du prestataire de paiement",
+    etat: "A_FAIRE",
+  },
+  { id: "ja-h02", code: "H02", libelle: "Validation des maquettes", etat: "LEVE" },
+  { id: "ja-h03", code: "H03", libelle: "Hébergement de production", etat: "A_FAIRE" },
+];
+
+const RAISONS: Record<string, string> = {
+  "ag-claude-code": "Complexité 2 à 3 : meilleur taux de validation en première recette (91 %).",
+  "ag-devstral": "Complexité 2 : bon rapport coût et validation, crédit API disponible.",
+  "ag-mistral-large": "Complexité 3 et contexte long : modèle de plus haut niveau disponible.",
+  "ag-vibe": "Complexité 1 : allocation d'abonnement peu utilisée ce mois.",
+  "ag-qwen": "Complexité 1 : coût le plus bas parmi les modèles autorisés.",
+};
+
+function creerSession(g: Gabarit, projetId: string, index: number): Session {
+  const agent =
+    g.agent ??
+    (g.etat === "FUSIONNEE" ? ["ag-devstral", "ag-claude-code", "ag-vibe"][index % 3] : undefined);
+  return {
+    id: `se-${projetId}-${g.numero}`,
+    projet_id: projetId,
+    numero: g.numero,
+    nom: g.nom,
+    phase: g.phase,
+    etat: g.etat,
+    priorite: index + 1,
+    complexite: g.complexite ?? 2,
+    environnement: "CLOUD",
+    branche: `session/${g.numero}-${g.nom
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 32)}`,
+    pr_numero: g.pr ?? null,
+    dependances: g.dependances ?? [],
+    jalons: g.jalons ?? [],
+    fichiers_declares: [`src/${g.phase.slice(4).toLowerCase().split(" ")[0] ?? "app"}/`],
+    nb_recettes_refusees: g.refus ?? 0,
+    modele_choisi: agent ? { agent_id: agent, raison: RAISONS[agent] ?? "" } : null,
+    modele_impose: null,
+    chemin_critique: false,
+    cout_eur: 0,
+    maj_le: ilYA(30 + index * 47),
+  };
+}
+
+function passe(
+  session: string,
+  numero: number,
+  type: Passe["type"],
+  agent: string,
+  debutMin: number,
+  dureeMin: number | null,
+  cout: number,
+  verdict: Passe["verdict"] = null,
+): Passe {
+  return {
+    id: `pa-${session}-${numero}-${type}`,
+    session_numero: session,
+    numero,
+    type,
+    agent_id: agent,
+    etat: dureeMin === null ? "EN_COURS" : "TERMINEE",
+    debut: ilYA(debutMin),
+    fin: dureeMin === null ? null : ilYA(debutMin - dureeMin),
+    cout_eur: cout,
+    jetons_entree: Math.round(cout * 210_000),
+    jetons_sortie: Math.round(cout * 18_000),
+    verdict,
+    motif_echec: null,
+  };
+}
+
+function passesNominales(sessions: Session[]): Passe[] {
+  const tirage = aleatoire(7);
+  const liste: Passe[] = [];
+  sessions
+    .filter((s) => s.etat === "FUSIONNEE")
+    .forEach((s, i) => {
+      const debut = 6000 - i * 900;
+      const dev = s.modele_choisi?.agent_id ?? "ag-devstral";
+      const recette = dev === "ag-claude-code" ? "ag-mistral-large" : "ag-claude-code";
+      liste.push(
+        passe(
+          s.numero,
+          1,
+          "DEVELOPPEMENT",
+          dev,
+          debut,
+          60 + Math.round(tirage() * 70),
+          arrondi(1.5 + tirage() * 5),
+        ),
+      );
+      liste.push(
+        passe(
+          s.numero,
+          1,
+          "RECETTE",
+          recette,
+          debut - 150,
+          25 + Math.round(tirage() * 30),
+          arrondi(0.8 + tirage() * 2),
+          {
+            valeur: i % 3 === 1 ? "VALIDEE_AVEC_RESERVES" : "VALIDEE",
+            defauts:
+              i % 3 === 1
+                ? [
+                    {
+                      titre: "Message d'erreur en anglais sur le formulaire",
+                      gravite: "MINEUR",
+                      etapes: "Soumettre le formulaire vide.",
+                      attendu: "Message en français.",
+                      obtenu: "« Required field ».",
+                    },
+                  ]
+                : [],
+          },
+        ),
+      );
+    });
+
+  // Session 07 : développement terminé, recette en cours.
+  liste.push(passe("07", 1, "DEVELOPPEMENT", "ag-claude-code", 260, 94, 2.35));
+  liste.push(passe("07", 1, "RECETTE", "ag-mistral-large", 42, null, 1.1));
+  // Session 08 : refusée une fois, correction à lancer.
+  liste.push(passe("08", 1, "DEVELOPPEMENT", "ag-devstral", 520, 118, 4.6));
+  liste.push(
+    passe("08", 1, "RECETTE", "ag-claude-code", 380, 41, 1.9, {
+      valeur: "REFUSEE",
+      defauts: [
+        {
+          titre: "Deux factures peuvent recevoir le même numéro",
+          gravite: "BLOQUANT",
+          etapes: "Valider deux brouillons en même temps depuis deux onglets.",
+          attendu: "Numéros consécutifs, sans doublon.",
+          obtenu: "Les deux factures portent FAC-2026-0042.",
+        },
+        {
+          titre: "La numérotation ne repart pas au 1er janvier",
+          gravite: "BLOQUANT",
+          etapes: "Avancer l'horloge du test au 1er janvier, créer une facture.",
+          attendu: "FAC-2027-0001.",
+          obtenu: "FAC-2027-0043.",
+        },
+        {
+          titre: "Libellé « Invoice » resté en anglais dans l'export",
+          gravite: "MINEUR",
+          etapes: "Exporter une facture.",
+          attendu: "« Facture ».",
+          obtenu: "« Invoice ».",
+        },
+      ],
+    }),
+  );
+  // Session 09 : bloquée par un accès manquant.
+  liste.push({
+    ...passe("09", 1, "DEVELOPPEMENT", "ag-mistral-large", 300, 36, 1.7),
+    etat: "ECHEC",
+    motif_echec: "Clé de test du prestataire de paiement absente de l'environnement.",
+  });
+  // Sessions 10 et 11 : développement en cours.
+  liste.push(passe("10", 1, "DEVELOPPEMENT", "ag-devstral", 72, null, 2.84));
+  liste.push(passe("11", 1, "DEVELOPPEMENT", "ag-claude-code", 18, null, 0.62));
+  // Session 15 : validée, en attente de fusion.
+  liste.push(passe("15", 1, "DEVELOPPEMENT", "ag-vibe", 200, 51, 0.9));
+  liste.push(
+    passe("15", 1, "RECETTE", "ag-devstral", 120, 33, 1.3, { valeur: "VALIDEE", defauts: [] }),
+  );
+  return liste;
+}
+
+function escaladesNominales(): Escalade[] {
+  return [
+    {
+      id: "es-paiement",
+      projet_id: PROJET_PRINCIPAL.id,
+      session_numero: "09",
+      categorie: "SECRET_ACCES",
+      titre: "Il manque la clé de test du prestataire de paiement",
+      contexte: [
+        "La session 09 intègre le paiement en ligne des factures.",
+        "L'agent a besoin d'une clé de test pour exécuter les tests d'intégration.",
+        "Aucune clé n'est déclarée dans les accès du projet.",
+      ],
+      question: "Comment voulez-vous débloquer le paiement en ligne ?",
+      options: [
+        {
+          code: "A",
+          titre: "Je fournis une clé de test",
+          consequences:
+            "La session 09 reprend dès que la clé est enregistrée dans les accès. Aucun retard sur le portail client.",
+        },
+        {
+          code: "B",
+          titre: "Reporter la session 09",
+          consequences:
+            "Les sessions 12 et 17 passent avant. Le portail client (16) et la livraison prennent environ deux jours de retard.",
+        },
+        {
+          code: "C",
+          titre: "Retirer le paiement en ligne de la v1",
+          consequences:
+            "La session 09 est abandonnée et le portail client n'affiche que les factures. Économie estimée : 9 €.",
+        },
+      ],
+      recommandation: "A",
+      bloque: "Session 09, puis 16, 19 et 20 qui en dépendent.",
+      echeance: dans(60 * 26),
+      etat: "OUVERTE",
+      cree_le: ilYA(240),
+      reponse: null,
+      repondu_le: null,
+    },
+    {
+      id: "es-numerotation",
+      projet_id: PROJET_PRINCIPAL.id,
+      session_numero: "08",
+      categorie: "DECISION_PRODUIT",
+      titre: "Numérotation des factures : par année ou continue ?",
+      contexte: [
+        "La spécification exige une numérotation « chronologique et sans rupture ».",
+        "Elle ne précise pas si la séquence repart à 1 chaque année.",
+        "La correction de la session 08 dépend de ce choix.",
+      ],
+      question: "Quelle règle de numérotation appliquer ?",
+      options: [
+        {
+          code: "A",
+          titre: "Une séquence par année",
+          consequences:
+            "Numéros du type FAC-2026-0042. Remise à 1 au 1er janvier. Format le plus courant.",
+        },
+        {
+          code: "B",
+          titre: "Une séquence continue",
+          consequences:
+            "Numéros du type FAC-000042, jamais remis à zéro. Plus simple, moins lisible.",
+        },
+      ],
+      recommandation: "A",
+      bloque: "Correction de la session 08, puis la session 13.",
+      echeance: dans(60 * 5),
+      etat: "OUVERTE",
+      cree_le: ilYA(95),
+      reponse: null,
+      repondu_le: null,
+    },
+    {
+      id: "es-budget",
+      projet_id: PROJET_PRINCIPAL.id,
+      session_numero: null,
+      categorie: "BUDGET",
+      titre: "Budget du mois consommé à 82 %",
+      contexte: [
+        "205,30 € dépensés sur 250 € ce mois-ci.",
+        "Au rythme actuel, le budget mensuel sera atteint dans environ 4 jours.",
+        "À 100 %, aucune nouvelle passe ne sera lancée.",
+      ],
+      question: "Que faire du budget de décembre ?",
+      options: [
+        {
+          code: "A",
+          titre: "Relever le budget mensuel à 350 €",
+          consequences: "Le rythme actuel est conservé jusqu'à la fin du mois.",
+        },
+        {
+          code: "B",
+          titre: "Garder 250 € et ralentir",
+          consequences:
+            "Une seule session à la fois ; la livraison prend environ une semaine de plus.",
+        },
+        {
+          code: "C",
+          titre: "Exclure Mistral Large",
+          consequences:
+            "Coût moyen par session réduit d'environ 20 % ; les sessions complexes passent sur Claude Code.",
+        },
+      ],
+      recommandation: "B",
+      bloque: "Rien pour l'instant ; les lancements s'arrêteront à 100 %.",
+      echeance: dans(60 * 48),
+      etat: "OUVERTE",
+      cree_le: ilYA(30),
+      reponse: null,
+      repondu_le: null,
+    },
+    {
+      id: "es-maquettes",
+      projet_id: PROJET_PRINCIPAL.id,
+      session_numero: null,
+      categorie: "JALON_HUMAIN",
+      titre: "Valider les maquettes de l'interface",
+      contexte: [
+        "Les maquettes de tous les écrans sont prêtes.",
+        "Les écrans branchés attendent votre validation.",
+        "Captures jointes à la PR.",
+      ],
+      question: "Les maquettes conviennent-elles ?",
+      options: [
+        { code: "A", titre: "Valider", consequences: "Les sessions d'interface démarrent." },
+        {
+          code: "B",
+          titre: "Demander des changements",
+          consequences: "Une passe de correction est lancée.",
+        },
+      ],
+      recommandation: "A",
+      bloque: "Sessions d'interface.",
+      echeance: ilYA(60 * 20),
+      etat: "REPONDUE",
+      cree_le: ilYA(60 * 50),
+      reponse: "A — Valider.",
+      repondu_le: ilYA(60 * 22),
+    },
+    {
+      id: "es-base",
+      projet_id: PROJET_PRINCIPAL.id,
+      session_numero: "02",
+      categorie: "CHOIX_TECHNIQUE",
+      titre: "PostgreSQL ou SQLite pour la v1 ?",
+      contexte: [
+        "La spécification ne fixe pas le moteur de base.",
+        "Le choix est difficile à défaire.",
+        "La session 02 attend la réponse.",
+      ],
+      question: "Quel moteur de base retenir ?",
+      options: [
+        {
+          code: "A",
+          titre: "PostgreSQL",
+          consequences: "Plus robuste, un service de plus à héberger.",
+        },
+        {
+          code: "B",
+          titre: "SQLite",
+          consequences: "Plus simple, limites en écriture concurrente.",
+        },
+      ],
+      recommandation: "A",
+      bloque: "Session 02.",
+      echeance: ilYA(60 * 24 * 5),
+      etat: "REPONDUE",
+      cree_le: ilYA(60 * 24 * 6),
+      reponse: "A — PostgreSQL.",
+      repondu_le: ilYA(60 * 24 * 6 - 90),
+    },
+  ];
+}
+
+function evenementsNominaux(): Evenement[] {
+  const e = (
+    id: number,
+    min: number,
+    type: Evenement["type"],
+    acteur: string,
+    session: string | null,
+    resume: string,
+    cout: number | null = null,
+  ): Evenement => ({
+    id: `ev-${id}`,
+    horodatage: ilYA(min),
+    type,
+    acteur,
+    session_numero: session,
+    resume,
+    cout_eur: cout,
+  });
+  return [
+    e(
+      1,
+      18,
+      "PASSE_DEMARREE",
+      "Orchestrateur",
+      "11",
+      "Développement de la session 11 lancé avec Claude Code (abonnement).",
+    ),
+    e(2, 30, "BUDGET_SEUIL", "Orchestrateur", null, "Budget du mois à 82 % : escalade envoyée."),
+    e(
+      3,
+      42,
+      "PASSE_DEMARREE",
+      "Orchestrateur",
+      "07",
+      "Recette n° 1 de la session 07 lancée avec Mistral Large.",
+    ),
+    e(
+      4,
+      43,
+      "PASSE_TERMINEE",
+      "Claude Code (abonnement)",
+      "07",
+      "Développement de la session 07 terminé ; PR #12 prête.",
+      2.35,
+    ),
+    e(
+      5,
+      72,
+      "PASSE_DEMARREE",
+      "Orchestrateur",
+      "10",
+      "Développement de la session 10 lancé avec Devstral Medium.",
+    ),
+    e(6, 87, "VERDICT", "Devstral Medium", "15", "Recette validée : session 15 à fusionner.", 1.3),
+    e(
+      7,
+      95,
+      "ESCALADE_OUVERTE",
+      "Orchestrateur",
+      "08",
+      "Question au porteur : règle de numérotation des factures.",
+    ),
+    e(
+      8,
+      240,
+      "ESCALADE_OUVERTE",
+      "Orchestrateur",
+      "09",
+      "Accès manquant : clé de test du prestataire de paiement.",
+    ),
+    e(
+      9,
+      264,
+      "PASSE_TERMINEE",
+      "Mistral Large",
+      "09",
+      "Session 09 bloquée : clé de test absente.",
+      1.7,
+    ),
+    e(
+      10,
+      339,
+      "VERDICT",
+      "Claude Code (abonnement)",
+      "08",
+      "Recette refusée : 2 défauts bloquants.",
+      1.9,
+    ),
+    e(
+      11,
+      402,
+      "PASSE_TERMINEE",
+      "Devstral Medium",
+      "08",
+      "Développement de la session 08 terminé ; PR #13 prête.",
+      4.6,
+    ),
+    e(12, 1320, "JALON_LEVE", "Porteur", null, "Jalon H02 levé : maquettes validées."),
+    e(13, 1500, "FUSION", "Orchestrateur", "06", "PR #10 fusionnée : session 06 terminée."),
+    e(14, 1510, "CI", "GitHub", "06", "CI verte sur main après la fusion de la session 06."),
+    e(
+      15,
+      2100,
+      "VERDICT",
+      "Claude Code (abonnement)",
+      "06",
+      "Recette validée avec réserves : 1 défaut mineur.",
+      1.4,
+    ),
+    e(16, 2900, "FUSION", "Orchestrateur", "05", "PR #8 fusionnée : session 05 terminée."),
+    e(17, 3400, "FUSION", "Orchestrateur", "04", "PR #6 fusionnée : session 04 terminée."),
+  ];
+}
+
+function coutsNominaux(jours: number, echelle: number): CoutJournalier[] {
+  const tirage = aleatoire(42);
+  const liste: CoutJournalier[] = [];
+  for (let j = jours - 1; j >= 0; j--) {
+    const date = new Date(ilYA(j * 24 * 60));
+    const actif = j % 7 !== 0;
+    liste.push({
+      jour: date.toISOString().slice(0, 10),
+      par_fournisseur: {
+        Mistral: actif ? arrondi((3 + tirage() * 9) * echelle) : 0,
+        OpenRouter: actif ? arrondi(tirage() * 3 * echelle) : 0,
+        "Abonnements (estimé)": actif ? arrondi((1 + tirage() * 2.5) * echelle) : 0,
+      },
+    });
+  }
+  return liste;
+}
+
+const REGLAGES: Reglages = {
+  secrets: [
+    { nom: "MISTRAL_API_KEY", type: "CLE_API", fournisseur: "Mistral", configure: true },
+    { nom: "OPENROUTER_API_KEY", type: "CLE_API", fournisseur: "OpenRouter", configure: true },
+    {
+      nom: "CLAUDE_CODE_OAUTH_TOKEN",
+      type: "ABONNEMENT",
+      fournisseur: "Anthropic",
+      configure: true,
+    },
+    { nom: "MISTRAL_VIBE_KEY", type: "ABONNEMENT", fournisseur: "Mistral", configure: true },
+    {
+      nom: "PAIEMENT_TEST_KEY",
+      type: "CLE_API",
+      fournisseur: "Prestataire de paiement",
+      configure: false,
+    },
+  ],
+  notifications: [
+    { categorie: "SECURITE", canaux: ["COURRIEL", "MOBILE"], immediat: true },
+    { categorie: "BUDGET", canaux: ["COURRIEL", "MOBILE"], immediat: true },
+    { categorie: "DECISION_PRODUIT", canaux: ["COURRIEL"], immediat: false },
+    { categorie: "SECRET_ACCES", canaux: ["COURRIEL", "ISSUE"], immediat: false },
+    { categorie: "PLAFOND_PASSES", canaux: ["COURRIEL"], immediat: false },
+    { categorie: "LIVRAISON", canaux: ["COURRIEL", "MOBILE"], immediat: false },
+  ],
+  arret_urgence: false,
+};
+
+function coutsParSession(sessions: Session[], passes: Passe[]): Session[] {
+  return sessions.map((s) => ({
+    ...s,
+    cout_eur: arrondi(
+      passes.filter((p) => p.session_numero === s.numero).reduce((t, p) => t + p.cout_eur, 0),
+    ),
+  }));
+}
+
+function jeuNominal(): JeuDeDonnees {
+  const sessions = GABARITS.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i));
+  const passes = passesNominales(sessions);
+  return {
+    projets: [PROJET_PRINCIPAL, PROJET_SECONDAIRE],
+    sessions: coutsParSession(sessions, passes),
+    passes,
+    jalons: JALONS,
+    agents: AGENTS,
+    escalades: escaladesNominales(),
+    evenements: evenementsNominaux(),
+    couts: coutsNominaux(30, 1),
+    reglages: REGLAGES,
+  };
+}
+
+const ETATS_EXTREMES: EtatSession[] = [
+  "FUSIONNEE",
+  "FUSIONNEE",
+  "FUSIONNEE",
+  "EN_DEVELOPPEMENT",
+  "EN_RECETTE",
+  "A_CORRIGER",
+  "PLANIFIEE",
+  "PLANIFIEE",
+  "PRETE",
+  "BLOQUEE",
+  "A_FUSIONNER",
+  "ABANDONNEE",
+];
+
+/** 200 sessions, titres très longs, budget dépassé, 12 escalades : essai de robustesse. */
+function jeuExtreme(): JeuDeDonnees {
+  const base = jeuNominal();
+  const tirage = aleatoire(99);
+  const gabarits: Gabarit[] = Array.from({ length: 200 }, (_, i) => {
+    const numero = String(i + 1).padStart(3, "0");
+    const etat = ETATS_EXTREMES[Math.floor(tirage() * ETATS_EXTREMES.length)] ?? "PLANIFIEE";
+    const deps =
+      i === 0 ? [] : [String(Math.max(1, i - Math.floor(tirage() * 6))).padStart(3, "0")];
+    return {
+      numero,
+      nom:
+        i % 5 === 0
+          ? `Session au titre volontairement très long pour vérifier que rien ne déborde : gestion des remises, des acomptes et des avoirs partiels n° ${i + 1}`
+          : `Module ${i + 1}`,
+      phase: `${String.fromCharCode(65 + Math.floor(i / 34))} — Lot ${Math.floor(i / 34) + 1}`,
+      etat,
+      dependances: deps,
+      complexite: ((i % 3) + 1) as 1 | 2 | 3,
+      ...(etat === "PLANIFIEE" || etat === "PRETE" ? {} : { pr: 100 + i }),
+    };
+  });
+  const brutes = gabarits.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i));
+  // Une passe en cours par session en développement ou en recette, pour des chiffres cohérents.
+  const agentsActifs = AGENTS.filter((a) => !a.exclu).map((a) => a.id);
+  const passes: Passe[] = brutes
+    .filter((s) => s.etat === "EN_DEVELOPPEMENT" || s.etat === "EN_RECETTE")
+    .map((s, i) =>
+      passe(
+        s.numero,
+        1,
+        s.etat === "EN_RECETTE" ? "RECETTE" : "DEVELOPPEMENT",
+        agentsActifs[i % agentsActifs.length] ?? "ag-devstral",
+        10 + ((i * 17) % 170),
+        null,
+        arrondi(0.4 + tirage() * 4),
+      ),
+    );
+  const sessions = coutsParSession(brutes, passes);
+  const premiere = base.escalades[0];
+  const escalades: Escalade[] = premiere
+    ? Array.from({ length: 12 }, (_, i) => ({
+        ...premiere,
+        id: `es-x-${i}`,
+        titre:
+          i === 0
+            ? "Escalade au titre exceptionnellement long pour éprouver la mise en page : faut-il conserver la compatibilité avec l'ancien format d'export comptable des factures émises avant la migration ?"
+            : `${premiere.titre} (${i + 1})`,
+        echeance: i % 4 === 0 ? ilYA(60 * (i + 1)) : premiere.echeance,
+      }))
+    : [];
+  return {
+    ...base,
+    projets: [
+      {
+        ...PROJET_PRINCIPAL,
+        nom: "Atelier Facturation — refonte complète du module de facturation multi-établissements",
+        cout_engage_eur: 672.9,
+        cout_mois_eur: 281.4,
+      },
+      PROJET_SECONDAIRE,
+    ],
+    sessions,
+    passes,
+    escalades,
+    couts: coutsNominaux(30, 1.4),
+  };
+}
+
+function jeuVide(): JeuDeDonnees {
+  return {
+    projets: [
+      {
+        ...PROJET_PRINCIPAL,
+        etat: "CREATION",
+        marche: "EN_PAUSE",
+        cout_engage_eur: 0,
+        cout_mois_eur: 0,
+      },
+    ],
+    sessions: [],
+    passes: [],
+    jalons: [],
+    agents: [],
+    escalades: [],
+    evenements: [],
+    couts: [],
+    reglages: { secrets: [], notifications: [], arret_urgence: false },
+  };
+}
+
+export function creerJeu(scenario: Scenario): JeuDeDonnees {
+  switch (scenario) {
+    case "extreme":
+      return jeuExtreme();
+    case "vide":
+      return jeuVide();
+    default:
+      return jeuNominal();
+  }
+}

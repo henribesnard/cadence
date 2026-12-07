@@ -1,0 +1,205 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Inbox } from "lucide-react";
+import { describe, expect, it, vi } from "vitest";
+
+import { creerJeu } from "@/donnees/fictives";
+import { ETATS_SESSION } from "@/donnees/types";
+import { ETATS } from "@/lib/etats";
+import { rendre } from "@/test/rendu";
+
+import { BadgeEtat } from "./badge-etat";
+import { CarteEscalade, FormulaireReponse } from "./escalades";
+import { EtatErreur, EtatVide } from "./etats-ecran";
+import { BarreAvancement, JaugeBudget } from "./jauges";
+import { CartePasse } from "./passes";
+import { TableauFiltrable } from "./tableau-filtrable";
+
+const jeu = creerJeu("nominal");
+const escalade = jeu.escalades.find((e) => e.id === "es-paiement")!;
+
+describe("BadgeEtat", () => {
+  it.each([...ETATS_SESSION])("%s : libellé, icône et couleur", async (etat) => {
+    await rendre(
+      <div data-testid="racine-test">
+        <BadgeEtat etat={etat} />
+      </div>,
+    );
+    const badge = screen.getByText(ETATS[etat].libelle).closest("[data-etat]")!;
+    expect(badge).toHaveAttribute("data-etat", etat);
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(badge.className).toContain(`bg-${ETATS[etat].jeton}-fond`);
+  });
+  it("garde le libellé complet pour les lecteurs d'écran en version courte", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <BadgeEtat etat="BLOQUEE" court />
+      </div>,
+    );
+    expect(screen.getByText("Bloquée — vous êtes attendu")).toHaveClass("sr-only");
+  });
+});
+
+describe("FormulaireReponse", () => {
+  // La navigation aux flèches entre options est vérifiée dans un vrai navigateur (e2e).
+  it("présélectionne la recommandation, change d'option et envoie", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse escalade={escalade} enCours={false} onRepondre={onRepondre} />
+      </div>,
+    );
+    const groupe = screen.getByRole("radiogroup", { name: escalade.question });
+    const options = within(groupe).getAllByRole("radio");
+    expect(options).toHaveLength(3);
+    expect(options[0]).toBeChecked();
+    expect(screen.getByText("Recommandée")).toBeInTheDocument();
+
+    await utilisateur.click(options[1]!);
+    expect(options[1]).toBeChecked();
+
+    await utilisateur.type(
+      screen.getByLabelText(/Précision ou autre réponse/),
+      "  Après la session 12.  ",
+    );
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).toHaveBeenCalledWith({ option: "B", commentaire: "Après la session 12." });
+  });
+});
+
+describe("CarteEscalade", () => {
+  it("donne le contexte en trois lignes et un lien de réponse explicite", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <CarteEscalade escalade={escalade} />
+      </div>,
+    );
+    const carte = screen.getByRole("article", { name: escalade.titre });
+    expect(within(carte).getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      within(carte).getByRole("link", { name: /^Répondre\s*: Il manque la clé/ }),
+    ).toHaveAttribute("href", "/escalades/es-paiement");
+  });
+});
+
+describe("JaugeBudget", () => {
+  it("annonce le niveau atteint", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <JaugeBudget libelle="Ce mois-ci" consomme={281.4} plafond={250} />
+      </div>,
+    );
+    const jauge = screen.getByRole("meter", { name: "Ce mois-ci" });
+    expect(jauge.getAttribute("aria-valuetext")).toMatch(/Budget atteint\s: lancements suspendus/);
+  });
+});
+
+describe("BarreAvancement", () => {
+  it("décrit la répartition par état", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <BarreAvancement sessions={jeu.sessions} />
+      </div>,
+    );
+    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(
+      /^Avancement : 6 sessions fusionnées sur 19\./,
+    );
+  });
+});
+
+describe("CartePasse", () => {
+  it("affiche agent, durée, coût et verdict", async () => {
+    const passe = jeu.passes.find((p) => p.session_numero === "08" && p.type === "RECETTE")!;
+    await rendre(
+      <div data-testid="racine-test">
+        <CartePasse passe={passe} agent={jeu.agents.find((a) => a.id === passe.agent_id)} />
+      </div>,
+    );
+    expect(screen.getByText("Claude Code (abonnement)")).toBeInTheDocument();
+    expect(screen.getByText("41 min")).toBeInTheDocument();
+    expect(screen.getByText(/^1,90\s€$/)).toBeInTheDocument();
+    expect(screen.getByText("Recette refusée : 2 défauts bloquants")).toBeInTheDocument();
+  });
+});
+
+describe("TableauFiltrable", () => {
+  const lignes = [
+    { id: "a", nom: "Bravo", groupe: "x", n: 2 },
+    { id: "b", nom: "Alpha", groupe: "y", n: 3 },
+    { id: "c", nom: "Charlie", groupe: "x", n: 1 },
+  ];
+  const props = {
+    libelle: "Essai",
+    lignes,
+    cle: (l: (typeof lignes)[number]) => l.id,
+    texteRecherche: (l: (typeof lignes)[number]) => l.nom,
+    colonnes: [
+      {
+        id: "nom",
+        titre: "Nom",
+        rendu: (l: (typeof lignes)[number]) => l.nom,
+        tri: (l: (typeof lignes)[number]) => l.nom,
+      },
+    ],
+    carte: (l: (typeof lignes)[number]) => l.nom,
+  };
+
+  it("recherche, trie et ouvre une ligne au clavier", async () => {
+    const utilisateur = userEvent.setup();
+    const onOuvrir = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <TableauFiltrable {...props} onOuvrir={onOuvrir} />
+      </div>,
+    );
+    const tableau = screen.getByRole("table");
+    const noms = () =>
+      within(tableau)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent);
+    expect(noms()).toEqual(["Bravo", "Alpha", "Charlie"]);
+
+    await utilisateur.click(within(tableau).getByRole("button", { name: /Nom/ }));
+    expect(noms()).toEqual(["Alpha", "Bravo", "Charlie"]);
+    expect(within(tableau).getByRole("columnheader")).toHaveAttribute("aria-sort", "ascending");
+
+    await utilisateur.type(screen.getByRole("searchbox"), "char");
+    expect(noms()).toEqual(["Charlie"]);
+    expect(screen.getByText("1 sur 3")).toBeInTheDocument();
+
+    within(tableau).getAllByRole("row")[1]!.focus();
+    await utilisateur.keyboard("{Enter}");
+    expect(onOuvrir).toHaveBeenCalledWith(lignes[2]);
+  });
+
+  it("dit quoi faire quand rien ne correspond", async () => {
+    const utilisateur = userEvent.setup();
+    await rendre(
+      <div data-testid="racine-test">
+        <TableauFiltrable {...props} />
+      </div>,
+    );
+    await utilisateur.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText("Aucun résultat")).toBeInTheDocument();
+    await utilisateur.click(screen.getByRole("button", { name: "Effacer" }));
+    expect(screen.getByText("3 sur 3")).toBeInTheDocument();
+  });
+});
+
+describe("États d'écran", () => {
+  it("l'erreur propose de réessayer", async () => {
+    const utilisateur = userEvent.setup();
+    const reessayer = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <EtatErreur description="Le serveur ne répond pas." onReessayer={reessayer} />
+        <EtatVide icone={Inbox} titre="Vide" description="Rien ici." />
+      </div>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Le serveur ne répond pas.");
+    await utilisateur.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(reessayer).toHaveBeenCalledOnce();
+  });
+});

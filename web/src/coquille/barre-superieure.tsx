@@ -1,0 +1,332 @@
+import { Link, useMatches } from "@tanstack/react-router";
+import {
+  Bell,
+  ChevronRight,
+  CircleUser,
+  Database,
+  Keyboard,
+  Menu,
+  Monitor,
+  Moon,
+  Search,
+  Sun,
+} from "lucide-react";
+import { useState } from "react";
+
+import { Touche } from "@/composants/metier/valeurs";
+import { Button } from "@/composants/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/composants/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/composants/ui/popover";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/composants/ui/sheet";
+import { Switch } from "@/composants/ui/switch";
+import { changerScenario, scenarioCourant } from "@/donnees/api";
+import type { Scenario } from "@/donnees/fictives";
+import { useChangerMarche, useEvenements, useProjet } from "@/donnees/requetes";
+import type { MarcheProjet } from "@/donnees/types";
+import { formaterRelatif } from "@/lib/format";
+import { useTheme, type ChoixTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+
+import { LienCatalogue, LiensNavigation, Logo, SelecteurProjet } from "./barre-laterale";
+import { useRaccourcis } from "./raccourcis";
+
+const MARCHES: Record<MarcheProjet, { libelle: string; classes: string; point: string }> = {
+  EN_COURS: {
+    libelle: "En cours",
+    classes: "bg-etat-succes-fond text-etat-succes-texte border-etat-succes/40",
+    point: "bg-etat-succes animate-pulsation-lente",
+  },
+  EN_PAUSE: {
+    libelle: "En pause",
+    classes: "bg-etat-alerte-fond text-etat-alerte-texte border-etat-alerte/40",
+    point: "bg-etat-alerte",
+  },
+  ARRETE: {
+    libelle: "Arrêté",
+    classes: "bg-etat-critique-fond text-etat-critique-texte border-etat-critique/40",
+    point: "bg-etat-critique",
+  },
+};
+
+/** Fil d'Ariane construit à partir des `staticData.titre` des routes. */
+function FilAriane() {
+  const correspondances = useMatches();
+  const etapes = correspondances
+    .map((m) => ({
+      id: m.id,
+      chemin: m.pathname,
+      titre: (m.staticData as { titre?: string } | undefined)?.titre,
+    }))
+    .filter((e): e is { id: string; chemin: string; titre: string } => Boolean(e.titre));
+  return (
+    <nav aria-label="Fil d'Ariane" className="min-w-0">
+      <ol className="flex min-w-0 items-center gap-1 text-sm">
+        {etapes.map((e, i) => {
+          const dernier = i === etapes.length - 1;
+          return (
+            <li
+              key={e.id}
+              className={cn("flex min-w-0 items-center gap-1", !dernier && "hidden sm:flex")}
+            >
+              {i > 0 ? (
+                <ChevronRight
+                  aria-hidden="true"
+                  className="hidden size-3.5 shrink-0 text-muted-foreground sm:block"
+                />
+              ) : null}
+              {dernier ? (
+                <span aria-current="page" className="truncate font-semibold">
+                  {e.titre}
+                </span>
+              ) : (
+                <Link
+                  to={e.chemin}
+                  className="truncate text-muted-foreground hover:text-foreground"
+                >
+                  {e.titre}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function EtatGlobal() {
+  const { data: projet } = useProjet();
+  const marche = useChangerMarche();
+  if (!projet) return null;
+  const m = MARCHES[projet.marche];
+  const enPause = projet.marche !== "EN_COURS";
+  return (
+    <div className="flex items-center gap-3">
+      <span
+        className={cn(
+          "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium md:inline-flex",
+          m.classes,
+        )}
+      >
+        <span aria-hidden="true" className={cn("size-1.5 rounded-full", m.point)} />
+        Projet {m.libelle.toLowerCase()}
+      </span>
+      <div className="flex items-center gap-2">
+        <Switch
+          id="interrupteur-pause"
+          aria-label={enPause ? "Reprendre les lancements du projet" : "Mettre le projet en pause"}
+          checked={!enPause}
+          disabled={projet.marche === "ARRETE" || marche.isPending}
+          onCheckedChange={(actif) => {
+            marche.mutate(!actif);
+          }}
+        />
+        <span aria-hidden="true" className="hidden text-sm text-muted-foreground xl:inline">
+          {enPause ? "En pause" : "Lancements actifs"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Notifications() {
+  const { data: evenements = [] } = useEvenements();
+  const recents = evenements.slice(0, 6);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Notifications (${recents.length} récentes)`}
+          className="relative"
+        >
+          <Bell aria-hidden="true" />
+          {recents.length > 0 ? (
+            <span
+              aria-hidden="true"
+              className="absolute top-2 right-2 size-2 rounded-full bg-primary ring-2 ring-background"
+            />
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-0">
+        <p className="border-b px-4 py-3 text-sm font-semibold">Activité récente</p>
+        {recents.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+            Aucune activité pour l'instant.
+          </p>
+        ) : (
+          <ul className="max-h-80 divide-y overflow-y-auto">
+            {recents.map((e) => (
+              <li key={e.id} className="px-4 py-2.5">
+                <p className="text-sm">{e.resume}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {formaterRelatif(e.horodatage)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="border-t p-2">
+          <Button asChild variant="ghost" size="sm" className="w-full">
+            <Link to="/journal">Voir tout le journal</Link>
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const LIBELLES_SCENARIO: Record<Scenario, string> = {
+  nominal: "Projet en cours (nominal)",
+  extreme: "Données extrêmes (200 sessions)",
+  vide: "Projet vide",
+};
+
+function MenuCompte() {
+  const { choix, choisir } = useTheme();
+  const { ouvrirAide } = useRaccourcis();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label="Compte et préférences">
+          <CircleUser aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel>
+          <span className="block">Porteur de projet</span>
+          <span className="block text-xs font-normal text-muted-foreground">
+            Compte de démonstration
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Thème</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={choix}
+          onValueChange={(v) => {
+            choisir(v as ChoixTheme);
+          }}
+        >
+          <DropdownMenuRadioItem value="systeme">
+            <Monitor aria-hidden="true" /> Selon le système
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="clair">
+            <Sun aria-hidden="true" /> Clair
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="sombre">
+            <Moon aria-hidden="true" /> Sombre
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Database aria-hidden="true" className="size-3.5" /> Données de démonstration
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={scenarioCourant()}
+          onValueChange={(v) => {
+            changerScenario(v as Scenario);
+          }}
+        >
+          {(Object.keys(LIBELLES_SCENARIO) as Scenario[]).map((s) => (
+            <DropdownMenuRadioItem key={s} value={s}>
+              {LIBELLES_SCENARIO[s]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            ouvrirAide(true);
+          }}
+        >
+          <Keyboard aria-hidden="true" /> Raccourcis clavier
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Barre supérieure : fil d'Ariane, état global, pause, palette, notifications, compte. */
+export function BarreSuperieure() {
+  const { ouvrirPalette } = useRaccourcis();
+  const [tiroir, setTiroir] = useState(false);
+  return (
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur sm:gap-3 lg:px-6">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="lg:hidden"
+        aria-label="Ouvrir le menu"
+        onClick={() => {
+          setTiroir(true);
+        }}
+      >
+        <Menu aria-hidden="true" />
+      </Button>
+      <Sheet open={tiroir} onOpenChange={setTiroir}>
+        <SheetContent side="left" className="w-72 gap-0 bg-sidebar p-0">
+          <SheetTitle className="flex h-14 items-center px-4">
+            <Logo />
+          </SheetTitle>
+          <SheetDescription className="sr-only">Navigation et choix du projet</SheetDescription>
+          <div className="px-3">
+            <SelecteurProjet />
+          </div>
+          <div className="mt-4 flex-1 overflow-y-auto px-3">
+            <LiensNavigation
+              onNaviguer={() => {
+                setTiroir(false);
+              }}
+            />
+          </div>
+          <div className="border-t p-3">
+            <LienCatalogue
+              onNaviguer={() => {
+                setTiroir(false);
+              }}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
+      <div className="min-w-0 flex-1">
+        <FilAriane />
+      </div>
+      <EtatGlobal />
+      <Button
+        variant="outline"
+        className="hidden h-9 w-56 justify-start gap-2 bg-card text-muted-foreground md:flex"
+        onClick={() => {
+          ouvrirPalette(true);
+        }}
+      >
+        <Search aria-hidden="true" />
+        <span className="flex-1 text-left font-normal">Rechercher…</span>
+        <Touche>Ctrl K</Touche>
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="md:hidden"
+        aria-label="Ouvrir la palette de commandes"
+        onClick={() => {
+          ouvrirPalette(true);
+        }}
+      >
+        <Search aria-hidden="true" />
+      </Button>
+      <Notifications />
+      <MenuCompte />
+    </header>
+  );
+}
