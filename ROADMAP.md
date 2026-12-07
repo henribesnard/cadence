@@ -147,6 +147,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | d50b376, 41ea4f8, 39845f8, 85cee55, 97d1404, #4 | terminée | Table déclarative de 62 transitions, gardes RG-01 à RG-12, actions-valeurs et ordonnancement pur ; un test nommé par transition, tests Hypothesis, test d'architecture étendu ; CI verte, couverture `domaine.etats` 99 %. Interprétations (RG-05 : 4e refus → BLOQUEE ; RG-06) listées dans la PR. | [rapport](rapports/04-machine-etats.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #4 | en cours | — | [rapport](rapports/04-machine-etats.recette.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
