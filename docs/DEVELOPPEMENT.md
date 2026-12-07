@@ -21,6 +21,7 @@ uv run ruff check && uv run mypy && uv run pytest tests/unitaires --no-cov  # sa
 cd backend
 make infra-up                    # PostgreSQL 16, Temporal (serveur de dev + interface), Mailpit
 make migrer                      # migrations Alembic
+make demo                        # jeu de démonstration fictif (`uv run cadence-demo`, idempotent)
 uv run pytest                    # suite complète (unitaires + intégration), couverture ≥ 90 %
 uv run pytest tests/integration  # tests d'intégration seuls
 make worker                      # worker Temporal du pilotage (Ctrl+C pour l'arrêter)
@@ -48,6 +49,8 @@ La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le M
 | `uv run pytest` | Tests et couverture (seuil 90 %) ; infrastructure locale requise |
 | `uv run pytest tests/unitaires --no-cov` | Tests unitaires seuls, sans infrastructure |
 | `uv run lint-imports` | Contrat d'architecture : `cadence.domaine` n'importe aucun autre sous-paquet |
+| `uv run cadence-demo` | Charge le jeu de démonstration fictif (variables `CADENCE_*` requises ; `make demo` les fournit) |
+| `uv run alembic check` | Vérifie que les migrations correspondent aux modèles (`cadence.persistance.modeles`) |
 | `uv lock` | Met à jour `uv.lock` après une modification des dépendances |
 
 ## Ce que vérifie la CI
@@ -62,7 +65,7 @@ La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le M
 | `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 %) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 
-Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md), [`adr/0002-temporal-et-mode-de-test.md`](adr/0002-temporal-et-mode-de-test.md) et [`adr/0003-sqlalchemy-et-alembic.md`](adr/0003-sqlalchemy-et-alembic.md).
+Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md), [`adr/0002-temporal-et-mode-de-test.md`](adr/0002-temporal-et-mode-de-test.md) et [`adr/0003-sqlalchemy-et-alembic.md`](adr/0003-sqlalchemy-et-alembic.md). Les choix du modèle de données (UUID v7, contraintes, journal en ajout seul) sont dans [`adr/0004-modele-de-donnees.md`](adr/0004-modele-de-donnees.md).
 
 ## Organisation
 
