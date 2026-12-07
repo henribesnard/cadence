@@ -39,7 +39,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #3 |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #6 |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
-| 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | 🟡 En recette | #7 |
+| 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | 🔴 À corriger | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -168,7 +168,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 10:56 | Développement | Claude Code / CLOUD | 46e2d7e, 9a05b73, e7daff4, 32e6bfd, #7 | terminée | Format documenté (`docs/FORMAT-PLAN.md`, ADR 0006) : en-tête YAML des sessions et `sessions/plan.yaml` ; validation pure (cycles nommés, toutes les erreurs par fichier), `ROADMAP.md` généré avec journal conservé cellule par cellule, import idempotent (journal en `evenement`), commande `cadence-plan` ; plan de Cadence importé comme jeu de test. 396 tests, couverture 100 % sur le nouveau code, CI 6/6 verte. PostgreSQL local en dev (Docker Hub en 429). | [rapport](rapports/05-format-plan.md) |
-| 1 | 2026-12-07 11:14 | Recette n° 1 | Claude Code / CLOUD | #7 | en cours | Recette en cours. | — |
+| 1 | 2026-12-07 11:14 | Recette n° 1 | Claude Code / CLOUD | #7 (32e6bfd), c8ef126, 00b99f0 | REFUSÉE | Fonctionnellement conforme (aller-retour exact, import idempotent, refus explicites, 396 tests, CI verte). Refusée sur décision du pilote pour la règle « Ne pas réinventer » : B1 validation du schéma en Pydantic dans `persistance`, B2 cycles via `graphlib`, B3 lecteur Markdown à justifier dans un ADR. | [rapport](rapports/05-format-plan.recette.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
