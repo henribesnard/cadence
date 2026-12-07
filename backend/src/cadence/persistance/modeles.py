@@ -304,6 +304,12 @@ class Escalade(Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(_fk("session.id"), index=True)
     categorie: Mapped[str] = mapped_column(String(30))
     question: Mapped[str] = mapped_column(Text)
+    contexte: Mapped[str | None] = mapped_column(
+        Text, comment="Contexte en trois lignes (spec § 2.6) ; ajouté en session 07."
+    )
+    bloque: Mapped[str | None] = mapped_column(
+        Text, comment="Ce qui est bloqué en attendant la réponse (spec § 2.6) ; session 07."
+    )
     options: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
     recommandation: Mapped[str | None] = mapped_column(Text)
     etat: Mapped[str] = mapped_column(String(20), server_default="OUVERTE")

@@ -13,12 +13,21 @@ from temporalio.worker import Worker
 
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
 from cadence.github.faux_depot import FauxDepot
+from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Evenement, Passe, Projet, Session
+from cadence.persistance.modeles import Escalade, Evenement, Passe, Projet, Session
 from cadence.persistance.repositories import ProjetRepository, SessionRepository
+from cadence.pilotage.activites_escalade import ParametresCourriel
+from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_projet
-from cadence.pilotage.types import BilanProjet, EntreeProjet, Reglages
+from cadence.pilotage.types import (
+    BilanProjet,
+    DecisionConsignee,
+    EntreeProjet,
+    Reglages,
+    ReponseEscalade,
+)
 from cadence.pilotage.worker import activites_du_pilotage, creer_worker
 
 REGLAGES_ESSAI = Reglages(
@@ -26,6 +35,17 @@ REGLAGES_ESSAI = Reglages(
     intervalle_suivi=timedelta(minutes=10),
 )
 """Observation instantanée des passes simulées ; minuteries en temps simulé."""
+
+
+@dataclass
+class NotifieurMemoire:
+    """Notifieur d'essai : garde les courriels au lieu de les envoyer."""
+
+    courriels: list[Courriel] = field(default_factory=list)
+    actif: bool = True
+
+    async def envoyer(self, courriel: Courriel) -> None:
+        self.courriels.append(courriel)
 
 
 @dataclass(frozen=True)
@@ -75,14 +95,27 @@ class Banc:
     fabrique: async_sessionmaker[AsyncSession]
     scenario: Scenario = field(default_factory=Scenario)
     file: str = field(default_factory=lambda: f"essai-pilotage-{uuid.uuid4().hex}")
+    notifieur: Any = None
+    """`NotifieurMemoire` par défaut ; un `NotifieurSmtp` vers Mailpit pour les essais réels."""
+    parametres: ParametresCourriel = field(
+        default_factory=lambda: ParametresCourriel(
+            "http://tableau.exemple.test", destinataire_defaut="porteur@exemple.test"
+        )
+    )
 
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
         self.adaptateur = AdaptateurSimule(self.depot, self.scenario)
+        if self.notifieur is None:
+            self.notifieur = NotifieurMemoire()
 
     def worker(self) -> Worker:
         activites = activites_du_pilotage(
-            self.fabrique, self.depot, {AdaptateurSimule.nom: self.adaptateur}
+            self.fabrique,
+            self.depot,
+            {AdaptateurSimule.nom: self.adaptateur},
+            self.notifieur,
+            self.parametres,
         )
         return creer_worker(self.client, self.file, activites)
 
@@ -143,3 +176,32 @@ async def etats_sessions(
             select(Session.numero, Session.etat).where(Session.projet_id == projet_id)
         )
         return {numero: etat for numero, etat in lignes.all()}
+
+
+async def escalades_ouvertes(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID, numero: str | None = None
+) -> list[Escalade]:
+    """Escalades `OUVERTE` du projet (d'une session si `numero` est donné), par identifiant."""
+    async with fabrique() as bd:
+        requete = (
+            select(Escalade)
+            .outerjoin(Session, Session.id == Escalade.session_id)
+            .where(Escalade.projet_id == projet_id, Escalade.etat == "OUVERTE")
+            .order_by(Escalade.id)
+        )
+        if numero is not None:
+            requete = requete.where(Session.numero == numero)
+        return list(await bd.scalars(requete))
+
+
+async def repondre_a_la_session(
+    client: Client,
+    fabrique: async_sessionmaker[AsyncSession],
+    projet_id: uuid.UUID,
+    numero: str,
+    reponse: ReponseEscalade,
+) -> DecisionConsignee:
+    """Répond à la dernière escalade ouverte de la session, comme le ferait le porteur."""
+    ouvertes = await escalades_ouvertes(fabrique, projet_id, numero)
+    assert ouvertes, f"aucune escalade ouverte pour la session {numero}"
+    return await repondre_escalade(client, projet_id, ouvertes[-1].id, reponse)
