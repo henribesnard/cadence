@@ -36,7 +36,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
-| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | 🟡 En recette | #3 |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔵 En cours | |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
@@ -140,7 +140,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | — | — |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | b1a5b7c, a77d06b, #3 | terminée | Compose de dev (PostgreSQL 16, Temporal dev + interface, Mailpit ; projet `cadence`, ports sur 127.0.0.1), configuration validée, SQLAlchemy asynchrone + Alembic, worker et `BonjourWorkflow` ; test de reprise (arrêt propre et SIGKILL) stable, CI à 5 jobs verte avec nouveau job `integration`. Docker lancé à la main, uv 0.13.13 en venv temporaire. | [rapport](rapports/02-infrastructure-locale.md) |
 
 ### S-04 — Machine à états et règles de gestion (domaine pur)
 
