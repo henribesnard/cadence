@@ -41,7 +41,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
-| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase B — Interface (sessions 09 à 13)
@@ -73,7 +73,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
-| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ⬜ À faire | |
+| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | 🟡 En recette | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
@@ -181,6 +181,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-07 16:55 | Recette n° 1 | Claude Code / CLOUD | #8 (8c8f71e), 650a983 | VALIDÉE AVEC RÉSERVES | 471 tests et CI 6/6 verts ; projet jouet vert 3 fois ; worker de workflows tué par SIGKILL deux fois en plein projet jouet (essai hors dépôt, 3 passages) : 5 `FUSIONNEE`, 16 passes démarrées une fois chacune, aucun doublon ; journal `evenement` complet ; ADR 0007 fondé, aucun mécanisme maison. Réserves : pas de `continue_as_new`, spec § 3.4 à aligner sur l'ADR 0007, pas de test SIGKILL automatique, interrupteur d'arrêt non testé. | [rapport](rapports/06-workflows-simulation.recette.md) |
 | — | 2026-12-07 17:09 | Fusion | Claude Code / CLOUD (agent de recette) | #8 → 448feaf (squash) | fusionnée | PR #8 fusionnée ; sessions 07, 14, 15 et 18 débloquées. Suites : `continue_as_new` de `ProjetWorkflow` et `SessionWorkflow`, alignement de la spec § 3.4 (décision du porteur), test SIGKILL automatique du worker de workflows, test de l'interrupteur d'arrêt (RG-07), plus les suites de la PR (07, 14, 18, 21, reprise d'un projet en cours). | [rapport](rapports/06-workflows-simulation.recette.md) |
 
+### S-07 — Escalades, décisions et notifications par courriel
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/07-escalades.md) |
+
 ### S-10 — Système de design et maquettes interactives
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
@@ -197,3 +203,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/15-bac-a-sable.md) |
+
+### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 91936b5, 404f556, e77353c, #9 | terminée | Gabarits Jinja2 neutres et versionnés (empreinte SHA-256), modèle `AGENTS.md`, compte rendu Pydantic strict (tous les champs fautifs listés, cohérence du verdict, extraction entre marqueurs, une relance), prompt/gabarit/version/modèle enregistrés par passe (migration 0003), 7 sessions de référence vérifiables ; 548 tests verts. | [rapport](rapports/18-prompts-compte-rendu.md) |
