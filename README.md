@@ -12,8 +12,8 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | A — Socle |
-| Dernière session fusionnée | 02 — Infrastructure locale : PostgreSQL, Temporal et configuration |
-| Prochaine session à lancer | 03 — Modèle de données et journal des événements (04 et 10 en recette) |
+| Dernière session fusionnée | 03 — Modèle de données et journal des événements |
+| Prochaine session à lancer | aucune : 04 et 10 en mise à jour avant fusion ; 05 attend 04 |
 | Jalons humains ouverts | H01, H02, H03, H04, H05 |
 | Mise à jour | 2026-12-07 |
 <!-- ETAT:FIN -->

@@ -13,8 +13,10 @@ from sqlalchemy.pool import NullPool
 
 from cadence.config import ConfigurationInvalide, charger_configuration
 
-# Aucune table métier pour l'instant (schéma : session 03).
-METADONNEES_CIBLES = None
+# Modèles du schéma métier : `alembic check` vérifie que les migrations y correspondent.
+from cadence.persistance.modeles import Base
+
+METADONNEES_CIBLES = Base.metadata
 
 
 def _migrer(connexion: Connection) -> None:

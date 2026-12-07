@@ -12,6 +12,9 @@ dependencies = [
     "temporalio==1.37.0",
 ]
 
+[project.scripts]
+cadence-demo = "cadence.persistance.demo:main"
+
 [dependency-groups]
 dev = [
     "ruff==0.17.6",
@@ -55,6 +58,8 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 # assert est l'outil normal de pytest ; subprocess est utilisé par le test d'architecture.
 "tests/**" = ["S101", "S603"]
+# Révisions générées par Alembic : listes de valeurs des contraintes CHECK sur une ligne.
+"migrations/versions/**" = ["E501"]
 
 # --- Typage -------------------------------------------------------------------
 
