@@ -69,3 +69,57 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
    > Récupère la branche de la PR #5 (`git fetch origin && git checkout session/10-design-maquettes && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/10-design-maquettes.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/10-design-maquettes.recette.md`, et fusionne la PR si tu la valides.
 
 2. **Jalon H05** : le porteur examine les captures (commentaire de la PR #5) et lève le jalon, ou demande des changements.
+
+---
+
+# Passe 2 — Mise à jour (correction n° 1)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Mise à jour après la recette n° 1 (`VALIDÉE AVEC RÉSERVES`, fusion bloquée par un conflit) |
+| Date | 2026-12-07 |
+| Agent | Claude Code (même agent que la passe 1 ; ne recette pas) |
+| Environnement | `CLOUD` |
+| Secrets utilisés | aucun |
+| Commits | `d9297a7` (fusion de `main`), `4213a2d` (réserves), puis le commit de ce rapport |
+| PR | #5 |
+
+## État à la fin de la passe
+
+Terminée : la branche intègre `main`, la PR n'a plus de conflit, la CI est verte (voir la PR). Prête pour une recette n° 2 limitée à la résolution du conflit et aux réserves levées.
+
+## Ce qui a été fait
+
+- **Fusion de `main`** dans `session/10-design-maquettes` (fusion, pas de réécriture d'historique). Conflits résolus :
+  - `.github/workflows/ci.yml` : les six jobs sont gardés (`ruff`, `mypy`, `pytest`, `integration` de S-02, `gitleaks`, `web`) ; en-tête réunissant les deux descriptions.
+  - `docs/DEVELOPPEMENT.md` : lignes `integration` et `web` du tableau, liste complète des ADR, paragraphe « Interface web ».
+- **ADR renuméroté** : `main` contient déjà `0002-temporal-et-mode-de-test.md` et `0003-sqlalchemy-et-alembic.md`, et la session 03 (en recette) ajoute `0004-modele-de-donnees.md`. L'ADR de l'interface devient `docs/adr/0005-outillage-web.md` ; toutes les références sont mises à jour (CI, `docs/DEVELOPPEMENT.md`, `web/README.md`, ce rapport).
+- **Réserve D6 (données fictives et pages introuvables)** :
+  - vue d'ensemble : « 20 sessions dont 1 abandonnée · 32 % des sessions utiles fusionnées » et « 6 sessions fusionnées sur 19 (hors abandonnées) » ;
+  - scénario extrême : une passe en cours pour chaque session en développement ou en recette (« Passes en cours (35) » au lieu de 0), avec un test qui le vérifie ;
+  - « Escalade introuvable » et « Session introuvable » proposent un lien de retour (« Toutes les escalades », « Toutes les sessions ») en plus de « Réessayer ».
+- **Typographie** : espace insécable avant « : », espace fine insécable avant « ; ? » et espaces insécables à l'intérieur des guillemets, dans tout le texte affiché (interface et données fictives). La règle ESLint `no-irregular-whitespace` les autorise dans les chaînes, gabarits et textes JSX, et les refuse toujours dans le code et les commentaires.
+- **Captures** régénérées et poussées sur la branche `captures/10-design-maquettes` (mêmes noms de fichiers : le commentaire de la PR montre l'état à jour).
+
+## Non traité volontairement
+
+- **D1 à D5** et les **11 choix listés pour H05** dans `rapports/10-design-maquettes.recette.md` : laissés tels quels, le porteur les tranche au jalon H05.
+- Espace insécable avant « % » : non demandé, inchangé.
+
+## Vérifications
+
+| Vérification | Résultat |
+| --- | --- |
+| `pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | ✅ (64 tests Vitest, dont le nouveau contrôle des passes en scénario extrême) |
+| `pnpm test:e2e` | ✅ 59 tests (axe-core sans violation sur les 48 combinaisons, parcours au clavier, données extrêmes) |
+| Les jobs de S-02 et le job `web` sont présents dans `ci.yml` | ✅ six jobs |
+| La PR ne modifie ni `ROADMAP.md` ni le bloc d'état du `README.md` | ✅ (`git diff origin/main -- ROADMAP.md README.md` vide) |
+| CI de la PR | voir la PR |
+
+## Prochaine étape
+
+Recette n° 2, limitée à la résolution du conflit et aux réserves levées, dans une nouvelle session `CLOUD` :
+
+> Récupère la branche de la PR #5 (`git fetch origin && git checkout session/10-design-maquettes && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/10-design-maquettes.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/10-design-maquettes.recette.md`, et fusionne la PR si tu la valides.
+
+Le jalon H05 reste à lever par le porteur.
