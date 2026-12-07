@@ -149,3 +149,88 @@ Juste avant la fusion (CI 4/4 verte sur `c1c9415`), GitHub signale la PR `dirty`
 ## Prochaine étape
 
 Passe de mise à jour (passe 2) par un agent de développement sur la même branche : fusionner `main` dans `session/04-machine-etats` (sans rebase forcé), résoudre les trois conflits en conservant les ajouts des deux sessions (Hypothesis, `pythonpath`, `mypy_path`, étape de couverture `domaine.etats` ; dépendances et job `integration` de S-02), régénérer `uv.lock` avec uv 0.13.13, CI verte. Puis une nouvelle recette (n° 2), qui pourra se limiter à vérifier la résolution et rejouer la CI et les tests si seul le conflit a été traité, et fusionner. Le verdict de fond de la recette n° 1 reste `VALIDÉE AVEC RÉSERVES`.
+
+# Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| PR | #4 |
+| Commit recetté | `10c00ff` (dernier commit de code `f2ce6ea`) |
+| Date | 2026-12-07 |
+| Environnement | `CLOUD` (démon Docker lancé à la main pour PostgreSQL et Temporal) |
+| Agent de recette | Session distincte de celles du développement et de la correction : oui |
+| Commit de départ | `da396fd` (main après ouverture de la passe de recette n° 2) |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+Objet : contrôler la résolution des conflits avec `main` (S-02 puis S-03), la non-régression de S-02 et S-03, la levée des réserves de la recette n° 1 et RG-05 appliquée au 3e refus, comme l'a décidé le pilote. Le reste de la recette n° 1 a été rejoué.
+
+## Commandes rejouées
+
+```bash
+cd backend && rm -rf .venv
+uv sync --frozen                                   # uv 0.13.13 (venv temporaire)
+uv run ruff check && uv run ruff format --check    # OK, 54 fichiers
+uv run mypy                                        # Success: no issues found in 53 source files
+uv run lint-imports --no-cache                     # 1 contrat respecté
+dockerd & ; make infra-up && make migrer           # PostgreSQL, Temporal, Mailpit sains ; migrations appliquées
+uv run pytest                                      # 304 passed (unitaires + intégration S-02/S-03), couverture 99,58 %
+uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95   # 99 %
+uv run pytest --no-cov --hypothesis-profile=recette \
+  tests/unitaires/domaine/test_proprietes.py tests/unitaires/domaine/test_ordonnancement.py   # 28 passed (2 000 exemples)
+```
+
+## Résolution des conflits
+
+| Fichier | Contrôle | Résultat |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | Diff avec `main` : seule l'étape de couverture `domaine.etats` est ajoutée, dans le job `integration` (S-02 y exécute la suite complète avec couverture) ; jobs de S-02 inchangés | ✅ |
+| `backend/pyproject.toml` | Dépendances S-02/S-03 conservées et Hypothesis ajoutée ; `files` avec `migrations` conservé ; `mypy_path = ["src", "tests"]`, `pythonpath = ["tests"]` ; `explicit_package_bases = true` justifié (deux `conftest`) | ✅ |
+| `backend/uv.lock` | `uv sync --frozen` réussit ; seuls ajouts : `hypothesis`, `sortedcontainers` | ✅ |
+| Périmètre | Diff `origin/main...HEAD` : 21 fichiers de la session ; ni `ROADMAP.md` ni `README.md` ; une seule ligne supprimée (`mypy_path`) ; aucun `skip`/`xfail` | ✅ |
+
+## Non-régression de S-02 et S-03
+
+- Les **132** tests collectés sur `main` (`origin/main` à `da396fd`) sont tous présents dans la PR (comparaison des identifiants de test, y compris les 5 tests d'architecture et leurs paramètres) ; la PR en collecte 304.
+- Suite complète rejouée avec l'infrastructure réelle : 304 passed.
+- CI sur `10c00ff` : 5 jobs verts (ruff, mypy, pytest, integration, gitleaks).
+
+## Réserves de la recette n° 1
+
+| Réserve | Résultat | Preuve |
+| --- | --- | --- |
+| Nombre de lignes annoncé | ✅ levée | Rapport corrigé ; `len(TABLE) == 64`, 64 `test_transition[...]` |
+| `BlocageDemande` sur `BLOQUEE` | ✅ levée (choix documenté) | Docstring de `_sorties_communes`, test `test_blocage_d_une_session_deja_bloquee_est_interdit` ; essai : `TransitionInterdite` explicite |
+| RG-05 | ✅ tranchée | Voir ci-dessous |
+| Reprise d'une mise à jour bloquée | ✅ levée | Essai : conflit → passe `MISE_A_JOUR` → `BlocageDemande` → réponse → `EN_DEVELOPPEMENT` (`reprise-mise-a-jour`) → créneau → `LancerPasse(MISE_A_JOUR)` |
+
+## RG-05 (décision du pilote : 3e refus → `BLOQUEE`)
+
+Essai depuis `PLANIFIEE`, parcours complet :
+
+| Étape | Obtenu |
+| --- | --- |
+| Refus 1, 2 | `A_CORRIGER`, compteur 1 puis 2 |
+| Refus 3 | `BLOQUEE`, `CreerEscalade(PLAFOND_PASSES, "RG-05 : plafond de recettes refusées atteint")` ✅ |
+| Créneau libre en `BLOQUEE` | `TransitionInterdite` : aucune 4e recette sans décision ✅ |
+| Réponse consignée | `A_CORRIGER`, compteur remis à 0 (`reprise-correction-plafond`) ✅ |
+| `recettes_max = 1` (réglable) | 1er refus → `BLOQUEE` ✅ |
+
+Essai négatif « verdict sur `PLANIFIEE` » : `TransitionInterdite("… VerdictRendu dans l'état PLANIFIEE")` ✅.
+
+## Checklist commune et spécifique
+
+Rejouées : toutes ✅ (dépendances fusionnées, périmètre, CI verte et tests rejoués, aucun test désactivé, gitleaks vert, aucune donnée réelle, non vérifiés listés, journal complet sur `main` avec les passes 1 et 2, aucun détail d'infrastructure). § 2.2 toujours entièrement couvert (seule ligne ajoutée : `reprise-mise-a-jour`) ; propriétés à 2 000 exemples vertes ; RG-01 à RG-12 tracées ; critères d'acceptation atteints.
+
+## Défauts
+
+Aucun défaut bloquant.
+
+## Réserves et suites proposées
+
+1. **Consigner la décision RG-05** (RG-11) hors du code : elle n'est écrite que dans la docstring de `RECETTES_REFUSEES_MAX_DEFAUT` et le rapport de développement. À reporter sur `main` par le porteur ou la planification, par exemple dans `decisions/` ou en précisant RG-05 dans `spec/SPECIFICATION.md` § 2.2.
+2. Mettre à jour l'essai négatif de `sessions/04-machine-etats.recette.md` (« quatrième » → « troisième recette refusée »), qui relève du plan (sur `main`, hors PR).
+3. Suites déjà proposées et toujours ouvertes : plafonner les recettes invalidées successives ; RG-09 sur le bloc d'état du `README.md` (session 16) ; réévaluation d'une session `PRETE` après un changement de plan (session 23) ; uv 0.11.32 et `dockerd` non démarré dans l'environnement cloud.
+
+## Conclusion
+
+Fusionnable : conflits correctement résolus, aucune régression de S-02 ni de S-03, réserves de la recette n° 1 levées, RG-05 conforme à la décision du pilote. Les réserves restantes portent sur la documentation de la décision, hors code.
