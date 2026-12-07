@@ -67,3 +67,59 @@ Terminé et prêt pour la recette : PR #12, CI 6/6 verte (`gitleaks` compris). L
 Lancer la recette (nouvelle session, même environnement) :
 
 > Récupère la branche de la PR #12 (`git fetch origin && git checkout session/07-escalades-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/07-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/07-escalades.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (passe 2) |
+| Date | 2026-12-07 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker relancé à la main) |
+| Secrets utilisés | aucun |
+| Branche | `session/07-escalades-v2` (nouveaux commits, sans force-push) |
+| Commit de départ | `4e8e83f` (rapport de recette n° 1) |
+| Commit de la correction | `ed4c248` |
+| PR | #12 |
+| Durée approximative | 30 min |
+
+### État à la fin de la passe
+
+Terminée et prête pour la recette n° 2 : B1 corrigé, CI 6/6 verte sur `ed4c248` (`gitleaks` compris).
+
+### Ce qui a été fait
+
+- **B1** (bloquant) : le nom du fichier de décision se calcule maintenant sur la question **masquée** (`chemin_decision(jour, masquer(question))`). Exemple : `decisions/2026-12-07-le-jeton-valeur-masquee-et-valeur-masquee-ont-fuite-revoquer.md`.
+- Revue de **toutes** les sorties de la question et du texte de l'agent ou du porteur. Un point unique `ActivitesEscalade._masquer` (valeurs de la configuration et motifs de jetons) s'applique désormais :
+  - **colonnes de la base** (question, contexte, ce qui est bloqué, options, recommandation, réponse) dès l'écriture : c'est aussi la réserve R2 de la recette ;
+  - **événements** `escalade.creee`, `decision.consignee` et `escalade.annulee` ;
+  - **contenu du fichier de décision**, déjà masqué ;
+  - **texte de la décision**, masqué par `ecrire_decision` (`FichierDecision.texte`). C'est cette version qui est consignée, renvoyée à la session (`DecisionConsignee.texte`), puis réinjectée dans le prompt et dans `fichiers_prioritaires` ;
+  - **courriels**, déjà masqués.
+- **R1** (décision du pilote) : la migration `0003` est conservée ; c'est S-18 qui renumérotera la sienne.
+- ADR 0008 § 8 complété (« Où » s'applique le masquage).
+
+### Critères et preuves
+
+| Point | Atteint | Preuve |
+| --- | --- | --- |
+| Nom du fichier de décision sans secret | ✅ | `test_nom_du_fichier_de_decision_sans_secret` (chemin, faux dépôt, ligne `decision`) |
+| Contenu du fichier sans secret | ✅ | `test_contenu_du_fichier_de_decision_sans_secret` |
+| Base sans secret | ✅ | `test_base_sans_secret` (toutes les colonnes textuelles de `escalade`) |
+| Journal sans secret | ✅ | `test_journal_sans_secret` (dont `escalade.creee`, `decision.consignee`, `session.transition`) |
+| Décision et prompt de la passe suivante sans secret | ✅ | `test_decision_et_prompt_de_la_passe_suivante_sans_secret` |
+| Courriels sans secret | ✅ | `test_courriels_sans_secret` |
+| Les tests détectent le défaut | ✅ | Rejoués sur le code d'avant la correction : 4 sur 6 échouent (nom, base, journal, décision et prompt) ; contenu et courriels étaient déjà masqués |
+| CI verte | ✅ | 6/6 sur `ed4c248` ; 546 tests en local (539 + 7), couverture 99 %, pilotage 97 % |
+
+Le scénario de ces tests cite deux secrets factices (un jeton au format GitHub, construit par concaténation, et une valeur de la configuration). On les cherche jusque dans leurs fragments mis en minuscules, comme dans un nom de fichier.
+
+### Écarts, non vérifié
+
+Aucun nouvel écart. Les éléments `non vérifié` de la passe 1 sont inchangés.
+
+### Prochaine étape
+
+Recette n° 2 :
+
+> Récupère la branche de la PR #12 (`git fetch origin && git checkout session/07-escalades-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/07-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/07-escalades.recette.md`, et fusionne la PR si tu la valides.
