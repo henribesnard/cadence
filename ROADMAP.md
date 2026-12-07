@@ -40,7 +40,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #6 |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
-| 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -172,6 +172,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 15:28 | Correction n° 1 | Claude Code / CLOUD | 94bff9e, 26ab5a4, a9c3f20, 4e70c18, #7 | terminée | B1 : schéma validé par Pydantic strict dans `persistance`, domaine limité aux règles entre fichiers ; B2 : cycles par `graphlib` ; B3/R1 : ADR 0006 complété (découpage des cellules, front matter) ; R2 décompte corrigé ; R3 accords et plus d'erreur en cascade. 404 tests, couverture 100 % sur le code de la session, CI 6/6 verte. Recette n° 2 à lancer. | [rapport](rapports/05-format-plan.md) |
 | 2 | 2026-12-07 15:39 | Recette n° 2 | Claude Code / CLOUD | #7 (4e70c18), 3aa58e4 | VALIDÉE | B1 (Pydantic dans `persistance`), B2 (`graphlib`), B3 (ADR 0006), R2 et R3 levés, sans régression : aller-retour identique octet pour octet, import idempotent, refus explicites ; contrat du domaine tenu ; 404 tests, CI 6/6. Cycles partageant un arc nommés l'un après l'autre : chacun finit par l'être, documenté. | [rapport](rapports/05-format-plan.recette.md) |
 | — | 2026-12-07 15:46 | Fusion | Claude Code / CLOUD (agent de recette) | #7 → 825685e (squash) | fusionnée | PR #7 fusionnée ; session 06 débloquée (03, 04, 05 fusionnées). Suites : en-têtes sur le plan réel et `ROADMAP.md` généré (décision du porteur), gabarits et prompts du planificateur (22), seuil de couverture de `domaine/plan`, traduction des messages Pydantic restants. | [rapport](rapports/05-format-plan.recette.md) |
+
+### S-06 — Workflows de pilotage et agent simulé
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 15:47 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/06-workflows-simulation.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
