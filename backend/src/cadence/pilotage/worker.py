@@ -98,12 +98,6 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     # `simule`, sur un faux dépôt en mémoire du processus.
     depot = FauxDepot()
     notifieur = NotifieurSmtp(configuration)
-    if not notifieur.actif:
-        print(
-            "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
-            "(chaque notification non envoyée est journalisée).",
-            flush=True,
-        )
     activites = activites_du_pilotage(
         fabrique_de_sessions(moteur),
         depot,
@@ -118,6 +112,12 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
                 f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",
                 flush=True,
             )
+            if not notifieur.actif:
+                print(
+                    "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
+                    "(chaque notification non envoyée est journalisée).",
+                    flush=True,
+                )
             await arret.wait()
     finally:
         await moteur.dispose()

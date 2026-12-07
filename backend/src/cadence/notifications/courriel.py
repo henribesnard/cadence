@@ -59,8 +59,8 @@ class NotifieurSmtp:
         message["Date"] = formatdate(localtime=False)
         domaine = configuration.email_from.rpartition("@")[2] or "cadence.invalid"
         message["Message-ID"] = f"<{courriel.identifiant}@{domaine}>"
-        message["Content-Language"] = "fr"
         message.set_content(courriel.corps, charset="utf-8")
+        message["Content-Language"] = "fr"  # après set_content, qui remplace les en-têtes Content-*
         return message
 
     def _envoyer(self, courriel: Courriel) -> None:

@@ -17,6 +17,7 @@ import re
 from collections.abc import Iterable
 
 MASQUE = "[valeur masquée]"
+LONGUEUR_MIN_VALEUR = 8
 
 _PEM = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
@@ -49,7 +50,10 @@ _AFFECTATION = re.compile(
 
 def masquer(texte: str, valeurs_secretes: Iterable[str] = ()) -> str:
     """Rend `texte` sans valeur de secret ; les noms de variables restent lisibles."""
-    for valeur in sorted({v for v in valeurs_secretes if v}, key=len, reverse=True):
+    # Une valeur très courte (mot de passe de développement « cadence ») n'est pas cherchée
+    # telle quelle : elle masquerait des mots ordinaires. Les motifs ci-dessous restent actifs.
+    connues = {v for v in valeurs_secretes if len(v) >= LONGUEUR_MIN_VALEUR}
+    for valeur in sorted(connues, key=len, reverse=True):
         texte = texte.replace(valeur, MASQUE)
     texte = _PEM.sub(MASQUE, texte)
     texte = _JETONS.sub(MASQUE, texte)

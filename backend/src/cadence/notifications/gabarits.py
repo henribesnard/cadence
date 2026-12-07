@@ -69,17 +69,18 @@ def formater_instant(instant: datetime, fuseau: str = FUSEAU_DEFAUT) -> str:
 
 
 def formater_duree(duree: timedelta) -> str:
-    """« 24 h », « 3 jours », « 2 jours et 5 h »."""
+    """« 24 h », « 3 jours », « 2 jours et 5 h » (en heures jusqu'à 48 h)."""
     heures = int(duree.total_seconds() // 3600)
     jours, reste = divmod(heures, 24)
-    if jours == 0:
+    if heures < 48:
         return f"{heures} h"
     texte = f"{jours} jour{'s' if jours > 1 else ''}"
     return f"{texte} et {reste} h" if reste else texte
 
 
-def _sujet(projet: str, prefixe: str, question: str) -> str:
-    question = " ".join(question.split())
+def _sujet(projet: str, prefixe: str, question: str, secrets: Sequence[str]) -> str:
+    # Masquer avant de tronquer : une coupure ne doit jamais laisser un morceau de secret.
+    question = " ".join(masquer(question, secrets).split())
     if len(question) > LONGUEUR_SUJET_QUESTION:
         question = question[: LONGUEUR_SUJET_QUESTION - 1].rstrip() + "…"
     return f"[Cadence · {projet}] {prefixe} : {question}"
@@ -88,7 +89,7 @@ def _sujet(projet: str, prefixe: str, question: str) -> str:
 def rendre_escalade(fiche: FicheEscalade, secrets: Sequence[str] = ()) -> tuple[str, str]:
     """Courriel d'une nouvelle escalade : (sujet, corps)."""
     corps = _ENVIRONNEMENT.get_template("escalade.txt.j2").render(e=fiche)
-    sujet = _sujet(fiche.projet, fiche.categorie, fiche.question)
+    sujet = _sujet(fiche.projet, fiche.categorie, fiche.question, secrets)
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
@@ -108,7 +109,7 @@ def rendre_relance(
         attente=formater_duree(attente),
         prochaine=prochaine,
     )
-    sujet = _sujet(fiche.projet, f"Relance n° {rang}", fiche.question)
+    sujet = _sujet(fiche.projet, f"Relance n° {rang}", fiche.question, secrets)
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
