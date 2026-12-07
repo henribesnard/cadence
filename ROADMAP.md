@@ -42,7 +42,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -190,6 +190,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 21:08 | Correction n° 1 | Claude Code / CLOUD | ed4c248, b7887f1, #12 | terminée | B1 corrigé : nom du fichier de décision calculé sur la question masquée ; masquage étendu à toutes les sorties (colonnes `escalade`, événements, texte de la décision consigné et réinjecté dans le prompt), un test par sortie (7 tests, dont 4 qui échouaient avant la correction) ; R1 : migration 0003 conservée (décision du pilote). 546 tests, CI 6/6 verte. Recette n° 2 à lancer. | [rapport](rapports/07-escalades.md) |
 | 2 | 2026-12-07 21:17 | Recette n° 2 | Claude Code / CLOUD | #12 (b7887f1), 657a07b | VALIDÉE | B1 levé sur chaque sortie (chemin et contenu du fichier de décision, base, événements, décision et prompt) ; sans la correction, 4 des 7 nouveaux tests échouent ; essai de bout en bout avec secrets factices sans trace ; aucune régression : 546 tests, scénario complet identique, CI 6/6. R2 levée. | [rapport](rapports/07-escalades.recette.md) |
 | — | 2026-12-07 21:26 | Fusion | Claude Code / CLOUD (agent de recette) | #12 → 42786fe (squash) | fusionnée | PR #12 fusionnée ; session 08 débloquée. L'ADR 0008 et la migration 0003 gardent leur numéro : S-15 (#10) et S-18 (#9) renumérotent les leurs. Suites : brancher `repondre_escalade` (09, 12, 14), escalades Budget par `escalader` (08), `continue_as_new` du récapitulatif, liste blanche d'auteurs (09), masquage dès la création (historique Temporal). | [rapport](rapports/07-escalades.recette.md) |
+
+### S-08 — Budgets, coûts et seuils d'alerte
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | — | en cours | Développement lancé. | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
