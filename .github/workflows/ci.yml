@@ -87,6 +87,8 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
-      - name: Rechercher des secrets dans tout l'historique
+      # --log-opts=HEAD : tout l'historique du commit analysé (la fusion PR + main sur une PR),
+      # sans les autres branches du dépôt (par défaut gitleaks analyse `git log --all`).
+      - name: Rechercher des secrets dans tout l'historique du commit analysé
         run: |
-          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner --log-opts="HEAD" .

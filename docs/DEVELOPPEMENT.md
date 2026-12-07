@@ -34,7 +34,7 @@ uv run ruff check && uv run mypy && uv run pytest  # lint, typage strict, tests 
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis `pytest` (tests unitaires, test d'architecture, couverture) |
-| `gitleaks` | Recherche de secrets dans tout l'historique de la branche |
+| `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 
 Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md).
 
@@ -47,5 +47,5 @@ Voir [`ARCHITECTURE.md`](ARCHITECTURE.md). Les tests vivent dans `backend/tests/
 Avec [gitleaks](https://github.com/gitleaks/gitleaks) installé localement, depuis la racine du dépôt :
 
 ```bash
-gitleaks git --redact .
+gitleaks git --redact --log-opts="HEAD" .
 ```
