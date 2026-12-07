@@ -1,1 +1,29 @@
+# Secrets et configuration locale : jamais dans le dépôt (seul .env.example est suivi)
 .env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Node (interface, à partir de la session 10)
+node_modules/
+
+# Éditeurs et systèmes
+.idea/
+.vscode/
+*.swp
+.DS_Store

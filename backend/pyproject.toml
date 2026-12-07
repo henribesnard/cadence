@@ -1,0 +1,101 @@
+[project]
+name = "cadence"
+version = "0.1.0"
+description = "Orchestrateur d'agents de développement."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "import-linter==2.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.13,<0.14"
+
+# --- Lint et format -----------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle (erreurs)
+    "W",    # pycodestyle (avertissements)
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "S",    # flake8-bandit (sécurité)
+    "RUF",  # règles propres à ruff
+]
+
+[tool.ruff.lint.per-file-ignores]
+# assert est l'outil normal de pytest ; subprocess est utilisé par le test d'architecture.
+"tests/**" = ["S101", "S603"]
+
+# --- Typage -------------------------------------------------------------------
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+mypy_path = "src"
+
+# --- Tests --------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--cov=cadence",
+    "--cov-report=term-missing",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["cadence"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+# --- Architecture -------------------------------------------------------------
+# Le domaine est du code pur : il n'importe aucun autre sous-paquet de cadence ni
+# aucune bibliothèque externe. Ce contrat est vérifié par `uv run lint-imports` et
+# par tests/unitaires/test_architecture.py (qui contrôle aussi toute bibliothèque
+# hors de la bibliothèque standard).
+
+[tool.importlinter]
+root_package = "cadence"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Le domaine n'importe ni les autres sous-paquets ni de SDK externe"
+type = "forbidden"
+source_modules = ["cadence.domaine"]
+forbidden_modules = [
+    "cadence.adaptateurs",
+    "cadence.api",
+    "cadence.bac_a_sable",
+    "cadence.controles",
+    "cadence.github",
+    "cadence.notifications",
+    "cadence.passerelle",
+    "cadence.persistance",
+    "cadence.pilotage",
+]
