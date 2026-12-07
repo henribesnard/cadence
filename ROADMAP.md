@@ -149,6 +149,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 10:05 | Développement | Claude Code / CLOUD | 3f48d48, a9c34f6, a021273, fa22c0b, #6 | terminée | Seize tables du § 3.3 (UUID v7, `organisation_id`, contraintes `CHECK`, clés étrangères en RESTRICT), migration 0002 testée montante/descendante sur base neuve avec `alembic check`, `evenement` en ajout seul par déclencheurs, dépôts asynchrones par agrégat, `cadence-demo` idempotent ; 132 tests, couverture 99 %, CI verte. Écarts au § 3.3 justifiés dans l'ADR 0004. | [rapport](rapports/03-modele-donnees.md) |
+| 1 | 2026-12-07 10:28 | Recette n° 1 | Claude Code / CLOUD | #6 (fa22c0b) | en cours | Recette en cours. | — |
 
 ### S-04 — Machine à états et règles de gestion (domaine pur)
 
