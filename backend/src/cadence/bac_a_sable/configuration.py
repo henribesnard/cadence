@@ -50,8 +50,8 @@ class ConfigurationBacASable(BaseSettings):
         str | None,
         Field(
             description=(
-                "Utilisateur `uid:gid` du proxy dans son conteneur. Par défaut, celui du "
-                "propriétaire du dossier d'état (point d'entrée officiel de l'image)."
+                "Utilisateur `uid:gid` du proxy dans son conteneur. Par défaut, le "
+                "propriétaire du dossier d'état (Docker rootless : 0:0)."
             )
         ),
     ] = None

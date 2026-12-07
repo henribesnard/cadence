@@ -34,7 +34,7 @@ from cadence.bac_a_sable.proxy import regles
 ALIAS_PROXY = "proxy-sortie"
 PORT_PROXY = 8080
 DOSSIER_ADDON = Path(__file__).parent / "proxy"
-CONFDIR_CONTENEUR = "/home/mitmproxy/.mitmproxy"
+CONFDIR_CONTENEUR = "/etc/cadence/mitmproxy"
 FICHIER_CA = "mitmproxy-ca-cert.pem"
 ETIQUETTE = "cadence.role"
 DELAI_DEMARRAGE_S = 60.0
@@ -85,6 +85,8 @@ class ProxySortie:
     def _commande(self) -> list[str]:
         commande = [
             "mitmdump",
+            "--set",
+            f"confdir={CONFDIR_CONTENEUR}",
             "--listen-port",
             str(PORT_PROXY),
             "--set",
@@ -135,10 +137,11 @@ class ProxySortie:
             conteneur.remove(force=True)
             conteneur = None
         if conteneur is None:
-            # Par défaut, le point d'entrée officiel de l'image prend l'utilisateur
-            # propriétaire du dossier de l'autorité ; sinon, utilisateur imposé sans lui.
-            utilisateur = self.configuration.utilisateur_proxy
-            point_entree: list[str] | None = [] if utilisateur is not None else None
+            # Sans le point d'entrée de l'image : il appelle `usermod -g <gid>`, qui échoue
+            # quand le groupe de l'hôte n'existe pas dans l'image. Le proxy tourne sous le
+            # propriétaire du dossier d'état (lecture des configurations 0600), sans root.
+            etat = self.configuration.dossier_etat.stat()
+            utilisateur = self.configuration.utilisateur_proxy or f"{etat.st_uid}:{etat.st_gid}"
             conteneur = self.client.containers.run(
                 self.configuration.image_proxy,
                 self._commande(),
@@ -148,11 +151,11 @@ class ProxySortie:
                 volumes=self._volumes(),
                 labels={ETIQUETTE: "proxy-sortie"},
                 cap_drop=["ALL"],
-                cap_add=["SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE"],
                 security_opt=["no-new-privileges:true"],
                 healthcheck=SANTE,
                 user=utilisateur,
-                entrypoint=point_entree,
+                entrypoint=[],
+                environment={"HOME": "/tmp"},  # noqa: S108
             )
         self._attendre_pret(conteneur)
         self._publier_certificat()

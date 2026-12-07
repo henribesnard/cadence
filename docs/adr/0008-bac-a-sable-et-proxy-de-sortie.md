@@ -39,7 +39,7 @@ Version : **12.3.1** (dernière version sur PyPI et Docker Hub le 2026-12-07), i
 - **Injection** : en-têtes posés (en remplacement) sur les requêtes vers le domaine exact prévu ; plusieurs en-têtes par domaine, et des secrets différents pour un même domaine selon la passe.
 - **Journal des refus** : une ligne JSON par refus (`journal/<passe_id>.jsonl`, ou `sans-passe.jsonl` si l'authentification échoue), rendue au runner dans `ResultatExecution.requetes_refusees`, plus le journal de mitmproxy.
 - **Autorité** : générée par mitmproxy au premier démarrage dans `mitmproxy/` (clé privée, jamais montée ailleurs). Seul le certificat public est copié dans `ca-publique/ca.pem` et monté en lecture seule dans les conteneurs de passe ; `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` et `PIP_CERT` y pointent.
-- Le point d'entrée officiel de l'image prend l'utilisateur propriétaire du dossier de l'autorité (`usermod` puis `gosu`, lu dans `docker-entrypoint.sh` de l'image) : le proxy tourne donc avec le compte du runner, sans droits root, et lit les configurations 0600.
+- Le proxy tourne sous l'`uid:gid` du propriétaire du dossier d'état (le compte du runner), sans droits root, et lit donc les configurations 0600. Le point d'entrée officiel de l'image (`docker-entrypoint.sh`, qui fait `usermod` puis `gosu` vers le propriétaire du dossier de l'autorité) n'est pas utilisé : constaté en CI, `usermod -g <gid>` échoue quand le groupe de l'hôte n'existe pas dans l'image. `mitmdump` est lancé directement avec `confdir` explicite.
 
 ### 3. Runner : SDK Docker officiel (`docker` 7.2.0)
 
