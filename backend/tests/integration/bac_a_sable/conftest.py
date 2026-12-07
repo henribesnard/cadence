@@ -68,6 +68,10 @@ def banc(
     amont = racine / "amont"
     amont.mkdir()
     amont.chmod(0o777)
+    try:
+        client_docker.images.get(IMAGE_PROXY)
+    except docker.errors.ImageNotFound:
+        client_docker.images.pull(IMAGE_PROXY)  # `containers.create` ne télécharge pas
     reseau = client_docker.networks.create(f"{prefixe}-externe", driver="bridge")
     echo = client_docker.containers.create(
         IMAGE_PROXY,
