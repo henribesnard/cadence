@@ -142,6 +142,10 @@ Fusionnable : tous les critères bloquants passent, la CI est verte et les écar
 
 uv 0.11.32 dans l'environnement : uv 0.13.13 installé par `pip` dans un venv temporaire du répertoire de travail de l'agent (hors dépôt).
 
+## Fusion : non effectuée (conflit avec `main`)
+
+Juste avant la fusion (CI 4/4 verte sur `c1c9415`), GitHub signale la PR `dirty` : la fusion de la PR #3 (S-02, `6d59854`) sur `main` pendant la recette entre en conflit avec la PR #4 sur `.github/workflows/ci.yml`, `backend/pyproject.toml` et `backend/uv.lock` (outillage ajouté des deux côtés). Constaté par `git merge-tree --write-tree origin/main origin/session/04-machine-etats` et par l'API (`405 Pull Request has merge conflicts`). Conformément à `docs/PROCESSUS.md` §7, la PR n'est pas fusionnée ; l'agent de recette ne résout pas le conflit (il ne modifie pas le code).
+
 ## Prochaine étape
 
-Fusion de la PR #4 par l'agent de recette (squash), puis mise à jour de `ROADMAP.md` et du bloc d'état du `README.md` sur `main`. La session 05 attend encore la session 03.
+Passe de mise à jour (passe 2) par un agent de développement sur la même branche : fusionner `main` dans `session/04-machine-etats` (sans rebase forcé), résoudre les trois conflits en conservant les ajouts des deux sessions (Hypothesis, `pythonpath`, `mypy_path`, étape de couverture `domaine.etats` ; dépendances et job `integration` de S-02), régénérer `uv.lock` avec uv 0.13.13, CI verte. Puis une nouvelle recette (n° 2), qui pourra se limiter à vérifier la résolution et rejouer la CI et les tests si seul le conflit a été traité, et fusionner. Le verdict de fond de la recette n° 1 reste `VALIDÉE AVEC RÉSERVES`.
