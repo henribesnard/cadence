@@ -62,8 +62,21 @@ def test_motifs_normalises(motif: str, attendu: str) -> None:
 
 @pytest.mark.parametrize(
     "motif",
-    ["", "*", "*.com", "localhost", "127.0.0.1", "*.10.0.0.1", "a.*.com", "-x.com", "x..com",
-     "https://github.com", "github.com:443", "github.com/chemin", "x.123"],
+    [
+        "",
+        "*",
+        "*.com",
+        "localhost",
+        "127.0.0.1",
+        "*.10.0.0.1",
+        "a.*.com",
+        "-x.com",
+        "x..com",
+        "https://github.com",
+        "github.com:443",
+        "github.com/chemin",
+        "x.123",
+    ],
 )
 def test_motifs_refuses(motif: str) -> None:
     with pytest.raises(ConfigurationProxyInvalide):

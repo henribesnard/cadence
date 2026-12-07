@@ -55,6 +55,20 @@ uv run pytest tests/unitaires/pilotage --no-cov   # règles pures, faux dépôt,
 - Chaque test du pilotage crée sa propre base, migrée puis supprimée.
 - `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker (GitHub réel en session 14).
 
+## Bac à sable : runner de passes et proxy de sortie
+
+Chaque passe tourne dans un conteneur éphémère (`backend/src/cadence/bac_a_sable/runner.py`, SDK Docker) dont la sortie réseau passe par mitmproxy et l'addon de Cadence (`bac_a_sable/proxy/`) ; choix et limites dans [`adr/0008-bac-a-sable-et-proxy-de-sortie.md`](adr/0008-bac-a-sable-et-proxy-de-sortie.md).
+
+```bash
+cd backend
+uv run pytest tests/integration/bac_a_sable --no-cov   # scénarios de sécurité, Docker requis
+uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon, runner
+```
+
+- Docker doit répondre (`docker info`) ; dans l'environnement cloud, le démon se lance à la main (`dockerd &`).
+- Les tests construisent `cadence-passe-python:test` et `cadence-passe-node:test` depuis `infra/images/` s'ils sont absents. Pour reconstruire après une modification d'un Dockerfile : `docker rmi cadence-passe-python:test cadence-passe-node:test`.
+- Ils lancent un serveur d'écho HTTPS (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
+
 ## Commandes utiles (depuis `backend/`)
 
 | Commande | Rôle |

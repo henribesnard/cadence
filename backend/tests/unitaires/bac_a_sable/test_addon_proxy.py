@@ -28,6 +28,9 @@ def auth(utilisateur: str, jeton: str) -> str:
     return "Basic " + base64.b64encode(f"{utilisateur}:{jeton}".encode()).decode()
 
 
+AUTH = auth(str(PASSE), JETON)
+
+
 def flux(
     hote: str,
     port: int = 443,
@@ -57,7 +60,7 @@ def flux(
 def proxy(tmp_path: Path) -> Iterator[ProxySortie]:
     (tmp_path / "passes").mkdir()
     addon = ProxySortie()
-    with taddons.context(addon) as contexte:
+    with taddons.context(addon) as contexte:  # type: ignore[no-untyped-call]
         contexte.configure(
             addon,
             cadence_passes=str(tmp_path / "passes"),
@@ -85,7 +88,7 @@ def refus(proxy: ProxySortie, nom: str) -> list[RequeteRefusee]:
 
 def test_options_par_defaut() -> None:
     addon = ProxySortie()
-    with taddons.context(addon) as contexte:
+    with taddons.context(addon) as contexte:  # type: ignore[no-untyped-call]
         contexte.configure(addon)
         assert addon.dossier_passes == Path("/etc/cadence/passes")
     assert module_addon.addons[0].__class__ is ProxySortie
@@ -181,7 +184,9 @@ def test_requete_http_en_clair_sans_authentification(proxy: ProxySortie) -> None
 def test_entete_host_detourne_refuse(proxy: ProxySortie) -> None:
     client = tflow.tclient_conn()
     proxy.http_connect(
-        flux("autorise.test", methode=b"CONNECT", autorisation=auth(str(PASSE), JETON), client=client)
+        flux(
+            "autorise.test", methode=b"CONNECT", autorisation=auth(str(PASSE), JETON), client=client
+        )
     )
     requete = flux("autorise.test", entete_host="interdit.test", client=client)
     proxy.requestheaders(requete)
@@ -194,7 +199,9 @@ def test_entete_host_detourne_refuse(proxy: ProxySortie) -> None:
 def test_passe_retiree_perd_l_acces_sur_un_tunnel_ouvert(proxy: ProxySortie) -> None:
     client = tflow.tclient_conn()
     proxy.http_connect(
-        flux("autorise.test", methode=b"CONNECT", autorisation=auth(str(PASSE), JETON), client=client)
+        flux(
+            "autorise.test", methode=b"CONNECT", autorisation=auth(str(PASSE), JETON), client=client
+        )
     )
     (proxy.dossier_passes / f"{PASSE}.json").unlink()
     requete = flux("autorise.test", client=client)

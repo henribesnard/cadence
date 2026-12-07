@@ -1,0 +1,88 @@
+# ADR 0008 — Runner de passes (SDK Docker) et proxy de sortie (mitmproxy)
+
+| Champ | Valeur |
+| --- | --- |
+| Statut | Proposé (session 15, en attente de recette) |
+| Date | 2026-12-07 |
+| Date de vérification | 2026-12-07 (versions lues sur PyPI et Docker Hub, code source de mitmproxy 12.3.1 lu dans l'image et dans le paquet installé) |
+| Contexte | `spec/SPECIFICATION.md` § 3.1, 3.2, 3.7, 4.3 (test Vibe du 06/12/2026) ; `docs/ARCHITECTURE.md` (règles transverses) |
+
+## Contexte
+
+Chaque passe d'agent tourne dans un conteneur éphémère. Sa sortie réseau passe par un proxy qui filtre les domaines **par passe** et pose les secrets en en-tête vers leur seul domaine, pour que le conteneur ne voie jamais une vraie clé (test Vibe du 06/12/2026 : fausse clé dans `MISTRAL_API_KEY`, vraie clé ajoutée par le proxy). Deux clés différentes peuvent viser le même hôte (clé Studio et clé Vibe sur `api.mistral.ai`, `docs/ENVIRONNEMENTS.md`) : l'association secret ↔ domaine est propre à chaque passe.
+
+La règle « Ne pas réinventer » (`CLAUDE.md`) impose le SDK Docker officiel et un proxy existant et éprouvé plutôt qu'un proxy écrit à la main.
+
+## Décisions
+
+### 1. Proxy : mitmproxy 12.3.1, image officielle, avec un addon de Cadence
+
+Poser un en-tête sur une requête HTTPS exige de déchiffrer le flux (interception TLS avec une autorité de confiance installée dans le conteneur). Comparaison :
+
+| Candidat | Filtrage par domaine | Injection d'en-têtes HTTPS | Configuration par passe (jeton → domaines, secrets) | Retenu |
+| --- | --- | --- | --- | --- |
+| **mitmproxy** (`mitmdump`) | oui (addon) | oui : interception TLS native, autorité générée au démarrage | oui : addon Python, points d'accroche `http_connect` et `requestheaders` | **oui** |
+| Squid avec `ssl_bump` | oui (ACL) | possible (`request_header_add`) mais configuration statique, rechargée par signal | non sans helper externe écrit à la main | non |
+| Envoy | oui | oui (filtres) | configuration dynamique par xDS : un serveur de contrôle à écrire | non |
+| Smokescreen (Stripe) | oui (par rôle) | non : ne déchiffre pas TLS (proxy CONNECT seulement, `non vérifié` dans sa documentation à cette date, d'après sa conception connue) | partiel | non |
+| Proxy maison (asyncio) | — | — | — | interdit (CLAUDE.md) |
+
+mitmproxy est un projet libre (licence MIT), maintenu, et publie une image officielle (`mitmproxy/mitmproxy`). Son modèle d'extension (addons Python) est l'interface prévue pour ce besoin : l'addon de Cadence (`backend/src/cadence/bac_a_sable/proxy/addon.py`, une centaine de lignes) ne fait qu'appliquer des décisions prises par du code pur et testé (`proxy/regles.py`, bibliothèque standard seulement). L'authentification reprend le schéma de l'addon officiel `proxyauth` (mêmes fonctions `parse_http_basic_auth` et `make_auth_required_response`, connexion authentifiée retenue après le `CONNECT`) ; elle n'utilise pas `proxyauth` lui-même, car celui-ci ne connaît qu'un utilisateur unique, un fichier htpasswd chargé au démarrage ou LDAP, alors qu'il faut un jeton propre à chaque passe, ajouté et retiré à chaud.
+
+Version : **12.3.1** (dernière version sur PyPI et Docker Hub le 2026-12-07), image épinglée par empreinte `sha256:2711066c…a2db829d4` (`ConfigurationBacASable.image_proxy`). Le même `mitmproxy==12.3.1` est une dépendance **de développement** de `backend/` : il sert aux tests unitaires de l'addon avec les outils officiels `mitmproxy.test.taddons` et `tflow`, et au typage. Le service ne l'importe jamais (seul le conteneur du proxy l'exécute).
+
+### 2. Fonctionnement du proxy
+
+- **Jeton de passe** : le runner tire un jeton aléatoire (`secrets.token_urlsafe(32)`) et le donne au conteneur dans `HTTPS_PROXY=http://<passe_id>:<jeton>@proxy-sortie:8080`. Le proxy ne connaît que son empreinte SHA-256 (comparaison en temps constant).
+- **Configuration par passe** : un fichier JSON par passe (`passes/<passe_id>.json`, 0600, écriture atomique), relu à chaque connexion et à chaque requête. Retirer le fichier coupe la passe, même sur un tunnel déjà ouvert. L'identifiant de passe n'est accepté que sous forme UUID canonique (aucun chemin ne peut s'y glisser).
+- **Filtrage** (`regles.decider`) : nom d'hôte exact ou joker de sous-domaine `*.domaine` ; adresses IP refusées sous toutes leurs formes (y compris `127.1`, `0x7f.0.0.1`, `2130706433`) ; ports 80 et 443 seulement ; dans un tunnel, l'en-tête `Host` doit désigner la destination réelle.
+- **Injection** : en-têtes posés (en remplacement) sur les requêtes vers le domaine exact prévu ; plusieurs en-têtes par domaine, et des secrets différents pour un même domaine selon la passe.
+- **Journal des refus** : une ligne JSON par refus (`journal/<passe_id>.jsonl`, ou `sans-passe.jsonl` si l'authentification échoue), rendue au runner dans `ResultatExecution.requetes_refusees`, plus le journal de mitmproxy.
+- **Autorité** : générée par mitmproxy au premier démarrage dans `mitmproxy/` (clé privée, jamais montée ailleurs). Seul le certificat public est copié dans `ca-publique/ca.pem` et monté en lecture seule dans les conteneurs de passe ; `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` et `PIP_CERT` y pointent.
+- Le point d'entrée officiel de l'image prend l'utilisateur propriétaire du dossier de l'autorité (`usermod` puis `gosu`, lu dans `docker-entrypoint.sh` de l'image) : le proxy tourne donc avec le compte du runner, sans droits root, et lit les configurations 0600.
+
+### 3. Runner : SDK Docker officiel (`docker` 7.2.0)
+
+Dernière version sur PyPI le 2026-12-07 ; `types-docker==7.2.0.20261204` pour le typage strict. Le runner (`cadence.bac_a_sable.runner`) n'utilise que l'API Docker ; ses appels bloquants sont faits dans un fil (`asyncio.to_thread`).
+
+Conteneur de passe :
+
+| Mesure | Réglage Docker |
+| --- | --- |
+| Réseau | réseau `internal=True` propre à la passe, où seul le proxy est branché (alias `proxy-sortie`) : pas de route ni de DNS vers l'extérieur |
+| Utilisateur | `1000:1000`, `cap_drop=["ALL"]`, `no-new-privileges`, `privileged=False`, `init=True` |
+| Système de fichiers jetable | racine en lecture seule ; `/espace` (taille = quota disque), `/tmp`, `/home/agent` en tmpfs, détruits avec le conteneur |
+| Quotas | `nano_cpus`, `mem_limit` = `memswap_limit` (pas d'échange), `pids_limit`, délai (`wait(timeout)` puis `kill`) |
+| Montages | uniquement le certificat public, en lecture seule ; `verifier_montages` refuse tout montage en écriture, le socket Docker et les chemins système |
+| Fin de passe | `executer` supprime conteneur, réseau et configuration du proxy dans un `finally` protégé (`asyncio.shield`), après succès, échec, délai, erreur de lancement ou annulation ; `nettoyer_orphelins` rattrape un runner arrêté brutalement (étiquettes `cadence.passe`) |
+
+`demarrer` est idempotent par `passe_id` (contrat de `AdaptateurAgent`, ADR 0007) : une reprise ne relance jamais une passe.
+
+**Disque** : le quota disque est la taille du tmpfs `/espace`. L'option `storage_opt size` de Docker n'est utilisable qu'avec certains pilotes de stockage (overlay2 sur xfs avec `pquota`), absents de l'environnement cloud et non garantis sur l'hôte. Conséquence : les fichiers de travail comptent aussi dans la mémoire du conteneur ; le quota mémoire doit couvrir le dépôt de travail.
+
+### 4. Mode réduit : nombre de passes simultanées
+
+`CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX` (défaut 2 ; 1 = mode réduit de l'audit du VPS). Le runner compte les conteneurs de passe existants (étiquettes Docker, donc vrais pour tout l'hôte) sous un verrou du processus ; au-delà, `demarrer` lève `CapaciteAtteinte` sans rien créer. L'attente et la relance sont celles de Temporal (`RetryPolicy` de l'activité appelante, sessions 19 et 20) : le runner n'a ni file d'attente ni boucle de relance.
+
+### 5. Images de passe de base
+
+`infra/images/passe-python` (Python 3.12.16, git, curl, uv 0.13.13) et `infra/images/passe-node` (Node.js 24.23.0, npm, git, curl ; `NODE_USE_ENV_PROXY=1` pour que `fetch` suive `HTTPS_PROXY`, constaté avec Node 24.23.0). Images Debian bookworm « slim » épinglées par empreinte. Utilisateur uid 1000, dossier personnel `/home/agent` ; les CLI d'agents s'installent sans root dans le dossier personnel (`uv tool install`, `npm install -g` avec `NPM_CONFIG_PREFIX`). L'installation effective des CLI (Vibe, Claude Code, OpenHands) est faite par les sessions 19 et 20.
+
+### 6. Docker rootless
+
+Le runner ne demande aucun privilège à l'hôte : il suffit de pointer `DOCKER_HOST` vers le socket du démon rootless. Le proxy peut recevoir un utilisateur explicite (`CADENCE_BAC_A_SABLE_UTILISATEUR_PROXY`). **`non vérifié`** : les tests tournent sur un démon Docker classique (environnement cloud et CI) ; un essai sur démon rootless est à faire au déploiement (session 27). Points à surveiller : réseaux `internal` et limites cgroup (délégation cgroup v2 requise pour `mem_limit`, `nano_cpus`, `pids_limit` en rootless).
+
+## Mécanismes écrits à la main (règle « Ne pas réinventer »)
+
+| Mécanisme | Brique envisagée | Pourquoi |
+| --- | --- | --- |
+| Addon de filtrage et d'injection (≈ 100 lignes) et règles pures (≈ 250 lignes) | `proxyauth`, `blocklist`, `modifyheaders` de mitmproxy | Ces addons sont statiques (options chargées au démarrage, sans notion de passe) ; l'addon de Cadence est le point d'extension prévu par mitmproxy et réutilise les fonctions de `proxyauth`. |
+| Attente de l'état « healthy » du proxy (`_attendre_pret`, sondage de l'état Docker toutes les 200 ms, au plus 60 s) | événements Docker | Attente de disponibilité au démarrage, pas une relance d'opération ; le contrôle de santé lui-même est celui de Docker. |
+| Détection des adresses IP | `ipaddress` + `socket.inet_aton` (bibliothèque standard) | Aucune logique propre : deux appels de la bibliothèque standard. |
+
+## Conséquences
+
+- Les sessions 19 (OpenHands) et 20 (Vibe, Claude Code) construisent un `OrdreExecution` (image, commande, domaines, `SecretInjecte`) depuis l'`OrdreDePasse` ; la passerelle LLM (17) est un domaine autorisé comme un autre, avec la clé virtuelle de la passe injectée par le proxy.
+- Les secrets sont écrits en clair dans `passes/` le temps de la passe (dossier 0700, fichiers 0600, retirés en fin de passe). En production, le dossier d'état doit être sur un disque local non sauvegardé (de préférence un tmpfs) ; à décider en session 27.
+- Un outil qui épingle ses certificats (sans tenir compte des variables d'autorité) ne pourra pas passer par le proxy : il faudra le signaler par adaptateur.
+- Suites : interdire au proxy les adresses privées résolues par un domaine autorisé (protection contre un DNS qui pointerait vers l'hôte) ; essai rootless (27).
