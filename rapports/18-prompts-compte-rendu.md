@@ -10,8 +10,8 @@
 | Secrets utilisés | aucun |
 | Branche | `session/18-prompts-compte-rendu` |
 | Commit de départ | `f20f7ac` (main) |
-| Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` |
+| Dernier commit | voir la PR #9 |
+| PR | #9 |
 | Durée approximative | 1 h 30 |
 
 ## État à la fin de la session
