@@ -38,7 +38,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
 | 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #3 |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #6 |
-| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔵 En cours | #4 |
+| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🟡 En recette | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -159,7 +159,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | d50b376, 41ea4f8, 39845f8, 85cee55, 97d1404, #4 | terminée | Table déclarative de 62 transitions, gardes RG-01 à RG-12, actions-valeurs et ordonnancement pur ; un test nommé par transition, tests Hypothesis, test d'architecture étendu ; CI verte, couverture `domaine.etats` 99 %. Interprétations (RG-05 : 4e refus → BLOQUEE ; RG-06) listées dans la PR. | [rapport](rapports/04-machine-etats.md) |
 | 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #4 (97d1404), c1c9415, 5aeb4ba | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 200 tests, couverture `domaine.etats` 99 %, propriétés à 2 000 exemples vertes, § 2.2 entièrement couvert, essais négatifs conformes. Réserves : table de 63 lignes (62 annoncées), `BlocageDemande` sur `BLOQUEE` non prévu, lecture de RG-05 (4e refus) à confirmer par le porteur, reprise d'une mise à jour bloquée relancée en développement. | [rapport](rapports/04-machine-etats.recette.md) |
 | — | 2026-12-07 10:05 | Fusion | Claude Code / CLOUD (agent de recette) | #4 | bloquée | Non fusionnée : conflit avec `main` après la fusion de S-02 (#3) sur `ci.yml`, `backend/pyproject.toml`, `backend/uv.lock`. À faire : passe 2 de mise à jour (fusion de `main` dans la branche, CI verte), puis recette n° 2 limitée à la résolution, et fusion. | [rapport](rapports/04-machine-etats.recette.md) |
-| 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | — | en cours | Fusion de `main` dans la branche, levée des réserves de la recette n° 1, RG-05 au 3e refus. | [rapport](rapports/04-machine-etats.md) |
+| 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | b5fdac9, 8e0bbe5, 82b1fdd, #4 | terminée | `main` (S-02) fusionné dans la branche, conflits résolus en gardant les deux sessions ; RG-05 appliquée au 3e refus (décision du pilote, § 2.6) ; réserves levées (table de 64 lignes, `BlocageDemande` sur `BLOQUEE` justifié, reprise d'une mise à jour). CI verte (5 jobs), 235 tests. Recette n° 2 à lancer. | [rapport](rapports/04-machine-etats.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
