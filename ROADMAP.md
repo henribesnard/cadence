@@ -38,7 +38,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
 | 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | 🟡 En recette | #3 |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔵 En cours | |
+| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🟡 En recette | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -146,7 +146,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/04-machine-etats.md) |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | d50b376, 41ea4f8, 39845f8, 85cee55, 97d1404, #4 | terminée | Table déclarative de 62 transitions, gardes RG-01 à RG-12, actions-valeurs et ordonnancement pur ; un test nommé par transition, tests Hypothesis, test d'architecture étendu ; CI verte, couverture `domaine.etats` 99 %. Interprétations (RG-05 : 4e refus → BLOQUEE ; RG-06) listées dans la PR. | [rapport](rapports/04-machine-etats.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
