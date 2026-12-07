@@ -168,6 +168,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 10:56 | Développement | Claude Code / CLOUD | 46e2d7e, 9a05b73, e7daff4, 32e6bfd, #7 | terminée | Format documenté (`docs/FORMAT-PLAN.md`, ADR 0006) : en-tête YAML des sessions et `sessions/plan.yaml` ; validation pure (cycles nommés, toutes les erreurs par fichier), `ROADMAP.md` généré avec journal conservé cellule par cellule, import idempotent (journal en `evenement`), commande `cadence-plan` ; plan de Cadence importé comme jeu de test. 396 tests, couverture 100 % sur le nouveau code, CI 6/6 verte. PostgreSQL local en dev (Docker Hub en 429). | [rapport](rapports/05-format-plan.md) |
+| 1 | 2026-12-07 11:14 | Recette n° 1 | Claude Code / CLOUD | #7 | en cours | Recette en cours. | — |
 
 ### S-10 — Système de design et maquettes interactives
 
