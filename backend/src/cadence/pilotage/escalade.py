@@ -23,7 +23,7 @@ historique grandit d'une dizaine d'événements par jour, sans `continue_as_new`
 
 import asyncio
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -32,14 +32,11 @@ from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 with workflow.unsafe.imports_passed_through():
-    from zoneinfo import ZoneInfo
-
     from cadence.domaine.escalades import (
         EtatEscalade,
         ModeEnvoi,
         Reponse,
         ReponseInvalide,
-        prochain_recapitulatif,
         prochaine_relance,
         regle,
         texte_decision,
@@ -52,6 +49,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.types import (
         AnnulationEscalade,
         DecisionConsignee,
+        DemandeInstantRecapitulatif,
         DemandeRecapitulatif,
         EcritureDecision,
         EcritureEscalade,
@@ -99,7 +97,9 @@ class EscaladeWorkflow:
             normalisee = self._valider(reponse)
         except ReponseInvalide as erreur:
             # Deux réponses validées dans la même activation : la seconde échoue ici.
-            raise ApplicationError(str(erreur), type="ReponseInvalide", non_retryable=True) from None
+            raise ApplicationError(
+                str(erreur), type="ReponseInvalide", non_retryable=True
+            ) from None
         self._reponse_en_cours = True
         await workflow.wait_condition(lambda: self._creee)
         entree = self._entree
@@ -150,7 +150,12 @@ class EscaladeWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeEscalade) -> VueEscalade:
-        verifier_options(entree.options)
+        try:
+            verifier_options(entree.options)
+        except ValueError as erreur:
+            raise ApplicationError(
+                str(erreur), type="EscaladeInvalide", non_retryable=True
+            ) from None
         cree_le = workflow.now()
         envoi = regle(entree.categorie).envoi
         try:
@@ -256,10 +261,19 @@ class RecapitulatifWorkflow:
     @workflow.run
     async def run(self, entree: EntreeRecapitulatif) -> None:
         reglages = entree.reglages
-        fuseau = ZoneInfo(reglages.fuseau)
         while True:
             maintenant = workflow.now()
-            prochain = prochain_recapitulatif(maintenant, reglages.heure_recapitulatif, fuseau)
+            # Le fuseau (base tz du système) n'est pas lisible depuis le bac à sable des
+            # workflows : une activité calcule l'instant, consigné dans l'historique.
+            prochain: datetime = await workflow.execute_activity(
+                "instant_recapitulatif",
+                DemandeInstantRecapitulatif(
+                    maintenant, reglages.heure_recapitulatif, reglages.fuseau
+                ),
+                result_type=datetime,
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
+            )
             await workflow.sleep(prochain - maintenant)
             if not self._nouvelles:
                 continue
@@ -294,9 +308,10 @@ async def repondre_escalade(
     """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`."""
     handle = client.get_workflow_handle(id_escalade(projet_id, escalade_id))
     try:
-        return await handle.execute_update(
+        decision: DecisionConsignee = await handle.execute_update(
             "repondre", reponse, result_type=DecisionConsignee
         )
+        return decision
     except WorkflowUpdateFailedError as erreur:
         cause = erreur.cause
         message = cause.message if isinstance(cause, ApplicationError) else str(cause)

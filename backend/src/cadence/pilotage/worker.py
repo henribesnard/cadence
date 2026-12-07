@@ -21,14 +21,24 @@ from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.github.faux_depot import FauxDepot
+from cadence.notifications.courriel import Notifieur, NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
+from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.bonjour import BonjourWorkflow
+from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.session import SessionWorkflow
 
-WORKFLOWS: Sequence[type] = (BonjourWorkflow, ProjetWorkflow, SessionWorkflow, PasseWorkflow)
+WORKFLOWS: Sequence[type] = (
+    BonjourWorkflow,
+    ProjetWorkflow,
+    SessionWorkflow,
+    PasseWorkflow,
+    EscaladeWorkflow,
+    RecapitulatifWorkflow,
+)
 
 CODE_CONFIGURATION_INVALIDE = 2
 
@@ -46,12 +56,15 @@ def activites_du_pilotage(
     fabrique: async_sessionmaker[AsyncSession],
     depot: FauxDepot,
     adaptateurs: Mapping[str, AdaptateurAgent],
+    notifieur: Notifieur,
+    parametres: ParametresCourriel,
 ) -> list[Any]:
-    """Toutes les activités du pilotage : base, dépôt et agents."""
+    """Toutes les activités du pilotage : base, dépôt, agents, escalades et courriels."""
     return [
         *ActivitesPersistance(fabrique).toutes(),
         *ActivitesDepot(depot).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
+        *ActivitesEscalade(fabrique, depot, notifieur, parametres).toutes(),
     ]
 
 
@@ -84,8 +97,19 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     # Jusqu'aux sessions 14 (GitHub) et 19-20 (agents réels), le seul adaptateur est
     # `simule`, sur un faux dépôt en mémoire du processus.
     depot = FauxDepot()
+    notifieur = NotifieurSmtp(configuration)
+    if not notifieur.actif:
+        print(
+            "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
+            "(chaque notification non envoyée est journalisée).",
+            flush=True,
+        )
     activites = activites_du_pilotage(
-        fabrique_de_sessions(moteur), depot, {AdaptateurSimule.nom: AdaptateurSimule(depot)}
+        fabrique_de_sessions(moteur),
+        depot,
+        {AdaptateurSimule.nom: AdaptateurSimule(depot)},
+        notifieur,
+        ParametresCourriel.depuis(configuration),
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

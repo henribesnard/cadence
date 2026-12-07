@@ -13,8 +13,8 @@ from enum import StrEnum
 from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
-from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
+from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
     RECETTES_REFUSEES_MAX_DEFAUT,
     CategorieEscalade,
@@ -239,6 +239,13 @@ class EntreeRecapitulatif:
 
 
 @dataclass(frozen=True)
+class DemandeInstantRecapitulatif:
+    maintenant: datetime
+    heure: time
+    fuseau: str
+
+
+@dataclass(frozen=True)
 class DemandeRecapitulatif:
     evenement_id: uuid.UUID
     projet_id: uuid.UUID
@@ -399,6 +406,7 @@ __all__ = [
     "CloturePasse",
     "DecisionConsignee",
     "DemandeEscalade",
+    "DemandeInstantRecapitulatif",
     "DemandeRecapitulatif",
     "EcritureDecision",
     "EcritureEscalade",
@@ -410,16 +418,16 @@ __all__ = [
     "EntreeProjet",
     "EntreeRecapitulatif",
     "EntreeSession",
-    "FichierDecision",
     "FaitsFusion",
     "FaitsPasse",
+    "FichierDecision",
     "Issue",
     "IssuePasse",
     "LectureFaitsFusion",
     "LectureFaitsPasse",
     "LecturePlan",
-    "OuverturePasse",
     "NotificationEscalade",
+    "OuverturePasse",
     "Reglages",
     "ReponseEscalade",
     "SessionPlanifiee",

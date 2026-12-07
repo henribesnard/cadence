@@ -17,16 +17,18 @@ from aides.pilotage import (
     Banc,
     SessionJouet,
     creer_projet,
+    escalades_ouvertes,
     etats_sessions,
     evenements,
     passes,
+    repondre_a_la_session,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.modeles import Escalade, Evenement
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import ReponsePorteur
+from cadence.pilotage.types import DecisionConsignee, ReponseEscalade
 
 DELAI_MAX = 60.0
 D, R = TypePasse.DEVELOPPEMENT, TypePasse.RECETTE
@@ -45,6 +47,10 @@ def transitions(journal: list[tuple[str | None, Evenement]], numero: str = "01")
         for n, e in journal
         if n == numero and e.type == "session.transition"
     ]
+
+
+async def _non_vide(liste: Awaitable[list[Escalade]]) -> bool:
+    return bool(await liste)
 
 
 async def escalades(
@@ -104,8 +110,12 @@ async def test_trois_echecs_puis_escalade_technique(
         assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
             ("TECHNIQUE", "OUVERTE")
         ]
-        await env.client.get_workflow_handle(id_session(projet_id, "01")).signal(
-            "reponse_humaine", ReponsePorteur("Relancer avec un autre modèle.")
+        await repondre_a_la_session(
+            env.client,
+            fabrique,
+            projet_id,
+            "01",
+            ReponseEscalade(commentaire="Relancer avec un autre modèle."),
         )
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
@@ -123,8 +133,8 @@ async def test_trois_echecs_puis_escalade_technique(
         "EN_DEVELOPPEMENT/PasseEchouee/echec-relance",
         "EN_DEVELOPPEMENT/CreneauLibre/relance-autre-agent",
         "EN_DEVELOPPEMENT/PasseEchouee/echec-escalade",
-        "BLOQUEE/ReponseHumaine/decision-a-consigner",
         "BLOQUEE/ReponseHumaine/reprise-developpement",
+        "PRETE/CreneauLibre/lancement",
     ]
 
 
@@ -169,7 +179,10 @@ async def test_abandon_pendant_une_passe_et_transition_interdite(
         await attendre(passe_en_cours)
         # Une réponse humaine alors que 02 n'est pas bloquée : transition non prévue.
         session_02 = client.get_workflow_handle(id_session(projet_id, "02"))
-        await session_02.signal("reponse_humaine", ReponsePorteur("Réponse sans objet."))
+        await session_02.signal(
+            "reponse_humaine",
+            DecisionConsignee(uuid.uuid4(), "decisions/x.md", "0" * 40, "Sans objet.", "porteur"),
+        )
         await attendre(interdite_journalisee)
         # Le porteur retire les deux sessions du plan ; la passe de 01 tourne encore.
         await client.get_workflow_handle(id_session(projet_id, "01")).signal("abandon", "porteur")
@@ -184,8 +197,9 @@ async def test_abandon_pendant_une_passe_et_transition_interdite(
     interdites = [(n, e) for n, e in journal if e.type == "transition.interdite"]
     assert [n for n, _ in interdites] == ["02"]
     assert interdites[0][1].acteur == "porteur"
+    # L'escalade technique est devenue sans objet avec l'abandon de la session : annulée.
     assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
-        ("TECHNIQUE", "OUVERTE")
+        ("TECHNIQUE", "ANNULEE")
     ]
     assert transitions(journal, "01")[-1] == "EN_DEVELOPPEMENT/Abandon/passe-en-cours"
     assert transitions(journal, "02") == ["PLANIFIEE/Abandon/abandon"]
@@ -209,7 +223,10 @@ async def test_blocage_par_changement_de_specification_pendant_une_passe(
         await attendre(passe_en_cours)
         await session.signal("blocage", "La spécification du module change.")
         await attendre(bloquee)
-        await session.signal("reponse_humaine", ReponsePorteur("Plan révisé approuvé."))
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id, "01")))
+        await repondre_a_la_session(
+            env.client, fabrique, projet_id, "01", ReponseEscalade(commentaire="Plan révisé.")
+        )
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
     assert bilan.etats == {"01": Etat.FUSIONNEE}

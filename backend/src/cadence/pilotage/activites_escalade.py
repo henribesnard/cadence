@@ -27,6 +27,7 @@ from cadence.domaine.escalades import (
     EtatEscalade,
     chemin_decision,
     options_lettrees,
+    prochain_recapitulatif,
     regle,
 )
 from cadence.domaine.etats.modele import CategorieEscalade
@@ -54,6 +55,7 @@ from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     AnnulationEscalade,
+    DemandeInstantRecapitulatif,
     DemandeRecapitulatif,
     EcritureDecision,
     EcritureEscalade,
@@ -455,6 +457,11 @@ class ActivitesEscalade:
                 {"objet": objet, "escalades": [e.escalade_id]},
             )
 
+    @activity.defn(name="instant_recapitulatif")
+    async def instant_recapitulatif(self, demande: DemandeInstantRecapitulatif) -> datetime:
+        """Prochain récapitulatif, à l'heure locale du porteur (changements d'heure compris)."""
+        return prochain_recapitulatif(demande.maintenant, demande.heure, ZoneInfo(demande.fuseau))
+
     @activity.defn(name="envoyer_recapitulatif")
     async def envoyer_recapitulatif(self, demande: DemandeRecapitulatif) -> int:
         """Récapitulatif quotidien : les nouvelles escalades encore ouvertes, plus un rappel
@@ -535,5 +542,6 @@ class ActivitesEscalade:
             self.annuler_escalade,
             self.ecrire_decision,
             self.notifier_escalade,
+            self.instant_recapitulatif,
             self.envoyer_recapitulatif,
         ]

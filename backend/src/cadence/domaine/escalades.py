@@ -142,6 +142,15 @@ def verifier_options(options: Sequence[str]) -> None:
         raise EscaladeInvalide("Une option d'escalade ne peut pas être vide.")
 
 
+def normaliser_options(options: Iterable[str]) -> tuple[str, ...]:
+    """Options proposées par un agent, rendues conformes : vides retirées, 4 au plus.
+
+    Une seule option n'est pas un choix : la question devient ouverte (texte libre).
+    """
+    utiles = tuple(o.strip() for o in options if o.strip())[:OPTIONS_MAX]
+    return utiles if len(utiles) >= 2 else ()
+
+
 def options_lettrees(options: Sequence[str]) -> list[tuple[str, str]]:
     """Options numérotées A, B, C, D dans l'ordre donné."""
     return list(zip(LETTRES, options, strict=False))
@@ -172,9 +181,7 @@ def valider_reponse(etat: EtatEscalade, options: Sequence[str], reponse: Reponse
     if choix is not None:
         lettres = [lettre for lettre, _ in options_lettrees(options)]
         if not lettres:
-            raise ReponseInvalide(
-                "Cette question n'a pas d'options : répondez par un texte libre."
-            )
+            raise ReponseInvalide("Cette question n'a pas d'options : répondez par un texte libre.")
         if choix not in lettres:
             raise ReponseInvalide(
                 f"L'option « {choix} » n'existe pas : choisissez parmi {', '.join(lettres)}."

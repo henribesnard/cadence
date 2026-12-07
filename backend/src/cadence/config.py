@@ -57,7 +57,9 @@ class Configuration(BaseSettings):
     ] = "cadence@localhost"
     email_to: Annotated[
         str | None,
-        Field(description="Destinataire par défaut (porteur) quand aucun abonnement ne s'applique."),
+        Field(
+            description="Destinataire par défaut (porteur) quand aucun abonnement ne s'applique."
+        ),
     ] = None
     dashboard_url: Annotated[
         str,
