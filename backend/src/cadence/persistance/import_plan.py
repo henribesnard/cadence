@@ -227,7 +227,7 @@ async def importer_plan(
 ) -> RapportImport:
     """Importe `plan` (et l'état de `ROADMAP.md`) pour `projet_id`, sans `commit`.
 
-    Le plan doit être valide (`analyser_plan`) : dépendances existantes et acycliques.
+    Le plan doit être valide (`lire_plan`, `valider_plan`) : dépendances existantes et acycliques.
     """
     travail = _Import(bd, organisation_id, projet_id)
     jalons = await travail.jalons(plan, etat)

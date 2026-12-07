@@ -1,34 +1,223 @@
 """Lecture du plan dans un dépôt produit et commande `cadence-plan`.
 
 Lit `sessions/plan.yaml`, les en-têtes YAML des fichiers `sessions/NN-nom.md` et
-`ROADMAP.md`, puis confie la validation au domaine (`cadence.domaine.plan`). Le YAML est
-décodé avec `yaml.safe_load` (aucune construction d'objet Python arbitraire).
+`ROADMAP.md`. Le YAML est décodé avec `yaml.safe_load` (aucune construction d'objet Python
+arbitraire), le schéma de chaque fichier est vérifié par des modèles Pydantic stricts, puis
+le domaine (`cadence.domaine.plan.valider_plan`) vérifie les règles entre fichiers.
 
     cadence-plan valider <racine-du-depot>
     cadence-plan roadmap <racine-du-depot> [--ecrire]
 """
 
 import argparse
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated, Any
 
 import yaml
+from pydantic import AfterValidator, BaseModel, ConfigDict, ValidationError, model_validator
 
 from cadence.domaine.plan import (
     CHEMIN_PLAN,
+    MOTIF_FICHIER_SESSION,
+    MOTIF_JALON,
+    MOTIF_NUMERO,
+    MOTIF_PHASE,
+    Critere,
+    Environnement,
     ErreurPlan,
     ErreurRoadmap,
     EtatRoadmap,
+    JalonPlan,
+    Phase,
     Plan,
     PlanInvalide,
-    analyser_plan,
+    SessionPlan,
+    accorder,
     generer_roadmap,
     lire_roadmap,
     separer_entete,
+    valider_plan,
 )
 
 CHEMIN_ROADMAP = "ROADMAP.md"
+_PREFIXE_NUMERO = re.compile(r"^sessions/(\d{2}[a-z]?)-")
+
+# --- Schéma des fichiers (Pydantic) -----------------------------------------------------
+# Les messages de ValueError sont en français ; `_traduire` met en forme les autres.
+
+
+def _texte(valeur: str) -> str:
+    if not valeur.strip():
+        raise ValueError("doit être un texte non vide")
+    return valeur.strip()
+
+
+def _motif(motif: re.Pattern[str], attendu: str) -> AfterValidator:
+    def verifier(valeur: str) -> str:
+        if motif.match(valeur) is None:
+            raise ValueError(f"`{valeur}` invalide : {attendu}")
+        return valeur
+
+    return AfterValidator(verifier)
+
+
+def _sans_doublon(valeurs: list[str]) -> list[str]:
+    doublons = sorted({v for v in valeurs if valeurs.count(v) > 1})
+    if doublons:
+        raise ValueError(f"`{doublons[0]}` en double")
+    return valeurs
+
+
+def _chemin_relatif(valeur: str) -> str:
+    if valeur.startswith("/") or ".." in valeur.split("/"):
+        raise ValueError(f"`{valeur}` : chemin relatif au dépôt attendu, sans `..`")
+    return valeur
+
+
+def _environnement(valeur: str) -> str:
+    if valeur not in {e.value for e in Environnement}:
+        valeurs = ", ".join(e.value for e in Environnement)
+        raise ValueError(f"environnement `{valeur}` inconnu (valeurs : {valeurs})")
+    return valeur
+
+
+def _complexite(valeur: int) -> int:
+    if not 1 <= valeur <= 3:
+        raise ValueError(f"complexité `{valeur}` invalide : entier de 1 à 3")
+    return valeur
+
+
+def _non_vide[T: (list[str], list[Any])](valeurs: T) -> T:
+    if not valeurs:
+        raise ValueError("doit lister au moins un élément")
+    return valeurs
+
+
+def _criteres(criteres: dict[int, str]) -> dict[int, str]:
+    numeros = sorted(criteres)
+    if not numeros or numeros != list(range(1, len(numeros) + 1)):
+        raise ValueError(
+            f"critères numérotés {numeros} : au moins un critère, numérotés 1, 2, 3… sans trou"
+        )
+    return criteres
+
+
+Texte = Annotated[str, AfterValidator(_texte)]
+Numero = Annotated[str, _motif(MOTIF_NUMERO, "deux chiffres et une lettre facultative")]
+CodePhase = Annotated[str, _motif(MOTIF_PHASE, 'code court entre guillemets (ex. "A")')]
+CodeJalon = Annotated[str, _motif(MOTIF_JALON, "code de la forme `H01`")]
+Liste = Annotated[list[Texte], AfterValidator(_sans_doublon)]
+
+
+class _Schema(BaseModel):
+    """Types stricts (YAML `05` n'est pas le texte `"05"`), clés inconnues refusées."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+
+class EnteteSession(_Schema):
+    """En-tête YAML d'un fichier `sessions/NN-nom.md` (`docs/FORMAT-PLAN.md`)."""
+
+    numero: Numero
+    titre: Texte
+    phase: CodePhase
+    environnement: Annotated[str, AfterValidator(_environnement)]
+    complexite: Annotated[int, AfterValidator(_complexite)]
+    fichiers_declares: Annotated[
+        list[Annotated[Texte, AfterValidator(_chemin_relatif)]], AfterValidator(_non_vide)
+    ]
+    criteres: Annotated[dict[int, Texte], AfterValidator(_criteres)]
+    depend_de: Annotated[list[Numero], AfterValidator(_sans_doublon)] = []
+    jalons: Annotated[list[CodeJalon], AfterValidator(_sans_doublon)] = []
+    precision_environnement: Texte | None = None
+    secrets: Liste = []
+    recette: Texte | None = None
+
+    @model_validator(mode="after")
+    def _coherence(self) -> "EnteteSession":
+        if self.numero in self.depend_de:
+            raise ValueError("une session ne peut pas dépendre d'elle-même")
+        return self
+
+
+class PhaseYaml(_Schema):
+    code: CodePhase
+    titre: Texte
+    objectif: Texte | None = None
+
+
+class JalonYaml(_Schema):
+    code: CodeJalon
+    objet: Texte
+
+
+class EntetePlan(_Schema):
+    """Contenu de `sessions/plan.yaml`."""
+
+    projet: Texte
+    phases: Annotated[list[PhaseYaml], AfterValidator(_non_vide)]
+    jalons: list[JalonYaml] = []
+    suites: Liste = []
+
+    @model_validator(mode="after")
+    def _codes_uniques(self) -> "EntetePlan":
+        _sans_doublon([p.code for p in self.phases])
+        _sans_doublon([j.code for j in self.jalons])
+        return self
+
+
+_MESSAGES = {
+    "string_type": "doit être un texte",
+    "int_type": "doit être un entier",
+    "list_type": "doit être une liste",
+    "dict_type": "doit être un dictionnaire",
+    "model_type": "doit être un dictionnaire de clés YAML",
+}
+_CLES_NUMERIQUES = {"numero", "depend_de", "phase", "code"}
+_LISTES = {"phases", "jalons", "suites", "depend_de", "secrets", "fichiers_declares"}
+
+
+def _lieu(loc: tuple[Any, ...]) -> str:
+    morceaux: list[str] = []
+    for indice, partie in enumerate(loc):
+        if partie == "[key]":
+            continue
+        if isinstance(partie, int) and indice and loc[indice - 1] in _LISTES:
+            morceaux[-1] += f"[{partie + 1}]"
+        else:
+            morceaux.append(str(partie))
+    return ".".join(morceaux)
+
+
+def _traduire(chemin: str, erreur: ValidationError) -> list[ErreurPlan]:
+    """Erreurs Pydantic en messages français, rattachés au fichier."""
+    erreurs: list[ErreurPlan] = []
+    for detail in erreur.errors(include_url=False):
+        lieu = _lieu(detail["loc"])
+        genre = detail["type"]
+        if genre == "missing":
+            message = f"clé obligatoire absente : `{lieu}`"
+        elif genre == "extra_forbidden":
+            message = f"clé inconnue : `{lieu}`"
+        elif genre == "value_error":
+            texte = str(detail["ctx"]["error"])
+            message = f"`{lieu}` : {texte}" if lieu else texte
+        elif genre == "string_type" and detail["loc"][0] in _CLES_NUMERIQUES:
+            message = (
+                f"`{lieu}` : `{detail['input']}` doit être un texte entre guillemets "
+                '(ex. "05"), sinon YAML le lit comme un nombre'
+            )
+        else:
+            sens = _MESSAGES.get(genre, detail["msg"])
+            message = f"`{lieu}` : {sens}" if lieu else f"l'en-tête {sens}"
+        erreurs.append(ErreurPlan(chemin, message))
+    return erreurs
+
+
+# --- Lecture -----------------------------------------------------------------------------
 
 
 def _decoder(texte: str, chemin: str, erreurs: list[ErreurPlan], decalage: int = 0) -> object:
@@ -46,13 +235,60 @@ def _est_fichier_session(chemin: Path) -> bool:
     return chemin.suffix == ".md" and not chemin.name.endswith(".recette.md")
 
 
+def _session(chemin: str, donnees: object, erreurs: list[ErreurPlan]) -> SessionPlan | None:
+    fichier = MOTIF_FICHIER_SESSION.match(chemin)
+    if fichier is None:
+        erreurs.append(
+            ErreurPlan(
+                chemin, "nom de fichier attendu : `sessions/NN-nom.md` (minuscules et tirets)"
+            )
+        )
+    try:
+        entete = EnteteSession.model_validate(donnees)
+    except ValidationError as erreur:
+        erreurs.extend(_traduire(chemin, erreur))
+        return None
+    if fichier is None:
+        return None
+    if fichier.group(1) != entete.numero:
+        erreurs.append(
+            ErreurPlan(chemin, f"le numéro `{entete.numero}` ne correspond pas au nom du fichier")
+        )
+        return None
+    return SessionPlan(
+        numero=entete.numero,
+        nom=fichier.group(2),
+        titre=entete.titre,
+        phase=entete.phase,
+        chemin=chemin,
+        recette=entete.recette or chemin.removesuffix(".md") + ".recette.md",
+        environnement=Environnement(entete.environnement),
+        precision_environnement=entete.precision_environnement,
+        complexite=entete.complexite,
+        fichiers_declares=tuple(entete.fichiers_declares),
+        criteres=tuple(Critere(n, t) for n, t in sorted(entete.criteres.items())),
+        depend_de=tuple(entete.depend_de),
+        jalons=tuple(entete.jalons),
+        secrets=tuple(entete.secrets),
+    )
+
+
 def lire_plan(racine: Path) -> Plan:
-    """Lit et valide le plan du dépôt `racine` ; lève `PlanInvalide` sinon."""
+    """Lit et valide le plan du dépôt `racine` ; lève `PlanInvalide` sinon.
+
+    Chaque fichier est d'abord validé seul (YAML, schéma Pydantic) ; le domaine vérifie
+    ensuite les règles entre fichiers. Toutes les erreurs sont rendues ensemble.
+    """
     erreurs: list[ErreurPlan] = []
+    entete_plan: EntetePlan | None = None
     fichier_plan = racine / CHEMIN_PLAN
-    entete_plan: object = None
     if fichier_plan.is_file():
-        entete_plan = _decoder(fichier_plan.read_text(encoding="utf-8"), CHEMIN_PLAN, erreurs)
+        brut = _decoder(fichier_plan.read_text(encoding="utf-8"), CHEMIN_PLAN, erreurs)
+        if not erreurs:
+            try:
+                entete_plan = EntetePlan.model_validate(brut)
+            except ValidationError as erreur:
+                erreurs.extend(_traduire(CHEMIN_PLAN, erreur))
     else:
         erreurs.append(ErreurPlan(CHEMIN_PLAN, "fichier absent"))
 
@@ -62,21 +298,40 @@ def lire_plan(racine: Path) -> Plan:
         if dossier.is_dir()
         else set()
     )
-    entetes: dict[str, object] = {}
+    sessions: list[SessionPlan] = []
+    ecartes: set[str] = set()
     for chemin in sorted(presents):
         if not _est_fichier_session(Path(chemin)):
             continue
         separe = separer_entete((racine / chemin).read_text(encoding="utf-8"))
+        nb_erreurs = len(erreurs)
+        session = None
         if separe is None:
             erreurs.append(
                 ErreurPlan(chemin, "en-tête YAML absent (le fichier doit commencer par `---`)")
             )
-            continue
-        entetes[chemin] = _decoder(separe[0], chemin, erreurs, decalage=1)
+        else:
+            donnees = _decoder(separe[0], chemin, erreurs, decalage=1)
+            if len(erreurs) == nb_erreurs:
+                session = _session(chemin, donnees, erreurs)
+        if session is not None:
+            sessions.append(session)
+        elif prefixe := _PREFIXE_NUMERO.match(chemin):
+            ecartes.add(prefixe.group(1))
 
-    if erreurs:
+    if entete_plan is None:
+        # Sans phases ni jalons valides, les règles entre fichiers n'auraient pas de sens.
         raise PlanInvalide(tuple(erreurs))
-    return analyser_plan(entete_plan, entetes, presents)
+    return valider_plan(
+        projet=entete_plan.projet,
+        phases=tuple(Phase(p.code, p.titre, p.objectif) for p in entete_plan.phases),
+        jalons=tuple(JalonPlan(j.code, j.objet) for j in entete_plan.jalons),
+        sessions=sessions,
+        fichiers_presents=presents,
+        suites=tuple(entete_plan.suites),
+        numeros_ecartes=ecartes,
+        erreurs_prealables=erreurs,
+    )
 
 
 def lire_etat_roadmap(racine: Path) -> EtatRoadmap:
@@ -110,7 +365,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print(erreur, file=sys.stderr)
         return 1
     if etat is None:
-        print(f"Plan valide : {len(plan.sessions)} sessions, {len(plan.jalons)} jalons.")
+        print(
+            f"Plan valide : {accorder(len(plan.sessions), 'session')}, "
+            f"{accorder(len(plan.jalons), 'jalon')}."
+        )
         return 0
     texte = generer_roadmap(plan, etat)
     if options.ecrire:

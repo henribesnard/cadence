@@ -19,6 +19,11 @@ class Environnement(StrEnum):
     HOTE = "HÔTE"
 
 
+def accorder(nombre: int, mot: str) -> str:
+    """`1 jalon`, `0 jalon`, `5 jalons` : pluriel français régulier (en -s)."""
+    return f"{nombre} {mot}{'s' if nombre > 1 else ''}"
+
+
 def cle_numero(numero: str) -> tuple[int, str]:
     """Clé de tri d'un numéro de session : `03` < `15` < `15b` < `16`."""
     correspondance = MOTIF_NUMERO.match(numero)
@@ -109,4 +114,4 @@ class PlanInvalide(Exception):
 
     def __str__(self) -> str:
         lignes = "\n".join(f"- {erreur}" for erreur in self.erreurs)
-        return f"Plan refusé ({len(self.erreurs)} erreur(s)) :\n{lignes}"
+        return f"Plan refusé ({accorder(len(self.erreurs), 'erreur')}) :\n{lignes}"

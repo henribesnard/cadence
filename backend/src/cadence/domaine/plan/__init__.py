@@ -2,16 +2,21 @@
 
 Référence : `docs/FORMAT-PLAN.md`, `spec/SPECIFICATION.md` § 2.3 (validation du plan),
 3.5 (complexité) et 3.8 (gabarits). Aucune entrée-sortie : les fichiers sont lus et le
-YAML décodé par `cadence.persistance.fichiers_plan`.
+YAML décodé et le schéma de chaque fichier vérifié (Pydantic) par
+`cadence.persistance.fichiers_plan`.
 """
 
 from cadence.domaine.plan.analyse import (
     CHEMIN_PLAN,
-    analyser_plan,
     separer_entete,
     trouver_cycles,
+    valider_plan,
 )
 from cadence.domaine.plan.modele import (
+    MOTIF_FICHIER_SESSION,
+    MOTIF_JALON,
+    MOTIF_NUMERO,
+    MOTIF_PHASE,
     Critere,
     Environnement,
     ErreurPlan,
@@ -20,6 +25,7 @@ from cadence.domaine.plan.modele import (
     Plan,
     PlanInvalide,
     SessionPlan,
+    accorder,
     cle_numero,
 )
 from cadence.domaine.plan.roadmap import (
@@ -36,6 +42,10 @@ from cadence.domaine.plan.roadmap import (
 __all__ = [
     "CHEMIN_PLAN",
     "LIBELLES_ETAT",
+    "MOTIF_FICHIER_SESSION",
+    "MOTIF_JALON",
+    "MOTIF_NUMERO",
+    "MOTIF_PHASE",
     "Critere",
     "Environnement",
     "ErreurPlan",
@@ -49,10 +59,11 @@ __all__ = [
     "Plan",
     "PlanInvalide",
     "SessionPlan",
-    "analyser_plan",
+    "accorder",
     "cle_numero",
     "generer_roadmap",
     "lire_roadmap",
     "separer_entete",
     "trouver_cycles",
+    "valider_plan",
 ]
