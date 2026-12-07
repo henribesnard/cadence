@@ -16,7 +16,7 @@
 
 ## État à la fin de la session
 
-Recette **VALIDÉE AVEC RÉSERVES** : tous les critères bloquants passent ; les réserves sont mineures (finitions visuelles et textes) et deviennent des suites proposées ou des points à trancher au jalon H05. **La validation des maquettes par le porteur (H05) reste à faire : la session 11 n'attend plus qu'elle.**
+Recette **VALIDÉE AVEC RÉSERVES** : tous les critères bloquants passent ; les réserves sont mineures (finitions visuelles et textes) et deviennent des suites proposées ou des points à trancher au jalon H05. **Fusion bloquée** par un conflit avec `main` (`ci.yml`, `docs/DEVELOPPEMENT.md`) apparu après la fusion de S-02 : passe de mise à jour nécessaire. **La validation des maquettes par le porteur (H05) reste à faire : la session 11 n'attend plus qu'elle.**
 
 # Recette n° 1
 
@@ -159,9 +159,15 @@ Typographie (sans numéro) : quelques coupures de ligne avant « : » ou après 
 
 ## Conclusion
 
-Fusionnable : tous les critères bloquants passent, CI verte, aucun défaut bloquant ; les réserves sont des finitions et des choix d'écran qui relèvent du jalon H05.
+Sur le fond, fusionnable : tous les critères bloquants passent, CI verte sur le code recetté, aucun défaut bloquant ; les réserves sont des finitions et des choix d'écran qui relèvent du jalon H05. **Fusion non faite** : conflit avec `main` apparu après la fusion de S-02 (voir ci-dessous).
+
+## Fusion : bloquée par un conflit
+
+Juste avant la fusion (`docs/PROCESSUS.md` §7), la PR n'est plus fusionnable : `main` a reçu entre-temps la fusion de S-02 (#3, `6d59854`), qui modifie aussi `.github/workflows/ci.yml` (job `integration`) et `docs/DEVELOPPEMENT.md`. `git merge-tree origin/main HEAD` signale un conflit de contenu sur ces deux fichiers ; GitHub ne lance d'ailleurs plus la CI sur la tête de la PR (`0ff77de`, aucune exécution). L'agent de recette ne modifiant pas le code, **la PR n'est pas fusionnée**.
+
+À faire : une passe 2 « mise à jour » (fusion de `main` dans `session/10-design-maquettes`, en gardant les jobs `integration` et `web` et les deux paragraphes de `docs/DEVELOPPEMENT.md`, CI verte), puis une recette n° 2 limitée à la résolution du conflit (CI verte, jobs présents, captures inchangées), puis la fusion. Le verdict de fond de cette recette (`VALIDÉE AVEC RÉSERVES`) reste acquis pour le code recetté.
 
 ## Prochaine étape
 
-1. Fusion de la PR #5 par la recette (squash), puis mise à jour de `ROADMAP.md` et du `README.md` sur `main`.
+1. Passe 2 de mise à jour de la branche (agent de correction), puis recette n° 2 limitée à la résolution du conflit, puis fusion et mise à jour de `ROADMAP.md` et du `README.md` sur `main`.
 2. **Jalon H05** : le porteur examine les captures et tranche les choix ci-dessus ; la session 11 démarre après H05 (et la session 09).
