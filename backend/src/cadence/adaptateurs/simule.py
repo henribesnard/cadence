@@ -1,0 +1,259 @@
+"""Adaptateur `simule` : agent factice piloté par scénario (`spec` § 3.5, 3.13).
+
+Il joue, sans modèle ni conteneur, ce que ferait un agent réel : il pousse des commits sur
+le faux dépôt, ouvre la PR, dépose ses rapports et rend un compte rendu structuré. Le
+scénario fixe le comportement de chaque passe, désignée par la session, le type de passe
+et son rang parmi les passes de ce type (1 pour la première) :
+
+- succès (et verdict `VALIDEE` pour une recette), verdict avec réserves, verdict refusé ;
+- agent bloqué (besoin humain), échec technique, dépassement de délai (la passe ne finit
+  jamais d'elle-même) ;
+- CI rouge, recette qui pousse du code (RG-03), conflit avec `main` ou CI rouge après la
+  recette.
+
+Il tient aussi une chronologie (horloge logique croissante) des débuts et fins de passes,
+et la liste de tous les appels à `demarrer`, pour que les tests vérifient l'absence de
+doublon et de chevauchement.
+"""
+
+import uuid
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
+from enum import StrEnum
+
+from cadence.adaptateurs.interface import (
+    BesoinHumain,
+    Capacites,
+    CompteRendu,
+    EtatPasse,
+    OrdreDePasse,
+    PoigneePasse,
+    ResultatPasse,
+)
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+from cadence.github.faux_depot import FauxDepot
+
+NOM = "simule"
+
+
+class Comportement(StrEnum):
+    """Comportement d'une passe simulée."""
+
+    SUCCES = "SUCCES"
+    VALIDEE_AVEC_RESERVES = "VALIDEE_AVEC_RESERVES"
+    REFUSEE = "REFUSEE"
+    BLOQUE = "BLOQUE"
+    ECHEC_TECHNIQUE = "ECHEC_TECHNIQUE"
+    DELAI = "DELAI"
+    CI_ROUGE = "CI_ROUGE"
+    COMMIT_HORS_RAPPORT = "COMMIT_HORS_RAPPORT"
+    VALIDEE_PUIS_CONFLIT = "VALIDEE_PUIS_CONFLIT"
+    """Recette validée, puis `main` avance : la branche est en conflit au moment de fusionner."""
+    VALIDEE_PUIS_CI_ROUGE = "VALIDEE_PUIS_CI_ROUGE"
+    """Recette validée, puis la CI de la tête de PR passe au rouge (test instable)."""
+
+
+CleScenario = tuple[str, TypePasse, int]
+"""(numéro de session, type de passe, rang de la passe parmi celles de ce type)."""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """Comportements attendus ; toute passe absente du scénario réussit."""
+
+    comportements: Mapping[CleScenario, Comportement] = field(default_factory=dict)
+    etats_en_cours: int = 0
+    """Nombre d'appels à `etat` qui répondent `EN_COURS` avant la fin de la passe."""
+    cout_par_passe_eur: Decimal = Decimal("0.10")
+
+    def comportement(self, numero: str, type_passe: TypePasse, rang: int) -> Comportement:
+        return self.comportements.get((numero, type_passe, rang), Comportement.SUCCES)
+
+
+@dataclass
+class PasseSimulee:
+    ordre: OrdreDePasse
+    comportement: Comportement
+    rang: int
+    appels_etat: int = 0
+    annulee: bool = False
+    resultat: ResultatPasse | None = None
+
+
+def rapport(numero: str, recette: bool = False) -> str:
+    """Chemin du rapport que dépose l'agent simulé (`rapports/NN-nom.md`)."""
+    return f"rapports/{numero}-session{'.recette' if recette else ''}.md"
+
+
+class PasseInconnue(KeyError):
+    """Poignée qui ne correspond à aucune passe lancée par cet adaptateur."""
+
+
+class AdaptateurSimule:
+    """Agent factice : implémente `AdaptateurAgent` sur un `FauxDepot`."""
+
+    nom = NOM
+    capacites = Capacites(roles=frozenset(TypePasse), langages=frozenset({"python"}))
+
+    def __init__(self, depot: FauxDepot, scenario: Scenario | None = None) -> None:
+        self.depot = depot
+        self.scenario = scenario or Scenario()
+        self.passes: dict[uuid.UUID, PasseSimulee] = {}
+        self.demarrages: list[uuid.UUID] = []
+        """Chaque appel à `demarrer`, y compris les rappels idempotents."""
+        self.chronologie: list[tuple[int, str, str, uuid.UUID]] = []
+        """(horloge logique, `debut` ou `fin`, numéro de session, passe)."""
+        self._rangs: Counter[tuple[str, TypePasse]] = Counter()
+        self._horloge = 0
+
+    # --- Interface AdaptateurAgent ---------------------------------------------------
+
+    async def demarrer(self, ordre: OrdreDePasse) -> PoigneePasse:
+        self.demarrages.append(ordre.passe_id)
+        if ordre.passe_id not in self.passes:
+            cle = (ordre.session_numero, ordre.type_passe)
+            self._rangs[cle] += 1
+            rang = self._rangs[cle]
+            comportement = self.scenario.comportement(ordre.session_numero, ordre.type_passe, rang)
+            self.passes[ordre.passe_id] = PasseSimulee(ordre, comportement, rang)
+            self._noter("debut", ordre)
+        return PoigneePasse(NOM, str(ordre.passe_id))
+
+    async def etat(self, poignee: PoigneePasse) -> EtatPasse:
+        passe = self._passe(poignee)
+        if passe.resultat is None:
+            if passe.comportement is Comportement.DELAI and not passe.annulee:
+                return EtatPasse.EN_COURS
+            if passe.appels_etat < self.scenario.etats_en_cours and not passe.annulee:
+                passe.appels_etat += 1
+                return EtatPasse.EN_COURS
+        resultat = self._terminer(passe)
+        return EtatPasse.ECHEC if resultat.compte_rendu is None else EtatPasse.TERMINEE
+
+    async def annuler(self, poignee: PoigneePasse) -> None:
+        passe = self._passe(poignee)
+        if passe.resultat is None:
+            passe.annulee = True
+            self._terminer(passe)
+
+    async def resultat(self, poignee: PoigneePasse) -> ResultatPasse:
+        return self._terminer(self._passe(poignee))
+
+    # --- Simulation --------------------------------------------------------------------
+
+    def lancements(self, numero: str | None = None) -> list[uuid.UUID]:
+        """Passes réellement lancées (un seul lancement par passe), dans l'ordre."""
+        return [p for _, sens, n, p in self.chronologie if sens == "debut" and numero in (None, n)]
+
+    def _passe(self, poignee: PoigneePasse) -> PasseSimulee:
+        try:
+            return self.passes[uuid.UUID(poignee.reference)]
+        except (KeyError, ValueError):
+            raise PasseInconnue(poignee.reference) from None
+
+    def _noter(self, sens: str, ordre: OrdreDePasse) -> None:
+        self._horloge += 1
+        self.chronologie.append((self._horloge, sens, ordre.session_numero, ordre.passe_id))
+
+    def _terminer(self, passe: PasseSimulee) -> ResultatPasse:
+        """Applique une seule fois les effets de la passe sur le dépôt ; rend son résultat."""
+        if passe.resultat is not None:
+            return passe.resultat
+        if passe.annulee:
+            passe.resultat = ResultatPasse(None, motif_echec="passe annulée par l'Orchestrateur")
+        elif passe.comportement is Comportement.ECHEC_TECHNIQUE:
+            passe.resultat = ResultatPasse(None, motif_echec="plantage simulé de l'agent")
+        elif passe.ordre.type_passe is TypePasse.RECETTE:
+            passe.resultat = self._recette(passe)
+        else:
+            passe.resultat = self._developpement(passe)
+        self._noter("fin", passe.ordre)
+        return passe.resultat
+
+    def _resultat(self, compte_rendu: CompteRendu, commits: tuple[str, ...] = ()) -> ResultatPasse:
+        return ResultatPasse(
+            replace(compte_rendu, commits=commits),
+            cout_eur=self.scenario.cout_par_passe_eur,
+            journaux=(f"agent simulé : {compte_rendu.etat.value}",),
+        )
+
+    def _bloque(self, ordre: OrdreDePasse) -> ResultatPasse:
+        besoin = BesoinHumain(
+            categorie="DECISION_PRODUIT",
+            question=f"Session {ordre.session_numero} : quel comportement retenir ?",
+            options=("A", "B"),
+            recommandation="A",
+        )
+        return self._resultat(
+            CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(besoin,))
+        )
+
+    def _developpement(self, passe: PasseSimulee) -> ResultatPasse:
+        ordre, depot = passe.ordre, self.depot
+        if passe.comportement is Comportement.BLOQUE:
+            return self._bloque(ordre)
+        if ordre.type_passe is TypePasse.MISE_A_JOUR:
+            commit = depot.pousser(ordre.branche, ordre.agent, (), ordre.passe_id)
+            depot.marquer_conflit(ordre.branche, False)
+            return self._resultat(
+                CompteRendu(ordre.type_passe, EtatCompteRendu.TERMINEE), (commit.sha,)
+            )
+        branche = depot.creer_branche(ordre.branche)
+        fichiers = (
+            f"src/session_{ordre.session_numero}/module_{passe.rang}.py",
+            f"tests/test_session_{ordre.session_numero}_{passe.rang}.py",
+            rapport(ordre.session_numero),
+        )
+        commit = depot.pousser(
+            ordre.branche,
+            ordre.agent,
+            fichiers,
+            ordre.passe_id,
+            # L'agent part de `main` à jour : il garde tous les tests et en ajoute un.
+            nb_tests=max(branche.nb_tests, depot.nb_tests_main) + 1,
+            ci_verte=passe.comportement is not Comportement.CI_ROUGE,
+        )
+        depot.ouvrir_pr(ordre.branche)
+        return self._resultat(
+            CompteRendu(
+                ordre.type_passe,
+                EtatCompteRendu.TERMINEE,
+                criteres_atteints=("C1",),
+            ),
+            (commit.sha,),
+        )
+
+    def _recette(self, passe: PasseSimulee) -> ResultatPasse:
+        ordre, depot = passe.ordre, self.depot
+        if passe.comportement is Comportement.BLOQUE:
+            return self._bloque(ordre)
+        fichiers: tuple[str, ...] = (rapport(ordre.session_numero, recette=True),)
+        if passe.comportement is Comportement.COMMIT_HORS_RAPPORT:
+            fichiers = (*fichiers, f"src/session_{ordre.session_numero}/correctif_recette.py")
+        commit = depot.pousser(ordre.branche, ordre.agent, fichiers, ordre.passe_id)
+        depot.enregistrer_verdict(ordre.branche)
+        if passe.comportement is Comportement.VALIDEE_PUIS_CONFLIT:
+            depot.marquer_conflit(ordre.branche)
+        if passe.comportement is Comportement.VALIDEE_PUIS_CI_ROUGE:
+            depot.branche(ordre.branche).ci_verte = False
+        refus = passe.comportement is Comportement.REFUSEE
+        reserves = passe.comportement is Comportement.VALIDEE_AVEC_RESERVES
+        verdict = (
+            Verdict.REFUSEE
+            if refus
+            else Verdict.VALIDEE_AVEC_RESERVES
+            if reserves
+            else Verdict.VALIDEE
+        )
+        return self._resultat(
+            CompteRendu(
+                TypePasse.RECETTE,
+                EtatCompteRendu.TERMINEE,
+                verdict=verdict,
+                criteres_bloquants_en_echec=1 if refus else 0,
+                reserves=("réserve simulée : documentation à compléter",) if reserves else (),
+            ),
+            (commit.sha,),
+        )

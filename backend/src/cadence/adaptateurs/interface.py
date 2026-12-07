@@ -1,0 +1,130 @@
+"""Interface commune des adaptateurs d'agents (`spec/SPECIFICATION.md` § 3.5).
+
+L'Orchestrateur ne connaît que cette interface : chaque fournisseur (moteur neutre, CLI
+d'abonnement, humain, simulé) est caché derrière elle. Les types sont des valeurs
+immuables, sérialisables par le convertisseur de données Temporal (Pydantic).
+
+Contrat d'idempotence, imposé par les reprises de Temporal (une activité peut être rejouée
+après la perte d'un worker) :
+
+- `demarrer` est idempotent pour un même `OrdreDePasse.passe_id` : un second appel rend la
+  poignée de la passe déjà lancée, sans en lancer une autre ;
+- `etat`, `resultat` et `annuler` peuvent être appelés plusieurs fois sans effet de bord
+  supplémentaire.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from enum import StrEnum
+from typing import Protocol
+
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+
+
+class EtatPasse(StrEnum):
+    """État d'une passe vu par l'adaptateur (`spec` § 3.5)."""
+
+    EN_COURS = "EN_COURS"
+    TERMINEE = "TERMINEE"
+    ECHEC = "ECHEC"
+
+
+@dataclass(frozen=True)
+class Capacites:
+    """Ce que sait faire un adaptateur (`spec` § 3.5)."""
+
+    roles: frozenset[TypePasse]
+    langages: frozenset[str] = frozenset()
+    execution_locale: bool = True
+    mesure_cout: bool = False
+
+
+@dataclass(frozen=True)
+class OrdreDePasse:
+    """Ordre confié à l'agent (`spec` § 3.5).
+
+    `passe_id` identifie la passe de façon unique et stable : c'est la clé d'idempotence
+    de `demarrer`.
+    """
+
+    passe_id: uuid.UUID
+    session_numero: str
+    type_passe: TypePasse
+    agent: str
+    depot: str
+    branche: str
+    commit_depart: str | None = None
+    prompt: str = ""
+    fichiers_prioritaires: tuple[str, ...] = ()
+    domaines_reseau: tuple[str, ...] = ()
+    secrets_disponibles: tuple[str, ...] = ()
+    duree_max: timedelta = timedelta(hours=3)
+    budget_max_eur: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True)
+class PoigneePasse:
+    """Référence opaque d'une passe lancée par un adaptateur."""
+
+    adaptateur: str
+    reference: str
+
+
+@dataclass(frozen=True)
+class BesoinHumain:
+    """Besoin humain déclaré par l'agent dans son compte rendu (`spec` § 2.5, 2.6)."""
+
+    categorie: str
+    question: str
+    options: tuple[str, ...] = ()
+    recommandation: str | None = None
+
+
+@dataclass(frozen=True)
+class CompteRendu:
+    """Compte rendu structuré minimal d'une passe (`spec` § 3.5).
+
+    Le schéma complet et sa validation arrivent avec la session 18 ; on ne garde ici que les
+    champs dont la machine à états a besoin.
+    """
+
+    type_passe: TypePasse
+    etat: EtatCompteRendu
+    criteres_atteints: tuple[str, ...] = ()
+    non_verifie: tuple[str, ...] = ()
+    besoins_humains: tuple[BesoinHumain, ...] = ()
+    verdict: Verdict | None = None
+    criteres_bloquants_en_echec: int = 0
+    reserves: tuple[str, ...] = ()
+    commits: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ResultatPasse:
+    """Ce que rend une passe terminée : compte rendu, coût et journaux (`spec` § 3.5).
+
+    `compte_rendu` vaut `None` quand la passe a échoué (état `ECHEC`) ; `motif_echec` dit
+    alors pourquoi.
+    """
+
+    compte_rendu: CompteRendu | None
+    cout_eur: Decimal = Decimal(0)
+    journaux: tuple[str, ...] = ()
+    motif_echec: str | None = None
+
+
+class AdaptateurAgent(Protocol):
+    """Interface commune à tous les agents (`spec` § 3.5)."""
+
+    nom: str
+    capacites: Capacites
+
+    async def demarrer(self, ordre: OrdreDePasse) -> PoigneePasse: ...
+
+    async def etat(self, poignee: PoigneePasse) -> EtatPasse: ...
+
+    async def annuler(self, poignee: PoigneePasse) -> None: ...
+
+    async def resultat(self, poignee: PoigneePasse) -> ResultatPasse: ...
