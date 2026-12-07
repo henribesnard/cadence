@@ -92,6 +92,8 @@ jobs:
       - run: uv run pytest
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
+      # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
+      - run: uv run coverage report --include='src/cadence/pilotage/*' --fail-under=90
       - name: Journaux des services (en cas d'échec)
         if: failure()
         run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
