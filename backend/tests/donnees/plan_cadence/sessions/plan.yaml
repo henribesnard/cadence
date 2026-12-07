@@ -1,0 +1,42 @@
+# Copie de test : plan de Cadence (phases, jalons, suites) d'après ROADMAP.md.
+projet: Cadence
+phases:
+- code: '0'
+  titre: Planification
+- code: A
+  titre: Socle
+  objectif: le domaine, la base, la machine à états et les workflows fonctionnent en simulation, sans
+    agent réel.
+- code: B
+  titre: Interface
+  objectif: l'API et le tableau de bord professionnel (vue du plan, sessions, escalades, réglages).
+- code: C
+  titre: GitHub et bac à sable
+  objectif: les GitHub Apps, les conteneurs éphémères et les contrôles après passe.
+- code: D
+  titre: Agents
+  objectif: la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'abonnement et la sélection
+    automatique des modèles.
+- code: E
+  titre: Planification
+  objectif: la génération du plan à partir d'une spécification et la gestion de ses changements.
+- code: F
+  titre: Mise en service
+  objectif: le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et
+    la reprise de Preuve NIS2.
+jalons:
+- code: H01
+  objet: GitHub Apps « Orchestrateur » et « Agents » + dépôt bac à sable
+- code: H02
+  objet: Hébergement (au moins 16 Go de RAM, 100 Go de disque, SSH par clé, sous-domaine)
+- code: H03
+  objet: Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`)
+- code: H04
+  objet: Réponse écrite du support Mistral sur l'usage automatisé de Vibe
+- code: H05
+  objet: Validation des maquettes de la session 10
+suites:
+- 'Adaptateurs d''abonnement supplémentaires : Codex (`codex exec`), Antigravity (`agy -p`), GitHub Copilot
+  CLI (`copilot -p`). La session 20 livre Claude Code et Vibe ; l''interface d''adaptateur doit permettre
+  d''ajouter les autres sans toucher au cœur.'
+- Mode multi-organisation hébergé (au-delà de `organisation_id` déjà présent dans le modèle).
