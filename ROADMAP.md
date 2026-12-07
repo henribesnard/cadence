@@ -37,7 +37,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
 | 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #3 |
-| 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | 🟡 En recette | #6 |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔴 À corriger | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -148,7 +148,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 10:05 | Développement | Claude Code / CLOUD | — | en cours | — | rapports/03-modele-donnees.md |
+| 1 | 2026-12-07 10:05 | Développement | Claude Code / CLOUD | 3f48d48, a9c34f6, a021273, fa22c0b, #6 | terminée | Seize tables du § 3.3 (UUID v7, `organisation_id`, contraintes `CHECK`, clés étrangères en RESTRICT), migration 0002 testée montante/descendante sur base neuve avec `alembic check`, `evenement` en ajout seul par déclencheurs, dépôts asynchrones par agrégat, `cadence-demo` idempotent ; 132 tests, couverture 99 %, CI verte. Écarts au § 3.3 justifiés dans l'ADR 0004. | [rapport](rapports/03-modele-donnees.md) |
 
 ### S-04 — Machine à états et règles de gestion (domaine pur)
 
