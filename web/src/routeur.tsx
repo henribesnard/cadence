@@ -1,5 +1,6 @@
 import {
   createHashHistory,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -148,10 +149,24 @@ const arbre = racine.addChildren([
   catalogue,
 ]);
 
-/** `VITE_HISTORIQUE=hash` : navigation par ancre, pour un aperçu statique sans serveur. */
+/**
+ * Historique de navigation : par défaut celui du navigateur. Pour un aperçu statique sans
+ * serveur, `VITE_HISTORIQUE=hash` (navigation par ancre) ou `memoire` (aucune URL).
+ */
+function historique() {
+  switch (import.meta.env.VITE_HISTORIQUE) {
+    case "hash":
+      return { history: createHashHistory() };
+    case "memoire":
+      return { history: createMemoryHistory({ initialEntries: ["/"] }) };
+    default:
+      return {};
+  }
+}
+
 export const routeur = createRouter({
   routeTree: arbre,
-  ...(import.meta.env.VITE_HISTORIQUE === "hash" ? { history: createHashHistory() } : {}),
+  ...historique(),
   defaultPreload: "intent",
   scrollRestoration: true,
 });

@@ -35,6 +35,9 @@ function lireChoix(): ChoixTheme {
 }
 
 function systemeSombre(): boolean {
+  // Un hôte (aperçu intégré) peut imposer le thème par data-theme sur la racine.
+  const impose = document.documentElement.dataset.theme;
+  if (impose === "dark" || impose === "light") return impose === "dark";
   return (
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-color-scheme: dark)").matches
