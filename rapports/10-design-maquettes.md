@@ -40,7 +40,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 | Captures clair et sombre de chaque écran, 1440 et 390 px, jointes à la PR | ✅ | 48 captures en commentaire de la PR et en artefact CI |
 | Les neuf états : couleur, icône et libellé conformes | ✅ | `src/lib/etats.test.ts` relit le tableau de `docs/DESIGN.md` ; badge testé pour chaque état ; catalogue |
 | Parcours « répondre à une escalade » au clavier | ✅ | `e2e/parcours.spec.ts` : tabulation depuis la vue d'ensemble (flèches entre options, champ libre, envoi, focus sur la confirmation) et palette Ctrl K |
-| CI verte ; rapport poussé ; aucun secret ni détail d'infrastructure | voir la PR | CI à constater sur la PR ; recherche des motifs `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `BEGIN PRIVATE` : seuls des **noms** de variables fictifs dans les données de démonstration |
+| CI verte ; rapport poussé ; aucun secret ni détail d'infrastructure | ✅ | CI verte sur `3cd67c5` (ruff, mypy, pytest, gitleaks, web) ; recherche des motifs `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `BEGIN PRIVATE` : seuls des **noms** de variables fictifs dans les données de démonstration |
 
 ## Écarts par rapport au prompt de session
 
