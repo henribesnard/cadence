@@ -1,0 +1,33 @@
+# Décision — {{ d.question }}
+
+| Champ | Valeur |
+| --- | --- |
+| Date | {{ d.jour }} |
+| Statut | Décidée par le porteur de projet |
+| Catégorie | {{ d.categorie }} |
+| Projet | {{ d.projet }} |
+| Session | {{ d.session or "projet entier" }} |
+| Escalade | `{{ d.escalade_id }}` |
+| Décidé par | {{ d.auteur }} |
+
+## Contexte
+
+{{ d.contexte }}
+
+## Question
+
+{{ d.question }}
+{% if d.options %}
+## Options envisagées
+
+{% for lettre, libelle in d.options %}- **{{ lettre }}.** {{ libelle }}
+{% endfor %}{% endif %}{% if d.recommandation %}
+Recommandation : {{ d.recommandation }}
+{% endif %}
+## Décision
+
+{{ d.decision }}
+
+## Conséquences
+
+Cette décision est consignée avant toute reprise (RG-11) et injectée dans le prompt des passes suivantes {% if d.session %}de la session {{ d.session }}{% else %}du projet{% endif %}.

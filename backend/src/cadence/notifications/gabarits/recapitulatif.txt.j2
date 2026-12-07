@@ -1,0 +1,13 @@
+Bonjour,
+
+Voici le récapitulatif du {{ jour }} pour le projet « {{ projet }} » : {{ nouvelles | length }} nouvelle{{ "s" if nouvelles | length > 1 }} question{{ "s" if nouvelles | length > 1 }} {{ "attendent" if nouvelles | length > 1 else "attend" }} votre décision.
+{% for e in nouvelles %}
+──────── Question {{ loop.index }} sur {{ nouvelles | length }} ────────
+{% include "_escalade.txt.j2" %}{% endfor %}{% if en_attente %}
+Toujours en attente de votre réponse
+{% for e in en_attente %}  - {{ e.categorie }} : {{ e.question }}
+    ouverte le {{ e.cree_le }} — {{ e.lien }}
+{% endfor %}{% endif %}
+Toutes les questions ouvertes : {{ lien_escalades }}
+
+{% include "_pied.txt.j2" %}

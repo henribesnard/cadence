@@ -92,6 +92,10 @@ class FaitsFusion:
     conflit: bool
 
 
+class FichierExistant(ValueError):
+    """Le fichier existe déjà sur `main` avec un autre contenu."""
+
+
 class BrancheInconnue(KeyError):
     """Opération sur une branche absente du faux dépôt."""
 
@@ -105,9 +109,12 @@ class FauxDepot:
         self.ci_main_verte = True
         self.sha_main = self._sha("main", 0)
         self.branches: dict[str, Branche] = {}
+        self.fichiers_main: dict[str, str] = {}
+        """Fichiers commités directement sur `main` par l'Orchestrateur (décisions, journal)."""
         self.journal: list[tuple[int, str, str]] = []
         self._sequence = 0
         self._prochaine_pr = 1
+        self._commits_fichiers: dict[str, str] = {}
 
     # --- Outils ---------------------------------------------------------------------
 
@@ -188,6 +195,22 @@ class FauxDepot:
             self.sha_main = branche.sha_fusion
             self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
         return branche.sha_fusion
+
+    def ecrire_sur_main(self, chemin: str, contenu: str) -> str:
+        """Commit direct de l'Orchestrateur sur `main` (`spec` § 3.6) ; renvoie son empreinte.
+
+        Idempotent : réécrire le même contenu ne crée pas de commit. Écraser un fichier
+        existant avec un autre contenu est refusé (`FichierExistant`).
+        """
+        actuel = self.fichiers_main.get(chemin)
+        if actuel is not None and actuel != contenu:
+            raise FichierExistant(chemin)
+        if actuel is None:
+            sequence = self._suivant("commit-main", chemin)
+            self.fichiers_main[chemin] = contenu
+            self.sha_main = self._sha("main", sequence, chemin)
+            self._commits_fichiers[chemin] = self.sha_main
+        return self._commits_fichiers[chemin]
 
     # --- Lectures (faits) ---------------------------------------------------------------
 

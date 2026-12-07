@@ -1,0 +1,21 @@
+Projet : {{ e.projet }}
+{% if e.session %}Session : {{ e.session }}
+{% endif %}Catégorie : {{ e.categorie }}
+Ouverte le : {{ e.cree_le }}
+Échéance suggérée : {{ e.echeance }}
+
+Contexte
+{{ e.contexte }}
+
+Question
+{{ e.question }}
+{% if e.options %}
+Options
+{% for lettre, libelle in e.options %}  {{ lettre }}. {{ libelle }}
+{% endfor %}{% endif %}{% if e.recommandation %}
+Recommandation : {{ e.recommandation }}
+{% endif %}
+En attendant votre réponse
+{{ e.bloque }}
+
+Répondre : {{ e.lien }}

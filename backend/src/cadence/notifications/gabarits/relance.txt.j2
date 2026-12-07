@@ -1,0 +1,8 @@
+Bonjour,
+
+Relance n° {{ rang }} : cette question attend votre réponse depuis {{ attente }}.
+
+{% include "_escalade.txt.j2" %}
+{% if rang < relances_max %}Sans réponse, une nouvelle relance partira {{ prochaine }}.{% else %}C'est la dernière relance. La question reste ouverte jusqu'à votre réponse : rien n'est décidé à votre place.{% endif %}
+
+{% include "_pied.txt.j2" %}

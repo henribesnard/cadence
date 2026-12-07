@@ -49,6 +49,14 @@ def id_passe(projet_id: uuid.UUID, numero: str, numero_passe: int) -> str:
     return f"passe-{projet_id}-{numero}-{numero_passe}"
 
 
+def id_escalade(projet_id: uuid.UUID, escalade_id: uuid.UUID) -> str:
+    return f"escalade-{projet_id}-{escalade_id}"
+
+
+def id_recapitulatif(projet_id: uuid.UUID) -> str:
+    return f"recapitulatif-{projet_id}"
+
+
 def branche_de_session(numero: str, nom: str) -> str:
     """Branche `session/NN-nom` (`spec` § 2.5), nom réduit à des caractères ASCII sûrs."""
     ascii_ = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode()
