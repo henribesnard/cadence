@@ -39,7 +39,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #3 |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #6 |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
-| 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
+| 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | 🔵 En cours | |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -162,6 +162,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | b5fdac9, 8e0bbe5, 82b1fdd, f2ce6ea, #4 | terminée | `main` (S-02 puis S-03) fusionné dans la branche, conflits résolus en gardant les deux sessions ; RG-05 appliquée au 3e refus (décision du pilote, § 2.6) ; réserves levées (table de 64 lignes, `BlocageDemande` sur `BLOQUEE` justifié, reprise d'une mise à jour). CI verte (5 jobs), 304 tests, PR sans conflit. Recette n° 2 à lancer. | [rapport](rapports/04-machine-etats.md) |
 | 2 | 2026-12-07 10:45 | Recette n° 2 | Claude Code / CLOUD | #4 (10c00ff), ef813da | VALIDÉE AVEC RÉSERVES | Conflits avec S-02/S-03 correctement résolus, aucune régression (132 tests de `main` présents, 304 verts avec PostgreSQL et Temporal) ; réserves de la recette n° 1 levées ; RG-05 au 3e refus conforme à la décision du pilote ; CI 6/6 verte. Réserves : consigner la décision RG-05 hors du code (RG-11), mettre à jour l'essai négatif du fichier de recette (« troisième »). | [rapport](rapports/04-machine-etats.recette.md) |
 | — | 2026-12-07 10:55 | Fusion | Claude Code / CLOUD (agent de recette) | #4 → a75c4c4 (squash) | fusionnée | PR #4 fusionnée ; session 05 débloquée (03 et 04 fusionnées). Suites : décision RG-05 à consigner, fichier de recette 04 à ajuster, recettes invalidées à plafonner. | [rapport](rapports/04-machine-etats.recette.md) |
+
+### S-05 — Format du plan et des fichiers de session
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 10:56 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/05-format-plan.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
