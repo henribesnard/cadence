@@ -2,7 +2,7 @@
 
 Ce document fixe le format du plan d'un projet piloté par Cadence : ce que le planificateur écrit (`spec/SPECIFICATION.md` § 2.3, 3.8), ce que le porteur relit dans la PR `[PLAN]`, et ce que Cadence lit, valide et importe en base. Le format est fait pour rester **lisible et éditable à la main** (réversibilité, § 2.10) : on peut abandonner Cadence et continuer avec les mêmes fichiers.
 
-Code : `backend/src/cadence/domaine/plan/` (analyse, validation, `ROADMAP.md`, sans entrée-sortie), `backend/src/cadence/persistance/fichiers_plan.py` (lecture des fichiers, commande `cadence-plan`) et `backend/src/cadence/persistance/import_plan.py` (import en base).
+Code : `backend/src/cadence/domaine/plan/` (règles entre fichiers, `ROADMAP.md`, sans entrée-sortie), `backend/src/cadence/persistance/fichiers_plan.py` (lecture des fichiers, schéma Pydantic, commande `cadence-plan`) et `backend/src/cadence/persistance/import_plan.py` (import en base).
 
 ## Fichiers du plan
 
@@ -121,15 +121,14 @@ Une valeur qui commence par un caractère spécial YAML (`` ` ``, `*`, `&`, `!`,
 
 ## Validation
 
-`analyser_plan` (domaine) refuse le plan en listant **toutes** les erreurs, chacune rattachée à son fichier :
+La validation se fait en deux temps, et toutes les erreurs sont rendues ensemble, chacune rattachée à son fichier :
 
-- clé obligatoire absente, clé inconnue, type ou valeur invalide (numéro, phase, environnement, complexité, chemins) ;
-- nom de fichier différent de `sessions/NN-nom.md` ou qui ne correspond pas au numéro ;
-- numéro en double ;
-- dépendance vers une session inexistante, dépendance sur soi-même, phase ou jalon non déclaré ;
-- critères absents, vides ou mal numérotés ;
-- fichier de recette absent ;
-- **cycle de dépendances**, nommé : `sessions/03-x.md : cycle de dépendances : 03 → 05 → 04 → 03` (chaque cycle une fois, présenté à partir de son plus petit numéro).
+1. **Chaque fichier seul** (`cadence.persistance.fichiers_plan`) : YAML lisible (avec le numéro de ligne sinon), puis schéma vérifié par des modèles **Pydantic** stricts (`EnteteSession`, `EntetePlan`) : clé obligatoire absente, clé inconnue, type (un nombre là où un texte est attendu), valeur (numéro, phase, environnement, complexité, chemins, critères mal numérotés, doublons), nom de fichier différent de `sessions/NN-nom.md` ou qui ne correspond pas au numéro.
+2. **Les fichiers entre eux** (`cadence.domaine.plan.valider_plan`, sans bibliothèque externe) : numéro en double ; dépendance vers une session inexistante ; phase ou jalon non déclaré ; fichier de recette absent ; **cycle de dépendances**, nommé : `sessions/03-x.md : cycle de dépendances : 03 → 05 → 04 → 03` (présenté à partir de son plus petit numéro).
+
+Une session refusée à l'étape 1 n'entraîne pas d'erreur « session inexistante » chez celles qui en dépendent : seule sa propre erreur est signalée. Si `sessions/plan.yaml` est invalide, l'étape 2 n'a pas lieu.
+
+Les cycles sont détectés par `graphlib.TopologicalSorter` (bibliothèque standard) : on note le cycle signalé, on retire l'un de ses arcs et on recommence. Deux cycles disjoints sont donc nommés ensemble ; deux cycles qui partagent un arc sont nommés l'un après l'autre (le second apparaît à la validation qui suit la correction du premier).
 
 Vérifier un plan à la main :
 
@@ -184,6 +183,6 @@ uv run cadence-plan roadmap <racine-du-depot> --ecrire   # remplace ROADMAP.md
 - Une session absente du plan n'est pas supprimée ; elle est signalée dans le rapport d'import (`sessions_absentes_du_plan`).
 - Le journal en base est en ajout seul : une ligne complétée ajoute un événement, la plus récente version fait foi pour `ROADMAP.md`.
 - Un import qui change quelque chose ajoute un événement `plan.importe` avec le décompte des changements.
-- Le plan importé doit avoir été validé (`lire_plan` ou `analyser_plan`) : l'import suppose des dépendances existantes et acycliques.
+- Le plan importé doit avoir été validé (`lire_plan`) : l'import suppose des dépendances existantes et acycliques.
 
 `lire_etat(bd, organisation_id, projet_id)` relit l'état en base pour `generer_roadmap` : importer puis régénérer redonne toutes les lignes du journal (test `tests/integration/test_import_plan.py`).
