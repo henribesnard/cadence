@@ -107,3 +107,78 @@ Non fusionnable en l'état : un seul défaut bloquant, B1, simple à corriger (m
 Session de correction n° 1 sur `session/07-escalades-v2` :
 
 > Récupère la branche de la PR #12 (`git fetch origin && git checkout session/07-escalades-v2 && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après le rapport de recette `rapports/07-escalades.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/07-escalades.recette.md` |
+| Type | Recette n° 2 (recette de la correction n° 1) |
+| PR | #12 |
+| Commit recetté | `b7887f1` (dernier commit de la PR ; dernier commit de code : `ed4c248`) |
+| Date | 2026-12-07 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker lancé à la main, infrastructure recréée à neuf, volumes supprimés) |
+| Secrets utilisés | aucun |
+| Agent de recette | N'a ni développé ni corrigé cette session : oui |
+| **Verdict** | `VALIDÉE` |
+
+### État à la fin de la session
+
+Recette **VALIDÉE** : B1 est levé sur chaque sortie, chaque nouveau test échoue bien sans la correction, et rien n'a régressé.
+
+### Ce qui a été vérifié
+
+- **Lecture de la correction** (`ed4c248`) : un point unique, `ActivitesEscalade._masquer`, appelé sur toutes les sorties d'une escalade :
+  - les colonnes de `escalade` (question, contexte, ce qui est bloqué, options, recommandation, réponse) ;
+  - les événements `escalade.creee`, `decision.consignee` et `escalade.annulee` ;
+  - le texte de la décision et le **nom** du fichier de décision.
+  - `FichierDecision.texte` transporte le texte masqué : c'est lui que reçoivent `consigner_decision`, la `DecisionConsignee` envoyée à la session, puis le prompt.
+  - L'ADR 0008 § 8 est complété en conséquence. Aucun mécanisme nouveau, aucun test modifié ni supprimé : un fichier de tests ajouté.
+- **Les nouveaux tests échouent bien sans la correction** : j'ai remis le code de `ed4c248~1` (`activites_escalade.py`, `escalade.py`, `types.py`) en gardant les nouveaux tests. Résultat : 4 échecs sur 7 (`test_nom_du_fichier_de_decision_sans_secret`, `test_base_sans_secret`, `test_journal_sans_secret`, `test_decision_et_prompt_de_la_passe_suivante_sans_secret`). Les 3 autres portent sur des sorties déjà masquées en passe 1 (courriels, contenu du fichier). Avec la correction : 7 sur 7.
+- **Mon essai de bout en bout** (hors dépôt), rejoué : une escalade Sécurité dont la question et le contexte contiennent un jeton `ghp_…`, le mot de passe SMTP de la configuration et un mot de passe d'URL. Le jeton n'apparaît nulle part, ni tel quel ni sous sa forme réduite du nom de fichier (`ghp-ab1…`), et le mot de passe non plus. Sorties contrôlées : sujet et corps du courriel (Mailpit), contenu et **chemin** du fichier (`decisions/2026-12-07-le-jeton-valeur-masquee-a-fuite-le-mot-de-passe-valeur.md`), `DecisionConsignee`, colonnes `escalade`, ligne `decision`, événements.
+- **Aucune régression.** Mon scénario complet de la recette n° 1 a été rejoué à l'identique :
+  - récapitulatif puis relances à 24 h et 72 h ;
+  - escalade toujours ouverte au bout de 13 jours, sans passe lancée ;
+  - refus explicites (option inexistante, réponse vide, seconde réponse) ;
+  - décision consignée avant `BLOQUEE → PRETE` et réinjectée dans le prompt, puis `FUSIONNEE`.
+
+### Commandes rejouées
+
+```bash
+cd backend
+make infra-up && make migrer                  # infrastructure neuve
+uv run ruff check && uv run ruff format --check && uv run mypy && uv run lint-imports --no-cache   # verts
+uv run pytest                                 # 546 passed (539 + 7), couverture 98,74 %
+uv run pytest tests/integration/pilotage/test_escalades_masquage.py --no-cov   # 7 passed ; 4 failed sans la correction
+```
+
+### Checklist commune (points changés depuis la recette n° 1)
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| CI verte, tests rejoués | ✅ | 6/6 jobs verts sur `b7887f1` ; 546 tests rejoués localement. |
+| Aucun test désactivé | ✅ | Diff `4e8e83f..b7887f1` : uniquement des ajouts côté tests. |
+| Aucun secret | ✅ | `gitleaks` vert ; valeurs factices seulement. |
+| Périmètre | ✅ | Correction limitée à B1 ; ni `ROADMAP.md` ni `README.md` modifiés. |
+| Journal | ✅ | Passe 2 (correction n° 1) consignée sur `main`, fidèle au rapport. |
+| Fusionnable | ✅ | `mergeable_state: clean` ; `git merge-tree` sans conflit avec `main`. |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Scénario complet | oui | ✅ | Essai rejoué, identique à la recette n° 1. |
+| 2 | Courriels Mailpit | oui | ✅ | 3 courriels du scénario et courriel Sécurité relus, masqués. |
+| 3 | Fichier de décision | oui | ✅ | Contenu **et chemin** sans valeur de secret (B1 levé). |
+| 4 | Critères d'acceptation | oui | ✅ | Inchangés depuis la recette n° 1, toujours atteints. |
+
+### Réserves et suites proposées
+
+- R1 (recette n° 1) : la migration `0003` et l'ADR `0008` de cette PR gardent leur numéro, puisqu'elle est fusionnée la première (décision du pilote). S-18 (#9) et S-15 (#10) devront renuméroter les leurs.
+- R2 (recette n° 1) levée : la question est désormais masquée en base.
+- Hors périmètre, à noter : les arguments des workflows et activités (historique Temporal) contiennent encore la question brute. C'est un stockage interne, comme la base ; on pourra masquer dès la création de l'escalade si le porteur le souhaite.
+
+### Conclusion
+
+Fusionnable : tous les critères bloquants passent, la CI est verte et la PR n'a pas de conflit avec `main`.
