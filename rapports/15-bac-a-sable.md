@@ -11,7 +11,7 @@
 | Branche | `session/15-bac-a-sable` |
 | Commit de départ | `87afc38` (main, passe ouverte) |
 | Dernier commit | voir la PR |
-| PR | #__PR__ |
+| PR | #10 |
 | Durée approximative | 3 h 30 (dont un redémarrage du processus de l'agent) |
 
 ## État à la fin de la session
@@ -62,6 +62,6 @@ Terminé et prêt pour la recette.
 
 Lancer la recette dans une nouvelle session `CLOUD` (Docker requis) :
 
-> Récupère la branche de la PR #__PR__ (`git fetch origin && git checkout session/15-bac-a-sable && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/15-bac-a-sable.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/15-bac-a-sable.recette.md`, et fusionne la PR si tu la valides.
+> Récupère la branche de la PR #10 (`git fetch origin && git checkout session/15-bac-a-sable && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/15-bac-a-sable.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/15-bac-a-sable.recette.md`, et fusionne la PR si tu la valides.
 
 Suites proposées : refuser au proxy les adresses privées résolues par un domaine autorisé ; essai rootless et emplacement du dossier d'état (tmpfs) au déploiement (27) ; activité Temporal « worker-agents » appelant le runner, avec sa `RetryPolicy` sur `CapaciteAtteinte` (19, 20).
