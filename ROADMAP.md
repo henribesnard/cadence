@@ -178,6 +178,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 15:47 | Développement | Claude Code / CLOUD | e995011, 032e428, f8fac0e, 0e31175, 17f7fb2, 8c8f71e, #8 | terminée | Interface `AdaptateurAgent`, agent `simule` piloté par scénario, faux dépôt en mémoire ; `ProjetWorkflow`, `SessionWorkflow`, `PasseWorkflow` appliquant la machine à états, activités idempotentes (transition + `evenement` en une transaction) ; projet jouet de 5 sessions `FUSIONNEE` en temps simulé, 7 scénarios d'exception, redémarrage du worker sans relance, rejeu des historiques. 471 tests, couverture 99 % (pilotage 97 %), CI 6/6 verte ; écarts dans l'ADR 0007. | [rapport](rapports/06-workflows-simulation.md) |
+| 1 | 2026-12-07 16:55 | Recette n° 1 | Claude Code / CLOUD | #8 (8c8f71e) | en cours | Recette en cours. | [rapport](rapports/06-workflows-simulation.recette.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
