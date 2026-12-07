@@ -40,7 +40,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #6 |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
-| 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | 🟡 En recette | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -177,7 +177,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 15:47 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/06-workflows-simulation.md) |
+| 1 | 2026-12-07 15:47 | Développement | Claude Code / CLOUD | e995011, 032e428, f8fac0e, 0e31175, 17f7fb2, 8c8f71e, #8 | terminée | Interface `AdaptateurAgent`, agent `simule` piloté par scénario, faux dépôt en mémoire ; `ProjetWorkflow`, `SessionWorkflow`, `PasseWorkflow` appliquant la machine à états, activités idempotentes (transition + `evenement` en une transaction) ; projet jouet de 5 sessions `FUSIONNEE` en temps simulé, 7 scénarios d'exception, redémarrage du worker sans relance, rejeu des historiques. 471 tests, couverture 99 % (pilotage 97 %), CI 6/6 verte ; écarts dans l'ADR 0007. | [rapport](rapports/06-workflows-simulation.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
