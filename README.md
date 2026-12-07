@@ -12,8 +12,8 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | A — Socle |
-| Dernière session fusionnée | 06 — Workflows de pilotage et agent simulé |
-| Prochaine session à lancer | 07 — Escalades, décisions et notifications par courriel (en parallèle possible : 14, 15, 18) |
+| Dernière session fusionnée | 07 — Escalades, décisions et notifications par courriel |
+| Prochaine session à lancer | 08 — Budgets, coûts et seuils d'alerte (en parallèle possible : 14 ; 15 et 18 en recette) |
 | Jalons humains ouverts | H01, H02, H03, H04 |
 | Mise à jour | 2026-12-07 |
 <!-- ETAT:FIN -->
