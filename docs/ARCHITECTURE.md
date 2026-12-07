@@ -1,0 +1,53 @@
+# Architecture de Cadence
+
+La référence fonctionnelle et technique est [`spec/SPECIFICATION.md`](../spec/SPECIFICATION.md) (§ 3). Ce fichier fixe ce que la spécification laisse ouvert : l'organisation du dépôt, la pile et le vocabulaire du code.
+
+## Organisation du dépôt
+
+```
+backend/                 Service Python (uv)
+  pyproject.toml
+  src/cadence/
+    domaine/             Code pur, sans entrée-sortie : machine à états, gardes, règles de gestion,
+                         sélection du modèle, budgets, format du plan
+    persistance/         SQLAlchemy 2, migrations Alembic, dépôts (repositories)
+    pilotage/            Workflows et activités Temporal
+    adaptateurs/         Agents : simule, moteur_neutre, cli_abonnement (vibe, claude_code…), humain
+    github/              Client GitHub App, webhooks, réconciliation, fusion
+    bac_a_sable/         Runner de conteneurs de passe, configuration du proxy de sortie
+    passerelle/          Pilotage de la passerelle LLM (clés virtuelles, coûts)
+    controles/           Contrôles après passe (périmètre, tests, secrets, dépendances)
+    notifications/       Courriel, webhooks, ntfy, issues GitHub
+    api/                 FastAPI : REST, authentification, SSE
+  tests/                 unitaires/, integration/, bout_en_bout/
+web/                     Interface (React + TypeScript, pnpm) — voir docs/DESIGN.md
+prompts/                 Gabarits Jinja2 des passes et modèles de fichiers (AGENTS.md, sessions)
+infra/                   docker compose (dev, prod), images de passe, proxy de sortie
+docs/  spec/  sessions/  rapports/  templates/
+```
+
+## Pile
+
+| Couche | Choix (spécification § 3.1) | Note |
+| --- | --- | --- |
+| Langage du service | Python 3.12 | Gestion par `uv`, `ruff` (lint et format), `mypy --strict`, `pytest` |
+| Workflows | Temporal (SDK Python) | Serveur de dev en conteneur pour les tests d'intégration |
+| Base | PostgreSQL 16 | SQLAlchemy 2 (typé), Alembic |
+| API | FastAPI + Pydantic v2 | OpenAPI publié, client TypeScript généré pour `web/` |
+| Interface | React + TypeScript + Vite | Détail dans `docs/DESIGN.md` |
+| Accès aux modèles | Passerelle LiteLLM | Seule détentrice des clés d'API |
+| Agents | Adaptateurs derrière une interface commune | `spec/SPECIFICATION.md` § 3.5 |
+
+Les versions exactes sont vérifiées à la source et figées par la session qui introduit chaque outil, avec un ADR dans `docs/adr/` (date de vérification incluse).
+
+## Vocabulaire du code
+
+Identifiants techniques en anglais (`repository`, `client`, `handler`). Les **termes métier** restent en français, sans accent, pour coller à la spécification et au journal : `projet`, `specification`, `plan`, `session`, `passe`, `agent`, `modele`, `verdict`, `defaut`, `escalade`, `decision`, `jalon`, `evenement`, `cout`, `budget`, `compte_rendu`. Les états sont les constantes de la spécification sans accent (`PLANIFIEE`, `PRETE`, `EN_DEVELOPPEMENT`, `EN_RECETTE`, `A_CORRIGER`, `A_FUSIONNER`, `BLOQUEE`, `FUSIONNEE`, `ABANDONNEE`) ; l'interface les affiche avec accents.
+
+## Règles transverses
+
+- Le module `domaine` n'importe rien de `persistance`, `pilotage`, `api` ni d'aucun SDK externe (test d'architecture automatique à partir de la session 04).
+- Toute table porte `organisation_id`, `cree_le`, `maj_le` (UTC) ; identifiants UUID v7 ; `evenement` en ajout seul (règle SQL et test).
+- Aucune clé d'API dans un conteneur de passe : la passerelle et le proxy les détiennent ; un conteneur ne reçoit qu'un jeton de passe.
+- Chaque action automatique produit un `evenement` (déclencheur, acteur, données, coût).
+- Configuration par variables d'environnement validées au démarrage (`pydantic-settings`) ; liste complète dans `.env.example`.

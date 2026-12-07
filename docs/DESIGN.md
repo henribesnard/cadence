@@ -1,0 +1,61 @@
+# Interface de Cadence — principes et système de design
+
+Objectif : une interface **professionnelle, intuitive et moderne**, qu'on comprend en dix secondes et qui dit d'abord **ce qui attend le porteur**. Ce fichier s'impose à toutes les sessions qui touchent `web/`.
+
+## Pile
+
+| Besoin | Choix | Note |
+| --- | --- | --- |
+| Application | React + TypeScript strict + Vite | Application monopage servie par Caddy |
+| Styles | Tailwind CSS, jetons de design en variables CSS | Thèmes clair et sombre, préférence système par défaut |
+| Composants | shadcn/ui (primitives Radix, accessibles) | Copiés dans `web/src/composants/ui`, personnalisés aux jetons |
+| Icônes | lucide-react | Taille et trait uniformes |
+| Données | TanStack Query + client TypeScript généré depuis l'OpenAPI | Mises à jour en direct par SSE |
+| Navigation | TanStack Router (routes typées) | |
+| Graphe du plan | React Flow (`@xyflow/react`) avec placement automatique (elkjs ou dagre) | |
+| Graphiques | Recharts | Coûts et indicateurs |
+| Dates et nombres | `Intl` en `fr-FR`, fuseau Europe/Paris | Chiffres tabulaires |
+| Tests | Vitest + Testing Library, Playwright (parcours, captures clair et sombre), axe-core (accessibilité) | |
+
+Les versions sont vérifiées et figées par la session 10 (ADR).
+
+## Principes
+
+1. **Ce qui m'attend d'abord.** Chaque écran commence par les escalades ouvertes qui le concernent. Un badge sur « Escalades » dans la navigation donne le nombre en attente.
+2. **Un état, une couleur, partout.** Les neuf états de session ont une couleur, une icône et un libellé fixes (tableau ci-dessous), identiques dans le graphe, les listes, les fiches et les notifications.
+3. **Une action principale par écran**, visible sans défiler. Les actions destructives (abandonner, arrêt d'urgence) demandent une confirmation qui nomme la conséquence.
+4. **Divulgation progressive** : résumé d'abord, détail au clic (panneau latéral plutôt que nouvelle page quand c'est possible).
+5. **Temps réel calme** : les mises à jour SSE s'animent discrètement (transition de 150 à 200 ms), sans décalage de mise en page ni saut de défilement.
+6. **États vides, de chargement et d'erreur dessinés** : squelettes de chargement, message vide qui dit quoi faire, erreur qui dit quoi réessayer.
+7. **Clavier d'abord** : palette de commandes (Ctrl/⌘ K) pour naviguer et agir ; raccourcis listés par `?`.
+8. **Français clair** : pas de jargon interne à l'écran (on écrit « Recette refusée : 2 défauts bloquants », pas `verdict=REFUSEE`). Montants en euros avec unité, durées lisibles (« 1 h 12 »), dates relatives avec date exacte au survol.
+9. **Accessibilité AA** : contraste vérifié, focus visible, navigation au clavier complète, aucune information portée par la couleur seule (icône + libellé).
+10. **Réactif** : utilisable de 360 px (répondre à une escalade depuis un téléphone) à 1920 px.
+
+## Codes des états de session
+
+| État | Libellé affiché | Couleur (jeton) | Icône lucide |
+| --- | --- | --- | --- |
+| `PLANIFIEE` | Planifiée | `etat-neutre` (gris) | `circle-dashed` |
+| `PRETE` | Prête | `etat-info` (bleu) | `circle-play` |
+| `EN_DEVELOPPEMENT` | En développement | `etat-actif` (indigo, pulsation lente) | `loader-circle` |
+| `EN_RECETTE` | En recette | `etat-recette` (violet) | `clipboard-check` |
+| `A_CORRIGER` | À corriger | `etat-alerte` (orange) | `wrench` |
+| `A_FUSIONNER` | À fusionner | `etat-info` (cyan) | `git-merge` |
+| `BLOQUEE` | Bloquée — vous êtes attendu | `etat-critique` (rouge) | `hand` |
+| `FUSIONNEE` | Fusionnée | `etat-succes` (vert) | `circle-check` |
+| `ABANDONNEE` | Abandonnée | `etat-neutre` barré | `circle-slash` |
+
+## Structure des écrans
+
+- **Barre latérale** repliable : Vue d'ensemble, Plan, Sessions, Escalades (badge), Agents et modèles, Coûts, Journal, Réglages. Sélecteur de projet en tête.
+- **Barre supérieure** : fil d'Ariane, état global du projet (en cours, en pause, arrêté), interrupteur de pause, palette de commandes, notifications, compte.
+- **Vue d'ensemble** : escalades en attente ; avancement (sessions fusionnées / total, barre segmentée par état) ; passes en cours avec agent, modèle, durée et coût en direct ; budget consommé avec seuils ; activité récente.
+- **Plan** : graphe des sessions (couleurs d'état, chemin critique surligné, jalons humains en losanges), filtrable ; clic → fiche en panneau latéral.
+- **Fiche de session** : en-tête (état, PR, complexité, modèle choisi et pourquoi) ; frise des passes (agent, modèle, durée, coût, verdict) ; défauts de recette ; liens vers fichiers de session, rapports, PR ; actions (relancer, changer de modèle, abandonner).
+- **Escalade** : contexte en trois lignes, options en cartes avec conséquences, recommandation mise en avant, champ de réponse libre, échéance.
+- **Réglages** : budgets et seuils, accès (noms des clés et abonnements, jamais les valeurs), modèles exclus ou imposés, notifications par catégorie, parallélisme, arrêt d'urgence.
+
+## Validation
+
+La session 10 livre un **catalogue** (`/catalogue`, accessible en développement) et des **maquettes interactives** de tous les écrans avec des données fictives. Le porteur les valide (jalon `H05`) avant que les écrans soient branchés sur l'API. Toute PR d'interface joint des captures clair et sombre, et la CI exécute les tests axe-core sur chaque écran.
