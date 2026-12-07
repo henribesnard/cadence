@@ -14,7 +14,7 @@
 | Secrets utilisés | aucun |
 | Branche | `session/15-bac-a-sable` |
 | Commit de départ | `49ef031` (main, passe de recette ouverte) |
-| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`**, fusion différée (conflit et collision d'ADR avec `main` apparus pendant la recette) |
 
 ### État à la fin de la session
 
@@ -57,7 +57,7 @@ CI de la PR sur `4cd4776` : 6/6 verte (ruff, mypy, pytest, integration avec Dock
 | Aucun détail sensible d'infrastructure | ✅ | Seules des adresses génériques ou de test (`127.0.0.1`, `172.17.0.1`, `10.0.0.1`). |
 | `organisation_id` / `docs/DESIGN.md` | sans objet | Aucune table, aucun écran. |
 | « Ne pas réinventer » | ✅ | Image officielle mitmproxy épinglée + addon (point d'extension prévu, réutilise `proxyauth`), SDK Docker officiel ; pas de file ni de relance maison (plafond → `CapaciteAtteinte`, relance par Temporal) ; écarts justifiés dans l'ADR 0008. |
-| Numérotation ADR / migration | ✅ (voir R2) | Aucune migration. ADR 0008 libre sur `main` aujourd'hui ; S-07 (#12) et S-18 (#9), non fusionnées, portent aussi un ADR 0008. |
+| Numérotation ADR / migration | ❌ (voir R2) | Aucune migration. Au début de la recette, ADR 0008 libre sur `main` ; S-07 (#12) a été fusionnée pendant la recette avec son ADR 0008 : collision. |
 
 ### Checklist spécifique
 
@@ -101,14 +101,14 @@ Lancés dans de vrais conteneurs de passe (image Python, proxy mitmproxy réel),
 | # | Gravité | Description | Reproduction | Attendu | Obtenu |
 | --- | --- | --- | --- | --- | --- |
 | R1 | mineur pour cette session (aucun vrai secret encore), **à lever avant S-17/19/20** | L'injection d'en-tête se fait aussi sur les requêtes HTTP en clair (port 80) vers le domaine prévu : un agent peut provoquer l'envoi du vrai secret en clair sur Internet (`http://api.exemple/`), visible de tout observateur sur le chemin. | Passe avec `SecretInjecte("clair.test", "Authorization", …)` et `clair.test` autorisé ; dans le conteneur, `urllib.request.urlopen("http://clair.test/")`. | Injection seulement sur une requête TLS (port 443) ; requête en clair vers un domaine à secret refusée ou transmise sans secret, et journalisée. | Le serveur en clair reçoit l'en-tête secret. |
-| R2 | mineur (organisation) | ADR 0008 : même numéro que les ADR de S-07 (#12) et S-18 (#9), non fusionnées. S-15 étant fusionnée la première, ce sont ces deux PR qui devront renuméroter leur ADR (0009, 0010…). | `ls docs/adr` sur chaque branche | Numéros uniques | Trois ADR 0008 en attente |
+| R2 | bloque la fusion (pas le code) | ADR 0008 en collision avec `docs/adr/0008-escalades-et-courriels.md` (S-07, fusionnée pendant la recette) ; S-18 (#9) porte aussi un ADR 0008. PR en conflit avec `main` sur `pyproject.toml`, `uv.lock`, `DEVELOPPEMENT.md`. | `git merge-tree --write-tree origin/main origin/session/15-bac-a-sable` | Numéro libre, aucun conflit | ADR 0008 en double, 3 conflits |
 | R3 | mineur | Le plafond de passes simultanées est compté sur l'hôte (étiquettes Docker), mais le verrou est propre au processus : deux processus runner sur le même hôte peuvent le dépasser d'une passe en cas de démarrages simultanés. Sans effet tant qu'un seul worker-agents tourne par hôte. | Revue de `Runner._demarrer` | Plafond strict pour l'hôte, ou un seul worker documenté | Verrou local au processus |
 | R4 | mineur (outillage) | Les Dockerfiles des images de passe ne se construisent pas dans l'environnement cloud (apt en HTTP clair). Déjà signalé par le développement ; sans effet en CI. | `docker build infra/images/passe-python` en cloud | — | `apt-get update` échoue |
 
 ### Réserves et suites proposées
 
 - **R1** (prioritaire, avant tout vrai secret) : dans `regles.decider`/l'addon, ne poser une injection que sur une requête reçue en TLS (ou interdire le port 80 aux domaines porteurs d'un secret), avec test d'intégration.
-- **R2** : renuméroter l'ADR 0008 de S-07 (#12) et de S-18 (#9) avant leur fusion.
+- **R2** : intégrer `main`, résoudre les conflits et renuméroter l'ADR de cette PR (passe de correction).
 - **R3** : plafond strict à l'échelle de l'hôte, ou décision documentée « un seul worker-agents par hôte » (19, 20, 27).
 - **R4** : sources apt en HTTPS dans les Dockerfiles (ou documentation de la construction en cloud).
 - Suites déjà proposées par la PR : téléchargement de l'image absente, refus des adresses privées résolues par un domaine autorisé, essai rootless (27), activité Temporal appelant le runner (19, 20).
@@ -125,4 +125,6 @@ Lancés dans de vrais conteneurs de passe (image Python, proxy mitmproxy réel),
 
 ### Conclusion
 
-Fusionnable : tous les critères bloquants passent, CI verte, aucun conflit ni collision de numéro avec `main` ; R1 doit être corrigée avant que le proxy ne transporte un vrai secret.
+Code validé avec réserves (tous les critères bloquants passent, CI verte sur `d2092a1`). **Fusion différée** : pendant la recette, S-07 (#12) a été fusionnée sur `main` (`42786fe`). La PR est désormais en conflit avec `main` (`backend/pyproject.toml`, `backend/uv.lock`, `docs/DEVELOPPEMENT.md`) et son ADR 0008 entre en collision avec `docs/adr/0008-escalades-et-courriels.md`. Conditions de fusion du `docs/PROCESSUS.md` §7 non remplies ; l'agent de recette ne modifie pas le code.
+
+À faire par une passe de correction (même branche) : intégrer `main`, résoudre les trois conflits, renuméroter l'ADR (`0009-bac-a-sable-et-proxy-de-sortie.md`, ou le numéro libre suivant si S-18 fusionne avant) et ses références, et de préférence corriger R1. Une nouvelle recette vérifiera ensuite la non-régression et fusionnera.
