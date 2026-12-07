@@ -51,7 +51,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | 🔵 En cours | |
+| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | 🟡 En recette | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -152,4 +152,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | Application `web/`, système de design, composants, maquettes de tous les écrans et tests. | [rapport](rapports/10-design-maquettes.md) |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | 257b113, 56f7e47, bab6336, 3cd67c5, #5 | terminée | Application `web/` (Vite, React, TS strict, Tailwind, shadcn/ui, TanStack, React Flow), jetons clair et sombre, composants, 12 écrans sur données fictives et catalogue ; 64 tests Vitest, 59 Playwright (axe-core sans violation, parcours escalade au clavier) ; CI verte avec job `web`. 48 captures en commentaire de la PR pour le jalon H05. | [rapport](rapports/10-design-maquettes.md) |
