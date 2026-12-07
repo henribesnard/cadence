@@ -1,0 +1,403 @@
+"""Modèles SQLAlchemy de Cadence : `spec/SPECIFICATION.md` § 3.3.
+
+Règles communes (`docs/ARCHITECTURE.md`, Règles transverses) :
+
+- toute table porte `id` (UUID v7, généré par l'application), `organisation_id`, `cree_le`
+  et `maj_le` (UTC) ; `maj_le` est tenu par un déclencheur SQL (migration 0002), ce qui
+  vaut aussi pour les mises à jour écrites en SQL brut ;
+- les valeurs énumérées sont des chaînes contrôlées par une contrainte `CHECK`, en
+  majuscules et sans accent (l'interface les affiche avec accents) ;
+- les clés étrangères sont en `ON DELETE RESTRICT` : supprimer un projet qui a des
+  sessions, des événements, des coûts… est refusé par la base. Un projet se clôt par son
+  état, il ne s'efface pas (le journal `evenement` est en ajout seul, § 3.3) ;
+- montants en euros : `NUMERIC`, jamais de flottant.
+"""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from cadence.persistance.identifiants import uuid7
+
+# --- Valeurs énumérées (§ 2.2, 2.6, 3.3, 3.5) ----------------------------------------
+
+ETATS_PROJET = (
+    "CREATION",
+    "ANALYSE",
+    "PLANIFICATION",
+    "EXECUTION",
+    "RECETTE_FINALE",
+    "EN_VALIDATION",
+    "CLOTURE",
+    "SUSPENDU",
+)
+ETATS_PLAN = ("PROPOSE", "APPROUVE", "REMPLACE", "REJETE")
+ETATS_SESSION = (
+    "PLANIFIEE",
+    "PRETE",
+    "EN_DEVELOPPEMENT",
+    "EN_RECETTE",
+    "A_CORRIGER",
+    "A_FUSIONNER",
+    "BLOQUEE",
+    "FUSIONNEE",
+    "ABANDONNEE",
+)
+ETATS_JALON = ("A_FAIRE", "LEVE")
+TYPES_ACCES = ("cle_api", "abonnement")
+TYPES_PASSE = ("DEVELOPPEMENT", "RECETTE", "CORRECTION", "MISE_A_JOUR")
+ETATS_PASSE = ("EN_COURS", "TERMINEE", "BLOQUEE", "ECHEC", "ANNULEE")
+VALEURS_VERDICT = ("VALIDEE", "VALIDEE_AVEC_RESERVES", "REFUSEE")
+CATEGORIES_ESCALADE = (
+    "DECISION_PRODUIT",
+    "SECRET_OU_ACCES",
+    "JALON_HUMAIN",
+    "VALIDATION_PLAN",
+    "PLAFOND_PASSES",
+    "BUDGET",
+    "SECURITE",
+    "CHOIX_TECHNIQUE",
+    "LIVRAISON",
+    "TECHNIQUE",
+)
+ETATS_ESCALADE = ("OUVERTE", "REPONDUE", "ANNULEE")
+SOURCES_COUT = ("MESURE", "ESTIME")
+CANAUX_NOTIFICATION = ("COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB")
+
+# Tables techniques dispensées des colonnes communes (aucune donnée métier).
+TABLES_TECHNIQUES = frozenset({"alembic_version"})
+
+CONVENTION_DE_NOMMAGE = {
+    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
+def dans(colonne: str, valeurs: tuple[str, ...], nom: str | None = None) -> CheckConstraint:
+    """Contrainte `CHECK (colonne IN (...))` nommée d'après la colonne."""
+    liste = ", ".join(f"'{v}'" for v in valeurs)
+    return CheckConstraint(f"{colonne} IN ({liste})", name=nom or colonne)
+
+
+def _fk(cible: str) -> ForeignKey:
+    return ForeignKey(cible, ondelete="RESTRICT")
+
+
+class Base(DeclarativeBase):
+    """Base déclarative : colonnes communes à toutes les tables métier."""
+
+    metadata = MetaData(naming_convention=CONVENTION_DE_NOMMAGE)
+    type_annotation_map = {  # noqa: RUF012 (attendu par SQLAlchemy sous cette forme)
+        datetime: DateTime(timezone=True),
+        dict[str, Any]: JSONB,
+        list[Any]: JSONB,
+    }
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7, sort_order=-2)
+    organisation_id: Mapped[uuid.UUID] = mapped_column(index=True, sort_order=-1)
+    cree_le: Mapped[datetime] = mapped_column(server_default=func.now(), sort_order=1)
+    maj_le: Mapped[datetime] = mapped_column(server_default=func.now(), sort_order=1)
+
+
+class Projet(Base):
+    __tablename__ = "projet"
+    __table_args__ = (
+        dans("etat", ETATS_PROJET),
+        CheckConstraint("parallelisme_max >= 1", name="parallelisme_max"),
+        CheckConstraint("recettes_max >= 1", name="recettes_max"),
+        CheckConstraint("budget_total_eur >= 0", name="budget_total_eur"),
+        CheckConstraint("budget_mensuel_eur >= 0", name="budget_mensuel_eur"),
+    )
+
+    nom: Mapped[str] = mapped_column(String(200))
+    depot: Mapped[str] = mapped_column(String(200), comment="owner/repo")
+    etat: Mapped[str] = mapped_column(String(20), server_default="CREATION")
+    budget_total_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    budget_mensuel_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    parallelisme_max: Mapped[int] = mapped_column(server_default="3")
+    recettes_max: Mapped[int] = mapped_column(server_default="3")
+    langue: Mapped[str] = mapped_column(String(10), server_default="fr")
+    pause: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class Specification(Base):
+    __tablename__ = "specification"
+    __table_args__ = (UniqueConstraint("projet_id", "version"),)
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    version: Mapped[int]
+    commit_sha: Mapped[str] = mapped_column(String(40))
+    chemin: Mapped[str] = mapped_column(String(500), server_default="spec/")
+
+
+class Plan(Base):
+    __tablename__ = "plan"
+    __table_args__ = (
+        UniqueConstraint("projet_id", "version"),
+        dans("etat", ETATS_PLAN),
+        # Un seul plan approuvé actif par projet (§ 3.3).
+        Index(
+            "uq_plan_projet_id_approuve",
+            "projet_id",
+            unique=True,
+            postgresql_where=text("etat = 'APPROUVE'"),
+        ),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    version: Mapped[int]
+    pr_numero: Mapped[int | None]
+    etat: Mapped[str] = mapped_column(String(20), server_default="PROPOSE")
+    approuve_par: Mapped[str | None] = mapped_column(String(200))
+    approuve_le: Mapped[datetime | None]
+
+
+class Agent(Base):
+    """Catalogue des modèles disponibles (§ 3.5, sélection automatique)."""
+
+    __tablename__ = "agent"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "adaptateur", "fournisseur", "modele", "type_acces"),
+        dans("type_acces", TYPES_ACCES),
+        CheckConstraint("taux_validation BETWEEN 0 AND 1", name="taux_validation"),
+        CheckConstraint("contexte_max > 0", name="contexte_max"),
+    )
+
+    adaptateur: Mapped[str] = mapped_column(String(50))
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    modele: Mapped[str] = mapped_column(String(200))
+    type_acces: Mapped[str] = mapped_column(String(20))
+    cle_api_ref: Mapped[uuid.UUID | None] = mapped_column(_fk("secret_ref.id"))
+    contexte_max: Mapped[int | None]
+    appel_outils: Mapped[bool] = mapped_column(server_default=text("false"))
+    tarifs: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    niveau_par_role: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    taux_validation: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
+    exclu: Mapped[bool] = mapped_column(server_default=text("false"))
+    budget_restant_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    quota_restant: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, comment="Accès par abonnement : quota restant tel que rapporté par la CLI."
+    )
+
+
+class Session(Base):
+    __tablename__ = "session"
+    __table_args__ = (
+        UniqueConstraint("projet_id", "numero"),
+        dans("etat", ETATS_SESSION),
+        CheckConstraint("complexite BETWEEN 1 AND 3", name="complexite"),
+        CheckConstraint("nb_recettes_refusees >= 0", name="nb_recettes_refusees"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    numero: Mapped[str] = mapped_column(String(10), comment="ex. 03, 15b")
+    nom: Mapped[str] = mapped_column(String(300))
+    etat: Mapped[str] = mapped_column(String(20), server_default="PLANIFIEE")
+    priorite: Mapped[int] = mapped_column(server_default="0")
+    fichiers_declares: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'::text[]")
+    )
+    environnement: Mapped[str] = mapped_column(String(50), server_default="CLOUD")
+    branche: Mapped[str | None] = mapped_column(String(200))
+    pr_numero: Mapped[int | None]
+    nb_recettes_refusees: Mapped[int] = mapped_column(server_default="0")
+    complexite: Mapped[int] = mapped_column(server_default="1")
+    modele_impose: Mapped[uuid.UUID | None] = mapped_column(_fk("agent.id"))
+
+
+class Dependance(Base):
+    __tablename__ = "dependance"
+    __table_args__ = (
+        UniqueConstraint("session_id", "depend_de_session_id"),
+        CheckConstraint("session_id <> depend_de_session_id", name="pas_de_boucle"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(_fk("session.id"))
+    depend_de_session_id: Mapped[uuid.UUID] = mapped_column(_fk("session.id"), index=True)
+
+
+class Jalon(Base):
+    __tablename__ = "jalon"
+    __table_args__ = (UniqueConstraint("projet_id", "code"), dans("etat", ETATS_JALON))
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    code: Mapped[str] = mapped_column(String(20))
+    libelle: Mapped[str] = mapped_column(String(300))
+    etat: Mapped[str] = mapped_column(String(20), server_default="A_FAIRE")
+    leve_par: Mapped[str | None] = mapped_column(String(200))
+    leve_le: Mapped[datetime | None]
+
+
+class SessionJalon(Base):
+    __tablename__ = "session_jalon"
+    __table_args__ = (UniqueConstraint("session_id", "jalon_id"),)
+
+    session_id: Mapped[uuid.UUID] = mapped_column(_fk("session.id"))
+    jalon_id: Mapped[uuid.UUID] = mapped_column(_fk("jalon.id"), index=True)
+
+
+class Passe(Base):
+    __tablename__ = "passe"
+    __table_args__ = (
+        dans("type", TYPES_PASSE),
+        dans("etat", ETATS_PASSE),
+        CheckConstraint("numero >= 1", name="numero"),
+        CheckConstraint("cout_eur >= 0", name="cout_eur"),
+        CheckConstraint("fin IS NULL OR fin >= debut", name="fin_apres_debut"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(_fk("session.id"), index=True)
+    numero: Mapped[int]
+    type: Mapped[str] = mapped_column(String(20))
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(_fk("agent.id"), index=True)
+    etat: Mapped[str] = mapped_column(String(20), server_default="EN_COURS")
+    debut: Mapped[datetime | None]
+    fin: Mapped[datetime | None]
+    commit_debut: Mapped[str | None] = mapped_column(String(40))
+    commit_fin: Mapped[str | None] = mapped_column(String(40))
+    compte_rendu: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    cout_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    jetons_entree: Mapped[int | None]
+    jetons_sortie: Mapped[int | None]
+    motif_echec: Mapped[str | None] = mapped_column(Text)
+
+
+class Verdict(Base):
+    __tablename__ = "verdict"
+    __table_args__ = (UniqueConstraint("passe_id"), dans("valeur", VALEURS_VERDICT))
+
+    passe_id: Mapped[uuid.UUID] = mapped_column(_fk("passe.id"))
+    valeur: Mapped[str] = mapped_column(String(30))
+    defauts: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    commit_recette: Mapped[str | None] = mapped_column(String(40))
+
+
+class Escalade(Base):
+    __tablename__ = "escalade"
+    __table_args__ = (
+        dans("categorie", CATEGORIES_ESCALADE),
+        dans("etat", ETATS_ESCALADE),
+        Index("ix_escalade_projet_id_etat", "projet_id", "etat"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    session_id: Mapped[uuid.UUID | None] = mapped_column(_fk("session.id"), index=True)
+    categorie: Mapped[str] = mapped_column(String(30))
+    question: Mapped[str] = mapped_column(Text)
+    options: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    recommandation: Mapped[str | None] = mapped_column(Text)
+    etat: Mapped[str] = mapped_column(String(20), server_default="OUVERTE")
+    echeance: Mapped[datetime | None]
+    reponse: Mapped[str | None] = mapped_column(Text)
+    repondu_par: Mapped[str | None] = mapped_column(String(200))
+    repondu_le: Mapped[datetime | None]
+    issue_numero: Mapped[int | None]
+
+
+class Decision(Base):
+    __tablename__ = "decision"
+    __table_args__ = (UniqueConstraint("escalade_id"),)
+
+    escalade_id: Mapped[uuid.UUID] = mapped_column(_fk("escalade.id"))
+    fichier_adr: Mapped[str] = mapped_column(String(500))
+    commit_sha: Mapped[str | None] = mapped_column(String(40))
+
+
+class Evenement(Base):
+    """Journal en ajout seul : UPDATE, DELETE et TRUNCATE refusés par déclencheur (0002)."""
+
+    __tablename__ = "evenement"
+    __table_args__ = (Index("ix_evenement_projet_id_cree_le", "projet_id", "cree_le"),)
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    session_id: Mapped[uuid.UUID | None] = mapped_column(_fk("session.id"), index=True)
+    passe_id: Mapped[uuid.UUID | None] = mapped_column(_fk("passe.id"), index=True)
+    type: Mapped[str] = mapped_column(String(100))
+    acteur: Mapped[str] = mapped_column(String(200))
+    donnees: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+
+
+class Cout(Base):
+    __tablename__ = "cout"
+    __table_args__ = (
+        dans("source", SOURCES_COUT),
+        CheckConstraint("montant_eur >= 0", name="montant_eur"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
+    passe_id: Mapped[uuid.UUID | None] = mapped_column(_fk("passe.id"), index=True)
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    montant_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    quantite: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    unite: Mapped[str | None] = mapped_column(String(30))
+    source: Mapped[str] = mapped_column(String(10))
+
+
+class SecretRef(Base):
+    """Référence à un secret rangé dans le coffre : jamais la valeur (§ 3.3)."""
+
+    __tablename__ = "secret_ref"
+    __table_args__ = (UniqueConstraint("projet_id", "nom"),)
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    nom: Mapped[str] = mapped_column(String(200))
+    domaine: Mapped[str | None] = mapped_column(String(253))
+    en_tete: Mapped[str | None] = mapped_column(String(100))
+    coffre_chemin: Mapped[str] = mapped_column(String(500))
+
+
+class AbonnementNotif(Base):
+    __tablename__ = "abonnement_notif"
+    __table_args__ = (
+        UniqueConstraint("utilisateur_id", "categorie", "canal", "cible"),
+        dans("categorie", CATEGORIES_ESCALADE),
+        dans("canal", CANAUX_NOTIFICATION),
+    )
+
+    utilisateur_id: Mapped[uuid.UUID] = mapped_column(
+        comment="Utilisateur de l'API (table des utilisateurs : session 09)."
+    )
+    categorie: Mapped[str] = mapped_column(String(30))
+    canal: Mapped[str] = mapped_column(String(20))
+    cible: Mapped[str] = mapped_column(String(500))
+
+
+__all__ = [
+    "AbonnementNotif",
+    "Agent",
+    "Base",
+    "Cout",
+    "Decision",
+    "Dependance",
+    "Escalade",
+    "Evenement",
+    "Jalon",
+    "Passe",
+    "Plan",
+    "Projet",
+    "SecretRef",
+    "Session",
+    "SessionJalon",
+    "Specification",
+    "Verdict",
+]

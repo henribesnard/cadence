@@ -22,7 +22,7 @@ endif
 # Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
 export
 
-.PHONY: infra-up infra-down migrer worker
+.PHONY: infra-up infra-down migrer demo worker
 
 ## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
 infra-up:
@@ -35,6 +35,10 @@ infra-down:
 ## migrer : applique les migrations Alembic jusqu'à la dernière révision
 migrer:
 	uv run alembic upgrade head
+
+## demo : charge le jeu de démonstration fictif (idempotent ; base migrée requise)
+demo:
+	uv run cadence-demo
 
 ## worker : lance le worker Temporal du pilotage (Ctrl+C pour l'arrêter)
 worker:

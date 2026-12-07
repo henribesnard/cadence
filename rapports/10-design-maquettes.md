@@ -81,7 +81,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 | Agent | Claude Code (même agent que la passe 1 ; ne recette pas) |
 | Environnement | `CLOUD` |
 | Secrets utilisés | aucun |
-| Commits | `d9297a7` (fusion de `main`), `4213a2d` (réserves), puis le commit de ce rapport |
+| Commits | `d9297a7` (fusion de `main` après S-02), `4213a2d` (réserves), fusion de `main` après S-03, puis les commits de ce rapport |
 | PR | #5 |
 
 ## État à la fin de la passe
@@ -92,7 +92,7 @@ Terminée : la branche intègre `main`, la PR n'a plus de conflit, la CI est ver
 
 - **Fusion de `main`** dans `session/10-design-maquettes` (fusion, pas de réécriture d'historique). Conflits résolus :
   - `.github/workflows/ci.yml` : les six jobs sont gardés (`ruff`, `mypy`, `pytest`, `integration` de S-02, `gitleaks`, `web`) ; en-tête réunissant les deux descriptions.
-  - `docs/DEVELOPPEMENT.md` : lignes `integration` et `web` du tableau, liste complète des ADR, paragraphe « Interface web ».
+  - `docs/DEVELOPPEMENT.md` : lignes `integration` et `web` du tableau, liste complète des ADR (dont 0004 de S-03, fusionnée pendant la passe : seconde fusion de `main`, même fichier), paragraphe « Interface web ».
 - **ADR renuméroté** : `main` contient déjà `0002-temporal-et-mode-de-test.md` et `0003-sqlalchemy-et-alembic.md`, et la session 03 (en recette) ajoute `0004-modele-de-donnees.md`. L'ADR de l'interface devient `docs/adr/0005-outillage-web.md` ; toutes les références sont mises à jour (CI, `docs/DEVELOPPEMENT.md`, `web/README.md`, ce rapport).
 - **Réserve D6 (données fictives et pages introuvables)** :
   - vue d'ensemble : « 20 sessions dont 1 abandonnée · 32 % des sessions utiles fusionnées » et « 6 sessions fusionnées sur 19 (hors abandonnées) » ;
