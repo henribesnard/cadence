@@ -9,3 +9,21 @@ Ces tâches reviennent au porteur de projet. **Aucun agent ne les exécute** ni 
 | H03 | **Identifiants de test des fournisseurs** : clé Mistral Studio, clé Mistral Vibe (Vibe > Code > Extensions), clé OpenRouter avec plafond, et facultativement un jeton `claude setup-token` | Avant 26 (19 à 21 se développent avec des simulacres) | Variables `CADENCE_TEST_*` correspondantes dans `CLOUD-SECRETS` | 19, 20, 21 (essais réels), 26 |
 | H04 | **Usage automatisé de Vibe** : réponse écrite du support Mistral sur l'usage de Vibe CLI par un orchestrateur personnel | Avant 28 | Réponse consignée dans `docs/decisions/` | Activation de l'adaptateur Vibe en production (27, 28) |
 | H05 | **Validation des maquettes** de l'interface (session 10) | Après 10 | Commentaire « maquettes validées » sur la PR de la session 10, ou liste de corrections | 11, 12, 13 |
+
+## Décisions H05
+
+Le 2026-12-07, le porteur de projet a validé les maquettes de la session 10 (PR #5, captures en commentaire et sur la branche `captures/10-design-maquettes`) **sans correction**. Les 11 choix listés dans `rapports/10-design-maquettes.recette.md` (recette n° 1) sont donc adoptés tels que proposés par les maquettes :
+
+1. « À fusionner » en cyan distinct (jeton `etat-info-cyan`) : `docs/DESIGN.md` est à mettre à jour en conséquence (session 11).
+2. Libellés abrégés (« En dév. ») acceptés dans les légendes et le graphe ; libellé complet dans les en-têtes et infobulles.
+3. Graphe du plan : comportement des maquettes conservé (mini-carte comprise) ; l'amélioration du cadrage pour les grands plans (réserve D1) reste à traiter aux sessions 11 à 13.
+4. Escalade : l'option recommandée est présélectionnée.
+5. Bandeau « N décisions vous attendent » conservé tel quel.
+6. Vue d'ensemble : ordre des blocs et bouton « Répondre à la plus urgente » conservés.
+7. Seuils de budget 50 / 80 / 90 / 100 %, 80 et 100 cochés par défaut, 100 toujours actif.
+8. Grille de notifications catégories × canaux, « immédiat » pour sécurité et budget.
+9. Modèles : interrupteurs « Autorisé » et « Imposé ».
+10. Barre supérieure : « Lancements actifs », pastille de projet, recherche ; libellés masqués sur mobile.
+11. Identité : accent indigo, police Inter, thème selon le système par défaut.
+
+La branche `captures/10-design-maquettes` peut être supprimée une fois S-10 fusionnée.

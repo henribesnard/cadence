@@ -109,7 +109,7 @@ Détail et marche à suivre : [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md)
 | H02 | Hébergement (au moins 16 Go de RAM, 100 Go de disque, SSH par clé, sous-domaine) | 27 | ⏳ À faire (décision reportée) |
 | H03 | Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`) | 26 (essais réels de 17 et 19 à 21) | ⏳ À faire |
 | H04 | Réponse écrite du support Mistral sur l'usage automatisé de Vibe | 28 | ⏳ À faire |
-| H05 | Validation des maquettes de la session 10 | 11, 12, 13 | ⏳ À faire (après 10) |
+| H05 | Validation des maquettes de la session 10 | 11, 12, 13 | ✅ Levé le 2026-12-07 : maquettes validées telles quelles, les 11 choix de la recette n° 1 de S-10 sont adoptés (voir [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md#décisions-h05)) |
 
 ## Suites proposées (hors plan actuel)
 
