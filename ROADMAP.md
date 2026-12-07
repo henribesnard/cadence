@@ -36,7 +36,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
-| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ⬜ À faire | |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
@@ -135,3 +135,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-07 05:28 | Développement | Claude Code / CLOUD | 4e1cf07, a604751, deaf492, #1 | terminée | Paquet `cadence` (uv, Python 3.12), ruff, mypy strict, pytest, test d'architecture du domaine et CI à 4 jobs verte ; gitleaks échoue bien sur un faux secret (PR jetable #2 fermée, branche `essai/01-gitleaks-faux-secret` à supprimer par le porteur : suppression refusée par le proxy). Docker : démon à lancer à la main dans l'environnement cloud. | [rapport](rapports/01-socle-python.md) |
 | 1 | 2026-12-07 05:42 | Recette n° 1 | Claude Code / CLOUD | #1 (deaf492), 403656d | VALIDÉE AVEC RÉSERVES | Clone propre, CI à 4 jobs verte et essais négatifs (architecture, mypy, gitleaks) conformes ; versions de l'ADR identiques aux sources. Réserve : branche jetable `essai/01-gitleaks-faux-secret` à supprimer par le porteur. | [rapport](rapports/01-socle-python.recette.md) |
 | — | 2026-12-07 05:44 | Fusion | Claude Code / CLOUD (agent de recette) | #1 → ff96210 (squash) | fusionnée | PR #1 fusionnée ; sessions 02, 04 et 10 débloquées. | [rapport](rapports/01-socle-python.recette.md) |
+
+### S-02 — Infrastructure locale : PostgreSQL, Temporal et configuration
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | — | — |
