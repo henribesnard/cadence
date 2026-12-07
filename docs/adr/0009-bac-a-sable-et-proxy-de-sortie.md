@@ -2,7 +2,7 @@
 
 | Champ | Valeur |
 | --- | --- |
-| Statut | Proposé (session 15, en attente de recette) |
+| Statut | Proposé (session 15 ; complété par la correction n° 1 : R1, R3, R4 de la recette n° 1) |
 | Date | 2026-12-07 |
 | Date de vérification | 2026-12-07 (versions lues sur PyPI et Docker Hub, code source de mitmproxy 12.3.1 lu dans l'image et dans le paquet installé) |
 | Contexte | `spec/SPECIFICATION.md` § 3.1, 3.2, 3.7, 4.3 (test Vibe du 06/12/2026) ; `docs/ARCHITECTURE.md` (règles transverses) |
@@ -37,6 +37,7 @@ Version : **12.3.1** (dernière version sur PyPI et Docker Hub le 2026-12-07), i
 - **Configuration par passe** : un fichier JSON par passe (`passes/<passe_id>.json`, 0600, écriture atomique), relu à chaque connexion et à chaque requête. Retirer le fichier coupe la passe, même sur un tunnel déjà ouvert. L'identifiant de passe n'est accepté que sous forme UUID canonique (aucun chemin ne peut s'y glisser).
 - **Filtrage** (`regles.decider`) : nom d'hôte exact ou joker de sous-domaine `*.domaine` ; adresses IP refusées sous toutes leurs formes (y compris `127.1`, `0x7f.0.0.1`, `2130706433`) ; ports 80 et 443 seulement ; dans un tunnel, l'en-tête `Host` doit désigner la destination réelle.
 - **Injection** : en-têtes posés (en remplacement) sur les requêtes vers le domaine exact prévu ; plusieurs en-têtes par domaine, et des secrets différents pour un même domaine selon la passe.
+- **Jamais de secret en clair** (correction n° 1, R1) : une injection n'a lieu que sur une requête chiffrée (client en TLS avec le proxy et schéma `https`). Une requête en clair vers un domaine porteur d'un secret pour la passe (HTTP sur le port 80, ou HTTP sans TLS dans un tunnel) est refusée (403) et journalisée ; un domaine autorisé sans secret reste joignable en clair (registres de paquets en HTTP, par exemple).
 - **Journal des refus** : une ligne JSON par refus (`journal/<passe_id>.jsonl`, ou `sans-passe.jsonl` si l'authentification échoue), rendue au runner dans `ResultatExecution.requetes_refusees`, plus le journal de mitmproxy.
 - **Autorité** : générée par mitmproxy au premier démarrage dans `mitmproxy/` (clé privée, jamais montée ailleurs). Seul le certificat public est copié dans `ca-publique/ca.pem` et monté en lecture seule dans les conteneurs de passe ; `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` et `PIP_CERT` y pointent.
 - Le proxy tourne sous l'`uid:gid` du propriétaire du dossier d'état (le compte du runner), sans droits root, et lit donc les configurations 0600. Le point d'entrée officiel de l'image (`docker-entrypoint.sh`, qui fait `usermod` puis `gosu` vers le propriétaire du dossier de l'autorité) n'est pas utilisé : constaté en CI, `usermod -g <gid>` échoue quand le groupe de l'hôte n'existe pas dans l'image. `mitmdump` est lancé directement avec `confdir` explicite.
@@ -62,13 +63,17 @@ Conteneur de passe :
 
 ### 4. Mode réduit : nombre de passes simultanées
 
-`CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX` (défaut 2 ; 1 = mode réduit de l'audit du VPS). Le runner compte les conteneurs de passe existants (étiquettes Docker, donc vrais pour tout l'hôte) sous un verrou du processus ; au-delà, `demarrer` lève `CapaciteAtteinte` sans rien créer. L'attente et la relance sont celles de Temporal (`RetryPolicy` de l'activité appelante, sessions 19 et 20) : le runner n'a ni file d'attente ni boucle de relance.
+`CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX` (défaut 2 ; 1 = mode réduit de l'audit du VPS). Le runner compte les conteneurs de passe existants (étiquettes Docker, donc vrais pour tout l'hôte) sous un verrou de fichier `fcntl.flock` (bibliothèque standard) du dossier d'état, partagé par tous les runners de l'hôte qui utilisent ce dossier : le plafond est strict même avec plusieurs workers (correction n° 1, R3) ; au-delà, `demarrer` lève `CapaciteAtteinte` sans rien créer. L'attente et la relance sont celles de Temporal (`RetryPolicy` de l'activité appelante, sessions 19 et 20) : le runner n'a ni file d'attente ni boucle de relance.
 
 ### 5. Images de passe de base
 
 `infra/images/passe-python` (Python 3.12.16, git, curl, uv 0.13.13) et `infra/images/passe-node` (Node.js 24.23.0, npm, git, curl ; `NODE_USE_ENV_PROXY=1` pour que `fetch` suive `HTTPS_PROXY`, constaté avec Node 24.23.0). Images Debian bookworm « slim » épinglées par empreinte. Utilisateur uid 1000, dossier personnel `/home/agent` ; les CLI d'agents s'installent sans root dans le dossier personnel (`uv tool install`, `npm install -g` avec `NPM_CONFIG_PREFIX`). L'installation effective des CLI (Vibe, Claude Code, OpenHands) est faite par les sessions 19 et 20.
 
-### 6. Docker rootless
+### 6. Construction des images dans l'environnement cloud (correction n° 1, R4)
+
+Les Dockerfiles utilisent les sources apt par défaut de Debian (HTTP, paquets signés par apt). Le proxy de l'environnement cloud de Claude Code refuse l'HTTP en clair et réécrit le TLS avec sa propre autorité : passer les sources en HTTPS ne suffirait pas (l'autorité de l'environnement devrait aussi entrer dans l'image), et l'image Node « slim » n'a pas de certificats avant `apt-get install ca-certificates`. Les Dockerfiles restent donc inchangés (ils se construisent en CI et sur l'hôte) ; la construction en cloud est documentée dans `docs/DEVELOPPEMENT.md` (copie temporaire hors dépôt avec sources HTTPS et autorité de l'environnement).
+
+### 7. Docker rootless
 
 Le runner ne demande aucun privilège à l'hôte : il suffit de pointer `DOCKER_HOST` vers le socket du démon rootless. Le proxy peut recevoir un utilisateur explicite (`CADENCE_BAC_A_SABLE_UTILISATEUR_PROXY`). **`non vérifié`** : les tests tournent sur un démon Docker classique (environnement cloud et CI) ; un essai sur démon rootless est à faire au déploiement (session 27). Points à surveiller : réseaux `internal` et limites cgroup (délégation cgroup v2 requise pour `mem_limit`, `nano_cpus`, `pids_limit` en rootless).
 
@@ -78,6 +83,7 @@ Le runner ne demande aucun privilège à l'hôte : il suffit de pointer `DOCKER_
 | --- | --- | --- |
 | Addon de filtrage et d'injection (≈ 100 lignes) et règles pures (≈ 250 lignes) | `proxyauth`, `blocklist`, `modifyheaders` de mitmproxy | Ces addons sont statiques (options chargées au démarrage, sans notion de passe) ; l'addon de Cadence est le point d'extension prévu par mitmproxy et réutilise les fonctions de `proxyauth`. |
 | Attente de l'état « healthy » du proxy (`_attendre_pret`, sondage de l'état Docker toutes les 200 ms, au plus 60 s) | événements Docker | Attente de disponibilité au démarrage, pas une relance d'opération ; le contrôle de santé lui-même est celui de Docker. |
+| Verrou du plafond de passes (`_verrou_hote`, 10 lignes) | `fcntl.flock` (bibliothèque standard) ; `filelock` non présent | Un appel de la bibliothèque standard ; aucune dépendance ajoutée. |
 | Détection des adresses IP | `ipaddress` + `socket.inet_aton` (bibliothèque standard) | Aucune logique propre : deux appels de la bibliothèque standard. |
 
 ## Conséquences

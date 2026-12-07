@@ -18,20 +18,23 @@ Docker n'est jamais monté (`verifier_montages`). Le runner n'utilise que l'API 
 officiel `docker`), ce qui le rend utilisable avec Docker rootless : il suffit de pointer
 `DOCKER_HOST` vers le socket rootless.
 
-Le nombre de passes simultanées est plafonné (`passes_simultanees_max`, mode réduit = 1) :
-au-delà, `demarrer` lève `CapaciteAtteinte`, que l'activité Temporal appelante relance
-selon sa `RetryPolicy` (pas de file d'attente propre au runner).
+Le nombre de passes simultanées est plafonné (`passes_simultanees_max`, mode réduit = 1),
+pour tout l'hôte : les conteneurs de passe sont comptés par leurs étiquettes Docker, sous un
+verrou de fichier (`flock`) du dossier d'état partagé par tous les runners. Au-delà,
+`demarrer` lève `CapaciteAtteinte`, que l'activité Temporal appelante relance selon sa
+`RetryPolicy` (pas de file d'attente propre au runner).
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import re
 import secrets
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -188,6 +191,20 @@ class Runner:
         self.proxy = ProxySortie(self.client, configuration)
         self._verrou = threading.Lock()
 
+    @contextlib.contextmanager
+    def _verrou_hote(self) -> Iterator[None]:
+        """Verrou de fichier (`flock`) partagé par tous les runners du même dossier d'état.
+
+        Il rend strict, pour tout l'hôte, le plafond de passes simultanées : deux processus
+        runner ne peuvent pas compter puis créer en même temps (recette n° 1, R3).
+        """
+        with (self.configuration.dossier_etat / "verrou").open("a") as fichier:
+            fcntl.flock(fichier, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fichier, fcntl.LOCK_UN)
+
     # --- Noms ------------------------------------------------------------------------
 
     def nom_conteneur(self, passe_id: uuid.UUID) -> str:
@@ -252,7 +269,7 @@ class Runner:
                 for s in ordre.secrets
             ),
         )  # Validation des domaines et injections avant toute création.
-        with self._verrou:
+        with self._verrou, self._verrou_hote():
             if self._passes_actives() >= self.configuration.passes_simultanees_max:
                 raise CapaciteAtteinte(
                     f"{self.configuration.passes_simultanees_max} passe(s) déjà en cours"

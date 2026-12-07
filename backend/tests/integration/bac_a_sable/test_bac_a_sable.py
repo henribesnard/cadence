@@ -517,6 +517,23 @@ async def test_mode_reduit_une_seule_passe_a_la_fois(banc: Banc, image_python: s
     assert resultat_script(await runner.executer(seconde)) == {"ok": True}
 
 
+async def test_plafond_strict_entre_deux_runners(banc: Banc, image_python: str) -> None:
+    """R3 (recette n° 1) : deux runners distincts (deux workers) démarrant en même temps ne
+    dépassent pas le plafond, grâce au verrou de fichier du dossier d'état."""
+    runners = [banc.runner(passes_simultanees_max=1) for _ in range(4)]
+    ordres = [ordre(image_python, "import time; time.sleep(60)") for _ in runners]
+    issues = await asyncio.gather(
+        *(r.demarrer(o) for r, o in zip(runners, ordres, strict=True)), return_exceptions=True
+    )
+    try:
+        demarrees = [o for o, i in zip(ordres, issues, strict=True) if isinstance(i, str)]
+        assert len(demarrees) == 1
+        assert sum(isinstance(i, CapaciteAtteinte) for i in issues) == 3
+    finally:
+        for o in ordres:
+            await runners[0].supprimer(o.passe_id)
+
+
 async def test_nettoyage_des_passes_orphelines(banc: Banc, image_python: str) -> None:
     o = ordre(image_python, "import time; time.sleep(60)")
     await banc.runner().demarrer(o)

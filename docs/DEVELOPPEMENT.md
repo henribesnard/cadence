@@ -82,7 +82,8 @@ uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon
 
 - Docker doit répondre (`docker info`) ; dans l'environnement cloud, le démon se lance à la main (`dockerd &`).
 - Les tests construisent `cadence-passe-python:test` et `cadence-passe-node:test` depuis `infra/images/` s'ils sont absents. Pour reconstruire après une modification d'un Dockerfile : `docker rmi cadence-passe-python:test cadence-passe-node:test`.
-- Ils lancent un serveur d'écho HTTPS (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
+- **Environnement cloud** : `docker build` des Dockerfiles échoue (le proxy de l'environnement refuse l'`apt` en HTTP clair). Construire les images de test depuis une copie temporaire hors dépôt, sans modifier les Dockerfiles : ajouter après la ligne `FROM` une copie de l'autorité de l'environnement (fichier `ca.crt`) dans `/tmp/ca.crt`, `USER root`, un fichier `/etc/apt/apt.conf.d/99ca` contenant `Acquire::https::CAInfo "/tmp/ca.crt";`, le passage de `/etc/apt/sources.list.d/debian.sources` en `https://` et `ENV PIP_CERT=/tmp/ca.crt`, puis `docker build --network host --build-arg https_proxy=$HTTPS_PROXY -t cadence-passe-python:test .` (idem `passe-node`). En CI et sur l'hôte, les Dockerfiles se construisent tels quels.
+- Ils lancent un serveur d'écho HTTPS (et HTTP en clair sur le port 80) (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
 
 ## Commandes utiles (depuis `backend/`)
 
