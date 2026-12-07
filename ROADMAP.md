@@ -133,3 +133,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 05:28 | Développement | Claude Code / CLOUD | 4e1cf07, a604751, deaf492, #1 | terminée | Paquet `cadence` (uv, Python 3.12), ruff, mypy strict, pytest, test d'architecture du domaine et CI à 4 jobs verte ; gitleaks échoue bien sur un faux secret (PR jetable #2 fermée, branche `essai/01-gitleaks-faux-secret` à supprimer par le porteur : suppression refusée par le proxy). Docker : démon à lancer à la main dans l'environnement cloud. | [rapport](rapports/01-socle-python.md) |
+| 1 | 2026-12-07 05:42 | Recette n° 1 | Claude Code / CLOUD | #1 (deaf492) | en cours | Recette de la PR #1. | [rapport](rapports/01-socle-python.recette.md) |
