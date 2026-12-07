@@ -93,12 +93,14 @@ async def test_trois_echecs_puis_escalade_technique(
     scenario = Scenario({("01", D, rang): Comportement.ECHEC_TECHNIQUE for rang in (1, 2, 3)})
     banc = Banc(env.client, fabrique, scenario)
 
-    async def bloquee() -> bool:
-        return (await etats_sessions(fabrique, projet_id)).get("01") == "BLOQUEE"
+    async def escaladee() -> bool:
+        # L'état `BLOQUEE` est écrit avec la transition, l'escalade par l'action qui suit.
+        return bool(await escalades(fabrique, projet_id))
 
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        await attendre(bloquee)
+        await attendre(escaladee)
+        assert (await etats_sessions(fabrique, projet_id))["01"] == "BLOQUEE"
         assert [(e.categorie, e.etat) for e in await escalades(fabrique, projet_id)] == [
             ("TECHNIQUE", "OUVERTE")
         ]
