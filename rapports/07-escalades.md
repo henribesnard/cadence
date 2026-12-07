@@ -8,15 +8,15 @@
 | Agent | Claude Code |
 | Environnement | `CLOUD` (Docker lancé à la main ; uv 0.13.13 en environnement virtuel temporaire) |
 | Secrets utilisés | aucun |
-| Branche | `session/07-escalades` |
+| Branche | `session/07-escalades-v2` (remplace `session/07-escalades`, conservée) |
 | Commit de départ | `419d5c4` (main) |
 | Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` |
+| PR | #12 (remplace #11, fermée) |
 | Durée approximative | 2 h 45 |
 
 ## État à la fin de la session
 
-Fonctionnellement terminé, tests verts en local ; **bloqué pour la CI** : le job `gitleaks` signale un JWT factice écrit en clair dans un commit intermédiaire de la branche (voir « Problèmes rencontrés »). Il faut une décision du porteur avant la recette.
+Terminé et prêt pour la recette : PR #12, CI 6/6 verte (`gitleaks` compris). La PR #11, bloquée par un faux positif `gitleaks` sur un commit intermédiaire, est remplacée par #12 (voir « Problèmes rencontrés »).
 
 ## Ce qui a été fait
 
@@ -39,7 +39,7 @@ Fonctionnellement terminé, tests verts en local ; **bloqué pour la CI** : le j
 | Une réponse débloque la session et produit le fichier de décision avant la reprise | ✅ | `test_blocage_escalade_relances_reponse_puis_reprise` : `decision.consignee` écrit avant la transition `reprise-developpement`, fichier dans le dépôt, décision dans le prompt de la passe suivante, session `FUSIONNEE` ; idem dans le projet jouet |
 | Sécurité et Budget partent immédiatement, les autres dans le récapitulatif | ✅ | `test_securite_et_budget_immediats_les_autres_regroupes` (2 courriels immédiats, puis un seul récapitulatif de 3 questions) ; tests unitaires des règles |
 | Aucun courriel ne contient de valeur de secret (test sur les gabarits) | ✅ | `test_notifications.py` : chaque gabarit rendu avec 8 formats de jetons et les secrets de la configuration, aucun fragment ne sort ; essai Mailpit avec mot de passe SMTP factice |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ❌ partiel | ruff, mypy, import-linter, 539 tests et couvertures verts en local ; `gitleaks` local : aucune fuite dans l'arbre, mais un JWT factice dans l'historique de la branche (voir ci-dessous) |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ | PR #12 : 6 jobs verts (ruff, mypy, pytest, integration, web, gitleaks) ; `gitleaks` local sur l'arbre et l'historique : aucune fuite |
 
 ## Écarts par rapport au prompt de session
 
@@ -59,11 +59,11 @@ Fonctionnellement terminé, tests verts en local ; **bloqué pour la CI** : le j
 - **Bloquant CI** : le commit intermédiaire `874c8eb` contient, dans `tests/unitaires/test_notifications.py`, un JWT factice écrit en clair (corrigé dans `77aa323` en construisant les jetons par concaténation). Le job `gitleaks` analyse tout l'historique du commit testé et signalera ce faux positif. Deux remèdes ont été refusés par le contrôle automatique des actions de l'agent, et l'agent ne les a pas contournés :
   1. réécrire l'historique de la branche (un seul commit au-dessus de `main`, poussée `--force-with-lease`) ;
   2. ajouter `.gitleaksignore` avec l'empreinte exacte `874c8ebb5b94ab902427a6df2b8ff22aa8b419b3:backend/tests/unitaires/test_notifications.py:jwt:33`.
-  Le porteur choisit l'un des deux (ou l'autorise pour une passe de correction). La fusion par squash n'emportera pas ce commit sur `main`.
+  **Résolution** (décision du pilote, délégation du porteur) : nouvelle branche `session/07-escalades-v2` créée depuis `main`, le même contenu y est apporté en un seul commit (`git merge --squash`), où le jeton n'apparaît dans aucun commit. Nouvelle PR #12, PR #11 fermée avec un renvoi. Aucun historique réécrit, contrôle `gitleaks` inchangé, branche d'origine conservée.
 - Le worker de la session a redémarré en cours de route : Docker relancé à la main, aucun travail perdu (commit d'étape poussé).
 
 ## Prochaine étape
 
-Décision du porteur sur le faux positif gitleaks (option 1 ou 2 ci-dessus), puis CI verte et recette :
+Lancer la recette (nouvelle session, même environnement) :
 
-> Récupère la branche de la PR (`git fetch origin && git checkout session/07-escalades && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/07-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/07-escalades.recette.md`, et fusionne la PR si tu la valides.
+> Récupère la branche de la PR #12 (`git fetch origin && git checkout session/07-escalades-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/07-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/07-escalades.recette.md`, et fusionne la PR si tu la valides.
