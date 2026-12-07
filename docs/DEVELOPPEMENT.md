@@ -4,6 +4,7 @@
 
 - `git`
 - [`uv`](https://docs.astral.sh/uv/) **0.13.13 ou plus récent dans la série 0.13** (version exigée par `backend/pyproject.toml`, `tool.uv.required-version`). `uv` installe lui-même Python 3.12 s'il est absent.
+- Docker (moteur et Compose v2) et `make`, pour l'infrastructure locale et les tests d'intégration. Dans l'environnement cloud, le démon Docker est à lancer à la main (`dockerd` en arrière-plan) s'il ne répond pas à `docker info`.
 
 ## Démarrer (4 commandes)
 
@@ -11,8 +12,31 @@
 git clone https://github.com/henribesnard/cadence.git
 cd cadence/backend
 uv sync --frozen                                   # installe Python 3.12 et les outils figés dans uv.lock
-uv run ruff check && uv run mypy && uv run pytest  # lint, typage strict, tests avec couverture
+uv run ruff check && uv run mypy && uv run pytest tests/unitaires --no-cov  # sans infrastructure
 ```
+
+## Infrastructure locale et tests d'intégration
+
+```bash
+cd backend
+make infra-up                    # PostgreSQL 16, Temporal (serveur de dev + interface), Mailpit
+make migrer                      # migrations Alembic
+uv run pytest                    # suite complète (unitaires + intégration), couverture ≥ 90 %
+uv run pytest tests/integration  # tests d'intégration seuls
+make worker                      # worker Temporal du pilotage (Ctrl+C pour l'arrêter)
+make infra-down                  # arrêt (volumes conservés)
+```
+
+Tout est décrit dans `infra/docker-compose.dev.yml` (projet `cadence`, ports liés à `127.0.0.1`) :
+
+| Service | Adresse locale |
+| --- | --- |
+| PostgreSQL 16 | `127.0.0.1:5432` (base, utilisateur et mot de passe de dev : `cadence`) |
+| Temporal (gRPC) | `127.0.0.1:7233` |
+| Interface Temporal | <http://127.0.0.1:8233> |
+| Mailpit (SMTP / interface) | `127.0.0.1:1025` / <http://127.0.0.1:8025> |
+
+La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le Makefile fournit les valeurs de développement ; un fichier `.env` à la racine les remplace. Une variable obligatoire absente arrête le worker et les migrations avec un message qui la nomme.
 
 ## Commandes utiles (depuis `backend/`)
 
@@ -21,7 +45,8 @@ uv run ruff check && uv run mypy && uv run pytest  # lint, typage strict, tests 
 | `uv run ruff check` | Lint |
 | `uv run ruff format` | Mise en forme (`--check` en CI) |
 | `uv run mypy` | Typage strict de `src/` et `tests/` |
-| `uv run pytest` | Tests et couverture (seuil 90 %) |
+| `uv run pytest` | Tests et couverture (seuil 90 %) ; infrastructure locale requise |
+| `uv run pytest tests/unitaires --no-cov` | Tests unitaires seuls, sans infrastructure |
 | `uv run lint-imports` | Contrat d'architecture : `cadence.domaine` n'importe aucun autre sous-paquet |
 | `uv lock` | Met à jour `uv.lock` après une modification des dépendances |
 
@@ -33,10 +58,11 @@ uv run ruff check && uv run mypy && uv run pytest  # lint, typage strict, tests 
 | --- | --- |
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
-| `pytest` | `lint-imports`, puis `pytest` (tests unitaires, test d'architecture, couverture) |
+| `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
+| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 %) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 
-Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md).
+Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md), [`adr/0002-temporal-et-mode-de-test.md`](adr/0002-temporal-et-mode-de-test.md) et [`adr/0003-sqlalchemy-et-alembic.md`](adr/0003-sqlalchemy-et-alembic.md).
 
 ## Organisation
 

@@ -1,0 +1,72 @@
+# Infrastructure locale de développement et de test de Cadence.
+#
+#   cd backend && make infra-up     # démarre et attend que tout soit prêt
+#   cd backend && make infra-down   # arrête (les volumes sont conservés)
+#
+# Règles (docs/AUDIT-VPS.md, spec § 3.12) :
+# - tout est préfixé « cadence » (nom de projet ci-dessous = COMPOSE_PROJECT_NAME=cadence) :
+#   conteneurs cadence-<service>-1, réseau cadence_default, volumes cadence_<nom> ;
+# - aucun port n'est publié sur toutes les interfaces : chaque port est lié à 127.0.0.1.
+#
+# Identifiants PostgreSQL : valeurs de DÉVELOPPEMENT LOCAL uniquement (base jetable,
+# joignable seulement depuis la machine). Ils se remplacent par les variables
+# CADENCE_DEV_POSTGRES_* ; la production aura son propre compose (session 27).
+#
+# Versions d'images justifiées dans docs/adr/0002-temporal-et-mode-de-test.md.
+
+name: cadence
+
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: ${CADENCE_DEV_POSTGRES_USER:-cadence}
+      POSTGRES_PASSWORD: ${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}
+      POSTGRES_DB: ${CADENCE_DEV_POSTGRES_DB:-cadence}
+    ports:
+      - "127.0.0.1:${CADENCE_DEV_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Variables lues dans le conteneur (« $$ » échappe l'interpolation de compose).
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Serveur de développement Temporal (CLI officielle) : serveur, espace de noms
+  # « default » et interface web dans un seul processus, persistance SQLite.
+  temporal:
+    image: temporalio/temporal:1.10.1
+    command:
+      - server
+      - start-dev
+      - --ip=0.0.0.0
+      - --db-filename=/home/temporal/temporal.db
+      - --ui-disable-news-fetch
+    ports:
+      - "127.0.0.1:${CADENCE_DEV_TEMPORAL_PORT:-7233}:7233"
+      - "127.0.0.1:${CADENCE_DEV_TEMPORAL_UI_PORT:-8233}:8233"
+    volumes:
+      - temporal:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Serveur SMTP de test : capture tous les courriels (notifications, session 07).
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${CADENCE_DEV_MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${CADENCE_DEV_MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres:
+  temporal:

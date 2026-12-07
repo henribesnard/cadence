@@ -1,0 +1,41 @@
+# Commandes de développement de Cadence, à lancer depuis backend/.
+#
+#   make infra-up && make migrer && uv run pytest
+#
+# Les variables CADENCE_* ont ici des valeurs par défaut qui pointent vers
+# l'infrastructure locale (infra/docker-compose.dev.yml). Une valeur non vide du fichier
+# .env à la racine du dépôt l'emporte, puis celle de l'environnement du shell.
+
+COMPOSE := docker compose -f ../infra/docker-compose.dev.yml
+
+-include ../.env
+
+# Valeurs de développement local uniquement (voir le commentaire du compose), appliquées
+# quand la variable est absente ou vide.
+ifeq ($(strip $(CADENCE_DATABASE_URL)),)
+CADENCE_DATABASE_URL := postgresql+asyncpg://cadence:cadence@127.0.0.1:5432/cadence
+endif
+ifeq ($(strip $(CADENCE_TEMPORAL_ADDRESS)),)
+CADENCE_TEMPORAL_ADDRESS := 127.0.0.1:7233
+endif
+
+# Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
+export
+
+.PHONY: infra-up infra-down migrer worker
+
+## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
+infra-up:
+	$(COMPOSE) up --detach --wait
+
+## infra-down : arrête l'infrastructure (les volumes sont conservés)
+infra-down:
+	$(COMPOSE) down
+
+## migrer : applique les migrations Alembic jusqu'à la dernière révision
+migrer:
+	uv run alembic upgrade head
+
+## worker : lance le worker Temporal du pilotage (Ctrl+C pour l'arrêter)
+worker:
+	uv run python -m cadence.pilotage.worker
