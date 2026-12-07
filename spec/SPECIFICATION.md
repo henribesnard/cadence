@@ -247,7 +247,7 @@ Toutes les tables portent `organisation_id` (préparation multi-clients) et des 
 
 ### 3.4 Machine à états en code
 
-Les transitions de session sont une table déclarative `(état, événement, garde) → (état suivant, actions)` dans un module pur, sans entrée-sortie, testé exhaustivement. Le workflow Temporal `SessionWorkflow` attend des signaux (`passe_terminee`, `verdict`, `ci_changee`, `reponse_humaine`, `abandon`) et applique la table. Une transition non prévue lève une erreur et crée une escalade technique : jamais de passage silencieux.
+Les transitions de session sont une table déclarative `(état, événement, garde) → (état suivant, actions)` dans un module pur, sans entrée-sortie, testé exhaustivement. Le workflow Temporal `SessionWorkflow` reçoit la fin de chaque passe (et le verdict d'une recette) comme **résultat de son workflow enfant** `PasseWorkflow`, et les faits externes par des signaux (`ci_changee`, `reponse_humaine`, `abandon`, `blocage`…), puis applique la table *(précision du 2026-12-07, ADR 0007)*. Une transition non prévue lève une erreur et crée une escalade technique : jamais de passage silencieux.
 
 Exemples de gardes : `ci_verte(tete_pr)`, `rapport_present(pr, "rapports/NN-nom.md")`, `aucun_fichier_interdit(diff)`, `nb_tests_apres >= nb_tests_avant`, `budget_restant >= cout_estime`, `agent_recette ∉ agents_ayant_touche(session)`.
 
