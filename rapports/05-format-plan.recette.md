@@ -16,7 +16,7 @@
 
 ## État à la fin de la session
 
-Recette **REFUSÉE**, uniquement sur la règle « Ne pas réinventer » (décision du pilote, voir « Verdict final » en fin de rapport). Tout le reste est conforme : critères d'acceptation, checklist spécifique et commune, CI verte.
+Recette n° 1 **REFUSÉE**, uniquement sur la règle « Ne pas réinventer ». Recette n° 2 (après la correction n° 1) : **VALIDÉE**, PR fusionnée (voir « Recette n° 2 » en fin de rapport).
 
 # Recette n° 1
 
@@ -128,3 +128,75 @@ Après la publication du verdict initial et avant la fusion, le pilote du projet
 | B3 | Lecteur de tableaux Markdown (`decouper_cellules`, `_blocs_tableaux`) non justifié | Acceptable, à condition d'être justifié dans un ADR (conservation cellule par cellule pour un aller-retour sans perte). Le séparateur de front matter peut y être mentionné aussi. |
 
 Les réserves mineures R2 (décompte de tests du rapport) et R3 (accords, erreur en cascade) peuvent être traitées dans la même passe. La prochaine recette rejouera la checklist complète, avec en priorité l'aller-retour exact (essai 1), les refus explicites (essai 2) et le YAML malformé.
+
+# Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| PR | #7 |
+| Commit recetté | `4e70c18` (dernier commit de code `a9c3f20`) |
+| Date | 2026-12-07 |
+| Environnement | `CLOUD` (démon Docker lancé à la main, infra en conteneurs) |
+| Agent de recette | Session distincte du développement et de la correction : oui (même agent que la recette n° 1, sur demande du pilote) |
+| Commit de départ | `eab260f` (main après ouverture de la passe) |
+| **Verdict** | `VALIDÉE` |
+
+## Commandes rejouées
+
+Depuis un clone neuf de la branche, avec uv 0.13.13 dans un venv temporaire :
+
+```bash
+cd backend
+uv sync --frozen                                  # OK
+uv run ruff check && uv run ruff format --check   # All checks passed ; 124 fichiers formatés
+uv run mypy                                       # Success: no issues found in 63 source files
+uv run lint-imports                               # 1 contrat tenu, 0 rompu (domaine sans dépendance externe)
+uv run pytest tests/unitaires --no-cov            # 344 passed
+make infra-up && make migrer && uv run pytest     # 404 passed, couverture 99,75 %
+uv run coverage report --include='src/cadence/domaine/plan/*,src/cadence/persistance/*plan*'   # 100 %
+```
+
+CI 6/6 verte sur `4e70c18`. Aucun conflit avec `main` (`git merge-tree`). Le diff de la PR par rapport à `main` ne touche ni `ROADMAP.md`, ni `CLAUDE.md`, ni le bloc d'état du `README.md` : ces fichiers ne changent dans la branche que par la fusion de `main`.
+
+## Défauts de la recette n° 1
+
+| # | Résultat | Preuve |
+| --- | --- | --- |
+| B1 — schéma en Pydantic dans la persistance | ✅ levé | Modèles `EnteteSession`, `EntetePlan`, `PhaseYaml`, `JalonYaml` (`strict=True`, `extra="forbid"`) dans `persistance/fichiers_plan.py`. Le domaine (`valider_plan`) ne garde que les règles entre fichiers. Erreurs traduites en français et rattachées au fichier : complexité `5`, clé inconnue `foo` et environnement `AILLEURS` sont signalés en une passe, avec des messages clairs. `lint-imports` et le test d'architecture sont verts. |
+| B2 — cycles par `graphlib` | ✅ levé | `trouver_cycles` boucle sur `TopologicalSorter.prepare()` / `CycleError`. Chaque tour retire un arc, donc la boucle se termine. Sur un graphe à trois cycles qui ne partagent pas d'arc, les trois sont nommés en une passe, identiques quel que soit l'ordre d'entrée. |
+| B3 / R1 — justification dans un ADR | ✅ levé | ADR 0006 : décision 2 réécrite (Pydantic, graphlib), section « Mécanismes écrits à la main » (lecteur de tableaux pour l'aller-retour sans perte, front matter). `docs/FORMAT-PLAN.md` § Validation à jour. |
+| R2 — décompte des tests | ✅ levé | Section « Correction n° 1 » du rapport : 21 / 18 / 55 / 6. Décompte conforme à `pytest --co`. |
+| R3 — accords et cascade | ✅ levé | « 5 sessions, 1 jalon », « Plan refusé (1 erreur) ». Avec `numero: 02` sans guillemets, la session 04 ne reçoit plus « dépend de `02`, session inexistante » : seules les 2 erreurs réelles sont listées. |
+
+### Effet de `graphlib` sur les cycles qui partagent un arc (demande du pilote)
+
+Plan de 5 sessions dans lequel 01 dépend de 05 : deux cycles partagent les arcs `01 → 05 → 04`.
+
+- Passe A : seul `01 → 05 → 04 → 02 → 01` est nommé, code 1.
+- Correction par un **autre** arc (02 ne dépend plus de 01). Passe B : `01 → 05 → 04 → 03 → 01` est nommé à son tour.
+- Passe C, après la correction du second cycle : plan valide.
+
+Chaque cycle finit donc par être nommé, et le comportement est documenté (`docs/FORMAT-PLAN.md` § Validation, docstring de `trouver_cycles`, ADR 0006). C'est acceptable selon le critère du pilote.
+
+## Absence de régression
+
+| Essai de la recette n° 1 | Résultat |
+| --- | --- |
+| Plan de 5 sessions écrit à la main : validé, importé deux fois sans doublon (comptes identiques dans 5 tables, `a_change = False`), ROADMAP régénérée | ✅ identique octet pour octet (`diff` vide) |
+| Ligne de journal complétée puis réimport | ✅ 1 événement ajouté, nouvelle version affichée, état en base inchangé |
+| Cycle court, dépendance inconnue, numéro en double | ✅ refus explicites, code 1 (messages inchangés) |
+| YAML malformé (session et `plan.yaml`) | ✅ « YAML illisible (ligne 9) », « (ligne 10) », ligne du fichier |
+| Tests de la passe 1 | ✅ aucun `skip`/`xfail`. Les tests de schéma qui ont disparu de `test_plan_analyse.py` (dépendance sur soi-même, recette par défaut, suites, toutes les erreurs…) sont repris dans `test_fichiers_plan.py` (cas paramétrés), avec le code qu'ils couvrent. |
+| Checklist commune (secrets, données, infrastructure, périmètre) | ✅ inchangée ; gitleaks vert ; aucun motif de secret dans le diff de la correction |
+
+## Défauts
+
+Aucun.
+
+## Remarque (non bloquante)
+
+- Les messages Pydantic hors de la table de traduction restent en anglais (cas rares, signalés « non vérifié » par la correction). Il est possible de compléter la table au fil de l'eau.
+
+## Conclusion
+
+Fusionnable : les défauts B1 à B3, R2 et R3 sont levés, sans régression. Le contrat du domaine est tenu, la CI est verte et il n'y a pas de conflit.
