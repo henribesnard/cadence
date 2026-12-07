@@ -205,6 +205,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 56f7a6b, d32c21c, 1bf2935, 1028929, 44d9852, 4cd4776, #10 | terminée | Proxy de sortie mitmproxy 12.3.1 (image officielle épinglée) + addon : jeton par passe, domaines par passe, IP et ports refusés, injection d'en-têtes par passe et par domaine, journal des refus ; runner par SDK Docker (réseau interne par passe, uid 1000, aucune capacité, racine en lecture seule, quotas, suppression garantie, mode réduit) ; images Python et Node ; ADR 0008. 133 tests unitaires + 17 d'intégration Docker réels, CI 6/6 verte. Rootless non vérifié. | [rapport](rapports/15-bac-a-sable.md) |
+| 1 | 2026-12-07 21:14 | Recette n° 1 | Claude Code / CLOUD | #10 (4cd4776) | en cours | Recette lancée. | [rapport](rapports/15-bac-a-sable.recette.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
