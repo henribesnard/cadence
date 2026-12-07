@@ -19,6 +19,16 @@ ifeq ($(strip $(CADENCE_TEMPORAL_ADDRESS)),)
 CADENCE_TEMPORAL_ADDRESS := 127.0.0.1:7233
 endif
 
+# Courriels de développement : tout part vers Mailpit (aucune distribution réelle).
+ifeq ($(strip $(CADENCE_SMTP_HOST)),)
+CADENCE_SMTP_HOST := 127.0.0.1
+CADENCE_SMTP_PORT := $(or $(CADENCE_DEV_MAILPIT_SMTP_PORT),1025)
+CADENCE_SMTP_SECURITY := aucune
+endif
+ifeq ($(strip $(CADENCE_EMAIL_TO)),)
+CADENCE_EMAIL_TO := porteur@exemple.test
+endif
+
 # Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
 export
 
