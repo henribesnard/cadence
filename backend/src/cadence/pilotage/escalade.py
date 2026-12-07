@@ -1,0 +1,324 @@
+"""`EscaladeWorkflow` et `RecapitulatifWorkflow` (`spec` § 2.6, 2.8, 3.4).
+
+`EscaladeWorkflow` (identifiant `escalade-{projet}-{escalade}`) : crée l'escalade en base,
+prévient le porteur (courriel immédiat pour Sécurité et Budget, récapitulatif quotidien
+sinon), la relance 24 h puis 72 h après l'ouverture par des minuteries Temporal, puis attend
+sa réponse **sans limite** : une décision n'est jamais déduite du silence.
+
+La réponse arrive par la mise à jour (*update*) Temporal `repondre`. Son validateur refuse,
+avec un message explicite, une seconde réponse, une option inexistante ou une réponse vide :
+le refus revient à l'appelant et rien n'est consigné. Une réponse acceptée est consignée
+**avant** toute reprise (RG-11) : fichier `decisions/AAAA-MM-JJ-titre.md` écrit dans le
+dépôt, escalade `REPONDUE` et ligne `decision` en base, puis seulement le signal au workflow
+qui attend (session bloquée ou projet suspendu).
+
+Annulation : signal `annuler`, ou annulation du workflow par son parent (session terminée
+ou abandonnée) ; l'escalade passe `ANNULEE`.
+
+`RecapitulatifWorkflow` (identifiant `recapitulatif-{projet}`) : reçoit les escalades non
+urgentes (signal `a_recapituler`) et les envoie ensemble, une fois par jour, à l'heure
+choisie par le porteur (minuterie Temporal). Il ne garde que la liste du jour : son
+historique grandit d'une dizaine d'événements par jour, sans `continue_as_new` (ADR 0008).
+"""
+
+import asyncio
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+from temporalio import workflow
+from temporalio.client import Client, WorkflowUpdateFailedError
+from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError, RPCStatusCode
+
+with workflow.unsafe.imports_passed_through():
+    from cadence.domaine.escalades import (
+        EtatEscalade,
+        ModeEnvoi,
+        Reponse,
+        ReponseInvalide,
+        prochaine_relance,
+        regle,
+        texte_decision,
+        valider_reponse,
+        verifier_options,
+    )
+    from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.passe import COURTE, RELANCES
+    from cadence.pilotage.regles import id_escalade
+    from cadence.pilotage.types import (
+        AnnulationEscalade,
+        DecisionConsignee,
+        DemandeInstantRecapitulatif,
+        DemandeRecapitulatif,
+        EcritureDecision,
+        EcritureEscalade,
+        EcritureFichierDecision,
+        EntreeEscalade,
+        EntreeRecapitulatif,
+        FichierDecision,
+        NotificationEscalade,
+        ReponseEscalade,
+        VueEscalade,
+    )
+
+MOTIF_ANNULATION_PARENT = "sans objet : la session ou le projet est terminé"
+
+
+@workflow.defn(name="EscaladeWorkflow")
+class EscaladeWorkflow:
+    @workflow.init
+    def __init__(self, entree: EntreeEscalade) -> None:
+        self._entree = entree
+        self._creee = False
+        self._relances = 0
+        self._reponse_en_cours = False
+        self._decision: DecisionConsignee | None = None
+        self._annulation: str | None = None
+        self._sequence = 0
+
+    # --- Réponse, annulation, vue -----------------------------------------------------
+
+    def _etat(self) -> EtatEscalade:
+        if self._decision is not None or self._reponse_en_cours:
+            return EtatEscalade.REPONDUE
+        if self._annulation is not None:
+            return EtatEscalade.ANNULEE
+        return EtatEscalade.OUVERTE
+
+    def _valider(self, reponse: ReponseEscalade) -> Reponse:
+        return valider_reponse(
+            self._etat(), self._entree.options, Reponse(reponse.choix, reponse.commentaire)
+        )
+
+    @workflow.update(name="repondre")
+    async def repondre(self, reponse: ReponseEscalade) -> DecisionConsignee:
+        try:
+            normalisee = self._valider(reponse)
+        except ReponseInvalide as erreur:
+            # Deux réponses validées dans la même activation : la seconde échoue ici.
+            raise ApplicationError(
+                str(erreur), type="ReponseInvalide", non_retryable=True
+            ) from None
+        self._reponse_en_cours = True
+        await workflow.wait_condition(lambda: self._creee)
+        entree = self._entree
+        texte = texte_decision(entree.options, normalisee)
+        maintenant = workflow.now()
+        fichier: FichierDecision = await self._activite(
+            "ecrire_decision",
+            EcritureFichierDecision(entree, texte, reponse.auteur, maintenant),
+            result_type=FichierDecision,
+        )
+        await self._activite(
+            "consigner_decision",
+            EcritureDecision(
+                decision_id=self._nouvel_id(),
+                evenement_id=self._nouvel_id(),
+                escalade=entree,
+                reponse=fichier.texte,
+                auteur=reponse.auteur,
+                horodatage=maintenant,
+                fichier=fichier,
+            ),
+        )
+        decision = DecisionConsignee(
+            entree.escalade_id, fichier.chemin, fichier.commit, fichier.texte, reponse.auteur
+        )
+        self._decision = decision
+        # RG-11 : la décision est consignée ; le workflow qui attend peut reprendre.
+        if entree.workflow_a_prevenir is not None and entree.signal_reponse is not None:
+            await workflow.get_external_workflow_handle(entree.workflow_a_prevenir).signal(
+                entree.signal_reponse, decision
+            )
+        return decision
+
+    @repondre.validator
+    def _valider_repondre(self, reponse: ReponseEscalade) -> None:
+        self._valider(reponse)
+
+    @workflow.signal(name="annuler")
+    def annuler(self, motif: str) -> None:
+        if self._annulation is None:
+            self._annulation = motif
+
+    @workflow.query(name="vue")
+    def vue(self) -> VueEscalade:
+        return VueEscalade(self._entree.escalade_id, self._etat(), self._relances, self._decision)
+
+    # --- Déroulé ----------------------------------------------------------------------
+
+    @workflow.run
+    async def run(self, entree: EntreeEscalade) -> VueEscalade:
+        try:
+            verifier_options(entree.options)
+        except ValueError as erreur:
+            raise ApplicationError(
+                str(erreur), type="EscaladeInvalide", non_retryable=True
+            ) from None
+        cree_le = workflow.now()
+        envoi = regle(entree.categorie).envoi
+        try:
+            await self._activite(
+                "creer_escalade",
+                EcritureEscalade(entree, self._nouvel_id(), cree_le, envoi.value),
+            )
+            self._creee = True
+            if envoi is ModeEnvoi.IMMEDIAT:
+                await self._notifier(cree_le, rang=0)
+            else:
+                await self._confier_au_recapitulatif()
+            await self._attendre(cree_le)
+        except asyncio.CancelledError:
+            if self._decision is None and not self._reponse_en_cours:
+                self._annulation = self._annulation or MOTIF_ANNULATION_PARENT
+        if self._decision is None and not self._reponse_en_cours:
+            await self._activite(
+                "annuler_escalade",
+                AnnulationEscalade(
+                    escalade_id=entree.escalade_id,
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    evenement_id=self._nouvel_id(),
+                    motif=self._annulation or MOTIF_ANNULATION_PARENT,
+                    horodatage=workflow.now(),
+                    session_numero=entree.session_numero,
+                ),
+            )
+        await workflow.wait_condition(workflow.all_handlers_finished)
+        return self.vue()
+
+    def _close(self) -> bool:
+        return self._reponse_en_cours or self._decision is not None or self._annulation is not None
+
+    async def _attendre(self, cree_le: Any) -> None:
+        """Relances à 24 h et 72 h, puis attente sans limite (jamais de décision par défaut)."""
+        while not self._close():
+            echeance = prochaine_relance(cree_le, self._relances)
+            if echeance is None:
+                await workflow.wait_condition(self._close)
+                return
+            try:
+                await workflow.wait_condition(
+                    self._close, timeout=max(echeance - workflow.now(), timedelta(0))
+                )
+            except TimeoutError:
+                self._relances += 1
+                await self._notifier(cree_le, rang=self._relances)
+
+    async def _notifier(self, cree_le: Any, rang: int) -> None:
+        await self._activite(
+            "notifier_escalade",
+            NotificationEscalade(
+                evenement_id=self._nouvel_id(),
+                escalade=self._entree,
+                cree_le=cree_le,
+                maintenant=workflow.now(),
+                rang=rang,
+                prochaine_relance=prochaine_relance(cree_le, rang) if rang else None,
+            ),
+            result_type=bool,
+        )
+
+    async def _confier_au_recapitulatif(self) -> None:
+        cible = self._entree.recapitulatif_workflow_id
+        if cible is None:
+            return
+        await workflow.get_external_workflow_handle(cible).signal(
+            "a_recapituler", self._entree.escalade_id
+        )
+
+    def _nouvel_id(self) -> uuid.UUID:
+        self._sequence += 1
+        return nouvel_id(self._sequence)
+
+    async def _activite(self, nom: str, argument: Any, result_type: type | None = None) -> Any:
+        return await workflow.execute_activity(
+            nom,
+            argument,
+            result_type=result_type,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+
+
+@workflow.defn(name="RecapitulatifWorkflow")
+class RecapitulatifWorkflow:
+    @workflow.init
+    def __init__(self, entree: EntreeRecapitulatif) -> None:
+        self._nouvelles: list[uuid.UUID] = []
+        self._sequence = 0
+
+    @workflow.signal(name="a_recapituler")
+    def a_recapituler(self, escalade_id: uuid.UUID) -> None:
+        if escalade_id not in self._nouvelles:
+            self._nouvelles.append(escalade_id)
+
+    @workflow.query(name="en_attente")
+    def en_attente(self) -> list[uuid.UUID]:
+        return list(self._nouvelles)
+
+    @workflow.run
+    async def run(self, entree: EntreeRecapitulatif) -> None:
+        reglages = entree.reglages
+        while True:
+            maintenant = workflow.now()
+            # Le fuseau (base tz du système) n'est pas lisible depuis le bac à sable des
+            # workflows : une activité calcule l'instant, consigné dans l'historique.
+            prochain: datetime = await workflow.execute_activity(
+                "instant_recapitulatif",
+                DemandeInstantRecapitulatif(
+                    maintenant, reglages.heure_recapitulatif, reglages.fuseau
+                ),
+                result_type=datetime,
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
+            )
+            await workflow.sleep(prochain - maintenant)
+            if not self._nouvelles:
+                continue
+            lot, self._nouvelles = tuple(self._nouvelles), []
+            self._sequence += 1
+            await workflow.execute_activity(
+                "envoyer_recapitulatif",
+                DemandeRecapitulatif(
+                    evenement_id=nouvel_id(self._sequence),
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    nouvelles=lot,
+                    maintenant=workflow.now(),
+                    fuseau=reglages.fuseau,
+                ),
+                result_type=int,
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
+            )
+
+
+# --- Côté client (API, tests) -----------------------------------------------------------
+
+
+class ReponseRefusee(Exception):
+    """La réponse n'a pas été acceptée ; le message, en français, dit pourquoi."""
+
+
+async def repondre_escalade(
+    client: Client, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+) -> DecisionConsignee:
+    """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`."""
+    handle = client.get_workflow_handle(id_escalade(projet_id, escalade_id))
+    try:
+        decision: DecisionConsignee = await handle.execute_update(
+            "repondre", reponse, result_type=DecisionConsignee
+        )
+        return decision
+    except WorkflowUpdateFailedError as erreur:
+        cause = erreur.cause
+        message = cause.message if isinstance(cause, ApplicationError) else str(cause)
+        raise ReponseRefusee(message) from None
+    except RPCError as erreur:
+        if erreur.status is RPCStatusCode.NOT_FOUND:
+            raise ReponseRefusee(
+                "Cette escalade n'attend plus de réponse : déjà répondue, annulée ou inconnue."
+            ) from None
+        raise

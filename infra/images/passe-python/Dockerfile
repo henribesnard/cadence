@@ -1,4 +1,4 @@
-# Image de passe de base « Python » de Cadence (session 15, docs/adr/0008-bac-a-sable-et-proxy-de-sortie.md).
+# Image de passe de base « Python » de Cadence (session 15, docs/adr/0009-bac-a-sable-et-proxy-de-sortie.md).
 #
 # Contenu : Python 3.12, git, curl, uv ; utilisateur non privilégié `agent` (uid 1000).
 # Le runner lance le conteneur avec un système de fichiers racine en lecture seule :

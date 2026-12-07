@@ -1,4 +1,4 @@
-"""Addon mitmproxy du proxy de sortie de Cadence (ADR 0008).
+"""Addon mitmproxy du proxy de sortie de Cadence (ADR 0009).
 
 Chargé par `mitmdump -s addon.py` dans le conteneur officiel de mitmproxy. Il :
 

@@ -1,4 +1,4 @@
-# Image de passe de base « Node » de Cadence (session 15, docs/adr/0008-bac-a-sable-et-proxy-de-sortie.md).
+# Image de passe de base « Node » de Cadence (session 15, docs/adr/0009-bac-a-sable-et-proxy-de-sortie.md).
 #
 # Contenu : Node.js 24 LTS et npm, git, curl ; utilisateur non privilégié uid 1000
 # (l'utilisateur `node` de l'image officielle, dossier personnel /home/agent).

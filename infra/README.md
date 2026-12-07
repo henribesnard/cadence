@@ -7,7 +7,7 @@
 
 Utilisation : `docs/DEVELOPPEMENT.md` (`make infra-up`, `make infra-down` depuis `backend/`). Choix et versions : `docs/adr/0002-temporal-et-mode-de-test.md` et `docs/adr/0003-sqlalchemy-et-alembic.md`.
 
-Le proxy de sortie n'a pas d'image propre : le runner lance l'image officielle de mitmproxy avec l'addon de `backend/src/cadence/bac_a_sable/proxy/` (ADR 0008).
+Le proxy de sortie n'a pas d'image propre : le runner lance l'image officielle de mitmproxy avec l'addon de `backend/src/cadence/bac_a_sable/proxy/` (ADR 0009).
 
 Construire les images de passe : `docker build -t cadence-passe-python infra/images/passe-python` (idem `passe-node`). Les tests du bac à sable les construisent sous le nom `cadence-passe-*:test` si elles sont absentes.
 
