@@ -1,6 +1,6 @@
 # Interface web de Cadence
 
-Tableau de bord du porteur de projet : React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui, TanStack Router et Query, React Flow. Règles : [`docs/DESIGN.md`](../docs/DESIGN.md). Versions : [`docs/adr/0002-outillage-web.md`](../docs/adr/0002-outillage-web.md).
+Tableau de bord du porteur de projet : React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui, TanStack Router et Query, React Flow. Règles : [`docs/DESIGN.md`](../docs/DESIGN.md). Versions : [`docs/adr/0005-outillage-web.md`](../docs/adr/0005-outillage-web.md).
 
 **État : maquettes interactives sur données fictives** (session 10, jalon H05). Le branchement sur l'API arrive avec les sessions 11 à 13.
 

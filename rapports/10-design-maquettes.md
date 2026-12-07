@@ -20,7 +20,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 
 ## Ce qui a été fait
 
-- **Application `web/`** : Vite 8.4, React 19.3, TypeScript 6.0 strict renforcé (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Tailwind 4.3, shadcn/ui (composants copiés par la CLI dans `web/src/composants/ui`, puis francisés et ajustés aux jetons), lucide-react, TanStack Router (routes en code, typées) et Query, React Flow 13 + dagre, Recharts ; ESLint 10 `strictTypeChecked` et Prettier ; pnpm 12 via Corepack. Versions lues dans le registre npm, justifiées dans `docs/adr/0002-outillage-web.md`.
+- **Application `web/`** : Vite 8.4, React 19.3, TypeScript 6.0 strict renforcé (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Tailwind 4.3, shadcn/ui (composants copiés par la CLI dans `web/src/composants/ui`, puis francisés et ajustés aux jetons), lucide-react, TanStack Router (routes en code, typées) et Query, React Flow 13 + dagre, Recharts ; ESLint 10 `strictTypeChecked` et Prettier ; pnpm 12 via Corepack. Versions lues dans le registre npm, justifiées dans `docs/adr/0005-outillage-web.md`.
 - **Jetons de design** (`web/src/styles/index.css`) : couleurs de base, couleurs d'état (plein, texte AA, fond teinté) en clair et sombre, couleurs de graphique, typographie (Inter et JetBrains Mono auto-hébergées), rayons, ombres, durées (150 et 200 ms), pulsation lente ; préférence système par défaut, choix enregistré sinon ; animations réduites si demandé.
 - **Composants métier** : badge d'état, carte et frise de passes, carte d'escalade, formulaire de réponse (options en cartes, conséquences, recommandation mise en avant, réponse libre), jauge de budget à seuils, barre d'avancement segmentée, graphe du plan (chemin critique surligné, jalons en losanges, mini-carte, vue liste alternative), tableau filtrable (recherche, filtres, tri, cartes sous 768 px), palette de commandes, panneau latéral, états vides, squelettes, erreurs.
 - **Coquille** : lien d'évitement, barre latérale repliable avec sélecteur de projet et badge des escalades, tiroir sur mobile, barre supérieure (fil d'Ariane, état du projet, interrupteur de pause, recherche, notifications, compte et thème), raccourcis (Ctrl/⌘ K, `?`, `g` puis lettre), focus porté au contenu après navigation.
@@ -29,7 +29,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 - **Tests** : 64 tests Vitest (mise en forme fr-FR, chemin critique, placement du graphe, budget, conformité des neuf états au tableau de `docs/DESIGN.md`, composants, API fictive, export CSV) ; 59 tests Playwright (axe-core WCAG 2.2 A/AA et absence de défilement horizontal sur 12 écrans × 2 thèmes × 2 largeurs avec capture, deux parcours de réponse au clavier, raccourcis, panneau latéral, pause, états vides, chargement, erreur, données extrêmes).
 - **CI** : job `web` (lint, typage, Vitest, build, Playwright) qui publie les captures et le rapport Playwright en artefact `captures-web`.
 - **Captures** : 48 images, en commentaire de la PR #5 et sur la branche d'images `captures/10-design-maquettes` (galerie dans son `README.md`).
-- Documentation : `web/README.md`, `docs/DEVELOPPEMENT.md` (job `web`), ADR 0002.
+- Documentation : `web/README.md`, `docs/DEVELOPPEMENT.md` (job `web`), ADR 0005.
 
 ## Critères d'acceptation
 
@@ -45,7 +45,7 @@ Terminé et prêt pour la recette. La PR reste ouverte à la validation des maqu
 ## Écarts par rapport au prompt de session
 
 - `docs/DESIGN.md` attribue le jeton `etat-info` à la fois au bleu (Prête) et au cyan (À fusionner). Pour garder une couleur par état, le cyan a son jeton `etat-info-cyan`. `docs/DESIGN.md` n'a pas été modifié (hors périmètre) : précision proposée en suite.
-- Deux versions ne sont pas les dernières publiées : TypeScript 6.0.3 (typescript-eslint n'accepte pas la 7) et Playwright 1.63.0 (Chromium préinstallé de l'environnement cloud). Justifié dans l'ADR 0002.
+- Deux versions ne sont pas les dernières publiées : TypeScript 6.0.3 (typescript-eslint n'accepte pas la 7) et Playwright 1.63.0 (Chromium préinstallé de l'environnement cloud). Justifié dans l'ADR 0005.
 - Les actions des fiches et des réglages (relancer, abandonner, enregistrer…) sont simulées : un message indique qu'elles seront branchées aux sessions 12 et 13.
 
 ## Non vérifié / hypothèses

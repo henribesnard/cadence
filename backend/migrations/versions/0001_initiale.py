@@ -1,0 +1,23 @@
+"""Révision initiale, vide : elle pose la table `alembic_version`.
+
+Le schéma métier arrive avec la session 03.
+
+Révision : 0001
+Précédente :
+Créée le : 2026-12-07
+"""
+
+from collections.abc import Sequence
+
+revision: str = "0001"
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    pass
+
+
+def downgrade() -> None:
+    pass
