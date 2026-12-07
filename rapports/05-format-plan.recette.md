@@ -16,7 +16,7 @@
 
 ## État à la fin de la session
 
-Recette **VALIDÉE AVEC RÉSERVES** : tous les critères bloquants passent ; réserves mineures de documentation (justification de trois mécanismes écrits à la main, décompte de tests du rapport de développement) et de confort des messages.
+Recette **REFUSÉE**, uniquement sur la règle « Ne pas réinventer » (décision du pilote, voir « Verdict final » en fin de rapport). Tout le reste est conforme : critères d'acceptation, checklist spécifique et commune, CI verte.
 
 # Recette n° 1
 
@@ -27,7 +27,7 @@ Recette **VALIDÉE AVEC RÉSERVES** : tous les critères bloquants passent ; ré
 | Date | 2026-12-07 |
 | Environnement | `CLOUD` |
 | Agent de recette | Session distincte de celle du développement : oui |
-| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+| **Verdict** | `REFUSÉE` (verdict initial `VALIDÉE AVEC RÉSERVES`, revu sur décision du pilote) |
 
 ## Commandes rejouées
 
@@ -116,3 +116,15 @@ Aucune file, relance, verrou ou orchestration écrits à la main ; rien qui dupl
 ## Conclusion
 
 Fusionnable : tous les critères bloquants passent (aller-retour exact, import idempotent, refus explicites et localisés, CI verte) ; les réserves sont de documentation et de confort.
+
+## Verdict final : REFUSÉE (décision du pilote)
+
+Après la publication du verdict initial et avant la fusion, le pilote du projet (session qui a lancé cette recette) a tranché les trois écarts à la règle « Ne pas réinventer » de `CLAUDE.md`, signalés aussi par l'agent de développement. Ils doivent être corrigés avant la fusion. La recette est donc **REFUSÉE**, limitée à ces points. Rien d'autre n'est à reprendre.
+
+| # | Défaut bloquant | Correction attendue |
+| --- | --- | --- |
+| B1 | Validation du schéma des en-têtes et de `plan.yaml` écrite à la main (`_Lecteur` dans `domaine/plan/analyse.py`), alors que Pydantic est présent | Modèles Pydantic dans `persistance/fichiers_plan.py` (clés obligatoires, inconnues refusées, types). Le domaine ne garde que les règles entre fichiers : numéros en double, dépendances et jalons existants, phases déclarées, fichiers de recette, cycles. Le contrat « domaine sans dépendance externe » ne change pas. Les messages restent localisés par fichier, et le numéro de ligne du YAML malformé est conservé. |
+| B2 | Détection des cycles par un parcours en profondeur maison (`trouver_cycles`), alors que `graphlib.TopologicalSorter` existe | Utiliser `graphlib`. Pour nommer tous les cycles, une boucle sur `CycleError` suffit. Le comportement testé reste : chaque cycle nommé une fois, de façon déterministe. |
+| B3 | Lecteur de tableaux Markdown (`decouper_cellules`, `_blocs_tableaux`) non justifié | Acceptable, à condition d'être justifié dans un ADR (conservation cellule par cellule pour un aller-retour sans perte). Le séparateur de front matter peut y être mentionné aussi. |
+
+Les réserves mineures R2 (décompte de tests du rapport) et R3 (accords, erreur en cascade) peuvent être traitées dans la même passe. La prochaine recette rejouera la checklist complète, avec en priorité l'aller-retour exact (essai 1), les refus explicites (essai 2) et le YAML malformé.
