@@ -42,6 +42,7 @@ from cadence.notifications.gabarits import (
     rendre_recapitulatif,
     rendre_relance,
 )
+from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import (
     AbonnementNotif,
     Decision,
@@ -157,6 +158,13 @@ class ActivitesEscalade:
         self.notifieur = notifieur
         self.parametres = parametres
 
+    def _masquer(self, texte: str) -> str:
+        """Toute donnée venue d'un agent ou du porteur passe ici avant d'être écrite."""
+        return masquer(texte, self.parametres.secrets)
+
+    def _masquer_ou_rien(self, texte: str | None) -> str | None:
+        return None if texte is None else self._masquer(texte)
+
     # --- Base --------------------------------------------------------------------------
 
     @activity.defn(name="creer_escalade")
@@ -172,11 +180,13 @@ class ActivitesEscalade:
                     projet_id=e.projet_id,
                     session_id=session_id,
                     categorie=e.categorie.value,
-                    question=e.question,
-                    contexte=e.contexte,
-                    bloque=e.bloque,
-                    options=list(e.options),
-                    recommandation=e.recommandation,
+                    # Masqués dès l'écriture en base : l'écran, l'export du journal et
+                    # le récapitulatif relisent ces colonnes.
+                    question=self._masquer(e.question),
+                    contexte=self._masquer(e.contexte),
+                    bloque=self._masquer(e.bloque),
+                    options=[self._masquer(o) for o in e.options],
+                    recommandation=self._masquer_ou_rien(e.recommandation),
                     echeance=ecriture.cree_le + e.echeance,
                 )
                 .on_conflict_do_nothing(index_elements=[Escalade.id])
@@ -193,7 +203,7 @@ class ActivitesEscalade:
                 {
                     "escalade": e.escalade_id,
                     "categorie": e.categorie.value,
-                    "question": e.question,
+                    "question": self._masquer(e.question),
                     "envoi": ecriture.envoi,
                 },
             )
@@ -212,7 +222,7 @@ class ActivitesEscalade:
                 )
                 .values(
                     etat=EtatEscalade.REPONDUE.value,
-                    reponse=ecriture.reponse,
+                    reponse=self._masquer(ecriture.reponse),
                     repondu_par=ecriture.auteur,
                     repondu_le=ecriture.horodatage,
                 )
@@ -239,7 +249,7 @@ class ActivitesEscalade:
                 ecriture.horodatage,
                 {
                     "escalade": e.escalade_id,
-                    "decision": ecriture.reponse,
+                    "decision": self._masquer(ecriture.reponse),
                     "fichier": ecriture.fichier.chemin,
                     "commit": ecriture.fichier.commit,
                 },
@@ -270,7 +280,7 @@ class ActivitesEscalade:
                 "escalade.annulee",
                 ACTEUR_ORCHESTRATEUR,
                 annulation.horodatage,
-                {"escalade": annulation.escalade_id, "motif": annulation.motif},
+                {"escalade": annulation.escalade_id, "motif": self._masquer(annulation.motif)},
             )
 
     # --- Dépôt -------------------------------------------------------------------------
@@ -282,10 +292,11 @@ class ActivitesEscalade:
         Idempotent : un fichier qui porte déjà l'identifiant de l'escalade est réutilisé.
         """
         e = ecriture.escalade
+        texte = self._masquer(ecriture.decision)
         marque = f"`{e.escalade_id}`"
         for chemin, contenu in self.depot.fichiers_main.items():
             if chemin.startswith("decisions/") and marque in contenu:
-                return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu))
+                return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu), texte)
         async with self.fabrique() as bd:
             projet = await self._nom_projet(bd, e.projet_id)
         fuseau = e.reglages.fuseau
@@ -298,7 +309,7 @@ class ActivitesEscalade:
                 escalade_id=str(e.escalade_id),
                 question=e.question,
                 contexte=e.contexte,
-                decision=ecriture.decision,
+                decision=texte,
                 auteur=ecriture.auteur,
                 session=libelle_session(e.session_numero, e.session_nom),
                 options=options_lettrees(e.options),
@@ -306,8 +317,9 @@ class ActivitesEscalade:
             ),
             self.parametres.secrets,
         )
-        chemin = chemin_decision(jour, e.question, self.depot.fichiers_main)
-        return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu))
+        # Le nom du fichier est commité : il se calcule sur la question **masquée** (B1).
+        chemin = chemin_decision(jour, self._masquer(e.question), self.depot.fichiers_main)
+        return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu), texte)
 
     # --- Courriels ---------------------------------------------------------------------
 

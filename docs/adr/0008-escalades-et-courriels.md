@@ -72,6 +72,8 @@ Jinja2 3.1.6 (`jinja2==3.1.6`), retenu par la spécification pour les gabarits (
 
 Tout texte rendu (sujet compris, **avant** troncature) passe par `notifications.masquage.masquer` : valeurs de secret de la configuration (8 caractères ou plus) remplacées telles quelles, puis motifs usuels (clé privée PEM, jetons préfixés `sk-`, `ghp_`, `github_pat_`, `xox?-`, `AKIA`, `AIza`, JWT, mot de passe dans une URL, `NOM_SECRET=valeur`). Les noms de variables restent lisibles.
 
+**Où** (correction n° 1, défaut B1 de la recette) : le masquage s'applique à **toute** sortie d'une escalade, pas seulement aux courriels. Cela couvre les colonnes `escalade` (question, contexte, ce qui est bloqué, options, recommandation, réponse) dès l'écriture en base, ainsi que les événements `escalade.creee`, `decision.consignee` et `escalade.annulee`. Le **nom** du fichier de décision, commité, est calculé sur la question masquée. Le contenu de ce fichier est masqué lui aussi. Le texte de la décision est masqué par l'activité `ecrire_decision` et c'est cette version qui est consignée, renvoyée à la session et réinjectée dans le prompt. Un test par sortie : `tests/integration/pilotage/test_escalades_masquage.py`.
+
 Pourquoi pas une bibliothèque : `gitleaks` (déjà en CI) est un binaire qui analyse des dépôts, pas une fonction appelable sur un texte ; `detect-secrets` repose sur l'entropie et masquerait les identifiants UUID et empreintes de commit des liens directs et des fichiers de décision. Le masquage est une défense en profondeur : les escalades ne portent que des noms de secrets par construction.
 
 ### 9. Données

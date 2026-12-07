@@ -218,6 +218,8 @@ class EcritureFichierDecision:
 class FichierDecision:
     chemin: str
     commit: str
+    texte: str
+    """Texte de la décision, masqué : c'est lui qui est consigné puis réinjecté."""
 
 
 @dataclass(frozen=True)

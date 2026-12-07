@@ -116,14 +116,14 @@ class EscaladeWorkflow:
                 decision_id=self._nouvel_id(),
                 evenement_id=self._nouvel_id(),
                 escalade=entree,
-                reponse=texte,
+                reponse=fichier.texte,
                 auteur=reponse.auteur,
                 horodatage=maintenant,
                 fichier=fichier,
             ),
         )
         decision = DecisionConsignee(
-            entree.escalade_id, fichier.chemin, fichier.commit, texte, reponse.auteur
+            entree.escalade_id, fichier.chemin, fichier.commit, fichier.texte, reponse.auteur
         )
         self._decision = decision
         # RG-11 : la décision est consignée ; le workflow qui attend peut reprendre.
