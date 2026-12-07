@@ -35,8 +35,13 @@ uv run ruff check && uv run mypy && uv run pytest  # lint, typage strict, tests 
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis `pytest` (tests unitaires, test d'architecture, couverture) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
+| `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
 
-Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md).
+Les versions des outils sont justifiées dans [`adr/0001-outillage-python.md`](adr/0001-outillage-python.md) et [`adr/0002-outillage-web.md`](adr/0002-outillage-web.md).
+
+## Interface web
+
+Voir [`web/README.md`](../web/README.md) : `cd web && corepack enable && pnpm install --frozen-lockfile && pnpm dev`.
 
 ## Organisation
 
