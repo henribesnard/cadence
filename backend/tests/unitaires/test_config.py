@@ -1,0 +1,96 @@
+"""Configuration validée au démarrage : variables obligatoires, valeurs par défaut, messages."""
+
+import pytest
+
+from cadence.config import ConfigurationInvalide, charger_configuration
+from cadence.pilotage import worker
+
+URL_VALIDE = "postgresql+asyncpg://utilisateur:motdepasse-factice@127.0.0.1:5432/base"
+COMPLET = {
+    "CADENCE_DATABASE_URL": URL_VALIDE,
+    "CADENCE_TEMPORAL_ADDRESS": "127.0.0.1:7233",
+}
+
+
+def test_configuration_complete() -> None:
+    configuration = charger_configuration(COMPLET)
+    assert configuration.database_url.get_secret_value() == URL_VALIDE
+    assert configuration.temporal_address == "127.0.0.1:7233"
+    assert configuration.temporal_namespace == "default"
+    assert configuration.temporal_task_queue == "cadence-pilotage"
+
+
+def test_valeurs_facultatives_surchargees() -> None:
+    configuration = charger_configuration(
+        {
+            **COMPLET,
+            "CADENCE_TEMPORAL_NAMESPACE": "essai",
+            "CADENCE_TEMPORAL_TASK_QUEUE": "file",
+            "AUTRE_VARIABLE": "ignoree",
+        }
+    )
+    assert configuration.temporal_namespace == "essai"
+    assert configuration.temporal_task_queue == "file"
+
+
+def test_url_jamais_affichee() -> None:
+    configuration = charger_configuration(COMPLET)
+    assert "motdepasse-factice" not in repr(configuration)
+    assert "motdepasse-factice" not in str(configuration)
+
+
+@pytest.mark.parametrize("absente", sorted(COMPLET))
+def test_variable_obligatoire_absente_nommee(absente: str) -> None:
+    environnement = {cle: valeur for cle, valeur in COMPLET.items() if cle != absente}
+    with pytest.raises(ConfigurationInvalide) as erreur:
+        charger_configuration(environnement)
+    assert f"{absente} : variable obligatoire absente" in str(erreur.value)
+
+
+def test_toutes_les_variables_absentes_sont_nommees() -> None:
+    with pytest.raises(ConfigurationInvalide) as erreur:
+        charger_configuration({})
+    for nom in COMPLET:
+        assert nom in str(erreur.value)
+
+
+def test_variable_vide_refusee() -> None:
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_TEMPORAL_ADDRESS"):
+        charger_configuration({**COMPLET, "CADENCE_TEMPORAL_ADDRESS": ""})
+
+
+def test_mauvais_pilote_refuse_sans_afficher_la_valeur() -> None:
+    url = "postgresql://utilisateur:motdepasse-factice@127.0.0.1/base"
+    with pytest.raises(ConfigurationInvalide) as erreur:
+        charger_configuration({**COMPLET, "CADENCE_DATABASE_URL": url})
+    message = str(erreur.value)
+    assert "CADENCE_DATABASE_URL" in message
+    assert "postgresql+asyncpg://" in message
+    assert "motdepasse-factice" not in message
+
+
+def test_lecture_des_variables_du_processus(monkeypatch: pytest.MonkeyPatch) -> None:
+    for cle, valeur in COMPLET.items():
+        monkeypatch.setenv(cle, valeur)
+    monkeypatch.setenv("CADENCE_TEMPORAL_TASK_QUEUE", "depuis-env")
+    configuration = charger_configuration()
+    assert configuration.temporal_task_queue == "depuis-env"
+
+
+def test_dictionnaire_explicite_ignore_le_processus(monkeypatch: pytest.MonkeyPatch) -> None:
+    for cle, valeur in COMPLET.items():
+        monkeypatch.setenv(cle, valeur)
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_DATABASE_URL"):
+        charger_configuration({"CADENCE_TEMPORAL_ADDRESS": "127.0.0.1:7233"})
+
+
+# --- Le démarrage est refusé ------------------------------------------------------------
+
+
+def test_worker_refuse_de_demarrer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CADENCE_DATABASE_URL", raising=False)
+    monkeypatch.setenv("CADENCE_TEMPORAL_ADDRESS", "127.0.0.1:7233")
+    assert worker.main() == worker.CODE_CONFIGURATION_INVALIDE
+    assert "CADENCE_DATABASE_URL : variable obligatoire absente" in capsys.readouterr().err

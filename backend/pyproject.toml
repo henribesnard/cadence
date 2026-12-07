@@ -3,7 +3,14 @@ name = "cadence"
 version = "0.1.0"
 description = "Orchestrateur d'agents de développement."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "alembic==1.20.1",
+    "asyncpg==0.32.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.1.10",
+    "temporalio==1.37.0",
+]
 
 [dependency-groups]
 dev = [
@@ -12,6 +19,9 @@ dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "import-linter==2.17",
+    "pytest-asyncio==1.5.0",
+    "pyyaml==6.0.4",
+    "types-pyyaml==6.0.12.20261206",
     "hypothesis==6.170.32",
 ]
 
@@ -51,8 +61,11 @@ select = [
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src", "tests"]
+files = ["src", "tests", "migrations"]
 mypy_path = ["src", "tests"]
+# `tests/conftest.py` (session 04) et `tests/integration/conftest.py` (session 02) :
+# modules distincts (`conftest`, `integration.conftest`) grâce aux bases explicites.
+explicit_package_bases = true
 
 # --- Tests --------------------------------------------------------------------
 
@@ -68,10 +81,17 @@ addopts = [
     "--cov=cadence",
     "--cov-report=term-missing",
 ]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
 
 [tool.coverage.run]
 branch = true
 source = ["cadence"]
+# Mesure aussi les sous-processus Python (worker lancé par les tests d'intégration).
+patch = ["subprocess"]
+# Copies temporaires du paquet créées par le test d'architecture (lint-imports en sous-processus).
+omit = ["*/pytest-of-*/*"]
 
 [tool.coverage.report]
 fail_under = 90

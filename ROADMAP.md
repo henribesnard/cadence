@@ -36,9 +36,9 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | [Socle du dépôt et intégration continue](sessions/01-socle-python.md) | 00 | CLOUD | aucun | ✅ Fusionnée | #1 |
-| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
-| 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔵 En cours | |
+| 02 | [Infrastructure locale : PostgreSQL, Temporal et configuration](sessions/02-infrastructure-locale.md) | 01 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #3 |
+| 03 | [Modèle de données et journal des événements](sessions/03-modele-donnees.md) | 02 | CLOUD (Docker requis) | aucun | 🟡 En recette | #6 |
+| 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | 🔵 En cours | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ⬜ À faire | |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -51,7 +51,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ⬜ À faire | |
+| 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | 🔴 À corriger | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -140,10 +140,30 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | — | — |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | b1a5b7c, a77d06b, #3 | terminée | Compose de dev (PostgreSQL 16, Temporal dev + interface, Mailpit ; projet `cadence`, ports sur 127.0.0.1), configuration validée, SQLAlchemy asynchrone + Alembic, worker et `BonjourWorkflow` ; test de reprise (arrêt propre et SIGKILL) stable, CI à 5 jobs verte avec nouveau job `integration`. Docker lancé à la main, uv 0.13.13 en venv temporaire. | [rapport](rapports/02-infrastructure-locale.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #3 (a77d06b), ffb0035 | VALIDÉE | Clone propre infra arrêtée : 10 tests d'intégration verts ; test de reprise stable 3 fois (arrêt propre et SIGKILL) ; variables manquantes nommées (code 2) ; ports sur 127.0.0.1 et noms `cadence` ; PostgreSQL arrêté : erreur immédiate et explicite. Aucun défaut. | [rapport](rapports/02-infrastructure-locale.recette.md) |
+| — | 2026-12-07 10:04 | Fusion | Claude Code / CLOUD (agent de recette) | #3 → 6d59854 (squash) | fusionnée | PR #3 fusionnée ; session 03 débloquée. | [rapport](rapports/02-infrastructure-locale.recette.md) |
+
+### S-03 — Modèle de données et journal des événements
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 10:05 | Développement | Claude Code / CLOUD | 3f48d48, a9c34f6, a021273, fa22c0b, #6 | terminée | Seize tables du § 3.3 (UUID v7, `organisation_id`, contraintes `CHECK`, clés étrangères en RESTRICT), migration 0002 testée montante/descendante sur base neuve avec `alembic check`, `evenement` en ajout seul par déclencheurs, dépôts asynchrones par agrégat, `cadence-demo` idempotent ; 132 tests, couverture 99 %, CI verte. Écarts au § 3.3 justifiés dans l'ADR 0004. | [rapport](rapports/03-modele-donnees.md) |
+| 1 | 2026-12-07 10:28 | Recette n° 1 | Claude Code / CLOUD | #6 (fa22c0b) | en cours | Recette en cours. | — |
 
 ### S-04 — Machine à états et règles de gestion (domaine pur)
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/04-machine-etats.md) |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | d50b376, 41ea4f8, 39845f8, 85cee55, 97d1404, #4 | terminée | Table déclarative de 62 transitions, gardes RG-01 à RG-12, actions-valeurs et ordonnancement pur ; un test nommé par transition, tests Hypothesis, test d'architecture étendu ; CI verte, couverture `domaine.etats` 99 %. Interprétations (RG-05 : 4e refus → BLOQUEE ; RG-06) listées dans la PR. | [rapport](rapports/04-machine-etats.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #4 (97d1404), c1c9415, 5aeb4ba | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 200 tests, couverture `domaine.etats` 99 %, propriétés à 2 000 exemples vertes, § 2.2 entièrement couvert, essais négatifs conformes. Réserves : table de 63 lignes (62 annoncées), `BlocageDemande` sur `BLOQUEE` non prévu, lecture de RG-05 (4e refus) à confirmer par le porteur, reprise d'une mise à jour bloquée relancée en développement. | [rapport](rapports/04-machine-etats.recette.md) |
+| — | 2026-12-07 10:05 | Fusion | Claude Code / CLOUD (agent de recette) | #4 | bloquée | Non fusionnée : conflit avec `main` après la fusion de S-02 (#3) sur `ci.yml`, `backend/pyproject.toml`, `backend/uv.lock`. À faire : passe 2 de mise à jour (fusion de `main` dans la branche, CI verte), puis recette n° 2 limitée à la résolution, et fusion. | [rapport](rapports/04-machine-etats.recette.md) |
+| 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | — | en cours | Fusion de `main` dans la branche, levée des réserves de la recette n° 1, RG-05 au 3e refus. | [rapport](rapports/04-machine-etats.md) |
+
+### S-10 — Système de design et maquettes interactives
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 06:28 | Développement | Claude Code / CLOUD | 257b113, 56f7e47, bab6336, 3cd67c5, #5 | terminée | Application `web/` (Vite, React, TS strict, Tailwind, shadcn/ui, TanStack, React Flow), jetons clair et sombre, composants, 12 écrans sur données fictives et catalogue ; 64 tests Vitest, 59 Playwright (axe-core sans violation, parcours escalade au clavier) ; CI verte avec job `web`. 48 captures en commentaire de la PR pour le jalon H05. | [rapport](rapports/10-design-maquettes.md) |
+| 1 | 2026-12-07 07:28 | Recette n° 1 | Claude Code / CLOUD | #5 (00424d6), 0ff77de, 8880a74 | VALIDÉE AVEC RÉSERVES | Clone propre : lint, typage, 64 Vitest, build, 59 Playwright verts ; 96 pages extrêmes et vides sans débordement ni violation axe ; parcours d'escalade au clavier refait. Interface jugée professionnelle, intuitive et moderne. Réserves mineures D1 à D6 (cadrage du graphe, liserés, heure « AM », accord, « En dév. », données fictives) ; 11 choix d'écran listés pour H05. | [rapport](rapports/10-design-maquettes.recette.md) |
+| — | 2026-12-07 10:26 | Fusion | Claude Code / CLOUD (agent de recette) | #5 | bloquée | Non fusionnée : conflit avec `main` après la fusion de S-02 (#3) sur `.github/workflows/ci.yml` et `docs/DEVELOPPEMENT.md` ; CI non relancée sur la tête de la PR. À faire : passe 2 de mise à jour (fusion de `main`, jobs `integration` et `web` gardés, CI verte), recette n° 2 limitée à la résolution, puis fusion. H05 examinable dès maintenant. | [rapport](rapports/10-design-maquettes.recette.md) |
