@@ -63,7 +63,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ⬜ À faire | |
-| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🟡 En recette | #10 |
+| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | #10 |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
 ## Phase D — Agents (sessions 17 à 21)
@@ -214,6 +214,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 56f7a6b, d32c21c, 1bf2935, 1028929, 44d9852, 4cd4776, #10 | terminée | Proxy de sortie mitmproxy 12.3.1 (image officielle épinglée) + addon : jeton par passe, domaines par passe, IP et ports refusés, injection d'en-têtes par passe et par domaine, journal des refus ; runner par SDK Docker (réseau interne par passe, uid 1000, aucune capacité, racine en lecture seule, quotas, suppression garantie, mode réduit) ; images Python et Node ; ADR 0008. 133 tests unitaires + 17 d'intégration Docker réels, CI 6/6 verte. Rootless non vérifié. | [rapport](rapports/15-bac-a-sable.md) |
 | 1 | 2026-12-07 21:14 | Recette n° 1 | Claude Code / CLOUD | #10 (4cd4776), d2092a1, e934728 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 621 tests (17 d'intégration Docker réels), couverture `bac_a_sable` 97 %, CI 6/6 ; scénarios de sécurité de la PR et 16 attaques supplémentaires (URL absolue et HTTP clair dans un tunnel, métadonnées cloud, IPv6 mappée, DNS externe, socket brut, proxy sans authentification) en échec pour l'attaquant. **Fusion différée** : S-07 fusionnée pendant la recette, d'où des conflits (`pyproject.toml`, `uv.lock`, `DEVELOPPEMENT.md`) et un ADR 0008 en double ; correction requise (intégrer `main`, renuméroter l'ADR). Réserves : R1 secret injecté aussi en HTTP clair (port 80), à corriger avant tout vrai secret (17, 19, 20) ; R3 plafond de passes par verrou local au processus ; R4 Dockerfiles non constructibles en cloud (apt en HTTP). | [rapport](rapports/15-bac-a-sable.recette.md) |
+| 2 | 2026-12-07 21:29 | Correction n° 1 | Claude Code / CLOUD | #10 | en cours | Passe ouverte : intégration de `main`, ADR renuméroté 0009, R1 (aucun secret en HTTP clair), R3, R4. | [rapport](rapports/15-bac-a-sable.md) |
+
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
