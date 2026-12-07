@@ -171,3 +171,53 @@ Juste avant la fusion (`docs/PROCESSUS.md` §7), la PR n'est plus fusionnable : 
 
 1. Passe 2 de mise à jour de la branche (agent de correction), puis recette n° 2 limitée à la résolution du conflit, puis fusion et mise à jour de `ROADMAP.md` et du `README.md` sur `main`.
 2. **Jalon H05** : le porteur examine les captures et tranche les choix ci-dessus ; la session 11 démarre après H05 (et la session 09).
+
+# Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| PR | #5 |
+| Commit recetté | `f5ade00` (dernier commit de code `5f77f6f`) |
+| Date | 2026-12-07 |
+| Environnement | `CLOUD` |
+| Agent de recette | Session distincte de celles du développement et de la correction : oui (même agent que la recette n° 1, qui n'a ni développé ni corrigé) |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+Périmètre, conformément au journal : résolution du conflit avec `main`, non-régression de la CI des sessions 02 et 03, réserves levées par la passe 2 (D6 et typographie). Le fond a été recetté à la recette n° 1.
+
+## Commandes rejouées
+
+```bash
+git merge-tree --write-tree origin/main HEAD          # aucun conflit ; GitHub : mergeable = true
+git diff origin/main...HEAD -- .github/workflows/ci.yml docs/DEVELOPPEMENT.md
+                                                      # ajouts seuls : job web, NODE_VERSION, ligne web du tableau,
+                                                      # lien ADR 0005 ; jobs ruff, mypy, pytest, integration, gitleaks inchangés
+# Clone propre de f5ade00, Node 22.23.5, pnpm 12.26.0
+cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck   # code 0
+pnpm test                                             # 64 tests, 0 échec
+pnpm build                                            # code 0
+PW_CHROMIUM_PATH=<Chromium préinstallé> pnpm test:e2e --trace off       # 59 tests, 0 échec, 48 captures
+# Essai ciblé de la recette (vite preview) : pages introuvables et scénario extrême
+```
+
+CI sur `f5ade00` : 6 jobs verts (ruff, mypy, pytest, integration, gitleaks, web).
+
+## Vérifications
+
+| # | Point | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | Conflit résolu, PR fusionnable | ✅ | `merge-tree` sans conflit ; `mergeable: true` |
+| 2 | Non-régression CI de S-02 et S-03 | ✅ | Job `integration` (PostgreSQL, Temporal) présent et vert ; diff de `ci.yml` limité à des ajouts |
+| 3 | ADR web renuméroté `0005` (la `0002` est prise par S-02) | ✅ | `docs/adr/0005-outillage-web.md` ; plus aucune référence à `0002-outillage-web` hors rapport de recette n° 1 (historique) ; `ci.yml`, `DEVELOPPEMENT.md`, `web/README.md` à jour |
+| 4 | Périmètre : seuls `web/`, `ci.yml`, `DEVELOPPEMENT.md`, ADR 0005 et rapports | ✅ | `git diff --name-only origin/main...HEAD` ; ni `ROADMAP.md` ni `README.md` ; rapport de recette n° 1 non modifié par la correction |
+| 5 | D6 levée | ✅ | En-tête « 20 sessions dont 1 abandonnée · 32 % des sessions utiles fusionnées », « 6 sessions fusionnées sur 19 (hors abandonnées) » ; scénario extrême : « Passes en cours (35) » cohérent avec les sessions actives (test ajouté dans `api.test.ts`) ; pages « Escalade introuvable » et « Session 999 introuvable » avec liens « Toutes les escalades » / « Toutes les sessions » |
+| 6 | Typographie levée | ✅ | Espaces insécables avant « : ? ; » et dans les guillemets ; titre « Numérotation des factures : / par année ou continue ? » ne coupe plus avant les deux-points (capture régénérée) ; règle ESLint `no-irregular-whitespace` réglée pour les accepter dans les chaînes |
+| 7 | Accessibilité et captures | ✅ | 59 tests Playwright (axe-core sur 48 écrans) verts en local et en CI |
+
+## Réserves maintenues
+
+D1 à D5 (cadrage du graphe, liserés des cartes de défauts, heure « AM », accord de la confirmation d'abandon, « En dév. ») restent ouvertes, comme convenu : finitions ou décisions du porteur au jalon H05. Les 11 choix d'écran listés à la recette n° 1 sont inchangés. La branche `captures/10-design-maquettes` est à garder jusqu'à H05.
+
+## Conclusion
+
+Fusionnable : conflit résolu sans régression, CI verte, réserves D6 et typographie levées. Le jalon H05 ne bloque pas la fusion de S-10 ; il conditionne seulement le démarrage de S-11.
