@@ -68,6 +68,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run lint-imports --no-cache
       - run: uv run pytest
+      # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
+      - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
 
   gitleaks:
     name: gitleaks (recherche de secrets)
