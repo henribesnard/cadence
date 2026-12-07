@@ -63,7 +63,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ⬜ À faire | |
-| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🟡 En recette | #10 |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
 ## Phase D — Agents (sessions 17 à 21)
@@ -204,7 +204,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/15-bac-a-sable.md) |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 56f7a6b, d32c21c, 1bf2935, 1028929, 44d9852, 4cd4776, #10 | terminée | Proxy de sortie mitmproxy 12.3.1 (image officielle épinglée) + addon : jeton par passe, domaines par passe, IP et ports refusés, injection d'en-têtes par passe et par domaine, journal des refus ; runner par SDK Docker (réseau interne par passe, uid 1000, aucune capacité, racine en lecture seule, quotas, suppression garantie, mode réduit) ; images Python et Node ; ADR 0008. 133 tests unitaires + 17 d'intégration Docker réels, CI 6/6 verte. Rootless non vérifié. | [rapport](rapports/15-bac-a-sable.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
