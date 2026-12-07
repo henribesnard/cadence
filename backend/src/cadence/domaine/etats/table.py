@@ -151,11 +151,11 @@ def _premiere_recette(s: Session, e: CreneauLibre) -> bool:
 
 
 def _correction_ok(s: Session, e: CreneauLibre) -> bool:
-    return _lancement_ok(s, e) and not s.plafond_recettes_depasse
+    return _lancement_ok(s, e) and not s.plafond_recettes_atteint
 
 
 def _correction_plafond(s: Session, e: CreneauLibre) -> bool:
-    return _lancement_ok(s, e) and s.plafond_recettes_depasse
+    return _lancement_ok(s, e) and s.plafond_recettes_atteint
 
 
 def _agent_bloque(s: Session, e: PasseTerminee) -> bool:
@@ -225,13 +225,13 @@ def _verdict(valeur: Verdict) -> Garde:
 
 
 def _refus_sous_plafond(s: Session, e: VerdictRendu) -> bool:
-    """RG-05 : le refus reste dans le plafond de recettes refusées."""
-    return _verdict(Verdict.REFUSEE)(s, e) and s.nb_recettes_refusees + 1 <= s.recettes_max
+    """RG-05 : le refus n'atteint pas le plafond de recettes refusées."""
+    return _verdict(Verdict.REFUSEE)(s, e) and s.nb_recettes_refusees + 1 < s.recettes_max
 
 
-def _refus_au_dela_du_plafond(s: Session, e: VerdictRendu) -> bool:
-    """RG-05 : refus au-delà du plafond → escalade."""
-    return _verdict(Verdict.REFUSEE)(s, e) and s.nb_recettes_refusees + 1 > s.recettes_max
+def _refus_au_plafond(s: Session, e: VerdictRendu) -> bool:
+    """RG-05 : le refus atteint le plafond (3e par défaut) → escalade."""
+    return _verdict(Verdict.REFUSEE)(s, e) and s.nb_recettes_refusees + 1 >= s.recettes_max
 
 
 def _fusion_conflit(_s: Session, e: ConditionsFusionEvaluees) -> bool:
@@ -250,11 +250,13 @@ def _decision_non_consignee(_s: Session, e: ReponseHumaine) -> bool:
     return not e.decision_consignee
 
 
-def _reprise(avant: Etat, plafond: bool | None = None) -> Garde:
+def _reprise(avant: Etat, plafond: bool | None = None, mise_a_jour: bool | None = None) -> Garde:
     def garde(s: Session, e: ReponseHumaine) -> bool:
         if not e.decision_consignee or s.etat_avant_blocage is not avant:
             return False
-        return plafond is None or s.plafond_recettes_depasse == plafond
+        if mise_a_jour is not None and (s.derniere_passe is TypePasse.MISE_A_JOUR) != mise_a_jour:
+            return False
+        return plafond is None or s.plafond_recettes_atteint == plafond
 
     return garde
 
@@ -325,7 +327,15 @@ def _lancement_refuse_ligne(source: Etat) -> Transition:
 
 
 def _sorties_communes(source: Etat, passe_possible: bool) -> list[Transition]:
-    """Abandon et blocage, accessibles depuis tout état non final (sauf blocage depuis BLOQUEE)."""
+    """Abandon et blocage, accessibles depuis tout état non final.
+
+    Pas de `BlocageDemande` depuis `BLOQUEE` (choix délibéré) : la session attend déjà une
+    réponse humaine et la table ne suit qu'une escalade à la fois. Empiler un second motif
+    ferait reprendre la session à la première réponse, l'autre restant ouverte. L'événement
+    lève donc `TransitionInterdite`, que le pilotage transforme en escalade technique
+    (`spec` § 3.4) : le changement de spécification est rattaché par un humain à l'escalade
+    en cours, jamais ignoré en silence.
+    """
     escalade = CreerEscalade(CategorieEscalade.VALIDATION_PLAN, "changement de spécification")
     lignes: list[Transition] = []
     if passe_possible:
@@ -484,7 +494,7 @@ TABLE: tuple[Transition, ...] = (
         _REC,
         VerdictRendu,
         "refusee-plafond",
-        _refus_au_dela_du_plafond,
+        _refus_au_plafond,
         _BLO,
         (_ESCALADE_PLAFOND,),
         (Effet.RAZ_ECHECS, Effet.INCREMENTER_REFUS, Effet.MEMORISER_A_CORRIGER),
@@ -543,7 +553,25 @@ TABLE: tuple[Transition, ...] = (
     ),
     _t(_BLO, ReponseHumaine, "reprise-planifiee", _reprise(_P), _P, (), _REPRISE),
     _t(_BLO, ReponseHumaine, "reprise-prete", _reprise(_PR), _PR, (), _REPRISE),
-    _t(_BLO, ReponseHumaine, "reprise-developpement", _reprise(_DEV), _PR, (), _REPRISE),
+    _t(
+        _BLO,
+        ReponseHumaine,
+        "reprise-developpement",
+        _reprise(_DEV, mise_a_jour=False),
+        _PR,
+        (),
+        _REPRISE,
+    ),
+    # Une passe de mise à jour interrompue reprend en mise à jour (créneau suivant).
+    _t(
+        _BLO,
+        ReponseHumaine,
+        "reprise-mise-a-jour",
+        _reprise(_DEV, mise_a_jour=True),
+        _DEV,
+        (),
+        _REPRISE,
+    ),
     _t(_BLO, ReponseHumaine, "reprise-recette", _reprise(_REC), _REC, (), _REPRISE),
     _t(
         _BLO,

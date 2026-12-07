@@ -62,7 +62,11 @@ class CategorieEscalade(StrEnum):
 
 
 RECETTES_REFUSEES_MAX_DEFAUT = 3
-"""RG-05 : au plus 3 recettes refusées avant escalade (réglable par projet)."""
+"""RG-05 : au plus 3 recettes refusées ; la 3e déclenche l'escalade (réglable par projet).
+
+Lecture du § 2.6 (« 3 recettes refusées sur une session → BLOQUÉE ») retenue par le pilote
+le 2026-12-07 : il n'y a jamais de 4e recette tant qu'un humain n'a pas décidé.
+"""
 
 ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT = 2
 """RG-06 : deux échecs techniques consécutifs → changement d'agent."""
@@ -95,9 +99,9 @@ class Session:
         return self.etat in ETATS_FINAUX
 
     @property
-    def plafond_recettes_depasse(self) -> bool:
-        """RG-05 : plus de `recettes_max` recettes refusées."""
-        return self.nb_recettes_refusees > self.recettes_max
+    def plafond_recettes_atteint(self) -> bool:
+        """RG-05 : `recettes_max` recettes refusées ou plus : plus de correction sans décision."""
+        return self.nb_recettes_refusees >= self.recettes_max
 
 
 class TransitionInterdite(Exception):

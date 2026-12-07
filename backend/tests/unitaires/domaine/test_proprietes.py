@@ -5,7 +5,7 @@ session ; les événements refusés (`TransitionInterdite`) laissent la session 
 Propriétés vérifiées à chaque pas :
 
 - aucune séquence ne fait sortir d'un état final ;
-- RG-05 : jamais de passe de correction au-delà du plafond de recettes refusées ;
+- RG-05 : jamais de passe de correction une fois le plafond de recettes refusées atteint ;
 - RG-06 : jamais plus de trois échecs consécutifs, jamais de relance après le troisième,
   changement d'agent dès le deuxième ;
 - RG-07 : aucune passe lancée sans budget ; RG-12 : aucune hors réparation si `main` est rouge ;
@@ -173,12 +173,13 @@ def test_aucune_sequence_ne_sort_d_un_etat_final(data: st.DataObject, depart: Se
 
 @given(st.data(), sessions_initiales)
 def test_rg05_plafond_de_recettes_refusees(data: st.DataObject, depart: Session) -> None:
-    """RG-05 : aucune correction lancée au-delà du plafond ; au-delà, la session est bloquée."""
+    """RG-05 : aucune correction une fois le plafond atteint ; la session est alors bloquée."""
     for _avant, _e, apres, actions in _derouler(data, depart):
         if LancerPasse(TypePasse.CORRECTION) in actions:
-            assert apres.nb_recettes_refusees <= apres.recettes_max
-        assert not (apres.etat is Etat.A_CORRIGER and apres.plafond_recettes_depasse)
-        if apres.plafond_recettes_depasse:
+            assert apres.nb_recettes_refusees < apres.recettes_max
+        assert apres.nb_recettes_refusees <= apres.recettes_max
+        assert not (apres.etat is Etat.A_CORRIGER and apres.plafond_recettes_atteint)
+        if apres.plafond_recettes_atteint:
             assert apres.etat in (Etat.BLOQUEE, *ETATS_FINAUX)
 
 

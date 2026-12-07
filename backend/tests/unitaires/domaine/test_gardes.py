@@ -128,10 +128,11 @@ def test_rg04_conflit_renvoie_en_mise_a_jour() -> None:
 # --- RG-05 --------------------------------------------------------------------------
 
 
-def test_rg05_quatrieme_recette_refusee_bloque_et_escalade() -> None:
-    """RG-05 : au plus 3 recettes refusées ; la 4e met la session en BLOQUEE avec escalade."""
+def test_rg05_troisieme_recette_refusee_bloque_et_escalade() -> None:
+    """RG-05 (§ 2.6) : la 3e recette refusée met la session en BLOQUEE avec escalade ;
+    jamais de 4e recette sans décision humaine."""
     s = en_recette()
-    for _ in range(3):
+    for _ in range(2):
         s = appliquer(s, verdict(Verdict.REFUSEE)).session
         assert s.etat is Etat.A_CORRIGER
         s = appliquer(s, creneau()).session
@@ -139,13 +140,17 @@ def test_rg05_quatrieme_recette_refusee_bloque_et_escalade() -> None:
         s = appliquer(s, creneau()).session
     resultat = appliquer(s, verdict(Verdict.REFUSEE))
     assert resultat.session.etat is Etat.BLOQUEE
-    assert resultat.session.nb_recettes_refusees == 4
+    assert resultat.session.nb_recettes_refusees == 3
     assert resultat.transition.endswith("refusee-plafond")
+    with pytest.raises(TransitionInterdite):
+        appliquer(resultat.session, creneau())
 
 
 def test_rg05_plafond_reglable() -> None:
-    s = en_recette(recettes_max=1, nb_recettes_refusees=1)
+    s = en_recette(recettes_max=1)
     assert appliquer(s, verdict(Verdict.REFUSEE)).session.etat is Etat.BLOQUEE
+    s = en_recette(recettes_max=5, nb_recettes_refusees=3)
+    assert appliquer(s, verdict(Verdict.REFUSEE)).session.etat is Etat.A_CORRIGER
 
 
 # --- RG-06 --------------------------------------------------------------------------

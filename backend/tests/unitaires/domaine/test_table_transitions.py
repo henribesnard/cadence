@@ -49,6 +49,7 @@ from cadence.domaine.etats.modele import (
     Etat,
     EtatCompteRendu,
     Session,
+    TransitionInterdite,
     TypePasse,
     Verdict,
 )
@@ -296,19 +297,19 @@ CAS: list[Cas] = [
     ),
     Cas(
         "EN_RECETTE/VerdictRendu/refusee",
-        en_recette(nb_recettes_refusees=2),
+        en_recette(nb_recettes_refusees=1),
         verdict(Verdict.REFUSEE, criteres_bloquants_en_echec=2),
         COR,
         (),
-        lambda s: s.nb_recettes_refusees == 3,
+        lambda s: s.nb_recettes_refusees == 2,
     ),
     Cas(
         "EN_RECETTE/VerdictRendu/refusee-plafond",
-        en_recette(nb_recettes_refusees=3),
+        en_recette(nb_recettes_refusees=2),
         verdict(Verdict.REFUSEE),
         Etat.BLOQUEE,
         (ESC_PLAFOND,),
-        lambda s: s.nb_recettes_refusees == 4 and s.etat_avant_blocage is COR,
+        lambda s: s.nb_recettes_refusees == 3 and s.etat_avant_blocage is COR,
     ),
     Cas(
         "EN_RECETTE/PasseEchouee/echec-relance",
@@ -394,7 +395,7 @@ CAS: list[Cas] = [
     # --- A_CORRIGER (RG-05) ---
     Cas(
         "A_CORRIGER/CreneauLibre/correction",
-        session(COR, nb_recettes_refusees=3),
+        session(COR, nb_recettes_refusees=2),
         creneau(),
         DEV,
         (LancerPasse(TypePasse.CORRECTION),),
@@ -477,11 +478,23 @@ CAS: list[Cas] = [
     ),
     Cas(
         "BLOQUEE/ReponseHumaine/reprise-developpement",
-        _bloquee(DEV, echecs_consecutifs=3),
+        _bloquee(DEV, echecs_consecutifs=3, derniere_passe=TypePasse.CORRECTION),
         ReponseHumaine(True),
         Etat.PRETE,
         (),
         lambda s: s.echecs_consecutifs == 0,
+    ),
+    Cas(
+        "BLOQUEE/ReponseHumaine/reprise-mise-a-jour",
+        _bloquee(DEV, echecs_consecutifs=3, derniere_passe=TypePasse.MISE_A_JOUR),
+        ReponseHumaine(True),
+        DEV,
+        (),
+        lambda s: (
+            s.echecs_consecutifs == 0
+            and s.passe_en_cours is None
+            and s.derniere_passe is TypePasse.MISE_A_JOUR
+        ),
     ),
     Cas(
         "BLOQUEE/ReponseHumaine/reprise-recette",
@@ -501,7 +514,7 @@ CAS: list[Cas] = [
     ),
     Cas(
         "BLOQUEE/ReponseHumaine/reprise-correction-plafond",
-        _bloquee(COR, nb_recettes_refusees=4),
+        _bloquee(COR, nb_recettes_refusees=3),
         ReponseHumaine(True),
         COR,
         (),
@@ -542,3 +555,16 @@ def test_tout_etat_non_final_peut_etre_abandonne() -> None:
     """`spec` § 2.2 : ABANDONNEE est accessible depuis tout état non final."""
     sources = {t.source for t in TABLE if t.evenement is Abandon}
     assert sources == {e for e in Etat if e not in (Etat.FUSIONNEE, Etat.ABANDONNEE)}
+
+
+def test_reprise_d_une_mise_a_jour_relance_une_mise_a_jour() -> None:
+    """Réserve 4 de la recette n° 1 : après blocage, une mise à jour reprend en mise à jour."""
+    bloquee = _bloquee(DEV, echecs_consecutifs=3, derniere_passe=TypePasse.MISE_A_JOUR)
+    reprise = appliquer(bloquee, ReponseHumaine(True)).session
+    assert appliquer(reprise, creneau()).actions == (LancerPasse(TypePasse.MISE_A_JOUR),)
+
+
+def test_blocage_d_une_session_deja_bloquee_est_interdit() -> None:
+    """Choix délibéré : une seule escalade suivie à la fois ; le pilotage escalade l'erreur."""
+    with pytest.raises(TransitionInterdite, match="BlocageDemande"):
+        appliquer(_bloquee(DEV), BlocageDemande("spec"))
