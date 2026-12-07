@@ -1,0 +1,145 @@
+"""Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.client import Client, WorkflowHandle
+from temporalio.worker import Worker
+
+from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
+from cadence.github.faux_depot import FauxDepot
+from cadence.persistance.identifiants import uuid7
+from cadence.persistance.modeles import Evenement, Passe, Projet, Session
+from cadence.persistance.repositories import ProjetRepository, SessionRepository
+from cadence.pilotage.projet import ProjetWorkflow
+from cadence.pilotage.regles import id_projet
+from cadence.pilotage.types import BilanProjet, EntreeProjet, Reglages
+from cadence.pilotage.worker import activites_du_pilotage, creer_worker
+
+REGLAGES_ESSAI = Reglages(
+    fenetre_suivi=timedelta(0),
+    intervalle_suivi=timedelta(minutes=10),
+)
+"""Observation instantanée des passes simulées ; minuteries en temps simulé."""
+
+
+@dataclass(frozen=True)
+class SessionJouet:
+    numero: str
+    nom: str
+    dependances: tuple[str, ...] = ()
+    fichiers: tuple[str, ...] = ()
+
+
+async def creer_projet(
+    fabrique: async_sessionmaker[AsyncSession], sessions: Sequence[SessionJouet]
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Crée en base un projet et ses sessions (état `PLANIFIEE`) ; rend (projet, organisation)."""
+    organisation = uuid7()
+    async with fabrique() as bd, bd.begin():
+        projet = await ProjetRepository(bd, organisation).ajouter(
+            Projet(nom="Projet jouet", depot="exemple/projet-jouet", etat="EXECUTION")
+        )
+        depot_sessions = SessionRepository(bd, organisation)
+        identifiants: dict[str, uuid.UUID] = {}
+        for s in sessions:
+            ligne = await depot_sessions.ajouter(
+                Session(
+                    projet_id=projet.id,
+                    numero=s.numero,
+                    nom=s.nom,
+                    fichiers_declares=list(s.fichiers),
+                )
+            )
+            identifiants[s.numero] = ligne.id
+        for s in sessions:
+            for d in s.dependances:
+                await depot_sessions.ajouter_dependance(identifiants[s.numero], identifiants[d])
+    return projet.id, organisation
+
+
+@dataclass
+class Banc:
+    """Banc d'essai : client Temporal, base, faux dépôt et agent simulé.
+
+    Le client est celui de l'environnement de test à temps contrôlé du SDK
+    (`WorkflowEnvironment.client`) ou celui du serveur de développement (compose).
+    """
+
+    client: Client
+    fabrique: async_sessionmaker[AsyncSession]
+    scenario: Scenario = field(default_factory=Scenario)
+    file: str = field(default_factory=lambda: f"essai-pilotage-{uuid.uuid4().hex}")
+
+    def __post_init__(self) -> None:
+        self.depot = FauxDepot()
+        self.adaptateur = AdaptateurSimule(self.depot, self.scenario)
+
+    def worker(self) -> Worker:
+        activites = activites_du_pilotage(
+            self.fabrique, self.depot, {AdaptateurSimule.nom: self.adaptateur}
+        )
+        return creer_worker(self.client, self.file, activites)
+
+    async def demarrer(
+        self,
+        projet_id: uuid.UUID,
+        organisation_id: uuid.UUID,
+        reglages: Reglages = REGLAGES_ESSAI,
+        **options: Any,
+    ) -> WorkflowHandle[ProjetWorkflow, BilanProjet]:
+        return await self.client.start_workflow(
+            ProjetWorkflow.run,
+            EntreeProjet(
+                projet_id=projet_id,
+                organisation_id=organisation_id,
+                depot=self.depot.nom,
+                reglages=reglages,
+                **options,
+            ),
+            id=id_projet(projet_id),
+            task_queue=self.file,
+        )
+
+
+async def evenements(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[tuple[str | None, Evenement]]:
+    """Journal du projet dans l'ordre des identifiants, avec le numéro de session."""
+    async with fabrique() as bd:
+        lignes = await bd.execute(
+            select(Session.numero, Evenement)
+            .outerjoin(Session, Session.id == Evenement.session_id)
+            .where(Evenement.projet_id == projet_id)
+            .order_by(Evenement.id)
+        )
+        return [(numero, evenement) for numero, evenement in lignes.all()]
+
+
+async def passes(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[tuple[str, Passe]]:
+    """Passes du projet, par session puis numéro de passe."""
+    async with fabrique() as bd:
+        lignes = await bd.execute(
+            select(Session.numero, Passe)
+            .join(Session, Session.id == Passe.session_id)
+            .where(Session.projet_id == projet_id)
+            .order_by(Session.numero, Passe.numero)
+        )
+        return [(numero, passe) for numero, passe in lignes.all()]
+
+
+async def etats_sessions(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> dict[str, str]:
+    async with fabrique() as bd:
+        lignes = await bd.execute(
+            select(Session.numero, Session.etat).where(Session.projet_id == projet_id)
+        )
+        return {numero: etat for numero, etat in lignes.all()}

@@ -40,6 +40,21 @@ Tout est décrit dans `infra/docker-compose.dev.yml` (projet `cadence`, ports li
 
 La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le Makefile fournit les valeurs de développement ; un fichier `.env` à la racine les remplace. Une variable obligatoire absente arrête le worker et les migrations avec un message qui la nomme.
 
+## Pilotage : workflows et agent simulé
+
+Les workflows `ProjetWorkflow`, `SessionWorkflow` et `PasseWorkflow` (`backend/src/cadence/pilotage/`) pilotent un projet avec l'adaptateur `simule` et un faux dépôt en mémoire ; choix et limites dans [`adr/0007-workflows-de-pilotage.md`](adr/0007-workflows-de-pilotage.md).
+
+```bash
+cd backend
+uv run pytest tests/integration/pilotage   # projet jouet, scénarios, redémarrage du worker, rejeu
+uv run pytest tests/unitaires/pilotage --no-cov   # règles pures, faux dépôt, agent simulé
+```
+
+- Les scénarios tournent en **temps simulé** dans l'environnement de test du SDK (`WorkflowEnvironment.start_time_skipping()`) : le délai maximal de 3 h d'une passe prend quelques secondes. Le binaire du serveur de test est téléchargé au premier lancement depuis `temporal.download`.
+- Les tests de redémarrage du worker utilisent le serveur Temporal du compose (`make infra-up`).
+- Chaque test du pilotage crée sa propre base, migrée puis supprimée.
+- `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker (GitHub réel en session 14).
+
 ## Commandes utiles (depuis `backend/`)
 
 | Commande | Rôle |
@@ -63,7 +78,7 @@ La configuration du service (`CADENCE_*`) est décrite dans `.env.example`. Le M
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
-| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 %) |
+| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 | `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
 

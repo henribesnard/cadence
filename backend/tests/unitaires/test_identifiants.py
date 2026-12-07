@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from cadence.persistance import identifiants
-from cadence.persistance.identifiants import horodatage_uuid7, uuid7
+from cadence.persistance.identifiants import horodatage_uuid7, uuid7, uuid7_depuis
 
 
 def test_version_et_variante() -> None:
@@ -44,3 +44,16 @@ def test_debordement_du_compteur(monkeypatch: pytest.MonkeyPatch) -> None:
     suivant = uuid7()
     # Compteur épuisé : on passe à la milliseconde suivante plutôt que de reboucler.
     assert horodatage_uuid7(suivant) == 7_001
+
+
+def test_uuid7_depuis_est_deterministe_et_ordonne() -> None:
+    """Identifiant calculé par un workflow : mêmes champs, même UUID ; compteur croissant."""
+    premier = uuid7_depuis(1_700_000_000_000, 1, 12345)
+    assert premier == uuid7_depuis(1_700_000_000_000, 1, 12345)
+    assert premier.version == 7
+    assert premier.variant == uuid.RFC_4122
+    assert horodatage_uuid7(premier) == 1_700_000_000_000
+    assert premier < uuid7_depuis(1_700_000_000_000, 2, 0) < uuid7_depuis(1_700_000_000_001, 0, 0)
+    # Champs trop larges : tronqués à leur taille, sans déborder sur les bits voisins.
+    debordement = uuid7_depuis(1_700_000_000_000, 0x1FFF, (1 << 70) - 1)
+    assert debordement.version == 7 and debordement.variant == uuid.RFC_4122

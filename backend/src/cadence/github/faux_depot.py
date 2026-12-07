@@ -1,0 +1,223 @@
+"""Faux dépôt Git/GitHub en mémoire : la source des faits en attendant la session 14.
+
+Il tient ce que l'Orchestrateur lit sur GitHub pour décider (`spec` § 2.5, 3.4) : branches,
+commits (auteur et fichiers), PR, état de la CI, nombre de tests, conflit avec `main`. Les
+agents simulés y poussent leurs commits ; les activités de pilotage y lisent les faits.
+
+Ce n'est **pas** un mécanisme de production : l'état vit dans la mémoire du processus du
+worker et disparaît avec lui. La session 14 le remplace par le client GitHub App.
+
+Chaque opération qui modifie le dépôt est idempotente quand une activité Temporal peut la
+rejouer (création de branche, ouverture de PR, fusion) et reçoit un numéro de séquence
+global croissant : l'ordre réel des opérations reste lisible dans `journal`.
+"""
+
+import hashlib
+import uuid
+from dataclasses import dataclass, field
+
+SUFFIXE_RAPPORT_RECETTE = ".recette.md"
+
+
+def _est_rapport(chemin: str, numero: str, recette: bool) -> bool:
+    prefixe = f"rapports/{numero}-"
+    if not chemin.startswith(prefixe) or "/" in chemin[len(prefixe) :]:
+        return False
+    return chemin.endswith(".md") and chemin.endswith(SUFFIXE_RAPPORT_RECETTE) == recette
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    auteur: str
+    fichiers: tuple[str, ...]
+    passe_id: uuid.UUID | None
+    sequence: int
+
+    @property
+    def touche_au_code(self) -> bool:
+        """Le commit modifie autre chose qu'un rapport de recette.
+
+        Un commit sans fichier (fusion de `main` sans résolution) ne touche pas au code.
+        """
+        return any(
+            not (f.startswith("rapports/") and f.endswith(SUFFIXE_RAPPORT_RECETTE))
+            for f in self.fichiers
+        )
+
+
+@dataclass
+class Branche:
+    nom: str
+    base: str
+    nb_tests: int
+    commits: list[Commit] = field(default_factory=list)
+    pr_numero: int | None = None
+    pr_prete: bool = False
+    ci_verte: bool = False
+    conflit: bool = False
+    fusionnee: bool = False
+    sha_fusion: str | None = None
+    sequence_verdict: int | None = None
+    non_verifies_pr: tuple[str, ...] = ()
+
+    @property
+    def fichiers(self) -> tuple[str, ...]:
+        """Fichiers modifiés par la branche (diff de la PR), sans doublon, triés."""
+        return tuple(sorted({f for c in self.commits for f in c.fichiers}))
+
+
+@dataclass(frozen=True)
+class FaitsPasse:
+    """Faits lus sur le dépôt à la fin d'une passe (`spec` § 2.5)."""
+
+    pr_presente: bool
+    pr_numero: int | None
+    ci_verte: bool
+    rapport_present: bool
+    fichiers_branche: tuple[str, ...]
+    fichiers_passe: tuple[str, ...]
+    nb_tests_avant: int
+    nb_tests_apres: int
+    non_verifies_pr: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FaitsFusion:
+    """Faits revérifiés juste avant la fusion (RG-04)."""
+
+    ci_verte: bool
+    verdict_sur_dernier_commit_de_code: bool
+    rapports_presents: bool
+    conflit: bool
+
+
+class BrancheInconnue(KeyError):
+    """Opération sur une branche absente du faux dépôt."""
+
+
+class FauxDepot:
+    """Dépôt en mémoire : `main`, branches de session, PR et CI."""
+
+    def __init__(self, nom: str = "exemple/projet-jouet", nb_tests_main: int = 10) -> None:
+        self.nom = nom
+        self.nb_tests_main = nb_tests_main
+        self.ci_main_verte = True
+        self.sha_main = self._sha("main", 0)
+        self.branches: dict[str, Branche] = {}
+        self.journal: list[tuple[int, str, str]] = []
+        self._sequence = 0
+        self._prochaine_pr = 1
+
+    # --- Outils ---------------------------------------------------------------------
+
+    @staticmethod
+    def _sha(*parties: object) -> str:
+        return hashlib.sha1(  # noqa: S324 (empreinte factice, pas de sécurité)
+            "|".join(str(p) for p in parties).encode()
+        ).hexdigest()
+
+    def _suivant(self, type_operation: str, branche: str) -> int:
+        self._sequence += 1
+        self.journal.append((self._sequence, type_operation, branche))
+        return self._sequence
+
+    def branche(self, nom: str) -> Branche:
+        try:
+            return self.branches[nom]
+        except KeyError:
+            raise BrancheInconnue(nom) from None
+
+    # --- Écritures (agents et Orchestrateur) ------------------------------------------
+
+    def creer_branche(self, nom: str) -> Branche:
+        """Crée la branche depuis `main` ; sans effet si elle existe déjà."""
+        if nom not in self.branches:
+            self.branches[nom] = Branche(nom, base=self.sha_main, nb_tests=self.nb_tests_main)
+            self._suivant("branche", nom)
+        return self.branches[nom]
+
+    def pousser(
+        self,
+        nom: str,
+        auteur: str,
+        fichiers: tuple[str, ...],
+        passe_id: uuid.UUID | None = None,
+        nb_tests: int | None = None,
+        ci_verte: bool = True,
+    ) -> Commit:
+        """Ajoute un commit sur la branche ; la CI de la tête prend la valeur donnée."""
+        branche = self.creer_branche(nom)
+        sequence = self._suivant("commit", nom)
+        commit = Commit(
+            self._sha(nom, sequence, auteur, fichiers), auteur, fichiers, passe_id, sequence
+        )
+        branche.commits.append(commit)
+        branche.ci_verte = ci_verte
+        if nb_tests is not None:
+            branche.nb_tests = nb_tests
+        return commit
+
+    def ouvrir_pr(self, nom: str, non_verifies: tuple[str, ...] = ()) -> int:
+        """Ouvre la PR brouillon de la branche (idempotent) ; renvoie son numéro."""
+        branche = self.branche(nom)
+        if branche.pr_numero is None:
+            branche.pr_numero = self._prochaine_pr
+            self._prochaine_pr += 1
+            self._suivant("pr", nom)
+        branche.non_verifies_pr = tuple(sorted({*branche.non_verifies_pr, *non_verifies}))
+        return branche.pr_numero
+
+    def passer_pr_prete(self, nom: str) -> None:
+        self.branche(nom).pr_prete = True
+
+    def enregistrer_verdict(self, nom: str) -> None:
+        """La recette a déposé son verdict après son dernier commit."""
+        self.branche(nom).sequence_verdict = self._suivant("verdict", nom)
+
+    def marquer_conflit(self, nom: str, conflit: bool = True) -> None:
+        self.branche(nom).conflit = conflit
+
+    def fusionner(self, nom: str) -> str:
+        """Fusion par squash dans `main` (idempotent) ; renvoie l'empreinte du commit."""
+        branche = self.branche(nom)
+        if branche.sha_fusion is None:
+            sequence = self._suivant("fusion", nom)
+            branche.fusionnee = True
+            branche.sha_fusion = self._sha("main", sequence, nom)
+            self.sha_main = branche.sha_fusion
+            self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
+        return branche.sha_fusion
+
+    # --- Lectures (faits) ---------------------------------------------------------------
+
+    def faits_passe(self, nom: str, numero: str, passe_id: uuid.UUID) -> FaitsPasse:
+        branche = self.creer_branche(nom)
+        fichiers_passe = sorted(
+            {f for c in branche.commits if c.passe_id == passe_id for f in c.fichiers}
+        )
+        return FaitsPasse(
+            pr_presente=branche.pr_numero is not None,
+            pr_numero=branche.pr_numero,
+            ci_verte=branche.ci_verte,
+            rapport_present=any(_est_rapport(f, numero, False) for f in branche.fichiers),
+            fichiers_branche=branche.fichiers,
+            fichiers_passe=tuple(fichiers_passe),
+            nb_tests_avant=self.nb_tests_main,
+            nb_tests_apres=branche.nb_tests,
+            non_verifies_pr=branche.non_verifies_pr,
+        )
+
+    def faits_fusion(self, nom: str, numero: str) -> FaitsFusion:
+        branche = self.branche(nom)
+        commits_de_code = [c.sequence for c in branche.commits if c.touche_au_code]
+        dernier_code = max(commits_de_code, default=0)
+        return FaitsFusion(
+            ci_verte=branche.ci_verte,
+            verdict_sur_dernier_commit_de_code=(
+                branche.sequence_verdict is not None and branche.sequence_verdict > dernier_code
+            ),
+            rapports_presents=any(_est_rapport(f, numero, False) for f in branche.fichiers)
+            and any(_est_rapport(f, numero, True) for f in branche.fichiers),
+            conflit=branche.conflit,
+        )
