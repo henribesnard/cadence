@@ -42,7 +42,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #13 |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | #13 |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -198,6 +198,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | 56044a1, 6b2205d, 559466c, d611629, e73381a, b33f786, #13 | terminée | Domaine `budgets` (Decimal) : plafonds total, mensuel, par accès (`cle_api` en euros, `abonnement` en quotas) et par passe, seuils 80/100 %, estimation par médiane ; RG-07 sur toutes les enveloppes (rien ne démarre à 100 %, accès épuisé seul bloqué) ; une escalade Budget par seuil (journal, sans doublon) ; passe au-delà de son plafond arrêtée et en échec ; ligne `cout` par passe ; grille tarifaire datée sans tarif inventé ; migration 0005 chaînée après la 0004 de S-18 et ADR 0011 (numérotation du pilote : **fusionner #9 avant #13**, CI `integration` de #13 rouge d'ici là) ; S-08 + S-18 vérifiées ensemble en local. 744 tests verts en local (bac à sable S-15 non jouable : Docker Hub 429). | [rapport](rapports/08-budgets-couts.md) |
 | 2 | 2026-12-08 02:05 | Mise à jour (correction n° 1) | Claude Code / CLOUD | 68b27eb, 1a8817c, #13 | terminée | `main` intégrée après la fusion de S-18 (#9) : conflits de juxtaposition résolus en gardant les deux côtés, une seule tête Alembic (0005 sur 0004), `alembic check` propre ; aucun code de S-08 modifié au-delà de la résolution. 827 tests verts en local, CI 6/6 verte sur 1a8817c, PR fusionnable. | [rapport](rapports/08-budgets-couts.md) |
 | 2 | 2026-12-08 02:15 | Recette n° 1 | Claude Code / CLOUD | #13 (1a8817c), 94a417e | REFUSÉE | **B1 bloquant** : garde RG-07 contournée. Une session qui change d'état pendant un tour d'ordonnancement est estimée à 0 € (repli sur `SessionPlanifiee.cout_estime_passe_eur`) et sa passe part malgré une marge insuffisante (2 passes lancées pour un budget de 1 € et une estimation de 2 €). Conformes : 4 critères, arrêt à 100 %, une escalade immédiate par seuil (rejeu et redémarrage compris), changement de seuil, plafond à 0, clé d'API et abonnement, `Decimal`, Alembic à une tête 0005 ; 827 tests, CI 6/6. Réserves : R1 format français des montants, R2 estimation par défaut non signalée, R3 journal des seuils non masqué, R4 docstring `secret_ref`. | [rapport](rapports/08-budgets-couts.recette.md) |
+| 3 | 2026-12-08 02:24 | Correction n° 1 | Claude Code / CLOUD | #13 | en cours | Correction de B1 (RG-07 contournée par une estimation à 0 €) et des réserves R1 à R4. | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
