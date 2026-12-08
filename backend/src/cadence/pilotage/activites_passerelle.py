@@ -2,13 +2,16 @@
 
 `PasseWorkflow` ouvre une clé avant de lancer l'agent (`ouvrir_cle_passe`), relit sa
 dépense pendant la passe (`depense_cle_passe`), la révoque à la fin quelle que soit l'issue
-(`revoquer_cle_passe`), puis lit le coût mesuré (`mesurer_cle_passe`). Une passe dont le
+(`revoquer_cle_passe` : clé bloquée, tout appel refusé), puis lit le coût mesuré et
+supprime la clé (`mesurer_cle_passe`). La clé n'est supprimée qu'après la mesure : son
+compteur de dépense en temps réel n'est lisible que tant qu'elle existe. Une passe dont le
 modèle ne relève pas d'un accès `cle_api` du projet, ou un worker sans passerelle
 configurée, n'a pas de clé : `ouvrir_cle_passe` rend `None`.
 
 Idempotence (reprises de Temporal) : la valeur de la clé est dérivée de l'identifiant de
 la passe, donc une seconde ouverture retrouve la clé déjà créée ; une clé déjà révoquée
-n'est jamais recréée ; révoquer une clé absente n'est pas une erreur ; les événements ont
+n'est jamais recréée ; révoquer ou supprimer une clé absente n'est pas une erreur ; les
+événements ont
 un identifiant fixé par le workflow. Choix : `docs/adr/0015-passerelle-llm.md`.
 """
 
@@ -179,13 +182,13 @@ class ActivitesPasserelle:
             etat = await self._client().etat_cle(cle.empreinte)
         except ErreurPasserelle as erreur:
             raise ClePasseRefusee(str(erreur)) from None
-        return etat.depense if etat is not None else None
+        return etat.depense_courante if etat is not None else None
 
     @activity.defn(name="revoquer_cle_passe")
     async def revoquer_cle_passe(self, fermeture: FermetureCle) -> None:
-        """Révoque la clé (idempotent) et le consigne dans le journal."""
+        """Révoque la clé (bloquée : tout appel refusé ; idempotent) et le consigne."""
         try:
-            supprimee = await self._client().revoquer_cle(fermeture.cle.alias)
+            supprimee = await self._client().bloquer_cle(fermeture.cle.empreinte)
         except ErreurPasserelle as erreur:
             raise ClePasseRefusee(str(erreur)) from None
         async with self.fabrique() as bd, bd.begin():
@@ -206,12 +209,13 @@ class ActivitesPasserelle:
 
     @activity.defn(name="mesurer_cle_passe")
     async def mesurer_cle_passe(self, lecture: LectureMesure) -> MesurePasserelle:
-        """Jetons et coût de la passe, depuis le journal des dépenses de la passerelle.
+        """Jetons et coût de la passe, depuis le journal des dépenses ; puis suppression.
 
         Le coût est recalculé par Cadence (jetons fois grille, `Decimal`). Tant que le journal
-        ne couvre pas la dépense de la clé (écriture par lots de LiteLLM), l'activité échoue
-        et Temporal la relance ; après `TENTATIVES_MESURE` essais, la mesure est rendue
-        telle quelle (`complete=False`).
+        ne couvre pas la dépense temps réel de la clé (écriture par lots de LiteLLM),
+        l'activité échoue et Temporal la relance ; après `TENTATIVES_MESURE` essais, la
+        mesure est rendue telle quelle (`complete=False`). La clé, déjà révoquée, est
+        supprimée une fois mesurée.
         """
         client = self._client()
         cle = lecture.cle
@@ -222,7 +226,7 @@ class ActivitesPasserelle:
             )
         except ErreurPasserelle as erreur:
             raise ClePasseRefusee(str(erreur)) from None
-        depense = etat.depense if etat is not None else Decimal(0)
+        depense = etat.depense_courante if etat is not None else Decimal(0)
         complete = mesure_complete(appels, depense)
         if not complete and activity.info().attempt < TENTATIVES_MESURE:
             raise MesureIncomplete(
@@ -230,7 +234,8 @@ class ActivitesPasserelle:
             )
         try:
             mesure = cout_mesure(appels, cle.modele, self.grille)
-        except ConfigurationPasserelleInvalide as erreur:
+            await client.supprimer_cle(cle.alias)
+        except (ConfigurationPasserelleInvalide, ErreurPasserelle) as erreur:
             raise ClePasseRefusee(str(erreur)) from None
         return MesurePasserelle(
             cout_eur=mesure.cout_eur,

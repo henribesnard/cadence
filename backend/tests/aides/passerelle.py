@@ -58,6 +58,7 @@ class FaussePasserelle:
     cles: dict[str, _Cle] = field(default_factory=dict)
     """Par empreinte."""
     revocations: list[str] = field(default_factory=list)
+    suppressions: list[str] = field(default_factory=list)
     refuser_creation: bool = False
     journal_en_retard: int = 0
     """Nombre de lectures du journal qui omettent encore le dernier appel (écriture par lots)."""
@@ -81,13 +82,29 @@ class FaussePasserelle:
         cle = self.cles.get(trace)
         if cle is None:
             return None
-        return EtatCle(cle.statut, cle.depense, cle.budget)
+        # Comme LiteLLM : la base est en retard, le compteur temps réel disparaît à la
+        # suppression de la clé.
+        return EtatCle(
+            cle.statut,
+            Decimal(0) if cle.statut != "deleted" else cle.depense,
+            cle.budget,
+            cle.depense if cle.statut != "deleted" else None,
+        )
 
-    async def revoquer_cle(self, alias: str) -> bool:
+    async def bloquer_cle(self, trace: str) -> bool:
+        cle = self.cles.get(trace)
+        if cle is None or cle.statut == "deleted":
+            return False
+        if cle.statut == "active":
+            cle.statut = "revoked"
+            self.revocations.append(cle.alias)
+        return True
+
+    async def supprimer_cle(self, alias: str) -> bool:
         for cle in self.cles.values():
-            if cle.alias == alias and cle.statut == "active":
+            if cle.alias == alias and cle.statut != "deleted":
                 cle.statut = "deleted"
-                self.revocations.append(alias)
+                self.suppressions.append(alias)
                 return True
         return False
 
@@ -116,7 +133,7 @@ class FaussePasserelle:
         return [c.alias for c in self.cles.values() if c.statut == "active"]
 
 
-Appeler = Callable[[str], Awaitable[None]]
+Appeler = Callable[[str, OrdreDePasse], Awaitable[None]]
 """Fait les appels de modèle d'une passe avec la valeur de sa clé virtuelle."""
 
 
@@ -144,7 +161,7 @@ class AgentConsommateur:
             cle = cle_de_passe(self.sel, ordre.passe_id)
             self.cles_vues[ordre.passe_id] = cle
             try:
-                await self.appeler(cle)
+                await self.appeler(cle, ordre)
             except AppelRefuse as refus:
                 self.refus.append(refus.statut)
         return poignee

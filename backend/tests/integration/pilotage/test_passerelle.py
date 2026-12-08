@@ -3,7 +3,7 @@
 En temps simulé, avec la passerelle en mémoire (`aides.passerelle.FaussePasserelle`) : la
 révocation en fin de passe est vérifiée pour chaque issue (fin, échec technique, délai
 dépassé, plafond dépassé, abandon). Les mêmes règles contre une vraie passerelle LiteLLM
-sont dans `tests/integration/passerelle/`.
+sont dans `test_passerelle_litellm.py`.
 """
 
 import asyncio
@@ -19,6 +19,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from aides.passerelle import SEL_ESSAI, AgentConsommateur, FaussePasserelle
 from aides.pilotage import Banc, SessionJouet, creer_projet, evenements, passes
+from cadence.adaptateurs.interface import OrdreDePasse
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
@@ -85,7 +86,7 @@ def banc_passerelle(
         passerelle=ActivitesPasserelle(fabrique, GRILLE, passerelle, SEL_ESSAI),
     )
 
-    async def appeler(cle: str) -> None:
+    async def appeler(cle: str, ordre: OrdreDePasse) -> None:
         for _ in range(appels):
             passerelle.appeler(cle, *JETONS)
 
@@ -132,6 +133,8 @@ async def test_cle_par_passe_revoquee_et_cout_mesure(
     # … et révoquée en fin de passe : plus aucune clé active.
     assert passerelle.alias_actifs() == []
     assert sorted(passerelle.revocations) == sorted(alias_cle(p.id) for p in lignes)
+    # Supprimée une fois mesurée (son compteur temps réel n'est plus utile).
+    assert sorted(passerelle.suppressions) == sorted(passerelle.revocations)
     assert agent.refus == []
     # Coût mesuré : jetons du faux fournisseur fois la grille, en Decimal, source MESURE.
     for passe in lignes:

@@ -258,9 +258,10 @@ def cout_mesure(appels: Iterable[Appel], modele: str, grille: GrilleTarifaire) -
 def mesure_complete(appels: Iterable[Appel], depense_cle: Decimal) -> bool:
     """Vrai si le journal des appels couvre la dépense de la clé.
 
-    LiteLLM écrit sa base par lots (`proxy_batch_write_at`) : juste après la fin d'une passe,
-    le journal peut manquer des derniers appels. La somme des dépenses du journal doit
-    alors rejoindre la dépense de la clé (tolérance : arrondis des flottants de LiteLLM).
+    LiteLLM écrit le journal des dépenses par lots (`proxy_batch_write_at`) : juste après la
+    fin d'une passe, il peut manquer les derniers appels. La somme des dépenses du journal
+    doit rejoindre la dépense de la clé lue sur son compteur temps réel (tolérance : arrondis
+    des flottants de LiteLLM).
     """
     total = sum((a.depense for a in appels), Decimal(0))
     tolerance = max(abs(depense_cle) * Decimal("1e-6"), Decimal("1e-9"))
