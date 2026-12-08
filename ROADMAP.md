@@ -216,6 +216,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-08 02:05 | Développement | Claude Code / CLOUD | c843cc3, 38f8c0e, 1adac11, 355ca2e, #14 | terminée | Client GitHub App sur githubkit (deux identités, jetons renouvelés), webhooks HMAC idempotents par identifiant de workflow Temporal et convertis en signaux, `/choix` avec liste blanche, réconciliation toutes les 10 min, fusion squash avec la tête vérifiée (refus sans dégât), journal `[ROADMAP]` et décisions sous verrou consultatif PostgreSQL, rulesets, faux serveur GitHub, `docs/GITHUB-APPS.md`, ADR 0012 ; aucune migration. 845 tests hors bac à sable, couverture 95 %. H01 non levé : essai réel hors périmètre. | [rapport](rapports/14-integration-github.md) |
+| 1 | 2026-12-08 06:38 | Recette n° 1 | Claude Code / CLOUD | #14 | en cours | Recette en cours (faux serveur GitHub, H01 non levé). | [rapport](rapports/14-integration-github.recette.md) |
 
 ### S-15 — Runner de passes et proxy de sortie
 
