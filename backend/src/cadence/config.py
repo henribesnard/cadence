@@ -6,6 +6,7 @@ la nomme (`ConfigurationInvalide`). Aucune valeur n'est jamais affichée.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -14,6 +15,10 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 PREFIXE = "CADENCE_"
 SCHEMA_BASE_DE_DONNEES = "postgresql+asyncpg://"
+GRILLE_TARIFAIRE_PAR_DEFAUT = (
+    Path(__file__).resolve().parents[3] / "config" / "grille-tarifaire.yaml"
+)
+"""`config/grille-tarifaire.yaml` à la racine du dépôt (environnement de développement)."""
 
 
 class ConfigurationInvalide(Exception):
@@ -66,6 +71,11 @@ class Configuration(BaseSettings):
         Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
     ] = "http://127.0.0.1:5173"
 
+    # --- Budgets et coûts (session 08) -------------------------------------------------
+    grille_tarifaire: Annotated[
+        Path,
+        Field(description="Fichier YAML daté de la grille tarifaire (spec § 3.9)."),
+    ] = GRILLE_TARIFAIRE_PAR_DEFAUT
     # --- GitHub (session 14, docs/GITHUB-APPS.md) ------------------------------------------
     # Toutes facultatives : sans App Orchestrateur, le worker tourne sur le faux dépôt.
     github_api_url: Annotated[

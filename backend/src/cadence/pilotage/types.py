@@ -14,6 +14,7 @@ from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
 from cadence.controles.modele import BilanControles
+from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
@@ -64,7 +65,6 @@ class SessionPlanifiee:
     dependances: tuple[str, ...] = ()
     fichiers: tuple[str, ...] = ()
     jalons_leves: bool = True
-    cout_estime_passe_eur: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,6 @@ class EntreeProjet:
     organisation_id: uuid.UUID
     depot: str
     adaptateur: str = "simule"
-    budget_eur: Decimal = Decimal(1000)
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
     reglages: Reglages = field(default_factory=Reglages)
@@ -88,6 +87,10 @@ class VueSession:
     passe_en_cours: bool
     nb_passes: int = 0
     cout_eur: Decimal = Decimal(0)
+    prochaine_passe: TypePasse | None = None
+    """Type de la passe qu'un créneau lancerait (estimation avant lancement, § 3.9)."""
+    agent_prevu: str | None = None
+    """Agent (modèle) qu'elle utiliserait : il détermine l'accès consommé et l'estimation."""
 
 
 @dataclass(frozen=True)
@@ -144,6 +147,9 @@ class DemandeEscalade:
     bloque: str
     options: tuple[str, ...] = ()
     recommandation: str | None = None
+    suspensive: bool | None = None
+    """`None` : selon la catégorie (`domaine.escalades`). Les escalades Budget passent
+    `False` : la suspension à 100 % découle des plafonds eux-mêmes (`domaine.budgets`)."""
 
 
 @dataclass(frozen=True)
@@ -279,6 +285,8 @@ class EntreePasse:
     ordre: OrdreDePasse
     adaptateur: str = "simule"
     reglages: Reglages = field(default_factory=Reglages)
+    plafond_passe_eur: Decimal | None = None
+    """Plafond propre de la passe (`spec` § 4.4) : au-delà, elle est arrêtée et en échec."""
     session_nom: str = ""
     """Nom de la session, pour le prompt rendu (`spec` § 3.8)."""
     decisions: tuple[DecisionConsignee, ...] = ()
@@ -400,6 +408,11 @@ class CloturePasse:
     fin: datetime
     resultat: ResultatPasse | None = None
     motif_echec: str | None = None
+    cout_id: uuid.UUID | None = None
+    """Identifiant de la ligne `cout` de la passe (écriture idempotente)."""
+    adaptateur: str = "simule"
+    cout_eur: Decimal | None = None
+    """Coût dépensé quand la passe est arrêtée sans résultat (plafond de passe dépassé)."""
 
 
 @dataclass(frozen=True)
@@ -423,6 +436,49 @@ class EcritureDecision:
     auteur: str
     horodatage: datetime
     fichier: FichierDecision
+
+
+@dataclass(frozen=True)
+class Prevision:
+    """Prochaine passe d'une session, pour l'estimer avant lancement (`spec` § 3.9)."""
+
+    numero: str
+    type_passe: TypePasse
+    agent: str | None
+
+
+@dataclass(frozen=True)
+class LectureBudget:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    maintenant: datetime
+    fuseau: str
+    previsions: tuple[Prevision, ...] = ()
+
+
+@dataclass(frozen=True)
+class AlerteBudget:
+    """Seuil franchi pour la première fois : à journaliser et à escalader une fois."""
+
+    cle: str
+    texte: TexteEscaladeBudget
+    donnees: dict[str, str]
+
+
+@dataclass(frozen=True)
+class EtatBudget:
+    """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
+
+    enveloppes: tuple[Enveloppe, ...] = ()
+    acces: tuple[Acces, ...] = ()
+    plafond_passe_eur: Decimal | None = None
+    estimations: dict[str, Estimation] = field(default_factory=dict)
+    """Coût estimé de la prochaine passe, par numéro de session, avec sa source et la passe
+    (type, modèle) pour laquelle il a été calculé."""
+    acces_des_sessions: dict[str, str] = field(default_factory=dict)
+    """Accès consommé par la prochaine passe, par numéro de session (absent : aucun)."""
+    alertes: tuple[AlerteBudget, ...] = ()
+    retablis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -484,6 +540,7 @@ class EcritureJournalDepot:
 __all__ = [
     "ACTEUR_ORCHESTRATEUR",
     "ACTEUR_PORTEUR",
+    "AlerteBudget",
     "AnnulationEscalade",
     "BilanProjet",
     "CloturePasse",
@@ -503,16 +560,19 @@ __all__ = [
     "EntreeProjet",
     "EntreeRecapitulatif",
     "EntreeSession",
+    "EtatBudget",
     "FaitsFusion",
     "FaitsPasse",
     "FichierDecision",
     "Issue",
     "IssuePasse",
+    "LectureBudget",
     "LectureFaitsFusion",
     "LectureFaitsPasse",
     "LecturePlan",
     "NotificationEscalade",
     "OuverturePasse",
+    "Prevision",
     "RefBranche",
     "Reglages",
     "ReponseEscalade",

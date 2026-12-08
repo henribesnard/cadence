@@ -12,6 +12,13 @@ Une session à qui l'on vient d'envoyer un signal est « en attente » jusqu'à 
 rapporte son nouvel état : elle n'en reçoit pas d'autre entre-temps, un créneau accordé
 compte comme occupé et, pour une session `PRETE`, sa zone de fichiers aussi. Le projet se
 termine quand toutes ses sessions sont finales.
+
+Budgets (`spec` § 3.9, 4.4, RG-07) : à chaque tour, l'activité `etat_budget` rend les
+enveloppes du projet et de ses accès, le coût estimé de la prochaine passe de chaque
+session et les seuils franchis pour la première fois. Le coût estimé d'une passe accordée
+reste engagé jusqu'à sa fin (son coût réel est alors en base). Chaque seuil nouvellement
+franchi est journalisé (`budget.seuil_franchi`) puis escaladé une seule fois (catégorie
+Budget, envoi immédiat) ; la suspension à 100 % découle des enveloppes, pas de l'escalade.
 """
 
 import asyncio
@@ -23,9 +30,15 @@ from temporalio import workflow
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
+    from cadence.domaine.budgets import (
+        Enveloppe,
+        Estimation,
+        enveloppe_la_plus_serree,
+        reserver,
+    )
     from cadence.domaine.escalades import normaliser_options, suspend_les_lancements
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
-    from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
+    from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
     from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
     from cadence.domaine.ordonnancement import ContexteProjet, SessionPlan, ordonnancer
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
@@ -43,7 +56,10 @@ with workflow.unsafe.imports_passed_through():
         EntreeProjet,
         EntreeRecapitulatif,
         EntreeSession,
+        EtatBudget,
+        LectureBudget,
         LecturePlan,
+        Prevision,
         SessionPlanifiee,
         VueSession,
     )
@@ -64,11 +80,16 @@ class ProjetWorkflow:
         self._suspensives: set[Any] = set()
         """Escalades de projet ouvertes qui interdisent tout nouveau lancement (§ 2.6)."""
         self._demandes: list[DemandeEscalade] = []
+        self._engagements: dict[str, tuple[str | None, Decimal]] = {}
+        """Passes accordées et pas encore terminées : (accès, coût estimé engagé)."""
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
         self._vues[vue.numero] = vue
         self._en_attente.discard(vue.numero)
+        if not vue.passe_en_cours:
+            # Passe terminée (son coût réel est en base) ou créneau refusé : plus d'engagement.
+            self._engagements.pop(vue.numero, None)
         self._change = True
 
     @workflow.signal(name="interrupteur_arret")
@@ -138,8 +159,9 @@ class ProjetWorkflow:
         while not all(v.etat in ETATS_FINAUX for v in self._vues.values()):
             while self._demandes:
                 await self._ouvrir_escalade(self._demandes.pop(0))
-            await self._tour(handles)
-            self._change = False
+            # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
+            # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
+            self._change = await self._tour(handles)
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
             with contextlib.suppress(TimeoutError):
                 await workflow.wait_condition(
@@ -163,8 +185,11 @@ class ProjetWorkflow:
         )
         return bilan
 
-    async def _tour(self, handles: dict[str, Any]) -> None:
-        """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale."""
+    async def _tour(self, handles: dict[str, Any]) -> bool:
+        """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale.
+
+        Rend `True` s'il faut refaire un tour aussitôt (session à estimer).
+        """
         entree = self._entree
         ci_main_verte: bool = await workflow.execute_activity(
             "ci_main_verte",
@@ -173,15 +198,35 @@ class ProjetWorkflow:
             retry_policy=RELANCES,
             result_type=bool,
         )
+        budget = await self._lire_budget()
+        await self._surveiller_seuils(budget)
+        enveloppes = budget.enveloppes
+        for acces, estime in self._engagements.values():
+            enveloppes = reserver(enveloppes, acces, estime)
         contexte = ContexteProjet(
-            budget_eur=entree.budget_eur,
-            cout_engage_eur=sum((v.cout_eur for v in self._vues.values()), Decimal(0)),
+            budget_eur=None,
+            cout_engage_eur=Decimal(0),
             interrupteur_arret=self._arret,
             ci_main_verte=ci_main_verte,
             parallelisme_max=entree.parallelisme_max,
             escalade_suspensive=bool(self._suspensives),
+            enveloppes=enveloppes,
         )
-        decision = ordonnancer([self._session_plan(n) for n in sorted(self._plan)], contexte)
+        decision = ordonnancer(
+            [self._session_plan(n, budget) for n in sorted(self._plan)], contexte
+        )
+        if decision.budget_insuffisant:
+            await self._journaliser(
+                "budget.lancements_refuses",
+                {
+                    "sessions": list(decision.budget_insuffisant),
+                    "estimations": {
+                        n: self._decrire(e)
+                        for n in decision.budget_insuffisant
+                        if (e := self._estimation(n, budget)) is not None
+                    },
+                },
+            )
         for numero in decision.a_rendre_pretes:
             if numero in self._en_attente:
                 continue
@@ -196,21 +241,106 @@ class ProjetWorkflow:
         for numero in decision.lancements:
             if numero in self._en_attente:
                 continue
+            acces = budget.acces_des_sessions.get(numero)
+            estimation = self._estimation(numero, budget)
+            if estimation is None:  # pragma: no cover (exclu par l'ordonnancement)
+                continue
+            estime = estimation.montant_eur
+            if estimation.par_defaut:
+                await self._journaliser(
+                    "budget.estimation_par_defaut",
+                    {"session": numero, **self._decrire(estimation)},
+                )
+            serree: Enveloppe | None = enveloppe_la_plus_serree(enveloppes, acces)
             creneau = CreneauLibre(
-                budget_eur=contexte.budget_eur,
-                cout_engage_eur=contexte.cout_engage_eur,
-                cout_estime_passe_eur=self._plan[numero].cout_estime_passe_eur,
+                budget_eur=serree.limite if serree is not None else None,
+                cout_engage_eur=serree.consomme if serree is not None else Decimal(0),
+                cout_estime_passe_eur=estime,
                 interrupteur_arret=contexte.interrupteur_arret,
                 ci_main_verte=contexte.ci_main_verte,
+                plafond_passe_eur=budget.plafond_passe_eur,
             )
+            enveloppes = reserver(enveloppes, acces, estime)
+            self._engagements[numero] = (acces, estime)
             self._en_attente.add(numero)
             await handles[id_session(entree.projet_id, numero)].signal("creneau_libre", creneau)
+        return bool(decision.a_estimer)
+
+    async def _lire_budget(self) -> EtatBudget:
+        entree = self._entree
+        previsions = tuple(
+            Prevision(n, v.prochaine_passe, v.agent_prevu)
+            for n, v in sorted(self._vues.items())
+            if v.prochaine_passe is not None
+        )
+        etat: EtatBudget = await workflow.execute_activity(
+            "etat_budget",
+            LectureBudget(
+                entree.projet_id,
+                entree.organisation_id,
+                workflow.now(),
+                entree.reglages.fuseau,
+                previsions,
+            ),
+            result_type=EtatBudget,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        return etat
+
+    async def _surveiller_seuils(self, budget: EtatBudget) -> None:
+        """Un seuil franchi pour la première fois : journalisé puis escaladé, une seule fois."""
+        for cle in budget.retablis:
+            await self._journaliser("budget.seuil_retabli", {"cle": cle})
+        for alerte in budget.alertes:
+            await self._journaliser("budget.seuil_franchi", dict(alerte.donnees))
+            texte = alerte.texte
+            await self._ouvrir_escalade(
+                DemandeEscalade(
+                    categorie=CategorieEscalade.BUDGET,
+                    question=texte.question,
+                    contexte=texte.contexte,
+                    bloque=texte.bloque,
+                    options=texte.options,
+                    recommandation=texte.recommandation,
+                    suspensive=False,
+                )
+            )
+
+    def _estimation(self, numero: str, budget: EtatBudget) -> Estimation | None:
+        """Estimation de la prochaine passe, si elle a été calculée pour cette passe-là.
+
+        Une session dont la prévision (type, agent) a changé pendant le tour n'a pas encore
+        d'estimation valable : `None`, et elle attend le tour suivant (RG-07).
+        """
+        estimation = budget.estimations.get(numero)
+        vue = self._vues[numero]
+        if (
+            estimation is None
+            or estimation.type_passe is not vue.prochaine_passe
+            or estimation.modele != vue.agent_prevu
+        ):
+            return None
+        return estimation
+
+    @staticmethod
+    def _decrire(estimation: Estimation) -> dict[str, str]:
+        return {
+            "type_passe": estimation.type_passe.value,
+            "agent": estimation.modele or "",
+            "montant_eur": f"{estimation.montant_eur:f}",
+            "source": estimation.source.value,
+        }
 
     async def _ouvrir_escalade(self, demande: DemandeEscalade) -> None:
         entree = self._entree
         self._sequence += 1
         escalade_id = nouvel_id(self._sequence)
-        suspensive = suspend_les_lancements(demande.categorie)
+        suspensive = (
+            suspend_les_lancements(demande.categorie)
+            if demande.suspensive is None
+            else demande.suspensive
+        )
         handle = await workflow.start_child_workflow(
             EscaladeWorkflow.run,
             EntreeEscalade(
@@ -240,7 +370,8 @@ class ProjetWorkflow:
         vue = self._vues.get(numero)
         return vue.etat if vue is not None else Etat.PLANIFIEE
 
-    def _session_plan(self, numero: str) -> SessionPlan:
+    def _session_plan(self, numero: str, budget: EtatBudget) -> SessionPlan:
+        estimation = self._estimation(numero, budget)
         plan, vue = self._plan[numero], self._vues[numero]
         creneau_accorde = numero in self._en_attente and vue.etat in ETATS_EN_ATTENTE_DE_PASSE
         # Une session `PRETE` à qui l'on vient d'accorder un créneau est vue comme démarrée :
@@ -253,7 +384,8 @@ class ProjetWorkflow:
             jalons_leves=plan.jalons_leves,
             fichiers=plan.fichiers,
             passe_en_cours=vue.passe_en_cours or creneau_accorde,
-            cout_estime_passe_eur=plan.cout_estime_passe_eur,
+            cout_estime_passe_eur=estimation.montant_eur if estimation is not None else None,
+            acces=budget.acces_des_sessions.get(numero),
         )
 
     async def _journaliser(self, type_evenement: str, donnees: dict[str, Any]) -> None:

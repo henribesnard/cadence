@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 
@@ -119,6 +119,11 @@ class ResultatPasse:
     cout_eur: Decimal = Decimal(0)
     journaux: tuple[str, ...] = ()
     motif_echec: str | None = None
+    cout_mesure: bool = False
+    """`True` : coût mesuré (renvoyé par l'API) ; `False` : coût estimé (`spec` § 3.9)."""
+    quantite: Decimal | None = None
+    """Consommation d'un accès par abonnement, dans l'unité de son quota (ex. 1 requête)."""
+    unite: str | None = None
 
 
 class AdaptateurAgent(Protocol):
@@ -134,3 +139,15 @@ class AdaptateurAgent(Protocol):
     async def annuler(self, poignee: PoigneePasse) -> None: ...
 
     async def resultat(self, poignee: PoigneePasse) -> ResultatPasse: ...
+
+
+@runtime_checkable
+class MesureCoutCourant(Protocol):
+    """Capacité facultative : coût déjà dépensé par une passe en cours (`spec` § 4.4).
+
+    Sert à arrêter net une passe qui dépasse son propre plafond. La mesure réelle viendra
+    de la passerelle LLM (session 17) ; un adaptateur sans cette capacité n'est contrôlé
+    qu'à la fin de la passe.
+    """
+
+    async def cout_courant(self, poignee: PoigneePasse) -> Decimal: ...

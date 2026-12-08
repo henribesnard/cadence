@@ -195,11 +195,22 @@ def test_rg06_deux_echecs_changement_d_agent_trois_escalade() -> None:
 
 @pytest.mark.parametrize(
     ("budget", "engage", "estime", "attendu"),
-    [("100", "90", "10", True), ("100", "90", "10.01", False), ("0", "0", "0", True)],
+    [
+        ("100", "90", "10", True),
+        ("100", "90", "10.01", False),
+        # Session 08 (`spec` § 4.4) : à 100 % du budget, plus rien ne démarre, même à 0 €.
+        ("100", "100", "0", False),
+        ("0", "0", "0", False),
+        ("100", "99.99", "0", True),
+    ],
 )
 def test_rg07_budget(budget: str, engage: str, estime: str, attendu: bool) -> None:
-    """RG-07 : aucune passe si coût engagé + coût estimé dépasse le budget."""
+    """RG-07 : aucune passe si coût engagé + coût estimé dépasse le budget, ni à 100 %."""
     assert gardes.budget_suffisant(Decimal(budget), Decimal(engage), Decimal(estime)) is attendu
+
+
+def test_rg07_sans_budget_aucun_plafond() -> None:
+    assert gardes.budget_suffisant(None, Decimal(10**6), Decimal(10**6))
 
 
 def test_rg07_budget_depasse_aucun_lancement() -> None:

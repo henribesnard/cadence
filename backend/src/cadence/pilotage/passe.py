@@ -10,7 +10,11 @@ Déroulé :
 3. au délai dépassé, ou si le workflow est annulé (abandon, blocage), annule l'agent ;
 4. lit le résultat de l'agent et les faits du dépôt, fait les contrôles après passe
    (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16), puis clôt la
-   passe en base (`clore_passe`, avec l'événement `passe.terminee`).
+   passe en base (`clore_passe`, avec l'événement `passe.terminee` et la ligne `cout`).
+
+Plafond de passe (`spec` § 4.4) : quand il est réglé, le coût déjà dépensé est relu à
+chaque observation (`cout_courant_passe`) ; une passe qui le dépasse est arrêtée net et
+comptée en échec. Une passe qui ne le dépasse qu'à sa fin est aussi en échec.
 
 Le workflow ne décide rien : il rend une `IssuePasse` que `SessionWorkflow` traduit en
 événement de la machine à états. Aucune horloge, aucun aléa, aucune entrée-sortie hors
@@ -20,6 +24,7 @@ activités : `workflow.now()` et les minuteries de Temporal seulement.
 import asyncio
 import dataclasses
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 from temporalio import workflow
@@ -28,6 +33,7 @@ from temporalio.common import RetryPolicy
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
     from cadence.controles.modele import BilanControles
+    from cadence.domaine.budgets import montant_fr, plafond_passe_depasse
     from cadence.domaine.etats.modele import TypePasse
     from cadence.github.faits import FaitsPasse
     from cadence.pilotage.journal import nouvel_id
@@ -60,6 +66,8 @@ class PasseWorkflow:
     def __init__(self) -> None:
         self._etat = EtatPasse.EN_COURS
         self._sequence = 0
+        self._depense: Decimal | None = None
+        """Coût dépensé au moment où le plafond de la passe a été dépassé."""
 
     def _nouvel_id(self) -> Any:
         self._sequence += 1
@@ -138,6 +146,13 @@ class PasseWorkflow:
             await self._annuler(poignee)
             await self._clore(entree, "ANNULEE", None, "passe arrêtée par l'Orchestrateur")
             raise
+        if self._depense is not None:
+            await self._annuler(poignee)
+            motif = self._motif_plafond(self._depense, entree)
+            await self._clore(entree, "ECHEC", None, motif, cout=self._depense)
+            self._etat = EtatPasse.ECHEC
+            arret = ResultatPasse(None, cout_eur=self._depense, motif_echec=motif)
+            return IssuePasse(Issue.ECHEC, resultat=arret, motif=motif)
         if etat is None:
             await self._annuler(poignee)
             motif = f"RG-06 : durée maximale dépassée ({reglages.duree_max_passe})"
@@ -152,6 +167,11 @@ class PasseWorkflow:
             retry_policy=RELANCES,
         )
         self._etat = etat
+        if plafond_passe_depasse(resultat.cout_eur, entree.plafond_passe_eur):
+            motif = self._motif_plafond(resultat.cout_eur, entree)
+            await self._clore(entree, "ECHEC", resultat, motif)
+            self._etat = EtatPasse.ECHEC
+            return IssuePasse(Issue.ECHEC, resultat=resultat, motif=motif)
         if etat is EtatPasse.ECHEC or resultat.compte_rendu is None:
             motif = resultat.motif_echec or "échec technique de l'agent"
             await self._clore(entree, "ECHEC", resultat, motif)
@@ -202,10 +222,29 @@ class PasseWorkflow:
             )
             if etat is not EtatPasse.EN_COURS:
                 return etat
+            if entree.plafond_passe_eur is not None:
+                depense: Decimal | None = await workflow.execute_activity(
+                    "cout_courant_passe",
+                    poignee,
+                    result_type=Decimal | None,  # type: ignore[arg-type]
+                    start_to_close_timeout=COURTE,
+                    retry_policy=RELANCES,
+                )
+                if depense is not None and plafond_passe_depasse(depense, entree.plafond_passe_eur):
+                    self._depense = depense
+                    return EtatPasse.ECHEC
             restant = echeance - workflow.now()
             if restant <= timedelta(0):
                 return None
             await workflow.sleep(min(reglages.intervalle_suivi, restant))
+
+    @staticmethod
+    def _motif_plafond(depense: Decimal, entree: EntreePasse) -> str:
+        plafond = entree.plafond_passe_eur or Decimal(0)
+        return (
+            f"plafond de la passe dépassé : {montant_fr(depense)} dépensés pour "
+            f"{montant_fr(plafond)} autorisés"
+        )
 
     async def _annuler(self, poignee: PoigneePasse) -> None:
         await workflow.execute_activity(
@@ -218,6 +257,7 @@ class PasseWorkflow:
         etat: str,
         resultat: ResultatPasse | None,
         motif: str | None,
+        cout: Decimal | None = None,
     ) -> None:
         await workflow.execute_activity(
             "clore_passe",
@@ -231,6 +271,9 @@ class PasseWorkflow:
                 fin=workflow.now(),
                 resultat=resultat,
                 motif_echec=motif,
+                cout_id=self._nouvel_id(),
+                adaptateur=entree.adaptateur,
+                cout_eur=cout,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,

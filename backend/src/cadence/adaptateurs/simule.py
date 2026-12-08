@@ -79,6 +79,13 @@ class Scenario:
     etats_en_cours: int = 0
     """Nombre d'appels à `etat` qui répondent `EN_COURS` avant la fin de la passe."""
     cout_par_passe_eur: Decimal = Decimal("0.10")
+    couts: Mapping[CleScenario, Decimal] = field(default_factory=dict)
+    """Coût propre d'une passe ; il est dépensé dès son lancement (`cout_courant`)."""
+    quota_par_passe: tuple[Decimal, str] | None = None
+    """Consommation d'abonnement rapportée par chaque passe : (quantité, unité)."""
+
+    def cout(self, numero: str, type_passe: TypePasse, rang: int) -> Decimal:
+        return self.couts.get((numero, type_passe, rang), self.cout_par_passe_eur)
 
     def comportement(self, numero: str, type_passe: TypePasse, rang: int) -> Comportement:
         return self.comportements.get((numero, type_passe, rang), Comportement.SUCCES)
@@ -195,6 +202,10 @@ class AdaptateurSimule:
     async def resultat(self, poignee: PoigneePasse) -> ResultatPasse:
         return self._terminer(self._passe(poignee))
 
+    async def cout_courant(self, poignee: PoigneePasse) -> Decimal:
+        """Capacité `MesureCoutCourant` : le coût de la passe est dépensé dès son lancement."""
+        return self._cout(self._passe(poignee))
+
     # --- Simulation --------------------------------------------------------------------
 
     def lancements(self, numero: str | None = None) -> list[uuid.UUID]:
@@ -226,14 +237,24 @@ class AdaptateurSimule:
         self._noter("fin", passe.ordre)
         return passe.resultat
 
-    def _resultat(self, compte_rendu: CompteRendu, commits: tuple[str, ...] = ()) -> ResultatPasse:
+    def _cout(self, passe: PasseSimulee) -> Decimal:
+        ordre = passe.ordre
+        return self.scenario.cout(ordre.session_numero, ordre.type_passe, passe.rang)
+
+    def _resultat(
+        self, passe: PasseSimulee, compte_rendu: CompteRendu, commits: tuple[str, ...] = ()
+    ) -> ResultatPasse:
+        quota = self.scenario.quota_par_passe
         return ResultatPasse(
             replace(compte_rendu, commits=commits),
-            cout_eur=self.scenario.cout_par_passe_eur,
+            cout_eur=self._cout(passe),
             journaux=(f"agent simulé : {compte_rendu.etat.value}",),
+            quantite=quota[0] if quota else None,
+            unite=quota[1] if quota else None,
         )
 
-    def _bloque(self, ordre: OrdreDePasse) -> ResultatPasse:
+    def _bloque(self, passe: PasseSimulee) -> ResultatPasse:
+        ordre = passe.ordre
         besoin = BesoinHumain(
             categorie="DECISION_PRODUIT",
             question=f"Session {ordre.session_numero} : quel comportement retenir ?",
@@ -241,18 +262,18 @@ class AdaptateurSimule:
             recommandation="A",
         )
         return self._resultat(
-            CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(besoin,))
+            passe, CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(besoin,))
         )
 
     def _developpement(self, passe: PasseSimulee) -> ResultatPasse:
         ordre, depot = passe.ordre, self.depot
         if passe.comportement is Comportement.BLOQUE:
-            return self._bloque(ordre)
+            return self._bloque(passe)
         if ordre.type_passe is TypePasse.MISE_A_JOUR:
             commit = depot.pousser(ordre.branche, ordre.agent, (), ordre.passe_id)
             depot.marquer_conflit(ordre.branche, False)
             return self._resultat(
-                CompteRendu(ordre.type_passe, EtatCompteRendu.TERMINEE), (commit.sha,)
+                passe, CompteRendu(ordre.type_passe, EtatCompteRendu.TERMINEE), (commit.sha,)
             )
         branche = depot.creer_branche(ordre.branche)
         dossier = dossier_de_zone(ordre.zones)
@@ -284,6 +305,7 @@ class AdaptateurSimule:
         )
         depot.ouvrir_pr(ordre.branche)
         return self._resultat(
+            passe,
             CompteRendu(
                 ordre.type_passe,
                 EtatCompteRendu.TERMINEE,
@@ -295,7 +317,7 @@ class AdaptateurSimule:
     def _recette(self, passe: PasseSimulee) -> ResultatPasse:
         ordre, depot = passe.ordre, self.depot
         if passe.comportement is Comportement.BLOQUE:
-            return self._bloque(ordre)
+            return self._bloque(passe)
         fichiers: tuple[str, ...] = (rapport(ordre.session_numero, recette=True),)
         if passe.comportement is Comportement.COMMIT_HORS_RAPPORT:
             fichiers = (*fichiers, f"src/session_{ordre.session_numero}/correctif_recette.py")
@@ -315,6 +337,7 @@ class AdaptateurSimule:
             else Verdict.VALIDEE
         )
         return self._resultat(
+            passe,
             CompteRendu(
                 TypePasse.RECETTE,
                 EtatCompteRendu.TERMINEE,

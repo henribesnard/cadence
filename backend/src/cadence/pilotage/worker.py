@@ -21,13 +21,16 @@ from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.controles.outils import Outils
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.github.client import DepotGitHub, IdentiteApp, creer_client
 from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.github.journal import VerrouProjet
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
+from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.bonjour import BonjourWorkflow
@@ -71,11 +74,12 @@ def activites_du_pilotage(
     adaptateurs: Mapping[str, AdaptateurAgent],
     notifieur: Notifieur,
     parametres: ParametresCourriel,
+    grille: GrilleTarifaire,
     github: ActivitesGitHub | None = None,
     controles: ParametresControles | None = None,
 ) -> list[Any]:
-    """Toutes les activités du pilotage : base, dépôt, agents, escalades, courriels, GitHub,
-    contrôles après passe.
+    """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
+    GitHub, contrôles après passe.
 
     `depots` donne le dépôt d'un projet d'après son nom (`owner/repo`) : faux dépôt en
     simulation (`depots_simules`), GitHub sinon (`depots_github`). Les écritures sur `main`
@@ -84,6 +88,7 @@ def activites_du_pilotage(
     verrou = VerrouProjet(fabrique)
     return [
         *ActivitesPersistance(fabrique).toutes(),
+        *ActivitesBudget(fabrique, grille, parametres.secrets).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
@@ -156,6 +161,7 @@ def creer_worker(client: Client, file_de_taches: str, activites: Sequence[Any] =
 
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
+    grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
     # Jusqu'aux sessions 19-20 (agents réels), le seul adaptateur est `simule`, qui pousse
@@ -184,6 +190,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         {AdaptateurSimule.nom: AdaptateurSimule(depot)},
         notifieur,
         ParametresCourriel.depuis(configuration),
+        grille,
         github,
         parametres_controles(configuration),
     )
@@ -219,7 +226,7 @@ def main() -> int:
     """Point d'entrée du worker ; renvoie le code de sortie du processus."""
     try:
         asyncio.run(_principal())
-    except ConfigurationInvalide as erreur:
+    except (ConfigurationInvalide, GrilleInvalide) as erreur:
         print(erreur, file=sys.stderr)
         return CODE_CONFIGURATION_INVALIDE
     return 0

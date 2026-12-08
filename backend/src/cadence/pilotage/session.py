@@ -63,6 +63,8 @@ with workflow.unsafe.imports_passed_through():
         Evenement,
         ReponseHumaine,
     )
+    from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
+    from cadence.domaine.etats.table import type_prochaine_passe
     from cadence.github.faits import FaitsFusion
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
@@ -140,6 +142,8 @@ class SessionWorkflow:
         self._pr_numero: int | None = None
         self._sequence = 0
         self._passe_precedente_agent: str | None = None
+        self._plafond_passe: Decimal | None = None
+        """Plafond de la prochaine passe, reçu avec le créneau (`spec` § 4.4)."""
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -177,12 +181,22 @@ class SessionWorkflow:
 
     @workflow.query(name="vue")
     def vue(self) -> VueSession:
+        prochaine = type_prochaine_passe(self._session)
         return VueSession(
             numero=self._session.numero,
             etat=self._session.etat,
             passe_en_cours=self._session.passe_en_cours is not None,
             nb_passes=self._nb_passes,
             cout_eur=self._cout,
+            prochaine_passe=prochaine,
+            agent_prevu=self._agent_pour(prochaine) if prochaine is not None else None,
+        )
+
+    def _agent_pour(self, type_passe: TypePasse) -> str | None:
+        """Agent que choisirait la prochaine passe de ce type (même règle que `_lancer`)."""
+        changer = self._session.echecs_consecutifs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
+        return choisir_agent(
+            type_passe, self._agents_ayant_touche, self._passe_precedente_agent, changer
         )
 
     @workflow.query(name="historique")
@@ -226,6 +240,8 @@ class SessionWorkflow:
             )
             return
         avant = self._session
+        if isinstance(evenement, CreneauLibre):
+            self._plafond_passe = evenement.plafond_passe_eur
         try:
             resultat = appliquer(avant, evenement)
         except TransitionInterdite as erreur:
@@ -361,6 +377,7 @@ class SessionWorkflow:
             commit_depart=self._commit_depart,
             fichiers_prioritaires=tuple(d.fichier for d in self._decisions),
             duree_max=entree.reglages.duree_max_passe,
+            budget_max_eur=self._plafond_passe or Decimal(0),
             # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
             modele=agent,
             zones=entree.zones,
@@ -374,6 +391,7 @@ class SessionWorkflow:
                 ordre=ordre,
                 adaptateur=entree.adaptateur,
                 reglages=entree.reglages,
+                plafond_passe_eur=self._plafond_passe,
                 session_nom=entree.nom,
                 decisions=tuple(self._decisions),
             ),
