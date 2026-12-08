@@ -1,0 +1,220 @@
+"""Webhooks GitHub : vérification HMAC, lecture d'une livraison et traduction en intentions.
+
+Ce module est **pur** (aucune entrée-sortie) : il vérifie la signature et dit ce qu'une
+livraison veut dire pour Cadence. L'effet (signal Temporal, réponse à une escalade) est
+produit par `pilotage.github`, dans un workflow dont l'identifiant est celui de la livraison
+(`X-GitHub-Delivery`) : c'est ce qui la rend idempotente.
+
+Signature : `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256 hexadécimal du corps brut avec le
+secret du webhook, comparé en temps constant (`hmac.compare_digest`), selon la documentation
+GitHub « Validating webhook deliveries ».
+"""
+
+import hashlib
+import hmac
+import json
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from cadence.github.commandes import MARQUEUR_ESCALADE, CommandeChoix, lire_commande_choix
+
+EVENEMENTS_SUIVIS = frozenset(
+    {
+        "pull_request",
+        "pull_request_review",
+        "issue_comment",
+        "check_suite",
+        "check_run",
+        "workflow_run",
+        "push",
+        "issues",
+    }
+)
+"""Événements auxquels les Apps sont abonnées (`spec` § 3.6) ; les autres sont ignorés."""
+
+PREFIXE_SIGNATURE = "sha256="
+MOTIF_BRANCHE_SESSION = re.compile(r"^session/(?P<numero>[0-9]{2,3}[a-z]?)-[a-z0-9-]+$")
+MOTIF_DELIVERY = re.compile(r"^[0-9A-Za-z-]{1,64}$")
+
+
+class LivraisonRefusee(ValueError):
+    """Livraison rejetée avant tout traitement (signature, en-têtes ou corps invalides).
+
+    `code` est le code HTTP à rendre à GitHub.
+    """
+
+    def __init__(self, message: str, code: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def signer(secret: str, corps: bytes) -> str:
+    """Signature attendue de `corps` (format de l'en-tête `X-Hub-Signature-256`)."""
+    return PREFIXE_SIGNATURE + hmac.new(secret.encode(), corps, hashlib.sha256).hexdigest()
+
+
+def verifier_signature(secret: str, corps: bytes, entete: str | None) -> bool:
+    """Vrai si `entete` est la signature HMAC-SHA256 de `corps` (comparaison à temps constant)."""
+    if not secret or not entete or not entete.startswith(PREFIXE_SIGNATURE):
+        return False
+    return hmac.compare_digest(signer(secret, corps), entete)
+
+
+@dataclass(frozen=True)
+class Livraison:
+    """Une livraison de webhook vérifiée."""
+
+    identifiant: str
+    evenement: str
+    action: str | None
+    depot: str | None
+    charge: dict[str, Any] = field(repr=False)
+
+
+def lire_livraison(secret: str, entetes: dict[str, str], corps: bytes) -> Livraison:
+    """Vérifie et lit une livraison ; lève `LivraisonRefusee` sinon.
+
+    `entetes` : en-têtes HTTP (noms insensibles à la casse).
+    """
+    bas = {k.lower(): v for k, v in entetes.items()}
+    if not verifier_signature(secret, corps, bas.get("x-hub-signature-256")):
+        raise LivraisonRefusee("signature invalide", code=401)
+    identifiant = bas.get("x-github-delivery", "")
+    if not MOTIF_DELIVERY.match(identifiant):
+        raise LivraisonRefusee("en-tête X-GitHub-Delivery absent ou invalide")
+    evenement = bas.get("x-github-event", "")
+    if not evenement:
+        raise LivraisonRefusee("en-tête X-GitHub-Event absent")
+    try:
+        charge = json.loads(corps)
+    except ValueError:
+        raise LivraisonRefusee("corps JSON invalide") from None
+    if not isinstance(charge, dict):
+        raise LivraisonRefusee("corps JSON invalide")
+    depot = (
+        charge.get("repository", {}).get("full_name")
+        if isinstance(charge.get("repository"), dict)
+        else None
+    )
+    action = charge.get("action")
+    return Livraison(
+        identifiant,
+        evenement,
+        action if isinstance(action, str) else None,
+        depot if isinstance(depot, str) else None,
+        charge,
+    )
+
+
+# --- Intentions ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EtatDepotChange:
+    """Une PR, un commit ou la CI d'une branche de session a changé : revérifier."""
+
+    depot: str
+    session_numero: str
+    branche: str
+
+
+@dataclass(frozen=True)
+class ReponseParIssue:
+    """Commande `/choix` déposée sur une issue d'escalade."""
+
+    depot: str
+    projet_id: uuid.UUID
+    escalade_id: uuid.UUID
+    issue_numero: int
+    auteur: str
+    commande: CommandeChoix
+
+
+@dataclass(frozen=True)
+class Ignoree:
+    motif: str
+
+
+Intention = EtatDepotChange | ReponseParIssue | Ignoree
+
+
+def numero_de_branche(branche: str | None) -> str | None:
+    if not branche:
+        return None
+    correspondance = MOTIF_BRANCHE_SESSION.match(branche)
+    return correspondance.group("numero") if correspondance else None
+
+
+def _branches(livraison: Livraison) -> list[str]:
+    """Branches concernées par une livraison de PR, de commit ou de CI."""
+    c = livraison.charge
+    match livraison.evenement:
+        case "pull_request" | "pull_request_review":
+            return [str(c.get("pull_request", {}).get("head", {}).get("ref", ""))]
+        case "push":
+            ref = str(c.get("ref", ""))
+            return [ref.removeprefix("refs/heads/")] if ref.startswith("refs/heads/") else []
+        case "check_suite" | "check_run":
+            objet = c.get(livraison.evenement, {})
+            if livraison.evenement == "check_run":
+                objet = objet.get("check_suite", {})
+            branches = [str(objet.get("head_branch") or "")]
+            branches += [
+                str(p.get("head", {}).get("ref", "")) for p in objet.get("pull_requests", [])
+            ]
+            return branches
+        case "workflow_run":
+            return [str(c.get("workflow_run", {}).get("head_branch") or "")]
+    return []
+
+
+def traduire(livraison: Livraison, login_orchestrateur: str) -> Intention:
+    """Ce que la livraison veut dire pour Cadence (pur, déterministe).
+
+    - PR, revue, poussée et CI d'une branche `session/*` : `EtatDepotChange` (la session
+      revérifie ses faits ; le webhook ne transporte aucune décision) ;
+    - commentaire `/choix X` sur une issue d'escalade **ouverte par l'App Orchestrateur** :
+      `ReponseParIssue` (la liste blanche des auteurs est appliquée au traitement) ;
+    - tout le reste : `Ignoree`, avec le motif.
+    """
+    if livraison.depot is None:
+        return Ignoree("livraison sans dépôt")
+    if livraison.evenement not in EVENEMENTS_SUIVIS:
+        return Ignoree(f"événement non suivi : {livraison.evenement}")
+    if livraison.evenement == "issue_comment":
+        return _commentaire(livraison, login_orchestrateur)
+    if livraison.evenement == "issues":
+        return Ignoree("issue : sans effet (les réponses arrivent par commentaire)")
+    for branche in _branches(livraison):
+        numero = numero_de_branche(branche)
+        if numero is not None:
+            return EtatDepotChange(livraison.depot, numero, branche)
+    return Ignoree("aucune branche de session concernée")
+
+
+def _commentaire(livraison: Livraison, login_orchestrateur: str) -> Intention:
+    c = livraison.charge
+    if livraison.action != "created":
+        return Ignoree(f"commentaire {livraison.action} : seuls les nouveaux comptent")
+    issue = c.get("issue", {})
+    if issue.get("pull_request") is not None:
+        return Ignoree("commentaire de PR : données, pas commande")
+    if issue.get("user", {}).get("login") != login_orchestrateur:
+        return Ignoree("issue non ouverte par l'Orchestrateur")
+    marque = MARQUEUR_ESCALADE.search(str(issue.get("body") or ""))
+    if marque is None:
+        return Ignoree("issue sans marqueur d'escalade")
+    commande = lire_commande_choix(str(c.get("comment", {}).get("body") or ""))
+    if commande is None:
+        return Ignoree("commentaire sans commande /choix")
+    assert livraison.depot is not None  # noqa: S101 (vérifié par `traduire`)
+    return ReponseParIssue(
+        depot=livraison.depot,
+        projet_id=uuid.UUID(marque.group("projet")),
+        escalade_id=uuid.UUID(marque.group("escalade")),
+        issue_numero=int(issue.get("number", 0)),
+        auteur=str(c.get("comment", {}).get("user", {}).get("login", "")),
+        commande=commande,
+    )

@@ -13,7 +13,7 @@ de relance n'est écrite ici.
 """
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sqlalchemy import select, update
@@ -30,7 +30,10 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.domaine.etats.modele import Etat
-from cadence.github.faux_depot import FaitsFusion, FaitsPasse, FauxDepot
+from cadence.domaine.plan.roadmap import LigneJournal
+from cadence.github.depot import Depot
+from cadence.github.faits import FaitsFusion, FaitsPasse, FusionRefusee
+from cadence.github.journal import Verrou, consigner_ligne, message_commit
 from cadence.persistance.modeles import (
     Dependance,
     Evenement,
@@ -45,13 +48,16 @@ from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
+    DemandeFusion,
     DemandePrompt,
     EcritureEvenement,
+    EcritureJournalDepot,
     EcritureTransition,
     LectureFaitsFusion,
     LectureFaitsPasse,
     LecturePlan,
     OuverturePasse,
+    RefBranche,
     SessionPlanifiee,
     SuiviPasse,
 )
@@ -310,44 +316,87 @@ class ActivitesPersistance:
 
 
 class ActivitesDepot:
-    """Lectures et écritures sur le dépôt (faux dépôt en mémoire jusqu'à la session 14)."""
+    """Lectures et écritures sur le dépôt : faux dépôt (simulation) ou GitHub (`Depot`)."""
 
-    def __init__(self, depot: FauxDepot) -> None:
-        self.depot = depot
+    def __init__(self, depots: Callable[[str], Depot], verrou: Verrou | None = None) -> None:
+        self.depots = depots
+        """Le dépôt d'un projet, d'après son nom `owner/repo`."""
+        self.verrou = verrou
 
     @activity.defn(name="preparer_branche")
-    async def preparer_branche(self, branche: str) -> str:
+    async def preparer_branche(self, ref: RefBranche) -> str:
         """Crée la branche de session depuis `main` ; renvoie le commit de départ."""
-        return self.depot.creer_branche(branche).base
+        return await self.depots(ref.depot).preparer_branche(ref.branche)
+
+    @activity.defn(name="tete_branche")
+    async def tete_branche(self, ref: RefBranche) -> str | None:
+        """Tête de la branche au début d'une passe (fichiers de la passe = diff depuis elle)."""
+        return await self.depots(ref.depot).tete(ref.branche)
 
     @activity.defn(name="faits_passe")
     async def faits_passe(self, lecture: LectureFaitsPasse) -> FaitsPasse:
-        return self.depot.faits_passe(lecture.branche, lecture.numero, lecture.passe_id)
+        return await self.depots(lecture.depot).faits_passe(
+            lecture.branche, lecture.numero, lecture.passe_id, lecture.tete_avant
+        )
 
     @activity.defn(name="faits_fusion")
     async def faits_fusion(self, lecture: LectureFaitsFusion) -> FaitsFusion:
-        return self.depot.faits_fusion(lecture.branche, lecture.numero)
+        return await self.depots(lecture.depot).faits_fusion(lecture.branche, lecture.numero)
 
     @activity.defn(name="passer_pr_prete")
-    async def passer_pr_prete(self, branche: str) -> None:
-        self.depot.passer_pr_prete(branche)
+    async def passer_pr_prete(self, ref: RefBranche) -> None:
+        await self.depots(ref.depot).passer_pr_prete(ref.branche)
 
     @activity.defn(name="fusionner")
-    async def fusionner(self, branche: str) -> str:
-        return self.depot.fusionner(branche)
+    async def fusionner(self, demande: DemandeFusion) -> str:
+        """Fusion par squash avec la tête vérifiée (`spec` § 3.6).
+
+        Un refus de GitHub (tête modifiée, PR non fusionnable) n'est pas relancé : rien n'a
+        été fusionné et la session revérifie ses faits (`FusionRefusee`, non relançable).
+        """
+        try:
+            return await self.depots(demande.depot).fusionner(
+                demande.branche, demande.sha, demande.titre
+            )
+        except FusionRefusee as refus:
+            raise ApplicationError(
+                str(refus), refus.motif, type="FusionRefusee", non_retryable=True
+            ) from None
 
     @activity.defn(name="ci_main_verte")
-    async def ci_main_verte(self) -> bool:
-        return self.depot.ci_main_verte
+    async def ci_main_verte(self, depot: str) -> bool:
+        return await self.depots(depot).ci_main_verte()
+
+    @activity.defn(name="consigner_journal_depot")
+    async def consigner_journal_depot(self, ecriture: EcritureJournalDepot) -> str | None:
+        """Commit `[ROADMAP]` d'une ligne du journal des passes, sous le verrou du projet.
+
+        Idempotent : une ligne déjà présente à l'identique ne crée pas de commit (`None`).
+        """
+        ligne = LigneJournal(ecriture.session_numero, tuple(ecriture.cellules))
+
+        def transformer(texte: str | None) -> str:
+            return consigner_ligne(texte, ligne, ecriture.titre_session)
+
+        message = message_commit(ecriture.session_numero, ecriture.cellules)
+        if self.verrou is None:
+            raise DonneeIntrouvable("verrou de projet absent : écriture du journal refusée")
+        async with self.verrou.tenir(ecriture.projet_id):
+            resultat = await self.depots(ecriture.depot).modifier_sur_main(
+                ecriture.chemin, transformer, message
+            )
+            return resultat
 
     def toutes(self) -> list[Any]:
         return [
             self.preparer_branche,
+            self.tete_branche,
             self.faits_passe,
             self.faits_fusion,
             self.passer_pr_prete,
             self.fusionner,
             self.ci_main_verte,
+            self.consigner_journal_depot,
         ]
 
 

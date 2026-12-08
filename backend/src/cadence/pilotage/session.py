@@ -23,7 +23,7 @@ from decimal import Decimal
 from typing import Any
 
 from temporalio import workflow
-from temporalio.exceptions import ChildWorkflowError
+from temporalio.exceptions import ActivityError, ApplicationError, ChildWorkflowError
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -62,7 +62,7 @@ with workflow.unsafe.imports_passed_through():
         Evenement,
         ReponseHumaine,
     )
-    from cadence.github.faux_depot import FaitsFusion
+    from cadence.github.faits import FaitsFusion
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
@@ -78,6 +78,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
         DecisionConsignee,
+        DemandeFusion,
         EcritureEvenement,
         EcritureTransition,
         EntreeEscalade,
@@ -86,6 +87,7 @@ with workflow.unsafe.imports_passed_through():
         Issue,
         IssuePasse,
         LectureFaitsFusion,
+        RefBranche,
         TransitionAppliquee,
         VueSession,
     )
@@ -119,6 +121,8 @@ class SessionWorkflow:
         self._session = Session(entree.numero, etat=entree.etat, recettes_max=entree.recettes_max)
         self._file: list[_Arrivee] = []
         self._reverifier_fusion = False
+        self._sha_verifie: str | None = None
+        self._sha_fusion: str | None = None
         self._historique: list[TransitionAppliquee] = []
         self._agents_ayant_touche: set[str] = set()
         self._nb_passes = 0
@@ -232,6 +236,9 @@ class SessionWorkflow:
             await self._escalader(CategorieEscalade.TECHNIQUE, str(erreur))
             await self._notifier()
             return
+        if any(isinstance(a, Fusionner) for a in resultat.actions) and not await self._fusionner():
+            # GitHub a refusé la fusion : rien n'est fusionné, la transition n'a pas lieu.
+            return
         self._session = resultat.session
         passe_id = self._passe.passe_id if self._passe else None
         if isinstance(evenement, EVENEMENTS_FIN_DE_PASSE) and arrivee.passe is not None:
@@ -290,15 +297,22 @@ class SessionWorkflow:
             case ArreterPasse():
                 await self._arreter()
             case PasserPrPrete():
-                await self._activite("passer_pr_prete", self._branche)
+                await self._activite(
+                    "passer_pr_prete", RefBranche(self._entree.depot, self._branche)
+                )
             case VerifierConditionsFusion():
                 await self._verifier_fusion()
             case Fusionner():
-                sha = await self._activite("fusionner", self._branche, result_type=str)
+                # La fusion elle-même a eu lieu avant la transition (`_fusionner`).
                 await self._journaliser(
                     "session.fusionnee",
                     ACTEUR_ORCHESTRATEUR,
-                    {"branche": self._branche, "pr": self._pr_numero, "commit": sha},
+                    {
+                        "branche": self._branche,
+                        "pr": self._pr_numero,
+                        "commit": self._sha_fusion,
+                        "tete_verifiee": self._sha_verifie,
+                    },
                 )
             case RelacherDependantes():
                 await self._journaliser("session.dependantes_relachees", ACTEUR_ORCHESTRATEUR)
@@ -329,7 +343,7 @@ class SessionWorkflow:
             self._agents_ayant_touche.add(agent)
         if self._commit_depart is None:
             self._commit_depart = await self._activite(
-                "preparer_branche", self._branche, result_type=str
+                "preparer_branche", RefBranche(self._entree.depot, self._branche), result_type=str
             )
         self._nb_passes += 1
         passe_id = self._nouvel_id()
@@ -427,9 +441,10 @@ class SessionWorkflow:
     async def _verifier_fusion(self) -> None:
         faits: FaitsFusion = await self._activite(
             "faits_fusion",
-            LectureFaitsFusion(self._branche, self._entree.numero),
+            LectureFaitsFusion(self._branche, self._entree.numero, self._entree.depot),
             result_type=FaitsFusion,
         )
+        self._sha_verifie = faits.sha_tete
         evenement = ConditionsFusionEvaluees(
             ci_verte=faits.ci_verte,
             verdict_sur_dernier_commit_de_code=faits.verdict_sur_dernier_commit_de_code,
@@ -437,6 +452,40 @@ class SessionWorkflow:
             conflit=faits.conflit,
         )
         self._file.insert(0, _Arrivee(evenement, ACTEUR_ORCHESTRATEUR))
+
+    async def _fusionner(self) -> bool:
+        """Fusion par squash avec la tête vérifiée ; faux si GitHub l'a refusée.
+
+        Si un commit est arrivé entre la vérification et la fusion, GitHub refuse (le `sha`
+        transmis n'est plus la tête) : rien n'est fusionné, le refus est journalisé et les
+        faits sont relus aussitôt. Une PR non fusionnable est revérifiée après le délai de
+        rappel, pour ne pas boucler.
+        """
+        titre = f"[S-{self._entree.numero}] {self._entree.nom}"
+        if self._pr_numero is not None:
+            titre += f" (#{self._pr_numero})"
+        try:
+            self._sha_fusion = await self._activite(
+                "fusionner",
+                DemandeFusion(self._branche, self._sha_verifie, titre, self._entree.depot),
+                result_type=str,
+            )
+        except ActivityError as erreur:
+            cause = erreur.cause
+            if not (isinstance(cause, ApplicationError) and cause.type == "FusionRefusee"):
+                raise
+            motif = str(cause.details[0]) if cause.details else ""
+            await self._journaliser(
+                "fusion.refusee",
+                ACTEUR_ORCHESTRATEUR,
+                {"branche": self._branche, "motif": motif, "tete_verifiee": self._sha_verifie},
+            )
+            if motif == "tete_modifiee":
+                self._reverifier_fusion = True
+            else:
+                self._rappels.append(asyncio.create_task(self._rappel_fusion()))
+            return False
+        return True
 
     async def _rappel_fusion(self) -> None:
         with contextlib.suppress(asyncio.CancelledError):

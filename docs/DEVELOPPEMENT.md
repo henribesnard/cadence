@@ -53,7 +53,16 @@ uv run pytest tests/unitaires/pilotage --no-cov   # règles pures, faux dépôt,
 - Les scénarios tournent en **temps simulé** dans l'environnement de test du SDK (`WorkflowEnvironment.start_time_skipping()`) : le délai maximal de 3 h d'une passe prend quelques secondes. Le binaire du serveur de test est téléchargé au premier lancement depuis `temporal.download`.
 - Les tests de redémarrage du worker utilisent le serveur Temporal du compose (`make infra-up`).
 - Chaque test du pilotage crée sa propre base, migrée puis supprimée.
-- `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker (GitHub réel en session 14).
+- `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker. Si l'App « Orchestrateur » est configurée (`CADENCE_GITHUB_ORCH_*`, voir [`GITHUB-APPS.md`](GITHUB-APPS.md)), les activités de dépôt, les webhooks et la réconciliation passent par GitHub (session 14, ADR 0012).
+
+## GitHub (session 14)
+
+```bash
+uv run pytest tests/unitaires/github --no-cov        # client, webhooks, journal, contre le faux serveur GitHub
+uv run pytest tests/integration/pilotage/test_github.py   # webhooks idempotents, /choix, réconciliation, verrou
+```
+
+Le faux serveur (`tests/aides/faux_github.py`) se branche dans le vrai client githubkit par un transport httpx : aucun accès réseau, aucune App réelle. L'essai réel sur le dépôt bac à sable attend le jalon H01.
 
 ## Escalades et courriels
 

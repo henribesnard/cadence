@@ -22,7 +22,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
 )
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
-from cadence.github.faux_depot import FaitsFusion, FaitsPasse
+from cadence.github.faits import FaitsFusion, FaitsPasse
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 ACTEUR_PORTEUR = "porteur"
@@ -418,12 +418,46 @@ class LectureFaitsPasse:
     branche: str
     numero: str
     passe_id: uuid.UUID
+    tete_avant: str | None = None
+    """Tête de la branche au lancement de la passe : les fichiers de la passe en partent."""
+    depot: str = ""
 
 
 @dataclass(frozen=True)
 class LectureFaitsFusion:
     branche: str
     numero: str
+    depot: str = ""
+
+
+@dataclass(frozen=True)
+class RefBranche:
+    """Une branche d'un dépôt (`owner/repo`)."""
+
+    depot: str
+    branche: str
+
+
+@dataclass(frozen=True)
+class DemandeFusion:
+    """Fusion par squash de la PR de `branche`, si sa tête est toujours `sha` (`spec` § 3.6)."""
+
+    branche: str
+    sha: str | None
+    titre: str
+    depot: str = ""
+
+
+@dataclass(frozen=True)
+class EcritureJournalDepot:
+    """Ligne du « Journal des passes » à consigner dans le dépôt produit (`spec` § 3.6)."""
+
+    projet_id: uuid.UUID
+    session_numero: str
+    cellules: tuple[str, ...]
+    titre_session: str = ""
+    chemin: str = "ROADMAP.md"
+    depot: str = ""
 
 
 __all__ = [
@@ -434,12 +468,14 @@ __all__ = [
     "CloturePasse",
     "DecisionConsignee",
     "DemandeEscalade",
+    "DemandeFusion",
     "DemandeInstantRecapitulatif",
     "DemandeRecapitulatif",
     "EcritureDecision",
     "EcritureEscalade",
     "EcritureEvenement",
     "EcritureFichierDecision",
+    "EcritureJournalDepot",
     "EcritureTransition",
     "EntreeEscalade",
     "EntreePasse",
@@ -456,6 +492,7 @@ __all__ = [
     "LecturePlan",
     "NotificationEscalade",
     "OuverturePasse",
+    "RefBranche",
     "Reglages",
     "ReponseEscalade",
     "SessionPlanifiee",

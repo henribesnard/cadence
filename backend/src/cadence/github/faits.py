@@ -1,0 +1,54 @@
+"""Faits lus sur le dépôt et erreurs communes au faux dépôt et au client GitHub.
+
+Les workflows de pilotage décident à partir de ces faits (`spec` § 2.5, 3.4) ; ils ne savent
+pas s'ils viennent du faux dépôt en mémoire (simulation) ou de GitHub (`DepotGitHub`).
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class FaitsPasse:
+    """Faits lus sur le dépôt à la fin d'une passe (`spec` § 2.5)."""
+
+    pr_presente: bool
+    pr_numero: int | None
+    ci_verte: bool
+    rapport_present: bool
+    fichiers_branche: tuple[str, ...]
+    fichiers_passe: tuple[str, ...]
+    nb_tests_avant: int
+    nb_tests_apres: int
+    non_verifies_pr: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FaitsFusion:
+    """Faits revérifiés juste avant la fusion (RG-04).
+
+    `sha_tete` est la tête de la PR **vérifiée** : la fusion la transmet à GitHub (paramètre
+    `sha`), qui refuse si un commit est arrivé depuis (`spec` § 3.6).
+    """
+
+    ci_verte: bool
+    verdict_sur_dernier_commit_de_code: bool
+    rapports_presents: bool
+    conflit: bool
+    sha_tete: str | None = None
+
+
+class FichierExistant(ValueError):
+    """Le fichier existe déjà sur `main` avec un autre contenu."""
+
+
+class FusionRefusee(RuntimeError):
+    """GitHub a refusé la fusion ; rien n'a été fusionné.
+
+    `motif` : `tete_modifiee` (un commit est arrivé après la vérification, HTTP 409),
+    `non_fusionnable` (conflit, checks obligatoires, HTTP 405) ou `pr_absente`.
+    """
+
+    def __init__(self, motif: str, detail: str = "") -> None:
+        super().__init__(f"fusion refusée ({motif}) {detail}".strip())
+        self.motif = motif
+        self.detail = detail

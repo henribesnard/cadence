@@ -1,0 +1,583 @@
+"""Faux serveur GitHub pour les tests (session 14).
+
+Il répond, dans le processus, aux routes de l'API REST et GraphQL qu'utilise `DepotGitHub`,
+au travers d'un transport httpx (`httpx.MockTransport`) branché dans githubkit : le client,
+l'authentification d'App, les relances et la pagination sont ceux de production.
+
+Ce qu'il reproduit de GitHub, d'après sa documentation :
+
+- **Authentification** : JWT d'App vérifié (RS256, clé publique de l'App, `iss`, `exp`) pour
+  `POST /app/installations/{id}/access_tokens` ; jetons d'installation à durée de vie
+  réglable (une heure par défaut), refusés en 401 une fois expirés ; portée limitée aux
+  dépôts demandés ;
+- **Fusion** : `PUT .../pulls/{n}/merge` avec `sha` → 409 si la tête a changé, 405 si la PR
+  n'est pas fusionnable, squash sur `main` sinon ;
+- **Contenus** : `PUT .../contents/{chemin}` → 409 si l'empreinte transmise n'est pas celle
+  du blob courant (ou s'il manque l'empreinte d'un fichier existant) ;
+- **Rulesets** (simplifiés) : une fois `cadence-main` créé, seules les Apps de sa liste de
+  contournement écrivent sur `main` (fusion, contenus) ; les autres reçoivent 403.
+
+Chaque requête « cède la main » (`asyncio.sleep(0)`) : deux écritures concurrentes
+s'entrelacent comme sur le vrai service.
+"""
+
+import asyncio
+import base64
+import hashlib
+import itertools
+import json
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from cadence.github.client import IdentiteApp
+
+Json = dict[str, Any]
+
+
+def generer_cle() -> tuple[str, str]:
+    """(clé privée PEM, clé publique PEM) RSA 2048 bits, pour une App de test."""
+    cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    privee = cle.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    publique = (
+        cle.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+    return privee, publique
+
+
+def empreinte_blob(contenu: str) -> str:
+    donnees = contenu.encode()
+    return hashlib.sha1(  # noqa: S324 (empreinte de blob Git, pas de sécurité)
+        b"blob %d\0" % len(donnees) + donnees
+    ).hexdigest()
+
+
+@dataclass
+class AppFausse:
+    identite: IdentiteApp
+    cle_publique: str
+    permissions: dict[str, str]
+
+
+@dataclass
+class FauxCommit:
+    sha: str
+    parent: str | None
+    fichiers: dict[str, str | None]
+    """Fichiers modifiés par le commit (contenu, `None` : supprimé)."""
+    auteur: str
+    message: str
+
+
+@dataclass
+class FaussePR:
+    numero: int
+    branche: str
+    titre: str
+    corps: str
+    auteur: str
+    brouillon: bool = True
+    etat: str = "open"
+    fusionnee: bool = False
+    sha_fusion: str | None = None
+    fusionnable: bool | None = True
+
+
+@dataclass
+class FausseIssue:
+    numero: int
+    titre: str
+    corps: str
+    auteur: str
+    labels: list[str] = field(default_factory=list)
+    commentaires: list[Json] = field(default_factory=list)
+
+
+class Refus(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class FauxGitHub:
+    """État d'un dépôt GitHub en mémoire et routes de l'API."""
+
+    def __init__(self, depot: str = "exemple/projet-jouet") -> None:
+        self.depot = depot
+        self.apps: dict[int, AppFausse] = {}
+        self.jetons: dict[str, tuple[int, datetime, list[str]]] = {}
+        self.duree_jeton = timedelta(hours=1)
+        self.jetons_emis: list[str] = []
+        self.commits: dict[str, FauxCommit] = {}
+        self.refs: dict[str, str] = {}
+        self.prs: dict[int, FaussePR] = {}
+        self.issues: dict[int, FausseIssue] = {}
+        self.labels: dict[str, str] = {}
+        self.rulesets: list[Json] = []
+        self.checks: dict[str, list[Json]] = {}
+        self.statuts: dict[str, list[Json]] = {}
+        self.requetes: list[tuple[str, str, str]] = []
+        """(méthode, chemin, compte) de chaque requête authentifiée."""
+        self.ecritures_main: list[tuple[str, str]] = []
+        """(compte, opération) de chaque écriture sur `main`."""
+        self._numeros = itertools.count(1)
+        self._seq = itertools.count(1)
+        self.refs["main"] = self._commit(None, {"README.md": "# Projet\n"}, "porteur", "init")
+
+    # --- Préparation par les tests -----------------------------------------------------
+
+    def ajouter_app(self, app_id: int, installation_id: int, slug: str) -> IdentiteApp:
+        privee, publique = generer_cle()
+        identite = IdentiteApp(app_id, privee, installation_id, f"{slug}[bot]")
+        self.apps[installation_id] = AppFausse(identite, publique, {})
+        return identite
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._traiter)
+
+    def _commit(
+        self, parent: str | None, fichiers: dict[str, str | None], auteur: str, message: str
+    ) -> str:
+        sha = hashlib.sha1(  # noqa: S324
+            f"{parent}|{next(self._seq)}|{sorted(fichiers.items())}|{auteur}".encode()
+        ).hexdigest()
+        self.commits[sha] = FauxCommit(sha, parent, fichiers, auteur, message)
+        return sha
+
+    def pousser(self, branche: str, fichiers: dict[str, str | None], auteur: str = "agents") -> str:
+        """Commit sur une branche (créée depuis `main` si besoin) ; renvoie son empreinte."""
+        parent = self.refs.get(branche, self.refs["main"])
+        self.refs[branche] = self._commit(parent, fichiers, auteur, f"commit {branche}")
+        return self.refs[branche]
+
+    def ouvrir_pr(self, branche: str, corps: str = "", auteur: str = "agents[bot]") -> int:
+        numero = next(self._numeros)
+        self.prs[numero] = FaussePR(numero, branche, f"PR {branche}", corps, auteur)
+        return numero
+
+    def poser_check(self, sha: str, nom: str, conclusion: str | None = "success") -> None:
+        statut = "completed" if conclusion else "in_progress"
+        self.checks.setdefault(sha, []).append(
+            {"name": nom, "status": statut, "conclusion": conclusion}
+        )
+
+    def commenter(self, numero: int, auteur: str, corps: str) -> None:
+        cible = self.issues.get(numero)
+        commentaire = {"id": next(self._seq), "user": {"login": auteur}, "body": corps}
+        if cible is None:
+            self.issues[numero] = cible = FausseIssue(numero, "", "", auteur)
+        cible.commentaires.append(commentaire)
+
+    # --- Lecture de l'état ---------------------------------------------------------------
+
+    def arbre(self, sha: str) -> dict[str, str]:
+        chaine: list[FauxCommit] = []
+        courant: str | None = sha
+        while courant is not None:
+            commit = self.commits[courant]
+            chaine.append(commit)
+            courant = commit.parent
+        arbre: dict[str, str] = {}
+        for commit in reversed(chaine):
+            for chemin, contenu in commit.fichiers.items():
+                if contenu is None:
+                    arbre.pop(chemin, None)
+                else:
+                    arbre[chemin] = contenu
+        return arbre
+
+    def ancetres(self, sha: str) -> list[str]:
+        """Le commit et ses ancêtres, du plus récent au plus ancien."""
+        liste: list[str] = []
+        courant: str | None = sha
+        while courant is not None:
+            liste.append(courant)
+            courant = self.commits[courant].parent
+        return liste
+
+    def fichier_main(self, chemin: str) -> str | None:
+        return self.arbre(self.refs["main"]).get(chemin)
+
+    # --- Routage --------------------------------------------------------------------------
+
+    async def _traiter(self, requete: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)
+        try:
+            corps = json.loads(requete.content) if requete.content else None
+            statut, reponse = await self._router(requete, corps)
+        except Refus as refus:
+            return httpx.Response(refus.code, json={"message": refus.message})
+        if statut == 204:
+            return httpx.Response(204)
+        return httpx.Response(statut, json=reponse)
+
+    def _compte_jwt(self, requete: httpx.Request, installation_id: int) -> AppFausse:
+        entete = requete.headers.get("authorization", "")
+        if not entete.startswith("Bearer "):
+            raise Refus(401, "JWT requis")
+        app = self.apps.get(installation_id)
+        if app is None:
+            raise Refus(404, "installation inconnue")
+        try:
+            charge = jwt.decode(entete[7:], app.cle_publique, algorithms=["RS256"])
+        except jwt.PyJWTError as erreur:
+            raise Refus(401, f"JWT invalide : {erreur}") from None
+        if str(charge.get("iss")) != str(app.identite.app_id):
+            raise Refus(401, "émetteur du JWT inattendu")
+        return app
+
+    def _compte(self, requete: httpx.Request) -> str:
+        entete = requete.headers.get("authorization", "")
+        jeton = entete.removeprefix("token ").removeprefix("Bearer ")
+        if jeton not in self.jetons:
+            raise Refus(401, "Bad credentials")
+        installation, expire, depots = self.jetons[jeton]
+        if datetime.now(UTC) >= expire:
+            raise Refus(401, "Bad credentials (jeton expiré)")
+        if depots and self.depot.split("/", 1)[1] not in depots:
+            raise Refus(404, "dépôt hors de la portée du jeton")
+        return self.apps[installation].identite.login
+
+    def _bypass(self, compte: str) -> bool:
+        regles = [r for r in self.rulesets if r["name"] == "cadence-main"]
+        if not regles:
+            return True
+        ids = {a["actor_id"] for a in regles[0]["bypass_actors"]}
+        return any(
+            a.identite.login == compte and a.identite.app_id in ids for a in self.apps.values()
+        )
+
+    async def _router(self, requete: httpx.Request, corps: Any) -> tuple[int, Any]:
+        chemin = requete.url.path
+        methode = requete.method
+        jeton = re.fullmatch(r"/app/installations/(\d+)/access_tokens", chemin)
+        if jeton and methode == "POST":
+            return self._emettre_jeton(requete, int(jeton.group(1)), corps or {})
+        if chemin == "/graphql":
+            compte = self._compte(requete)
+            return self._graphql(corps, compte)
+        prefixe = f"/repos/{self.depot}"
+        if not chemin.startswith(prefixe):
+            raise Refus(404, "Not Found")
+        compte = self._compte(requete)
+        self.requetes.append((methode, chemin, compte))
+        reste = chemin[len(prefixe) :]
+        params = dict(requete.url.params)
+        for motif, methode_route, gestionnaire in self._routes():
+            trouve = re.fullmatch(motif, reste)
+            if trouve and methode == methode_route:
+                return await gestionnaire(compte, corps, params, *trouve.groups())
+        raise Refus(404, f"route non simulée : {methode} {reste}")
+
+    def _routes(self) -> list[tuple[str, str, Callable[..., Awaitable[tuple[int, Any]]]]]:
+        return [
+            (r"/git/ref/heads/(.+)", "GET", self._get_ref),
+            (r"/git/refs", "POST", self._post_ref),
+            (r"/compare/([^.]+)\.\.\.(.+)", "GET", self._compare),
+            (r"/pulls", "GET", self._list_prs),
+            (r"/pulls/(\d+)", "GET", self._get_pr),
+            (r"/pulls/(\d+)/files", "GET", self._pr_files),
+            (r"/pulls/(\d+)/commits", "GET", self._pr_commits),
+            (r"/pulls/(\d+)/merge", "PUT", self._merge),
+            (r"/commits", "GET", self._list_commits),
+            (r"/commits/([^/]+)", "GET", self._get_commit),
+            (r"/commits/([^/]+)/check-runs", "GET", self._check_runs),
+            (r"/commits/([^/]+)/status", "GET", self._status),
+            (r"/contents/(.+)", "GET", self._get_contents),
+            (r"/contents/(.+)", "PUT", self._put_contents),
+            (r"/labels", "GET", self._get_labels),
+            (r"/labels", "POST", self._post_label),
+            (r"/issues", "POST", self._post_issue),
+            (r"/issues/(\d+)/labels", "GET", self._issue_labels),
+            (r"/issues/(\d+)/labels", "POST", self._add_labels),
+            (r"/issues/(\d+)/labels/(.+)", "DELETE", self._remove_label),
+            (r"/issues/(\d+)/comments", "GET", self._list_comments),
+            (r"/issues/(\d+)/comments", "POST", self._post_comment),
+            (r"/rulesets", "GET", self._get_rulesets),
+            (r"/rulesets", "POST", self._post_ruleset),
+        ]
+
+    # --- Authentification -------------------------------------------------------------
+
+    def _emettre_jeton(
+        self, requete: httpx.Request, installation_id: int, corps: Json
+    ) -> tuple[int, Any]:
+        self._compte_jwt(requete, installation_id)
+        jeton = f"ghs_faux{next(self._seq):06d}"
+        expire = datetime.now(UTC) + self.duree_jeton
+        self.jetons[jeton] = (installation_id, expire, list(corps.get("repositories", [])))
+        self.jetons_emis.append(jeton)
+        return 201, {
+            "token": jeton,
+            "expires_at": expire.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "permissions": {},
+        }
+
+    # --- Représentations -------------------------------------------------------------------
+
+    def _pr_json(self, pr: FaussePR) -> Json:
+        return {
+            "number": pr.numero,
+            "node_id": f"PR_{pr.numero}",
+            "state": pr.etat,
+            "draft": pr.brouillon,
+            "title": pr.titre,
+            "body": pr.corps,
+            "user": {"login": pr.auteur},
+            "head": {"ref": pr.branche, "sha": self.refs.get(pr.branche)},
+            "base": {"ref": "main"},
+            "merged": pr.fusionnee,
+            "merge_commit_sha": pr.sha_fusion,
+            "mergeable": pr.fusionnable,
+        }
+
+    def _commits_branche(self, branche: str) -> list[str]:
+        """Commits de la branche absents de `main`, du plus ancien au plus récent."""
+        dans_main = set(self.ancetres(self.refs["main"]))
+        propres = [s for s in self.ancetres(self.refs[branche]) if s not in dans_main]
+        return list(reversed(propres))
+
+    def _fichiers(self, shas: list[str]) -> list[Json]:
+        noms = sorted({f for s in shas for f in self.commits[s].fichiers})
+        return [{"filename": n, "status": "modified"} for n in noms]
+
+    @staticmethod
+    def _page(elements: list[Any], params: dict[str, str]) -> list[Any]:
+        taille = int(params.get("per_page", 30))
+        page = int(params.get("page", 1))
+        return elements[(page - 1) * taille : page * taille]
+
+    # --- Routes ----------------------------------------------------------------------------
+
+    async def _get_ref(self, _c: str, _b: Any, _p: Any, branche: str) -> tuple[int, Any]:
+        if branche not in self.refs:
+            raise Refus(404, "Not Found")
+        return 200, {"ref": f"refs/heads/{branche}", "object": {"sha": self.refs[branche]}}
+
+    async def _post_ref(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
+        branche = str(corps["ref"]).removeprefix("refs/heads/")
+        if branche in self.refs:
+            raise Refus(422, "Reference already exists")
+        self.refs[branche] = str(corps["sha"])
+        return 201, {"ref": corps["ref"], "object": {"sha": corps["sha"]}}
+
+    async def _compare(self, _c: str, _b: Any, _p: Any, base: str, tete: str) -> tuple[int, Any]:
+        sha_base = self.refs.get(base, base)
+        sha_tete = self.refs.get(tete, tete)
+        if sha_base not in self.commits or sha_tete not in self.commits:
+            raise Refus(404, "Not Found")
+        ancetres_base = self.ancetres(sha_base)
+        commun = next(s for s in self.ancetres(sha_tete) if s in ancetres_base)
+        propres = self.ancetres(sha_tete)
+        propres = propres[: propres.index(commun)]
+        return 200, {
+            "merge_base_commit": {"sha": commun},
+            "files": self._fichiers(propres),
+            "commits": [{"sha": s} for s in reversed(propres)],
+        }
+
+    async def _list_prs(self, _c: str, _b: Any, params: dict[str, str]) -> tuple[int, Any]:
+        prs = list(self.prs.values())
+        if "head" in params:
+            branche = params["head"].split(":", 1)[1]
+            prs = [p for p in prs if p.branche == branche]
+        if params.get("state", "open") != "all":
+            prs = [p for p in prs if p.etat == params.get("state", "open")]
+        return 200, self._page([self._pr_json(p) for p in prs], params)
+
+    def _pr(self, numero: str) -> FaussePR:
+        pr = self.prs.get(int(numero))
+        if pr is None:
+            raise Refus(404, "Not Found")
+        return pr
+
+    async def _get_pr(self, _c: str, _b: Any, _p: Any, numero: str) -> tuple[int, Any]:
+        return 200, self._pr_json(self._pr(numero))
+
+    async def _pr_files(self, _c: str, _b: Any, params: Any, numero: str) -> tuple[int, Any]:
+        pr = self._pr(numero)
+        return 200, self._page(self._fichiers(self._commits_branche(pr.branche)), params)
+
+    async def _pr_commits(self, _c: str, _b: Any, params: Any, numero: str) -> tuple[int, Any]:
+        pr = self._pr(numero)
+        return 200, self._page([{"sha": s} for s in self._commits_branche(pr.branche)], params)
+
+    async def _merge(self, compte: str, corps: Json, _p: Any, numero: str) -> tuple[int, Any]:
+        pr = self._pr(numero)
+        if not self._bypass(compte):
+            raise Refus(403, "Repository rule violations found")
+        if pr.fusionnee or pr.etat != "open":
+            raise Refus(405, "Pull Request is not mergeable")
+        if corps.get("sha") and corps["sha"] != self.refs[pr.branche]:
+            raise Refus(409, "Head branch was modified. Review and try the merge again.")
+        if pr.fusionnable is False:
+            raise Refus(405, "Pull Request is not mergeable")
+        fichiers: dict[str, str | None] = {}
+        arbre = self.arbre(self.refs[pr.branche])
+        for sha in self._commits_branche(pr.branche):
+            for chemin in self.commits[sha].fichiers:
+                fichiers[chemin] = arbre.get(chemin)
+        await asyncio.sleep(0)
+        sha_fusion = self._commit(
+            self.refs["main"], fichiers, compte, str(corps.get("commit_title", ""))
+        )
+        self.refs["main"] = sha_fusion
+        pr.fusionnee, pr.etat, pr.sha_fusion = True, "closed", sha_fusion
+        self.ecritures_main.append((compte, f"fusion #{pr.numero}"))
+        return 200, {
+            "sha": sha_fusion,
+            "merged": True,
+            "message": "Pull Request successfully merged",
+        }
+
+    async def _list_commits(self, _c: str, _b: Any, params: dict[str, str]) -> tuple[int, Any]:
+        shas = self.ancetres(self.refs.get(params.get("sha", "main"), params.get("sha", "main")))
+        if "path" in params:
+            shas = [s for s in shas if params["path"] in self.commits[s].fichiers]
+        return 200, self._page([{"sha": s} for s in shas], params)
+
+    async def _get_commit(self, _c: str, _b: Any, _p: Any, sha: str) -> tuple[int, Any]:
+        sha = self.refs.get(sha, sha)
+        if sha not in self.commits:
+            raise Refus(404, "Not Found")
+        return 200, {"sha": sha, "files": self._fichiers([sha])}
+
+    async def _check_runs(self, _c: str, _b: Any, params: Any, ref: str) -> tuple[int, Any]:
+        runs = self.checks.get(self.refs.get(ref, ref), [])
+        page = self._page(runs, params)
+        return 200, {"total_count": len(runs), "check_runs": page}
+
+    async def _status(self, _c: str, _b: Any, _p: Any, ref: str) -> tuple[int, Any]:
+        statuts = self.statuts.get(self.refs.get(ref, ref), [])
+        etat = "success" if all(s["state"] == "success" for s in statuts) else "failure"
+        return 200, {"state": etat if statuts else "pending", "total_count": len(statuts)}
+
+    async def _get_contents(self, _c: str, _b: Any, params: Any, chemin: str) -> tuple[int, Any]:
+        arbre = self.arbre(self.refs[params.get("ref", "main")])
+        if chemin in arbre:
+            contenu = arbre[chemin]
+            return 200, {
+                "type": "file",
+                "path": chemin,
+                "sha": empreinte_blob(contenu),
+                "content": base64.b64encode(contenu.encode()).decode(),
+                "encoding": "base64",
+            }
+        dans = [c for c in arbre if c.startswith(chemin.rstrip("/") + "/")]
+        if not dans:
+            raise Refus(404, "Not Found")
+        directs = sorted(c for c in dans if "/" not in c[len(chemin.rstrip("/")) + 1 :])
+        return 200, [{"type": "file", "path": c, "name": c.rsplit("/", 1)[-1]} for c in directs]
+
+    async def _put_contents(
+        self, compte: str, corps: Json, _p: Any, chemin: str
+    ) -> tuple[int, Any]:
+        branche = str(corps.get("branch", "main"))
+        if branche == "main" and not self._bypass(compte):
+            raise Refus(403, "Repository rule violations found")
+        arbre = self.arbre(self.refs[branche])
+        tete_lue = self.refs[branche]
+        actuel = arbre.get(chemin)
+        if actuel is not None and corps.get("sha") != empreinte_blob(actuel):
+            raise Refus(409, f"{chemin} does not match {corps.get('sha')}")
+        if actuel is None and corps.get("sha"):
+            raise Refus(409, f"{chemin} does not exist")
+        await asyncio.sleep(0)
+        if self.refs[branche] != tete_lue:
+            raise Refus(409, f"is at {self.refs[branche]} but expected {tete_lue}")
+        contenu = base64.b64decode(corps["content"]).decode()
+        sha = self._commit(tete_lue, {chemin: contenu}, compte, str(corps["message"]))
+        self.refs[branche] = sha
+        if branche == "main":
+            self.ecritures_main.append((compte, f"contenu {chemin}"))
+        return (200 if actuel is not None else 201), {
+            "content": {"path": chemin, "sha": empreinte_blob(contenu)},
+            "commit": {"sha": sha},
+        }
+
+    async def _get_labels(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
+        return 200, self._page([{"name": n, "color": c} for n, c in self.labels.items()], params)
+
+    async def _post_label(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
+        if corps["name"] in self.labels:
+            raise Refus(422, "already_exists")
+        self.labels[corps["name"]] = corps["color"]
+        return 201, corps
+
+    def _issue(self, numero: str) -> FausseIssue:
+        n = int(numero)
+        if n not in self.issues:
+            if n not in self.prs:
+                raise Refus(404, "Not Found")
+            self.issues[n] = FausseIssue(
+                n, self.prs[n].titre, self.prs[n].corps, self.prs[n].auteur
+            )
+        return self.issues[n]
+
+    async def _post_issue(self, compte: str, corps: Json, _p: Any) -> tuple[int, Any]:
+        numero = next(self._numeros)
+        self.issues[numero] = FausseIssue(
+            numero, corps["title"], corps.get("body", ""), compte, list(corps.get("labels", []))
+        )
+        return 201, {"number": numero}
+
+    async def _issue_labels(self, _c: str, _b: Any, _p: Any, numero: str) -> tuple[int, Any]:
+        return 200, [{"name": n} for n in self._issue(numero).labels]
+
+    async def _add_labels(self, _c: str, corps: Json, _p: Any, numero: str) -> tuple[int, Any]:
+        issue = self._issue(numero)
+        for label in corps["labels"]:
+            if label not in issue.labels:
+                issue.labels.append(label)
+        return 200, [{"name": n} for n in issue.labels]
+
+    async def _remove_label(
+        self, _c: str, _b: Any, _p: Any, numero: str, label: str
+    ) -> tuple[int, Any]:
+        issue = self._issue(numero)
+        if label not in issue.labels:
+            raise Refus(404, "Label does not exist")
+        issue.labels.remove(label)
+        return 200, [{"name": n} for n in issue.labels]
+
+    async def _list_comments(self, _c: str, _b: Any, params: Any, numero: str) -> tuple[int, Any]:
+        return 200, self._page(self._issue(numero).commentaires, params)
+
+    async def _post_comment(
+        self, compte: str, corps: Json, _p: Any, numero: str
+    ) -> tuple[int, Any]:
+        issue = self._issue(numero)
+        commentaire = {"id": next(self._seq), "user": {"login": compte}, "body": corps["body"]}
+        issue.commentaires.append(commentaire)
+        return 201, commentaire
+
+    async def _get_rulesets(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
+        return 200, self._page(self.rulesets, params)
+
+    async def _post_ruleset(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
+        self.rulesets.append({**corps, "id": next(self._seq)})
+        return 201, self.rulesets[-1]
+
+    def _graphql(self, corps: Json, _compte: str) -> tuple[int, Any]:
+        requete = str(corps.get("query", ""))
+        if "markPullRequestReadyForReview" in requete:
+            numero = int(str(corps["variables"]["id"]).removeprefix("PR_"))
+            self.prs[numero].brouillon = False
+            return 200, {
+                "data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}
+            }
+        raise Refus(400, "requête GraphQL non simulée")

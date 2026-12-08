@@ -66,6 +66,50 @@ class Configuration(BaseSettings):
         Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
     ] = "http://127.0.0.1:5173"
 
+    # --- GitHub (session 14, docs/GITHUB-APPS.md) ------------------------------------------
+    # Toutes facultatives : sans App Orchestrateur, le worker tourne sur le faux dépôt.
+    github_api_url: Annotated[
+        str, Field(min_length=1, description="Adresse de l'API REST de GitHub.")
+    ] = "https://api.github.com"
+    github_orch_app_id: Annotated[int | None, Field(description="App « Orchestrateur ».")] = None
+    github_orch_private_key: Annotated[
+        SecretStr | None, Field(description="Clé privée PEM de l'App « Orchestrateur ».")
+    ] = None
+    github_orch_installation_id: Annotated[
+        int | None, Field(description="Installation de l'App « Orchestrateur ».")
+    ] = None
+    github_orch_login: Annotated[
+        str | None, Field(description="Compte bot de l'App « Orchestrateur » (`<slug>[bot]`).")
+    ] = None
+    github_agents_login: Annotated[
+        str | None, Field(description="Compte bot de l'App « Agents » (`<slug>[bot]`).")
+    ] = None
+    github_webhook_secret: Annotated[
+        SecretStr | None, Field(description="Secret des webhooks (signature HMAC-SHA256).")
+    ] = None
+    github_auteurs_autorises: Annotated[
+        str,
+        Field(
+            Field(
+                description="Comptes autorisés à répondre par `/choix`, séparés par des virgules."
+            ),
+        ),
+    ] = ""
+
+    @property
+    def github_actif(self) -> bool:
+        """Vrai si l'App « Orchestrateur » est entièrement configurée (mode GitHub réel)."""
+        return None not in (
+            self.github_orch_app_id,
+            self.github_orch_private_key,
+            self.github_orch_installation_id,
+            self.github_orch_login,
+        )
+
+    @property
+    def auteurs_autorises(self) -> tuple[str, ...]:
+        return tuple(a.strip() for a in self.github_auteurs_autorises.split(",") if a.strip())
+
     @field_validator("database_url")
     @classmethod
     def _verifier_schema(cls, valeur: SecretStr) -> SecretStr:
@@ -77,8 +121,13 @@ class Configuration(BaseSettings):
         """Valeurs à ne jamais laisser sortir (masquées dans les courriels et décisions)."""
         url = self.database_url.get_secret_value()
         valeurs = [url, urlsplit(url).password or ""]
-        if self.smtp_password is not None:
-            valeurs.append(self.smtp_password.get_secret_value())
+        for secret in (
+            self.smtp_password,
+            self.github_orch_private_key,
+            self.github_webhook_secret,
+        ):
+            if secret is not None:
+                valeurs.append(secret.get_secret_value())
         return tuple(v for v in valeurs if v)
 
 

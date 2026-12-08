@@ -4,7 +4,14 @@ import uuid
 
 import pytest
 
-from cadence.github.faux_depot import BrancheInconnue, FaitsFusion, FaitsPasse, FauxDepot
+from cadence.github.faux_depot import (
+    BrancheInconnue,
+    FaitsFusion,
+    FaitsPasse,
+    FauxDepot,
+    FusionRefusee,
+    depots_simules,
+)
 
 B = "session/01-socle"
 P1, P2 = uuid.uuid4(), uuid.uuid4()
@@ -69,10 +76,10 @@ def test_faits_de_fusion() -> None:
     depot = FauxDepot()
     depot.pousser(B, "dev", ("src/a.py", "rapports/01-socle.md"), P1)
     # Pas encore de verdict ni de rapport de recette.
-    assert depot.faits_fusion(B, "01") == FaitsFusion(True, False, False, False)
+    assert depot.faits_fusion(B, "01") == FaitsFusion(True, False, False, False, depot.tete(B))
     depot.pousser(B, "recette", ("rapports/01-socle.recette.md",), P2)
     depot.enregistrer_verdict(B)
-    assert depot.faits_fusion(B, "01") == FaitsFusion(True, True, True, False)
+    assert depot.faits_fusion(B, "01") == FaitsFusion(True, True, True, False, depot.tete(B))
     # Une fusion de `main` sans fichier ne touche pas au code : le verdict reste valable.
     depot.pousser(B, "dev", (), P1)
     assert depot.faits_fusion(B, "01").verdict_sur_dernier_commit_de_code
@@ -94,3 +101,32 @@ def test_fusion_idempotente() -> None:
     assert depot.nb_tests_main == 8
     assert depot.branche(B).fusionnee
     assert [op for _, op, _ in depot.journal].count("fusion") == 1
+
+
+def test_fusion_avec_tete_verifiee() -> None:
+    depot = FauxDepot()
+    depot.pousser(B, "dev", ("src/a.py",), P1)
+    verifiee = depot.tete(B)
+    depot.pousser(B, "dev", ("src/b.py",), P1)
+    with pytest.raises(FusionRefusee) as refus:
+        depot.fusionner(B, verifiee)
+    assert refus.value.motif == "tete_modifiee"
+    assert not depot.branche(B).fusionnee
+    sha = depot.fusionner(B, depot.tete(B))
+    assert depot.sha_main == sha
+    # Fusion déjà faite : idempotente, même avec une tête périmée.
+    assert depot.fusionner(B, verifiee) == sha
+
+
+async def test_depot_simule_interface_asynchrone() -> None:
+    faux = FauxDepot()
+    depot = depots_simules(faux)("exemple/jouet")
+    assert await depot.tete(B) is None
+    assert await depot.preparer_branche(B) == faux.sha_main
+    assert await depot.lire_dossier_main("decisions") == {}
+    sha = await depot.ecrire_sur_main("decisions/a.md", "A", "m")
+    assert await depot.ecrire_sur_main("decisions/a.md", "A", "m") == sha
+    assert await depot.lire_dossier_main("decisions/") == {"decisions/a.md": "A"}
+    assert await depot.modifier_sur_main("ROADMAP.md", lambda t: (t or "") + "x", "m")
+    assert await depot.modifier_sur_main("ROADMAP.md", lambda t: t or "", "m") is None
+    assert faux.fichiers_main["ROADMAP.md"] == "x"
