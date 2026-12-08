@@ -1,0 +1,80 @@
+# ADR 0014 — API : FastAPI, connexion GitHub + TOTP, audit, flux SSE sans perte
+
+| Champ | Valeur |
+| --- | --- |
+| Statut | Proposé (session 09, en attente de recette) |
+| Date | 2026-12-08 |
+| Date de vérification | 2026-12-08 (PyPI : fastapi 0.165.2 du 2026-12-05, uvicorn 0.56.0 du 2026-12-07, authlib 1.9.11 du 2026-12-02, pyotp 2.12.4 du 2026-12-03, itsdangerous 2.2.0 ; npm : openapi-typescript 7.13.0 et openapi-fetch 0.17.0 du 2026-02-11 ; code source des paquets installés lu pour `fastapi.sse` et `authlib.integrations.starlette_client`) |
+| Contexte | `spec/SPECIFICATION.md` § 2.1, 2.7, 2.10, 3.3, 3.10 ; ADR 0007 (workflows), 0008 (escalades), 0012 (webhooks) |
+| Numérotation | ADR 0013 et migration 0006 réservés à la session 16 (en parallèle) ; migration **0007** chaînée sur la 0005, à rechaîner si la 0006 est fusionnée avant |
+
+## Contexte
+
+La session 09 expose l'orchestrateur au porteur : routes de la spécification (§ 3.10), authentification forte (§ 2.10), journal d'audit des actions humaines, flux temps réel du tableau de bord et client TypeScript pour `web/`. La règle « Ne pas réinventer » impose FastAPI et Pydantic pour l'API, Temporal pour toute action durable, et des bibliothèques reconnues pour OAuth, TOTP, la signature des cookies et le SSE.
+
+## Décisions
+
+### 1. L'API consigne et transmet, le pilotage décide
+
+Aucune route ne change l'état d'une session : elle **consigne** l'action humaine (ligne `audit` et événement `humain.<action>` du journal, dans la même transaction), la **valide**, puis la **transmet** au workflow concerné par l'interface `Pilote` (`api/pilote.py`) :
+
+| Action | Transmission Temporal |
+| --- | --- |
+| Approuver le plan | démarrage de `ProjetWorkflow` (`id_projet`, refus du doublon) ; interrupteur si le projet est en pause |
+| Pause, reprise, arrêt d'urgence | signal existant `interrupteur_arret` ; `projet.pause` en base |
+| Lever un jalon | nouveau signal `jalons_changes` : le projet relit les jalons (`charger_plan`) au tour suivant |
+| Abandonner une session | signal existant `abandon` (le domaine arrête la passe en cours) |
+| Répondre à une escalade | mise à jour existante `repondre` d'`EscaladeWorkflow` (RG-11 : la décision est consignée par le workflow avant d'être réinjectée) |
+| Webhook GitHub | `recevoir_livraison` de la session 14 (signature HMAC, idempotence) |
+
+Un workflow absent (projet pas encore démarré) n'est pas une erreur : l'état est en base, la réponse le dit (`signal_transmis: false`), et il est appliqué au démarrage.
+
+**Arrêt d'urgence** : même interrupteur que la pause (plus aucun lancement), réservé aux administrateurs et tracé à part. Interrompre les passes **en cours** demande un événement du domaine qui n'existe pas (seuls l'abandon et le délai dépassé arrêtent une passe) : suite proposée, pas de transition écrite dans l'API.
+
+Hors du livrable de la session et donc non exposés : `relancer` et `changer-agent` (§ 3.10), faute d'événement du domaine ; suites proposées.
+
+### 2. Connexion : GitHub (OAuth 2.0 par Authlib) puis second facteur TOTP (pyotp)
+
+- **GitHub** : application OAuth GitHub, portée vide (seul `GET /user` est lu). Le client Starlette d'Authlib gère l'état `state` (protection CSRF du parcours), l'échange du code et l'appel de l'API. GitHub ne délivre pas, à notre connaissance, de jeton d’identité OIDC aux applications OAuth (`non vérifié` à la source pendant la session) : la spécification dit « OIDC », la connexion est OAuth 2.0 + lecture du profil. Passer à un fournisseur OIDC (avec `server_metadata_url` d'Authlib) ne toucherait que `FournisseurGitHub`.
+- **Liste blanche** : table `utilisateur` (login GitHub, rôle `ADMIN` ou `RELECTEUR`, catégories d'escalade du relecteur, `actif`). Un compte hors liste est refusé au rappel et tracé. Le compte est relu **à chaque requête** : le retirer coupe ses sessions ouvertes. Premier administrateur : `uv run cadence-utilisateur ajouter <login> --role ADMIN`.
+- **Second facteur** : TOTP RFC 6238 (pyotp, 6 chiffres, 30 s, fenêtre ± 1 pas). Le secret est généré à la première connexion, **chiffré par Fernet** (`cryptography`, clé `CADENCE_API_CLE_CHIFFREMENT`) avant d'être écrit en base ; il n'est jamais renvoyé ensuite. Un secret déjà enregistré ne peut pas être remplacé par l'utilisateur (un administrateur le réinitialise). Cinq codes faux en quinze minutes bloquent le compte pendant ce délai ; le compteur est **lu dans le journal d'audit** (aucune table de verrouillage écrite à la main). L'étape « second facteur » expire au bout de cinq minutes.
+- **Session courte** : cookie signé `cadence_session` (`SessionMiddleware` de Starlette, itsdangerous), `HttpOnly`, `SameSite=Lax` (le rappel de GitHub est une navigation de premier niveau), `Secure` par défaut, durée `CADENCE_API_DUREE_SESSION_MINUTES` (30 min). L'heure d'expiration est aussi dans le contenu signé et vérifiée à chaque requête. `SameSite=Lax` suffit contre la falsification de requête : toutes les actions sont des `POST`, `PUT` ou `PATCH`.
+- **Rôles** : `ADMIN` pour toute action de pilotage et d'administration ; `RELECTEUR` lit tout et ne répond qu'aux escalades de ses catégories (§ 2.1). Un refus de rôle est tracé (`REFUSEE`).
+
+**Protégé par défaut** : `ROUTES_PUBLIQUES` (santé, webhook signé, étapes de connexion) est la seule exception ; un test paramétré parcourt **toutes** les routes de l'application assemblée et exige 401 sans session.
+
+### 3. Journal d'audit
+
+Table `audit` (organisation, login, action, résultat `ACCEPTEE`/`REFUSEE`, projet, cible, données), **en ajout seul** par déclencheur, comme `evenement`. Elle couvre aussi ce qui ne concerne aucun projet (connexions, comptes, agents) et les refus. Les actions sur un projet produisent en plus un événement `humain.<action>` d'acteur `humain:<login>`, visible dans le journal et le flux.
+
+### 4. Flux SSE : FastAPI natif, curseur `(xact, rang)`, `LISTEN/NOTIFY`
+
+- **SSE** : `fastapi.sse.EventSourceResponse` et `ServerSentEvent` (FastAPI 0.165, battement `: ping` toutes les 15 s fourni). Pas de sse-starlette.
+- **Curseur sans perte** : deux colonnes ajoutées à `evenement` (migration 0007) : `xact` (`xid8`, `pg_current_xact_id()` par défaut) et `rang` (identité). L'ordre des identifiants ou des horodatages ne suffit pas : une transaction ouverte avant une autre peut être validée après elle. Le flux et le journal ne lisent que les événements dont la transaction est antérieure à l'horizon `pg_snapshot_xmin(pg_current_snapshot())` ; derrière cet horizon, rien ne peut plus apparaître, donc reprendre « après `(xact, rang)` » ne saute rien. C'est la lecture classique d'une table d'événements PostgreSQL en ordre de validation, sans file ni table d'état écrite à la main.
+- **Reprise** : `id` de chaque événement SSE = son curseur ; le navigateur renvoie `Last-Event-ID` à la reconnexion. Sans curseur, le flux part de la position courante.
+- **Latence** : un déclencheur `AFTER INSERT` appelle `pg_notify('cadence_evenement', projet_id)` ; chaque flux ouvert écoute ce canal sur sa propre connexion asyncpg et relit aussitôt. Une relecture toutes les 2 s rattrape un événement retenu derrière l'horizon. Mesuré en test local : bien moins d'une seconde (critère de la session).
+- Les données des événements sont **masquées** (`notifications.masquage`) avant de sortir (journal, CSV, flux).
+
+Limite assumée : une connexion PostgreSQL par flux ouvert (volumétrie § 2.10 : 10 projets, quelques tableaux de bord). Au-delà, un écouteur partagé par processus serait la suite.
+
+### 5. Journal filtrable et export CSV
+
+Filtres communs (types exacts ou préfixes `session.*`, session, acteur, période), pagination par curseur. CSV : séparateur `;`, BOM UTF-8 (tableurs), formules neutralisées (cellule préfixée par `'` si elle commence par `=`, `+`, `-`, `@`).
+
+### 6. Aucun secret renvoyé
+
+`SecretLu` = nom, domaine, en-tête : ni valeur, ni emplacement dans le coffre. `UtilisateurLu` dit si un second facteur est enregistré, sans le secret. Les clés de l'API (`CADENCE_API_CLE_SESSION`, `CADENCE_API_CLE_CHIFFREMENT`, `CADENCE_GITHUB_OAUTH_CLIENT_SECRET`) rejoignent `valeurs_secretes()` et sont masquées partout.
+
+### 7. OpenAPI publié et client TypeScript
+
+`uv run cadence-openapi` écrit `web/src/api/openapi.json` (clés triées, stable) ; un test unitaire échoue s'il n'est pas à jour. `pnpm api:generer` en tire `web/src/api/schema.d.ts` (openapi-typescript) ; `web/src/api/client.ts` l'utilise avec openapi-fetch (client `fetch` typé) et ouvre le flux avec `EventSource`. La CI régénère et exige un `git diff` vide, puis compile (`pnpm typecheck`).
+
+### 8. Une organisation par instance (version 1)
+
+`CADENCE_ORGANISATION_ID` fixe l'organisation servie ; toute lecture et écriture la filtre (dépôts existants). Le multi-organisation reste une suite (§ 3.3).
+
+## Conséquences
+
+- Nouvelles dépendances : fastapi, uvicorn, authlib, pyotp, itsdangerous (déjà présente), cryptography et httpx (déjà présentes par githubkit, déclarées car utilisées directement ; cryptography reste en 50.0.2, plafond imposé par mitmproxy 12.3.1).
+- Authlib 1.9.11 émet à l'import « The httpx module is deprecated; please use httpx2 instead » (comme githubkit, ADR 0012) : à traiter avec le passage à httpx2 (suite).
+- Réglages : les budgets s'appliquent au tour d'ordonnancement suivant (lus en base) ; parallélisme et nombre de recettes au prochain démarrage du pilotage (`EntreeProjet`).

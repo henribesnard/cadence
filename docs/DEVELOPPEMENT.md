@@ -94,6 +94,26 @@ uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon
 - **Environnement cloud** : `docker build` des Dockerfiles échoue (le proxy de l'environnement refuse l'`apt` en HTTP clair). Construire les images de test depuis une copie temporaire hors dépôt, sans modifier les Dockerfiles : ajouter après la ligne `FROM` une copie de l'autorité de l'environnement (fichier `ca.crt`) dans `/tmp/ca.crt`, `USER root`, un fichier `/etc/apt/apt.conf.d/99ca` contenant `Acquire::https::CAInfo "/tmp/ca.crt";`, le passage de `/etc/apt/sources.list.d/debian.sources` en `https://` et `ENV PIP_CERT=/tmp/ca.crt`, puis `docker build --network host --build-arg https_proxy=$HTTPS_PROXY -t cadence-passe-python:test .` (idem `passe-node`). En CI et sur l'hôte, les Dockerfiles se construisent tels quels.
 - Ils lancent un serveur d'écho HTTPS (et HTTP en clair sur le port 80) (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
 
+## API, authentification et flux temps réel (session 09)
+
+L'API FastAPI (`backend/src/cadence/api/`) expose les routes de la spécification (§ 3.10), protège tout par une connexion GitHub suivie d'un second facteur TOTP et pousse le journal de chaque projet en SSE ; choix et limites dans [`adr/0014-api-authentification-et-flux.md`](adr/0014-api-authentification-et-flux.md).
+
+```bash
+cd backend
+uv run pytest tests/unitaires/api --no-cov          # toutes les routes refusent l'appel anonyme, 2FA, CSV, OpenAPI
+uv run pytest tests/integration/api                 # contrats des routes, connexion, droits, audit, flux SSE (uvicorn réel)
+uv run pytest tests/integration/pilotage/test_api_pilotage.py   # l'API pilote de vrais workflows (temps simulé)
+uv run cadence-openapi                              # réécrit web/src/api/openapi.json après une modification de l'API
+cd ../web && pnpm api:generer                       # régénère le client TypeScript (src/api/schema.d.ts)
+```
+
+Lancer l'API en local (après `make infra-up` et `make migrer`) :
+
+1. Créer une application OAuth GitHub (*Settings > Developer settings > OAuth Apps*), URL de rappel `http://127.0.0.1:8000/auth/rappel`, et renseigner `CADENCE_GITHUB_OAUTH_CLIENT_ID` et `CADENCE_GITHUB_OAUTH_CLIENT_SECRET` dans `.env`.
+2. Renseigner `CADENCE_ORGANISATION_ID` (un UUID), `CADENCE_API_CLE_SESSION` (32 caractères au moins), `CADENCE_API_CLE_CHIFFREMENT` (clé Fernet, commande dans `.env.example`) et, sans TLS en local, `CADENCE_API_COOKIE_SECURISE=false`.
+3. Autoriser son compte : `uv run cadence-utilisateur ajouter <login-github> --role ADMIN`.
+4. `make api` (port 8000), puis ouvrir <http://127.0.0.1:8000/auth/connexion> ; à la première connexion, `POST /auth/second-facteur/inscription` donne le secret à enregistrer dans une application TOTP. Documentation interactive : <http://127.0.0.1:8000/docs>.
+
 ## Commandes utiles (depuis `backend/`)
 
 | Commande | Rôle |
@@ -106,6 +126,8 @@ uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon
 | `uv run lint-imports` | Contrat d'architecture : `cadence.domaine` n'importe aucun autre sous-paquet |
 | `uv run cadence-demo` | Charge le jeu de démonstration fictif (variables `CADENCE_*` requises ; `make demo` les fournit) |
 | `uv run alembic check` | Vérifie que les migrations correspondent aux modèles (`cadence.persistance.modeles`) |
+| `uv run cadence-openapi` | Écrit le schéma OpenAPI publié (`web/src/api/openapi.json`) ; `--verifier` échoue s'il n'est pas à jour |
+| `uv run cadence-utilisateur` | Liste blanche des comptes de l'API (`ajouter`, `retirer`, `lister`) |
 | `uv lock` | Met à jour `uv.lock` après une modification des dépendances |
 
 ## Ce que vérifie la CI
