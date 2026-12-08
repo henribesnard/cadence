@@ -117,6 +117,8 @@ jobs:
       - run: uv run coverage report --include='src/cadence/pilotage/*' --fail-under=90
       # Session 15 : couverture du bac à sable (runner et proxy de sortie) d'au moins 90 %.
       - run: uv run coverage report --include='src/cadence/bac_a_sable/*' --fail-under=90
+      # Session 17 : couverture de la passerelle LLM (règles, client, commande, activités) ≥ 90 %.
+      - run: uv run coverage report --include='src/cadence/passerelle/*,src/cadence/pilotage/activites_passerelle.py' --fail-under=90
       - name: Publier le rapport JUnit (artefact `junit`)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

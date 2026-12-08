@@ -150,3 +150,22 @@ Avec [gitleaks](https://github.com/gitleaks/gitleaks) installé localement, depu
 ```bash
 gitleaks git --redact --log-opts="HEAD" .
 ```
+
+## Passerelle LLM (session 17)
+
+Choix et limites : [`adr/0015-passerelle-llm.md`](adr/0015-passerelle-llm.md).
+
+```bash
+cd backend
+uv run cadence-passerelle configurer --sortie ../infra/passerelle/genere.yaml  # depuis les accès cle_api et la grille
+CADENCE_PASSERELLE_CLE_MAITRE=sk-… CADENCE_PASSERELLE_CONFIG=./passerelle/genere.yaml \
+  CADENCE_PASSERELLE_FICHIER_CLES=/chemin/hors-depot/cles.env make passerelle-up   # http://127.0.0.1:4000
+make passerelle-down
+uv run pytest tests/unitaires/passerelle --no-cov                 # règles, client, faux fournisseur
+uv run pytest tests/integration/pilotage/test_passerelle.py       # clés et coûts dans les workflows (passerelle en mémoire)
+uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM réel + faux fournisseur (Docker)
+```
+
+- `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
+- Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
+- Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées.
