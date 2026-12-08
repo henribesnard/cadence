@@ -15,7 +15,7 @@ n'est jamais recréée ; révoquer ou supprimer une clé absente n'est pas une e
 un identifiant fixé par le workflow. Choix : `docs/adr/0015-passerelle-llm.md`.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -51,8 +51,11 @@ from cadence.pilotage.types import (
 EVENEMENT_CLE_OUVERTE = "passerelle.cle_ouverte"
 EVENEMENT_CLE_REVOQUEE = "passerelle.cle_revoquee"
 
-TENTATIVES_MESURE = 10
-"""Au-delà, la mesure est rendue telle quelle, marquée incomplète dans le journal."""
+DUREE_MAX_MESURE = timedelta(minutes=5)
+"""Durée réelle, depuis la révocation, au-delà de laquelle la mesure est rendue telle
+quelle, marquée incomplète. Comptée sur l'horloge des activités, pas en nombre de
+tentatives : l'intervalle des relances ne dépend alors ni de la politique de relance ni d'un
+environnement de test à temps simulé."""
 
 MARGE_JOURNAL = timedelta(days=1)
 """Fenêtre de lecture du journal des dépenses autour de la passe (dates de LiteLLM en UTC)."""
@@ -185,8 +188,12 @@ class ActivitesPasserelle:
         return etat.depense_courante if etat is not None else None
 
     @activity.defn(name="revoquer_cle_passe")
-    async def revoquer_cle_passe(self, fermeture: FermetureCle) -> None:
-        """Révoque la clé (bloquée : tout appel refusé ; idempotent) et le consigne."""
+    async def revoquer_cle_passe(self, fermeture: FermetureCle) -> datetime:
+        """Révoque la clé (bloquée : tout appel refusé ; idempotent) et le consigne.
+
+        Rend l'instant réel de la révocation (horloge du worker), gardé dans l'historique :
+        il borne la durée de la mesure (`DUREE_MAX_MESURE`).
+        """
         try:
             supprimee = await self._client().bloquer_cle(fermeture.cle.empreinte)
         except ErreurPasserelle as erreur:
@@ -206,6 +213,7 @@ class ActivitesPasserelle:
                     passe_id=fermeture.cle.passe_id,
                 ),
             )
+        return datetime.now(UTC)
 
     @activity.defn(name="mesurer_cle_passe")
     async def mesurer_cle_passe(self, lecture: LectureMesure) -> MesurePasserelle:
@@ -213,7 +221,7 @@ class ActivitesPasserelle:
 
         Le coût est recalculé par Cadence (jetons fois grille, `Decimal`). Tant que le journal
         ne couvre pas la dépense temps réel de la clé (écriture par lots de LiteLLM),
-        l'activité échoue et Temporal la relance ; après `TENTATIVES_MESURE` essais, la
+        l'activité échoue et Temporal la relance ; après `DUREE_MAX_MESURE` depuis la révocation, la
         mesure est rendue telle quelle (`complete=False`). La clé, déjà révoquée, est
         supprimée une fois mesurée.
         """
@@ -228,7 +236,8 @@ class ActivitesPasserelle:
             raise ClePasseRefusee(str(erreur)) from None
         depense = etat.depense_courante if etat is not None else Decimal(0)
         complete = mesure_complete(appels, depense)
-        if not complete and activity.info().attempt < TENTATIVES_MESURE:
+        ecoule = datetime.now(UTC) - (lecture.revoquee_le or datetime.now(UTC))
+        if not complete and ecoule < DUREE_MAX_MESURE:
             raise MesureIncomplete(
                 f"journal des dépenses de {cle.alias} incomplet : écriture par lots en cours"
             )

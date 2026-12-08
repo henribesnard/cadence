@@ -57,7 +57,7 @@ LiteLLM écrit sa base **par lots** (`proxy_batch_write_at`, 10 s par défaut, p
 Après la révocation, `PasseWorkflow` attend `Reglages.delai_mesure_passerelle` (20 s, minuterie Temporal), puis `mesurer_cle_passe` :
 
 1. lit le journal des appels de la clé (jetons d'entrée et de sortie par appel) et son compteur temps réel ;
-2. si la somme des dépenses du journal n'atteint pas le compteur (tolérance des flottants), l'activité échoue et **Temporal la relance** (`MesureIncomplete`, politique `RELANCES_MESURE`) ; après 10 tentatives, la mesure est rendue telle quelle et marquée `mesure_complete: false` au journal ;
+2. si la somme des dépenses du journal n'atteint pas le compteur (tolérance des flottants), l'activité échoue et **Temporal la relance** (`MesureIncomplete`, politique `RELANCES_MESURE`) ; passé 5 minutes réelles depuis la révocation (instant rendu par `revoquer_cle_passe`, horloge du worker, gardé dans l'historique), la mesure est rendue telle quelle et marquée `mesure_complete: false` au journal. La borne est une durée et non un nombre de tentatives : constaté en CI, dans l'environnement de test à temps simulé les relances partent sans délai réel et dix tentatives s'épuisaient avant l'écriture du lot ;
 3. recalcule le coût **en `Decimal`** : jetons × tarifs de la grille (`domaine.budgets.cout_jetons`, déjà utilisé en session 08), arrondi au millionième (précision de `cout.montant_eur`). La dépense en flottants de LiteLLM ne sert que de contrôle.
 
 La mesure remplace le coût rapporté par l'agent : `passe.cout_eur`, `passe.jetons_entree`, `passe.jetons_sortie`, ligne `cout` de source `MESURE` (même écriture idempotente qu'en session 08), y compris pour une passe en échec, arrêtée ou abandonnée.

@@ -351,6 +351,8 @@ class LectureMesure:
 
     cle: ClePasse
     fin: datetime
+    revoquee_le: datetime | None = None
+    """Instant réel de la révocation (horloge du worker) : borne la durée de la mesure."""
 
 
 @dataclass(frozen=True)

@@ -28,7 +28,7 @@ activités : `workflow.now()` et les minuteries de Temporal seulement.
 
 import asyncio
 import dataclasses
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -88,6 +88,7 @@ class PasseWorkflow:
         self._cle: ClePasse | None = None
         """Clé virtuelle de la passe dans la passerelle LLM (session 17)."""
         self._cle_revoquee = False
+        self._revoquee_le: datetime | None = None
         self._mesure: MesurePasserelle | None = None
 
     def _nouvel_id(self) -> Any:
@@ -313,7 +314,7 @@ class PasseWorkflow:
         """Révoque la clé de la passe, une seule fois (activité idempotente)."""
         if self._cle is None or self._cle_revoquee:
             return
-        await workflow.execute_activity(
+        self._revoquee_le = await workflow.execute_activity(
             "revoquer_cle_passe",
             FermetureCle(
                 cle=self._cle,
@@ -323,6 +324,7 @@ class PasseWorkflow:
                 instant=workflow.now(),
                 evenement_id=self._nouvel_id(),
             ),
+            result_type=datetime,
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
@@ -338,7 +340,7 @@ class PasseWorkflow:
             await workflow.sleep(entree.reglages.delai_mesure_passerelle)
             self._mesure = await workflow.execute_activity(
                 "mesurer_cle_passe",
-                LectureMesure(self._cle, workflow.now()),
+                LectureMesure(self._cle, workflow.now(), self._revoquee_le),
                 result_type=MesurePasserelle,
                 start_to_close_timeout=COURTE,
                 retry_policy=RELANCES_MESURE,

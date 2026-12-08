@@ -9,10 +9,11 @@ sont dans `test_passerelle_litellm.py`.
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.testing import WorkflowEnvironment
@@ -23,11 +24,16 @@ from cadence.adaptateurs.interface import OrdreDePasse
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.passerelle.regles import alias_cle
+from cadence.passerelle.regles import alias_cle, cle_de_passe, empreinte
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Cout, Projet
-from cadence.pilotage.activites_passerelle import ActivitesPasserelle
+from cadence.pilotage.activites_passerelle import (
+    DUREE_MAX_MESURE,
+    ActivitesPasserelle,
+    MesureIncomplete,
+)
 from cadence.pilotage.regles import id_session
+from cadence.pilotage.types import ClePasse, LectureMesure
 
 D = Decimal
 DEV = TypePasse.DEVELOPPEMENT
@@ -300,3 +306,35 @@ async def test_sans_acces_cle_api_aucune_cle_et_cout_estime(
     assert set(agent.refus) == {401}
     assert {c.source for c in await couts(fabrique, projet_id)} == {"ESTIME"}
     assert {p.jetons_entree for _, p in await passes(fabrique, projet_id)} == {None}
+
+
+async def test_mesure_rendue_incomplete_passe_le_delai_reel() -> None:
+
+    passerelle = FaussePasserelle(GRILLE, journal_en_retard=100)
+    passe_id = uuid.uuid4()
+    cle = cle_de_passe(SEL_ESSAI, passe_id)
+    await passerelle.creer_cle(cle, alias_cle(passe_id), "a/simule-dev-a", None, "1s", {})
+    passerelle.appeler(cle, *JETONS)
+    passerelle.appeler(cle, *JETONS)
+    ouverte = ClePasse(
+        passe_id,
+        alias_cle(passe_id),
+        empreinte(cle),
+        "a",
+        "simule-dev-a",
+        "a/simule-dev-a",
+        None,
+        datetime.now(UTC),
+    )
+    activites = ActivitesPasserelle(None, GRILLE, passerelle, SEL_ESSAI)  # type: ignore[arg-type]
+    maintenant = datetime.now(UTC)
+    # Journal en retard et révocation récente : la mesure est à relancer.
+    with pytest.raises(MesureIncomplete):
+        await activites.mesurer_cle_passe(LectureMesure(ouverte, maintenant, maintenant))
+    # Passé le délai réel depuis la révocation : rendue telle quelle, marquée incomplète.
+    ancienne = maintenant - DUREE_MAX_MESURE - timedelta(seconds=1)
+    mesure = await activites.mesurer_cle_passe(LectureMesure(ouverte, maintenant, ancienne))
+    assert not mesure.complete
+    assert mesure.nb_appels == 1
+    assert mesure.cout_eur == COUT_PASSE
+    assert passerelle.suppressions == [alias_cle(passe_id)]
