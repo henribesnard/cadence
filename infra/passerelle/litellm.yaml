@@ -1,0 +1,14 @@
+# Configuration de départ de la passerelle LiteLLM (session 17, docs/adr/0015-passerelle-llm.md).
+#
+# Aucun modèle : la configuration réelle se génère depuis les accès `cle_api` et la grille
+# tarifaire, puis se désigne par CADENCE_PASSERELLE_CONFIG :
+#
+#   cd backend && uv run cadence-passerelle configurer --sortie ../infra/passerelle/genere.yaml
+#
+# Aucune clé ici : la clé maîtresse et les clés d'API arrivent par l'environnement du
+# conteneur (os.environ/<NOM>).
+
+model_list: []
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
+from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.github.depot import Depot
@@ -21,6 +22,7 @@ from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe, Projet, Session
 from cadence.persistance.repositories import ProjetRepository, SessionRepository
 from cadence.pilotage.activites_escalade import ParametresCourriel
+from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_projet
@@ -112,6 +114,10 @@ class Banc:
     """Grille d'essai : toute passe sans historique est estimée à 0,10 €."""
     depots: Callable[[str], Depot] | None = None
     """Dépôts des projets ; par défaut le faux dépôt du banc (`depots_simules`)."""
+    passerelle: ActivitesPasserelle | None = None
+    """Activités de la passerelle LLM (session 17) ; par défaut, aucune passerelle."""
+    agent: AdaptateurAgent | None = None
+    """Agent à la place de l'agent simulé (même nom `simule`), ex. `AgentConsommateur`."""
 
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
@@ -123,10 +129,11 @@ class Banc:
         activites = activites_du_pilotage(
             self.fabrique,
             self.depots or depots_simules(self.depot),
-            {AdaptateurSimule.nom: self.adaptateur},
+            {AdaptateurSimule.nom: self.agent or self.adaptateur},
             self.notifieur,
             self.parametres,
             self.grille,
+            passerelle=self.passerelle,
         )
         return creer_worker(self.client, self.file, activites)
 

@@ -67,6 +67,74 @@ services:
       timeout: 5s
       retries: 30
 
+  # --- Passerelle LLM (session 17, docs/adr/0015-passerelle-llm.md) -------------------
+  # Profil « passerelle » : non lancée par `make infra-up` ; `make passerelle-up` la démarre.
+  #
+  # Base `litellm` de la passerelle sur le même PostgreSQL (bases séparées, spec § 3.2),
+  # créée si elle manque : les scripts d'initialisation de l'image postgres ne jouent qu'au
+  # premier démarrage d'un volume neuf.
+  passerelle-llm-base:
+    image: postgres:16.16
+    profiles: [passerelle]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${CADENCE_DEV_POSTGRES_USER:-cadence}
+      PGPASSWORD: ${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}
+      PGDATABASE: ${CADENCE_DEV_POSTGRES_DB:-cadence}
+    command:
+      - sh
+      - -c
+      - >-
+        psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'litellm'" | grep -q 1
+        || psql -c "CREATE DATABASE litellm"
+
+  # LiteLLM, seul composant qui détient les clés d'API (spec § 3.2). Image officielle
+  # épinglée par empreinte. La configuration (modèles et tarifs) se génère par
+  # `uv run cadence-passerelle configurer` et se désigne par CADENCE_PASSERELLE_CONFIG ;
+  # les clés d'API des accès arrivent par le fichier CADENCE_PASSERELLE_FICHIER_CLES
+  # (hors dépôt, NOM=valeur). Sans clé maîtresse, le conteneur refuse de démarrer : LiteLLM
+  # tournerait sinon sans authentification.
+  passerelle-llm:
+    image: ghcr.io/berriai/litellm:v1.112.3@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799
+    profiles: [passerelle]
+    depends_on:
+      passerelle-llm-base:
+        condition: service_completed_successfully
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ -z "$$LITELLM_MASTER_KEY" ]; then
+        echo "CADENCE_PASSERELLE_CLE_MAITRE absente : la passerelle ne démarre pas sans clé maîtresse" >&2;
+        exit 2; fi; exec /app/docker-entrypoint.sh "$$@"
+      - passerelle-llm
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${CADENCE_PASSERELLE_CLE_MAITRE:-}
+      DATABASE_URL: postgresql://${CADENCE_DEV_POSTGRES_USER:-cadence}:${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}@postgres:5432/litellm
+      # Aucun appel à la table de prix distante : les tarifs viennent de la grille de Cadence.
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    env_file:
+      - path: ${CADENCE_PASSERELLE_FICHIER_CLES:-/dev/null}
+        required: false
+    volumes:
+      - ${CADENCE_PASSERELLE_CONFIG:-./passerelle/litellm.yaml}:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:${CADENCE_DEV_PASSERELLE_PORT:-4000}:4000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/readiness', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
 volumes:
   postgres:
   temporal:
