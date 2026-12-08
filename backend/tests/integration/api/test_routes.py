@@ -35,7 +35,7 @@ from cadence.persistance.modeles import (
 from cadence.persistance.repositories import JournalRepository, SessionRepository
 from integration.api.conftest import Connexion
 
-VALEUR_SECRETE = "valeur-ultra-secrete-du-coffre-0123456789"  # noqa: S105 (factice)
+VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
 
 
 @dataclass

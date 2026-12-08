@@ -1,0 +1,3 @@
+# Faux positifs de gitleaks, un par ligne (empreinte : commit:fichier:règle:ligne).
+# Session 09 : chaîne factice d'un test (aucun secret réel), valeur remplacée au commit suivant.
+16a7276c3f8731d5b44ce7db9cbc8de389c87a2b:backend/tests/integration/api/test_routes.py:generic-api-key:38
