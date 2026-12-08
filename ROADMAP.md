@@ -64,7 +64,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ✅ Fusionnée | #14 |
 | 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
-| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
+| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | 🔵 En cours | |
 
 ## Phase D — Agents (sessions 17 à 21)
 
@@ -230,6 +230,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-08 01:28 | Recette n° 2 | Claude Code / CLOUD | #10 (c0f8d85), bde8c09 | VALIDÉE AVEC RÉSERVES | R1 levée (8 attaques en clair : port 80, majuscules, point final, HTTP dans un tunnel 80 et 443, `Host` croisé → 403 ; domaine sans secret toujours joignable, HTTPS reçoit le secret) ; R2 levée (aucun conflit, ADR 0009, pas de migration) ; R3 levée (`flock`, test à 4 runners) ; R4 justifiée (ADR 0009 § 6). 16 attaques de la recette n° 1 toujours en échec ; 701 tests, couverture `bac_a_sable` 97 %, CI 6/6. Réserves : S-18 prend l'ADR 0010 ; rootless non vérifié. | [rapport](rapports/15-bac-a-sable.recette.md) |
 | — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #10 → 526eb3b (squash) | fusionnée | PR #10 fusionnée. Aucune session débloquée seule : 17 attend 08, 19 et 20 attendent 18. Suites : ADR 0010 pour S-18, essai rootless (27), téléchargement de l'image de passe absente, refus des adresses privées résolues par un domaine autorisé, activité Temporal appelant le runner (19, 20). | [rapport](rapports/15-bac-a-sable.recette.md) |
 
+
+### S-16 — Contrôles après passe
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-08 06:50 | Développement | Claude Code / CLOUD | — | en cours | | |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
