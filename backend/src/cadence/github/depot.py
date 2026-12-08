@@ -1,0 +1,50 @@
+"""Interface du dépôt vue par les activités de pilotage.
+
+Deux implémentations : `faux_depot.DepotSimule` (simulation, en mémoire) et
+`client.DepotGitHub` (GitHub réel, deux GitHub Apps). Les workflows n'en voient aucune : ils
+appellent des activités qui reçoivent l'une ou l'autre à la création du worker.
+"""
+
+import uuid
+from collections.abc import Callable
+from typing import Protocol
+
+from cadence.github.faits import FaitsFusion, FaitsPasse
+
+
+class Depot(Protocol):
+    async def preparer_branche(self, branche: str) -> str:
+        """Crée la branche de session depuis `main` (idempotent) ; renvoie son commit de départ."""
+        ...
+
+    async def tete(self, branche: str) -> str | None:
+        """Tête de la branche, `None` si elle n'existe pas."""
+        ...
+
+    async def faits_passe(
+        self, branche: str, numero: str, passe_id: uuid.UUID, tete_avant: str | None = None
+    ) -> FaitsPasse: ...
+
+    async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion: ...
+
+    async def passer_pr_prete(self, branche: str) -> None: ...
+
+    async def fusionner(self, branche: str, sha: str | None, titre: str) -> str:
+        """Fusion par squash avec la tête vérifiée ; lève `FusionRefusee` sans rien fusionner."""
+        ...
+
+    async def ci_main_verte(self) -> bool: ...
+
+    async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
+        """Fichiers d'un dossier de `main` (chemin → contenu), non récursif."""
+        ...
+
+    async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:
+        """Commit direct de l'Orchestrateur sur `main` ; idempotent ; renvoie l'empreinte."""
+        ...
+
+    async def modifier_sur_main(
+        self, chemin: str, transformer: Callable[[str | None], str], message: str
+    ) -> str | None:
+        """Lit, transforme et réécrit un fichier de `main` ; `None` s'il est inchangé."""
+        ...

@@ -10,7 +10,7 @@ reconnaissable). L'événement `notification.envoyee` n'est, lui, écrit qu'une 
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -31,7 +31,8 @@ from cadence.domaine.escalades import (
     regle,
 )
 from cadence.domaine.etats.modele import CategorieEscalade
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.depot import Depot
+from cadence.github.journal import Verrou
 from cadence.notifications.courriel import Courriel, Notifieur
 from cadence.notifications.gabarits import (
     FicheDecision,
@@ -149,12 +150,15 @@ class ActivitesEscalade:
     def __init__(
         self,
         fabrique: async_sessionmaker[AsyncSession],
-        depot: FauxDepot,
+        depots: Callable[[str], Depot],
         notifieur: Notifieur,
         parametres: ParametresCourriel,
+        verrou: Verrou | None = None,
     ) -> None:
         self.fabrique = fabrique
-        self.depot = depot
+        self.depots = depots
+        """Le dépôt d'un projet, d'après son nom `owner/repo`."""
+        self.verrou = verrou
         self.notifieur = notifieur
         self.parametres = parametres
 
@@ -287,6 +291,20 @@ class ActivitesEscalade:
 
     @activity.defn(name="ecrire_decision")
     async def ecrire_decision(self, ecriture: EcritureFichierDecision) -> FichierDecision:
+        """Écrit la décision sur `main`, sous le verrou du projet s'il y en a un (`spec` § 3.6)."""
+        if self.verrou is None:
+            return await self._ecrire_decision(ecriture)
+        async with self.verrou.tenir(ecriture.escalade.projet_id):
+            return await self._ecrire_decision(ecriture)
+
+    async def _ecrire_decision(self, ecriture: EcritureFichierDecision) -> FichierDecision:
+        async with self.fabrique() as bd:
+            nom_depot = await bd.scalar(
+                select(Projet.depot).where(Projet.id == ecriture.escalade.projet_id)
+            )
+        if nom_depot is None:
+            raise DonneeIntrouvable(f"projet {ecriture.escalade.projet_id} introuvable")
+        depot = self.depots(nom_depot)
         """Écrit `decisions/AAAA-MM-JJ-titre.md` sur `main` (faux dépôt jusqu'à la session 14).
 
         Idempotent : un fichier qui porte déjà l'identifiant de l'escalade est réutilisé.
@@ -294,9 +312,11 @@ class ActivitesEscalade:
         e = ecriture.escalade
         texte = self._masquer(ecriture.decision)
         marque = f"`{e.escalade_id}`"
-        for chemin, contenu in self.depot.fichiers_main.items():
-            if chemin.startswith("decisions/") and marque in contenu:
-                return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu), texte)
+        existants = await depot.lire_dossier_main("decisions")
+        for chemin, contenu in sorted(existants.items()):
+            if marque in contenu:
+                commit = await depot.ecrire_sur_main(chemin, contenu, f"[DECISION] {chemin}")
+                return FichierDecision(chemin, commit, texte)
         async with self.fabrique() as bd:
             projet = await self._nom_projet(bd, e.projet_id)
         fuseau = e.reglages.fuseau
@@ -318,8 +338,9 @@ class ActivitesEscalade:
             self.parametres.secrets,
         )
         # Le nom du fichier est commité : il se calcule sur la question **masquée** (B1).
-        chemin = chemin_decision(jour, self._masquer(e.question), self.depot.fichiers_main)
-        return FichierDecision(chemin, self.depot.ecrire_sur_main(chemin, contenu), texte)
+        chemin = chemin_decision(jour, self._masquer(e.question), existants)
+        commit = await depot.ecrire_sur_main(chemin, contenu, f"[DECISION] {chemin}")
+        return FichierDecision(chemin, commit, texte)
 
     # --- Courriels ---------------------------------------------------------------------
 

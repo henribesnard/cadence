@@ -166,7 +166,11 @@ class ProjetWorkflow:
         """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale."""
         entree = self._entree
         ci_main_verte: bool = await workflow.execute_activity(
-            "ci_main_verte", start_to_close_timeout=COURTE, retry_policy=RELANCES, result_type=bool
+            "ci_main_verte",
+            entree.depot,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+            result_type=bool,
         )
         contexte = ContexteProjet(
             budget_eur=entree.budget_eur,

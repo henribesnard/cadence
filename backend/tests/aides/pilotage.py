@@ -12,7 +12,7 @@ from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe, Projet, Session
@@ -112,7 +112,7 @@ class Banc:
     def worker(self) -> Worker:
         activites = activites_du_pilotage(
             self.fabrique,
-            self.depot,
+            depots_simules(self.depot),
             {AdaptateurSimule.nom: self.adaptateur},
             self.notifieur,
             self.parametres,
