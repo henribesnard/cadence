@@ -60,7 +60,7 @@ Terminé et prêt pour la recette.
 
 ## Numérotation
 
-Sur indication du pilote : migration `0005`, chaînée après la `0004` de S-18 (#9, `0004_prompt_de_passe`), et ADR `0011` (S-15 a pris 0009, S-18 prend 0010). **Dépendance de chaîne** : tant que S-18 n'est pas fusionnée, la migration `0005` n'a pas de précédente sur `main` et les tests d'intégration de cette PR échouent ; la recette fusionne S-18 d'abord, puis intègre `main` dans cette branche. Vérifié localement sur une branche d'essai qui fusionne S-18 et S-08 (voir ci-dessous).
+Sur indication du pilote : migration `0005`, chaînée après la `0004` de S-18 (#9, `0004_prompt_de_passe`), et ADR `0011` (S-15 a pris 0009, S-18 prend 0010). **Dépendance de chaîne** : tant que S-18 n'est pas fusionnée, la migration `0005` n'a pas de précédente sur `main` et les tests d'intégration de cette PR échouent ; la recette fusionne S-18 d'abord, puis intègre `main` dans cette branche. Vérifié localement sur une branche d'essai (non poussée) qui fusionne S-18 dans S-08 : conflits de simple juxtaposition dans `pilotage/types.py` (`EntreePasse` : garder `plafond_passe_eur` **et** `session_nom`, `decisions`, `DemandePrompt`), `pilotage/session.py` (`OrdreDePasse` : garder `budget_max_eur` et `modele` ; `EntreePasse` : garder les deux côtés), `pilotage/activites.py` (garder `rendre_prompt` et `cout_courant_passe`) et révision attendue `0005` dans `test_migrations.py` et `test_base_de_donnees.py`. Résultat : `ruff`, `mypy` propres, `alembic check` propre, 827 tests verts hors bac à sable (Docker Hub 429).
 
 ## Suites proposées
 
