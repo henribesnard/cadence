@@ -128,3 +128,31 @@ Lancer la recette : « Lis `CLAUDE.md`, puis recette la PR de `sessions/08-budge
 **Vérifié.** `ruff`, `mypy` (121 fichiers) et `lint-imports` passent. 838 tests verts en local, couverture totale 96 %, `pilotage` 97 %, `activites_budget` 100 %. Les 19 tests du bac à sable n'ont pas été joués localement : Docker Hub répond 429. CI : voir le journal.
 
 **Écart.** L'escalade « marge insuffisante » n'était pas demandée telle quelle. Elle répond au « escalade Budget » attendu par le scénario de la recette, où aucun seuil n'est franchi. Elle est décrite dans l'ADR 0011 (§ 9).
+
+## Mise à jour (correction n° 2) — intégration de S-14
+
+| Champ | Valeur |
+| --- | --- |
+| Date | 2026-12-08 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Commit de départ | `145fa87` (rapport de recette n° 2 : VALIDÉE AVEC RÉSERVES, fusion différée) |
+| Commit de fusion | `1ccd8e5` (`main` après la fusion de S-14, #14) |
+
+**Fait.** `origin/main` est intégrée par un merge, sans rebase ni force-push. Les conflits des 7 fichiers ont été résolus en gardant les deux fonctionnalités :
+
+- `config.py` : la variable `grille_tarifaire` (S-08) et les variables GitHub (S-14) cohabitent ;
+- `pilotage/worker.py` : `activites_du_pilotage` prend `grille`, puis `github` (facultatif) ; il enregistre les activités de budget, puis celles du dépôt de chaque projet, protégées par le verrou consultatif ;
+- `pilotage/activites.py`, `passe.py`, `session.py` : imports fusionnés (`Decimal` et `Callable`) ; `FaitsPasse` et `FaitsFusion` viennent désormais de `github.faits` ;
+- `pilotage/types.py` : `Prevision` (S-08) et `RefBranche` (S-14) sont tous deux exportés ;
+- `tests/aides/pilotage.py` : le banc garde `grille` et `depots`.
+
+**Vérifié.**
+
+- Une seule tête Alembic : `0005 (head)`. `alembic check` est propre.
+- Les ADR sont bien distincts : 0011 (budgets, S-08) et 0012 (intégration GitHub, S-14).
+- `ruff`, `ruff format --check`, `mypy` (135 fichiers) et `lint-imports` passent.
+- 919 tests verts en local, couverture totale 96 %, `pilotage` 97 %, `domaine/etats` 99 %. Les 19 tests du bac à sable n'ont pas été joués en local : Docker Hub répond 429.
+- CI : voir le journal.
+
+**Écarts.** Aucun : rien n'a changé au-delà de la résolution des conflits. Sur demande du pilote, les réserves R5 et R6 de la recette n° 2 (« marge insuffisante » : sessions citées seulement à l'émission, pas de nouvelle escalade après un relèvement insuffisant) restent des suites proposées.
