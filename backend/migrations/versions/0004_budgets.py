@@ -49,8 +49,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         op.f("ck_projet_seuils_alerte"),
         "projet",
-        "cardinality(seuils_alerte) >= 1 AND 0 < ALL(seuils_alerte) "
-        "AND 100 >= ALL(seuils_alerte)",
+        "cardinality(seuils_alerte) >= 1 AND 0 < ALL(seuils_alerte) AND 100 >= ALL(seuils_alerte)",
     )
     op.create_table(
         "acces",
@@ -94,7 +93,10 @@ def upgrade() -> None:
             name=op.f("ck_acces_cle_api_sans_quota"),
         ),
         sa.ForeignKeyConstraint(
-            ["projet_id"], ["projet.id"], name=op.f("fk_acces_projet_id_projet"), ondelete="RESTRICT"
+            ["projet_id"],
+            ["projet.id"],
+            name=op.f("fk_acces_projet_id_projet"),
+            ondelete="RESTRICT",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_acces")),
         sa.UniqueConstraint("projet_id", "nom", name=op.f("uq_acces_projet_id_nom")),
