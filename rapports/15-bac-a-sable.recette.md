@@ -128,3 +128,76 @@ Lancés dans de vrais conteneurs de passe (image Python, proxy mitmproxy réel),
 Code validé avec réserves (tous les critères bloquants passent, CI verte sur `d2092a1`). **Fusion différée** : pendant la recette, S-07 (#12) a été fusionnée sur `main` (`42786fe`). La PR est désormais en conflit avec `main` (`backend/pyproject.toml`, `backend/uv.lock`, `docs/DEVELOPPEMENT.md`) et son ADR 0008 entre en collision avec `docs/adr/0008-escalades-et-courriels.md`. Conditions de fusion du `docs/PROCESSUS.md` §7 non remplies ; l'agent de recette ne modifie pas le code.
 
 À faire par une passe de correction (même branche) : intégrer `main`, résoudre les trois conflits, renuméroter l'ADR (`0009-bac-a-sable-et-proxy-de-sortie.md`, ou le numéro libre suivant si S-18 fusionne avant) et ses références, et de préférence corriger R1. Une nouvelle recette vérifiera ensuite la non-régression et fusionnera.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/15-bac-a-sable.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1) |
+| PR | #10 |
+| Commit recetté | `c0f8d85` (dernier commit de code de la PR) |
+| Date | 2026-12-08 |
+| Agent | Claude Code (n'a ni développé ni corrigé cette session ; auteur de la recette n° 1) |
+| Environnement | `CLOUD` (démon Docker relancé à la main, Docker 29.9.3) |
+| Secrets utilisés | aucun |
+| Commit de départ | `0dd8255` (main, passe de recette ouverte) |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la session
+
+Recette `VALIDÉE AVEC RÉSERVES` : R1, R2 et R3 sont levées, R4 est justifiée. Restent des réserves mineures déjà connues (rootless non vérifié, suites de la PR).
+
+### Commandes rejouées
+
+```bash
+cd backend && uv sync --frozen                      # uv 0.13.13
+uv run ruff check && uv run ruff format --check && uv run mypy && uv run lint-imports --no-cache   # OK
+make infra-up && make migrer
+uv run pytest                                       # 701 passed, couverture totale 98,49 %
+uv run coverage report --include='src/cadence/bac_a_sable/*' --fail-under=90   # 97 %
+# Attaques de la recette n° 1 + 8 nouvelles attaques R1 (fichier temporaire non commité) : vertes
+git merge-tree --write-tree origin/main HEAD        # aucun conflit
+docker ps -a ; docker network ls                    # aucun conteneur ni réseau de passe restant
+```
+
+CI de la PR sur `c0f8d85` : 6/6 verte.
+
+### Vérification des réserves de la recette n° 1
+
+| Réserve | Résultat | Preuve |
+| --- | --- | --- |
+| R1 — secret injecté en HTTP clair | ✅ levée | Mes attaques, avec un serveur d'écho en clair (`clair.test`, qui porte un secret ; `clair2.test`, sans secret) : `http://clair.test/` → 403 ; `http://CLAIR.TEST./` (majuscules, point final) → 403 ; `http://clair.test:80/x` → 403 ; `CONNECT clair.test:80` puis HTTP en clair dans le tunnel → 403 ; `CONNECT autorise.test:443` puis HTTP en clair avec un `Host` correct → 403 ; `CONNECT clair.test:80` puis TLS → 502 (le serveur ne parle pas TLS), sans fuite ; `http://clair2.test/` avec `Host: clair.test` → 403. Pas de régression : `http://clair2.test/` (domaine sans secret) → 200 sans en-tête injecté, et HTTPS vers `autorise.test` reçoit toujours le secret. Les refus sont journalisés (« requête en clair vers un domaine porteur de secret »). Revue de code : l'addon n'injecte que si le schéma est `https` **et** que le client a établi TLS avec le proxy, et `decider` refuse en amont (double garde). |
+| R2 — conflits et ADR en double | ✅ levée | `git merge-tree` sans conflit avec `main` à `0dd8255` ; PR `mergeable`. ADR renommé `0009-bac-a-sable-et-proxy-de-sortie.md`, aucune référence « ADR 0008 » restante côté bac à sable (les deux qui restent concernent S-07). Aucune migration dans la PR (`0003` reste celle de S-07). `pyproject.toml` garde `jinja2` (S-07) et ajoute `docker`. |
+| R3 — plafond par verrou local | ✅ levée | `fcntl.flock` sur `dossier_etat/verrou`, pris avec le verrou du processus ; `test_plafond_strict_entre_deux_runners` (4 runners distincts, donc 4 descripteurs `flock` distincts, plafond 1 → 1 démarrage, 3 `CapaciteAtteinte`) rejoué vert. La limite est documentée : le plafond vaut pour les runners qui partagent le même dossier d'état. |
+| R4 — Dockerfiles non constructibles en cloud | ✅ justifiée | ADR 0009 § 6 et `docs/DEVELOPPEMENT.md`. Constaté à nouveau : en cloud, il faut une copie hors dépôt (sources HTTPS, autorité de l'environnement, `--network host`). Seuls les commentaires des Dockerfiles ont changé dans la correction. |
+
+### Non-régression : attaques de la recette n° 1
+
+Rejouées sur `c0f8d85` : toutes à nouveau en échec pour l'attaquant. URL absolue et `Host` détourné dans un tunnel → 403. Métadonnées cloud, IPv6 mappée, IPv4 décimale → 403. DNS externe → échec. Socket brut → `PermissionError`. Proxy sans authentification → 407. Autres ports du proxy → refusés. Passe retirée → 407.
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | 06 |
+| Périmètre respecté | ✅ | La correction ne touche que R1 à R4 et l'intégration de `main` ; ni `ROADMAP.md` ni le bloc d'état du `README.md`. |
+| CI verte, tests rejoués | ✅ | 6/6 ; suite complète rejouée. |
+| Aucun test désactivé | ✅ | |
+| Aucun secret | ✅ | gitleaks vert. |
+| Aucune donnée réelle | ✅ | |
+| Éléments « non vérifié » listés | ✅ | Docker rootless. |
+| Journal `ROADMAP.md` complet | ✅ | Passes 1 (dév.), 1 (recette n° 1), 2 (correction n° 1) consignées. |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| Numérotation ADR / migration | ✅ | ADR 0009 libre ; aucune migration. |
+
+### Réserves et suites proposées
+
+- S-18 (#9) devra prendre l'ADR **0010** (décision du pilote, notée dans le rapport de correction).
+- Docker rootless `non vérifié` (session 27).
+- Suites de la PR : téléchargement de l'image de passe absente ; refus des adresses privées résolues par un domaine autorisé ; activité Temporal appelant le runner (19, 20).
+- Un domaine sans secret reste joignable en HTTP clair (choix documenté, utile aux registres de paquets) : à garder en tête pour les listes de domaines des passes.
+
+### Conclusion
+
+Fusionnable : critères bloquants tenus, réserves R1 à R4 levées ou justifiées, CI verte, aucun conflit ni collision de numéro avec `main`.
