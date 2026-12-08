@@ -1,0 +1,297 @@
+"""Les contrôles après passe, en fonctions pures (`spec` § 3.5, 2.9, 3.7).
+
+Chaque contrôle reçoit des faits (lus sur le dépôt ou rendus par un outil) et rend un
+`ResultatControle` : réussi ou en échec, avec son motif. Aucune entrée-sortie, aucun appel
+à un modèle : la décision est du code testé (`spec` § 1.4, principe 3).
+
+Un fait indisponible (artefact JUnit absent, outil en erreur) fait **échouer** le contrôle :
+Cadence ne laisse pas avancer une PR qu'il n'a pas pu vérifier.
+"""
+
+import fnmatch
+import posixpath
+import re
+from collections.abc import Iterable, Sequence
+
+from cadence.controles.modele import (
+    AnalyseDependances,
+    BilanControles,
+    ComptageTests,
+    DonneesControles,
+    FichierModifie,
+    Fuite,
+    NomControle,
+    ResultatControle,
+)
+from cadence.domaine.etats.gardes import est_rapport_de, fichiers_interdits
+
+PLAFOND_DIFF_DEFAUT = 5000
+"""Lignes ajoutées plus supprimées au-delà desquelles une PR est jugée trop grosse."""
+
+SEUIL_CRITIQUE = 9.0
+"""Score CVSS à partir duquel une vulnérabilité est critique (échelle CVSS v3 et v4)."""
+
+DETAILS_MAX = 20
+"""Nombre maximal de détails gardés par contrôle (le motif donne le total)."""
+
+NOMS_MANIFESTES: frozenset[str] = frozenset(
+    {
+        "conan.lock",
+        "package_config.json",
+        "pubspec.lock",
+        "mix.lock",
+        "go.mod",
+        "cabal.project.freeze",
+        "stack.yaml.lock",
+        "buildscript-gradle.lockfile",
+        "gradle.lockfile",
+        "verification-metadata.xml",
+        "pom.xml",
+        "bun.lock",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "deps.json",
+        "packages.config",
+        "packages.lock.json",
+        "composer.lock",
+        "Pipfile.lock",
+        "poetry.lock",
+        "requirements.txt",
+        "pdm.lock",
+        "pylock.toml",
+        "uv.lock",
+        "renv.lock",
+        "Gemfile.lock",
+        "gems.locked",
+        "Cargo.lock",
+    }
+)
+"""Fichiers de dépendances lus par osv-scanner 2.7.1 (sa page « supported languages »)."""
+
+TITRES_RAPPORT_DEFAUT: tuple[str, ...] = (
+    "État à la fin de la session",
+    "Ce qui a été fait",
+    "Critères d'acceptation",
+    "Écarts par rapport au prompt de session",
+    "Non vérifié / hypothèses",
+    "Problèmes rencontrés",
+    "Prochaine étape",
+)
+"""Titres de `rapports/MODELE.md` de Cadence, quand le dépôt du projet n'en a pas."""
+
+_JOKERS = re.compile(r"[*?\[]")
+_TITRE_2 = re.compile(r"^##\s+(.+?)\s*#*\s*$")
+
+
+def _limiter(details: Sequence[str]) -> tuple[str, ...]:
+    if len(details) <= DETAILS_MAX:
+        return tuple(details)
+    return (*details[:DETAILS_MAX], f"… et {len(details) - DETAILS_MAX} autre(s)")
+
+
+def _reussi(nom: NomControle, motif: str, details: Sequence[str] = ()) -> ResultatControle:
+    return ResultatControle(nom, True, motif, _limiter(details))
+
+
+def _echec(
+    nom: NomControle, motif: str, details: Sequence[str] = (), alerte: bool = False
+) -> ResultatControle:
+    return ResultatControle(nom, False, motif, _limiter(details), alerte)
+
+
+def chemins_touches(
+    fichiers: Iterable[FichierModifie], numero: str | None = None
+) -> tuple[str, ...]:
+    """Chemins modifiés par la PR, anciens chemins des renommages compris.
+
+    Avec `numero`, sans le rapport de recette de la session : sur une passe de correction,
+    il a été poussé par l'agent de recette, comme le prévoit le processus (`spec` § 2.5) ;
+    `regles.evenement_de_fin` l'écarte de même pour RG-09.
+    """
+    chemins = {f.chemin for f in fichiers}
+    chemins |= {f.ancien_chemin for f in fichiers if f.ancien_chemin}
+    if numero is not None:
+        chemins = {c for c in chemins if not est_rapport_de(c, numero, recette=True)}
+    return tuple(sorted(chemins))
+
+
+def dans_zone(chemin: str, zone: str) -> bool:
+    """Le chemin appartient à la zone déclarée (`docs/FORMAT-PLAN.md`).
+
+    - `dossier/` : tout fichier sous ce dossier ;
+    - motif à jokers (`src/**`, `docs/*.md`) : `fnmatch`, où `*` traverse aussi les `/` ;
+    - sinon : ce fichier exactement.
+    """
+    if _JOKERS.search(zone):
+        return fnmatch.fnmatchcase(chemin, zone)
+    if zone.endswith("/"):
+        return chemin.startswith(zone)
+    return chemin == zone
+
+
+def est_manifeste(chemin: str) -> bool:
+    """Fichier de dépendances lu par osv-scanner (d'après son nom)."""
+    return posixpath.basename(chemin) in NOMS_MANIFESTES
+
+
+# --- Les contrôles -------------------------------------------------------------------------
+
+
+def controle_perimetre(
+    fichiers: Sequence[FichierModifie], zones: Sequence[str], numero: str
+) -> ResultatControle:
+    """Diff limité aux zones déclarées de la session, plus son propre rapport."""
+    nom = NomControle.PERIMETRE
+    if not zones:
+        return _echec(nom, "aucune zone de fichiers déclarée pour la session")
+    chemins = chemins_touches(fichiers, numero)
+    hors = [
+        c
+        for c in chemins
+        if not est_rapport_de(c, numero, recette=False) and not any(dans_zone(c, z) for z in zones)
+    ]
+    if hors:
+        return _echec(nom, f"{len(hors)} fichier(s) hors des zones déclarées", hors)
+    return _reussi(nom, f"{len(chemins)} fichier(s), tous dans les zones")
+
+
+def controle_plan_et_journal(fichiers: Sequence[FichierModifie], numero: str) -> ResultatControle:
+    """RG-09 : ni le plan, ni le journal, ni les rapports des autres sessions."""
+    nom = NomControle.PLAN_ET_JOURNAL
+    interdits = fichiers_interdits(chemins_touches(fichiers, numero), numero)
+    if interdits:
+        return _echec(nom, f"{len(interdits)} fichier(s) interdit(s) modifié(s)", interdits)
+    return _reussi(nom, "aucun fichier de plan ou de journal modifié")
+
+
+def controle_nombre_de_tests(
+    avant: ComptageTests | str, apres: ComptageTests | str
+) -> ResultatControle:
+    """RG-08 : le nombre de tests exécutés ne baisse pas (artefact JUnit de la CI).
+
+    Un test renommé ne compte pas comme une baisse ; un test supprimé ou marqué `skipped`,
+    si. Les tests disparus sont nommés dans les détails.
+    """
+    nom = NomControle.NOMBRE_DE_TESTS
+    if isinstance(apres, str):
+        return _echec(nom, f"tests de la PR illisibles : {apres}")
+    if isinstance(avant, str):
+        return _echec(nom, f"tests de référence illisibles : {avant}")
+    disparus = sorted(avant.identifiants - apres.identifiants)
+    resume = f"{avant.executes} test(s) exécuté(s) avant, {apres.executes} après"
+    if apres.executes < avant.executes:
+        details = [f"disparu ou ignoré : {t}" for t in disparus]
+        if apres.ignores > avant.ignores:
+            details.insert(0, f"tests ignorés : {avant.ignores} avant, {apres.ignores} après")
+        return _echec(nom, f"RG-08 : {resume}", details)
+    return _reussi(nom, resume)
+
+
+def controle_secrets(fuites: Sequence[Fuite] | str) -> ResultatControle:
+    """Recherche de secrets (gitleaks) sur les lignes ajoutées ; un secret → alerte Sécurité."""
+    nom = NomControle.SECRETS
+    if isinstance(fuites, str):
+        return _echec(nom, f"recherche impossible : {fuites}")
+    if fuites:
+        details = [f"{f.fichier}:{f.ligne} ({f.regle})" for f in fuites]
+        return _echec(nom, f"{len(fuites)} secret(s) détecté(s) dans le diff", details, True)
+    return _reussi(nom, "aucun secret détecté dans les lignes ajoutées")
+
+
+def controle_dependances(
+    manifestes_modifies: bool, analyse: AnalyseDependances | str
+) -> ResultatControle:
+    """Nouvelles dépendances listées et vérifiées (osv-scanner).
+
+    Échec si une nouvelle dépendance a une vulnérabilité connue ; alerte Sécurité si l'une
+    d'elles est critique (CVSS ≥ 9). Les vulnérabilités déjà présentes sur la base ne sont
+    pas imputées à la passe.
+    """
+    nom = NomControle.DEPENDANCES
+    if not manifestes_modifies:
+        return _reussi(nom, "aucun fichier de dépendances modifié")
+    if isinstance(analyse, str):
+        return _echec(nom, f"analyse impossible : {analyse}")
+    nouvelles = sorted(analyse.paquets_apres - analyse.paquets_avant)
+    vulnerables = sorted(
+        (v for v in analyse.vulnerabilites if v.paquet in set(nouvelles)),
+        key=lambda v: (-(v.severite or 0), v.paquet, v.identifiant),
+    )
+    critiques = [v for v in vulnerables if v.severite is not None and v.severite >= SEUIL_CRITIQUE]
+    liste = [f"nouvelle : {p}" for p in nouvelles]
+    if vulnerables:
+        details = [
+            f"{v.paquet} : {v.identifiant} (CVSS {v.severite if v.severite is not None else '?'})"
+            for v in vulnerables
+        ]
+        motif = f"{len(vulnerables)} vulnérabilité(s) connue(s) dans les nouvelles dépendances"
+        if critiques:
+            motif += f", dont {len(critiques)} critique(s)"
+        return _echec(nom, motif, [*details, *liste], alerte=bool(critiques))
+    return _reussi(nom, f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité", liste)
+
+
+def controle_taille_du_diff(
+    fichiers: Sequence[FichierModifie], plafond: int = PLAFOND_DIFF_DEFAUT
+) -> ResultatControle:
+    """Lignes ajoutées plus supprimées sous le plafond ; fichiers de dépendances exclus."""
+    nom = NomControle.TAILLE_DU_DIFF
+    total = sum(f.ajouts + f.suppressions for f in fichiers if not est_manifeste(f.chemin))
+    motif = f"{total} ligne(s) modifiée(s) pour un plafond de {plafond}"
+    if total > plafond:
+        return _echec(nom, motif)
+    return _reussi(nom, motif)
+
+
+def titres_du_modele(modele: str | None) -> tuple[str, ...]:
+    """Titres de niveau 2 (`## …`) du modèle de rapport, ou ceux du modèle de Cadence."""
+    if modele is None:
+        return TITRES_RAPPORT_DEFAUT
+    titres = tuple(m.group(1) for ligne in modele.splitlines() if (m := _TITRE_2.match(ligne)))
+    return titres or TITRES_RAPPORT_DEFAUT
+
+
+def _normaliser(titre: str) -> str:
+    return " ".join(titre.split()).casefold()
+
+
+def controle_rapport(rapport: tuple[str, str] | None, modele: str | None) -> ResultatControle:
+    """Rapport `rapports/NN-….md` présent et conforme au modèle : tous ses titres `##`."""
+    nom = NomControle.RAPPORT
+    if rapport is None:
+        return _echec(nom, "rapport de la session absent de la PR (rapports/NN-nom.md)")
+    chemin, contenu = rapport
+    presents = {
+        _normaliser(m.group(1)) for ligne in contenu.splitlines() if (m := _TITRE_2.match(ligne))
+    }
+    manquants = [t for t in titres_du_modele(modele) if _normaliser(t) not in presents]
+    if manquants:
+        details = [f"section absente : {t}" for t in manquants]
+        return _echec(nom, f"{chemin} : {len(manquants)} section(s) du modèle absente(s)", details)
+    return _reussi(nom, f"{chemin} présent et conforme au modèle")
+
+
+# --- Tous les contrôles ---------------------------------------------------------------------
+
+
+def evaluer(
+    donnees: DonneesControles,
+    zones: Sequence[str],
+    numero: str,
+    fuites: Sequence[Fuite] | str,
+    analyse: AnalyseDependances | str,
+    plafond_diff: int = PLAFOND_DIFF_DEFAUT,
+) -> BilanControles:
+    """Tous les contrôles après passe, dans l'ordre de `NomControle`."""
+    return BilanControles(
+        (
+            controle_perimetre(donnees.fichiers, zones, numero),
+            controle_plan_et_journal(donnees.fichiers, numero),
+            controle_nombre_de_tests(donnees.tests_avant, donnees.tests_apres),
+            controle_secrets(fuites),
+            controle_dependances(bool(donnees.manifestes), analyse),
+            controle_taille_du_diff(donnees.fichiers, plafond_diff),
+            controle_rapport(donnees.rapport, donnees.modele_rapport),
+        )
+    )

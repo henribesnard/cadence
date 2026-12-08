@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
+from cadence.controles.modele import BilanControles
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
@@ -115,6 +116,8 @@ class EntreeSession:
     """État de départ (celui de la base au démarrage du projet)."""
     recapitulatif_workflow_id: str | None = None
     """Workflow du récapitulatif quotidien auquel confier les escalades non urgentes."""
+    zones: tuple[str, ...] = ()
+    """Zones de fichiers déclarées (`fichiers_declares`), pour le contrôle du périmètre."""
 
 
 @dataclass(frozen=True)
@@ -308,6 +311,24 @@ class IssuePasse:
     resultat: ResultatPasse | None = None
     faits: FaitsPasse | None = None
     motif: str | None = None
+    controles: BilanControles | None = None
+    """Contrôles après passe (développement, correction, mise à jour ; `spec` § 3.5)."""
+
+
+@dataclass(frozen=True)
+class DemandeControles:
+    """Entrée de l'activité `controler_passe` (session 16)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    session_numero: str
+    passe_id: uuid.UUID
+    evenement_id: uuid.UUID
+    """Identifiant de l'événement `passe.controles` (écriture idempotente)."""
+    horodatage: datetime
+    depot: str
+    branche: str
+    zones: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

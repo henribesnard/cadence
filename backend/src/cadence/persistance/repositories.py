@@ -18,6 +18,9 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.controles.modele import BilanControles
+from cadence.controles.presentation import TYPE_EVENEMENT as TYPE_CONTROLES
+from cadence.controles.presentation import depuis_donnees
 from cadence.persistance.modeles import (
     AbonnementNotif,
     Agent,
@@ -181,6 +184,13 @@ class PasseRepository(_Repository):
 
     async def verdict(self, passe_id: uuid.UUID) -> Verdict | None:
         return await self._premier(Verdict, Verdict.passe_id == passe_id)
+
+    async def controles(self, passe_id: uuid.UUID) -> BilanControles | None:
+        """Résultat des contrôles après passe (dernier événement `passe.controles`)."""
+        evenements = await self._lister(
+            Evenement, Evenement.passe_id == passe_id, Evenement.type == TYPE_CONTROLES
+        )
+        return depuis_donnees(evenements[-1].donnees) if evenements else None
 
 
 class EscaladeRepository(_Repository):

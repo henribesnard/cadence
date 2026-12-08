@@ -14,9 +14,11 @@ global croissant : l'ordre réel des opérations reste lisible dans `journal`.
 
 import hashlib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from cadence.controles.diff import lignes_du_contenu
+from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie
 from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
 
 SUFFIXE_RAPPORT_RECETTE = ".recette.md"
@@ -63,6 +65,8 @@ class Branche:
     sha_fusion: str | None = None
     sequence_verdict: int | None = None
     non_verifies_pr: tuple[str, ...] = ()
+    contenus: dict[str, str] = field(default_factory=dict)
+    """Dernier contenu connu des fichiers poussés avec leur texte (contrôles après passe)."""
 
     @property
     def fichiers(self) -> tuple[str, ...]:
@@ -126,9 +130,14 @@ class FauxDepot:
         passe_id: uuid.UUID | None = None,
         nb_tests: int | None = None,
         ci_verte: bool = True,
+        contenus: Mapping[str, str] | None = None,
     ) -> Commit:
-        """Ajoute un commit sur la branche ; la CI de la tête prend la valeur donnée."""
+        """Ajoute un commit sur la branche ; la CI de la tête prend la valeur donnée.
+
+        `contenus` : texte de certains des fichiers poussés (lu par les contrôles après passe).
+        """
         branche = self.creer_branche(nom)
+        branche.contenus.update(contenus or {})
         sequence = self._suivant("commit", nom)
         commit = Commit(
             self._sha(nom, sequence, auteur, fichiers), auteur, fichiers, passe_id, sequence
@@ -224,6 +233,28 @@ class FauxDepot:
             non_verifies_pr=branche.non_verifies_pr,
         )
 
+    def donnees_controles(self, nom: str, numero: str) -> DonneesControles:
+        """Données des contrôles : fichiers de la branche (lus en entier), nombre de tests."""
+        branche = self.creer_branche(nom)
+        fichiers = tuple(
+            FichierModifie(
+                chemin,
+                "added",
+                ajouts=len(lignes),
+                lignes_ajoutees=lignes,
+            )
+            for chemin in branche.fichiers
+            for lignes in [lignes_du_contenu(branche.contenus.get(chemin, ""))]
+        )
+        rapports = [f for f in branche.fichiers if _est_rapport(f, numero, False)]
+        return DonneesControles(
+            fichiers=fichiers,
+            tests_avant=ComptageTests(self.nb_tests_main),
+            tests_apres=ComptageTests(branche.nb_tests),
+            rapport=(rapports[0], branche.contenus.get(rapports[0], "")) if rapports else None,
+            modele_rapport=self.fichiers_main.get("rapports/MODELE.md"),
+        )
+
     def faits_fusion(self, nom: str, numero: str) -> FaitsFusion:
         branche = self.branche(nom)
         commits_de_code = [c.sequence for c in branche.commits if c.touche_au_code]
@@ -260,6 +291,9 @@ class DepotSimule:
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
         return self.depot.faits_fusion(branche, numero)
+
+    async def donnees_controles(self, branche: str, numero: str) -> DonneesControles:
+        return self.depot.donnees_controles(branche, numero)
 
     async def passer_pr_prete(self, branche: str) -> None:
         self.depot.passer_pr_prete(branche)

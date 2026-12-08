@@ -17,6 +17,7 @@ from cadence.domaine.etats.actions import (
     ConsignerDecision,
     CreerEscalade,
     EnregistrerSuitesProposees,
+    EscaladerAlerteSecurite,
     EscaladerDemandeAgent,
     Fusionner,
     InvaliderRecette,
@@ -158,8 +159,17 @@ def _correction_plafond(s: Session, e: CreneauLibre) -> bool:
     return _lancement_ok(s, e) and s.plafond_recettes_atteint
 
 
+def _alerte_securite(s: Session, e: PasseTerminee) -> bool:
+    """Contrôle après passe : secret ou vulnérabilité critique, quel que soit le compte rendu."""
+    return s.passe_en_cours is not None and e.alerte_securite is not None
+
+
 def _agent_bloque(s: Session, e: PasseTerminee) -> bool:
-    return s.passe_en_cours is not None and e.compte_rendu is EtatCompteRendu.BLOQUEE
+    return (
+        s.passe_en_cours is not None
+        and e.alerte_securite is None
+        and e.compte_rendu is EtatCompteRendu.BLOQUEE
+    )
 
 
 def _passe_reussie(s: Session, e: PasseTerminee) -> bool:
@@ -187,6 +197,7 @@ def _mise_a_jour_sans_code(s: Session, e: PasseTerminee) -> bool:
 def _passe_non_conforme(s: Session, e: PasseTerminee) -> bool:
     return (
         s.passe_en_cours is not None
+        and e.alerte_securite is None
         and e.compte_rendu is EtatCompteRendu.TERMINEE
         and not verifications_passe_ok(e, s.numero)
     )
@@ -395,6 +406,15 @@ TABLE: tuple[Transition, ...] = (
     _lancement_refuse_ligne(_PR),
     *_sorties_communes(_PR, passe_possible=False),
     # EN_DEVELOPPEMENT — passe en cours
+    _t(
+        _DEV,
+        PasseTerminee,
+        "alerte-securite",
+        _alerte_securite,
+        _BLO,
+        (EscaladerAlerteSecurite(),),
+        (Effet.MEMORISER_ETAT,),
+    ),
     _t(
         _DEV,
         PasseTerminee,

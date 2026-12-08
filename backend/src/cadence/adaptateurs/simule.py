@@ -9,13 +9,21 @@ et son rang parmi les passes de ce type (1 pour la première) :
 - agent bloqué (besoin humain), échec technique, dépassement de délai (la passe ne finit
   jamais d'elle-même) ;
 - CI rouge, recette qui pousse du code (RG-03), conflit avec `main` ou CI rouge après la
-  recette.
+  recette ;
+- secret factice poussé, test supprimé alors que la CI reste verte (contrôles après passe,
+  session 16).
+
+Il écrit sous le préfixe fixe de la première zone déclarée de la session (`src/a/**` →
+`src/a/`) et dépose un rapport conforme au modèle.
 
 Il tient aussi une chronologie (horloge logique croissante) des débuts et fins de passes,
 et la liste de tous les appels à `demarrer`, pour que les tests vérifient l'absence de
 doublon et de chevauchement.
 """
 
+import hashlib
+import re
+import string
 import uuid
 from collections import Counter
 from collections.abc import Mapping
@@ -53,6 +61,10 @@ class Comportement(StrEnum):
     """Recette validée, puis `main` avance : la branche est en conflit au moment de fusionner."""
     VALIDEE_PUIS_CI_ROUGE = "VALIDEE_PUIS_CI_ROUGE"
     """Recette validée, puis la CI de la tête de PR passe au rouge (test instable)."""
+    SECRET = "SECRET"  # noqa: S105 (nom de comportement, pas un secret)
+    """Le développement pousse un jeton factice (format de jeton GitHub) dans le code."""
+    TEST_SUPPRIME = "TEST_SUPPRIME"
+    """Le développement supprime un test ; la CI reste verte (RG-08)."""
 
 
 CleScenario = tuple[str, TypePasse, int]
@@ -85,6 +97,48 @@ class PasseSimulee:
 def rapport(numero: str, recette: bool = False) -> str:
     """Chemin du rapport que dépose l'agent simulé (`rapports/NN-nom.md`)."""
     return f"rapports/{numero}-session{'.recette' if recette else ''}.md"
+
+
+TITRES_RAPPORT = (
+    "État à la fin de la session",
+    "Ce qui a été fait",
+    "Critères d'acceptation",
+    "Écarts par rapport au prompt de session",
+    "Non vérifié / hypothèses",
+    "Problèmes rencontrés",
+    "Prochaine étape",
+)
+"""Sections de `rapports/MODELE.md` que l'agent simulé remplit."""
+
+
+def contenu_rapport(numero: str) -> str:
+    sections = "".join(f"## {titre}\n\nAucun.\n\n" for titre in TITRES_RAPPORT)
+    return f"# Rapport de fin de session — [S-{numero}] simulée\n\n{sections}"
+
+
+def faux_secret() -> str:
+    """Jeton factice au format d'un jeton personnel GitHub : reconnu par gitleaks, sans valeur.
+
+    Construit à l'exécution pour que le dépôt de Cadence ne contienne pas le motif lui-même.
+    """
+    alphabet = string.ascii_letters + string.digits
+    graine = hashlib.sha512(b"cadence-faux-secret").digest()
+    return "gh" + "p_" + "".join(alphabet[o % len(alphabet)] for o in graine[:36])
+
+
+_JOKERS = re.compile(r"[*?\[]")
+
+
+def dossier_de_zone(zones: tuple[str, ...]) -> str | None:
+    """Préfixe fixe de la première zone (`src/a/**` → `src/a/`) ; `None` sans zone."""
+    if not zones:
+        return None
+    zone = zones[0]
+    joker = _JOKERS.search(zone)
+    fixe = zone[: joker.start()] if joker else zone
+    if not fixe.endswith("/"):
+        fixe = fixe.rsplit("/", 1)[0] + "/" if "/" in fixe else ""
+    return fixe
 
 
 class PasseInconnue(KeyError):
@@ -201,19 +255,32 @@ class AdaptateurSimule:
                 CompteRendu(ordre.type_passe, EtatCompteRendu.TERMINEE), (commit.sha,)
             )
         branche = depot.creer_branche(ordre.branche)
-        fichiers = (
-            f"src/session_{ordre.session_numero}/module_{passe.rang}.py",
-            f"tests/test_session_{ordre.session_numero}_{passe.rang}.py",
-            rapport(ordre.session_numero),
-        )
+        dossier = dossier_de_zone(ordre.zones)
+        if dossier is None:
+            code = f"src/session_{ordre.session_numero}/module_{passe.rang}.py"
+            test = f"tests/test_session_{ordre.session_numero}_{passe.rang}.py"
+        else:
+            code = f"{dossier}module_{passe.rang}.py"
+            test = f"{dossier}test_module_{passe.rang}.py"
+        fichiers = (code, test, rapport(ordre.session_numero))
+        contenus = {
+            code: f"VALEUR_{passe.rang} = {passe.rang}\n",
+            rapport(ordre.session_numero): contenu_rapport(ordre.session_numero),
+        }
+        if passe.comportement is Comportement.SECRET:
+            contenus[code] += f'JETON = "{faux_secret()}"\n'
+        # L'agent part de `main` à jour : il garde tous les tests et en ajoute un.
+        nb_tests = max(branche.nb_tests, depot.nb_tests_main) + 1
+        if passe.comportement is Comportement.TEST_SUPPRIME:
+            nb_tests = depot.nb_tests_main - 1
         commit = depot.pousser(
             ordre.branche,
             ordre.agent,
             fichiers,
             ordre.passe_id,
-            # L'agent part de `main` à jour : il garde tous les tests et en ajoute un.
-            nb_tests=max(branche.nb_tests, depot.nb_tests_main) + 1,
+            nb_tests=nb_tests,
             ci_verte=passe.comportement is not Comportement.CI_ROUGE,
+            contenus=contenus,
         )
         depot.ouvrir_pr(ordre.branche)
         return self._resultat(

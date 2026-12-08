@@ -5,6 +5,7 @@
 - `git`
 - [`uv`](https://docs.astral.sh/uv/) **0.13.13 ou plus récent dans la série 0.13** (version exigée par `backend/pyproject.toml`, `tool.uv.required-version`). `uv` installe lui-même Python 3.12 s'il est absent.
 - Docker (moteur et Compose v2) et `make`, pour l'infrastructure locale et les tests d'intégration. Dans l'environnement cloud, le démon Docker est à lancer à la main (`dockerd` en arrière-plan) s'il ne répond pas à `docker info`.
+- [`gitleaks`](https://github.com/gitleaks/gitleaks) **8.30.1** et [`osv-scanner`](https://github.com/google/osv-scanner) **2.7.1** sur le `PATH` (ou désignés par `CADENCE_CONTROLES_GITLEAKS` et `CADENCE_CONTROLES_OSV_SCANNER`), pour les tests d'intégration et le worker : les contrôles après passe les appellent (session 16, ADR 0013). Binaires officiels des pages de publication, sommes SHA-256 dans `.github/workflows/ci.yml`. osv-scanner interroge `api.osv.dev`.
 
 ## Démarrer (4 commandes)
 
@@ -93,6 +94,17 @@ uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon
 - Les tests construisent `cadence-passe-python:test` et `cadence-passe-node:test` depuis `infra/images/` s'ils sont absents. Pour reconstruire après une modification d'un Dockerfile : `docker rmi cadence-passe-python:test cadence-passe-node:test`.
 - **Environnement cloud** : `docker build` des Dockerfiles échoue (le proxy de l'environnement refuse l'`apt` en HTTP clair). Construire les images de test depuis une copie temporaire hors dépôt, sans modifier les Dockerfiles : ajouter après la ligne `FROM` une copie de l'autorité de l'environnement (fichier `ca.crt`) dans `/tmp/ca.crt`, `USER root`, un fichier `/etc/apt/apt.conf.d/99ca` contenant `Acquire::https::CAInfo "/tmp/ca.crt";`, le passage de `/etc/apt/sources.list.d/debian.sources` en `https://` et `ENV PIP_CERT=/tmp/ca.crt`, puis `docker build --network host --build-arg https_proxy=$HTTPS_PROXY -t cadence-passe-python:test .` (idem `passe-node`). En CI et sur l'hôte, les Dockerfiles se construisent tels quels.
 - Ils lancent un serveur d'écho HTTPS (et HTTP en clair sur le port 80) (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
+
+## Contrôles après passe
+
+Après chaque passe de développement, de correction ou de mise à jour, l'activité `controler_passe` relit la PR et rend un résultat par contrôle (réussi ou échec, motif) : zones déclarées, plan et journal (RG-09), nombre de tests de l'artefact JUnit `junit` de la CI (RG-08), secrets (gitleaks), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme à `rapports/MODELE.md`. Le bilan est enregistré dans le journal (`passe.controles`) ; un secret ou une vulnérabilité critique bloque la session et ouvre une escalade Sécurité. Choix et limites : [`adr/0013-controles-apres-passe.md`](adr/0013-controles-apres-passe.md).
+
+```bash
+cd backend
+uv run pytest tests/unitaires/controles --no-cov          # règles, JUnit, diff, outils factices
+uv run pytest tests/integration/controles --no-cov        # gitleaks et osv-scanner réels
+uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en bout
+```
 
 ## Commandes utiles (depuis `backend/`)
 

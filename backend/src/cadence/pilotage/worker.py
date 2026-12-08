@@ -20,6 +20,7 @@ from temporalio.worker import Worker
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
+from cadence.controles.outils import Outils
 from cadence.github.client import DepotGitHub, IdentiteApp, creer_client
 from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
@@ -27,6 +28,7 @@ from cadence.github.journal import VerrouProjet
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
+from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
@@ -70,8 +72,10 @@ def activites_du_pilotage(
     notifieur: Notifieur,
     parametres: ParametresCourriel,
     github: ActivitesGitHub | None = None,
+    controles: ParametresControles | None = None,
 ) -> list[Any]:
-    """Toutes les activités du pilotage : base, dépôt, agents, escalades, courriels, GitHub.
+    """Toutes les activités du pilotage : base, dépôt, agents, escalades, courriels, GitHub,
+    contrôles après passe.
 
     `depots` donne le dépôt d'un projet d'après son nom (`owner/repo`) : faux dépôt en
     simulation (`depots_simules`), GitHub sinon (`depots_github`). Les écritures sur `main`
@@ -82,6 +86,7 @@ def activites_du_pilotage(
         *ActivitesPersistance(fabrique).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
+        *ActivitesControles(fabrique, depots, controles).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou).toutes(),
         *(github.toutes() if github is not None else []),
     ]
@@ -109,10 +114,22 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
                 creer_client(identite, nom, base_url=configuration.github_api_url),
                 login_orchestrateur=identite.login,
                 login_agents=configuration.github_agents_login or "",
+                artefact_junit=configuration.controles_artefact_junit,
             )
         return cache[nom]
 
     return depots
+
+
+def parametres_controles(configuration: Configuration) -> ParametresControles:
+    """Outils et plafond des contrôles après passe (variables `CADENCE_CONTROLES_*`)."""
+    return ParametresControles(
+        Outils(
+            gitleaks=configuration.controles_gitleaks,
+            osv_scanner=configuration.controles_osv_scanner,
+        ),
+        plafond_diff=configuration.controles_plafond_diff,
+    )
 
 
 ARRET_GRACIEUX = timedelta(seconds=10)
@@ -168,6 +185,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         notifieur,
         ParametresCourriel.depuis(configuration),
         github,
+        parametres_controles(configuration),
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

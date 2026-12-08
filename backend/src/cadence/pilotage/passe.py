@@ -8,8 +8,9 @@ Déroulé :
 2. l'observe par l'activité `suivre_passe` (battements de cœur) entrecoupée de minuteries
    durables, jusqu'à la fin ou jusqu'au délai maximal (RG-06) ;
 3. au délai dépassé, ou si le workflow est annulé (abandon, blocage), annule l'agent ;
-4. lit le résultat de l'agent et les faits du dépôt, puis clôt la passe en base
-   (`clore_passe`, avec l'événement `passe.terminee`).
+4. lit le résultat de l'agent et les faits du dépôt, fait les contrôles après passe
+   (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16), puis clôt la
+   passe en base (`clore_passe`, avec l'événement `passe.terminee`).
 
 Le workflow ne décide rien : il rend une `IssuePasse` que `SessionWorkflow` traduit en
 événement de la machine à états. Aucune horloge, aucun aléa, aucune entrée-sortie hors
@@ -26,10 +27,13 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
+    from cadence.controles.modele import BilanControles
+    from cadence.domaine.etats.modele import TypePasse
     from cadence.github.faits import FaitsPasse
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.types import (
         CloturePasse,
+        DemandeControles,
         DemandePrompt,
         EntreePasse,
         Issue,
@@ -46,6 +50,9 @@ COURTE = timedelta(minutes=1)
 
 RELANCES = RetryPolicy(maximum_interval=timedelta(minutes=1))
 """Politique de relance des activités idempotentes (relances de Temporal, sans plafond)."""
+
+DUREE_CONTROLES = timedelta(minutes=15)
+"""Durée maximale d'une tentative des contrôles après passe (gitleaks, osv-scanner)."""
 
 
 @workflow.defn(name="PasseWorkflow")
@@ -158,8 +165,27 @@ class PasseWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        controles: BilanControles | None = None
+        if ordre.type_passe is not TypePasse.RECETTE:
+            controles = await workflow.execute_activity(
+                "controler_passe",
+                DemandeControles(
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    session_numero=ordre.session_numero,
+                    passe_id=ordre.passe_id,
+                    evenement_id=self._nouvel_id(),
+                    horodatage=workflow.now(),
+                    depot=ordre.depot,
+                    branche=ordre.branche,
+                    zones=ordre.zones,
+                ),
+                result_type=BilanControles,
+                start_to_close_timeout=DUREE_CONTROLES,
+                retry_policy=RELANCES,
+            )
         await self._clore(entree, resultat.compte_rendu.etat.value, resultat, None)
-        return IssuePasse(Issue.TERMINEE, resultat=resultat, faits=faits)
+        return IssuePasse(Issue.TERMINEE, resultat=resultat, faits=faits, controles=controles)
 
     async def _suivre(self, poignee: PoigneePasse, entree: EntreePasse) -> EtatPasse | None:
         """Observe la passe jusqu'à sa fin ; `None` si le délai maximal est dépassé."""

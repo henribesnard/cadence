@@ -156,6 +156,8 @@ def evenement_de_fin(
         non_verifies_compte_rendu=compte_rendu.non_verifie,
         non_verifies_pr=faits.non_verifies_pr,
         code_modifie_hors_resolution=bool(faits.fichiers_passe),
+        controles_en_echec=issue.controles.en_echec if issue.controles else (),
+        alerte_securite=issue.controles.alerte_securite if issue.controles else None,
     )
 
 

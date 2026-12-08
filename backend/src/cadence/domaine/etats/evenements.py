@@ -44,6 +44,10 @@ class PasseTerminee:
     non_verifies_pr: tuple[str, ...] = ()
     code_modifie_hors_resolution: bool = True
     """Passe de mise à jour seulement : du code a changé au-delà de la résolution du conflit."""
+    controles_en_echec: tuple[str, ...] = ()
+    """Contrôles après passe en échec (`spec` § 3.5) : la passe n'est pas conforme."""
+    alerte_securite: str | None = None
+    """Secret détecté ou vulnérabilité critique : escalade Sécurité (`spec` § 2.6, 3.7)."""
 
 
 @dataclass(frozen=True)

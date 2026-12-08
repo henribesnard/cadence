@@ -20,6 +20,29 @@ def test_configuration_complete() -> None:
     assert configuration.temporal_task_queue == "cadence-pilotage"
 
 
+def test_controles_apres_passe_configurables() -> None:
+    """Session 16 : outils et plafond par défaut, surchargés par `CADENCE_CONTROLES_*`."""
+    defaut = worker.parametres_controles(charger_configuration(COMPLET))
+    assert (defaut.outils.gitleaks, defaut.outils.osv_scanner) == ("gitleaks", "osv-scanner")
+    assert defaut.plafond_diff == 5000
+    configuration = charger_configuration(
+        {
+            **COMPLET,
+            "CADENCE_CONTROLES_GITLEAKS": "/opt/outils/gitleaks",
+            "CADENCE_CONTROLES_OSV_SCANNER": "/opt/outils/osv-scanner",
+            "CADENCE_CONTROLES_PLAFOND_DIFF": "800",
+            "CADENCE_CONTROLES_ARTEFACT_JUNIT": "rapports-junit",
+        }
+    )
+    parametres = worker.parametres_controles(configuration)
+    assert parametres.outils.gitleaks == "/opt/outils/gitleaks"
+    assert parametres.outils.osv_scanner == "/opt/outils/osv-scanner"
+    assert parametres.plafond_diff == 800
+    assert configuration.controles_artefact_junit == "rapports-junit"
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_CONTROLES_PLAFOND_DIFF"):
+        charger_configuration({**COMPLET, "CADENCE_CONTROLES_PLAFOND_DIFF": "0"})
+
+
 def test_valeurs_facultatives_surchargees() -> None:
     configuration = charger_configuration(
         {

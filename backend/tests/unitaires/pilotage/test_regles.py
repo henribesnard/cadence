@@ -1,7 +1,7 @@
 """Règles pures du pilotage : identifiants, branche, choix d'agent, traduction des faits."""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -9,6 +9,7 @@ from enum import StrEnum
 import pytest
 
 from cadence.adaptateurs.interface import CompteRendu, ResultatPasse
+from cadence.controles.modele import BilanControles, NomControle, ResultatControle
 from cadence.domaine.etats.evenements import (
     DelaiDepasse,
     PasseEchouee,
@@ -170,6 +171,23 @@ class TestEvenementDeFin:
             non_verifies_pr=("v1",),
             code_modifie_hors_resolution=True,
         )
+
+    def test_controles_apres_passe_reportes_dans_l_evenement(self) -> None:
+        """Session 16 : contrôles en échec et alerte Sécurité passent à la machine à états."""
+        bilan = BilanControles(
+            (
+                ResultatControle(NomControle.PERIMETRE, True, "ok"),
+                ResultatControle(NomControle.SECRETS, False, "1 secret", alerte_securite=True),
+            )
+        )
+        issue = replace(_issue(CompteRendu(D, EtatCompteRendu.TERMINEE)), controles=bilan)
+        evenement = evenement_de_fin(issue, "01", D, "d", ())
+        assert isinstance(evenement, PasseTerminee)
+        assert evenement.controles_en_echec == ("secrets",)
+        assert evenement.alerte_securite == "Aucun secret dans le diff : 1 secret"
+        sans = evenement_de_fin(_issue(CompteRendu(D, EtatCompteRendu.TERMINEE)), "01", D, "d", ())
+        assert isinstance(sans, PasseTerminee)
+        assert sans.controles_en_echec == () and sans.alerte_securite is None
 
     def test_mise_a_jour_sans_code(self) -> None:
         issue = _issue(CompteRendu(M, EtatCompteRendu.TERMINEE), _faits(fichiers_passe=()))

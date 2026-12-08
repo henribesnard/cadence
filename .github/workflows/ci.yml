@@ -21,6 +21,9 @@ env:
   NODE_VERSION: "24.23.0"
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  # Session 16 : contrôles après passe (docs/adr/0013-controles-apres-passe.md).
+  OSV_SCANNER_VERSION: "2.7.1"
+  OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
 
 defaults:
   run:
@@ -85,17 +88,42 @@ jobs:
           version: ${{ env.UV_VERSION }}
           working-directory: backend
       - run: uv sync --frozen
+      # Session 16 : les contrôles après passe appellent gitleaks et osv-scanner (binaires
+      # officiels, sommes de contrôle vérifiées), mis sur le PATH des tests.
+      - name: Installer gitleaks et osv-scanner
+        run: |
+          outils="$RUNNER_TEMP/outils"
+          mkdir -p "$outils"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$outils" gitleaks
+          curl -sSfL -o "$outils/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $outils/osv-scanner" | sha256sum --check --strict
+          chmod +x "$outils/osv-scanner"
+          echo "$outils" >> "$GITHUB_PATH"
       # Mêmes commandes qu'en local (docs/DEVELOPPEMENT.md) : compose de développement,
       # ports liés à 127.0.0.1, attente des contrôles de santé.
       - run: make infra-up
       - run: make migrer
-      - run: uv run pytest
+      # Rapport JUnit publié en artefact `junit` : la convention que lisent les contrôles
+      # après passe (RG-08) dans les dépôts pilotés par Cadence.
+      - run: uv run pytest --junitxml=junit/backend.xml
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
       # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
       - run: uv run coverage report --include='src/cadence/pilotage/*' --fail-under=90
       # Session 15 : couverture du bac à sable (runner et proxy de sortie) d'au moins 90 %.
       - run: uv run coverage report --include='src/cadence/bac_a_sable/*' --fail-under=90
+      - name: Publier le rapport JUnit (artefact `junit`)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit
+          path: backend/junit/
+          retention-days: 90
       - name: Journaux des services (en cas d'échec)
         if: failure()
         run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color

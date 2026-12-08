@@ -32,6 +32,11 @@ from githubkit.cache import MemCacheStrategy
 from githubkit.exception import RequestFailed
 
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, CompteRenduInvalide, extraire
+from cadence.controles.diff import lignes_ajoutees, lignes_du_contenu
+from cadence.controles.junit import JUnitInvalide, compter_archive
+from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie, Manifeste
+from cadence.controles.regles import est_manifeste
+from cadence.domaine.etats.gardes import est_rapport_de
 from cadence.github.commandes import marque_escalade
 from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
@@ -48,6 +53,9 @@ LABELS: dict[str, str] = {
 """Labels posés par l'Orchestrateur (`spec` § 3.6) et leur couleur."""
 
 LABEL_ESCALADE = "orchestrateur:escalade"
+ARTEFACT_JUNIT = "junit"
+"""Nom de l'artefact de la CI qui contient les rapports JUnit (contrôle RG-08)."""
+MODELE_RAPPORT = "rapports/MODELE.md"
 CONCLUSIONS_VERTES = frozenset({"success", "neutral", "skipped"})
 
 
@@ -179,8 +187,10 @@ class DepotGitHub:
         login_orchestrateur: str,
         login_agents: str,
         branche_principale: str = "main",
+        artefact_junit: str = ARTEFACT_JUNIT,
     ) -> None:
         self.depot = depot
+        self.artefact_junit = artefact_junit
         self.proprietaire, self.nom = depot.split("/", 1)
         self.gh = orchestrateur
         self.login_orchestrateur = login_orchestrateur
@@ -203,8 +213,12 @@ class DepotGitHub:
             lot = await self._requete(
                 "GET", chemin, params={**(params or {}), "per_page": 100, "page": page}
             )
-            if isinstance(lot, dict):  # réponses enveloppées (check runs, comparaisons)
-                lot = lot.get("check_runs", [])
+            if isinstance(lot, dict):  # réponses enveloppées (check runs, actions)
+                cle = next(
+                    (c for c in ("check_runs", "workflow_runs", "artifacts") if c in lot),
+                    "check_runs",
+                )
+                lot = lot.get(cle, [])
             elements.extend(cast(list[Json], lot))
             if len(lot) < 100:
                 return elements
@@ -337,6 +351,107 @@ class DepotGitHub:
             conflit=detail.get("mergeable") is False,
             sha_tete=sha,
         )
+
+    # --- Contrôles après passe (session 16) -----------------------------------------------
+
+    async def donnees_controles(self, branche: str, numero: str) -> DonneesControles:
+        """Diff de la PR, tests (artefacts JUnit), manifestes et rapport (`spec` § 3.5).
+
+        La base est le **point de divergence** de la branche avec `main` : les tests ajoutés
+        sur `main` depuis ne sont pas imputés à la passe.
+        """
+        tete = await self.tete(branche)
+        if tete is None:
+            return DonneesControles((), "branche absente", "branche absente")
+        comparaison = await self._comparer(self.principale, branche)
+        base = str(comparaison["merge_base_commit"]["sha"])
+        pr = await self._pr(branche, etat="open")
+        bruts = (
+            await self._pages(f"/pulls/{int(pr['number'])}/files")
+            if pr is not None
+            else list(comparaison.get("files", []))
+        )
+        fichiers: list[FichierModifie] = []
+        manifestes: list[Manifeste] = []
+        for brut in bruts:
+            chemin = str(brut["filename"])
+            ancien = brut.get("previous_filename")
+            statut = str(brut.get("status", "modified"))
+            fichiers.append(
+                FichierModifie(
+                    chemin=chemin,
+                    statut=statut,
+                    ajouts=int(brut.get("additions", 0)),
+                    suppressions=int(brut.get("deletions", 0)),
+                    ancien_chemin=str(ancien) if ancien else None,
+                    lignes_ajoutees=await self._lignes_ajoutees(brut, tete),
+                )
+            )
+            if est_manifeste(chemin):
+                manifestes.append(
+                    Manifeste(
+                        chemin,
+                        await self._texte(str(ancien or chemin), base)
+                        if statut != "added"
+                        else None,
+                        await self._texte(chemin, tete) if statut != "removed" else None,
+                    )
+                )
+        rapports = sorted(
+            f.chemin
+            for f in fichiers
+            if f.statut != "removed" and est_rapport_de(f.chemin, numero, recette=False)
+        )
+        rapport = None
+        if rapports:
+            rapport = (rapports[0], await self._texte(rapports[0], tete) or "")
+        return DonneesControles(
+            fichiers=tuple(fichiers),
+            tests_avant=await self._tests(base),
+            tests_apres=await self._tests(tete),
+            manifestes=tuple(manifestes),
+            rapport=rapport,
+            modele_rapport=await self._texte(MODELE_RAPPORT, self.principale),
+        )
+
+    async def _texte(self, chemin: str, ref: str) -> str | None:
+        """Contenu texte d'un fichier à une référence ; `None` s'il est absent ou binaire."""
+        try:
+            lu = await self._lire(chemin, ref)
+        except UnicodeDecodeError:
+            return None
+        return lu[0] if lu else None
+
+    async def _lignes_ajoutees(self, brut: Json, tete: str) -> tuple[tuple[int, str], ...]:
+        """Lignes ajoutées d'après le patch ; fichier entier si GitHub n'a pas rendu de patch
+        (diff trop gros). Un fichier supprimé ou binaire n'ajoute rien."""
+        if brut.get("patch") is not None:
+            return lignes_ajoutees(str(brut["patch"]))
+        if brut.get("status") == "removed":
+            return ()
+        contenu = await self._texte(str(brut["filename"]), tete)
+        return lignes_du_contenu(contenu) if contenu is not None else ()
+
+    async def _tests(self, sha: str) -> ComptageTests | str:
+        """Tests de l'artefact JUnit du dernier run de CI du commit, ou le motif de l'absence."""
+        runs = await self._pages("/actions/runs", {"head_sha": sha})
+        for run in sorted(runs, key=lambda r: int(r["id"]), reverse=True):
+            artefacts = await self._pages(
+                f"/actions/runs/{int(run['id'])}/artifacts", {"name": self.artefact_junit}
+            )
+            for artefact in artefacts:
+                if artefact.get("name") != self.artefact_junit or artefact.get("expired"):
+                    continue
+                reponse = await self.gh.arequest(
+                    "GET",
+                    f"/repos/{self.proprietaire}/{self.nom}"
+                    f"/actions/artifacts/{int(artefact['id'])}/zip",
+                )
+                try:
+                    return compter_archive(reponse.content)
+                except JUnitInvalide as erreur:
+                    return str(erreur)
+        return f"aucun artefact « {self.artefact_junit} » pour le commit {sha[:7]}"
 
     async def passer_pr_prete(self, branche: str) -> None:
         """Sort la PR du brouillon (GraphQL : l'API REST n'offre pas cette opération)."""

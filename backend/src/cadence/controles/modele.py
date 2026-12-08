@@ -1,0 +1,180 @@
+"""Données des contrôles après passe et leurs résultats structurés (`spec` § 3.5).
+
+Les données (`DonneesControles`) sont lues sur le dépôt par `Depot.donnees_controles`
+(GitHub ou faux dépôt) ; les résultats (`BilanControles`) sont rendus par
+`regles.evaluer`, enregistrés dans le journal et affichés tels quels.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class NomControle(StrEnum):
+    """Les contrôles après passe, dans l'ordre d'affichage."""
+
+    PERIMETRE = "perimetre"
+    PLAN_ET_JOURNAL = "plan_et_journal"
+    NOMBRE_DE_TESTS = "nombre_de_tests"
+    SECRETS = "secrets"
+    DEPENDANCES = "dependances"
+    TAILLE_DU_DIFF = "taille_du_diff"
+    RAPPORT = "rapport"
+
+    @property
+    def libelle(self) -> str:
+        return LIBELLES[self]
+
+
+LIBELLES: dict[NomControle, str] = {
+    NomControle.PERIMETRE: "Fichiers dans les zones déclarées",
+    NomControle.PLAN_ET_JOURNAL: "Plan et journal non modifiés (RG-09)",
+    NomControle.NOMBRE_DE_TESTS: "Nombre de tests non décroissant (RG-08)",
+    NomControle.SECRETS: "Aucun secret dans le diff",
+    NomControle.DEPENDANCES: "Nouvelles dépendances vérifiées",
+    NomControle.TAILLE_DU_DIFF: "Taille du diff sous le plafond",
+    NomControle.RAPPORT: "Rapport présent et conforme au modèle",
+}
+"""Libellés français affichés pour chaque contrôle."""
+
+
+# --- Données lues sur le dépôt ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FichierModifie:
+    """Un fichier du diff de la PR (`GET /pulls/{n}/files`)."""
+
+    chemin: str
+    statut: str = "modified"
+    """`added`, `modified`, `removed`, `renamed`… (vocabulaire de GitHub)."""
+    ajouts: int = 0
+    suppressions: int = 0
+    ancien_chemin: str | None = None
+    """Chemin avant un renommage : lui aussi est modifié par la PR."""
+    lignes_ajoutees: tuple[tuple[int, str], ...] = ()
+    """(numéro de ligne dans la version de la PR, texte) des lignes ajoutées."""
+
+
+@dataclass(frozen=True)
+class Manifeste:
+    """Fichier de dépendances modifié par la PR, avant (base) et après (tête)."""
+
+    chemin: str
+    avant: str | None
+    apres: str | None
+
+
+@dataclass(frozen=True)
+class ComptageTests:
+    """Tests lus dans l'artefact JUnit de la CI (RG-08)."""
+
+    executes: int
+    """Cas de test exécutés : tous les `testcase` sauf ceux marqués `skipped`."""
+    ignores: int = 0
+    identifiants: frozenset[str] = frozenset()
+    """`classe::nom` de chaque cas exécuté, pour nommer les tests disparus."""
+
+
+@dataclass(frozen=True)
+class DonneesControles:
+    """Tout ce que les contrôles lisent sur le dépôt, pour une PR de session."""
+
+    fichiers: tuple[FichierModifie, ...]
+    tests_avant: ComptageTests | str
+    """Tests de la base de la PR (artefact JUnit), ou le motif de leur absence."""
+    tests_apres: ComptageTests | str
+    """Tests de la tête de la PR (artefact JUnit), ou le motif de leur absence."""
+    manifestes: tuple[Manifeste, ...] = ()
+    rapport: tuple[str, str] | None = None
+    """(chemin, contenu) du rapport `rapports/NN-….md` de la session à la tête de la PR."""
+    modele_rapport: str | None = None
+    """Contenu de `rapports/MODELE.md` sur `main` ; `None` : modèle de Cadence par défaut."""
+
+
+# --- Résultats des outils -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Fuite:
+    """Secret trouvé par gitleaks ; jamais sa valeur (`--redact`), seulement où et quoi."""
+
+    regle: str
+    fichier: str
+    ligne: int
+
+
+@dataclass(frozen=True, order=True)
+class Paquet:
+    ecosysteme: str
+    nom: str
+    version: str
+
+    def __str__(self) -> str:
+        return f"{self.ecosysteme} {self.nom} {self.version}"
+
+
+@dataclass(frozen=True)
+class Vulnerabilite:
+    """Groupe de vulnérabilités d'osv-scanner (identifiants alias réunis)."""
+
+    paquet: Paquet
+    identifiant: str
+    severite: float | None
+    """Score CVSS le plus élevé du groupe (`max_severity`), `None` s'il est inconnu."""
+
+
+@dataclass(frozen=True)
+class AnalyseDependances:
+    """Paquets des manifestes avant et après, et vulnérabilités connues des paquets après."""
+
+    paquets_avant: frozenset[Paquet]
+    paquets_apres: frozenset[Paquet]
+    vulnerabilites: tuple[Vulnerabilite, ...] = ()
+
+
+# --- Résultats des contrôles --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ResultatControle:
+    """Résultat d'un contrôle : réussi ou en échec, avec son motif et ses détails."""
+
+    nom: NomControle
+    reussi: bool
+    motif: str
+    details: tuple[str, ...] = ()
+    alerte_securite: bool = False
+    """Secret détecté ou vulnérabilité critique : escalade Sécurité immédiate (`spec` § 2.6)."""
+
+
+@dataclass(frozen=True)
+class BilanControles:
+    """Résultats de tous les contrôles d'une passe, dans l'ordre de `NomControle`."""
+
+    resultats: tuple[ResultatControle, ...]
+
+    @property
+    def en_echec(self) -> tuple[str, ...]:
+        """Noms des contrôles en échec."""
+        return tuple(r.nom.value for r in self.resultats if not r.reussi)
+
+    @property
+    def reussi(self) -> bool:
+        return not self.en_echec
+
+    @property
+    def alerte_securite(self) -> str | None:
+        """Motif de l'escalade Sécurité, détails compris, `None` s'il n'y en a pas.
+
+        Aucune valeur de secret : les détails ne portent que fichier, ligne et règle, ou
+        paquet et identifiant de vulnérabilité.
+        """
+        alertes = [
+            f"{r.nom.libelle} : {r.motif}" + (f" ({', '.join(r.details)})" if r.details else "")
+            for r in self.resultats
+            if r.alerte_securite
+        ]
+        return " ; ".join(alertes) if alertes else None
+
+    def resultat(self, nom: NomControle) -> ResultatControle:
+        return next(r for r in self.resultats if r.nom is nom)

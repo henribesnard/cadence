@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Callable
 from typing import Protocol
 
+from cadence.controles.modele import DonneesControles
 from cadence.github.faits import FaitsFusion, FaitsPasse
 
 
@@ -26,6 +27,11 @@ class Depot(Protocol):
     ) -> FaitsPasse: ...
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion: ...
+
+    async def donnees_controles(self, branche: str, numero: str) -> DonneesControles:
+        """Diff de la PR, artefacts JUnit, manifestes et rapport : de quoi faire les contrôles
+        après passe (`spec` § 3.5)."""
+        ...
 
     async def passer_pr_prete(self, branche: str) -> None: ...
 
