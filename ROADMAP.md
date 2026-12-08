@@ -64,7 +64,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ✅ Fusionnée | #14 |
 | 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
-| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | 🟡 En recette | #15 |
+| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ✅ Fusionnée | #15 |
 
 ## Phase D — Agents (sessions 17 à 21)
 
@@ -245,7 +245,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-08 06:50 | Développement | Claude Code / CLOUD | 88e6d67, aed64c6, 4dfe3b2, #15 | terminée | Contrôles après passe faits par l'Orchestrateur (activité `controler_passe`) : zones, plan et journal, nombre de tests JUnit (RG-08), secrets (gitleaks, configuration imposée), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme ; bilan structuré dans le journal (`passe.controles`, sans migration) ; secret ou vulnérabilité critique → session `BLOQUEE` et escalade Sécurité. ADR 0013 ; `main` (S-08) intégrée. CI 6/6, 1041 tests, couverture 98 %. osv-scanner vérifié en CI seulement. | [rapport](rapports/16-controles-apres-passe.md) |
-| 1 | 2026-12-08 11:35 | Recette n° 1 | Claude Code / CLOUD | #15 (4dfe3b2) | en cours | Ligne de fin de passe du développement replacée ici (elle avait été écrite sur la ligne de S-09, rétablie « en cours »). | |
+| 1 | 2026-12-08 11:35 | Recette n° 1 | Claude Code / CLOUD | #15 (4dfe3b2), 0302e33 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement neuf : 904 tests unitaires, 7 d'intégration avec gitleaks 8.30.1 et osv-scanner 2.7.1 réels (osv-scanner vérifié localement aussi), CI 6/6, 1041 tests, couverture 98 %. 21 PR de test de la recette : une conforme, puis chaque règle violée à son tour (zone, plan/journal, test supprimé avec CI verte, test ignoré, secret et contournements de gitleaks, dépendance critique et non critique, taille, rapport) : bon contrôle en échec, alerte Sécurité sans valeur de secret ; test renommé sans baisse ; contre-épreuves. Sommes SHA-256 identiques aux fichiers officiels ; transition `alerte-securite` → `BLOQUEE` conforme (§ 2.6). Réserves : R1 référence RG-08 lue sur le seul point de divergence (run annulé sur `main` → échec à chaque relance, avant S-24/S-26) ; R2 CI en cours → passe relancée au lieu d'attendre ; R3 test supprimé et remplacé non signalé ; R4 rapport de recette exclu pour toute passe. Journal : fin de passe du développement replacée depuis la ligne de S-09. | [rapport](rapports/16-controles-apres-passe.recette.md) |
+| — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #15 → 16b9f64 (squash) | fusionnée | PR #15 fusionnée ; phase C terminée. Aucune session débloquée seule : 24 attend encore 12 et 22. Suites : R1 (avant S-24/S-26 : ancêtre de `main` avec artefact, ou consigne de CI dans `AGENTS.md`, S-22), R2 (attente bornée de la CI par minuterie Temporal), R3, R4 ; suites de la PR (bilan en commentaire de PR et sur la fiche de session, 09/25 ; secrets de la passe de recette ; dépendances déclarées par l'agent ; artefact `junit` dans `AGENTS.md`, S-22). | [rapport](rapports/16-controles-apres-passe.recette.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
