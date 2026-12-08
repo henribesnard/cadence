@@ -50,7 +50,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -203,6 +203,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 4 | 2026-12-08 06:51 | Mise à jour (correction n° 2) | Claude Code / CLOUD | 1ccd8e5, f71b057, #13 | terminée | `main` intégrée après la fusion de S-14 (#14) par un merge : 7 fichiers en conflit, résolus en gardant budgets (S-08) et GitHub (S-14) ; une seule tête Alembic (0005), ADR 0011 et 0012 distincts ; aucun code modifié au-delà de la résolution. R5 et R6 laissées en suites (pilote). 919 tests verts en local, CI 6/6 verte sur f71b057, mergeable_state=clean. | [rapport](rapports/08-budgets-couts.md) |
 | 4 | 2026-12-08 07:01 | Recette n° 3 (intégration) | Claude Code / CLOUD | #13 (f71b057), ecc8ee2 | VALIDÉE AVEC RÉSERVES | Merge d'intégration de S-14 (1ccd8e5) vérifié par le diff combiné : 7 conflits résolus par juxtaposition, budgets et GitHub conservés ; code de S-08 identique à 377a143. Une seule tête Alembic 0005 (descente et remontée, check), ADR 0011 et 0012 distincts. 919 tests, ruff, mypy et import-linter propres, CI 6/6, `mergeable_state` clean. | [rapport](rapports/08-budgets-couts.recette.md) |
 | — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #13 → e2bc043 (squash) | fusionnée | PR #13 fusionnée ; phase A terminée ; sessions 09 (06, 07, 08) et 17 (08, 15) débloquées. Suites : R5, l'escalade « marge insuffisante » ne cite que les sessions bloquées à son émission ; R6, un relèvement encore insuffisant ne déclenche pas de nouvelle escalade (contexte périmé) ; estimer la consommation des quotas avant lancement ; « basculer sur un autre accès » (21) ; agréger les dépenses en SQL ; `continue_as_new` du ProjetWorkflow ; redémarrage d'un ProjetWorkflow terminé sans reprise des passes (S-06, à investiguer). |
+
+### S-09 — API REST, authentification et flux temps réel
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | — | en cours | | |
 
 ### S-10 — Système de design et maquettes interactives
 
