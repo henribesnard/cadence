@@ -62,7 +62,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | 🟡 En recette | #14 |
+| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ✅ Fusionnée | #14 |
 | 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
@@ -217,7 +217,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-08 02:05 | Développement | Claude Code / CLOUD | c843cc3, 38f8c0e, 1adac11, 355ca2e, #14 | terminée | Client GitHub App sur githubkit (deux identités, jetons renouvelés), webhooks HMAC idempotents par identifiant de workflow Temporal et convertis en signaux, `/choix` avec liste blanche, réconciliation toutes les 10 min, fusion squash avec la tête vérifiée (refus sans dégât), journal `[ROADMAP]` et décisions sous verrou consultatif PostgreSQL, rulesets, faux serveur GitHub, `docs/GITHUB-APPS.md`, ADR 0012 ; aucune migration. 845 tests hors bac à sable, couverture 95 %. H01 non levé : essai réel hors périmètre. | [rapport](rapports/14-integration-github.md) |
-| 1 | 2026-12-08 06:38 | Recette n° 1 | Claude Code / CLOUD | #14 | en cours | Recette en cours (faux serveur GitHub, H01 non levé). | [rapport](rapports/14-integration-github.recette.md) |
+| 1 | 2026-12-08 06:38 | Recette n° 1 | Claude Code / CLOUD | #14 (355ca2e), b1ebe28 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement neuf : 68 tests sur faux serveur GitHub + 10 d'intégration (PostgreSQL, Temporal réels), suite 849 verts, couverture 98 %, CI 6/6 ; 23 essais de sécurité de la recette (9 signatures fausses → 401, rejeu sans effet, identifiants malformés, liste blanche `/choix`, issue usurpée, CI non verte, tête modifiée → 409 sans dégât, aucun jeton journalisé). Réserves mineures : R1 `repr(IdentiteApp)` montre la clé privée, R2 `fusionner` accepte `sha=None`, R3 `GITHUB-APPS.md` (secret de webhook de test, Administration retirable), R4 description de configuration perdue, R5 commentaire `/choix` refusé possible en double, R6 jeton révoqué avant expiration (essai H01). | [rapport](rapports/14-integration-github.recette.md) |
+| — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #14 → 7ef2e90 (squash) | fusionnée | PR #14 fusionnée ; session 16 débloquée (22 attend encore 21). Trou provisoire ADR 0011 sur `main` (S-08, #13, non fusionnée). Suites : R1 à R5 ; R6 et non vérifiés à l'essai réel (H01, S-26) ; uv 0.13 à installer dans l'environnement cloud ; httpx2 ; suites de la PR (S-04, S-09, S-16, S-19/20, S-22, S-25). | [rapport](rapports/14-integration-github.recette.md) |
 
 ### S-15 — Runner de passes et proxy de sortie
 
