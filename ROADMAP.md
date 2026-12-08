@@ -42,7 +42,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🟡 En recette | #13 |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -195,7 +195,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | — | en cours | Développement lancé. | [rapport](rapports/08-budgets-couts.md) |
+| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | 56044a1, 6b2205d, 559466c, d611629, #13 | terminée | Domaine `budgets` (Decimal) : plafonds total, mensuel, par accès (`cle_api` en euros, `abonnement` en quotas) et par passe, seuils 80/100 %, estimation par médiane ; RG-07 sur toutes les enveloppes (rien ne démarre à 100 %, accès épuisé seul bloqué) ; une escalade Budget par seuil (journal, sans doublon) ; passe au-delà de son plafond arrêtée et en échec ; ligne `cout` par passe ; grille tarifaire datée sans tarif inventé ; migration 0004, ADR 0010. 744 tests verts en local (bac à sable S-15 non jouable : Docker Hub 429). | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
