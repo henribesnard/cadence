@@ -686,3 +686,22 @@ ETATS_EN_ATTENTE_DE_PASSE: frozenset[Etat] = frozenset(
     {Etat.PRETE, Etat.EN_DEVELOPPEMENT, Etat.EN_RECETTE, Etat.A_CORRIGER}
 )
 """États où une session sans passe en cours attend un créneau (`CreneauLibre`)."""
+
+
+def type_prochaine_passe(session: Session) -> TypePasse | None:
+    """Type de la passe que lancerait un créneau libre (pour l'estimer avant lancement, § 3.9).
+
+    `None` quand la session n'attend pas de passe. Une relance après échec reprend le type
+    de la dernière passe ; sinon le type suit l'état (table ci-dessus).
+    """
+    if not besoin_de_passe(session):
+        return None
+    if session.echecs_consecutifs > 0 or session.etat is Etat.EN_DEVELOPPEMENT:
+        return session.derniere_passe or TypePasse.DEVELOPPEMENT
+    match session.etat:
+        case Etat.EN_RECETTE:
+            return TypePasse.RECETTE
+        case Etat.A_CORRIGER:
+            return TypePasse.CORRECTION
+        case _:
+            return TypePasse.DEVELOPPEMENT

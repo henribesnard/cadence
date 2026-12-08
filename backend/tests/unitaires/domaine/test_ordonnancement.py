@@ -224,7 +224,8 @@ def test_proprietes_de_l_ordonnancement(
     lancees = [par_numero[n] for n in decision.lancements]
     en_cours = sum(1 for s in sessions if s.passe_en_cours)
     assert len(lancees) <= max(0, parallelisme - en_cours)
-    assert sum(s.cout_estime_passe_eur for s in lancees) <= budget
+    assert all(s.cout_estime_passe_eur is not None for s in lancees)
+    assert sum((s.cout_estime_passe_eur or Decimal(0)) for s in lancees) <= budget
     assert all(not s.passe_en_cours for s in lancees)
     if not ci_verte:
         assert all(s.reparation for s in lancees)

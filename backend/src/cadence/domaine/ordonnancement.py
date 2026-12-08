@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
+from cadence.domaine.budgets import Enveloppe, enveloppe_bloquante, reserver
 from cadence.domaine.etats.gardes import budget_suffisant
 from cadence.domaine.etats.modele import Etat
 from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
@@ -37,20 +38,25 @@ class SessionPlan:
     fichiers: tuple[str, ...] = ()
     passe_en_cours: bool = False
     reparation: bool = False
-    cout_estime_passe_eur: Decimal = Decimal(0)
+    cout_estime_passe_eur: Decimal | None = Decimal(0)
+    """Coût estimé de la prochaine passe ; `None` : pas encore estimée, elle ne part pas."""
+    acces: str | None = None
+    """Accès (clé d'API ou abonnement) que consommera la prochaine passe (`domaine.budgets`)."""
 
 
 @dataclass(frozen=True)
 class ContexteProjet:
     """Faits du projet nécessaires à la boucle d'ordonnancement."""
 
-    budget_eur: Decimal
+    budget_eur: Decimal | None
     cout_engage_eur: Decimal
     interrupteur_arret: bool
     ci_main_verte: bool
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     escalade_suspensive: bool = False
     """Une escalade de projet ouverte interdit tout nouveau lancement (`spec` § 2.6)."""
+    enveloppes: tuple[Enveloppe, ...] = ()
+    """Plafonds du projet et de ses accès, avec leur consommation (RG-07, `spec` § 4.4)."""
 
 
 class Suspension(StrEnum):
@@ -70,6 +76,8 @@ class Decision:
     suspension: Suspension | None
     reparation_requise: bool
     budget_insuffisant: tuple[str, ...]
+    a_estimer: tuple[str, ...] = ()
+    """Sessions qui auraient pu partir mais dont la passe n'est pas encore estimée (RG-07)."""
 
 
 # --- Étape 1 : RG-01 ----------------------------------------------------------------
@@ -196,8 +204,10 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
     creneaux = contexte.parallelisme_max - sum(1 for s in plan.values() if s.passe_en_cours)
     zones_occupees = [s.fichiers for s in plan.values() if s.etat in ETATS_ACTIFS]
     engage = contexte.cout_engage_eur
+    enveloppes = contexte.enveloppes
     lancements: list[str] = []
     budget_insuffisant: list[str] = []
+    a_estimer: list[str] = []
     for numero in trier_par_priorite(candidates, plan):
         if len(lancements) >= creneaux:
             break
@@ -206,10 +216,18 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
             zones_se_recouvrent(session.fichiers, z) for z in zones_occupees
         ):
             continue
-        if not budget_suffisant(contexte.budget_eur, engage, session.cout_estime_passe_eur):
+        estime = session.cout_estime_passe_eur
+        if estime is None:
+            # RG-07 : jamais de lancement sans coût estimé (pas de repli implicite à 0 €).
+            a_estimer.append(numero)
+            continue
+        if not budget_suffisant(contexte.budget_eur, engage, estime) or (
+            enveloppe_bloquante(enveloppes, session.acces, estime) is not None
+        ):
             budget_insuffisant.append(numero)
             continue
-        engage += session.cout_estime_passe_eur
+        engage += estime
+        enveloppes = reserver(enveloppes, session.acces, estime)
         lancements.append(numero)
         if session.etat is Etat.PRETE:
             zones_occupees.append(session.fichiers)
@@ -219,4 +237,5 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
         suspension,
         reparation_requise,
         tuple(budget_insuffisant),
+        tuple(a_estimer),
     )

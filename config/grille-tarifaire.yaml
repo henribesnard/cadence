@@ -1,0 +1,27 @@
+# Grille tarifaire de Cadence (spec/SPECIFICATION.md § 3.9).
+#
+# Tenue à la main et datée : les tarifs ne sont jamais codés en dur ni devinés. Chaque
+# tarif d'un vrai fournisseur se recopie depuis sa page officielle, avec la date de
+# relevé ; tant qu'il n'a pas été relevé, le modèle n'a pas de tarif ici (la passerelle
+# LLM, session 17, et le catalogue des modèles, session 21, complètent la grille).
+#
+# Champs :
+#   date                   date du dernier relevé de la grille (AAAA-MM-JJ)
+#   cout_defaut_passe_eur  estimation d'une passe sans historique ni valeur propre au
+#                          modèle (réglage prudent du porteur, pas un tarif fournisseur)
+#   modeles.<nom>          fournisseur, et facultativement :
+#     entree_eur_par_million / sortie_eur_par_million  tarifs par million de jetons
+#     cout_defaut_passe_eur                           estimation d'une passe du modèle
+#
+# Montants en euros, écrits entre guillemets (lus en Decimal, jamais en flottant).
+# Le fichier utilisé se règle par CADENCE_GRILLE_TARIFAIRE (voir .env.example).
+
+date: "2026-12-07"
+cout_defaut_passe_eur: "1.00"
+modeles:
+  # Agents simulés (adaptateur `simule`, tests et démonstrations) : aucun coût réel.
+  simule-dev-a: {fournisseur: simule, cout_defaut_passe_eur: "0.10"}
+  simule-dev-b: {fournisseur: simule, cout_defaut_passe_eur: "0.10"}
+  simule-recette-a: {fournisseur: simule, cout_defaut_passe_eur: "0.10"}
+  simule-recette-b: {fournisseur: simule, cout_defaut_passe_eur: "0.10"}
+  simule-recette-c: {fournisseur: simule, cout_defaut_passe_eur: "0.10"}

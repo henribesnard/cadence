@@ -36,9 +36,15 @@ def dependances_satisfaites(faits: DependancesEvaluees) -> bool:
 # --- RG-07, RG-12 et interrupteur d'arrêt : lancement d'une passe ------------------
 
 
-def budget_suffisant(budget: Decimal, cout_engage: Decimal, cout_estime: Decimal) -> bool:
-    """RG-07 : le coût engagé plus le coût estimé de la passe ne dépasse pas le budget."""
-    return cout_engage + cout_estime <= budget
+def budget_suffisant(budget: Decimal | None, cout_engage: Decimal, cout_estime: Decimal) -> bool:
+    """RG-07 : le coût engagé plus le coût estimé de la passe ne dépasse pas le budget.
+
+    À 100 % du budget, plus rien ne démarre, même une passe estimée à 0 € (`spec` § 4.4).
+    Sans budget (`None`), aucun plafond ne s'applique.
+    """
+    if budget is None:
+        return True
+    return cout_engage < budget and cout_engage + cout_estime <= budget
 
 
 def ci_main_autorise(ci_main_verte: bool, reparation: bool) -> bool:
