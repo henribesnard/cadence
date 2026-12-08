@@ -69,6 +69,6 @@ Le bilan est enregistré dans le journal, en ajout seul, comme événement `pass
 
 ## Non vérifié
 
-- Exécution réelle d'osv-scanner dans l'environnement de développement de la session : le téléchargement et l'exécution du binaire y ont été refusés. Format de sortie, options et codes lus dans les sources de la v2.7.1 ; l'essai réel (`tests/integration/controles/test_outils_reels.py`) tourne en CI. En particulier : lecture d'un `uv.lock` minimal et valeur de `max_severity` pour pyyaml 5.3.
+- osv-scanner n'a pas pu être exécuté dans l'environnement de développement de la session ; l'essai réel (`tests/integration/controles/test_outils_reels.py`) passe en CI (2026-12-08) : lecture d'un `uv.lock` minimal, paquets avant/après et vulnérabilité critique de pyyaml 5.3.
 - Permission exacte exigée pour lister et télécharger les artefacts avec un jeton d'installation (Actions en lecture d'après la documentation des Apps ; essai réel avec H01).
 - Comportement de l'API quand le patch est omis (seuil exact) : traité en lisant le fichier entier.

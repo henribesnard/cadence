@@ -10,8 +10,8 @@
 | Secrets utilisés | aucun |
 | Branche | `session/16-controles-apres-passe` |
 | Commit de départ | `f294c7b` (main, passe ouverte) |
-| Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` |
+| Dernier commit | `aed64c6` (fusion de `main` après S-08) |
+| PR | #15 |
 | Durée approximative | 3 h |
 
 ## État à la fin de la session
@@ -39,7 +39,7 @@ Terminé et prêt pour la recette.
 | Chaque contrôle a un test qui le fait réussir et un test qui le fait échouer | ✅ | `tests/unitaires/controles/test_regles.py` (réussite et échec par contrôle, y compris outil ou artefact indisponible) |
 | Un test supprimé dans une PR la fait échouer au contrôle RG-08 même si la CI est verte | ✅ | `tests/integration/pilotage/test_controles.py::test_test_supprime_echoue_au_controle_rg08_malgre_la_ci_verte` (CI verte, `nombre_de_tests` en échec, passe relancée) ; renommage sans baisse : `test_test_renomme_ne_compte_pas_comme_une_baisse` |
 | Un secret factice dans le diff déclenche l'escalade Sécurité | ✅ | `test_secret_factice_declenche_l_escalade_securite` (gitleaks réel, session `BLOQUEE`, escalade `SECURITE`, courriel envoyé, valeur absente de la base et des courriels) ; aussi par `DepotGitHub` sur le faux serveur : `test_activite_sur_une_pr_github_avec_un_secret` |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | voir la PR | Jeton factice construit à l'exécution (le motif n'est pas dans le dépôt) ; CI à constater sur la PR |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ | CI 6/6 verte sur `aed64c6` (run 48039781324 : 1041 tests, couverture 98 %, job gitleaks vert, artefact `junit` publié) ; jeton factice construit à l'exécution |
 
 ## Écarts par rapport au prompt de session
 
@@ -48,7 +48,7 @@ Terminé et prêt pour la recette.
 
 ## Non vérifié / hypothèses
 
-- **osv-scanner réel non exécuté dans cette session** : le téléchargement et l'exécution du binaire ont été refusés dans l'environnement. Options, codes de sortie et format JSON (`max_severity`) lus dans la documentation et les sources de la v2.7.1 ; somme SHA-256 lue dans `osv-scanner_SHA256SUMS` de la publication. Le test réel (`tests/integration/controles/test_outils_reels.py::test_osv_scanner_nouvelle_dependance_critique`) ne tourne qu'en CI.
+- osv-scanner réel non exécuté **dans l'environnement de la session** (téléchargement et exécution du binaire refusés) ; options, codes de sortie et format JSON lus dans la documentation et les sources de la v2.7.1. **Vérifié en CI** : binaire officiel (somme SHA-256 contrôlée) et test réel `test_osv_scanner_nouvelle_dependance_critique` vert (pyyaml 5.3 nouvelle, vulnérabilité critique détectée).
 - Permission exacte de l'App Orchestrateur pour lister et télécharger les artefacts (Actions en lecture) : essai réel avec H01.
 - Seuil à partir duquel GitHub omet le `patch` d'un fichier : traité en lisant le fichier entier.
 
@@ -56,6 +56,7 @@ Terminé et prêt pour la recette.
 
 - Premier essai du projet jouet bloqué : le rapport de recette, poussé par la recette, faisait échouer le périmètre de la correction suivante. Il est écarté, comme le faisait déjà `evenement_de_fin` pour RG-09.
 - Le worker de la session a redémarré en cours de route ; Docker relancé à la main.
+- S-08 fusionnée pendant la session : conflits d'imports (`passe.py`, `types.py`, `worker.py`) résolus en gardant les deux côtés ; suite complète rejouée (1021 tests locaux, 1041 en CI).
 
 ## Prochaine étape
 
