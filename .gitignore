@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Configuration de la passerelle générée par `cadence-passerelle configurer` (session 17)
+infra/passerelle/genere.yaml
 
 # Python
 __pycache__/

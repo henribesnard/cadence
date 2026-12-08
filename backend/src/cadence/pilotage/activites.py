@@ -267,6 +267,9 @@ class ActivitesPersistance:
             if resultat is not None:
                 passe.cout_eur = resultat.cout_eur
                 cout = resultat.cout_eur if cout is None else cout
+            if cloture.mesure is not None:
+                passe.jetons_entree = cloture.mesure.jetons_entree
+                passe.jetons_sortie = cloture.mesure.jetons_sortie
             if cout is not None:
                 passe.cout_eur = cout
                 await self._enregistrer_cout(bd, cloture, passe, cout)
@@ -305,6 +308,15 @@ class ActivitesPersistance:
                         "etat": cloture.etat,
                         "motif_echec": cloture.motif_echec,
                         "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
+                        **(
+                            {
+                                "jetons_entree": cloture.mesure.jetons_entree,
+                                "jetons_sortie": cloture.mesure.jetons_sortie,
+                                "mesure_complete": cloture.mesure.complete,
+                            }
+                            if cloture.mesure is not None
+                            else {}
+                        ),
                         "verdict": compte_rendu.verdict.value
                         if compte_rendu and compte_rendu.verdict
                         else None,
@@ -342,7 +354,11 @@ class ActivitesPersistance:
                 montant_eur=cout,
                 quantite=resultat.quantite if resultat is not None else None,
                 unite=resultat.unite if resultat is not None else None,
-                source="MESURE" if resultat is not None and resultat.cout_mesure else "ESTIME",
+                source=(
+                    "MESURE"
+                    if cloture.mesure is not None or (resultat is not None and resultat.cout_mesure)
+                    else "ESTIME"
+                ),
             )
             .on_conflict_do_nothing(index_elements=[Cout.id])
         )

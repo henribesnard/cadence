@@ -32,7 +32,7 @@ endif
 # Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
 export
 
-.PHONY: infra-up infra-down migrer demo worker
+.PHONY: infra-up infra-down passerelle-up passerelle-down migrer demo worker
 
 ## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
 infra-up:
@@ -41,6 +41,15 @@ infra-up:
 ## infra-down : arrête l'infrastructure (les volumes sont conservés)
 infra-down:
 	$(COMPOSE) down
+
+## passerelle-up : démarre la passerelle LiteLLM (profil « passerelle », session 17) ;
+## exige CADENCE_PASSERELLE_CLE_MAITRE (voir .env.example)
+passerelle-up:
+	$(COMPOSE) --profile passerelle up --detach --wait passerelle-llm
+
+## passerelle-down : arrête et retire la passerelle (sa base `litellm` est conservée)
+passerelle-down:
+	$(COMPOSE) --profile passerelle rm --stop --force passerelle-llm passerelle-llm-base
 
 ## migrer : applique les migrations Alembic jusqu'à la dernière révision
 migrer:

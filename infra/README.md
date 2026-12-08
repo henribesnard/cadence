@@ -3,6 +3,7 @@
 | Fichier | Rôle | Session |
 | --- | --- | --- |
 | `docker-compose.dev.yml` | PostgreSQL 16, Temporal (serveur de dev + interface) et Mailpit pour le développement et les tests d'intégration ; projet `cadence`, ports liés à `127.0.0.1` | 02 |
+| `docker-compose.dev.yml`, profil `passerelle` ; `passerelle/litellm.yaml` | Passerelle LLM LiteLLM 1.112.3 (image officielle épinglée) et création idempotente de sa base `litellm` ; configuration de départ sans modèle | 17 |
 | `images/passe-python/`, `images/passe-node/` | Images de passe de base (Python 3.12 ou Node.js 24, git, curl, uv ou npm ; utilisateur uid 1000) | 15 |
 
 Utilisation : `docs/DEVELOPPEMENT.md` (`make infra-up`, `make infra-down` depuis `backend/`). Choix et versions : `docs/adr/0002-temporal-et-mode-de-test.md` et `docs/adr/0003-sqlalchemy-et-alembic.md`.
