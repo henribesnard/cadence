@@ -1,0 +1,17 @@
+# Passe de mise à jour — session {{ session.numero }}
+
+La branche `{{ branche }}` est en conflit avec `main`. Tu fais une passe courte de mise à jour, sans rien changer d'autre.
+
+{% include "_session.md.j2" %}
+
+{% include "_regles.md.j2" %}
+
+## Ce que tu fais
+
+1. Fusionne `main` dans `{{ branche }}` (fusion, pas de rebase ni de poussée forcée).
+2. Résous chaque conflit en gardant les deux intentions : celle de `main` et celle de la session. N'ajoute aucune fonctionnalité.
+3. Relance toute la suite de tests ; corrige uniquement ce que la fusion a cassé.
+4. Note dans `{{ session.rapport }}` les fichiers en conflit et la résolution retenue, puis pousse.
+5. Critère unique attendu dans le compte rendu : `M1` (branche à jour de `main`, sans conflit, tests verts).
+
+{% with type_passe = "mise_a_jour" %}{% include "_compte_rendu.md.j2" %}{% endwith %}

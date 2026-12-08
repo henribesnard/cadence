@@ -1,0 +1,307 @@
+"""Compte rendu structuré : schéma, cohérence, extraction et relance (`spec` § 3.5)."""
+
+import copy
+import json
+from typing import Any
+
+import pytest
+
+from cadence.adaptateurs.compte_rendu import (
+    LONGUEUR_CITATION_MAX,
+    MARQUEUR_DEBUT,
+    MARQUEUR_FIN,
+    Accepte,
+    BlocAbsent,
+    CompteRenduInvalide,
+    EchecTechnique,
+    Relancer,
+    decider,
+    en_bloc,
+    extraire,
+    valider,
+    vers_interface,
+)
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+
+DEV: dict[str, Any] = {
+    "type_passe": "developpement",
+    "etat": "terminée",
+    "criteres": [
+        {"code": "C1", "atteint": True, "preuve": "uv run pytest"},
+        {"code": "C2", "atteint": True, "preuve": "test_x"},
+    ],
+    "non_verifie": ["option --foo de l'outil"],
+    "commits": ["abc1234"],
+}
+
+RECETTE: dict[str, Any] = {
+    "type_passe": "recette",
+    "etat": "terminée",
+    "criteres": [
+        {"code": "C1", "atteint": True, "preuve": "rejoué"},
+        {"code": "C2", "atteint": False, "preuve": "ZeroDivisionError", "bloquant": True},
+    ],
+    "defauts": [
+        {
+            "titre": "Liste vide",
+            "etapes": "moyenne([])",
+            "attendu": "ValueError",
+            "obtenu": "ZeroDivisionError",
+            "gravite": "bloquant",
+        }
+    ],
+    "verdict": "REFUSÉE",
+    "commits": ["def5678"],
+}
+
+BESOIN = {
+    "categorie": "SECRET_OU_ACCES",
+    "question": "Fournir CLE_API ?",
+    "options": ["A : fournir", "B : simuler"],
+    "recommandation": "A",
+}
+
+
+def modifie(base: dict[str, Any], **champs: Any) -> dict[str, Any]:
+    donnees = copy.deepcopy(base)
+    donnees.update(champs)
+    return donnees
+
+
+def champs_fautifs(donnees: Any) -> set[str]:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(donnees)
+    return set(erreur.value.champs)
+
+
+def test_compte_rendu_valide_et_traduit() -> None:
+    cr = valider(DEV)
+    interface = vers_interface(cr)
+    assert interface.type_passe is TypePasse.DEVELOPPEMENT
+    assert interface.etat is EtatCompteRendu.TERMINEE
+    assert interface.criteres_atteints == ("C1", "C2")
+    assert interface.non_verifie == ("option --foo de l'outil",)
+    assert interface.verdict is None
+    assert interface.commits == ("abc1234",)
+
+
+def test_recette_refusee_traduite() -> None:
+    interface = vers_interface(valider(RECETTE))
+    assert interface.verdict is Verdict.REFUSEE
+    assert interface.criteres_bloquants_en_echec == 1
+    assert interface.reserves == ()
+
+
+def test_compte_rendu_invalide_liste_tous_les_champs_fautifs() -> None:
+    donnees = {
+        "type_passe": "inconnu",
+        "etat": "finie",
+        "criteres": [{"code": "C1", "atteint": "oui", "preuve": ""}],
+        "commits": ["pas-un-sha"],
+        "en_trop": 1,
+    }
+    assert champs_fautifs(donnees) == {
+        "type_passe",
+        "etat",
+        "criteres[0].atteint",
+        "criteres[0].preuve",
+        "commits[0]",
+        "en_trop",
+    }
+
+
+def test_messages_en_francais() -> None:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider({"etat": "terminée"})
+    assert "`type_passe` : champ obligatoire absent" in str(erreur.value)
+
+
+def test_json_illisible() -> None:
+    with pytest.raises(CompteRenduInvalide, match="JSON illisible"):
+        valider("{pas du json")
+
+
+def test_codes_de_criteres_uniques() -> None:
+    donnees = modifie(DEV, criteres=[DEV["criteres"][0], DEV["criteres"][0]])
+    assert champs_fautifs(donnees) == {"criteres[1].code"}
+
+
+def test_passe_bloquee_sans_besoin_humain_rejetee() -> None:
+    assert champs_fautifs(modifie(DEV, etat="bloquée")) == {"besoins_humains"}
+    assert valider(modifie(DEV, etat="bloquée", besoins_humains=[BESOIN])).etat == "bloquée"
+
+
+@pytest.mark.parametrize("options", [[], ["seule"], ["a", "b", "c", "d", "e"]])
+def test_besoin_humain_deux_a_quatre_options(options: list[str]) -> None:
+    besoin = dict(BESOIN, options=options)
+    donnees = modifie(DEV, etat="bloquée", besoins_humains=[besoin])
+    assert champs_fautifs(donnees) == {"besoins_humains[0].options"}
+
+
+def test_verdict_et_defauts_reserves_a_la_recette() -> None:
+    donnees = modifie(DEV, verdict="VALIDÉE", defauts=RECETTE["defauts"])
+    assert champs_fautifs(donnees) == {"verdict", "defauts"}
+
+
+def test_recette_terminee_sans_verdict_rejetee() -> None:
+    donnees = modifie(RECETTE)
+    del donnees["verdict"]
+    assert champs_fautifs(donnees) == {"verdict"}
+
+
+def test_recette_bloquee_sans_verdict() -> None:
+    donnees = modifie(RECETTE, etat="bloquée", besoins_humains=[BESOIN])
+    assert champs_fautifs(donnees) == {"verdict"}
+    del donnees["verdict"]
+    assert valider(donnees).verdict is None
+
+
+@pytest.mark.parametrize("verdict", ["VALIDÉE", "VALIDÉE AVEC RÉSERVES"])
+def test_verdict_favorable_avec_critere_bloquant_en_echec_rejete(verdict: str) -> None:
+    """Essai négatif de la recette : verdict favorable et critère bloquant en échec."""
+    donnees = modifie(RECETTE, verdict=verdict, defauts=[])
+    assert champs_fautifs(donnees) == {"criteres[1].atteint"}
+
+
+def test_verdict_favorable_avec_defaut_bloquant_rejete() -> None:
+    criteres = [dict(c, atteint=True) for c in RECETTE["criteres"]]
+    donnees = modifie(RECETTE, verdict="VALIDÉE AVEC RÉSERVES", criteres=criteres)
+    assert champs_fautifs(donnees) == {"defauts[0].gravite"}
+
+
+def test_validee_exige_aucun_defaut_ni_critere_manque() -> None:
+    criteres = [
+        {"code": "C1", "atteint": True, "preuve": "ok"},
+        {"code": "C2", "atteint": False, "preuve": "cosmétique", "bloquant": False},
+    ]
+    defaut = dict(RECETTE["defauts"][0], gravite="mineur")
+    donnees = modifie(RECETTE, verdict="VALIDÉE", criteres=criteres, defauts=[defaut])
+    assert champs_fautifs(donnees) == {"criteres[1].atteint", "verdict"}
+    reserves = valider(modifie(donnees, verdict="VALIDÉE AVEC RÉSERVES"))
+    assert vers_interface(reserves).reserves == ("Liste vide", "C2 : cosmétique")
+
+
+def test_reserves_sans_defaut_rejetees() -> None:
+    criteres = [dict(c, atteint=True) for c in RECETTE["criteres"]]
+    donnees = modifie(RECETTE, verdict="VALIDÉE AVEC RÉSERVES", criteres=criteres, defauts=[])
+    assert champs_fautifs(donnees) == {"defauts"}
+
+
+def test_refusee_sans_motif_bloquant_rejetee() -> None:
+    criteres = [dict(c, atteint=True) for c in RECETTE["criteres"]]
+    donnees = modifie(RECETTE, criteres=criteres, defauts=[])
+    assert champs_fautifs(donnees) == {"verdict"}
+
+
+def test_planification_hors_machine_a_etats() -> None:
+    cr = valider(modifie(DEV, type_passe="planification"))
+    with pytest.raises(ValueError, match="hors de la machine"):
+        vers_interface(cr)
+
+
+# --- Extraction --------------------------------------------------------------------------
+
+
+def test_extraction_depuis_sortie_et_commentaire() -> None:
+    bloc = en_bloc(valider(DEV))
+    sortie = f"J'ai terminé.\n\n{bloc}\n"
+    assert extraire(sortie) == valider(DEV)
+    sans_cloture = f"{MARQUEUR_DEBUT}\n{json.dumps(DEV)}\n{MARQUEUR_FIN}"
+    assert extraire(sans_cloture).commits == ["abc1234"]
+
+
+def test_le_dernier_bloc_l_emporte() -> None:
+    premier = en_bloc(valider(modifie(DEV, commits=["1111111"])))
+    second = en_bloc(valider(DEV))
+    assert extraire(premier + "\ncorrection :\n" + second).commits == ["abc1234"]
+
+
+def test_bloc_absent_ou_non_ferme() -> None:
+    with pytest.raises(BlocAbsent, match="compte rendu absent"):
+        extraire("Rien ici")
+    with pytest.raises(BlocAbsent, match="marqueur de fin"):
+        extraire(f"{MARQUEUR_DEBUT}\n{json.dumps(DEV)}")
+
+
+def test_bloc_present_mais_invalide() -> None:
+    texte = f"{MARQUEUR_DEBUT}\n{json.dumps(modifie(DEV, etat='finie'))}\n{MARQUEUR_FIN}"
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        extraire(texte)
+    assert erreur.value.champs == ("etat",)
+
+
+# --- Relance -----------------------------------------------------------------------------
+
+
+def test_relance_unique_puis_echec_technique() -> None:
+    faux = f"{MARQUEUR_DEBUT}\n{json.dumps(modifie(DEV, etat='finie'))}\n{MARQUEUR_FIN}"
+    decision = decider(["sortie sans bloc", faux], relances_faites=0)
+    assert isinstance(decision, Relancer)
+    assert [e.champ for e in decision.erreurs] == ["etat"]  # le bloc faux renseigne mieux
+    echec = decider(["sortie sans bloc", faux], relances_faites=1)
+    assert isinstance(echec, EchecTechnique)
+    assert echec.motif.startswith("compte rendu absent ou invalide après relance")
+
+
+def test_decision_accepte_la_premiere_sortie_valide() -> None:
+    decision = decider(["rien", en_bloc(valider(DEV))], relances_faites=1)
+    assert isinstance(decision, Accepte)
+
+
+def test_aucune_sortie() -> None:
+    decision = decider([], relances_faites=0)
+    assert isinstance(decision, Relancer)
+    assert decision.erreurs[0].message == "aucune sortie à lire"
+    absent = decider(["rien"], relances_faites=0)
+    assert isinstance(absent, Relancer)
+    assert "absent" in absent.erreurs[0].message
+
+
+# --- Correction n° 1 : aucune valeur brute de l'agent dans les messages (R3, R4) --------
+
+FAUX_JETON = "sk-" + "Zz9" * 10  # forme de jeton masquée par `masquer`, valeur factice
+
+
+def test_cle_inconnue_masquee_dans_le_message() -> None:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, **{FAUX_JETON: 1}))
+    message = str(erreur.value)
+    assert FAUX_JETON not in message
+    assert "[valeur masquée]" in message and "champ inconnu" in message
+
+
+def test_cle_inconnue_longue_tronquee() -> None:
+    longue = "x" * 200
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, **{longue: 1}))
+    [fautif] = erreur.value.erreurs
+    assert len(fautif.champ) == LONGUEUR_CITATION_MAX
+    assert fautif.champ.endswith("…")
+
+
+def test_code_en_double_masque() -> None:
+    critere = {"code": FAUX_JETON, "atteint": True, "preuve": "ok"}
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, criteres=[critere, critere]))
+    assert FAUX_JETON not in str(erreur.value)
+    assert "en double" in str(erreur.value)
+
+
+def test_echec_technique_sans_valeur_brute() -> None:
+    bloc = f"{MARQUEUR_DEBUT}\n{json.dumps(modifie(DEV, **{FAUX_JETON: 1}))}\n{MARQUEUR_FIN}"
+    echec = decider([bloc], relances_faites=1)
+    assert isinstance(echec, EchecTechnique)
+    assert FAUX_JETON not in echec.motif
+
+
+def test_valeurs_admises_en_francais() -> None:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(RECETTE, verdict="VALIDEE"))
+    message = str(erreur.value)
+    assert message.endswith(
+        "`verdict` : valeur refusée, attendu : "
+        "« VALIDÉE », « VALIDÉE AVEC RÉSERVES » ou « REFUSÉE »"
+    )
+    assert " or " not in message
+    with pytest.raises(CompteRenduInvalide, match="attendu : « terminée » ou « bloquée »"):
+        valider(modifie(DEV, etat="finie"))

@@ -45,6 +45,7 @@ from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
+    DemandePrompt,
     EcritureEvenement,
     EcritureTransition,
     LectureFaitsFusion,
@@ -53,6 +54,14 @@ from cadence.pilotage.types import (
     OuverturePasse,
     SessionPlanifiee,
     SuiviPasse,
+)
+from cadence.prompts.gabarits import (
+    GABARIT_PAR_TYPE,
+    ContexteSession,
+    DecisionPrompt,
+    PromptRendu,
+    SessionPrompt,
+    rendre,
 )
 
 
@@ -200,6 +209,10 @@ class ActivitesPersistance:
                     debut=ouverture.debut,
                     commit_debut=ouverture.commit_debut,
                     compte_rendu={"agent": ouverture.agent},
+                    gabarit=ouverture.gabarit,
+                    gabarit_version=ouverture.gabarit_version,
+                    prompt=ouverture.prompt,
+                    modele=ouverture.modele,
                 )
                 .on_conflict_do_nothing(index_elements=[Passe.id])
             )
@@ -216,6 +229,9 @@ class ActivitesPersistance:
                         "numero": ouverture.numero,
                         "type_passe": ouverture.type_passe.value,
                         "agent": ouverture.agent,
+                        "modele": ouverture.modele,
+                        "gabarit": ouverture.gabarit,
+                        "gabarit_version": ouverture.gabarit_version,
                     },
                     passe_id=ouverture.passe_id,
                 ),
@@ -335,6 +351,28 @@ class ActivitesDepot:
         ]
 
 
+def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
+    """Prompt d'une passe de session, rendu depuis le gabarit de son type."""
+    contexte = ContexteSession(
+        projet_nom=demande.depot.rsplit("/", 1)[-1],
+        depot=demande.depot,
+        session=SessionPrompt.depuis_branche(
+            demande.session_numero, demande.session_nom or demande.session_numero, demande.branche
+        ),
+        branche=demande.branche,
+        numero_passe=demande.numero_passe,
+        commit_depart=demande.commit_depart,
+        secrets=demande.secrets,
+        domaines_reseau=demande.domaines_reseau,
+        fichiers_prioritaires=demande.fichiers_prioritaires,
+        decisions=tuple(
+            DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
+        ),
+        duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
+    )
+    return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
+
+
 class ActivitesAgent:
     """Pilotage des adaptateurs d'agents (`spec` § 3.5)."""
 
@@ -346,6 +384,15 @@ class ActivitesAgent:
             return self.adaptateurs[nom]
         except KeyError:
             raise DonneeIntrouvable(f"adaptateur d'agent inconnu : {nom}") from None
+
+    @activity.defn(name="rendre_prompt")
+    async def rendre_prompt(self, demande: DemandePrompt) -> PromptRendu:
+        """Rend l'ordre de la passe depuis son gabarit versionné (`spec` § 3.8).
+
+        Lecture de fichiers : hors du workflow, dans une activité ; le résultat (texte,
+        gabarit, version) est gardé dans l'historique, un rejeu ne relit pas le gabarit.
+        """
+        return rendre_ordre(demande)
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
@@ -378,4 +425,10 @@ class ActivitesAgent:
         await self._adaptateur(poignee.adaptateur).annuler(poignee)
 
     def toutes(self) -> list[Any]:
-        return [self.demarrer_passe, self.suivre_passe, self.resultat_passe, self.annuler_passe]
+        return [
+            self.rendre_prompt,
+            self.demarrer_passe,
+            self.suivre_passe,
+            self.resultat_passe,
+            self.annuler_passe,
+        ]

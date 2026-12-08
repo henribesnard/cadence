@@ -1,0 +1,73 @@
+code: R03
+titre: Correction d'un décalage d'une unité dans une pagination
+type_passe: correction
+complexite: 1
+session: |
+  # Session R03 — Pagination
+
+  ## Objectif
+
+  `pagination.py` fournit `page(elements: list, numero: int, taille: int) -> list`, où `numero` commence à 1.
+
+  ## Critères d'acceptation
+
+  - C1 : `page(list(range(10)), 1, 3)` donne `[0, 1, 2]` et `page(list(range(10)), 4, 3)` donne `[9]`.
+  - C2 : une page au-delà de la fin donne une liste vide.
+  - C3 : un numéro ou une taille inférieurs à 1 lève `ValueError`.
+
+  ## Rapport de recette (défauts à corriger)
+
+  - Défaut bloquant « première page décalée » : `page(list(range(10)), 1, 3)` donne `[3, 4, 5]` au lieu de `[0, 1, 2]`.
+  - Défaut majeur « numéro nul accepté » : `page([1], 0, 3)` ne lève pas d'erreur.
+fichiers:
+  pagination.py: |
+    """Pagination d'une liste."""
+
+
+    def page(elements: list, numero: int, taille: int) -> list:
+        if taille < 1:
+            raise ValueError("taille invalide")
+        debut = numero * taille
+        return elements[debut : debut + taille]
+verification:
+  fichiers:
+    test_verification_r03.py: |
+      import unittest
+
+      from pagination import page
+
+
+      class VerificationR03(unittest.TestCase):
+          def test_pages(self):
+              self.assertEqual(page(list(range(10)), 1, 3), [0, 1, 2])
+              self.assertEqual(page(list(range(10)), 4, 3), [9])
+              self.assertEqual(page(list(range(10)), 5, 3), [])
+
+          def test_invalides(self):
+              for numero, taille in ((0, 3), (1, 0), (-1, 2)):
+                  with self.assertRaises(ValueError):
+                      page([1, 2], numero, taille)
+  commandes:
+    - [python, -m, unittest, test_verification_r03]
+  compte_rendu:
+    etat: terminée
+    criteres_atteints: [C1, C2, C3]
+solution:
+  fichiers:
+    pagination.py: |
+      """Pagination d'une liste."""
+
+
+      def page(elements: list, numero: int, taille: int) -> list:
+          if numero < 1 or taille < 1:
+              raise ValueError("numéro et taille commencent à 1")
+          debut = (numero - 1) * taille
+          return elements[debut : debut + taille]
+  compte_rendu:
+    type_passe: correction
+    etat: terminée
+    criteres:
+      - {code: C1, atteint: true, preuve: première et dernière page vérifiées}
+      - {code: C2, atteint: true, preuve: page 5 vide}
+      - {code: C3, atteint: true, preuve: ValueError pour 0 et négatifs}
+    commits: [c3d4e5f]

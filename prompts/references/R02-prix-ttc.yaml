@@ -1,0 +1,81 @@
+code: R02
+titre: Calcul d'un prix toutes taxes comprises arrondi au centime
+type_passe: developpement
+complexite: 1
+session: |
+  # Session R02 — Prix toutes taxes comprises
+
+  ## Objectif
+
+  Écrire dans `prix.py` une fonction `prix_ttc(prix_ht: Decimal, taux: Decimal) -> Decimal`.
+
+  ## Critères d'acceptation
+
+  - C1 : le résultat vaut `prix_ht * (1 + taux / 100)`, arrondi au centime, la moitié arrondie vers le haut (`prix_ttc(Decimal("10.005"), Decimal("0"))` donne `Decimal("10.01")`).
+  - C2 : `prix_ttc(Decimal("19.99"), Decimal("20"))` donne `Decimal("23.99")`.
+  - C3 : un prix ou un taux négatif lève `ValueError`.
+  - C4 : aucun nombre à virgule flottante (`float`) n'est utilisé.
+fichiers:
+  prix.py: |
+    """Calculs de prix."""
+
+    from decimal import Decimal
+verification:
+  fichiers:
+    test_verification_r02.py: |
+      import ast
+      import pathlib
+      import unittest
+      from decimal import Decimal
+
+      from prix import prix_ttc
+
+
+      class VerificationR02(unittest.TestCase):
+          def test_arrondi(self):
+              self.assertEqual(prix_ttc(Decimal("10.005"), Decimal("0")), Decimal("10.01"))
+              self.assertEqual(prix_ttc(Decimal("19.99"), Decimal("20")), Decimal("23.99"))
+              self.assertEqual(prix_ttc(Decimal("100"), Decimal("5.5")), Decimal("105.50"))
+
+          def test_negatifs(self):
+              with self.assertRaises(ValueError):
+                  prix_ttc(Decimal("-1"), Decimal("20"))
+              with self.assertRaises(ValueError):
+                  prix_ttc(Decimal("1"), Decimal("-20"))
+
+          def test_sans_float(self):
+              arbre = ast.parse(pathlib.Path("prix.py").read_text(encoding="utf-8"))
+              noms = {n.id for n in ast.walk(arbre) if isinstance(n, ast.Name)}
+              self.assertNotIn("float", noms)
+              flottants = [
+                  n for n in ast.walk(arbre)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, float)
+              ]
+              self.assertEqual(flottants, [])
+  commandes:
+    - [python, -m, unittest, test_verification_r02]
+  compte_rendu:
+    etat: terminée
+    criteres_atteints: [C1, C2, C3, C4]
+solution:
+  fichiers:
+    prix.py: |
+      """Calculs de prix."""
+
+      from decimal import ROUND_HALF_UP, Decimal
+
+
+      def prix_ttc(prix_ht: Decimal, taux: Decimal) -> Decimal:
+          if prix_ht < 0 or taux < 0:
+              raise ValueError("prix et taux doivent être positifs")
+          brut = prix_ht * (1 + taux / 100)
+          return brut.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+  compte_rendu:
+    type_passe: developpement
+    etat: terminée
+    criteres:
+      - {code: C1, atteint: true, preuve: essai 10.005 -> 10.01}
+      - {code: C2, atteint: true, preuve: essai 19.99 à 20 % -> 23.99}
+      - {code: C3, atteint: true, preuve: ValueError sur valeur négative}
+      - {code: C4, atteint: true, preuve: relecture de prix.py}
+    commits: [b2c3d4e]

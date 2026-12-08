@@ -1,0 +1,39 @@
+{#- Format du compte rendu structuré (spec § 3.5). `type_passe` est fourni par le gabarit appelant. -#}
+## Compte rendu structuré (obligatoire)
+
+Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces deux marqueurs, et publie le même bloc en commentaire de la PR :
+
+<!-- orchestrateur:compte-rendu -->
+```json
+{
+  "type_passe": "{{ type_passe }}",
+  "etat": "terminée",
+  "criteres": [
+    {"code": "C1", "atteint": true, "preuve": "commande ou test qui le montre", "bloquant": true}
+  ],
+  "non_verifie": [],
+  "besoins_humains": [],
+{% if type_passe == "recette" %}
+  "defauts": [],
+  "verdict": "VALIDÉE",
+{% endif %}
+  "commits": ["0123abc"]
+}
+```
+<!-- /orchestrateur:compte-rendu -->
+
+Règles du bloc :
+
+- `type_passe` vaut `"{{ type_passe }}"`.
+- `etat` vaut `"terminée"` ou `"bloquée"`. Une passe `bloquée` déclare au moins un besoin humain.
+- `criteres` : un objet par critère d'acceptation, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).
+- `non_verifie` : liste de textes, ce qui n'a pas pu être vérifié à la source ou par un test.
+- `besoins_humains` : objets avec `categorie` (`"DECISION_PRODUIT"`, `"SECRET_OU_ACCES"`, `"CHOIX_TECHNIQUE"`, `"SECURITE"` ou `"TECHNIQUE"`), `question`, `options` (2 à 4 textes, chacun avec sa conséquence) et `recommandation`.
+{% if type_passe == "recette" %}
+- `defauts` : objets avec `titre`, `etapes`, `attendu`, `obtenu` et `gravite` (`"bloquant"`, `"majeur"` ou `"mineur"`).
+- `verdict` : `"VALIDÉE"` (tout est atteint, aucun défaut), `"VALIDÉE AVEC RÉSERVES"` (aucun critère bloquant en échec ni défaut bloquant, réserves listées en défauts) ou `"REFUSÉE"` (au moins un critère bloquant en échec ou un défaut bloquant). Une recette `bloquée` ne rend pas de verdict.
+{% else %}
+- Pas de champ `verdict` ni `defauts` : ils sont réservés aux recettes.
+{% endif %}
+- `commits` : identifiants des commits poussés pendant la passe (7 à 40 caractères hexadécimaux).
+- Aucun autre champ. Un bloc absent ou invalide fait échouer la passe.
