@@ -1,0 +1,191 @@
+"""Activité `etat_budget` : plafonds, consommation, estimations et seuils d'un projet.
+
+Lit en base les plafonds du projet (`projet`, `acces`), ses dépenses (`cout`), le coût des
+passes terminées (`passe`) et les seuils déjà signalés (journal `evenement`), puis applique
+les règles pures de `cadence.domaine.budgets`. Le résultat est consigné dans l'historique
+de Temporal : `ProjetWorkflow` le rejoue sans relire la base.
+
+Les seuils déjà signalés sont relus dans le journal (événements `budget.seuil_franchi` et
+`budget.seuil_retabli`) plutôt que gardés en mémoire du seul workflow : un nouveau
+`ProjetWorkflow` du même projet ne réescalade pas un seuil déjà signalé.
+"""
+
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+from cadence.domaine.budgets import (
+    Acces,
+    BudgetInvalide,
+    CoutPasse,
+    Depense,
+    Fenetre,
+    GrilleTarifaire,
+    LimiteQuota,
+    PlafondsProjet,
+    TypeAcces,
+    acces_du_modele,
+    enveloppes,
+    estimer_cout,
+    seuils_franchis,
+    texte_escalade,
+    variation_seuils,
+    verifier_plafonds,
+)
+from cadence.domaine.etats.modele import TypePasse
+from cadence.persistance.modeles import Acces as AccesBd
+from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
+from cadence.pilotage.types import AlerteBudget, EtatBudget, LectureBudget
+
+EVENEMENT_SEUIL_FRANCHI = "budget.seuil_franchi"
+EVENEMENT_SEUIL_RETABLI = "budget.seuil_retabli"
+
+
+class BudgetIncoherent(ApplicationError):
+    """Réglage de budget refusé par le domaine : relancer n'y changerait rien."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, type="BudgetIncoherent", non_retryable=True)
+
+
+def acces_du_domaine(ligne: AccesBd) -> Acces:
+    return Acces(
+        nom=ligne.nom,
+        type_acces=TypeAcces(ligne.type_acces),
+        fournisseur=ligne.fournisseur,
+        modeles=frozenset(ligne.modeles),
+        plafond_mensuel_eur=ligne.plafond_mensuel_eur,
+        quotas=tuple(
+            LimiteQuota(
+                unite=str(q["unite"]),
+                limite=Decimal(str(q["limite"])),
+                fenetre=Fenetre(q.get("fenetre", Fenetre.MOIS.value)),
+                nb=int(q.get("nb", 1)),
+            )
+            for q in ligne.quotas
+        ),
+    )
+
+
+async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) -> PlafondsProjet:
+    projet = await bd.scalar(
+        select(Projet).where(Projet.id == projet_id, Projet.organisation_id == organisation_id)
+    )
+    if projet is None:
+        raise BudgetIncoherent(f"projet {projet_id} introuvable")
+    lignes = await bd.scalars(
+        select(AccesBd)
+        .where(AccesBd.organisation_id == organisation_id, AccesBd.projet_id == projet_id)
+        .order_by(AccesBd.nom)
+    )
+    plafonds = PlafondsProjet(
+        total_eur=projet.budget_total_eur,
+        mensuel_eur=projet.budget_mensuel_eur,
+        passe_eur=projet.plafond_passe_eur,
+        seuils=tuple(Decimal(s) for s in projet.seuils_alerte),
+        acces=tuple(acces_du_domaine(a) for a in lignes),
+    )
+    try:
+        verifier_plafonds(plafonds)
+    except BudgetInvalide as erreur:
+        raise BudgetIncoherent(str(erreur)) from None
+    return plafonds
+
+
+class ActivitesBudget:
+    def __init__(self, fabrique: async_sessionmaker[AsyncSession], grille: GrilleTarifaire) -> None:
+        self.fabrique = fabrique
+        self.grille = grille
+
+    @activity.defn(name="etat_budget")
+    async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
+        org, projet_id = lecture.organisation_id, lecture.projet_id
+        async with self.fabrique() as bd:
+            plafonds = await lire_plafonds(bd, org, projet_id)
+            depenses = [
+                Depense(instant, montant, nom_acces, quantite, unite)
+                for instant, montant, nom_acces, quantite, unite in await bd.execute(
+                    select(Cout.cree_le, Cout.montant_eur, AccesBd.nom, Cout.quantite, Cout.unite)
+                    .outerjoin(AccesBd, AccesBd.id == Cout.acces_id)
+                    .where(Cout.organisation_id == org, Cout.projet_id == projet_id)
+                )
+            ]
+            historique = [
+                CoutPasse(TypePasse(type_), str((cr or {}).get("agent")), cout)
+                for type_, cr, cout in await bd.execute(
+                    select(Passe.type, Passe.compte_rendu, Passe.cout_eur)
+                    .join(Session, Session.id == Passe.session_id)
+                    .where(
+                        Passe.organisation_id == org,
+                        Session.projet_id == projet_id,
+                        Passe.cout_eur.is_not(None),
+                        Passe.etat != "EN_COURS",
+                    )
+                )
+            ]
+            signales: set[str] = set()
+            for type_, donnees in await bd.execute(
+                select(Evenement.type, Evenement.donnees)
+                .where(
+                    Evenement.organisation_id == org,
+                    Evenement.projet_id == projet_id,
+                    Evenement.type.in_((EVENEMENT_SEUIL_FRANCHI, EVENEMENT_SEUIL_RETABLI)),
+                )
+                .order_by(Evenement.id)
+            ):
+                cle = str(donnees.get("cle"))
+                if type_ == EVENEMENT_SEUIL_FRANCHI:
+                    signales.add(cle)
+                else:
+                    signales.discard(cle)
+
+        fuseau = ZoneInfo(lecture.fuseau)
+        liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau)
+        variation = variation_seuils(seuils_franchis(liste, plafonds.seuils), signales)
+        estimations: dict[str, Decimal] = {}
+        acces_des_sessions: dict[str, str] = {}
+        for prevision in lecture.previsions:
+            estimations[prevision.numero] = estimer_cout(
+                prevision.type_passe,
+                prevision.agent,
+                historique,
+                self.grille.defaut_du_modele(prevision.agent),
+                self.grille.cout_defaut_passe_eur,
+            )
+            acces = acces_du_modele(prevision.agent, plafonds.acces)
+            if acces is not None:
+                acces_des_sessions[prevision.numero] = acces.nom
+        alertes = tuple(
+            AlerteBudget(
+                cle=f.cle,
+                texte=texte_escalade(f, liste, plafonds.acces, lecture.maintenant, fuseau),
+                donnees={
+                    "cle": f.cle,
+                    "perimetre": f.enveloppe.perimetre.value,
+                    "acces": f.enveloppe.acces or "",
+                    "periode": f.enveloppe.periode,
+                    "seuil": f"{f.seuil.normalize():f}",
+                    "consomme": f"{f.enveloppe.consomme:f}",
+                    "limite": f"{f.enveloppe.limite:f}",
+                    "unite": f.enveloppe.unite,
+                },
+            )
+            for f in variation.nouveaux
+        )
+        return EtatBudget(
+            enveloppes=liste,
+            acces=plafonds.acces,
+            plafond_passe_eur=plafonds.passe_eur,
+            estimations=estimations,
+            acces_des_sessions=acces_des_sessions,
+            alertes=alertes,
+            retablis=variation.retablis,
+        )
+
+    def toutes(self) -> list[Any]:
+        return [self.etat_budget]

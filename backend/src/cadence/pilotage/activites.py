@@ -14,6 +14,7 @@ de relance n'est écrite ici.
 
 import asyncio
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select, update
@@ -25,6 +26,7 @@ from temporalio.exceptions import ApplicationError
 from cadence.adaptateurs.interface import (
     AdaptateurAgent,
     EtatPasse,
+    MesureCoutCourant,
     OrdreDePasse,
     PoigneePasse,
     ResultatPasse,
@@ -32,6 +34,8 @@ from cadence.adaptateurs.interface import (
 from cadence.domaine.etats.modele import Etat
 from cadence.github.faux_depot import FaitsFusion, FaitsPasse, FauxDepot
 from cadence.persistance.modeles import (
+    Acces,
+    Cout,
     Dependance,
     Evenement,
     Jalon,
@@ -237,8 +241,13 @@ class ActivitesPersistance:
             passe.etat = cloture.etat
             passe.fin = cloture.fin
             passe.motif_echec = cloture.motif_echec
+            cout = cloture.cout_eur
             if resultat is not None:
                 passe.cout_eur = resultat.cout_eur
+                cout = resultat.cout_eur if cout is None else cout
+            if cout is not None:
+                passe.cout_eur = cout
+                await self._enregistrer_cout(bd, cloture, passe, cout)
                 if compte_rendu is not None:
                     passe.compte_rendu = {
                         **(passe.compte_rendu or {}),
@@ -273,7 +282,7 @@ class ActivitesPersistance:
                     donnees={
                         "etat": cloture.etat,
                         "motif_echec": cloture.motif_echec,
-                        "cout_eur": str(resultat.cout_eur) if resultat else None,
+                        "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
                         "verdict": compte_rendu.verdict.value
                         if compte_rendu and compte_rendu.verdict
                         else None,
@@ -282,6 +291,39 @@ class ActivitesPersistance:
                 ),
                 passe.session_id,
             )
+
+    @staticmethod
+    async def _enregistrer_cout(
+        bd: AsyncSession, cloture: CloturePasse, passe: Passe, cout: Any
+    ) -> None:
+        """Ligne `cout` de la passe (`spec` § 3.9), rattachée à l'accès de son modèle."""
+        if cloture.cout_id is None:
+            return
+        resultat = cloture.resultat
+        agent = str((passe.compte_rendu or {}).get("agent", ""))
+        acces = await bd.scalar(
+            select(Acces).where(
+                Acces.organisation_id == cloture.organisation_id,
+                Acces.projet_id == cloture.projet_id,
+                Acces.modeles.any_() == agent,
+            )
+        )
+        await bd.execute(
+            insert(Cout)
+            .values(
+                id=cloture.cout_id,
+                organisation_id=cloture.organisation_id,
+                projet_id=cloture.projet_id,
+                passe_id=cloture.passe_id,
+                acces_id=acces.id if acces is not None else None,
+                fournisseur=acces.fournisseur if acces is not None else cloture.adaptateur,
+                montant_eur=cout,
+                quantite=resultat.quantite if resultat is not None else None,
+                unite=resultat.unite if resultat is not None else None,
+                source="MESURE" if resultat is not None and resultat.cout_mesure else "ESTIME",
+            )
+            .on_conflict_do_nothing(index_elements=[Cout.id])
+        )
 
     def toutes(self) -> list[Any]:
         return [
@@ -377,5 +419,19 @@ class ActivitesAgent:
     async def annuler_passe(self, poignee: PoigneePasse) -> None:
         await self._adaptateur(poignee.adaptateur).annuler(poignee)
 
+    @activity.defn(name="cout_courant_passe")
+    async def cout_courant_passe(self, poignee: PoigneePasse) -> Decimal | None:
+        """Coût déjà dépensé par une passe en cours ; `None` si l'adaptateur ne le mesure pas."""
+        adaptateur = self._adaptateur(poignee.adaptateur)
+        if isinstance(adaptateur, MesureCoutCourant):
+            return await adaptateur.cout_courant(poignee)
+        return None
+
     def toutes(self) -> list[Any]:
-        return [self.demarrer_passe, self.suivre_passe, self.resultat_passe, self.annuler_passe]
+        return [
+            self.demarrer_passe,
+            self.suivre_passe,
+            self.resultat_passe,
+            self.annuler_passe,
+            self.cout_courant_passe,
+        ]

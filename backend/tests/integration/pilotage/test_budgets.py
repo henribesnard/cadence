@@ -1,0 +1,279 @@
+"""Budgets, coûts et seuils dans les workflows, en temps simulé (session 08).
+
+Critères d'acceptation de `sessions/08-budgets-couts.md` :
+
+- à 100 % d'un plafond, aucune nouvelle passe ne démarre sur le périmètre concerné ;
+- une passe qui dépasse son plafond est arrêtée et comptée en échec ;
+- chaque seuil franchi crée une seule escalade (pas de doublon à chaque passe) ;
+- quotas d'abonnement et budgets en euros coexistent dans le même projet.
+"""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.testing import WorkflowEnvironment
+
+from aides.pilotage import Banc, SessionJouet, creer_projet, etats_sessions, evenements, passes
+from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.domaine.budgets import GrilleTarifaire
+from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.persistance.identifiants import uuid7
+from cadence.persistance.modeles import Acces, Cout, Escalade, Passe, Projet
+from cadence.pilotage.activites_budget import ActivitesBudget, BudgetIncoherent
+from cadence.pilotage.regles import id_session
+from cadence.pilotage.types import LectureBudget
+
+D = Decimal
+DELAI_MAX = 60.0
+DEUX_SESSIONS = [
+    SessionJouet("01", "Socle", fichiers=("src/a/**",)),
+    SessionJouet("02", "Écrans", fichiers=("src/b/**",)),
+]
+GRILLE_GRATUITE = GrilleTarifaire(date(2026, 12, 7), D(0))
+"""Estimation nulle : seul le critère « à 100 % » peut retenir une passe."""
+
+
+async def attendre(condition: Callable[[], Awaitable[bool]], delai: float = DELAI_MAX) -> None:
+    async with asyncio.timeout(delai):
+        while not await condition():
+            await asyncio.sleep(0.05)
+
+
+async def regler_budget(
+    fabrique: async_sessionmaker[AsyncSession],
+    projet_id: uuid.UUID,
+    organisation: uuid.UUID,
+    acces: tuple[dict[str, Any], ...] = (),
+    **projet: Any,
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        if projet:
+            await bd.execute(update(Projet).where(Projet.id == projet_id).values(**projet))
+        for valeurs in acces:
+            bd.add(Acces(id=uuid7(), organisation_id=organisation, projet_id=projet_id, **valeurs))
+
+
+async def escalades_budget(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[Escalade]:
+    async with fabrique() as bd:
+        return list(
+            await bd.scalars(
+                select(Escalade)
+                .where(Escalade.projet_id == projet_id, Escalade.categorie == "BUDGET")
+                .order_by(Escalade.id)
+            )
+        )
+
+
+async def types_journal(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[str]:
+    return [e.type for _, e in await evenements(fabrique, projet_id)]
+
+
+async def couts(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[tuple[Cout, str | None]]:
+    async with fabrique() as bd:
+        lignes = await bd.execute(
+            select(Cout, Acces.nom)
+            .outerjoin(Acces, Acces.id == Cout.acces_id)
+            .where(Cout.projet_id == projet_id)
+            .order_by(Cout.id)
+        )
+        return [(c, nom) for c, nom in lignes.all()]
+
+
+async def laisser_tourner(env: WorkflowEnvironment, heures: int = 2) -> None:
+    """Fait passer du temps simulé : la boucle d'ordonnancement tourne toutes les 5 min."""
+    for _ in range(heures * 2):
+        await env.sleep(timedelta(minutes=30))
+        await asyncio.sleep(0.05)
+
+
+async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D("0.20"))
+    banc = Banc(env.client, fabrique, grille=GRILLE_GRATUITE)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, parallelisme_max=1)
+
+        async def deux_passes_closes() -> bool:
+            liste = await passes(fabrique, projet_id)
+            return len(liste) == 2 and all(p.etat != "EN_COURS" for _, p in liste)
+
+        await attendre(deux_passes_closes)
+        await laisser_tourner(env)
+        nb_passes_bloque = len(await passes(fabrique, projet_id))
+        escalades = await escalades_budget(fabrique, projet_id)
+        journal = await types_journal(fabrique, projet_id)
+        etats_bloque = await etats_sessions(fabrique, projet_id)
+
+        # Le porteur relève la limite (écran Réglages, session 13) : les lancements reprennent.
+        await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D(10))
+        await env.sleep(timedelta(minutes=10))
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+        journal_final = await types_journal(fabrique, projet_id)
+
+    # 2 passes à 0,10 € : 100 % de 0,20 € ; plus rien ne démarre pendant 2 h de boucles.
+    assert nb_passes_bloque == 2
+    assert sorted(etats_bloque.values()) == ["FUSIONNEE", "PRETE"]
+    # 80 % puis 100 % : une escalade chacun, malgré les dizaines de tours suivants.
+    assert [e.question for e in escalades] == [
+        "80 % du plafond total du projet atteint : que faire ?",
+        "100 % du plafond total du projet atteint : que faire ?",
+    ]
+    assert journal.count("budget.seuil_franchi") == 2
+    assert "budget.lancements_refuses" in journal
+    assert escalades[1].options == [
+        "Relever la limite (0.20 € aujourd'hui)",
+        "Ne rien changer : les lancements restent suspendus sur ce périmètre",
+    ]
+    # Les escalades Budget ne suspendent pas le projet : la limite relevée suffit.
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "02": Etat.FUSIONNEE}
+    assert journal_final.count("budget.seuil_retabli") == 2
+    assert journal_final.count("budget.seuil_franchi") == 2
+    lignes = await couts(fabrique, projet_id)
+    assert len(lignes) == 4
+    assert {(c.montant_eur, c.source, c.fournisseur) for c, _ in lignes} == {
+        (D("0.10"), "ESTIME", "simule")
+    }
+
+
+async def test_passe_au_dela_de_son_plafond_arretee_et_en_echec(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    await regler_budget(fabrique, projet_id, organisation, plafond_passe_eur=D("0.50"))
+    scenario = Scenario(
+        comportements={("01", TypePasse.DEVELOPPEMENT, 1): Comportement.DELAI},
+        couts={
+            # Session 01 : passe qui ne finit pas et dépense 2 € → arrêtée net en cours.
+            ("01", TypePasse.DEVELOPPEMENT, 1): D(2),
+            # Session 02 : passe qui finit, mais à 0,80 € → en échec à sa fin.
+            ("02", TypePasse.DEVELOPPEMENT, 1): D("0.80"),
+        },
+    )
+    banc = Banc(env.client, fabrique, scenario=scenario)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    liste = await passes(fabrique, projet_id)
+    premieres = {n: p for n, p in liste if p.numero == 1}
+    for numero, cout in (("01", D(2)), ("02", D("0.80"))):
+        passe: Passe = premieres[numero]
+        assert passe.etat == "ECHEC"
+        assert passe.motif_echec is not None
+        assert passe.motif_echec.startswith("plafond de la passe dépassé")
+        assert passe.cout_eur == cout
+    # Arrêtée net : l'agent a été annulé avant d'avoir fini (la passe DELAI ne finit jamais).
+    assert banc.adaptateur.passes[premieres["01"].id].annulee
+    # Comptée en échec technique (RG-06) : relancée, puis la session aboutit.
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "02": Etat.FUSIONNEE}
+    assert premieres["01"].id in {c.passe_id for c, _ in await couts(fabrique, projet_id)}
+    journal = await evenements(fabrique, projet_id)
+    relances = [
+        e.donnees.get("transition", "")
+        for _, e in journal
+        if e.type == "session.transition"
+        and str(e.donnees.get("transition", "")).endswith("/echec-relance")
+    ]
+    assert len(relances) == 2
+    # La passe porte son plafond (budget maximal de l'ordre de passe).
+    assert {p.ordre.budget_max_eur for p in banc.adaptateur.passes.values()} == {D("0.50")}
+
+
+async def test_quota_d_abonnement_et_budget_en_euros_coexistent(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    await regler_budget(
+        fabrique,
+        projet_id,
+        organisation,
+        acces=(
+            {
+                "nom": "studio",
+                "fournisseur": "mistral",
+                "type_acces": "cle_api",
+                "modeles": ["simule-dev-a", "simule-dev-b"],
+                "plafond_mensuel_eur": D(10),
+            },
+            {
+                "nom": "vibe",
+                "fournisseur": "mistral",
+                "type_acces": "abonnement",
+                "modeles": ["simule-recette-a", "simule-recette-b", "simule-recette-c"],
+                "quotas": [{"unite": "requetes", "limite": "1", "fenetre": "MOIS"}],
+            },
+        ),
+    )
+    scenario = Scenario(quota_par_passe=(D(1), "requetes"))
+    banc = Banc(env.client, fabrique, scenario=scenario)
+    async with banc.worker():
+        # Une passe à la fois : la consommation d'un quota n'est pas estimée avant lancement
+        # (seule la règle des 100 % s'applique), deux recettes simultanées le dépasseraient.
+        await banc.demarrer(projet_id, organisation, parallelisme_max=1)
+
+        async def une_fusionnee_l_autre_en_recette() -> bool:
+            etats = await etats_sessions(fabrique, projet_id)
+            return sorted(etats.values()) == ["EN_RECETTE", "FUSIONNEE"]
+
+        await attendre(une_fusionnee_l_autre_en_recette)
+        await laisser_tourner(env)
+        etats = await etats_sessions(fabrique, projet_id)
+        [attente] = [n for n, e in etats.items() if e == "EN_RECETTE"]
+        vue = await env.client.get_workflow_handle(id_session(projet_id, attente)).query("vue")
+        escalades = await escalades_budget(fabrique, projet_id)
+        lignes = await couts(fabrique, projet_id)
+        liste = await passes(fabrique, projet_id)
+
+    # Le quota de l'abonnement est épuisé : la seconde recette attend ; les deux passes de
+    # développement (clé d'API, en euros) sont parties sans être gênées.
+    assert sorted(etats.values()) == ["EN_RECETTE", "FUSIONNEE"]
+    assert vue["passe_en_cours"] is False
+    assert len(liste) == 3
+    assert sorted((nom, c.quantite, c.unite) for c, nom in lignes) == [
+        ("studio", D(1), "requetes"),
+        ("studio", D(1), "requetes"),
+        ("vibe", D(1), "requetes"),
+    ]
+    assert {c.fournisseur for c, _ in lignes} == {"mistral"}
+    # Le quota passe d'un coup de 0 à 100 % : seuils 80 % et 100 %, une escalade chacun.
+    assert [e.question.split(" du ")[0] for e in escalades] == ["80 %", "100 %"]
+    escalade = escalades[1]
+    assert "quota « requetes » de l'abonnement « vibe »" in escalade.question
+    assert "Basculer sur un autre accès (studio)" in escalade.options
+    assert (escalade.bloque or "").startswith(
+        "Aucune nouvelle passe ne démarre sur l'accès « vibe »"
+    )
+
+
+async def test_reglages_incoherents_refuses_sans_relance(
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Un réglage refusé par le domaine est une erreur non relançable, au message clair."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    commun = {"fournisseur": "f", "type_acces": "cle_api", "modeles": ["m"]}
+    await regler_budget(
+        fabrique, projet_id, organisation, acces=({"nom": "a", **commun}, {"nom": "b", **commun})
+    )
+    activites = ActivitesBudget(fabrique, GRILLE_GRATUITE)
+    lecture = LectureBudget(projet_id, organisation, datetime.now(UTC), "Europe/Paris")
+    with pytest.raises(BudgetIncoherent, match="rattaché à deux accès") as erreur:
+        await activites.etat_budget(lecture)
+    assert erreur.value.non_retryable
+    with pytest.raises(BudgetIncoherent, match="introuvable"):
+        await activites.etat_budget(replace(lecture, projet_id=uuid7()))

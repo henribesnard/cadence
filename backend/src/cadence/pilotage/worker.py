@@ -20,10 +20,13 @@ from temporalio.worker import Worker
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.github.faux_depot import FauxDepot
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
+from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
@@ -58,10 +61,12 @@ def activites_du_pilotage(
     adaptateurs: Mapping[str, AdaptateurAgent],
     notifieur: Notifieur,
     parametres: ParametresCourriel,
+    grille: GrilleTarifaire,
 ) -> list[Any]:
-    """Toutes les activités du pilotage : base, dépôt, agents, escalades et courriels."""
+    """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels."""
     return [
         *ActivitesPersistance(fabrique).toutes(),
+        *ActivitesBudget(fabrique, grille).toutes(),
         *ActivitesDepot(depot).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesEscalade(fabrique, depot, notifieur, parametres).toutes(),
@@ -92,6 +97,7 @@ def creer_worker(client: Client, file_de_taches: str, activites: Sequence[Any] =
 
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
+    grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
     # Jusqu'aux sessions 14 (GitHub) et 19-20 (agents réels), le seul adaptateur est
@@ -104,6 +110,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         {AdaptateurSimule.nom: AdaptateurSimule(depot)},
         notifieur,
         ParametresCourriel.depuis(configuration),
+        grille,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:
@@ -137,7 +144,7 @@ def main() -> int:
     """Point d'entrée du worker ; renvoie le code de sortie du processus."""
     try:
         asyncio.run(_principal())
-    except ConfigurationInvalide as erreur:
+    except (ConfigurationInvalide, GrilleInvalide) as erreur:
         print(erreur, file=sys.stderr)
         return CODE_CONFIGURATION_INVALIDE
     return 0

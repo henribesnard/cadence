@@ -202,8 +202,10 @@ def test_rg07_rg12_aucun_lancement_interdit(data: st.DataObject, depart: Session
     for avant, evenement, _apres, actions in _derouler(data, depart):
         if any(isinstance(a, LancerPasse | RelancerPasse) for a in actions):
             assert isinstance(evenement, CreneauLibre)
-            assert (
-                evenement.cout_engage_eur + evenement.cout_estime_passe_eur <= evenement.budget_eur
+            budget = evenement.budget_eur
+            assert budget is None or (
+                evenement.cout_engage_eur < budget
+                and evenement.cout_engage_eur + evenement.cout_estime_passe_eur <= budget
             )
             assert evenement.ci_main_verte or avant.reparation
             assert not evenement.interrupteur_arret

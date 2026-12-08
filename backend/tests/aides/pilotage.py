@@ -3,7 +3,8 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -12,6 +13,7 @@ from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.github.faux_depot import FauxDepot
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
@@ -103,6 +105,11 @@ class Banc:
         )
     )
 
+    grille: GrilleTarifaire = field(
+        default_factory=lambda: GrilleTarifaire(date(2026, 12, 7), Decimal("0.10"))
+    )
+    """Grille d'essai : toute passe sans historique est estimée à 0,10 €."""
+
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
         self.adaptateur = AdaptateurSimule(self.depot, self.scenario)
@@ -116,6 +123,7 @@ class Banc:
             {AdaptateurSimule.nom: self.adaptateur},
             self.notifieur,
             self.parametres,
+            self.grille,
         )
         return creer_worker(self.client, self.file, activites)
 

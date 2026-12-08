@@ -23,7 +23,7 @@ class GrilleInvalide(ValueError):
 
 def _montant(valeur: Any) -> Any:
     if isinstance(valeur, float):
-        raise ValueError("un montant s'écrit entre guillemets (ex. \"0.10\"), jamais en flottant")
+        raise ValueError('un montant s\'écrit entre guillemets (ex. "0.10"), jamais en flottant')
     return valeur
 
 
@@ -81,5 +81,7 @@ def charger_grille(chemin: Path) -> GrilleTarifaire:
     try:
         texte = chemin.read_text(encoding="utf-8")
     except OSError as erreur:
-        raise GrilleInvalide(f"grille tarifaire introuvable : {chemin} ({erreur.strerror})") from None
+        raise GrilleInvalide(
+            f"grille tarifaire introuvable : {chemin} ({erreur.strerror})"
+        ) from None
     return lire_grille(texte)

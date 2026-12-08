@@ -15,7 +15,9 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 PREFIXE = "CADENCE_"
 SCHEMA_BASE_DE_DONNEES = "postgresql+asyncpg://"
-GRILLE_TARIFAIRE_PAR_DEFAUT = Path(__file__).resolve().parents[3] / "config" / "grille-tarifaire.yaml"
+GRILLE_TARIFAIRE_PAR_DEFAUT = (
+    Path(__file__).resolve().parents[3] / "config" / "grille-tarifaire.yaml"
+)
 """`config/grille-tarifaire.yaml` à la racine du dépôt (environnement de développement)."""
 
 

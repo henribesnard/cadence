@@ -12,7 +12,8 @@ from cadence.persistance.schema import COLONNES_COMMUNES
 TABLES = list(Base.metadata.sorted_tables)
 
 
-def test_seize_tables_de_la_specification() -> None:
+def test_tables_de_la_specification() -> None:
+    """Les seize tables du § 3.3, plus `acces` (session 08 : plafonds par accès, § 4.4)."""
     assert {table.name for table in TABLES} == {
         "projet",
         "specification",
@@ -30,6 +31,7 @@ def test_seize_tables_de_la_specification() -> None:
         "cout",
         "secret_ref",
         "abonnement_notif",
+        "acces",
     }
     assert not TABLES_TECHNIQUES & {table.name for table in TABLES}
 

@@ -52,7 +52,7 @@ class Fenetre(StrEnum):
     HEURE = "HEURE"
     """Glissante : les `nb` dernières heures."""
     SEMAINE = "SEMAINE"
-    """Glissante : les `7 × nb` derniers jours."""
+    """Glissante : les `7 * nb` derniers jours."""
     MOIS = "MOIS"
     """Mois civil en cours, dans le fuseau du porteur."""
 
@@ -411,9 +411,7 @@ class VariationSeuils:
     """Clés signalées qui ne sont plus franchies (limite relevée, fenêtre glissée)."""
 
 
-def variation_seuils(
-    franchis: Iterable[SeuilFranchi], signales: Iterable[str]
-) -> VariationSeuils:
+def variation_seuils(franchis: Iterable[SeuilFranchi], signales: Iterable[str]) -> VariationSeuils:
     """Compare les seuils franchis à ceux déjà signalés : jamais deux escalades pour un seuil.
 
     Un seuil rétabli (passé de nouveau sous la limite) pourra être signalé de nouveau s'il
@@ -522,7 +520,7 @@ def texte_escalade(
     env = franchi.enveloppe
     atteinte = franchi.seuil >= CENT
     seuil = f"{franchi.seuil.normalize():f} %"
-    question = f"Budget : {seuil} du {env.libelle} atteint. Que faire ?"
+    question = f"{seuil} du {env.libelle} atteint : que faire ?"
     contexte = (
         f"Consommé : {_montant(env.consomme, env.unite)} sur {_montant(env.limite, env.unite)} "
         f"({env.taux.quantize(Decimal('0.1')):f} %).\n"
