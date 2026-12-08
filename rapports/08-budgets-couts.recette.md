@@ -209,3 +209,9 @@ Observation hors périmètre : après `terminate` du `ProjetWorkflow` et redéma
 ### Conclusion
 
 La PR est fusionnable : B1 est corrigé et prouvé par une contre-épreuve, R1 à R4 sont levés, il n'y a pas de régression, la CI est verte et il n'y a pas de conflit. R5 et R6 deviennent des suites.
+
+### Fusion différée
+
+Juste avant la fusion, GitHub signale la PR en conflit (`mergeable: false`, `dirty`). S-14 (#14, `7ef2e90`) a été fusionnée sur `main` pendant la recette. `git merge-tree origin/main 398a29e` trouve des conflits dans `backend/src/cadence/config.py`, `pilotage/activites.py`, `pilotage/passe.py`, `pilotage/session.py`, `pilotage/types.py`, `pilotage/worker.py` et `tests/aides/pilotage.py`.
+
+La condition « aucun conflit avec `main` » (`docs/PROCESSUS.md` §7) n'est pas remplie : **la PR n'est pas fusionnée**. Il faut une passe de mise à jour : intégrer `main`, garder les deux côtés, vérifier que la CI est verte et qu'Alembic n'a qu'une tête. Une recette d'intégration courte suivra : non-régression de S-08 et de S-14, puis fusion. Le verdict ci-dessus vaut pour le code de S-08 au commit `377a143`.
