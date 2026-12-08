@@ -1,0 +1,221 @@
+"""Application FastAPI de Cadence : assemblage, démarrage et schéma OpenAPI.
+
+`creer_application` reçoit ce qui dépend de l'extérieur (pilote Temporal, fournisseur
+d'identité, base) pour que les tests le remplacent ; `main` (`cadence-api`) lit la
+configuration, se connecte à Temporal et sert l'API avec uvicorn.
+
+Toute route est protégée par défaut : seules les routes listées dans `ROUTES_PUBLIQUES`
+s'en passent (test paramétré sur toutes les routes).
+"""
+
+import argparse
+import asyncio
+import json
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.middleware.sessions import SessionMiddleware
+
+from cadence.api.contexte import Contexte
+from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
+from cadence.api.pilote import Pilote, PiloteTemporal
+from cadence.api.routes import (
+    administration,
+    authentification,
+    escalades,
+    journal,
+    projets,
+    sessions,
+    systeme,
+)
+from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
+from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.pilotage.worker import connecter
+
+TITRE = "API de Cadence"
+VERSION = "1.0.0"
+NOM_COOKIE = "cadence_session"
+ROUTES_PUBLIQUES = frozenset(
+    {
+        ("GET", "/sante"),
+        ("POST", "/webhooks/github"),
+        ("GET", "/auth/connexion"),
+        ("GET", "/auth/rappel"),
+        ("GET", "/auth/etat"),
+        ("POST", "/auth/second-facteur"),
+        ("POST", "/auth/second-facteur/inscription"),
+        ("POST", "/auth/deconnexion"),
+    }
+)
+"""Routes sans session connectée : santé, webhook (signature HMAC) et étapes de connexion
+(le second facteur exige l'étape GitHub réussie, vérifiée dans la route)."""
+
+CHEMIN_OPENAPI = Path(__file__).resolve().parents[4] / "web" / "src" / "api" / "openapi.json"
+
+
+def creer_application(
+    configuration: Configuration,
+    *,
+    pilote: Pilote,
+    fabrique: async_sessionmaker[AsyncSession],
+    identite: FournisseurIdentite | None = None,
+) -> FastAPI:
+    """Assemble l'application ; lève `ConfigurationInvalide` s'il manque une variable."""
+    configuration.exiger_api()
+    assert configuration.organisation_id is not None  # noqa: S101 (vérifié par exiger_api)
+    assert configuration.api_cle_session is not None  # noqa: S101
+    assert configuration.api_cle_chiffrement is not None  # noqa: S101
+    if identite is None:
+        assert configuration.github_oauth_client_id is not None  # noqa: S101
+        assert configuration.github_oauth_client_secret is not None  # noqa: S101
+        identite = FournisseurGitHub(
+            configuration.github_oauth_client_id,
+            configuration.github_oauth_client_secret.get_secret_value(),
+            configuration.github_oauth_url,
+            configuration.github_api_url,
+        )
+    application = FastAPI(
+        title=TITRE,
+        version=VERSION,
+        description="API REST et flux temps réel de l'orchestrateur Cadence "
+        "(`spec/SPECIFICATION.md` § 3.10). Authentification : connexion GitHub puis second "
+        "facteur TOTP ; session courte portée par un cookie signé.",
+    )
+    application.state.contexte = Contexte(
+        configuration=configuration,
+        organisation_id=configuration.organisation_id,
+        fabrique=fabrique,
+        pilote=pilote,
+        identite=identite,
+        coffre=Coffre2FA(configuration.api_cle_chiffrement.get_secret_value()),
+    )
+    application.add_middleware(
+        SessionMiddleware,
+        secret_key=configuration.api_cle_session.get_secret_value(),
+        session_cookie=NOM_COOKIE,
+        max_age=configuration.api_duree_session_minutes * 60,
+        same_site="lax",
+        https_only=configuration.api_cookie_securise,
+    )
+    for module in (
+        systeme,
+        authentification,
+        projets,
+        sessions,
+        escalades,
+        journal,
+        administration,
+    ):
+        application.include_router(module.routeur)
+    return application
+
+
+def schema_openapi(application: FastAPI) -> str:
+    """Schéma OpenAPI sérialisé de façon stable (clés triées, fin de ligne finale)."""
+    return json.dumps(application.openapi(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+class _PiloteAbsent:
+    """Pilote des usages hors service (export du schéma) : n'est jamais appelé."""
+
+    def __getattr__(self, nom: str) -> Any:
+        raise RuntimeError("pilote indisponible hors du service")
+
+
+def configuration_de_reference() -> Configuration:
+    """Configuration fictive suffisante pour assembler l'application (export du schéma)."""
+    return charger_configuration(
+        {
+            "CADENCE_DATABASE_URL": "postgresql+asyncpg://schema@localhost/schema",
+            "CADENCE_TEMPORAL_ADDRESS": "localhost:7233",
+            "CADENCE_ORGANISATION_ID": "00000000-0000-7000-8000-000000000000",
+            "CADENCE_API_CLE_SESSION": "x" * 32,
+            "CADENCE_API_CLE_CHIFFREMENT": "A" * 43 + "=",
+            "CADENCE_GITHUB_OAUTH_CLIENT_ID": "schema",
+            "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": "schema",
+        }
+    )
+
+
+def application_de_reference() -> FastAPI:
+    configuration = configuration_de_reference()
+    moteur = creer_moteur(configuration)  # aucune connexion n'est ouverte
+    return creer_application(
+        configuration, pilote=_PiloteAbsent(), fabrique=fabrique_de_sessions(moteur)
+    )
+
+
+def exporter_openapi(argv: list[str] | None = None) -> int:
+    """`cadence-openapi [--verifier] [chemin]` : écrit (ou vérifie) le schéma publié."""
+    analyseur = argparse.ArgumentParser(
+        prog="cadence-openapi", description=exporter_openapi.__doc__
+    )
+    analyseur.add_argument("chemin", nargs="?", type=Path, default=CHEMIN_OPENAPI)
+    analyseur.add_argument("--verifier", action="store_true", help="échoue si le fichier diffère")
+    arguments = analyseur.parse_args(argv)
+    contenu = schema_openapi(application_de_reference())
+    if arguments.verifier:
+        actuel = arguments.chemin.read_text(encoding="utf-8") if arguments.chemin.exists() else ""
+        if actuel != contenu:
+            print(f"{arguments.chemin} n'est pas à jour : lancer `uv run cadence-openapi`.")
+            return 1
+        return 0
+    arguments.chemin.parent.mkdir(parents=True, exist_ok=True)
+    arguments.chemin.write_text(contenu, encoding="utf-8")
+    print(f"Schéma OpenAPI écrit dans {arguments.chemin}")
+    return 0
+
+
+def _application_du_service(configuration: Configuration) -> FastAPI:
+    moteur = creer_moteur(configuration)
+    application = creer_application(
+        configuration, pilote=_PiloteAbsent(), fabrique=fabrique_de_sessions(moteur)
+    )
+
+    @asynccontextmanager
+    async def cycle(_: FastAPI) -> AsyncIterator[None]:
+        client = await connecter(configuration)
+        secret = configuration.github_webhook_secret
+        application.state.contexte.pilote = PiloteTemporal(
+            client,
+            configuration.temporal_task_queue,
+            secret.get_secret_value() if secret is not None else None,
+        )
+        try:
+            yield
+        finally:
+            await moteur.dispose()
+
+    application.router.lifespan_context = cycle
+    return application
+
+
+def main() -> int:
+    """`cadence-api` : sert l'API (hôte et port : `--hote`, `--port`)."""
+    analyseur = argparse.ArgumentParser(prog="cadence-api", description=main.__doc__)
+    analyseur.add_argument("--hote", default="127.0.0.1")
+    analyseur.add_argument("--port", type=int, default=8000)
+    arguments = analyseur.parse_args()
+    try:
+        configuration = charger_configuration()
+        application = _application_du_service(configuration)
+    except ConfigurationInvalide as erreur:
+        print(erreur, file=sys.stderr)
+        return 2
+    serveur = uvicorn.Server(
+        uvicorn.Config(
+            application,
+            host=arguments.hote,
+            port=arguments.port,
+            proxy_headers=True,
+            log_level="info",
+        )
+    )
+    asyncio.run(serveur.serve())
+    return 0

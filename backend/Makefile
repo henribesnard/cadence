@@ -32,7 +32,7 @@ endif
 # Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
 export
 
-.PHONY: infra-up infra-down migrer demo worker
+.PHONY: infra-up infra-down migrer demo worker api
 
 ## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
 infra-up:
@@ -53,3 +53,7 @@ demo:
 ## worker : lance le worker Temporal du pilotage (Ctrl+C pour l'arrêter)
 worker:
 	uv run python -m cadence.pilotage.worker
+
+## api : sert l'API sur http://127.0.0.1:8000 (variables CADENCE_API_*, voir .env.example)
+api:
+	uv run cadence-api

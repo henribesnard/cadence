@@ -19,9 +19,11 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     MetaData,
     Numeric,
@@ -32,7 +34,9 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from cadence.persistance.identifiants import uuid7
 
@@ -80,6 +84,10 @@ CATEGORIES_ESCALADE = (
 ETATS_ESCALADE = ("OUVERTE", "REPONDUE", "ANNULEE")
 SOURCES_COUT = ("MESURE", "ESTIME")
 CANAUX_NOTIFICATION = ("COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB")
+ROLES_UTILISATEUR = ("ADMIN", "RELECTEUR")
+RESULTATS_AUDIT = ("ACCEPTEE", "REFUSEE")
+CANAL_EVENEMENTS = "cadence_evenement"
+"""Canal `LISTEN/NOTIFY` prévenu à chaque événement inséré (charge : `projet_id`) ; session 09."""
 
 # Tables techniques dispensées des colonnes communes (aucune donnée métier).
 TABLES_TECHNIQUES = frozenset({"alembic_version"})
@@ -351,11 +359,31 @@ class Decision(Base):
     commit_sha: Mapped[str | None] = mapped_column(String(40))
 
 
+class Xid8(UserDefinedType[int]):
+    """Identifiant de transaction PostgreSQL 64 bits (`xid8`, PostgreSQL 13 et plus)."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_options: Any) -> str:
+        return "XID8"
+
+
+ischema_names["xid8"] = Xid8  # réflexion (`alembic check`) : type reconnu
+
+
 class Evenement(Base):
-    """Journal en ajout seul : UPDATE, DELETE et TRUNCATE refusés par déclencheur (0002)."""
+    """Journal en ajout seul : UPDATE, DELETE et TRUNCATE refusés par déclencheur (0002).
+
+    `xact` et `rang` (session 09) forment le curseur du flux temps réel : un événement n'est
+    diffusé que lorsque toutes les transactions plus anciennes que la sienne sont terminées,
+    ce qui garantit une reprise sans perte (`api.flux`, ADR 0014).
+    """
 
     __tablename__ = "evenement"
-    __table_args__ = (Index("ix_evenement_projet_id_cree_le", "projet_id", "cree_le"),)
+    __table_args__ = (
+        Index("ix_evenement_projet_id_cree_le", "projet_id", "cree_le"),
+        Index("ix_evenement_projet_id_xact_rang", "projet_id", "xact", "rang"),
+    )
 
     projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
     session_id: Mapped[uuid.UUID | None] = mapped_column(_fk("session.id"), index=True)
@@ -363,6 +391,14 @@ class Evenement(Base):
     type: Mapped[str] = mapped_column(String(100))
     acteur: Mapped[str] = mapped_column(String(200))
     donnees: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    xact: Mapped[int] = mapped_column(
+        Xid8(),
+        server_default=text("pg_current_xact_id()"),
+        comment="Transaction d'insertion (curseur du flux) ; session 09.",
+    )
+    rang: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), comment="Ordre d'insertion ; session 09."
+    )
 
 
 class Acces(Base):
@@ -449,10 +485,58 @@ class AbonnementNotif(Base):
     cible: Mapped[str] = mapped_column(String(500))
 
 
+class Utilisateur(Base):
+    """Compte autorisé à se connecter à l'API (liste blanche, `spec` § 2.10 ; session 09).
+
+    `login` est le compte GitHub. Le secret du second facteur (TOTP) est chiffré par la clé
+    `CADENCE_API_CLE_CHIFFREMENT` (Fernet) : la base n'en contient jamais la valeur en clair.
+    """
+
+    __tablename__ = "utilisateur"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "login"),
+        dans("role", ROLES_UTILISATEUR),
+    )
+
+    login: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(20))
+    actif: Mapped[bool] = mapped_column(server_default=text("true"))
+    categories: Mapped[list[str]] = mapped_column(
+        ARRAY(Text),
+        server_default=text("'{}'::text[]"),
+        comment="Relecteur : catégories d'escalade auxquelles il peut répondre.",
+    )
+    totp_chiffre: Mapped[str | None] = mapped_column(Text)
+    totp_active_le: Mapped[datetime | None]
+    derniere_connexion: Mapped[datetime | None]
+
+
+class Audit(Base):
+    """Journal d'audit des actions humaines, en ajout seul (session 09).
+
+    Chaque action de l'API (et chaque connexion, réussie ou refusée) y laisse une ligne,
+    y compris celles qui ne concernent aucun projet.
+    """
+
+    __tablename__ = "audit"
+    __table_args__ = (
+        Index("ix_audit_organisation_id_cree_le", "organisation_id", "cree_le"),
+        dans("resultat", RESULTATS_AUDIT),
+    )
+
+    login: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(100))
+    resultat: Mapped[str] = mapped_column(String(20), comment="ACCEPTEE ou REFUSEE.")
+    projet_id: Mapped[uuid.UUID | None] = mapped_column(_fk("projet.id"), index=True)
+    cible: Mapped[str | None] = mapped_column(String(200))
+    donnees: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+
+
 __all__ = [
     "AbonnementNotif",
     "Acces",
     "Agent",
+    "Audit",
     "Base",
     "Cout",
     "Decision",
@@ -467,5 +551,6 @@ __all__ = [
     "Session",
     "SessionJalon",
     "Specification",
+    "Utilisateur",
     "Verdict",
 ]

@@ -1,0 +1,115 @@
+"""Fixtures des tests d'intégration de l'API : base de développement migrée, organisation
+propre au test, application avec un pilote en mémoire et une identité factice."""
+
+import asyncio
+import socket
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from aides.api import FauxPilote, application_de_test, client_http, configuration_api, connecter
+from cadence.config import Configuration
+from cadence.persistance.base_de_donnees import fabrique_de_sessions
+from cadence.persistance.modeles import Utilisateur
+
+Connexion = Callable[..., Awaitable[httpx.AsyncClient]]
+
+
+@pytest.fixture
+def fabrique(moteur: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return fabrique_de_sessions(moteur)
+
+
+@pytest.fixture
+def config_api(environnement: dict[str, str], organisation: uuid.UUID) -> Configuration:
+    return configuration_api(environnement, organisation)
+
+
+@pytest.fixture
+def pilote() -> FauxPilote:
+    return FauxPilote()
+
+
+@pytest.fixture
+def application(
+    config_api: Configuration,
+    fabrique: async_sessionmaker[AsyncSession],
+    pilote: FauxPilote,
+) -> FastAPI:
+    return application_de_test(config_api, fabrique, pilote)
+
+
+async def autoriser(
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    login: str,
+    role: str = "ADMIN",
+    categories: tuple[str, ...] = (),
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Utilisateur(
+                organisation_id=organisation, login=login, role=role, categories=list(categories)
+            )
+        )
+
+
+@pytest.fixture
+async def connexion(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> AsyncIterator[Connexion]:
+    """`await connexion("login", role="ADMIN")` : compte autorisé puis connecté (2FA)."""
+    clients: list[httpx.AsyncClient] = []
+
+    async def _connexion(
+        login: str = "porteur", role: str = "ADMIN", categories: tuple[str, ...] = ()
+    ) -> httpx.AsyncClient:
+        await autoriser(fabrique, organisation, login, role, categories)
+        client = client_http(application)
+        clients.append(client)
+        await connecter(client, login)
+        return client
+
+    yield _connexion
+    for client in clients:
+        await client.aclose()
+
+
+@pytest.fixture
+async def admin(connexion: Connexion) -> httpx.AsyncClient:
+    return await connexion("porteur")
+
+
+@dataclass
+class Serveur:
+    url: str
+
+
+@pytest.fixture
+async def serveur(application: FastAPI) -> AsyncIterator[Serveur]:
+    """L'application servie par uvicorn sur un port local libre (flux SSE réels)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    instance = uvicorn.Server(
+        uvicorn.Config(
+            application, host="127.0.0.1", port=port, log_level="warning", lifespan="off"
+        )
+    )
+    tache = asyncio.create_task(instance.serve())
+    for _ in range(200):
+        if instance.started:
+            break
+        await asyncio.sleep(0.02)
+    yield Serveur(f"http://127.0.0.1:{port}")
+    instance.should_exit = True
+    instance.force_exit = True
+    await asyncio.wait_for(tache, 10)
