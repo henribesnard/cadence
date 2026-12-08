@@ -253,6 +253,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-08 11:53 | Développement | Claude Code / CLOUD | 1693963, 8999c1b, cc5be7d, 7c54ddc, #17 | terminée | Passerelle LiteLLM 1.112.3 (image officielle épinglée, profil compose `passerelle`), configuration générée depuis les accès `cle_api` et la grille (`cadence-passerelle`) ; clé virtuelle plafonnée par passe (HMAC, jamais stockée), révoquée avant toute clôture et en `finally`, coût mesuré jetons × grille (`Decimal`, source MESURE). Critères vérifiés contre un LiteLLM réel et un faux fournisseur ; ADR 0015 ; CI 6/6 verte. H03 non levé : essai réel non fait. | [rapport](rapports/17-passerelle-llm.md) |
+| 1 | 2026-12-08 16:48 | Recette n° 1 | Claude Code / CLOUD | #17 (7c54ddc) | en cours | Recette en cours. | [rapport](rapports/17-passerelle-llm.recette.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
