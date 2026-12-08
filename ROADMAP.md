@@ -208,7 +208,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | 88e6d67, aed64c6, 4dfe3b2, #15 | terminée | Contrôles après passe faits par l'Orchestrateur (activité `controler_passe`) : zones, plan et journal, nombre de tests JUnit (RG-08), secrets (gitleaks, configuration imposée), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme ; bilan structuré dans le journal (`passe.controles`, sans migration) ; secret ou vulnérabilité critique → session `BLOQUEE` et escalade Sécurité. ADR 0013 ; `main` (S-08) intégrée. CI 6/6, 1041 tests, couverture 98 %. osv-scanner vérifié en CI seulement. | [rapport](rapports/16-controles-apres-passe.md) |
+| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | — | en cours | | |
 
 ### S-10 — Système de design et maquettes interactives
 
@@ -244,7 +244,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 06:50 | Développement | Claude Code / CLOUD | — | en cours | | |
+| 1 | 2026-12-08 06:50 | Développement | Claude Code / CLOUD | 88e6d67, aed64c6, 4dfe3b2, #15 | terminée | Contrôles après passe faits par l'Orchestrateur (activité `controler_passe`) : zones, plan et journal, nombre de tests JUnit (RG-08), secrets (gitleaks, configuration imposée), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme ; bilan structuré dans le journal (`passe.controles`, sans migration) ; secret ou vulnérabilité critique → session `BLOQUEE` et escalade Sécurité. ADR 0013 ; `main` (S-08) intégrée. CI 6/6, 1041 tests, couverture 98 %. osv-scanner vérifié en CI seulement. | [rapport](rapports/16-controles-apres-passe.md) |
+| 1 | 2026-12-08 11:35 | Recette n° 1 | Claude Code / CLOUD | #15 (4dfe3b2) | en cours | Ligne de fin de passe du développement replacée ici (elle avait été écrite sur la ligne de S-09, rétablie « en cours »). | |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
