@@ -2,7 +2,9 @@
 
 import asyncio
 import contextlib
+import io
 import uuid
+import zipfile
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
@@ -11,6 +13,7 @@ from githubkit.exception import RequestError, RequestFailed
 
 from aides.faux_github import FauxGitHub
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, en_bloc
+from cadence.controles.modele import ComptageTests
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.github.client import (
     DepotGitHub,
@@ -394,3 +397,86 @@ async def test_issue_d_escalade_et_etats_des_pr(banc: Banc) -> None:
     etats = await banc.depot.etats_pr_ouvertes()
     assert list(etats) == [B]
     assert etats[B].startswith(banc.serveur.refs[B]) and etats[B].endswith(":True")
+
+
+# --- Contrôles après passe (session 16) ------------------------------------------------------
+
+
+def archive_junit(*noms: str) -> bytes:
+    cas = "".join(f'<testcase classname="t" name="{n}"/>' for n in noms)
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w") as zip_:
+        zip_.writestr("junit.xml", f"<testsuite>{cas}</testsuite>")
+    return tampon.getvalue()
+
+
+async def test_donnees_controles(banc: Banc) -> None:
+    serveur = banc.serveur
+    serveur.pousser("main", {"backend/uv.lock": "AVANT\n", "rapports/MODELE.md": "## Bilan\n"})
+    base = serveur.refs["main"]
+    serveur.publier_artefact(base, archive_junit("a", "b"))
+    serveur.pousser(
+        B,
+        {
+            "src/a.py": "x = 1\nJETON = 2\n",
+            "rapports/03-module.md": "## Bilan\n",
+            "backend/uv.lock": "APRES\n",
+            "gros.txt": "l1\nl2\n",
+        },
+    )
+    tete = serveur.pousser(B, {"src/a.py": "x = 1\nJETON = 3\n"})
+    serveur.sans_patch.add("gros.txt")
+    serveur.publier_artefact(tete, archive_junit("x"), expire=True)
+    serveur.publier_artefact(tete, archive_junit("a", "c"))
+    serveur.ouvrir_pr(B)
+    donnees = await banc.depot.donnees_controles(B, "03")
+    par_chemin = {f.chemin: f for f in donnees.fichiers}
+    assert par_chemin["src/a.py"].statut == "added"
+    assert par_chemin["src/a.py"].lignes_ajoutees == ((1, "x = 1"), (2, "JETON = 3"))
+    assert par_chemin["gros.txt"].lignes_ajoutees == ((1, "l1"), (2, "l2"))  # sans patch
+    assert par_chemin["backend/uv.lock"].statut == "modified"
+    assert (par_chemin["backend/uv.lock"].ajouts, par_chemin["backend/uv.lock"].suppressions) == (
+        1,
+        1,
+    )
+    assert [(m.chemin, m.avant, m.apres) for m in donnees.manifestes] == [
+        ("backend/uv.lock", "AVANT\n", "APRES\n")
+    ]
+    assert donnees.tests_avant == ComptageTests(2, 0, frozenset({"t::a", "t::b"}))
+    assert donnees.tests_apres == ComptageTests(2, 0, frozenset({"t::a", "t::c"}))
+    assert donnees.rapport == ("rapports/03-module.md", "## Bilan\n")
+    assert donnees.modele_rapport == "## Bilan\n"
+    # L'archive est téléchargée sur un autre hôte, sans le jeton de l'App.
+    assert serveur.telechargements
+    assert all("authorization" not in r.headers for r in serveur.telechargements)
+
+
+async def test_donnees_controles_sans_pr_ni_artefact(banc: Banc) -> None:
+    banc.serveur.pousser(B, {"src/a.py": "a\n"})
+    donnees = await banc.depot.donnees_controles(B, "03")
+    assert [f.chemin for f in donnees.fichiers] == ["src/a.py"]
+    assert (
+        isinstance(donnees.tests_apres, str) and "aucun artefact « junit »" in donnees.tests_apres
+    )
+    assert donnees.rapport is None and donnees.modele_rapport is None
+
+
+async def test_donnees_controles_artefact_invalide_et_branche_absente(banc: Banc) -> None:
+    tete = banc.serveur.pousser(B, {"src/a.py": "a\n"})
+    banc.serveur.publier_artefact(tete, b"pas une archive")
+    donnees = await banc.depot.donnees_controles(B, "03")
+    assert isinstance(donnees.tests_apres, str) and "illisible" in donnees.tests_apres
+    absente = await banc.depot.donnees_controles("session/99-absente", "99")
+    assert absente.fichiers == () and absente.tests_avant == "branche absente"
+
+
+async def test_donnees_controles_suppression_et_renommage(banc: Banc) -> None:
+    serveur = banc.serveur
+    serveur.pousser("main", {"poetry.lock": "ANCIEN\n"})
+    serveur.pousser(B, {"poetry.lock": None})
+    pr = serveur.ouvrir_pr(B)
+    donnees = await banc.depot.donnees_controles(B, "03")
+    (fichier,) = donnees.fichiers
+    assert fichier.statut == "removed" and fichier.lignes_ajoutees == ()
+    assert donnees.manifestes[0].avant == "ANCIEN\n" and donnees.manifestes[0].apres is None
+    assert pr

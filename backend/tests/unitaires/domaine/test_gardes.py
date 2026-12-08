@@ -21,9 +21,21 @@ from aides.domaine import (
     verdict,
 )
 from cadence.domaine.etats import gardes
-from cadence.domaine.etats.actions import Fusionner, LancerPasse, RelancerPasse
+from cadence.domaine.etats.actions import (
+    EscaladerAlerteSecurite,
+    Fusionner,
+    LancerPasse,
+    RelancerPasse,
+)
 from cadence.domaine.etats.evenements import DependancesEvaluees, ReponseHumaine
-from cadence.domaine.etats.modele import Etat, Session, TransitionInterdite, TypePasse, Verdict
+from cadence.domaine.etats.modele import (
+    Etat,
+    EtatCompteRendu,
+    Session,
+    TransitionInterdite,
+    TypePasse,
+    Verdict,
+)
 from cadence.domaine.etats.table import TABLE, appliquer, besoin_de_passe
 
 # --- RG-01 --------------------------------------------------------------------------
@@ -253,6 +265,25 @@ def test_rg09_fichiers_interdits(fichier: str, interdit: bool) -> None:
 def test_rg09_passe_modifiant_le_journal_est_un_echec() -> None:
     faits = fin_passe(fichiers_modifies=("ROADMAP.md", RAPPORT))
     assert appliquer(en_developpement(), faits).session.etat is Etat.EN_DEVELOPPEMENT
+
+
+def test_controle_apres_passe_en_echec_rend_la_passe_non_conforme() -> None:
+    """Session 16 : un contrôle après passe en échec est un échec de passe (relance)."""
+    faits = fin_passe(controles_en_echec=("perimetre",))
+    assert not gardes.verifications_passe_ok(faits, "04")
+    assert appliquer(en_developpement(), faits).transition.endswith("echec-relance")
+
+
+@pytest.mark.parametrize("etat_compte_rendu", list(EtatCompteRendu))
+def test_alerte_securite_bloque_la_session_meme_si_l_agent_se_dit_bloque(
+    etat_compte_rendu: EtatCompteRendu,
+) -> None:
+    """Session 16 : un secret ou une vulnérabilité critique l'emporte sur tout compte rendu."""
+    faits = fin_passe(compte_rendu=etat_compte_rendu, alerte_securite="secret détecté")
+    resultat = appliquer(en_developpement(), faits)
+    assert resultat.session.etat is Etat.BLOQUEE
+    assert resultat.transition.endswith("alerte-securite")
+    assert resultat.actions == (EscaladerAlerteSecurite(),)
 
 
 def test_rg10_non_verifies_listes_dans_la_pr() -> None:

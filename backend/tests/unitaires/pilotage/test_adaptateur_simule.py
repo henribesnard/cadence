@@ -1,6 +1,7 @@
 """Adaptateur `simule` : conformité à l'interface et comportements du scénario."""
 
 import uuid
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -11,6 +12,9 @@ from cadence.adaptateurs.simule import (
     Comportement,
     PasseInconnue,
     Scenario,
+    contenu_rapport,
+    dossier_de_zone,
+    faux_secret,
     rapport,
 )
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
@@ -169,3 +173,51 @@ async def test_mise_a_jour_resout_le_conflit() -> None:
     branche = agent.depot.branche(B)
     assert not branche.conflit
     assert branche.commits[-1].fichiers == ()
+
+
+# --- Contrôles après passe (session 16) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("zones", "attendu"),
+    [
+        ((), None),
+        (("src/a/**",), "src/a/"),
+        (("backend/",), "backend/"),
+        (("docs/*.md",), "docs/"),
+        (("docs/GUIDE.md",), "docs/"),
+        (("*.py",), ""),
+        (("LISEZMOI.md",), ""),
+    ],
+)
+def test_dossier_de_zone(zones: tuple[str, ...], attendu: str | None) -> None:
+    assert dossier_de_zone(zones) == attendu
+
+
+async def test_developpement_ecrit_dans_la_zone_un_rapport_conforme() -> None:
+    agent = adaptateur()
+    o = replace(ordre(), zones=("src/module/**", "docs/"))
+    await agent.resultat(await agent.demarrer(o))
+    branche = agent.depot.branche(B)
+    assert branche.fichiers == (
+        "rapports/01-session.md",
+        "src/module/module_1.py",
+        "src/module/test_module_1.py",
+    )
+    assert branche.contenus["rapports/01-session.md"] == contenu_rapport("01")
+    assert faux_secret() not in branche.contenus["src/module/module_1.py"]
+
+
+async def test_secret_factice_pousse() -> None:
+    agent = adaptateur(**{"01_DEVELOPPEMENT_1": Comportement.SECRET})
+    await agent.resultat(await agent.demarrer(ordre()))
+    contenu = agent.depot.branche(B).contenus["src/session_01/module_1.py"]
+    assert faux_secret() in contenu
+    assert faux_secret().startswith("gh" + "p_") and len(faux_secret()) == 40
+
+
+async def test_test_supprime_ci_verte() -> None:
+    agent = adaptateur(**{"01_DEVELOPPEMENT_1": Comportement.TEST_SUPPRIME})
+    await agent.resultat(await agent.demarrer(ordre()))
+    branche = agent.depot.branche(B)
+    assert branche.ci_verte and branche.nb_tests == agent.depot.nb_tests_main - 1

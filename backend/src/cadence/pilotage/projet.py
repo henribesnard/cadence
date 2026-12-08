@@ -149,6 +149,7 @@ class ProjetWorkflow:
                         projet_workflow_id=workflow.info().workflow_id,
                         etat=session.etat,
                         recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
+                        zones=session.fichiers,
                     ),
                     id=id_session(entree.projet_id, session.numero),
                 )

@@ -106,6 +106,20 @@ class Configuration(BaseSettings):
         ),
     ] = ""
 
+    # --- Contrôles après passe (session 16, docs/adr/0013-controles-apres-passe.md) -----
+    controles_gitleaks: Annotated[
+        str, Field(min_length=1, description="Exécutable gitleaks (recherche de secrets).")
+    ] = "gitleaks"
+    controles_osv_scanner: Annotated[
+        str, Field(min_length=1, description="Exécutable osv-scanner (dépendances).")
+    ] = "osv-scanner"
+    controles_plafond_diff: Annotated[
+        int, Field(ge=1, description="Plafond de lignes ajoutées et supprimées d'une PR.")
+    ] = 5000
+    controles_artefact_junit: Annotated[
+        str, Field(min_length=1, description="Nom de l'artefact de CI des rapports JUnit.")
+    ] = "junit"
+
     @property
     def github_actif(self) -> bool:
         """Vrai si l'App « Orchestrateur » est entièrement configurée (mode GitHub réel)."""

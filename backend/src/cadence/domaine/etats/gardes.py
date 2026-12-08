@@ -79,7 +79,8 @@ def nb_tests_non_diminue(nb_tests_avant: int, nb_tests_apres: int) -> bool:
     return nb_tests_apres >= nb_tests_avant
 
 
-def _est_rapport_de(chemin: str, numero: str, recette: bool) -> bool:
+def est_rapport_de(chemin: str, numero: str, recette: bool) -> bool:
+    """`rapports/NN-….md` (ou `.recette.md`) de la session `numero`."""
     prefixe = f"{DOSSIER_RAPPORTS}{numero}-"
     if not chemin.startswith(prefixe) or "/" in chemin[len(prefixe) :]:
         return False
@@ -95,7 +96,7 @@ def fichiers_interdits(fichiers: Iterable[str], numero: str) -> tuple[str, ...]:
     interdits: list[str] = []
     for chemin in fichiers:
         plan_ou_journal = chemin == FICHIER_JOURNAL or chemin.startswith(DOSSIER_PLAN)
-        rapport_etranger = chemin.startswith(DOSSIER_RAPPORTS) and not _est_rapport_de(
+        rapport_etranger = chemin.startswith(DOSSIER_RAPPORTS) and not est_rapport_de(
             chemin, numero, False
         )
         if plan_ou_journal or rapport_etranger:
@@ -114,9 +115,14 @@ def non_verifies_listes(compte_rendu: Iterable[str], pr: Iterable[str]) -> bool:
 
 
 def verifications_passe_ok(faits: PasseTerminee, numero: str) -> bool:
-    """Vérifications de l'Orchestrateur en fin de passe (`spec` § 2.5)."""
+    """Vérifications de l'Orchestrateur en fin de passe (`spec` § 2.5, 3.5).
+
+    Comprend les contrôles après passe (session 16) : aucun en échec, aucune alerte Sécurité.
+    """
     return (
-        faits.pr_presente
+        not faits.controles_en_echec
+        and faits.alerte_securite is None
+        and faits.pr_presente
         and faits.rapport_present
         and faits.ci_verte
         and aucun_fichier_interdit(faits.fichiers_modifies, numero)
@@ -135,7 +141,7 @@ def agent_recette_autorise(agent_recette: str, agents_ayant_touche: Iterable[str
 
 def recette_ne_pousse_que_son_rapport(fichiers: Iterable[str], numero: str) -> bool:
     """RG-03 : l'agent de recette ne pousse que `rapports/NN-nom.recette.md`."""
-    return all(_est_rapport_de(chemin, numero, True) for chemin in fichiers)
+    return all(est_rapport_de(chemin, numero, True) for chemin in fichiers)
 
 
 def verdict_coherent(valeur: Verdict, criteres_bloquants_en_echec: int) -> bool:

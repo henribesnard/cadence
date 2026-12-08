@@ -30,7 +30,7 @@ L'en-tête est un bloc YAML placé **tout en haut** du fichier, entre deux ligne
 | `precision_environnement` | non | texte | Précision affichée entre parenthèses : `Docker requis`, `essai réel en CLOUD-SECRETS si H03 est levé`. |
 | `secrets` | non | liste de textes | **Noms** des variables exigées (jamais de valeur). Liste vide ou absente : « aucun ». |
 | `complexite` | oui | entier 1, 2 ou 3 | Estimée par le planificateur selon les critères du § 3.5 (fichiers et modules touchés, nouveauté d'architecture, sujet sensible, intégration externe, taille du contexte). Sert au choix du modèle. |
-| `fichiers_declares` | oui | liste non vide de chemins | Fichiers ou dossiers (terminés par `/`) que la PR peut toucher ; chemins relatifs au dépôt, sans `..`. Le contrôle après passe (session 16) s'appuie dessus. |
+| `fichiers_declares` | oui | liste non vide de chemins | Fichiers ou dossiers (terminés par `/`) que la PR peut toucher ; chemins relatifs au dépôt, sans `..`. Un motif à jokers (`src/**`, `docs/*.md`) est lu comme par `fnmatch` (`*` traverse aussi les `/`). Le contrôle après passe (session 16, ADR 0013) refuse tout autre fichier, sauf le rapport `rapports/NN-nom.md` de la session. |
 | `criteres` | oui | dictionnaire `numéro: texte` | Critères d'acceptation **numérotés explicitement** à partir de 1, sans trou. Le numéro est stable : rapports et recettes y font référence (« critère 3 »). |
 | `recette` | non | chemin | Fichier de recette ; par défaut `sessions/NN-nom.recette.md`. Il doit exister. |
 

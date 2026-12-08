@@ -43,6 +43,7 @@ with workflow.unsafe.imports_passed_through():
         ConsignerDecision,
         CreerEscalade,
         EnregistrerSuitesProposees,
+        EscaladerAlerteSecurite,
         EscaladerDemandeAgent,
         Fusionner,
         InvaliderRecette,
@@ -342,6 +343,8 @@ class SessionWorkflow:
                 await self._escalader(categorie, motif)
             case EscaladerDemandeAgent():
                 await self._escalader_demande_agent()
+            case EscaladerAlerteSecurite():
+                await self._escalader_alerte_securite()
             case ConsignerDecision():  # pragma: no cover (réponses déjà consignées)
                 # Les réponses arrivent consignées par `EscaladeWorkflow` (RG-11) : cette
                 # action de la table ne se produit pas ici.
@@ -377,6 +380,7 @@ class SessionWorkflow:
             budget_max_eur=self._plafond_passe or Decimal(0),
             # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
             modele=agent,
+            zones=entree.zones,
         )
         handle = await workflow.start_child_workflow(
             PasseWorkflow.run,
@@ -583,6 +587,25 @@ class SessionWorkflow:
             else CategorieEscalade.DECISION_PRODUIT
         )
         await self._escalader(categorie, besoin.question, besoin.options, besoin.recommandation)
+
+    async def _escalader_alerte_securite(self) -> None:
+        """Escalade Sécurité d'un contrôle après passe (`spec` § 2.6, 3.7).
+
+        Le motif ne contient aucune valeur de secret : gitleaks ne rend que la règle, le
+        fichier et la ligne ; osv-scanner, le paquet et l'identifiant de la vulnérabilité.
+        """
+        issue = self._derniere_issue
+        motif = issue.controles.alerte_securite if issue and issue.controles else None
+        await self._escalader(
+            CategorieEscalade.SECURITE,
+            f"Contrôle après passe : {motif or 'alerte de sécurité'}. "
+            "La PR ne peut pas avancer tant que ce n'est pas traité.",
+            (
+                "Secret réel : le révoquer, nettoyer l'historique de la branche, puis reprendre",
+                "Dépendance vulnérable : la remplacer ou la mettre à jour, puis reprendre",
+                "Faux positif vérifié : reprendre la session",
+            ),
+        )
 
     # --- Outils ------------------------------------------------------------------------
 

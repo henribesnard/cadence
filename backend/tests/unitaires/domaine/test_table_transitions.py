@@ -25,6 +25,7 @@ from cadence.domaine.etats.actions import (
     ConsignerDecision,
     CreerEscalade,
     EnregistrerSuitesProposees,
+    EscaladerAlerteSecurite,
     EscaladerDemandeAgent,
     Fusionner,
     InvaliderRecette,
@@ -132,6 +133,14 @@ CAS: list[Cas] = [
         (ESC_PLAN,),
     ),
     # --- EN_DEVELOPPEMENT, passe en cours ---
+    Cas(
+        "EN_DEVELOPPEMENT/PasseTerminee/alerte-securite",
+        en_developpement(),
+        fin_passe(alerte_securite="secret détecté", controles_en_echec=("secrets",)),
+        Etat.BLOQUEE,
+        (EscaladerAlerteSecurite(),),
+        lambda s: s.etat_avant_blocage is DEV and s.passe_en_cours is None,
+    ),
     Cas(
         "EN_DEVELOPPEMENT/PasseTerminee/agent-bloque",
         en_developpement(),

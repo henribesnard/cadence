@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 
+from cadence.controles.modele import ComptageTests
 from cadence.github.faux_depot import (
     BrancheInconnue,
     FaitsFusion,
@@ -130,3 +131,26 @@ async def test_depot_simule_interface_asynchrone() -> None:
     assert await depot.modifier_sur_main("ROADMAP.md", lambda t: (t or "") + "x", "m")
     assert await depot.modifier_sur_main("ROADMAP.md", lambda t: t or "", "m") is None
     assert faux.fichiers_main["ROADMAP.md"] == "x"
+
+
+def test_donnees_controles_du_faux_depot() -> None:
+    """Session 16 : fichiers de la branche lus en entier, tests avant et après, rapport."""
+    depot = FauxDepot(nb_tests_main=5)
+    depot.fichiers_main["rapports/MODELE.md"] = "## Seule section\n"
+    depot.pousser(
+        B,
+        "dev",
+        ("src/a.py", "rapports/01-socle.md", "src/sans_contenu.py"),
+        P1,
+        nb_tests=6,
+        contenus={"src/a.py": "x = 1\ny = 2\n", "rapports/01-socle.md": "## Seule section\n"},
+    )
+    donnees = depot.donnees_controles(B, "01")
+    par_chemin = {f.chemin: f for f in donnees.fichiers}
+    assert par_chemin["src/a.py"].lignes_ajoutees == ((1, "x = 1"), (2, "y = 2"))
+    assert par_chemin["src/a.py"].ajouts == 2
+    assert par_chemin["src/sans_contenu.py"].lignes_ajoutees == ()
+    assert donnees.tests_avant == ComptageTests(5) and donnees.tests_apres == ComptageTests(6)
+    assert donnees.rapport == ("rapports/01-socle.md", "## Seule section\n")
+    assert donnees.modele_rapport == "## Seule section\n"
+    assert depot.donnees_controles("session/02-vide", "02").rapport is None

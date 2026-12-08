@@ -1,0 +1,7 @@
+# Configuration imposée à gitleaks par les contrôles après passe (session 16, ADR 0013).
+# Les règles par défaut de gitleaks, sans exception : passée par --config, elle l'emporte
+# sur un .gitleaks.toml que l'agent déposerait dans sa PR.
+title = "Cadence : contrôles après passe"
+
+[extend]
+useDefault = true

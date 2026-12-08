@@ -73,6 +73,14 @@ class EscaladerDemandeAgent:
 
 
 @dataclass(frozen=True)
+class EscaladerAlerteSecurite:
+    """Escalade Sécurité d'un contrôle après passe : secret ou vulnérabilité critique.
+
+    Le motif (sans aucune valeur de secret) est porté par l'événement `PasseTerminee`.
+    """
+
+
+@dataclass(frozen=True)
 class ConsignerDecision:
     """Consigner la réponse du porteur (ADR) avant de l'utiliser (RG-11)."""
 
@@ -89,5 +97,6 @@ Action = (
     | InvaliderRecette
     | CreerEscalade
     | EscaladerDemandeAgent
+    | EscaladerAlerteSecurite
     | ConsignerDecision
 )

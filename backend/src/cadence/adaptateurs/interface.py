@@ -65,6 +65,9 @@ class OrdreDePasse:
     modele: str | None = None
     """Modèle à utiliser (choisi par l'Orchestrateur : session 21) ; `None` pour un agent
     qui n'en a pas (simulé, humain)."""
+    zones: tuple[str, ...] = ()
+    """Zones de fichiers déclarées de la session (`fichiers_declares`) : la PR doit y rester
+    (contrôle après passe, session 16)."""
 
 
 @dataclass(frozen=True)

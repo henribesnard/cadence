@@ -1,0 +1,74 @@
+# ADR 0013 — Contrôles après passe : gitleaks, osv-scanner, artefact JUnit et escalade Sécurité
+
+| Champ | Valeur |
+| --- | --- |
+| Statut | Proposé (session 16, en attente de recette) |
+| Date | 2026-12-08 |
+| Date de vérification | 2026-12-08 : gitleaks 8.30.1 (`gitleaks dir --help` exécuté), osv-scanner 2.7.1 (étiquette `v2.7.1` du 2026-11-09, documentation et sources lues : `docs/usage.md`, `docs/output.md`, `docs/scan-source.md`, `docs/supported_languages_and_lockfiles.md`, `pkg/models/results.go`), base OSV interrogée pour pyyaml 5.3 |
+| Contexte | `spec/SPECIFICATION.md` § 3.5 (contrôles après passe), § 3.7 (secrets, dépendances), § 2.6 (escalade Sécurité), § 2.9 (RG-03, RG-08, RG-09) ; ADR 0012 (client GitHub) |
+| Numérotation | ADR 0011 pris par la session 08 (PR #13) et 0012 par la session 14 ; aucune migration (voir § 5) |
+
+## Contexte
+
+Après chaque passe, Cadence doit vérifier lui-même, sans croire l'agent, que la PR respecte le périmètre et les règles : fichiers dans les zones déclarées, ni plan ni journal modifiés, nombre de tests non décroissant (artefact JUnit de la CI), aucun secret dans le diff, nouvelles dépendances vérifiées, taille du diff sous un plafond, rapport présent et conforme. Un secret ou une vulnérabilité critique déclenche une escalade Sécurité.
+
+## Décisions
+
+### 1. Règles pures, outils officiels, une activité
+
+- `cadence.controles.regles` : un contrôle = une fonction pure qui rend `ResultatControle(nom, reussi, motif, details, alerte_securite)`. Elles réutilisent les gardes du domaine (`fichiers_interdits` pour RG-09, `est_rapport_de`) au lieu de les recopier.
+- `cadence.controles.outils` : **gitleaks** et **osv-scanner** dans des processus séparés (`asyncio.create_subprocess_exec`, groupe de processus tué au délai dépassé). Rien de leur détection n'est réimplémenté.
+- `cadence.pilotage.activites_controles.controler_passe` : une seule activité Temporal lit le dépôt, lance les outils, applique les règles, enregistre le bilan et le rend. Seul le bilan (quelques champs) traverse Temporal ; les contenus restent dans l'activité. Les reprises sont celles de Temporal ; l'événement a un identifiant fixé par le workflow (idempotence).
+- `PasseWorkflow` appelle l'activité après `faits_passe`, pour toute passe sauf la recette (RG-03 est déjà vérifié sur la recette par `motif_invalidation`).
+
+Un fait indisponible (artefact absent, outil en erreur) fait **échouer** le contrôle, avec son motif : une PR non vérifiée n'avance pas. L'échec suit le chemin existant d'une passe non conforme (relance, puis escalade technique au troisième échec, RG-06).
+
+### 2. Machine à états : deux champs et une transition
+
+`PasseTerminee` reçoit `controles_en_echec` et `alerte_securite`. `verifications_passe_ok` exige qu'aucun contrôle ne soit en échec et qu'il n'y ait pas d'alerte. Une nouvelle ligne `EN_DEVELOPPEMENT/PasseTerminee/alerte-securite` mène à `BLOQUEE` avec l'action `EscaladerAlerteSecurite`, **quel que soit le compte rendu** (un agent qui se déclare bloqué après avoir poussé un secret est quand même escaladé en Sécurité) ; les gardes `agent-bloque` et `non-conforme` l'excluent (table sans ambiguïté, vérifiée par les tests). La session ouvre une escalade `SECURITE`, envoyée immédiatement (ADR 0008), dont la question cite fichier, ligne et règle, jamais la valeur. La spécification prévoit « PR fermée ou session `BLOQUÉE` » : la session est bloquée ; fermer la PR reste une décision du porteur.
+
+### 3. Secrets : gitleaks 8.30.1 sur les lignes ajoutées, configuration imposée
+
+- Portée : les lignes `+` du `patch` de chaque fichier (`GET /pulls/{n}/files`), réécrites à leur numéro de ligne dans un dossier temporaire, pour que gitleaks donne la bonne ligne. Si GitHub ne rend pas de patch (diff trop gros), le fichier est lu en entier à la tête de la PR. Fichier supprimé ou binaire : rien à lire.
+- Lecture du patch : quelques lignes (`controles/diff.py`, en-têtes `@@ -a,b +c,d @@`). La bibliothèque `unidiff` le ferait aussi, mais ajouter une dépendance pour lire des lignes `+` n'est pas justifié ; le code est couvert par ses tests.
+- Commande : `gitleaks dir <dossier> --config <cadence/controles/gitleaks.toml> --gitleaks-ignore-path <dossier vide> --ignore-gitleaks-allow --redact --exit-code 3 --report-format json --report-path <fichier>`. Constaté le 2026-12-08 avec gitleaks 8.30.1 : `--config` l'emporte sur un `.gitleaks.toml` déposé dans le dossier analysé, `--ignore-gitleaks-allow` ignore les commentaires `gitleaks:allow`, un fichier de configuration introuvable rend le code 1 (d'où `--exit-code 3` pour distinguer les fuites des erreurs), `--redact` remplace `Secret` et `Match` par `REDACTED`. La configuration imposée est `[extend] useDefault = true` (règles par défaut, sans exception). L'environnement du processus est réduit à `PATH` et `HOME` (pas de `GITLEAKS_CONFIG` hérité).
+- Seuls `RuleID`, `File` et `StartLine` sont gardés.
+
+### 4. Dépendances : osv-scanner 2.7.1, différence avant/après
+
+- Fichiers concernés : ceux dont le nom figure dans la liste des fichiers lus par osv-scanner (`docs/supported_languages_and_lockfiles.md` de la v2.7.1 : `uv.lock`, `pnpm-lock.yaml`, `package-lock.json`, `poetry.lock`, `Cargo.lock`, `go.mod`…).
+- Commande, une fois sur les versions de la base, une fois sur celles de la tête : `osv-scanner scan source --format json --all-packages --lockfile=:<chemin>` (« : » devant le chemin : analyseur déduit du nom, d'après `docs/scan-source.md`). `--all-packages` fait figurer tous les paquets dans le JSON (`docs/usage.md`). Codes : 0 sans vulnérabilité, 1 avec, 128 aucun paquet, le reste est une erreur (`docs/output.md`, « Return Codes »).
+- Nouvelles dépendances = paquets (écosystème, nom, version) de la tête absents de la base ; elles sont listées dans les détails du contrôle. Les vulnérabilités sont lues dans `packages[].groups[]` : `ids` et `max_severity`, score CVSS en texte, vide s'il est inconnu (`pkg/models/results.go`, `GroupInfo`). Seules celles des **nouvelles** dépendances comptent (une vulnérabilité déjà sur `main` n'est pas imputée à la passe).
+- Échec si une nouvelle dépendance a une vulnérabilité connue ; **critique** (alerte Sécurité) si `max_severity` ≥ 9,0 (seuil « Critical » des échelles CVSS v3 et v4).
+- osv-scanner interroge la base OSV (`api.osv.dev`) : le worker doit pouvoir la joindre.
+- La spécification (§ 3.7) parle d'une liste des nouvelles dépendances « dans le compte rendu » de l'agent ; le compte rendu de la session 18 n'a pas ce champ. Cadence établit lui-même la liste depuis les manifestes, ce qui ne dépend pas de la parole de l'agent. Comparer cette liste à une déclaration de l'agent est une suite proposée.
+
+### 5. Tests : artefact JUnit `junit`, sans migration
+
+- Convention : la CI du dépôt piloté publie un artefact nommé `junit` (réglable : `CADENCE_CONTROLES_ARTEFACT_JUNIT`) contenant des rapports JUnit XML. La CI de Cadence le fait désormais (`pytest --junitxml`).
+- `DepotGitHub` cherche les runs du commit (`GET /actions/runs?head_sha=`), du plus récent au plus ancien, puis leurs artefacts (`GET /actions/runs/{id}/artifacts`), et télécharge l'archive (`GET /actions/artifacts/{id}/zip`, redirection 302 suivie par githubkit ; httpx retire l'en-tête `Authorization` vers l'autre hôte, vérifié par un test). Avant = point de divergence de la branche avec `main` (comparaison), après = tête de la PR.
+- Compte : tous les `testcase`, moins ceux qui contiennent `skipped`. Un test renommé ne fait pas baisser le compte ; un test supprimé ou désactivé, si. Les tests disparus sont nommés (`classe::nom`).
+- Lecture du XML : `xml.etree.ElementTree` de la bibliothèque standard, sur une donnée non fiable. D'après la documentation de Python (« XML vulnerabilities »), il ne résout pas les entités externes et, avec expat ≥ 2.4.1, n'est vulnérable ni au « billion laughs » ni à l'explosion quadratique ; la version d'expat est vérifiée au chargement et des tests essaient les deux attaques. La taille décompressée de l'archive est plafonnée (64 Mio). `defusedxml` (0.7.1, 2021) n'apporte rien de plus ici ; `junitparser` non plus pour compter des balises.
+
+### 6. Périmètre, rapport et taille
+
+- Zones : celles de `fichiers_declares` (`docs/FORMAT-PLAN.md`), transmises par `ProjetWorkflow` à la session (`EntreeSession.zones`) puis à l'ordre de passe (`OrdreDePasse.zones`). `dossier/` = préfixe, motif à jokers = `fnmatch` (où `*` traverse aussi les `/`), sinon fichier exact. Toujours autorisé : le rapport `rapports/NN-….md` de la session. Les anciens chemins d'un renommage comptent. Le rapport de recette de la session est écarté sur une correction (il a été poussé par la recette), comme le fait déjà `evenement_de_fin` pour RG-09. Sans zone déclarée, le contrôle échoue.
+- Rapport : présent dans la PR et contenant chaque titre `## …` de `rapports/MODELE.md` lu sur `main` (casse et espaces ignorés) ; sans modèle sur `main`, les titres du modèle de Cadence.
+- Taille : lignes ajoutées plus supprimées (`additions + deletions`), fichiers de dépendances exclus (un `uv.lock` régénéré est gros sans être risqué). Plafond par défaut 5 000 (`CADENCE_CONTROLES_PLAFOND_DIFF`).
+
+### 7. Enregistrement et affichage sans migration
+
+Le bilan est enregistré dans le journal, en ajout seul, comme événement `passe.controles` (rattaché à la passe et à la session) : `reussi`, `en_echec`, `alerte_securite`, puis un objet par contrôle (`nom`, `libelle`, `reussi`, `motif`, `details`, `alerte_securite`). `PasseRepository.controles(passe_id)` le relit ; `presentation.en_markdown` le présente en français (tableau de bord à venir, issue ou commentaire GitHub). Aucune table ni migration : la session ne dépend pas de la migration 0005 de la session 08.
+
+## Conséquences
+
+- Le worker a besoin de `gitleaks` et d'`osv-scanner` (variables `CADENCE_CONTROLES_GITLEAKS` et `CADENCE_CONTROLES_OSV_SCANNER`, par défaut sur le `PATH`). Leur absence fait échouer les contrôles concernés, donc les passes : elle se voit tout de suite.
+- La CI installe les deux binaires officiels, sommes SHA-256 vérifiées, pour le job d'intégration.
+- L'agent simulé écrit sous le préfixe fixe de la première zone de la session et dépose un rapport conforme ; deux comportements nouveaux : `SECRET`, `TEST_SUPPRIME`.
+- Une CI encore en cours à la fin de la passe : artefact absent, contrôle en échec, passe relancée (même comportement que la CI non verte de `faits_passe`).
+
+## Non vérifié
+
+- osv-scanner n'a pas pu être exécuté dans l'environnement de développement de la session ; l'essai réel (`tests/integration/controles/test_outils_reels.py`) passe en CI (2026-12-08) : lecture d'un `uv.lock` minimal, paquets avant/après et vulnérabilité critique de pyyaml 5.3.
+- Permission exacte exigée pour lister et télécharger les artefacts avec un jeton d'installation (Actions en lecture d'après la documentation des Apps ; essai réel avec H01).
+- Comportement de l'API quand le patch est omis (seuil exact) : traité en lisant le fichier entier.

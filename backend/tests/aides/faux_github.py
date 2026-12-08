@@ -16,6 +16,9 @@ Ce qu'il reproduit de GitHub, d'après sa documentation :
   du blob courant (ou s'il manque l'empreinte d'un fichier existant) ;
 - **Rulesets** (simplifiés) : une fois `cadence-main` créé, seules les Apps de sa liste de
   contournement écrivent sur `main` (fusion, contenus) ; les autres reçoivent 403.
+- **Diff et artefacts** (session 16) : fichiers de PR avec `additions`, `deletions` et
+  `patch` (diff unifié), runs de CI par commit, artefacts, et téléchargement d'archive par
+  redirection (302) vers un autre hôte, comme le stockage des artefacts de GitHub.
 
 Chaque requête « cède la main » (`asyncio.sleep(0)`) : deux écritures concurrentes
 s'entrelacent comme sur le vrai service.
@@ -23,6 +26,7 @@ s'entrelacent comme sur le vrai service.
 
 import asyncio
 import base64
+import difflib
 import hashlib
 import itertools
 import json
@@ -106,6 +110,10 @@ class FausseIssue:
     commentaires: list[Json] = field(default_factory=list)
 
 
+HOTE_STOCKAGE = "stockage.exemple.test"
+"""Hôte vers lequel l'API redirige le téléchargement d'un artefact (autre origine)."""
+
+
 class Refus(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
@@ -134,6 +142,14 @@ class FauxGitHub:
         """(méthode, chemin, compte) de chaque requête authentifiée."""
         self.ecritures_main: list[tuple[str, str]] = []
         """(compte, opération) de chaque écriture sur `main`."""
+        self.runs: dict[str, list[Json]] = {}
+        """Runs de CI par commit (`head_sha`)."""
+        self.artefacts: dict[int, list[Json]] = {}
+        self.archives: dict[int, bytes] = {}
+        self.sans_patch: set[str] = set()
+        """Fichiers dont GitHub ne rend pas le patch (diff trop gros)."""
+        self.telechargements: list[httpx.Request] = []
+        """Requêtes reçues par l'hôte de stockage des artefacts."""
         self._numeros = itertools.count(1)
         self._seq = itertools.count(1)
         self.refs["main"] = self._commit(None, {"README.md": "# Projet\n"}, "porteur", "init")
@@ -174,6 +190,17 @@ class FauxGitHub:
         self.checks.setdefault(sha, []).append(
             {"name": nom, "status": statut, "conclusion": conclusion}
         )
+
+    def publier_artefact(
+        self, sha: str, archive: bytes, nom: str = "junit", expire: bool = False
+    ) -> int:
+        """Un run de CI sur le commit, avec un artefact ; renvoie l'identifiant du run."""
+        run_id = next(self._seq)
+        self.runs.setdefault(sha, []).append({"id": run_id, "head_sha": sha})
+        artefact_id = next(self._seq)
+        self.artefacts[run_id] = [{"id": artefact_id, "name": nom, "expired": expire}]
+        self.archives[artefact_id] = archive
+        return run_id
 
     def commenter(self, numero: int, auteur: str, corps: str) -> None:
         cible = self.issues.get(numero)
@@ -216,6 +243,18 @@ class FauxGitHub:
 
     async def _traiter(self, requete: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0)
+        if requete.url.host == HOTE_STOCKAGE:
+            self.telechargements.append(requete)
+            artefact = int(requete.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, content=self.archives[artefact])
+        zip_ = re.fullmatch(rf"/repos/{self.depot}/actions/artifacts/(\d+)/zip", requete.url.path)
+        if zip_:
+            try:
+                self._compte(requete)
+            except Refus as refus:
+                return httpx.Response(refus.code, json={"message": refus.message})
+            url = f"https://{HOTE_STOCKAGE}/artefacts/{zip_.group(1)}"
+            return httpx.Response(302, headers={"Location": url})
         try:
             corps = json.loads(requete.content) if requete.content else None
             statut, reponse = await self._router(requete, corps)
@@ -309,6 +348,8 @@ class FauxGitHub:
             (r"/issues/(\d+)/comments", "POST", self._post_comment),
             (r"/rulesets", "GET", self._get_rulesets),
             (r"/rulesets", "POST", self._post_ruleset),
+            (r"/actions/runs", "GET", self._list_runs),
+            (r"/actions/runs/(\d+)/artifacts", "GET", self._list_artefacts),
         ]
 
     # --- Authentification -------------------------------------------------------------
@@ -351,9 +392,37 @@ class FauxGitHub:
         propres = [s for s in self.ancetres(self.refs[branche]) if s not in dans_main]
         return list(reversed(propres))
 
-    def _fichiers(self, shas: list[str]) -> list[Json]:
+    def _fichiers(
+        self, shas: list[str], base: str | None = None, tete: str | None = None
+    ) -> list[Json]:
+        """Fichiers touchés par les commits ; avec `base` et `tete`, statut et diff unifié."""
         noms = sorted({f for s in shas for f in self.commits[s].fichiers})
-        return [{"filename": n, "status": "modified"} for n in noms]
+        if base is None or tete is None:
+            return [{"filename": n, "status": "modified"} for n in noms]
+        avant, apres = self.arbre(base), self.arbre(tete)
+        fichiers: list[Json] = []
+        for nom in noms:
+            a, b = avant.get(nom), apres.get(nom)
+            statut = "added" if a is None else "removed" if b is None else "modified"
+            diff = list(
+                difflib.unified_diff(
+                    (a or "").splitlines(), (b or "").splitlines(), lineterm="", n=0
+                )
+            )[2:]
+            entree: Json = {
+                "filename": nom,
+                "status": statut,
+                "additions": sum(ligne.startswith("+") for ligne in diff),
+                "deletions": sum(ligne.startswith("-") for ligne in diff),
+            }
+            if nom not in self.sans_patch:
+                entree["patch"] = "\n".join(diff)
+            fichiers.append(entree)
+        return fichiers
+
+    def base_commune(self, branche: str) -> str:
+        dans_main = set(self.ancetres(self.refs["main"]))
+        return next(s for s in self.ancetres(self.refs[branche]) if s in dans_main)
 
     @staticmethod
     def _page(elements: list[Any], params: dict[str, str]) -> list[Any]:
@@ -386,7 +455,7 @@ class FauxGitHub:
         propres = propres[: propres.index(commun)]
         return 200, {
             "merge_base_commit": {"sha": commun},
-            "files": self._fichiers(propres),
+            "files": self._fichiers(propres, commun, sha_tete),
             "commits": [{"sha": s} for s in reversed(propres)],
         }
 
@@ -410,7 +479,10 @@ class FauxGitHub:
 
     async def _pr_files(self, _c: str, _b: Any, params: Any, numero: str) -> tuple[int, Any]:
         pr = self._pr(numero)
-        return 200, self._page(self._fichiers(self._commits_branche(pr.branche)), params)
+        fichiers = self._fichiers(
+            self._commits_branche(pr.branche), self.base_commune(pr.branche), self.refs[pr.branche]
+        )
+        return 200, self._page(fichiers, params)
 
     async def _pr_commits(self, _c: str, _b: Any, params: Any, numero: str) -> tuple[int, Any]:
         pr = self._pr(numero)
@@ -466,8 +538,21 @@ class FauxGitHub:
         etat = "success" if all(s["state"] == "success" for s in statuts) else "failure"
         return 200, {"state": etat if statuts else "pending", "total_count": len(statuts)}
 
+    async def _list_runs(self, _c: str, _b: Any, params: dict[str, str]) -> tuple[int, Any]:
+        runs = self.runs.get(params.get("head_sha", ""), [])
+        return 200, {"total_count": len(runs), "workflow_runs": self._page(runs, params)}
+
+    async def _list_artefacts(self, _c: str, _b: Any, params: Any, run: str) -> tuple[int, Any]:
+        artefacts = [
+            a
+            for a in self.artefacts.get(int(run), [])
+            if a["name"] == params.get("name", a["name"])
+        ]
+        return 200, {"total_count": len(artefacts), "artifacts": self._page(artefacts, params)}
+
     async def _get_contents(self, _c: str, _b: Any, params: Any, chemin: str) -> tuple[int, Any]:
-        arbre = self.arbre(self.refs[params.get("ref", "main")])
+        ref = params.get("ref", "main")
+        arbre = self.arbre(self.refs.get(ref, ref))
         if chemin in arbre:
             contenu = arbre[chemin]
             return 200, {

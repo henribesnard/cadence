@@ -35,7 +35,7 @@ Ce document permet au porteur de projet de créer les deux Apps et le dépôt ba
    | Issues | Read and write | Labels, commentaires, issues d'escalade |
    | Metadata | Read-only | Obligatoire (imposé par GitHub) |
    | Pull requests | Read and write | Lire et fusionner les PR, les sortir du brouillon |
-   | Actions | Read-only | Lire les exécutions de workflow (`workflow_run`) |
+   | Actions | Read-only | Lire les exécutions de workflow (`workflow_run`) et télécharger l'artefact JUnit `junit` (contrôle RG-08, session 16) |
 
 4. **Subscribe to events** (visible seulement si le webhook est actif) : `Check run`, `Check suite`, `Issue comment`, `Issues`, `Pull request`, `Pull request review`, `Push`, `Workflow run`.
 5. **Where can this GitHub App be installed?** : **Only on this account**.
