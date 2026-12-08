@@ -14,7 +14,10 @@ global croissant : l'ordre réel des opérations reste lisible dans `journal`.
 
 import hashlib
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
 
 SUFFIXE_RAPPORT_RECETTE = ".recette.md"
 
@@ -65,35 +68,6 @@ class Branche:
     def fichiers(self) -> tuple[str, ...]:
         """Fichiers modifiés par la branche (diff de la PR), sans doublon, triés."""
         return tuple(sorted({f for c in self.commits for f in c.fichiers}))
-
-
-@dataclass(frozen=True)
-class FaitsPasse:
-    """Faits lus sur le dépôt à la fin d'une passe (`spec` § 2.5)."""
-
-    pr_presente: bool
-    pr_numero: int | None
-    ci_verte: bool
-    rapport_present: bool
-    fichiers_branche: tuple[str, ...]
-    fichiers_passe: tuple[str, ...]
-    nb_tests_avant: int
-    nb_tests_apres: int
-    non_verifies_pr: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class FaitsFusion:
-    """Faits revérifiés juste avant la fusion (RG-04)."""
-
-    ci_verte: bool
-    verdict_sur_dernier_commit_de_code: bool
-    rapports_presents: bool
-    conflit: bool
-
-
-class FichierExistant(ValueError):
-    """Le fichier existe déjà sur `main` avec un autre contenu."""
 
 
 class BrancheInconnue(KeyError):
@@ -185,9 +159,20 @@ class FauxDepot:
     def marquer_conflit(self, nom: str, conflit: bool = True) -> None:
         self.branche(nom).conflit = conflit
 
-    def fusionner(self, nom: str) -> str:
-        """Fusion par squash dans `main` (idempotent) ; renvoie l'empreinte du commit."""
+    def tete(self, nom: str) -> str:
+        """Empreinte de la tête de la branche (son point de départ si elle n'a aucun commit)."""
         branche = self.branche(nom)
+        return branche.commits[-1].sha if branche.commits else branche.base
+
+    def fusionner(self, nom: str, sha: str | None = None) -> str:
+        """Fusion par squash dans `main` (idempotent) ; renvoie l'empreinte du commit.
+
+        Comme GitHub (`spec` § 3.6) : si `sha` est donné et que la tête de la branche a changé
+        depuis, la fusion est refusée (`FusionRefusee`) et rien n'est fusionné.
+        """
+        branche = self.branche(nom)
+        if branche.sha_fusion is None and sha is not None and sha != self.tete(nom):
+            raise FusionRefusee("tete_modifiee", f"tête attendue {sha[:7]}")
         if branche.sha_fusion is None:
             sequence = self._suivant("fusion", nom)
             branche.fusionnee = True
@@ -211,6 +196,14 @@ class FauxDepot:
             self.sha_main = self._sha("main", sequence, chemin)
             self._commits_fichiers[chemin] = self.sha_main
         return self._commits_fichiers[chemin]
+
+    def remplacer_sur_main(self, chemin: str, contenu: str) -> str:
+        """Réécrit un fichier de `main` (journal) ; renvoie l'empreinte du commit."""
+        sequence = self._suivant("commit-main", chemin)
+        self.fichiers_main[chemin] = contenu
+        self.sha_main = self._sha("main", sequence, chemin)
+        self._commits_fichiers[chemin] = self.sha_main
+        return self.sha_main
 
     # --- Lectures (faits) ---------------------------------------------------------------
 
@@ -243,4 +236,76 @@ class FauxDepot:
             rapports_presents=any(_est_rapport(f, numero, False) for f in branche.fichiers)
             and any(_est_rapport(f, numero, True) for f in branche.fichiers),
             conflit=branche.conflit,
+            sha_tete=self.tete(nom),
         )
+
+
+class DepotSimule:
+    """Le faux dépôt derrière l'interface asynchrone `Depot` des activités (simulation)."""
+
+    def __init__(self, depot: FauxDepot) -> None:
+        self.depot = depot
+
+    async def preparer_branche(self, branche: str) -> str:
+        return self.depot.creer_branche(branche).base
+
+    async def tete(self, branche: str) -> str | None:
+        return self.depot.tete(branche) if branche in self.depot.branches else None
+
+    async def faits_passe(
+        self, branche: str, numero: str, passe_id: uuid.UUID, tete_avant: str | None = None
+    ) -> FaitsPasse:
+        # Le faux dépôt marque chaque commit de sa passe : `tete_avant` est inutile ici.
+        return self.depot.faits_passe(branche, numero, passe_id)
+
+    async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
+        return self.depot.faits_fusion(branche, numero)
+
+    async def passer_pr_prete(self, branche: str) -> None:
+        self.depot.passer_pr_prete(branche)
+
+    async def fusionner(self, branche: str, sha: str | None, titre: str) -> str:
+        return self.depot.fusionner(branche, sha)
+
+    async def ci_main_verte(self) -> bool:
+        return self.depot.ci_main_verte
+
+    async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
+        prefixe = dossier.rstrip("/") + "/"
+        return {c: t for c, t in self.depot.fichiers_main.items() if c.startswith(prefixe)}
+
+    async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:
+        return self.depot.ecrire_sur_main(chemin, contenu)
+
+    async def modifier_sur_main(
+        self, chemin: str, transformer: Callable[[str | None], str], message: str
+    ) -> str | None:
+        avant = self.depot.fichiers_main.get(chemin)
+        apres = transformer(avant)
+        if apres == avant:
+            return None
+        return self.depot.remplacer_sur_main(chemin, apres)
+
+
+def depots_simules(depot: FauxDepot) -> Callable[[str], DepotSimule]:
+    """Le même faux dépôt pour tous les projets (simulation, tests)."""
+    simule = DepotSimule(depot)
+
+    def depots(_nom: str) -> DepotSimule:
+        return simule
+
+    return depots
+
+
+__all__ = [
+    "SUFFIXE_RAPPORT_RECETTE",
+    "BrancheInconnue",
+    "Commit",
+    "DepotSimule",
+    "FaitsFusion",
+    "FaitsPasse",
+    "FauxDepot",
+    "FichierExistant",
+    "FusionRefusee",
+    "depots_simules",
+]

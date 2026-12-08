@@ -42,7 +42,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🟡 En recette | #13 |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | #13 |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -62,9 +62,9 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ⬜ À faire | |
+| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ✅ Fusionnée | #14 |
 | 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
-| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
+| 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | 🔵 En cours | |
 
 ## Phase D — Agents (sessions 17 à 21)
 
@@ -196,6 +196,11 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | 56044a1, 6b2205d, 559466c, d611629, e73381a, b33f786, #13 | terminée | Domaine `budgets` (Decimal) : plafonds total, mensuel, par accès (`cle_api` en euros, `abonnement` en quotas) et par passe, seuils 80/100 %, estimation par médiane ; RG-07 sur toutes les enveloppes (rien ne démarre à 100 %, accès épuisé seul bloqué) ; une escalade Budget par seuil (journal, sans doublon) ; passe au-delà de son plafond arrêtée et en échec ; ligne `cout` par passe ; grille tarifaire datée sans tarif inventé ; migration 0005 chaînée après la 0004 de S-18 et ADR 0011 (numérotation du pilote : **fusionner #9 avant #13**, CI `integration` de #13 rouge d'ici là) ; S-08 + S-18 vérifiées ensemble en local. 744 tests verts en local (bac à sable S-15 non jouable : Docker Hub 429). | [rapport](rapports/08-budgets-couts.md) |
+| 2 | 2026-12-08 02:05 | Mise à jour (correction n° 1) | Claude Code / CLOUD | 68b27eb, 1a8817c, #13 | terminée | `main` intégrée après la fusion de S-18 (#9) : conflits de juxtaposition résolus en gardant les deux côtés, une seule tête Alembic (0005 sur 0004), `alembic check` propre ; aucun code de S-08 modifié au-delà de la résolution. 827 tests verts en local, CI 6/6 verte sur 1a8817c, PR fusionnable. | [rapport](rapports/08-budgets-couts.md) |
+| 2 | 2026-12-08 02:15 | Recette n° 1 | Claude Code / CLOUD | #13 (1a8817c), 94a417e | REFUSÉE | **B1 bloquant** : garde RG-07 contournée. Une session qui change d'état pendant un tour d'ordonnancement est estimée à 0 € (repli sur `SessionPlanifiee.cout_estime_passe_eur`) et sa passe part malgré une marge insuffisante (2 passes lancées pour un budget de 1 € et une estimation de 2 €). Conformes : 4 critères, arrêt à 100 %, une escalade immédiate par seuil (rejeu et redémarrage compris), changement de seuil, plafond à 0, clé d'API et abonnement, `Decimal`, Alembic à une tête 0005 ; 827 tests, CI 6/6. Réserves : R1 format français des montants, R2 estimation par défaut non signalée, R3 journal des seuils non masqué, R4 docstring `secret_ref`. | [rapport](rapports/08-budgets-couts.recette.md) |
+| 3 | 2026-12-08 02:24 | Correction n° 1 | Claude Code / CLOUD | 377a143, #13 | terminée | B1 corrigé : une estimation ne vaut que pour la passe (type, agent) estimée, sinon la session ne part pas et un nouveau tour suit (`Decision.a_estimer`) ; champ `SessionPlanifiee.cout_estime_passe_eur` (0 €) supprimé ; escalade Budget « marge insuffisante » quand un plafond non atteint bloque une passe ; scénario de la recette (1 €, défaut 2 €) testé : aucune passe, une escalade (contre-épreuve : échoue avec le repli à 0 €). R1 montants en français, R2 source de l'estimation journalisée, R3 noms d'accès et journal des seuils masqués, R4 docstring. 838 tests verts en local, CI 6/6 verte sur 377a143, PR fusionnable. | [rapport](rapports/08-budgets-couts.md) |
+| 3 | 2026-12-08 06:43 | Recette n° 2 | Claude Code / CLOUD | #13 (377a143), 398a29e, 145fa87 | VALIDÉE AVEC RÉSERVES | B1 corrigé : scénario exact rejoué, 0 passe et 0 créneau, refus journalisés avec leur source (`DEFAUT_GRILLE`) ; contre-épreuve : avec le repli à 0 € remis, le test échoue. En cours de projet, aucun créneau à 0 € ; rejeu déterministe. R1 à R4 levés (format français, source de l'estimation, masquage avant le calcul des clés sans casser le dédoublonnage, docstring). Escalade « marge insuffisante » documentée, dédoublonnée (redémarrage compris), testée et conforme au § 4.4. 838 tests, CI 6/6, une seule tête Alembic 0005. **Fusion différée** : S-14 (#14) fusionnée pendant la recette, d'où des conflits sur 7 fichiers (`config.py`, `pilotage/*`, `tests/aides/pilotage.py`) ; passe de mise à jour requise (intégrer `main`), puis recette d'intégration. Réserves : R5 l'escalade « marge » ne cite que les sessions bloquées à son émission ; R6 un relèvement encore insuffisant ne déclenche pas de nouvelle escalade. | [rapport](rapports/08-budgets-couts.recette.md) |
+| 4 | 2026-12-08 06:51 | Mise à jour (correction n° 2) | Claude Code / CLOUD | #13 | en cours | Intégration de `main` après la fusion de S-14 (#14). | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
@@ -208,6 +213,14 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 10:40 | Recette n° 2 | Claude Code / CLOUD | #5 (f5ade00), 6408dee | VALIDÉE AVEC RÉSERVES | Conflit résolu sans régression (job `integration` intact, ADR web en 0005) ; clone propre : lint, typage, 64 Vitest, build, 59 Playwright verts ; CI 6/6 verte. D6 et typographie levées ; D1 à D5 restent des suites. | [rapport](rapports/10-design-maquettes.recette.md) |
 | — | 2026-12-07 10:46 | Fusion | Claude Code / CLOUD (agent de recette) | #5 → 0a0aef9 (squash) | fusionnée | PR #5 fusionnée. H05 déjà levé ; S-11 attend encore S-09. Suites : D1 à D5 ; supprimer la branche `captures/10-design-maquettes` (H05 levé). | [rapport](rapports/10-design-maquettes.recette.md) |
 
+### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-08 02:05 | Développement | Claude Code / CLOUD | c843cc3, 38f8c0e, 1adac11, 355ca2e, #14 | terminée | Client GitHub App sur githubkit (deux identités, jetons renouvelés), webhooks HMAC idempotents par identifiant de workflow Temporal et convertis en signaux, `/choix` avec liste blanche, réconciliation toutes les 10 min, fusion squash avec la tête vérifiée (refus sans dégât), journal `[ROADMAP]` et décisions sous verrou consultatif PostgreSQL, rulesets, faux serveur GitHub, `docs/GITHUB-APPS.md`, ADR 0012 ; aucune migration. 845 tests hors bac à sable, couverture 95 %. H01 non levé : essai réel hors périmètre. | [rapport](rapports/14-integration-github.md) |
+| 1 | 2026-12-08 06:38 | Recette n° 1 | Claude Code / CLOUD | #14 (355ca2e), b1ebe28 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement neuf : 68 tests sur faux serveur GitHub + 10 d'intégration (PostgreSQL, Temporal réels), suite 849 verts, couverture 98 %, CI 6/6 ; 23 essais de sécurité de la recette (9 signatures fausses → 401, rejeu sans effet, identifiants malformés, liste blanche `/choix`, issue usurpée, CI non verte, tête modifiée → 409 sans dégât, aucun jeton journalisé). Réserves mineures : R1 `repr(IdentiteApp)` montre la clé privée, R2 `fusionner` accepte `sha=None`, R3 `GITHUB-APPS.md` (secret de webhook de test, Administration retirable), R4 description de configuration perdue, R5 commentaire `/choix` refusé possible en double, R6 jeton révoqué avant expiration (essai H01). | [rapport](rapports/14-integration-github.recette.md) |
+| — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #14 → 7ef2e90 (squash) | fusionnée | PR #14 fusionnée ; session 16 débloquée (22 attend encore 21). Trou provisoire ADR 0011 sur `main` (S-08, #13, non fusionnée). Suites : R1 à R5 ; R6 et non vérifiés à l'essai réel (H01, S-26) ; uv 0.13 à installer dans l'environnement cloud ; httpx2 ; suites de la PR (S-04, S-09, S-16, S-19/20, S-22, S-25). | [rapport](rapports/14-integration-github.recette.md) |
+
 ### S-15 — Runner de passes et proxy de sortie
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
@@ -218,6 +231,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-08 01:28 | Recette n° 2 | Claude Code / CLOUD | #10 (c0f8d85), bde8c09 | VALIDÉE AVEC RÉSERVES | R1 levée (8 attaques en clair : port 80, majuscules, point final, HTTP dans un tunnel 80 et 443, `Host` croisé → 403 ; domaine sans secret toujours joignable, HTTPS reçoit le secret) ; R2 levée (aucun conflit, ADR 0009, pas de migration) ; R3 levée (`flock`, test à 4 runners) ; R4 justifiée (ADR 0009 § 6). 16 attaques de la recette n° 1 toujours en échec ; 701 tests, couverture `bac_a_sable` 97 %, CI 6/6. Réserves : S-18 prend l'ADR 0010 ; rootless non vérifié. | [rapport](rapports/15-bac-a-sable.recette.md) |
 | — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #10 → 526eb3b (squash) | fusionnée | PR #10 fusionnée. Aucune session débloquée seule : 17 attend 08, 19 et 20 attendent 18. Suites : ADR 0010 pour S-18, essai rootless (27), téléchargement de l'image de passe absente, refus des adresses privées résolues par un domaine autorisé, activité Temporal appelant le runner (19, 20). | [rapport](rapports/15-bac-a-sable.recette.md) |
 
+
+### S-16 — Contrôles après passe
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-08 06:50 | Développement | Claude Code / CLOUD | — | en cours | | |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 

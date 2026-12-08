@@ -191,7 +191,11 @@ class ProjetWorkflow:
         """
         entree = self._entree
         ci_main_verte: bool = await workflow.execute_activity(
-            "ci_main_verte", start_to_close_timeout=COURTE, retry_policy=RELANCES, result_type=bool
+            "ci_main_verte",
+            entree.depot,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+            result_type=bool,
         )
         budget = await self._lire_budget()
         await self._surveiller_seuils(budget)

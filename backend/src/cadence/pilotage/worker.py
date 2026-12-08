@@ -8,7 +8,7 @@ avec le code 2 et un message qui la nomme. SIGINT ou SIGTERM arrêtent propremen
 import asyncio
 import signal
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -21,7 +21,10 @@ from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.domaine.budgets import GrilleTarifaire
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.client import DepotGitHub, IdentiteApp, creer_client
+from cadence.github.depot import Depot
+from cadence.github.faux_depot import FauxDepot, depots_simules
+from cadence.github.journal import VerrouProjet
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
@@ -30,6 +33,12 @@ from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
+from cadence.pilotage.github import (
+    ActivitesGitHub,
+    LivraisonGitHubWorkflow,
+    ParametresGitHub,
+    ReconciliationWorkflow,
+)
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.session import SessionWorkflow
@@ -41,6 +50,8 @@ WORKFLOWS: Sequence[type] = (
     PasseWorkflow,
     EscaladeWorkflow,
     RecapitulatifWorkflow,
+    LivraisonGitHubWorkflow,
+    ReconciliationWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -57,20 +68,57 @@ async def connecter(configuration: Configuration) -> Client:
 
 def activites_du_pilotage(
     fabrique: async_sessionmaker[AsyncSession],
-    depot: FauxDepot,
+    depots: Callable[[str], Depot],
     adaptateurs: Mapping[str, AdaptateurAgent],
     notifieur: Notifieur,
     parametres: ParametresCourriel,
     grille: GrilleTarifaire,
+    github: ActivitesGitHub | None = None,
 ) -> list[Any]:
-    """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels."""
+    """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
+    GitHub.
+
+    `depots` donne le dépôt d'un projet d'après son nom (`owner/repo`) : faux dépôt en
+    simulation (`depots_simules`), GitHub sinon (`depots_github`). Les écritures sur `main`
+    (journal, décisions) sont sérialisées par le verrou consultatif du projet.
+    """
+    verrou = VerrouProjet(fabrique)
     return [
         *ActivitesPersistance(fabrique).toutes(),
         *ActivitesBudget(fabrique, grille, parametres.secrets).toutes(),
-        *ActivitesDepot(depot).toutes(),
+        *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
-        *ActivitesEscalade(fabrique, depot, notifieur, parametres).toutes(),
+        *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou).toutes(),
+        *(github.toutes() if github is not None else []),
     ]
+
+
+def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
+    """Dépôts GitHub des projets, vus par l'App « Orchestrateur » (un client par dépôt)."""
+    assert configuration.github_actif  # noqa: S101 (vérifié par l'appelant)
+    identite = IdentiteApp(
+        app_id=configuration.github_orch_app_id or 0,
+        cle_privee=(
+            configuration.github_orch_private_key.get_secret_value()
+            if configuration.github_orch_private_key
+            else ""
+        ),
+        installation_id=configuration.github_orch_installation_id or 0,
+        login=configuration.github_orch_login or "",
+    )
+    cache: dict[str, DepotGitHub] = {}
+
+    def depots(nom: str) -> DepotGitHub:
+        if nom not in cache:
+            cache[nom] = DepotGitHub(
+                nom,
+                creer_client(identite, nom, base_url=configuration.github_api_url),
+                login_orchestrateur=identite.login,
+                login_agents=configuration.github_agents_login or "",
+            )
+        return cache[nom]
+
+    return depots
 
 
 ARRET_GRACIEUX = timedelta(seconds=10)
@@ -100,17 +148,34 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
-    # Jusqu'aux sessions 14 (GitHub) et 19-20 (agents réels), le seul adaptateur est
-    # `simule`, sur un faux dépôt en mémoire du processus.
+    # Jusqu'aux sessions 19-20 (agents réels), le seul adaptateur est `simule`, qui pousse
+    # dans un faux dépôt en mémoire du processus. Avec une App « Orchestrateur » configurée,
+    # les activités de dépôt, la réception des webhooks et la réconciliation passent par
+    # GitHub (session 14).
+    fabrique = fabrique_de_sessions(moteur)
     depot = FauxDepot()
+    depots: Callable[[str], Depot] = depots_simules(depot)
+    github: ActivitesGitHub | None = None
+    if configuration.github_actif:
+        depots_reels = depots_github(configuration)
+        depots = depots_reels
+        github = ActivitesGitHub(
+            fabrique,
+            client,
+            depots_reels,
+            ParametresGitHub(
+                configuration.github_orch_login or "", configuration.auteurs_autorises
+            ),
+        )
     notifieur = NotifieurSmtp(configuration)
     activites = activites_du_pilotage(
-        fabrique_de_sessions(moteur),
-        depot,
+        fabrique,
+        depots,
         {AdaptateurSimule.nom: AdaptateurSimule(depot)},
         notifieur,
         ParametresCourriel.depuis(configuration),
         grille,
+        github,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

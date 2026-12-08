@@ -6,13 +6,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from aides.pilotage import SessionJouet, creer_projet
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse
 from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Evenement, Jalon, Session, SessionJalon
 from cadence.pilotage.activites import (
@@ -23,11 +24,14 @@ from cadence.pilotage.activites import (
 )
 from cadence.pilotage.types import (
     CloturePasse,
+    DemandeFusion,
     DemandePrompt,
     EcritureEvenement,
     EcritureTransition,
+    LectureFaitsFusion,
     LecturePlan,
     OuverturePasse,
+    RefBranche,
     SessionPlanifiee,
     SuiviPasse,
 )
@@ -148,15 +152,37 @@ async def test_suivre_passe_avec_battements() -> None:
 
 async def test_activites_du_depot() -> None:
     depot = FauxDepot()
-    activites = ActivitesDepot(depot)
-    assert await activites.ci_main_verte()
-    base = await activites.preparer_branche("session/01")
+    activites = ActivitesDepot(depots_simules(depot))
+    d = "exemple/jouet"
+    assert await activites.ci_main_verte(d)
+    base = await activites.preparer_branche(RefBranche(d, "session/01"))
     assert base == depot.sha_main
+    assert await activites.tete_branche(RefBranche(d, "session/01")) == base
+    assert await activites.tete_branche(RefBranche(d, "session/02")) is None
     depot.pousser("session/01", "dev", ("src/a.py",))
-    await activites.passer_pr_prete("session/01")
+    await activites.passer_pr_prete(RefBranche(d, "session/01"))
     assert depot.branche("session/01").pr_prete
-    sha = await activites.fusionner("session/01")
+    faits = await activites.faits_fusion(LectureFaitsFusion("session/01", "01", d))
+    assert faits.sha_tete == depot.tete("session/01")
+    sha = await activites.fusionner(DemandeFusion("session/01", faits.sha_tete, "[S-01] x", d))
     assert depot.sha_main == sha
+
+
+async def test_fusion_refusee_si_la_tete_a_change() -> None:
+    """Un commit arrive entre la vérification et la fusion : refus non relançable, rien fusionné."""
+    depot = FauxDepot()
+    activites = ActivitesDepot(depots_simules(depot))
+    depot.pousser("session/01", "dev", ("src/a.py",))
+    verifie = depot.tete("session/01")
+    depot.pousser("session/01", "dev", ("src/b.py",))
+    avant = depot.sha_main
+    with pytest.raises(ApplicationError) as erreur:
+        await activites.fusionner(DemandeFusion("session/01", verifie, "[S-01] x", "d/d"))
+    assert erreur.value.type == "FusionRefusee"
+    assert erreur.value.non_retryable
+    assert erreur.value.details == ("tete_modifiee",)
+    assert depot.sha_main == avant
+    assert not depot.branche("session/01").fusionnee
 
 
 async def test_rendre_prompt() -> None:

@@ -1,7 +1,7 @@
 """Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -14,7 +14,8 @@ from temporalio.worker import Worker
 
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
 from cadence.domaine.budgets import GrilleTarifaire
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.depot import Depot
+from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe, Projet, Session
@@ -109,6 +110,8 @@ class Banc:
         default_factory=lambda: GrilleTarifaire(date(2026, 12, 7), Decimal("0.10"))
     )
     """Grille d'essai : toute passe sans historique est estimée à 0,10 €."""
+    depots: Callable[[str], Depot] | None = None
+    """Dépôts des projets ; par défaut le faux dépôt du banc (`depots_simules`)."""
 
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
@@ -119,7 +122,7 @@ class Banc:
     def worker(self) -> Worker:
         activites = activites_du_pilotage(
             self.fabrique,
-            self.depot,
+            self.depots or depots_simules(self.depot),
             {AdaptateurSimule.nom: self.adaptateur},
             self.notifieur,
             self.parametres,

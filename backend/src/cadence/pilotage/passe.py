@@ -32,7 +32,7 @@ from temporalio.common import RetryPolicy
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
     from cadence.domaine.budgets import montant_fr, plafond_passe_depasse
-    from cadence.github.faux_depot import FaitsPasse
+    from cadence.github.faits import FaitsPasse
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.types import (
         CloturePasse,
@@ -42,6 +42,7 @@ with workflow.unsafe.imports_passed_through():
         IssuePasse,
         LectureFaitsPasse,
         OuverturePasse,
+        RefBranche,
         SuiviPasse,
     )
     from cadence.prompts.gabarits import PromptRendu
@@ -115,6 +116,15 @@ class PasseWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        # Tête de la branche avant que l'agent ne pousse : les fichiers de la passe sont le
+        # diff depuis elle (GitHub ; le faux dépôt marque lui-même les commits de sa passe).
+        tete_avant: str | None = await workflow.execute_activity(
+            "tete_branche",
+            RefBranche(ordre.depot, ordre.branche),
+            result_type=str | None,  # type: ignore[arg-type]
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
         poignee: PoigneePasse = await workflow.execute_activity(
             "demarrer_passe",
             args=[entree.adaptateur, ordre],
@@ -161,7 +171,9 @@ class PasseWorkflow:
             return IssuePasse(Issue.ECHEC, resultat=resultat, motif=motif)
         faits = await workflow.execute_activity(
             "faits_passe",
-            LectureFaitsPasse(ordre.branche, ordre.session_numero, ordre.passe_id),
+            LectureFaitsPasse(
+                ordre.branche, ordre.session_numero, ordre.passe_id, tete_avant, ordre.depot
+            ),
             result_type=FaitsPasse,
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
