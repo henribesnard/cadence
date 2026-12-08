@@ -31,7 +31,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
-    from cadence.domaine.budgets import plafond_passe_depasse
+    from cadence.domaine.budgets import montant_fr, plafond_passe_depasse
     from cadence.github.faux_depot import FaitsPasse
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.types import (
@@ -202,9 +202,10 @@ class PasseWorkflow:
 
     @staticmethod
     def _motif_plafond(depense: Decimal, entree: EntreePasse) -> str:
+        plafond = entree.plafond_passe_eur or Decimal(0)
         return (
-            f"plafond de la passe dépassé : {depense:f} € dépensés pour "
-            f"{entree.plafond_passe_eur:f} € autorisés"
+            f"plafond de la passe dépassé : {montant_fr(depense)} dépensés pour "
+            f"{montant_fr(plafond)} autorisés"
         )
 
     async def _annuler(self, poignee: PoigneePasse) -> None:

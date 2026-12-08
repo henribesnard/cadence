@@ -131,13 +131,13 @@ async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
     assert sorted(etats_bloque.values()) == ["FUSIONNEE", "PRETE"]
     # 80 % puis 100 % : une escalade chacun, malgré les dizaines de tours suivants.
     assert [e.question for e in escalades] == [
-        "80 % du plafond total du projet atteint : que faire ?",
-        "100 % du plafond total du projet atteint : que faire ?",
+        "80\u202f% du plafond total du projet atteint : que faire ?",
+        "100\u202f% du plafond total du projet atteint : que faire ?",
     ]
     assert journal.count("budget.seuil_franchi") == 2
     assert "budget.lancements_refuses" in journal
     assert escalades[1].options == [
-        "Relever la limite (0.20 € aujourd'hui)",
+        "Relever la limite (0,20\u00a0€ aujourd'hui)",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     ]
     # Les escalades Budget ne suspendent pas le projet : la limite relevée suffit.
@@ -252,7 +252,7 @@ async def test_quota_d_abonnement_et_budget_en_euros_coexistent(
     ]
     assert {c.fournisseur for c, _ in lignes} == {"mistral"}
     # Le quota passe d'un coup de 0 à 100 % : seuils 80 % et 100 %, une escalade chacun.
-    assert [e.question.split(" du ")[0] for e in escalades] == ["80 %", "100 %"]
+    assert [e.question.split(" du ")[0] for e in escalades] == ["80\u202f%", "100\u202f%"]
     escalade = escalades[1]
     assert "quota « requetes » de l'abonnement « vibe »" in escalade.question
     assert "Basculer sur un autre accès (studio)" in escalade.options
@@ -277,3 +277,81 @@ async def test_reglages_incoherents_refuses_sans_relance(
     assert erreur.value.non_retryable
     with pytest.raises(BudgetIncoherent, match="introuvable"):
         await activites.etat_budget(replace(lecture, projet_id=uuid7()))
+
+
+async def test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Correction n° 1, B1 : scénario exact de la recette n° 1.
+
+    Deux sessions indépendantes deviennent `PRETE` pendant le premier tour ; plafond total
+    1 €, aucun modèle dans la grille et estimation par défaut 2 €. Aucune passe ne doit
+    partir (0 + 2 € > 1 €), et le porteur reçoit une escalade Budget, une seule.
+    """
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D(1))
+    banc = Banc(env.client, fabrique, grille=GrilleTarifaire(date(2026, 12, 7), D(2)))
+    async with banc.worker():
+        await banc.demarrer(projet_id, organisation)
+
+        async def deux_pretes() -> bool:
+            return sorted((await etats_sessions(fabrique, projet_id)).values()) == [
+                "PRETE",
+                "PRETE",
+            ]
+
+        await attendre(deux_pretes)
+        await laisser_tourner(env, heures=1)
+        liste = await passes(fabrique, projet_id)
+        escalades = await escalades_budget(fabrique, projet_id)
+        journal = await evenements(fabrique, projet_id)
+        creneaux = [
+            e
+            for _, e in journal
+            if e.type == "session.transition"
+            and (e.donnees.get("evenement") or {}).get("type") == "CreneauLibre"
+        ]
+
+    assert liste == []
+    assert banc.adaptateur.lancements() == []
+    # Aucun créneau n'a même été accordé : l'ordonnancement a tout refusé en amont.
+    assert creneaux == []
+    refus = [e.donnees for _, e in journal if e.type == "budget.lancements_refuses"]
+    assert refus
+    assert {s for r in refus for s in r["sessions"]} == {"01", "02"}
+    # R2 : la source de l'estimation est dite (valeur par défaut de la grille).
+    assert {
+        (n, d["montant_eur"], d["source"]) for r in refus for n, d in r["estimations"].items()
+    } == {("01", "2", "DEFAUT_GRILLE"), ("02", "2", "DEFAUT_GRILLE")}
+    [escalade] = escalades
+    assert escalade.question == (
+        "Marge du plafond total du projet insuffisante pour lancer une passe : que faire ?"
+    )
+    assert "Il reste 1,00\u00a0€ sur 1,00\u00a0€" in (escalade.contexte or "")
+    # La 02, devenue PRETE pendant le premier tour, n'est estimée qu'au tour suivant : la marge
+    # de cette enveloppe est déjà signalée, pas de seconde escalade.
+    assert "Prochaine passe estimée jusqu'à 2,00\u00a0€ (session(s) 01" in (escalade.contexte or "")
+    franchis = [e.donnees for _, e in journal if e.type == "budget.seuil_franchi"]
+    assert [d["seuil"] for d in franchis] == ["marge"]
+
+
+async def test_estimation_par_defaut_journalisee_au_lancement(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """R2 : une passe lancée sur l'estimation par défaut le dit dans le journal."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS[:1])
+    banc = Banc(env.client, fabrique)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await asyncio.wait_for(handle.result(), DELAI_MAX)
+    journal = [e.donnees for _, e in await evenements(fabrique, projet_id)]
+    par_defaut = [
+        d
+        for (_, e), d in zip(await evenements(fabrique, projet_id), journal, strict=True)
+        if e.type == "budget.estimation_par_defaut"
+    ]
+    # Développement puis recette : deux agents jamais vus, estimés par la grille.
+    assert [(d["session"], d["type_passe"], d["source"]) for d in par_defaut] == [
+        ("01", "DEVELOPPEMENT", "DEFAUT_GRILLE"),
+        ("01", "RECETTE", "DEFAUT_GRILLE"),
+    ]

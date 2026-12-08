@@ -66,7 +66,7 @@ def activites_du_pilotage(
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels."""
     return [
         *ActivitesPersistance(fabrique).toutes(),
-        *ActivitesBudget(fabrique, grille).toutes(),
+        *ActivitesBudget(fabrique, grille, parametres.secrets).toutes(),
         *ActivitesDepot(depot).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesEscalade(fabrique, depot, notifieur, parametres).toutes(),

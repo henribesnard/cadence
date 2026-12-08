@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
-from cadence.domaine.budgets import Acces, Enveloppe, TexteEscaladeBudget
+from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
@@ -64,7 +64,6 @@ class SessionPlanifiee:
     dependances: tuple[str, ...] = ()
     fichiers: tuple[str, ...] = ()
     jalons_leves: bool = True
-    cout_estime_passe_eur: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -452,8 +451,9 @@ class EtatBudget:
     enveloppes: tuple[Enveloppe, ...] = ()
     acces: tuple[Acces, ...] = ()
     plafond_passe_eur: Decimal | None = None
-    estimations: dict[str, Decimal] = field(default_factory=dict)
-    """Coût estimé de la prochaine passe, par numéro de session."""
+    estimations: dict[str, Estimation] = field(default_factory=dict)
+    """Coût estimé de la prochaine passe, par numéro de session, avec sa source et la passe
+    (type, modèle) pour laquelle il a été calculé."""
     acces_des_sessions: dict[str, str] = field(default_factory=dict)
     """Accès consommé par la prochaine passe, par numéro de session (absent : aucun)."""
     alertes: tuple[AlerteBudget, ...] = ()

@@ -38,7 +38,8 @@ class SessionPlan:
     fichiers: tuple[str, ...] = ()
     passe_en_cours: bool = False
     reparation: bool = False
-    cout_estime_passe_eur: Decimal = Decimal(0)
+    cout_estime_passe_eur: Decimal | None = Decimal(0)
+    """Coût estimé de la prochaine passe ; `None` : pas encore estimée, elle ne part pas."""
     acces: str | None = None
     """Accès (clé d'API ou abonnement) que consommera la prochaine passe (`domaine.budgets`)."""
 
@@ -75,6 +76,8 @@ class Decision:
     suspension: Suspension | None
     reparation_requise: bool
     budget_insuffisant: tuple[str, ...]
+    a_estimer: tuple[str, ...] = ()
+    """Sessions qui auraient pu partir mais dont la passe n'est pas encore estimée (RG-07)."""
 
 
 # --- Étape 1 : RG-01 ----------------------------------------------------------------
@@ -204,6 +207,7 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
     enveloppes = contexte.enveloppes
     lancements: list[str] = []
     budget_insuffisant: list[str] = []
+    a_estimer: list[str] = []
     for numero in trier_par_priorite(candidates, plan):
         if len(lancements) >= creneaux:
             break
@@ -213,6 +217,10 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
         ):
             continue
         estime = session.cout_estime_passe_eur
+        if estime is None:
+            # RG-07 : jamais de lancement sans coût estimé (pas de repli implicite à 0 €).
+            a_estimer.append(numero)
+            continue
         if not budget_suffisant(contexte.budget_eur, engage, estime) or (
             enveloppe_bloquante(enveloppes, session.acces, estime) is not None
         ):
@@ -229,4 +237,5 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
         suspension,
         reparation_requise,
         tuple(budget_insuffisant),
+        tuple(a_estimer),
     )

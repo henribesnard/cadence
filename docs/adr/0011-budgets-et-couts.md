@@ -62,6 +62,14 @@ Le coût courant vient de la capacité facultative `MesureCoutCourant` d'un adap
 
 `projet.plafond_passe_eur`, `projet.seuils_alerte` (`NUMERIC(5,2)[]`, défaut `{80,100}`, contrôle 0 < seuil ≤ 100), table `acces` (projet, nom, fournisseur, type, modèles, plafond mensuel en euros **ou** quotas en JSONB, contraintes qui interdisent le mélange), `cout.acces_id`. La table `acces` porte `organisation_id` et le déclencheur `maj_le`. Le plafond total et le plafond mensuel restent `budget_total_eur` et `budget_mensuel_eur`. `EntreeProjet.budget_eur` (valeur fixe de la session 06) est supprimé : les plafonds viennent de la base.
 
+### 9. Correction n° 1 (recette n° 1 refusée)
+
+- **Jamais d'estimation à 0 € par repli (B1).** Une estimation est rattachée à la passe pour laquelle elle a été calculée (type, modèle). Une session dont la prévision change pendant un tour (signal reçu pendant les activités du tour) n'a pas d'estimation valable : l'ordonnancement du domaine ne la lance pas (`SessionPlan.cout_estime_passe_eur = None`, `Decision.a_estimer`) et `ProjetWorkflow` refait aussitôt un tour, avec sa vraie estimation. `SessionPlanifiee.cout_estime_passe_eur`, toujours à 0 €, est supprimé.
+- **Marge insuffisante.** Un plafond pas encore atteint mais trop entamé pour la prochaine passe (RG-07) bloquerait des sessions en silence. Il fait l'objet d'une escalade Budget, clé `<enveloppe>@marge`, dédoublonnée et rétablie par le même journal que les seuils.
+- **Source de l'estimation (R2).** `domaine.budgets.estimer` rend le montant et sa source (`MEDIANE`, `DEFAUT_MODELE`, `DEFAUT_GRILLE`). Un lancement sur une valeur par défaut est journalisé (`budget.estimation_par_defaut`), et `budget.lancements_refuses` donne l'estimation et la source de chaque session refusée.
+- **Montants en français (R1).** `montant_fr`, `pourcentage_fr` : virgule décimale, arrondi au plus proche (`ROUND_HALF_UP`), espace fine insécable pour les milliers et avant « % », espace insécable avant l'unité, comme `Intl.NumberFormat("fr-FR")` de l'interface.
+- **Masquage (R3).** Les noms d'accès sont masqués (`notifications.masquage.masquer`) dès leur lecture par `etat_budget`, avant le calcul des clés : clés, textes, journal et dédoublonnage restent cohérents. Les données de `budget.seuil_franchi` sont masquées elles aussi.
+
 ## Conséquences
 
 - Le budget d'un projet sans plafond n'est pas limité (enveloppes absentes).

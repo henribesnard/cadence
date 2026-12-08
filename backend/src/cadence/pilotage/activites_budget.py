@@ -10,6 +10,8 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 `ProjetWorkflow` du même projet ne réescalade pas un seuil déjà signalé.
 """
 
+from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -21,23 +23,30 @@ from temporalio.exceptions import ApplicationError
 
 from cadence.domaine.budgets import (
     Acces,
+    BesoinPasse,
     BudgetInvalide,
     CoutPasse,
     Depense,
+    Enveloppe,
+    Estimation,
     Fenetre,
     GrilleTarifaire,
     LimiteQuota,
     PlafondsProjet,
+    TexteEscaladeBudget,
     TypeAcces,
     acces_du_modele,
     enveloppes,
-    estimer_cout,
+    estimer,
+    marges_insuffisantes,
     seuils_franchis,
     texte_escalade,
+    texte_marge,
     variation_seuils,
     verifier_plafonds,
 )
 from cadence.domaine.etats.modele import TypePasse
+from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
 from cadence.pilotage.types import AlerteBudget, EtatBudget, LectureBudget
@@ -98,17 +107,37 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
 
 
 class ActivitesBudget:
-    def __init__(self, fabrique: async_sessionmaker[AsyncSession], grille: GrilleTarifaire) -> None:
+    def __init__(
+        self,
+        fabrique: async_sessionmaker[AsyncSession],
+        grille: GrilleTarifaire,
+        secrets: Sequence[str] = (),
+    ) -> None:
         self.fabrique = fabrique
         self.grille = grille
+        self.secrets = tuple(secrets)
+
+    def _masquer(self, texte: str) -> str:
+        return masquer(texte, self.secrets)
 
     @activity.defn(name="etat_budget")
     async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
         org, projet_id = lecture.organisation_id, lecture.projet_id
         async with self.fabrique() as bd:
             plafonds = await lire_plafonds(bd, org, projet_id)
+            # Noms d'accès masqués dès l'entrée (défense en profondeur, comme les escalades) :
+            # clés des seuils, textes et journal en dérivent, le dédoublonnage reste cohérent.
+            plafonds = replace(
+                plafonds, acces=tuple(replace(a, nom=self._masquer(a.nom)) for a in plafonds.acces)
+            )
             depenses = [
-                Depense(instant, montant, nom_acces, quantite, unite)
+                Depense(
+                    instant,
+                    montant,
+                    self._masquer(nom_acces) if nom_acces is not None else None,
+                    quantite,
+                    unite,
+                )
                 for instant, montant, nom_acces, quantite, unite in await bd.execute(
                     select(Cout.cree_le, Cout.montant_eur, AccesBd.nom, Cout.quantite, Cout.unite)
                     .outerjoin(AccesBd, AccesBd.id == Cout.acces_id)
@@ -146,11 +175,10 @@ class ActivitesBudget:
 
         fuseau = ZoneInfo(lecture.fuseau)
         liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau)
-        variation = variation_seuils(seuils_franchis(liste, plafonds.seuils), signales)
-        estimations: dict[str, Decimal] = {}
+        estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
         for prevision in lecture.previsions:
-            estimations[prevision.numero] = estimer_cout(
+            estimations[prevision.numero] = estimer(
                 prevision.type_passe,
                 prevision.agent,
                 historique,
@@ -160,22 +188,37 @@ class ActivitesBudget:
             acces = acces_du_modele(prevision.agent, plafonds.acces)
             if acces is not None:
                 acces_des_sessions[prevision.numero] = acces.nom
+        franchis = seuils_franchis(liste, plafonds.seuils)
+        marges = marges_insuffisantes(
+            liste,
+            (
+                BesoinPasse(n, acces_des_sessions.get(n), e.montant_eur)
+                for n, e in sorted(estimations.items())
+            ),
+        )
+        # Seuils et marges partagent le journal : une seule escalade par clé, jamais deux.
+        nouveaux = {f.cle for f in variation_seuils(franchis, signales).nouveaux}
+        courants = {f.cle for f in franchis} | {m.cle for m in marges}
+        quand, ou = lecture.maintenant, fuseau
         alertes = tuple(
-            AlerteBudget(
-                cle=f.cle,
-                texte=texte_escalade(f, liste, plafonds.acces, lecture.maintenant, fuseau),
-                donnees={
-                    "cle": f.cle,
-                    "perimetre": f.enveloppe.perimetre.value,
-                    "acces": f.enveloppe.acces or "",
-                    "periode": f.enveloppe.periode,
-                    "seuil": f"{f.seuil.normalize():f}",
-                    "consomme": f"{f.enveloppe.consomme:f}",
-                    "limite": f"{f.enveloppe.limite:f}",
-                    "unite": f.enveloppe.unite,
-                },
+            self._alerte(
+                f.cle,
+                texte_escalade(f, liste, plafonds.acces, quand, ou),
+                f.enveloppe,
+                f"{f.seuil.normalize():f}",
             )
-            for f in variation.nouveaux
+            for f in franchis
+            if f.cle in nouveaux
+        ) + tuple(
+            self._alerte(
+                m.cle,
+                texte_marge(m, liste, plafonds.acces, quand, ou),
+                m.enveloppe,
+                "marge",
+                {"sessions": ", ".join(m.numeros)},
+            )
+            for m in marges
+            if m.cle not in signales
         )
         return EtatBudget(
             enveloppes=liste,
@@ -184,7 +227,33 @@ class ActivitesBudget:
             estimations=estimations,
             acces_des_sessions=acces_des_sessions,
             alertes=alertes,
-            retablis=variation.retablis,
+            retablis=tuple(sorted(signales - courants)),
+        )
+
+    def _alerte(
+        self,
+        cle: str,
+        texte: TexteEscaladeBudget,
+        enveloppe: Enveloppe,
+        seuil: str,
+        autres: dict[str, str] | None = None,
+    ) -> AlerteBudget:
+        """Alerte à journaliser et escalader ; données du journal masquées (R3)."""
+        donnees = {
+            "cle": cle,
+            "perimetre": enveloppe.perimetre.value,
+            "acces": enveloppe.acces or "",
+            "periode": enveloppe.periode,
+            "seuil": seuil,
+            "consomme": f"{enveloppe.consomme:f}",
+            "limite": f"{enveloppe.limite:f}",
+            "unite": enveloppe.unite,
+            **(autres or {}),
+        }
+        return AlerteBudget(
+            cle=cle,
+            texte=texte,
+            donnees={k: self._masquer(v) for k, v in donnees.items()},
         )
 
     def toutes(self) -> list[Any]:

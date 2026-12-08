@@ -30,7 +30,12 @@ from temporalio import workflow
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
-    from cadence.domaine.budgets import Enveloppe, enveloppe_la_plus_serree, reserver
+    from cadence.domaine.budgets import (
+        Enveloppe,
+        Estimation,
+        enveloppe_la_plus_serree,
+        reserver,
+    )
     from cadence.domaine.escalades import normaliser_options, suspend_les_lancements
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
     from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
@@ -153,8 +158,9 @@ class ProjetWorkflow:
         while not all(v.etat in ETATS_FINAUX for v in self._vues.values()):
             while self._demandes:
                 await self._ouvrir_escalade(self._demandes.pop(0))
-            await self._tour(handles)
-            self._change = False
+            # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
+            # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
+            self._change = await self._tour(handles)
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
             with contextlib.suppress(TimeoutError):
                 await workflow.wait_condition(
@@ -178,8 +184,11 @@ class ProjetWorkflow:
         )
         return bilan
 
-    async def _tour(self, handles: dict[str, Any]) -> None:
-        """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale."""
+    async def _tour(self, handles: dict[str, Any]) -> bool:
+        """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale.
+
+        Rend `True` s'il faut refaire un tour aussitôt (session à estimer).
+        """
         entree = self._entree
         ci_main_verte: bool = await workflow.execute_activity(
             "ci_main_verte", start_to_close_timeout=COURTE, retry_policy=RELANCES, result_type=bool
@@ -203,7 +212,15 @@ class ProjetWorkflow:
         )
         if decision.budget_insuffisant:
             await self._journaliser(
-                "budget.lancements_refuses", {"sessions": list(decision.budget_insuffisant)}
+                "budget.lancements_refuses",
+                {
+                    "sessions": list(decision.budget_insuffisant),
+                    "estimations": {
+                        n: self._decrire(e)
+                        for n in decision.budget_insuffisant
+                        if (e := self._estimation(n, budget)) is not None
+                    },
+                },
             )
         for numero in decision.a_rendre_pretes:
             if numero in self._en_attente:
@@ -220,7 +237,15 @@ class ProjetWorkflow:
             if numero in self._en_attente:
                 continue
             acces = budget.acces_des_sessions.get(numero)
-            estime = self._estimation(numero, budget)
+            estimation = self._estimation(numero, budget)
+            if estimation is None:  # pragma: no cover (exclu par l'ordonnancement)
+                continue
+            estime = estimation.montant_eur
+            if estimation.par_defaut:
+                await self._journaliser(
+                    "budget.estimation_par_defaut",
+                    {"session": numero, **self._decrire(estimation)},
+                )
             serree: Enveloppe | None = enveloppe_la_plus_serree(enveloppes, acces)
             creneau = CreneauLibre(
                 budget_eur=serree.limite if serree is not None else None,
@@ -234,6 +259,7 @@ class ProjetWorkflow:
             self._engagements[numero] = (acces, estime)
             self._en_attente.add(numero)
             await handles[id_session(entree.projet_id, numero)].signal("creneau_libre", creneau)
+        return bool(decision.a_estimer)
 
     async def _lire_budget(self) -> EtatBudget:
         entree = self._entree
@@ -276,8 +302,30 @@ class ProjetWorkflow:
                 )
             )
 
-    def _estimation(self, numero: str, budget: EtatBudget) -> Decimal:
-        return budget.estimations.get(numero, self._plan[numero].cout_estime_passe_eur)
+    def _estimation(self, numero: str, budget: EtatBudget) -> Estimation | None:
+        """Estimation de la prochaine passe, si elle a été calculée pour cette passe-là.
+
+        Une session dont la prévision (type, agent) a changé pendant le tour n'a pas encore
+        d'estimation valable : `None`, et elle attend le tour suivant (RG-07).
+        """
+        estimation = budget.estimations.get(numero)
+        vue = self._vues[numero]
+        if (
+            estimation is None
+            or estimation.type_passe is not vue.prochaine_passe
+            or estimation.modele != vue.agent_prevu
+        ):
+            return None
+        return estimation
+
+    @staticmethod
+    def _decrire(estimation: Estimation) -> dict[str, str]:
+        return {
+            "type_passe": estimation.type_passe.value,
+            "agent": estimation.modele or "",
+            "montant_eur": f"{estimation.montant_eur:f}",
+            "source": estimation.source.value,
+        }
 
     async def _ouvrir_escalade(self, demande: DemandeEscalade) -> None:
         entree = self._entree
@@ -318,6 +366,7 @@ class ProjetWorkflow:
         return vue.etat if vue is not None else Etat.PLANIFIEE
 
     def _session_plan(self, numero: str, budget: EtatBudget) -> SessionPlan:
+        estimation = self._estimation(numero, budget)
         plan, vue = self._plan[numero], self._vues[numero]
         creneau_accorde = numero in self._en_attente and vue.etat in ETATS_EN_ATTENTE_DE_PASSE
         # Une session `PRETE` à qui l'on vient d'accorder un créneau est vue comme démarrée :
@@ -330,7 +379,7 @@ class ProjetWorkflow:
             jalons_leves=plan.jalons_leves,
             fichiers=plan.fichiers,
             passe_en_cours=vue.passe_en_cours or creneau_accorde,
-            cout_estime_passe_eur=self._estimation(numero, budget),
+            cout_estime_passe_eur=estimation.montant_eur if estimation is not None else None,
             acces=budget.acces_des_sessions.get(numero),
         )
 

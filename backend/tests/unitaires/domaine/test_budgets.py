@@ -14,11 +14,13 @@ from cadence.domaine.budgets import (
     CoutPasse,
     Depense,
     Enveloppe,
+    Estimation,
     Fenetre,
     GrilleTarifaire,
     LimiteQuota,
     Perimetre,
     PlafondsProjet,
+    SourceEstimation,
     TarifModele,
     TypeAcces,
     acces_du_modele,
@@ -27,8 +29,12 @@ from cadence.domaine.budgets import (
     enveloppe_bloquante,
     enveloppe_la_plus_serree,
     enveloppes,
+    estimer,
     estimer_cout,
+    montant_fr,
+    nombre_fr,
     plafond_passe_depasse,
+    pourcentage_fr,
     reserver,
     seuils_franchis,
     texte_escalade,
@@ -331,12 +337,13 @@ def test_texte_escalade_100_pourcent_d_un_acces() -> None:
     franchi = seuils_franchis(liste, (D(100),))[0]
     texte = texte_escalade(franchi, liste, plafonds.acces, MAINTENANT, PARIS)
     assert texte.question == (
-        "100 % du plafond mensuel de l'accès « mistral-studio » (2026-12) atteint : que faire ?"
+        "100\u202f% du plafond mensuel de l'accès « mistral-studio » (2026-12) atteint : "
+        "que faire ?"
     )
-    assert "20.00 € sur 20.00 €" in texte.contexte
+    assert "20,00\u00a0€ sur 20,00\u00a0€ (100\u202f%)" in texte.contexte
     assert "l'accès « mistral-studio »" in texte.bloque
     assert texte.options == (
-        "Relever la limite (20.00 € aujourd'hui)",
+        "Relever la limite (20,00\u00a0€ aujourd'hui)",
         "Attendre la période suivante (le 01/01/2027)",
         "Basculer sur un autre accès (vibe)",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
@@ -349,7 +356,7 @@ def test_texte_escalade_80_pourcent_du_total() -> None:
     franchi = seuils_franchis(liste, (D(80),))[0]
     texte = texte_escalade(franchi, liste, (), MAINTENANT, PARIS)
     assert texte.options == (
-        "Relever la limite (10.00 € aujourd'hui)",
+        "Relever la limite (10,00\u00a0€ aujourd'hui)",
         "Ne rien changer pour l'instant",
     )
     assert texte.recommandation == "Ne rien changer pour l'instant"
@@ -361,7 +368,7 @@ def test_texte_escalade_quota_glissant() -> None:
     liste = enveloppes(plafonds, [depense(0.1, "0", "vibe", 3)], MAINTENANT, PARIS)
     franchi = next(f for f in seuils_franchis(liste, (D(100),)) if f.enveloppe.nb == 5)
     texte = texte_escalade(franchi, liste, plafonds.acces, MAINTENANT, PARIS)
-    assert "3.00 requetes sur 3.00 requetes" in texte.contexte
+    assert "3,00\u00a0requetes sur 3,00\u00a0requetes" in texte.contexte
     assert "Attendre que la fenêtre glissante libère du quota" in texte.options
     assert "Basculer sur un autre accès (mistral-studio)" in texte.options
 
@@ -426,3 +433,55 @@ def test_ordonnancement_plafond_projet_atteint_rien_ne_part() -> None:
     decision = ordonnancer(sessions, contexte(env("10", "10")))
     assert decision.lancements == ()
     assert decision.budget_insuffisant == ("1", "2")
+
+
+# --- Correction n° 1 : format français (R1), source de l'estimation (R2), RG-07 (B1) ------
+
+
+@pytest.mark.parametrize(
+    ("valeur", "attendu"),
+    [
+        ("0.2", "0,20\u00a0€"),
+        ("0.025", "0,03\u00a0€"),  # arrondi au plus proche, pas au pair
+        ("0.005", "0,01\u00a0€"),
+        ("1234567.5", "1\u202f234\u202f567,50\u00a0€"),
+        ("-3", "-3,00\u00a0€"),
+        ("0", "0,00\u00a0€"),
+    ],
+)
+def test_montant_fr(valeur: str, attendu: str) -> None:
+    assert montant_fr(D(valeur)) == attendu
+
+
+def test_quota_et_pourcentages_fr() -> None:
+    assert montant_fr(D(3), "requetes") == "3,00\u00a0requetes"
+    assert pourcentage_fr(D("62.5")) == "62,5\u202f%"
+    assert pourcentage_fr(D(80)) == "80\u202f%"
+    assert pourcentage_fr(D("66.666")) == "66,7\u202f%"
+    assert nombre_fr(D("999.5"), 0) == "1\u202f000"
+
+
+def test_estimation_dit_sa_source() -> None:
+    historique = [CoutPasse(TypePasse.RECETTE, "m", D(1))]
+    assert estimer(TypePasse.RECETTE, "m", historique, D(5), D(9)) == Estimation(
+        TypePasse.RECETTE, "m", D(1), SourceEstimation.MEDIANE
+    )
+    par_modele = estimer(TypePasse.RECETTE, "autre", historique, D(5), D(9))
+    assert (par_modele.montant_eur, par_modele.source) == (D(5), SourceEstimation.DEFAUT_MODELE)
+    assert par_modele.par_defaut
+    grille = estimer(TypePasse.RECETTE, None, historique, None, D(9))
+    assert (grille.montant_eur, grille.source) == (D(9), SourceEstimation.DEFAUT_GRILLE)
+    assert not estimer(TypePasse.RECETTE, "m", historique, None, D(9)).par_defaut
+
+
+def test_ordonnancement_sans_estimation_aucun_lancement() -> None:
+    """B1 : une passe dont le coût n'est pas encore estimé ne part jamais (pas de 0 € implicite)."""
+    sessions = [
+        SessionPlan("1", Etat.PRETE, cout_estime_passe_eur=None),
+        SessionPlan("2", Etat.PRETE, cout_estime_passe_eur=D(2)),
+        SessionPlan("3", Etat.PRETE, cout_estime_passe_eur=D("0.5")),
+    ]
+    decision = ordonnancer(sessions, contexte(env("1", "0")))
+    assert decision.lancements == ("3",)
+    assert decision.a_estimer == ("1",)
+    assert decision.budget_insuffisant == ("2",)

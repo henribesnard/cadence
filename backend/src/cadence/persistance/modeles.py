@@ -369,8 +369,9 @@ class Acces(Base):
     """Accès aux modèles d'un projet et ses plafonds (§ 3.5, 3.9, 4.4 ; session 08).
 
     `cle_api` : plafond mensuel en euros ; `abonnement` : quotas (allocation, requêtes,
-    limites horaires ou hebdomadaires). Jamais de valeur de secret : la clé reste dans la
-    passerelle (`secret_ref`).
+    limites horaires ou hebdomadaires). Aucune clé ici, ni valeur ni référence : la clé d'API
+    reste dans la passerelle LLM ; le lien vers sa référence (`secret_ref`) est porté par
+    `agent.cle_api_ref`, et un accès retrouve ses agents par `modeles`.
     """
 
     __tablename__ = "acces"

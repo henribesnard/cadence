@@ -21,7 +21,7 @@ import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from cadence.domaine.etats.modele import TypePasse
@@ -436,6 +436,53 @@ class CoutPasse:
     cout_eur: Decimal
 
 
+class SourceEstimation(StrEnum):
+    """D'où vient le coût estimé d'une passe (`spec` § 3.9)."""
+
+    MEDIANE = "MEDIANE"
+    """Médiane des passes de même type et de même modèle sur le projet."""
+    DEFAUT_MODELE = "DEFAUT_MODELE"
+    """Pas d'historique : valeur par défaut du modèle dans la grille tarifaire."""
+    DEFAUT_GRILLE = "DEFAUT_GRILLE"
+    """Ni historique ni valeur du modèle : estimation par défaut de la grille."""
+
+
+@dataclass(frozen=True)
+class Estimation:
+    """Coût estimé de la prochaine passe d'une session, et ce qui l'a fixé."""
+
+    type_passe: TypePasse
+    modele: str | None
+    montant_eur: Decimal
+    source: SourceEstimation
+
+    @property
+    def par_defaut(self) -> bool:
+        return self.source is not SourceEstimation.MEDIANE
+
+
+def estimer(
+    type_passe: TypePasse,
+    modele: str | None,
+    historique: Iterable[CoutPasse],
+    defaut_modele: Decimal | None,
+    defaut: Decimal,
+) -> Estimation:
+    """Médiane des passes de même type et de même modèle, sinon défaut du modèle, sinon défaut.
+
+    Jamais 0 € par repli implicite : la source dit toujours d'où vient le montant.
+    """
+    semblables = [
+        c.cout_eur for c in historique if c.type_passe is type_passe and c.modele == modele
+    ]
+    if semblables:
+        mediane = Decimal(statistics.median(semblables))
+        return Estimation(type_passe, modele, mediane, SourceEstimation.MEDIANE)
+    if defaut_modele is not None:
+        return Estimation(type_passe, modele, defaut_modele, SourceEstimation.DEFAUT_MODELE)
+    return Estimation(type_passe, modele, defaut, SourceEstimation.DEFAUT_GRILLE)
+
+
 def estimer_cout(
     type_passe: TypePasse,
     modele: str | None,
@@ -443,13 +490,8 @@ def estimer_cout(
     defaut_modele: Decimal | None,
     defaut: Decimal,
 ) -> Decimal:
-    """Médiane des passes de même type et de même modèle, sinon défaut du modèle, sinon défaut."""
-    semblables = [
-        c.cout_eur for c in historique if c.type_passe is type_passe and c.modele == modele
-    ]
-    if semblables:
-        return Decimal(statistics.median(semblables))
-    return defaut_modele if defaut_modele is not None else defaut
+    """Montant seul de `estimer`."""
+    return estimer(type_passe, modele, historique, defaut_modele, defaut).montant_eur
 
 
 # --- Grille tarifaire (§ 3.9) ---------------------------------------------------------
@@ -500,9 +542,37 @@ class TexteEscaladeBudget:
     recommandation: str
 
 
-def _montant(valeur: Decimal, unite: str) -> str:
-    texte = f"{valeur.quantize(Decimal('0.01')):f}"
-    return f"{texte} €" if unite == EUR else f"{texte} {unite}"
+# --- Affichage en français (`docs/DESIGN.md`, principe 8) -----------------------------
+
+ESPACE_INSECABLE = "\u00a0"
+"""Avant l'unité (« 0,20 € »), comme `Intl.NumberFormat("fr-FR")` côté interface."""
+ESPACE_FINE = "\u202f"
+"""Séparateur des milliers et espace avant « % », comme `Intl.NumberFormat("fr-FR")`."""
+
+
+def nombre_fr(valeur: Decimal, decimales: int) -> str:
+    """Nombre arrondi au plus proche (0,005 → 0,01), virgule décimale, milliers séparés."""
+    arrondi = valeur.quantize(Decimal(1).scaleb(-decimales), rounding=ROUND_HALF_UP)
+    signe = "-" if arrondi < 0 else ""
+    entier, _, fraction = f"{abs(arrondi):f}".partition(".")
+    groupes: list[str] = []
+    while len(entier) > 3:
+        groupes.insert(0, entier[-3:])
+        entier = entier[:-3]
+    groupes.insert(0, entier)
+    texte = ESPACE_FINE.join(groupes)
+    return f"{signe}{texte},{fraction}" if fraction else f"{signe}{texte}"
+
+
+def montant_fr(valeur: Decimal, unite: str = EUR) -> str:
+    """« 1 234,50 € », ou « 3,00 requetes » pour un quota."""
+    return f"{nombre_fr(valeur, 2)}{ESPACE_INSECABLE}{'€' if unite == EUR else unite}"
+
+
+def pourcentage_fr(valeur: Decimal) -> str:
+    """« 62,5 % », « 80 % » (décimale nulle omise)."""
+    texte = nombre_fr(valeur, 1).removesuffix(",0")
+    return f"{texte}{ESPACE_FINE}%"
 
 
 def texte_escalade(
@@ -519,11 +589,11 @@ def texte_escalade(
     """
     env = franchi.enveloppe
     atteinte = franchi.seuil >= CENT
-    seuil = f"{franchi.seuil.normalize():f} %"
+    seuil = pourcentage_fr(franchi.seuil)
     question = f"{seuil} du {env.libelle} atteint : que faire ?"
     contexte = (
-        f"Consommé : {_montant(env.consomme, env.unite)} sur {_montant(env.limite, env.unite)} "
-        f"({env.taux.quantize(Decimal('0.1')):f} %).\n"
+        f"Consommé : {montant_fr(env.consomme, env.unite)} sur {montant_fr(env.limite, env.unite)} "
+        f"({pourcentage_fr(env.taux)}).\n"
         f"Seuil d'alerte franchi : {seuil}."
     )
     if env.acces is None:
@@ -535,7 +605,21 @@ def texte_escalade(
         if atteinte
         else "Rien n'est bloqué pour l'instant : les passes continuent jusqu'à 100 %."
     )
-    options = [f"Relever la limite ({_montant(env.limite, env.unite)} aujourd'hui)"]
+    options = _options(env, atteinte, autres, acces, maintenant, fuseau)
+    recommandation = options[1] if atteinte and len(options) > 2 else options[-1]
+    return TexteEscaladeBudget(question, contexte, bloque, tuple(options), recommandation)
+
+
+def _options(
+    env: Enveloppe,
+    atteinte: bool,
+    autres: Iterable[Enveloppe],
+    acces: Iterable[Acces],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> list[str]:
+    """Options d'une escalade Budget (`spec` § 4.4)."""
+    options = [f"Relever la limite ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
     if env.fenetre is Fenetre.MOIS:
         suivant = debut_mois_suivant(maintenant, fuseau)
         options.append(f"Attendre la période suivante (le {suivant.strftime('%d/%m/%Y')})")
@@ -552,5 +636,80 @@ def texte_escalade(
         if atteinte
         else "Ne rien changer pour l'instant"
     )
-    recommandation = options[1] if atteinte and len(options) > 2 else options[-1]
+    return options
+
+
+# --- Marge insuffisante (RG-07) ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BesoinPasse:
+    """Prochaine passe d'une session : son accès et son coût estimé."""
+
+    numero: str
+    acces: str | None
+    estime_eur: Decimal
+
+
+@dataclass(frozen=True)
+class MargeInsuffisante:
+    """Plafond pas encore atteint, mais trop entamé pour la prochaine passe d'une session.
+
+    Sans escalade, ces sessions attendraient en silence (`spec` § 4.4 : toute limite atteinte
+    est remontée au porteur). Clé : celle de l'enveloppe, suffixée `@marge`.
+    """
+
+    enveloppe: Enveloppe
+    numeros: tuple[str, ...]
+    estime_max_eur: Decimal
+
+    @property
+    def cle(self) -> str:
+        return f"{self.enveloppe.cle}@marge"
+
+
+def marges_insuffisantes(
+    liste: Sequence[Enveloppe], besoins: Iterable[BesoinPasse]
+) -> tuple[MargeInsuffisante, ...]:
+    """Enveloppes non atteintes qui, à elles seules, interdisent une passe (RG-07).
+
+    Une enveloppe atteinte (100 %) a déjà son escalade de seuil : elle n'est pas reprise ici.
+    """
+    par_cle: dict[str, tuple[Enveloppe, list[BesoinPasse]]] = {}
+    for besoin in besoins:
+        env = enveloppe_bloquante(liste, besoin.acces, besoin.estime_eur)
+        if env is not None and not env.atteinte:
+            par_cle.setdefault(env.cle, (env, []))[1].append(besoin)
+    return tuple(
+        MargeInsuffisante(
+            env,
+            tuple(sorted(b.numero for b in liste_besoins)),
+            max(b.estime_eur for b in liste_besoins),
+        )
+        for env, liste_besoins in (par_cle[c] for c in sorted(par_cle))
+    )
+
+
+def texte_marge(
+    marge: MargeInsuffisante,
+    autres: Iterable[Enveloppe],
+    acces: Iterable[Acces],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> TexteEscaladeBudget:
+    """Escalade Budget d'une marge insuffisante : mêmes options qu'un seuil franchi."""
+    env = marge.enveloppe
+    restant = max(env.limite - env.consomme, Decimal(0))
+    sessions = ", ".join(marge.numeros)
+    question = f"Marge du {env.libelle} insuffisante pour lancer une passe : que faire ?"
+    contexte = (
+        f"Il reste {montant_fr(restant)} sur {montant_fr(env.limite)} "
+        f"(consommé : {pourcentage_fr(env.taux)}).\n"
+        f"Prochaine passe estimée jusqu'à {montant_fr(marge.estime_max_eur)} "
+        f"(session(s) {sessions})."
+    )
+    bloque = f"Les sessions {sessions} attendent ; les autres continuent si leur marge suffit."
+    options = _options(env, True, autres, acces, maintenant, fuseau)
+    options[-1] = "Ne rien changer : ces sessions restent en attente"
+    recommandation = options[0]
     return TexteEscaladeBudget(question, contexte, bloque, tuple(options), recommandation)

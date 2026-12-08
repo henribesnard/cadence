@@ -97,3 +97,34 @@ Lancer la recette : « Lis `CLAUDE.md`, puis recette la PR de `sessions/08-budge
 - CI de la PR : voir le journal.
 
 **Écarts.** Aucun : aucune ligne de code de S-08 n'a changé au-delà de la résolution des conflits.
+
+## Correction n° 1 — recette n° 1 refusée
+
+| Champ | Valeur |
+| --- | --- |
+| Date | 2026-12-08 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Commit de départ | `94a417e` (rapport de recette n° 1) |
+| Rapport traité | `rapports/08-budgets-couts.recette.md` (B1, R1 à R4) |
+
+**B1 — garde RG-07 contournée par une estimation à 0 € (bloquant) : corrigé.**
+
+- Cause confirmée : une session dont la vue changeait pendant un tour n'avait pas d'estimation, et `_estimation` se repliait sur `SessionPlanifiee.cout_estime_passe_eur`, qui vaut toujours 0 €.
+- Correction : une estimation n'est valable que pour la passe (type, agent) qu'elle a estimée. Sinon, la session n'est pas lancée : le domaine la range dans `Decision.a_estimer` et `ProjetWorkflow` refait aussitôt un tour. Le champ trompeur `SessionPlanifiee.cout_estime_passe_eur` est supprimé.
+- Le scénario exact de la recette laissait aussi le porteur sans nouvelle : plafond 1 €, rien de consommé, donc aucun seuil franchi. Une **escalade Budget « marge insuffisante »** couvre ce cas, une seule par plafond (§ 4.4 : toute limite atteinte est remontée au porteur).
+- Test `test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement` : 2 sessions indépendantes, plafond 1 €, grille sans modèle avec un défaut de 2 €, 1 h simulée. Résultat : aucune passe, aucun créneau accordé, refus journalisés pour 01 et 02 avec leur source, une seule escalade Budget. **Contre-épreuve** : avec le repli à 0 € réintroduit, le test échoue (passes lancées).
+- Test unitaire `test_ordonnancement_sans_estimation_aucun_lancement`.
+
+**Réserves.**
+
+| # | Traitement |
+| --- | --- |
+| R1 | `montant_fr` et `pourcentage_fr` : « 0,20 € », « 62,5 % », arrondi au plus proche (0,025 € → « 0,03 € »), espaces insécables comme `Intl` fr-FR de l'interface. Utilisés dans les escalades et le motif d'arrêt d'une passe. |
+| R2 | `estimer` rend la source. Lancement sur une valeur par défaut : événement `budget.estimation_par_defaut`. `budget.lancements_refuses` donne l'estimation et la source par session. Test `test_estimation_par_defaut_journalisee_au_lancement`. |
+| R3 | Noms d'accès masqués dès leur lecture, avant le calcul des clés : le dédoublonnage reste juste. Données de `budget.seuil_franchi` masquées. Activité branchée sur les valeurs secrètes de la configuration. |
+| R4 | Docstring du modèle `Acces` corrigée : aucune référence de clé dans `acces`, le lien vers `secret_ref` passe par `agent.cle_api_ref`. |
+
+**Vérifié.** `ruff`, `mypy` (121 fichiers) et `lint-imports` passent. 838 tests verts en local, couverture totale 96 %, `pilotage` 97 %, `activites_budget` 100 %. Les 19 tests du bac à sable n'ont pas été joués localement : Docker Hub répond 429. CI : voir le journal.
+
+**Écart.** L'escalade « marge insuffisante » n'était pas demandée telle quelle. Elle répond au « escalade Budget » attendu par le scénario de la recette, où aucun seuil n'est franchi. Elle est décrite dans l'ADR 0011 (§ 9).
