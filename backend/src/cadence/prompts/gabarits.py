@@ -11,7 +11,7 @@ pendant le rendu.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -19,10 +19,11 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, meta
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from cadence.adaptateurs.compte_rendu import ChampFautif, TypePasseCompteRendu
 from cadence.domaine.etats.modele import TypePasse
+from cadence.notifications.masquage import masquer
 
 REPERTOIRE_PAR_DEFAUT = Path(__file__).resolve().parents[4] / "prompts"
 """`prompts/` à la racine du dépôt (le paquet est dans `backend/src/cadence/prompts`)."""
@@ -93,6 +94,13 @@ class SessionPrompt(_Contexte):
         )
 
 
+class DecisionPrompt(_Contexte):
+    """Décision du porteur consignée (RG-11) : fichier versionné et texte déjà masqué."""
+
+    fichier: str = Field(min_length=1)
+    texte: str = Field(min_length=1)
+
+
 class ContexteSession(_Commun):
     """Contexte des passes de session : développement, recette, correction, mise à jour."""
 
@@ -102,8 +110,8 @@ class ContexteSession(_Commun):
     commit_depart: str | None = None
     pr_numero: int | None = None
     fichiers_prioritaires: tuple[str, ...] = ()
-    decisions: tuple[str, ...] = ()
-    """Fichiers de décision du porteur (`decisions/AAAA-MM-JJ-titre.md`) à appliquer."""
+    decisions: tuple[DecisionPrompt, ...] = ()
+    """Décisions du porteur (`decisions/AAAA-MM-JJ-titre.md`) à appliquer (RG-11)."""
 
 
 class ContextePlanification(_Commun):
@@ -113,7 +121,20 @@ class ContextePlanification(_Commun):
     format_plan: str = "docs/FORMAT-PLAN.md"
 
 
+def _valeurs_secretes(info: ValidationInfo) -> tuple[str, ...]:
+    contexte = info.context if isinstance(info.context, dict) else {}
+    return tuple(contexte.get("valeurs_secretes", ()))
+
+
 class ContexteEscalade(_Contexte):
+    """Éléments bruts d'une escalade, **masqués par le code** avant tout rendu.
+
+    Le texte vient en partie d'un agent ou des journaux : chaque champ libre passe par
+    `cadence.notifications.masquage.masquer` (la brique de la session 07), avec les valeurs
+    de secret connues transmises par `rendre(..., valeurs_secretes=...)`. Le prompt rendu,
+    envoyé au fournisseur et enregistré, n'en contient donc aucune.
+    """
+
     projet_nom: str = Field(min_length=1)
     categorie: str = Field(min_length=1)
     motif: str = Field(min_length=1)
@@ -123,6 +144,17 @@ class ContexteEscalade(_Contexte):
     options_proposees: tuple[str, ...] = ()
     recommandation: str | None = None
     langue: str = "français"
+
+    @field_validator("motif", "details", "bloque", "recommandation")
+    @classmethod
+    def _masquer_texte(cls, valeur: str | None, info: ValidationInfo) -> str | None:
+        return None if valeur is None else masquer(valeur, _valeurs_secretes(info))
+
+    @field_validator("options_proposees")
+    @classmethod
+    def _masquer_options(cls, valeurs: tuple[str, ...], info: ValidationInfo) -> tuple[str, ...]:
+        secrets = _valeurs_secretes(info)
+        return tuple(masquer(v, secrets) for v in valeurs)
 
 
 class ContexteRappel(_Contexte):
@@ -206,11 +238,16 @@ def rendre(
     gabarit: Gabarit,
     contexte: _Contexte | dict[str, Any],
     repertoire: Path = REPERTOIRE_PAR_DEFAUT,
+    valeurs_secretes: Iterable[str] = (),
 ) -> PromptRendu:
-    """Rend un gabarit avec son contexte, validé par le modèle Pydantic du gabarit."""
-    modele = _CONTEXTES[gabarit]
-    valide = (
-        contexte if isinstance(contexte, modele) else modele.model_validate(contexte, strict=False)
+    """Rend un gabarit avec son contexte, validé par le modèle Pydantic du gabarit.
+
+    Le contexte est toujours revalidé, avec `valeurs_secretes` : les champs libres d'une
+    escalade sont masqués juste avant le rendu, même si le contexte a été construit sans.
+    """
+    donnees = contexte.model_dump() if isinstance(contexte, _Contexte) else contexte
+    valide = _CONTEXTES[gabarit].model_validate(
+        donnees, strict=False, context={"valeurs_secretes": tuple(valeurs_secretes)}
     )
     texte = _environnement(repertoire).get_template(gabarit.fichier).render(dict(valide))
     return PromptRendu(texte=texte, gabarit=gabarit.value, version=version(gabarit, repertoire))

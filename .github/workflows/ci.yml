@@ -74,7 +74,7 @@ jobs:
       - run: uv run pytest tests/unitaires --no-cov
 
   integration:
-    name: integration (PostgreSQL, Temporal, suite complète et couverture)
+    name: integration (PostgreSQL, Temporal, Docker, suite complète et couverture)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,6 +94,8 @@ jobs:
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
       # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
       - run: uv run coverage report --include='src/cadence/pilotage/*' --fail-under=90
+      # Session 15 : couverture du bac à sable (runner et proxy de sortie) d'au moins 90 %.
+      - run: uv run coverage report --include='src/cadence/bac_a_sable/*' --fail-under=90
       - name: Journaux des services (en cas d'échec)
         if: failure()
         run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color

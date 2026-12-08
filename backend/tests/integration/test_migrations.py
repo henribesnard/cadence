@@ -67,7 +67,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
     tables, fonctions, revision = asyncio.run(_etat(url))
     assert tables == TABLES_METIER | {"alembic_version"}
     assert fonctions == {"cadence_evenement_ajout_seul", "cadence_maj_le"}
-    assert revision == "0003"
+    assert revision == "0004"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 

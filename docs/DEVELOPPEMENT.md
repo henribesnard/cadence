@@ -55,6 +55,36 @@ uv run pytest tests/unitaires/pilotage --no-cov   # règles pures, faux dépôt,
 - Chaque test du pilotage crée sa propre base, migrée puis supprimée.
 - `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker (GitHub réel en session 14).
 
+## Escalades et courriels
+
+`EscaladeWorkflow` et `RecapitulatifWorkflow` (`backend/src/cadence/pilotage/escalade.py`) créent les escalades, préviennent le porteur, relancent à 24 h et 72 h et attendent sa réponse ; choix et limites dans [`adr/0008-escalades-et-courriels.md`](adr/0008-escalades-et-courriels.md).
+
+```bash
+cd backend
+uv run pytest tests/integration/pilotage/test_escalades.py          # temps simulé
+uv run pytest tests/integration/pilotage/test_courriels_mailpit.py  # vrais courriels, relus dans Mailpit
+uv run pytest tests/unitaires/test_notifications.py tests/unitaires/domaine/test_escalades.py --no-cov
+```
+
+- Avec `make worker`, les courriels partent vers Mailpit : les lire sur <http://127.0.0.1:8025>.
+- Répondre à une escalade : `cadence.pilotage.escalade.repondre_escalade` (mise à jour Temporal `repondre`), en attendant l'API (session 09) et l'écran (session 12). Une réponse refusée lève `ReponseRefusee` avec un message en français.
+- Les fichiers de décision `decisions/AAAA-MM-JJ-titre.md` sont écrits dans le faux dépôt en mémoire jusqu'à la session 14.
+
+## Bac à sable : runner de passes et proxy de sortie
+
+Chaque passe tourne dans un conteneur éphémère (`backend/src/cadence/bac_a_sable/runner.py`, SDK Docker) dont la sortie réseau passe par mitmproxy et l'addon de Cadence (`bac_a_sable/proxy/`) ; choix et limites dans [`adr/0009-bac-a-sable-et-proxy-de-sortie.md`](adr/0009-bac-a-sable-et-proxy-de-sortie.md).
+
+```bash
+cd backend
+uv run pytest tests/integration/bac_a_sable --no-cov   # scénarios de sécurité, Docker requis
+uv run pytest tests/unitaires/bac_a_sable --no-cov     # règles du proxy, addon, runner
+```
+
+- Docker doit répondre (`docker info`) ; dans l'environnement cloud, le démon se lance à la main (`dockerd &`).
+- Les tests construisent `cadence-passe-python:test` et `cadence-passe-node:test` depuis `infra/images/` s'ils sont absents. Pour reconstruire après une modification d'un Dockerfile : `docker rmi cadence-passe-python:test cadence-passe-node:test`.
+- **Environnement cloud** : `docker build` des Dockerfiles échoue (le proxy de l'environnement refuse l'`apt` en HTTP clair). Construire les images de test depuis une copie temporaire hors dépôt, sans modifier les Dockerfiles : ajouter après la ligne `FROM` une copie de l'autorité de l'environnement (fichier `ca.crt`) dans `/tmp/ca.crt`, `USER root`, un fichier `/etc/apt/apt.conf.d/99ca` contenant `Acquire::https::CAInfo "/tmp/ca.crt";`, le passage de `/etc/apt/sources.list.d/debian.sources` en `https://` et `ENV PIP_CERT=/tmp/ca.crt`, puis `docker build --network host --build-arg https_proxy=$HTTPS_PROXY -t cadence-passe-python:test .` (idem `passe-node`). En CI et sur l'hôte, les Dockerfiles se construisent tels quels.
+- Ils lancent un serveur d'écho HTTPS (et HTTP en clair sur le port 80) (autorité de test) et un proxy dont les noms sont préfixés par `test-<hasard>`, tout supprimés en fin de session de test.
+
 ## Commandes utiles (depuis `backend/`)
 
 | Commande | Rôle |

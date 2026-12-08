@@ -41,8 +41,8 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 04 | [Machine à états et règles de gestion (domaine pur)](sessions/04-machine-etats.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #4 |
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
-| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -63,7 +63,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | ⬜ À faire | |
-| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
 ## Phase D — Agents (sessions 17 à 21)
@@ -73,7 +73,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
-| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | 🔵 En cours | |
+| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | 🔵 En cours | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
@@ -185,7 +185,17 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/07-escalades.md) |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 22f0710, 350ca42, #12 (remplace #11) | terminée | EscaladeWorkflow (update `repondre` validée, relances 24 h / 72 h par minuteries, annulation), RecapitulatifWorkflow, décision `decisions/AAAA-MM-JJ-titre.md` consignée avant reprise puis réinjectée, notifieur SMTP + gabarits Jinja2 avec masquage, escalades de projet suspensives, ADR 0008 ; 539 tests (essai réel Mailpit), CI 6/6 verte. PR #11 fermée : faux positif `gitleaks` (JWT factice) sur un commit intermédiaire ; contenu reporté en un commit sur `session/07-escalades-v2` (décision du pilote, sans réécriture d'historique). Recette à lancer. | [rapport](rapports/07-escalades.md) |
+| 1 | 2026-12-07 21:02 | Recette n° 1 | Claude Code / CLOUD | #12 (350ca42), 4e8e83f | REFUSÉE | Fonctionnellement conforme : 539 tests, CI 6/6 ; scénario complet vérifié de bout en bout avec Mailpit (relances 24 h / 72 h, toujours ouverte au bout de 13 jours, décision consignée avant la reprise) ; refus explicites. Bloquant B1 : le nom du fichier de décision vient de la question non masquée, donc une valeur de secret peut être commitée en clair sur `main` du dépôt produit. Réserve R1 : migration 0003 en double avec S-18 (#9). | [rapport](rapports/07-escalades.recette.md) |
+| 2 | 2026-12-07 21:08 | Correction n° 1 | Claude Code / CLOUD | ed4c248, b7887f1, #12 | terminée | B1 corrigé : nom du fichier de décision calculé sur la question masquée ; masquage étendu à toutes les sorties (colonnes `escalade`, événements, texte de la décision consigné et réinjecté dans le prompt), un test par sortie (7 tests, dont 4 qui échouaient avant la correction) ; R1 : migration 0003 conservée (décision du pilote). 546 tests, CI 6/6 verte. Recette n° 2 à lancer. | [rapport](rapports/07-escalades.md) |
+| 2 | 2026-12-07 21:17 | Recette n° 2 | Claude Code / CLOUD | #12 (b7887f1), 657a07b | VALIDÉE | B1 levé sur chaque sortie (chemin et contenu du fichier de décision, base, événements, décision et prompt) ; sans la correction, 4 des 7 nouveaux tests échouent ; essai de bout en bout avec secrets factices sans trace ; aucune régression : 546 tests, scénario complet identique, CI 6/6. R2 levée. | [rapport](rapports/07-escalades.recette.md) |
+| — | 2026-12-07 21:26 | Fusion | Claude Code / CLOUD (agent de recette) | #12 → 42786fe (squash) | fusionnée | PR #12 fusionnée ; session 08 débloquée. L'ADR 0008 et la migration 0003 gardent leur numéro : S-15 (#10) et S-18 (#9) renumérotent les leurs. Suites : brancher `repondre_escalade` (09, 12, 14), escalades Budget par `escalader` (08), `continue_as_new` du récapitulatif, liste blanche d'auteurs (09), masquage dès la création (historique Temporal). | [rapport](rapports/07-escalades.recette.md) |
+
+### S-08 — Budgets, coûts et seuils d'alerte
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | — | en cours | Développement lancé. | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
@@ -202,10 +212,17 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | [rapport](rapports/15-bac-a-sable.md) |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 56f7a6b, d32c21c, 1bf2935, 1028929, 44d9852, 4cd4776, #10 | terminée | Proxy de sortie mitmproxy 12.3.1 (image officielle épinglée) + addon : jeton par passe, domaines par passe, IP et ports refusés, injection d'en-têtes par passe et par domaine, journal des refus ; runner par SDK Docker (réseau interne par passe, uid 1000, aucune capacité, racine en lecture seule, quotas, suppression garantie, mode réduit) ; images Python et Node ; ADR 0008. 133 tests unitaires + 17 d'intégration Docker réels, CI 6/6 verte. Rootless non vérifié. | [rapport](rapports/15-bac-a-sable.md) |
+| 1 | 2026-12-07 21:14 | Recette n° 1 | Claude Code / CLOUD | #10 (4cd4776), d2092a1, e934728 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 621 tests (17 d'intégration Docker réels), couverture `bac_a_sable` 97 %, CI 6/6 ; scénarios de sécurité de la PR et 16 attaques supplémentaires (URL absolue et HTTP clair dans un tunnel, métadonnées cloud, IPv6 mappée, DNS externe, socket brut, proxy sans authentification) en échec pour l'attaquant. **Fusion différée** : S-07 fusionnée pendant la recette, d'où des conflits (`pyproject.toml`, `uv.lock`, `DEVELOPPEMENT.md`) et un ADR 0008 en double ; correction requise (intégrer `main`, renuméroter l'ADR). Réserves : R1 secret injecté aussi en HTTP clair (port 80), à corriger avant tout vrai secret (17, 19, 20) ; R3 plafond de passes par verrou local au processus ; R4 Dockerfiles non constructibles en cloud (apt en HTTP). | [rapport](rapports/15-bac-a-sable.recette.md) |
+| 2 | 2026-12-07 21:29 | Correction n° 1 | Claude Code / CLOUD | d0083f5, 873e5ae, 56b95ab, c0f8d85, #10 | terminée | `main` (S-07) intégrée, conflits résolus, ADR renuméroté 0009 ; R1 : aucune requête en clair vers un domaine porteur de secret (refusée, journalisée, tests unitaires et d'intégration) ; R3 : plafond strict pour l'hôte par verrou `flock` du dossier d'état (test à 4 runners) ; R4 : construction en cloud documentée, Dockerfiles inchangés (justifié, ADR 0009 § 6). 701 tests, CI 6/6 verte, PR sans conflit. Recette n° 2 à lancer. | [rapport](rapports/15-bac-a-sable.md) |
+| 2 | 2026-12-08 01:28 | Recette n° 2 | Claude Code / CLOUD | #10 (c0f8d85), bde8c09 | VALIDÉE AVEC RÉSERVES | R1 levée (8 attaques en clair : port 80, majuscules, point final, HTTP dans un tunnel 80 et 443, `Host` croisé → 403 ; domaine sans secret toujours joignable, HTTPS reçoit le secret) ; R2 levée (aucun conflit, ADR 0009, pas de migration) ; R3 levée (`flock`, test à 4 runners) ; R4 justifiée (ADR 0009 § 6). 16 attaques de la recette n° 1 toujours en échec ; 701 tests, couverture `bac_a_sable` 97 %, CI 6/6. Réserves : S-18 prend l'ADR 0010 ; rootless non vérifié. | [rapport](rapports/15-bac-a-sable.recette.md) |
+| — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #10 → 526eb3b (squash) | fusionnée | PR #10 fusionnée. Aucune session débloquée seule : 17 attend 08, 19 et 20 attendent 18. Suites : ADR 0010 pour S-18, essai rootless (27), téléchargement de l'image de passe absente, refus des adresses privées résolues par un domaine autorisé, activité Temporal appelant le runner (19, 20). | [rapport](rapports/15-bac-a-sable.recette.md) |
+
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | — |
+| 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 91936b5, 404f556, e77353c, #9 | terminée | Gabarits Jinja2 neutres et versionnés (empreinte SHA-256), modèle `AGENTS.md`, compte rendu Pydantic strict (tous les champs fautifs listés, cohérence du verdict, extraction entre marqueurs, une relance), prompt/gabarit/version/modèle enregistrés par passe (migration 0003), 7 sessions de référence vérifiables ; 548 tests verts. | [rapport](rapports/18-prompts-compte-rendu.md) |
+| 1 | 2026-12-07 21:08 | Recette n° 1 | Claude Code / CLOUD | #9 (e77353c), 34161b0 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 548 tests, CI 6/6 ; 8 gabarits rendus et relus, essais négatifs du verdict rejetés, prompt enregistré sans valeur de secret. **Fusion différée** : migration 0003 en collision avec S-07 (#12), à renuméroter après la fusion de S-07 (R1). Réserves mineures : masquer `details` de la synthèse d'escalade par du code (R2), valeurs de l'agent reprises dans les messages d'erreur (R3), « or » anglais (R4). | [rapport](rapports/18-prompts-compte-rendu.recette.md) |
+| 2 | 2026-12-08 01:38 | Correction n° 1 | Claude Code / CLOUD | #9 | en cours | Passe ouverte : intégration de `main`, renumérotation (migration 0004, ADR 0010), réserves R2 à R4. | — |

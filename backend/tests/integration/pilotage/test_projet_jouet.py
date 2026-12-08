@@ -27,18 +27,27 @@ from aides.pilotage import (
     Banc,
     SessionJouet,
     creer_projet,
+    escalades_ouvertes,
     etats_sessions,
     evenements,
     passes,
+    repondre_a_la_session,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.modeles import Decision, Escalade, Passe
+from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
-from cadence.pilotage.regles import id_passe, id_projet, id_session
+from cadence.pilotage.regles import (
+    id_escalade,
+    id_passe,
+    id_projet,
+    id_recapitulatif,
+    id_session,
+)
 from cadence.pilotage.session import SessionWorkflow
-from cadence.pilotage.types import ReponsePorteur, TransitionAppliquee
+from cadence.pilotage.types import ReponseEscalade, TransitionAppliquee
 from cadence.prompts.gabarits import Gabarit, version
 
 DELAI_MAX = 60.0
@@ -105,14 +114,20 @@ async def test_projet_jouet_cinq_sessions(
 
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        session_03 = client.get_workflow_handle(id_session(projet_id, "03"))
 
         async def bloquee() -> bool:
             etats = await etats_sessions(fabrique, projet_id)
             return etats.get("03") == "BLOQUEE"
 
         await attendre(bloquee)
-        await session_03.signal("reponse_humaine", ReponsePorteur("Retenir le comportement A."))
+        await attendre(lambda: escalades_ouvertes(fabrique, projet_id, "03"))
+        decision = await repondre_a_la_session(
+            client,
+            fabrique,
+            projet_id,
+            "03",
+            ReponseEscalade(commentaire="Retenir le comportement A."),
+        )
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
         # Requêtes sur des workflows terminés : il faut un worker pour les rejouer.
         historiques_sessions = {
@@ -177,6 +192,13 @@ async def test_projet_jouet_cinq_sessions(
     assert [(e.categorie, e.etat) for e in escalades] == [("DECISION_PRODUIT", "REPONDUE")]
     assert escalades[0].reponse == "Retenir le comportement A."
     assert escalades[0].id in {d.escalade_id for d in decisions}
+    # Le fichier de décision est écrit dans le dépôt, puis réinjecté dans la passe suivante.
+    assert decision.fichier.startswith("decisions/") and decision.fichier.endswith(".md")
+    assert decision.fichier in banc.depot.fichiers_main
+    reprise = [p for n, p in lignes if n == "03"][1]
+    ordre = banc.adaptateur.passes[reprise.id].ordre
+    assert decision.fichier in ordre.fichiers_prioritaires
+    assert "Retenir le comportement A." in ordre.prompt
 
     # 7. Chaque transition laisse un événement daté, avec acteur et données.
     transitions = [(n, e) for n, e in journal if e.type == "session.transition"]
@@ -207,12 +229,25 @@ async def test_projet_jouet_cinq_sessions(
 
     # 8. Déterminisme : tous les historiques se rejouent sans erreur.
     replayer = Replayer(
-        workflows=[ProjetWorkflow, SessionWorkflow, PasseWorkflow],
+        workflows=[
+            ProjetWorkflow,
+            SessionWorkflow,
+            PasseWorkflow,
+            EscaladeWorkflow,
+            RecapitulatifWorkflow,
+        ],
         data_converter=pydantic_data_converter,
     )
     nb_passes = {n: len(t) for n, t in PASSES_ATTENDUES.items()}
     for historique_wf in await historiques(banc, projet_id, nb_passes):
         await replayer.replay_workflow(historique_wf)
+    for identifiant in (
+        id_escalade(projet_id, escalades[0].id),
+        id_recapitulatif(projet_id),
+    ):
+        await replayer.replay_workflow(
+            await client.get_workflow_handle(identifiant).fetch_history()
+        )
 
 
 def _agent(passe: Passe) -> str:

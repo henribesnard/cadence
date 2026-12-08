@@ -7,14 +7,20 @@ Toutes sont des dataclasses immuables sérialisées par le convertisseur Pydanti
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
+from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
-from cadence.domaine.etats.modele import RECETTES_REFUSEES_MAX_DEFAUT, Etat, TypePasse
+from cadence.domaine.etats.modele import (
+    RECETTES_REFUSEES_MAX_DEFAUT,
+    CategorieEscalade,
+    Etat,
+    TypePasse,
+)
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.github.faux_depot import FaitsFusion, FaitsPasse
 
@@ -38,6 +44,10 @@ class Reglages:
     """`spec` § 2.4 : la boucle d'ordonnancement tourne au moins toutes les 5 minutes."""
     intervalle_fusion: timedelta = timedelta(minutes=5)
     """Nouvelle vérification des conditions de fusion quand elles ne sont pas réunies."""
+    heure_recapitulatif: time = HEURE_RECAPITULATIF_DEFAUT
+    """`spec` § 2.6 : heure locale du récapitulatif quotidien, choisie par le porteur."""
+    fuseau: str = "Europe/Paris"
+    """Fuseau horaire du porteur (heure du récapitulatif, dates des courriels)."""
 
 
 # --- Plan et projet -------------------------------------------------------------------
@@ -103,14 +113,8 @@ class EntreeSession:
     """Workflow à prévenir (signal `session_changee`) après chaque événement traité."""
     etat: Etat = Etat.PLANIFIEE
     """État de départ (celui de la base au démarrage du projet)."""
-
-
-@dataclass(frozen=True)
-class ReponsePorteur:
-    """Signal `reponse_humaine` : la réponse du porteur à l'escalade qui bloque la session."""
-
-    reponse: str
-    auteur: str = ACTEUR_PORTEUR
+    recapitulatif_workflow_id: str | None = None
+    """Workflow du récapitulatif quotidien auquel confier les escalades non urgentes."""
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,135 @@ class TransitionAppliquee:
     vers: Etat
     evenement: str
     acteur: str
+
+
+# --- Escalades -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DemandeEscalade:
+    """Signal `escalader` de `ProjetWorkflow` : escalade de projet (budget, plan, livraison)."""
+
+    categorie: CategorieEscalade
+    question: str
+    contexte: str
+    bloque: str
+    options: tuple[str, ...] = ()
+    recommandation: str | None = None
+
+
+@dataclass(frozen=True)
+class EntreeEscalade:
+    """Une escalade (`spec` § 2.6) et le workflow à prévenir quand elle est répondue."""
+
+    escalade_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    categorie: CategorieEscalade
+    question: str
+    contexte: str
+    bloque: str
+    options: tuple[str, ...] = ()
+    recommandation: str | None = None
+    session_numero: str | None = None
+    session_nom: str | None = None
+    workflow_a_prevenir: str | None = None
+    signal_reponse: str | None = None
+    """Signal envoyé à `workflow_a_prevenir` avec la `DecisionConsignee`."""
+    recapitulatif_workflow_id: str | None = None
+    echeance: timedelta = ECHEANCE_PAR_DEFAUT
+    reglages: Reglages = field(default_factory=Reglages)
+
+
+@dataclass(frozen=True)
+class ReponseEscalade:
+    """Mise à jour `repondre` d'`EscaladeWorkflow` : une option, un texte libre, ou les deux."""
+
+    choix: str | None = None
+    commentaire: str | None = None
+    auteur: str = ACTEUR_PORTEUR
+
+
+@dataclass(frozen=True)
+class DecisionConsignee:
+    """Décision écrite dans le dépôt et en base (RG-11), prête à être réinjectée."""
+
+    escalade_id: uuid.UUID
+    fichier: str
+    commit: str
+    texte: str
+    auteur: str
+
+
+@dataclass(frozen=True)
+class VueEscalade:
+    escalade_id: uuid.UUID
+    etat: EtatEscalade
+    relances: int
+    decision: DecisionConsignee | None = None
+
+
+@dataclass(frozen=True)
+class NotificationEscalade:
+    """Entrée de l'activité `notifier_escalade` : ouverture (rang 0) ou relance n° `rang`."""
+
+    evenement_id: uuid.UUID
+    escalade: EntreeEscalade
+    cree_le: datetime
+    maintenant: datetime
+    rang: int = 0
+    prochaine_relance: datetime | None = None
+
+
+@dataclass(frozen=True)
+class EcritureFichierDecision:
+    escalade: EntreeEscalade
+    decision: str
+    auteur: str
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class FichierDecision:
+    chemin: str
+    commit: str
+    texte: str
+    """Texte de la décision, masqué : c'est lui qui est consigné puis réinjecté."""
+
+
+@dataclass(frozen=True)
+class AnnulationEscalade:
+    escalade_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    evenement_id: uuid.UUID
+    motif: str
+    horodatage: datetime
+    session_numero: str | None = None
+
+
+@dataclass(frozen=True)
+class EntreeRecapitulatif:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    reglages: Reglages = field(default_factory=Reglages)
+
+
+@dataclass(frozen=True)
+class DemandeInstantRecapitulatif:
+    maintenant: datetime
+    heure: time
+    fuseau: str
+
+
+@dataclass(frozen=True)
+class DemandeRecapitulatif:
+    evenement_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    nouvelles: tuple[uuid.UUID, ...]
+    maintenant: datetime
+    fuseau: str
 
 
 # --- Passe ----------------------------------------------------------------------------
@@ -145,6 +278,8 @@ class EntreePasse:
     reglages: Reglages = field(default_factory=Reglages)
     session_nom: str = ""
     """Nom de la session, pour le prompt rendu (`spec` § 3.8)."""
+    decisions: tuple[DecisionConsignee, ...] = ()
+    """Décisions du porteur consignées (RG-11), réinjectées dans le prompt rendu."""
 
 
 @dataclass(frozen=True)
@@ -162,6 +297,7 @@ class DemandePrompt:
     secrets: tuple[str, ...] = ()
     domaines_reseau: tuple[str, ...] = ()
     fichiers_prioritaires: tuple[str, ...] = ()
+    decisions: tuple[DecisionConsignee, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -247,24 +383,25 @@ class CloturePasse:
 
 @dataclass(frozen=True)
 class EcritureEscalade:
-    escalade_id: uuid.UUID
-    projet_id: uuid.UUID
-    organisation_id: uuid.UUID
-    session_numero: str
-    categorie: str
-    question: str
-    options: tuple[str, ...] = ()
-    recommandation: str | None = None
+    """Création de l'escalade en base et de son événement `escalade.creee`."""
+
+    escalade: EntreeEscalade
+    evenement_id: uuid.UUID
+    cree_le: datetime
+    envoi: str
 
 
 @dataclass(frozen=True)
 class EcritureDecision:
+    """RG-11 : escalade `REPONDUE`, ligne `decision` et événement, dans une transaction."""
+
     decision_id: uuid.UUID
-    escalade_id: uuid.UUID
-    organisation_id: uuid.UUID
+    evenement_id: uuid.UUID
+    escalade: EntreeEscalade
     reponse: str
     auteur: str
     horodatage: datetime
+    fichier: FichierDecision
 
 
 @dataclass(frozen=True)
@@ -292,27 +429,38 @@ class LectureFaitsFusion:
 __all__ = [
     "ACTEUR_ORCHESTRATEUR",
     "ACTEUR_PORTEUR",
+    "AnnulationEscalade",
     "BilanProjet",
     "CloturePasse",
+    "DecisionConsignee",
+    "DemandeEscalade",
+    "DemandeInstantRecapitulatif",
+    "DemandeRecapitulatif",
     "EcritureDecision",
     "EcritureEscalade",
     "EcritureEvenement",
+    "EcritureFichierDecision",
     "EcritureTransition",
+    "EntreeEscalade",
     "EntreePasse",
     "EntreeProjet",
+    "EntreeRecapitulatif",
     "EntreeSession",
     "FaitsFusion",
     "FaitsPasse",
+    "FichierDecision",
     "Issue",
     "IssuePasse",
     "LectureFaitsFusion",
     "LectureFaitsPasse",
     "LecturePlan",
+    "NotificationEscalade",
     "OuverturePasse",
     "Reglages",
-    "ReponsePorteur",
+    "ReponseEscalade",
     "SessionPlanifiee",
     "SuiviPasse",
     "TransitionAppliquee",
+    "VueEscalade",
     "VueSession",
 ]

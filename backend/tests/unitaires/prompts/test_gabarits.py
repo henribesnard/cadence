@@ -18,6 +18,7 @@ from cadence.prompts.gabarits import (
     ContextePlanification,
     ContexteRappel,
     ContexteSession,
+    DecisionPrompt,
     Gabarit,
     SessionPrompt,
     rendre,
@@ -36,7 +37,7 @@ CONTEXTE_SESSION = ContexteSession(
     secrets=("CADENCE_TEST_CLE",),
     domaines_reseau=("pypi.org",),
     fichiers_prioritaires=("spec/SPECIFICATION.md",),
-    decisions=("decisions/2026-12-07-choix.md",),
+    decisions=(DecisionPrompt(fichier="decisions/2026-12-07-choix.md", texte="Option B : B"),),
 )
 
 CONTEXTES = {
@@ -137,7 +138,7 @@ def test_contexte_de_session_dans_le_prompt() -> None:
         "Passe n° 2",
         "CADENCE_TEST_CLE",
         "pypi.org",
-        "`decisions/2026-12-07-choix.md`",
+        "`decisions/2026-12-07-choix.md` : Option B : B",
         "`[S-07]`",
     ):
         assert attendu in texte
@@ -198,3 +199,33 @@ def test_version_suit_le_gabarit_et_ses_parties(tmp_path: Path) -> None:
     assert version(Gabarit.SYNTHESE_ESCALADE, copie) == version(
         Gabarit.SYNTHESE_ESCALADE, REPERTOIRE_PAR_DEFAUT
     )
+
+
+# --- Correction n° 1 : synthèse d'escalade masquée par le code avant rendu (R2) ---------
+
+FAUX_JETON = "ghp_" + "Ab1" * 10  # forme de jeton GitHub, valeur factice
+VALEUR_CONNUE = "valeur-connue-de-la-configuration"
+
+
+def test_synthese_escalade_masquee_avant_rendu() -> None:
+    contexte = {
+        "projet_nom": "Jouet",
+        "categorie": "SECURITE",
+        "motif": f"Jeton {FAUX_JETON} poussé",
+        "details": f"API_TOKEN={VALEUR_CONNUE}\nURL postgresql://u:{VALEUR_CONNUE}@hote/b",
+        "bloque": f"Session 07 ({VALEUR_CONNUE})",
+        "options_proposees": (f"A : révoquer {FAUX_JETON}", "B : attendre"),
+        "recommandation": f"A, {VALEUR_CONNUE} est exposée",
+    }
+    texte = rendre(Gabarit.SYNTHESE_ESCALADE, contexte, valeurs_secretes=[VALEUR_CONNUE]).texte
+    assert FAUX_JETON not in texte and VALEUR_CONNUE not in texte
+    assert texte.count("[valeur masquée]") >= 6
+    assert "API_TOKEN=" in texte  # le nom de la variable reste lisible
+
+
+def test_synthese_escalade_masquee_meme_contexte_deja_construit() -> None:
+    contexte = ContexteEscalade(projet_nom="Jouet", categorie="SECURITE", motif="x", details="x")
+    contexte = contexte.model_copy(update={"details": f"fuite : {FAUX_JETON}"})  # sans validation
+    texte = rendre(Gabarit.SYNTHESE_ESCALADE, contexte).texte
+    assert FAUX_JETON not in texte
+    assert "fuite : [valeur masquée]" in texte

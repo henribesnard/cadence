@@ -78,6 +78,7 @@ class PasseWorkflow:
                 secrets=entree.ordre.secrets_disponibles,
                 domaines_reseau=entree.ordre.domaines_reseau,
                 fichiers_prioritaires=entree.ordre.fichiers_prioritaires,
+                decisions=entree.decisions,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,

@@ -20,21 +20,28 @@ from decimal import Decimal
 from typing import Any
 
 from temporalio import workflow
+from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
+    from cadence.domaine.escalades import normaliser_options, suspend_les_lancements
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
     from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
     from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
     from cadence.domaine.ordonnancement import ContexteProjet, SessionPlan, ordonnancer
+    from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
-    from cadence.pilotage.regles import id_session
+    from cadence.pilotage.regles import id_escalade, id_recapitulatif, id_session
     from cadence.pilotage.session import SessionWorkflow
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
         BilanProjet,
+        DecisionConsignee,
+        DemandeEscalade,
         EcritureEvenement,
+        EntreeEscalade,
         EntreeProjet,
+        EntreeRecapitulatif,
         EntreeSession,
         LecturePlan,
         SessionPlanifiee,
@@ -53,6 +60,10 @@ class ProjetWorkflow:
         self._change = False
         self._arret = False
         self._sequence = 0
+        self._escalades: list[Any] = []
+        self._suspensives: set[Any] = set()
+        """Escalades de projet ouvertes qui interdisent tout nouveau lancement (§ 2.6)."""
+        self._demandes: list[DemandeEscalade] = []
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -63,6 +74,17 @@ class ProjetWorkflow:
     @workflow.signal(name="interrupteur_arret")
     def interrupteur_arret(self, actif: bool) -> None:
         self._arret = actif
+        self._change = True
+
+    @workflow.signal(name="escalader")
+    def escalader(self, demande: DemandeEscalade) -> None:
+        """Escalade de projet (budget : session 08 ; plan : sessions 22-23 ; livraison)."""
+        self._demandes.append(demande)
+        self._change = True
+
+    @workflow.signal(name="escalade_resolue")
+    def escalade_resolue(self, decision: DecisionConsignee) -> None:
+        self._suspensives.discard(decision.escalade_id)
         self._change = True
 
     @workflow.query(name="vues")
@@ -80,6 +102,12 @@ class ProjetWorkflow:
         )
         self._plan = {s.numero: s for s in plan}
         await self._journaliser("projet.demarre", {"sessions": sorted(self._plan)})
+        recapitulatif = await workflow.start_child_workflow(
+            RecapitulatifWorkflow.run,
+            EntreeRecapitulatif(entree.projet_id, entree.organisation_id, entree.reglages),
+            id=id_recapitulatif(entree.projet_id),
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+        )
         enfants: list[Any] = []
         for session in plan:
             self._vues[session.numero] = VueSession(session.numero, session.etat, False)
@@ -99,6 +127,7 @@ class ProjetWorkflow:
                         reglages=entree.reglages,
                         projet_workflow_id=workflow.info().workflow_id,
                         etat=session.etat,
+                        recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
                     ),
                     id=id_session(entree.projet_id, session.numero),
                 )
@@ -106,6 +135,8 @@ class ProjetWorkflow:
         handles = {h.id: h for h in enfants}
 
         while not all(v.etat in ETATS_FINAUX for v in self._vues.values()):
+            while self._demandes:
+                await self._ouvrir_escalade(self._demandes.pop(0))
             await self._tour(handles)
             self._change = False
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
@@ -115,6 +146,11 @@ class ProjetWorkflow:
                 )
 
         await asyncio.gather(*enfants)
+        # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
+        for enfant in (recapitulatif, *self._escalades):
+            if not enfant.done():
+                enfant.cancel()
+        await asyncio.gather(recapitulatif, *self._escalades, return_exceptions=True)
         bilan = BilanProjet(
             etats={n: v.etat for n, v in sorted(self._vues.items())},
             nb_passes=sum(v.nb_passes for v in self._vues.values()),
@@ -138,6 +174,7 @@ class ProjetWorkflow:
             interrupteur_arret=self._arret,
             ci_main_verte=ci_main_verte,
             parallelisme_max=entree.parallelisme_max,
+            escalade_suspensive=bool(self._suspensives),
         )
         decision = ordonnancer([self._session_plan(n) for n in sorted(self._plan)], contexte)
         for numero in decision.a_rendre_pretes:
@@ -163,6 +200,35 @@ class ProjetWorkflow:
             )
             self._en_attente.add(numero)
             await handles[id_session(entree.projet_id, numero)].signal("creneau_libre", creneau)
+
+    async def _ouvrir_escalade(self, demande: DemandeEscalade) -> None:
+        entree = self._entree
+        self._sequence += 1
+        escalade_id = nouvel_id(self._sequence)
+        suspensive = suspend_les_lancements(demande.categorie)
+        handle = await workflow.start_child_workflow(
+            EscaladeWorkflow.run,
+            EntreeEscalade(
+                escalade_id=escalade_id,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                categorie=demande.categorie,
+                question=demande.question,
+                contexte=demande.contexte,
+                bloque=demande.bloque,
+                options=normaliser_options(demande.options),
+                recommandation=demande.recommandation,
+                workflow_a_prevenir=workflow.info().workflow_id,
+                signal_reponse="escalade_resolue",
+                recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
+                reglages=entree.reglages,
+            ),
+            id=id_escalade(entree.projet_id, escalade_id),
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+        )
+        self._escalades.append(handle)
+        if suspensive:
+            self._suspensives.add(escalade_id)
 
     def _etat(self, numero: str) -> Etat:
         """État connu d'une session ; une dépendance hors du plan n'est jamais fusionnée."""

@@ -24,9 +24,11 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.exceptions import ChildWorkflowError
+from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import OrdreDePasse
+    from cadence.domaine.escalades import normaliser_options
     from cadence.domaine.etats import (
         CategorieEscalade,
         Etat,
@@ -61,6 +63,7 @@ with workflow.unsafe.imports_passed_through():
         ReponseHumaine,
     )
     from cadence.github.faux_depot import FaitsFusion
+    from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.regles import (
@@ -69,20 +72,20 @@ with workflow.unsafe.imports_passed_through():
         en_json,
         est_rapport_de_recette,
         evenement_de_fin,
+        id_escalade,
         id_passe,
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
-        EcritureDecision,
-        EcritureEscalade,
+        DecisionConsignee,
         EcritureEvenement,
         EcritureTransition,
+        EntreeEscalade,
         EntreePasse,
         EntreeSession,
         Issue,
         IssuePasse,
         LectureFaitsFusion,
-        ReponsePorteur,
         TransitionAppliquee,
         VueSession,
     )
@@ -123,8 +126,9 @@ class SessionWorkflow:
         self._derniere_issue: IssuePasse | None = None
         self._taches: list[asyncio.Task[None]] = []
         self._rappels: list[asyncio.Task[None]] = []
-        self._escalade_ouverte: Any = None
-        self._reponse: ReponsePorteur | None = None
+        self._escalades: list[Any] = []
+        self._decisions: list[DecisionConsignee] = []
+        """Décisions du porteur consignées pour cette session, réinjectées dans les prompts."""
         self._cout = Decimal(0)
         self._branche = branche_de_session(entree.numero, entree.nom)
         self._commit_depart: str | None = None
@@ -143,10 +147,15 @@ class SessionWorkflow:
         self._file.append(_Arrivee(faits, ACTEUR_ORCHESTRATEUR))
 
     @workflow.signal(name="reponse_humaine")
-    def reponse_humaine(self, reponse: ReponsePorteur) -> None:
-        self._reponse = reponse
+    def reponse_humaine(self, decision: DecisionConsignee) -> None:
+        """Réponse du porteur, déjà consignée par `EscaladeWorkflow` (RG-11)."""
+        self._decisions.append(decision)
         self._file.append(
-            _Arrivee(ReponseHumaine(decision_consignee=False), reponse.auteur, donnees={})
+            _Arrivee(
+                ReponseHumaine(decision_consignee=True),
+                decision.auteur,
+                donnees={"escalade": str(decision.escalade_id), "decision": decision.fichier},
+            )
         )
 
     @workflow.signal(name="abandon")
@@ -194,7 +203,11 @@ class SessionWorkflow:
         # Une passe arrêtée (abandon) finit de s'annuler avant la fin du workflow.
         for rappel in self._rappels:
             rappel.cancel()
-        await asyncio.gather(*self._taches)
+        # Les escalades encore ouvertes sont sans objet : elles passent `ANNULEE`.
+        for escalade in self._escalades:
+            if not escalade.done():
+                escalade.cancel()
+        await asyncio.gather(*self._taches, *self._escalades, return_exceptions=True)
         return self.vue()
 
     async def _traiter(self, arrivee: _Arrivee) -> None:
@@ -299,8 +312,10 @@ class SessionWorkflow:
                 await self._escalader(categorie, motif)
             case EscaladerDemandeAgent():
                 await self._escalader_demande_agent()
-            case ConsignerDecision():
-                await self._consigner_decision()
+            case ConsignerDecision():  # pragma: no cover (réponses déjà consignées)
+                # Les réponses arrivent consignées par `EscaladeWorkflow` (RG-11) : cette
+                # action de la table ne se produit pas ici.
+                pass
 
     async def _lancer(self, type_passe: TypePasse, changer: bool) -> None:
         precedent = self._passe_precedente_agent
@@ -327,6 +342,7 @@ class SessionWorkflow:
             depot=entree.depot,
             branche=self._branche,
             commit_depart=self._commit_depart,
+            fichiers_prioritaires=tuple(d.fichier for d in self._decisions),
             duree_max=entree.reglages.duree_max_passe,
             # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
             modele=agent,
@@ -341,6 +357,7 @@ class SessionWorkflow:
                 adaptateur=entree.adaptateur,
                 reglages=entree.reglages,
                 session_nom=entree.nom,
+                decisions=tuple(self._decisions),
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
         )
@@ -439,27 +456,49 @@ class SessionWorkflow:
         options: tuple[str, ...] = (),
         recommandation: str | None = None,
     ) -> None:
+        """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4).
+
+        S'il bloque la session (état `BLOQUEE`), il la prévient quand la décision est
+        consignée ; sinon (transition interdite, aucun agent), la session continue.
+        """
+        entree = self._entree
         escalade_id = self._nouvel_id()
-        categorie = CategorieEscalade(categorie)
-        await self._activite(
-            "creer_escalade",
-            EcritureEscalade(
+        bloquante = self._session.etat is Etat.BLOQUEE
+        etat_avant = self._session.etat_avant_blocage or self._session.etat
+        contexte = (
+            f"Session {entree.numero} « {entree.nom} », "
+            f"{self._nb_passes} passe(s) lancée(s), état {etat_avant.value}.\n"
+            f"Motif : {question}"
+        )
+        bloque = (
+            f"La session {entree.numero} est bloquée jusqu'à votre réponse ; "
+            "les autres sessions continuent."
+            if bloquante
+            else f"Rien n'est bloqué : la session {entree.numero} continue."
+        )
+        handle = await workflow.start_child_workflow(
+            EscaladeWorkflow.run,
+            EntreeEscalade(
                 escalade_id=escalade_id,
-                projet_id=self._entree.projet_id,
-                organisation_id=self._entree.organisation_id,
-                session_numero=self._entree.numero,
-                categorie=categorie.value,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                categorie=CategorieEscalade(categorie),
                 question=question,
-                options=options,
+                contexte=contexte,
+                bloque=bloque,
+                options=normaliser_options(options),
                 recommandation=recommandation,
+                session_numero=entree.numero,
+                session_nom=entree.nom,
+                workflow_a_prevenir=workflow.info().workflow_id if bloquante else None,
+                signal_reponse="reponse_humaine" if bloquante else None,
+                recapitulatif_workflow_id=entree.recapitulatif_workflow_id,
+                reglages=entree.reglages,
             ),
+            id=id_escalade(entree.projet_id, escalade_id),
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
-        self._escalade_ouverte = escalade_id
-        await self._journaliser(
-            "escalade.creee",
-            ACTEUR_ORCHESTRATEUR,
-            {"escalade": str(escalade_id), "categorie": categorie.value, "question": question},
-        )
+        self._escalades.append(handle)
 
     async def _escalader_demande_agent(self) -> None:
         issue = self._derniere_issue
@@ -477,30 +516,6 @@ class SessionWorkflow:
             else CategorieEscalade.DECISION_PRODUIT
         )
         await self._escalader(categorie, besoin.question, besoin.options, besoin.recommandation)
-
-    async def _consigner_decision(self) -> None:
-        """RG-11 : consigne la réponse, puis la rend utilisable par la machine à états."""
-        reponse = self._reponse
-        if self._escalade_ouverte is not None and reponse is not None:
-            await self._activite(
-                "consigner_decision",
-                EcritureDecision(
-                    decision_id=self._nouvel_id(),
-                    escalade_id=self._escalade_ouverte,
-                    organisation_id=self._entree.organisation_id,
-                    reponse=reponse.reponse,
-                    auteur=reponse.auteur,
-                    horodatage=workflow.now(),
-                ),
-            )
-            await self._journaliser(
-                "decision.consignee",
-                reponse.auteur,
-                {"escalade": str(self._escalade_ouverte), "reponse": reponse.reponse},
-            )
-            self._escalade_ouverte = None
-        auteur = reponse.auteur if reponse else ACTEUR_ORCHESTRATEUR
-        self._file.insert(0, _Arrivee(ReponseHumaine(decision_consignee=True), auteur))
 
     # --- Outils ------------------------------------------------------------------------
 

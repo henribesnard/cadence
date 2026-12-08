@@ -32,9 +32,7 @@ from cadence.adaptateurs.interface import (
 from cadence.domaine.etats.modele import Etat
 from cadence.github.faux_depot import FaitsFusion, FaitsPasse, FauxDepot
 from cadence.persistance.modeles import (
-    Decision,
     Dependance,
-    Escalade,
     Evenement,
     Jalon,
     Passe,
@@ -48,8 +46,6 @@ from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
     DemandePrompt,
-    EcritureDecision,
-    EcritureEscalade,
     EcritureEvenement,
     EcritureTransition,
     LectureFaitsFusion,
@@ -62,6 +58,7 @@ from cadence.pilotage.types import (
 from cadence.prompts.gabarits import (
     GABARIT_PAR_TYPE,
     ContexteSession,
+    DecisionPrompt,
     PromptRendu,
     SessionPrompt,
     rendre,
@@ -302,59 +299,6 @@ class ActivitesPersistance:
                 passe.session_id,
             )
 
-    @activity.defn(name="creer_escalade")
-    async def creer_escalade(self, ecriture: EcritureEscalade) -> None:
-        async with self.fabrique() as bd, bd.begin():
-            session_id = await self._session_id(
-                bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero
-            )
-            await bd.execute(
-                insert(Escalade)
-                .values(
-                    id=ecriture.escalade_id,
-                    organisation_id=ecriture.organisation_id,
-                    projet_id=ecriture.projet_id,
-                    session_id=session_id,
-                    categorie=ecriture.categorie,
-                    question=ecriture.question,
-                    options=list(ecriture.options),
-                    recommandation=ecriture.recommandation,
-                )
-                .on_conflict_do_nothing(index_elements=[Escalade.id])
-            )
-
-    @activity.defn(name="consigner_decision")
-    async def consigner_decision(self, ecriture: EcritureDecision) -> None:
-        """RG-11 : la réponse est consignée (escalade répondue, décision) avant usage.
-
-        Le fichier ADR versionné et les notifications arrivent avec la session 07 ; on
-        enregistre ici le chemin où il sera écrit.
-        """
-        async with self.fabrique() as bd, bd.begin():
-            await bd.execute(
-                update(Escalade)
-                .where(
-                    Escalade.id == ecriture.escalade_id,
-                    Escalade.organisation_id == ecriture.organisation_id,
-                )
-                .values(
-                    etat="REPONDUE",
-                    reponse=ecriture.reponse,
-                    repondu_par=ecriture.auteur,
-                    repondu_le=ecriture.horodatage,
-                )
-            )
-            await bd.execute(
-                insert(Decision)
-                .values(
-                    id=ecriture.decision_id,
-                    organisation_id=ecriture.organisation_id,
-                    escalade_id=ecriture.escalade_id,
-                    fichier_adr=f"docs/decisions/{ecriture.escalade_id}.md",
-                )
-                .on_conflict_do_nothing(index_elements=[Decision.escalade_id])
-            )
-
     def toutes(self) -> list[Any]:
         return [
             self.charger_plan,
@@ -362,8 +306,6 @@ class ActivitesPersistance:
             self.enregistrer_transition,
             self.ouvrir_passe,
             self.clore_passe,
-            self.creer_escalade,
-            self.consigner_decision,
         ]
 
 
@@ -423,6 +365,9 @@ def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
         secrets=demande.secrets,
         domaines_reseau=demande.domaines_reseau,
         fichiers_prioritaires=demande.fichiers_prioritaires,
+        decisions=tuple(
+            DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
+        ),
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)

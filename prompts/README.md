@@ -15,4 +15,4 @@ Gabarits Jinja2 des ordres de passe (`spec/SPECIFICATION.md` § 3.8), rendus par
 | `modeles/AGENTS.md.j2` | Fichier de règles unique posé dans chaque dépôt produit |
 | `references/*.yaml` | Sessions de référence pour évaluer les modèles (session 21) |
 
-La **version** d'un gabarit est l'empreinte SHA-256 de son texte et de celui des parties qu'il inclut : elle change dès qu'un caractère change, sans numéro à tenir à la main. Chaque passe enregistre le nom du gabarit, cette version, le prompt rendu et le modèle utilisé (table `passe`). Détails : [`docs/adr/0008-prompts-et-compte-rendu.md`](../docs/adr/0008-prompts-et-compte-rendu.md).
+La **version** d'un gabarit est l'empreinte SHA-256 de son texte et de celui des parties qu'il inclut : elle change dès qu'un caractère change, sans numéro à tenir à la main. Chaque passe enregistre le nom du gabarit, cette version, le prompt rendu et le modèle utilisé (table `passe`). Détails : [`docs/adr/0010-prompts-et-compte-rendu.md`](../docs/adr/0010-prompts-et-compte-rendu.md).

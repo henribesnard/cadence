@@ -1,4 +1,4 @@
-# ADR 0008 — Gabarits des ordres de passe, compte rendu structuré et sessions de référence
+# ADR 0010 — Gabarits des ordres de passe, compte rendu structuré et sessions de référence
 
 | Champ | Valeur |
 | --- | --- |
@@ -27,7 +27,7 @@ La version est `sha256:` suivi de l'empreinte du gabarit **et** de toutes les pa
 
 ### 3. Enregistrement par passe
 
-- Migration `0003` : colonnes facultatives `gabarit`, `gabarit_version`, `prompt` et `modele` sur `passe` (`spec` § 3.8 demande l'enregistrement ; § 3.3 ne listait pas ces colonnes).
+- Migration `0004` (après `0003` de S-07) : colonnes facultatives `gabarit`, `gabarit_version`, `prompt` et `modele` sur `passe` (`spec` § 3.8 demande l'enregistrement ; § 3.3 ne listait pas ces colonnes).
 - `PasseWorkflow` appelle l'activité `rendre_prompt` avant `ouvrir_passe` : la lecture des gabarits est une entrée-sortie, donc hors du code de workflow. Le résultat (texte, gabarit, version) est gardé dans l'historique de Temporal ; un rejeu ne relit pas les fichiers. `ouvrir_passe` écrit les quatre colonnes et les reprend (sans le texte) dans l'événement `passe.lancee`.
 - `OrdreDePasse.modele` est ajouté : l'adaptateur doit savoir quel modèle appeler. En attendant le catalogue (session 21), le pilotage y met le nom de l'agent simulé.
 
@@ -52,7 +52,7 @@ La version est `sha256:` suivi de l'empreinte du gabarit **et** de toutes les pa
 
 - Nouvelle dépendance : `jinja2==3.1.6`.
 - `cadence.prompts` lit `prompts/` à partir de l'emplacement du paquet dans le dépôt (`REPERTOIRE_PAR_DEFAUT`) ; un déploiement (session 27) devra copier `prompts/` à côté du code ou passer le répertoire explicitement.
-- La migration `0003` peut entrer en conflit de numéro avec une autre session qui ajoute une migration en parallèle : la seconde fusionnée renumérote la sienne (`down_revision`).
+- Numérotation : développée en parallèle de S-07 et S-15, cette décision portait d'abord les numéros `0008` (ADR) et `0003` (migration) ; renumérotée en `0010` et `0004` à l'intégration de `main` (correction n° 1).
 - Les adaptateurs réels (sessions 19 et 20) utilisent `extraire`, `decider` et le gabarit `rappel_compte_rendu` ; l'adaptateur simulé rend encore directement un `CompteRendu`.
 
 ## Non vérifié

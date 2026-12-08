@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from cadence.adaptateurs.interface import BesoinHumain, CompteRendu
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+from cadence.notifications.masquage import masquer
 
 MARQUEUR_DEBUT = "<!-- orchestrateur:compte-rendu -->"
 MARQUEUR_FIN = "<!-- /orchestrateur:compte-rendu -->"
@@ -157,17 +158,43 @@ def _chemin(loc: tuple[Any, ...]) -> str:
     return chemin
 
 
+LONGUEUR_CITATION_MAX = 24
+"""Une valeur écrite par l'agent (clé inconnue, code de critère) n'est citée qu'à cette
+longueur, après masquage : les messages partent dans le rappel et le motif d'échec."""
+
+
+def citer(valeur: str) -> str:
+    """Valeur libre de l'agent rendue sûre pour un message : masquée puis tronquée."""
+    sure = masquer(valeur)
+    if len(sure) > LONGUEUR_CITATION_MAX:
+        sure = sure[: LONGUEUR_CITATION_MAX - 1] + "…"
+    return sure
+
+
+def _attendu(expected: str) -> str:
+    """Liste des valeurs admises, en français (Pydantic écrit « 'a', 'b' or 'c' »)."""
+    valeurs = re.findall(r"'([^']*)'", expected)
+    if not valeurs:
+        return expected
+    citees = [f"« {v} »" for v in valeurs]
+    return citees[0] if len(citees) == 1 else ", ".join(citees[:-1]) + " ou " + citees[-1]
+
+
 def _traduire(erreur: ValidationError) -> list[ChampFautif]:
     fautifs: list[ChampFautif] = []
     for detail in erreur.errors(include_url=False):
         genre = detail["type"]
+        loc = detail["loc"]
         if genre == "literal_error":
-            message = f"valeur refusée, attendu : {detail['ctx']['expected']}"
+            message = f"valeur refusée, attendu : {_attendu(str(detail['ctx']['expected']))}"
         elif genre == "json_invalid":
             message = f"JSON illisible ({detail['ctx']['error']})"
         else:
             message = _MESSAGES.get(genre, detail["msg"])
-        fautifs.append(ChampFautif(_chemin(detail["loc"]), message))
+        if genre == "extra_forbidden" and loc and isinstance(loc[-1], str):
+            # La clé inconnue est écrite par l'agent : jamais reprise telle quelle.
+            loc = (*loc[:-1], citer(loc[-1]))
+        fautifs.append(ChampFautif(_chemin(loc), message))
     return fautifs
 
 
@@ -177,7 +204,9 @@ def _coherence(cr: CompteRenduAgent) -> list[ChampFautif]:
     codes = [c.code for c in cr.criteres]
     for indice, code in enumerate(codes):
         if code in codes[:indice]:
-            fautifs.append(ChampFautif(f"criteres[{indice}].code", f"code « {code} » en double"))
+            fautifs.append(
+                ChampFautif(f"criteres[{indice}].code", f"code « {citer(code)} » en double")
+            )
     if cr.etat == "bloquée" and not cr.besoins_humains:
         fautifs.append(
             ChampFautif("besoins_humains", "une passe bloquée doit dire ce qu'il faut au porteur")

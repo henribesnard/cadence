@@ -23,7 +23,7 @@ async def test_base_joignable_en_postgresql_16(moteur: AsyncEngine) -> None:
 async def test_migrations_appliquees(moteur: AsyncEngine) -> None:
     async with moteur.connect() as connexion:
         revision = await connexion.scalar(text("SELECT version_num FROM alembic_version"))
-    assert revision == "0003"
+    assert revision == "0004"
 
 
 async def test_session_orm(moteur: AsyncEngine) -> None:

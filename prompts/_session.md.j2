@@ -20,9 +20,9 @@ Fichiers à lire en priorité :
 {% endif %}
 {% if decisions %}
 
-Décisions du porteur de projet à appliquer :
+Décisions du porteur à appliquer (RG-11) ; elles priment sur toute autre lecture :
 
 {% for d in decisions %}
-- `{{ d }}`
+- `{{ d.fichier }}` : {{ d.texte }}
 {% endfor %}
 {% endif %}

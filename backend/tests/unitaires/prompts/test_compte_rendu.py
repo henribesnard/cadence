@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from cadence.adaptateurs.compte_rendu import (
+    LONGUEUR_CITATION_MAX,
     MARQUEUR_DEBUT,
     MARQUEUR_FIN,
     Accepte,
@@ -254,3 +255,53 @@ def test_aucune_sortie() -> None:
     absent = decider(["rien"], relances_faites=0)
     assert isinstance(absent, Relancer)
     assert "absent" in absent.erreurs[0].message
+
+
+# --- Correction n° 1 : aucune valeur brute de l'agent dans les messages (R3, R4) --------
+
+FAUX_JETON = "sk-" + "Zz9" * 10  # forme de jeton masquée par `masquer`, valeur factice
+
+
+def test_cle_inconnue_masquee_dans_le_message() -> None:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, **{FAUX_JETON: 1}))
+    message = str(erreur.value)
+    assert FAUX_JETON not in message
+    assert "[valeur masquée]" in message and "champ inconnu" in message
+
+
+def test_cle_inconnue_longue_tronquee() -> None:
+    longue = "x" * 200
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, **{longue: 1}))
+    [fautif] = erreur.value.erreurs
+    assert len(fautif.champ) == LONGUEUR_CITATION_MAX
+    assert fautif.champ.endswith("…")
+
+
+def test_code_en_double_masque() -> None:
+    critere = {"code": FAUX_JETON, "atteint": True, "preuve": "ok"}
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(DEV, criteres=[critere, critere]))
+    assert FAUX_JETON not in str(erreur.value)
+    assert "en double" in str(erreur.value)
+
+
+def test_echec_technique_sans_valeur_brute() -> None:
+    bloc = f"{MARQUEUR_DEBUT}\n{json.dumps(modifie(DEV, **{FAUX_JETON: 1}))}\n{MARQUEUR_FIN}"
+    echec = decider([bloc], relances_faites=1)
+    assert isinstance(echec, EchecTechnique)
+    assert FAUX_JETON not in echec.motif
+
+
+def test_valeurs_admises_en_francais() -> None:
+    with pytest.raises(CompteRenduInvalide) as erreur:
+        valider(modifie(RECETTE, verdict="VALIDEE"))
+    message = str(erreur.value)
+    assert message.endswith(
+        "`verdict` : valeur refusée, attendu : "
+        "« VALIDÉE », « VALIDÉE AVEC RÉSERVES » ou « REFUSÉE »"
+    )
+    assert " or " not in message
+    with pytest.raises(CompteRenduInvalide, match="attendu : « terminée » ou « bloquée »"):
+        valider(modifie(DEV, etat="finie"))
