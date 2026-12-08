@@ -62,7 +62,7 @@ Objectif : les GitHub Apps, les conteneurs éphémères et les contrôles après
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | 🔵 En cours | |
+| 14 | [Intégration GitHub : Apps, webhooks, réconciliation et fusion](sessions/14-integration-github.md) | 06 | CLOUD (essai réel en CLOUD-SECRETS si H01 est levé) | aucun (essai réel : `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`) | 🟡 En recette | #14 |
 | 15 | [Runner de passes et proxy de sortie](sessions/15-bac-a-sable.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #10 |
 | 16 | [Contrôles après passe](sessions/16-controles-apres-passe.md) | 14 | CLOUD | aucun | ⬜ À faire | |
 
@@ -215,7 +215,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 02:05 | Développement | Claude Code / CLOUD | — | en cours | H01 non levé : session réalisée contre un faux serveur GitHub, essai réel hors périmètre. | [rapport](rapports/14-integration-github.md) |
+| 1 | 2026-12-08 02:05 | Développement | Claude Code / CLOUD | c843cc3, 38f8c0e, 1adac11, 355ca2e, #14 | terminée | Client GitHub App sur githubkit (deux identités, jetons renouvelés), webhooks HMAC idempotents par identifiant de workflow Temporal et convertis en signaux, `/choix` avec liste blanche, réconciliation toutes les 10 min, fusion squash avec la tête vérifiée (refus sans dégât), journal `[ROADMAP]` et décisions sous verrou consultatif PostgreSQL, rulesets, faux serveur GitHub, `docs/GITHUB-APPS.md`, ADR 0012 ; aucune migration. 845 tests hors bac à sable, couverture 95 %. H01 non levé : essai réel hors périmètre. | [rapport](rapports/14-integration-github.md) |
 
 ### S-15 — Runner de passes et proxy de sortie
 
