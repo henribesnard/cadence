@@ -1,0 +1,133 @@
+"""Aides des tests de l'API : configuration, pilote en mémoire, identité factice, connexion.
+
+- `FauxPilote` enregistre les signaux et réponses transmis (les tests de contrat vérifient
+  ce que l'API demande au pilotage, pas le pilotage lui-même, testé par ailleurs) ;
+- `FausseIdentite` remplace GitHub : `GET /auth/connexion?login=x` redirige vers
+  `/auth/rappel?login=x`, qui authentifie `x` (`?refus=1` simule un refus de GitHub) ;
+- `connecter` déroule le parcours complet : rappel, inscription TOTP, code.
+"""
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+import pyotp
+from cryptography.fernet import Fernet
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.requests import Request
+from starlette.responses import RedirectResponse, Response
+
+from cadence.api.application import creer_application
+from cadence.api.identite import IdentiteRefusee
+from cadence.config import Configuration, charger_configuration
+from cadence.pilotage.escalade import ReponseRefusee
+from cadence.pilotage.github import Accuse
+from cadence.pilotage.types import DecisionConsignee, EntreeProjet, ReponseEscalade
+
+CLE_CHIFFREMENT = Fernet.generate_key().decode()
+CLE_SESSION = "cle-de-session-des-tests-" + "x" * 16
+
+
+def configuration_api(
+    environnement: dict[str, str], organisation_id: uuid.UUID, **valeurs: str
+) -> Configuration:
+    return charger_configuration(
+        {
+            **environnement,
+            "CADENCE_ORGANISATION_ID": str(organisation_id),
+            "CADENCE_API_CLE_SESSION": CLE_SESSION,
+            "CADENCE_API_CLE_CHIFFREMENT": CLE_CHIFFREMENT,
+            "CADENCE_GITHUB_OAUTH_CLIENT_ID": "client-de-test",
+            "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": "secret-oauth-de-test-123456",
+            "CADENCE_API_COOKIE_SECURISE": "false",
+            "CADENCE_DASHBOARD_URL": "http://tableau.exemple.test",
+            **valeurs,
+        }
+    )
+
+
+@dataclass
+class FauxPilote:
+    appels: list[tuple[Any, ...]] = field(default_factory=list)
+    en_cours: bool = True
+    refus: str | None = None
+    """Message de `ReponseRefusee` à lever à la prochaine réponse d'escalade."""
+
+    async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
+        self.appels.append(("projet", projet_id, signal, *arguments))
+        return self.en_cours
+
+    async def signaler_session(
+        self, projet_id: uuid.UUID, numero: str, signal: str, *arguments: Any
+    ) -> bool:
+        self.appels.append(("session", projet_id, numero, signal, *arguments))
+        return self.en_cours
+
+    async def repondre_escalade(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    ) -> DecisionConsignee:
+        self.appels.append(("reponse", projet_id, escalade_id, reponse))
+        if self.refus is not None:
+            raise ReponseRefusee(self.refus)
+        return DecisionConsignee(
+            escalade_id,
+            "decisions/2026-12-08-essai.md",
+            "c" * 40,
+            reponse.choix or "",
+            reponse.auteur,
+        )
+
+    async def demarrer_projet(self, entree: EntreeProjet) -> bool:
+        self.appels.append(("demarrage", entree))
+        return True
+
+    async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
+        self.appels.append(("livraison", entetes.get("x-github-delivery"), corps))
+        return Accuse(202, "livraison prise en charge")
+
+
+class FausseIdentite:
+    async def rediriger(self, request: Request, url_rappel: str) -> Response:
+        login = request.query_params.get("login", "inconnu")
+        return RedirectResponse(f"{url_rappel}?login={login}", 302)
+
+    async def login(self, request: Request) -> str:
+        if request.query_params.get("refus"):
+            raise IdentiteRefusee("connexion GitHub refusée (access_denied)")
+        return request.query_params["login"]
+
+
+def application_de_test(
+    configuration: Configuration,
+    fabrique: async_sessionmaker[AsyncSession],
+    pilote: Any | None = None,
+) -> FastAPI:
+    return creer_application(
+        configuration,
+        pilote=pilote if pilote is not None else FauxPilote(),
+        fabrique=fabrique,
+        identite=FausseIdentite(),
+    )
+
+
+def client_http(application: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://api.exemple.test"
+    )
+
+
+async def connecter(client: httpx.AsyncClient, login: str, secret: str | None = None) -> str:
+    """Connexion complète (GitHub factice + second facteur) ; rend le secret TOTP utilisé."""
+    rappel = await client.get(f"/auth/rappel?login={login}")
+    assert rappel.status_code == 303, rappel.text
+    assert rappel.headers["location"].endswith("/connexion/second-facteur")
+    if secret is None:
+        inscription = await client.post("/auth/second-facteur/inscription")
+        assert inscription.status_code == 200, inscription.text
+        secret = inscription.json()["secret"]
+    reponse = await client.post("/auth/second-facteur", json={"code": pyotp.TOTP(secret).now()})
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["etape"] == "connecte"
+    return secret

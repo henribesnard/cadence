@@ -5,15 +5,18 @@ Une variable obligatoire absente ou invalide empêche le démarrage avec un mess
 la nomme (`ConfigurationInvalide`). Aucune valeur n'est jamais affichée.
 """
 
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 PREFIXE = "CADENCE_"
+LONGUEUR_MIN_CLE_SESSION = 32
 SCHEMA_BASE_DE_DONNEES = "postgresql+asyncpg://"
 GRILLE_TARIFAIRE_PAR_DEFAUT = (
     Path(__file__).resolve().parents[3] / "config" / "grille-tarifaire.yaml"
@@ -106,6 +109,73 @@ class Configuration(BaseSettings):
         ),
     ] = ""
 
+    # --- API, authentification (session 09, ADR 0014) ---------------------------------------
+    # Facultatives pour le worker ; l'API refuse de démarrer sans elles (`exiger_api`).
+    organisation_id: Annotated[
+        uuid.UUID | None,
+        Field(description="Organisation servie par l'API (version 1 : une seule)."),
+    ] = None
+    api_cle_session: Annotated[
+        SecretStr | None,
+        Field(description="Clé de signature des cookies de session (32 caractères au moins)."),
+    ] = None
+    api_cle_chiffrement: Annotated[
+        SecretStr | None,
+        Field(description="Clé Fernet de chiffrement des secrets du second facteur (TOTP)."),
+    ] = None
+    api_duree_session_minutes: Annotated[
+        int, Field(ge=5, le=720, description="Durée d'une session de l'interface, en minutes.")
+    ] = 30
+    api_cookie_securise: Annotated[
+        bool,
+        Field(description="Cookie de session réservé à HTTPS (désactiver en local seulement)."),
+    ] = True
+    github_oauth_client_id: Annotated[
+        str | None, Field(description="Application OAuth GitHub de connexion : identifiant.")
+    ] = None
+    github_oauth_client_secret: Annotated[
+        SecretStr | None, Field(description="Application OAuth GitHub de connexion : secret.")
+    ] = None
+    github_oauth_url: Annotated[
+        str, Field(min_length=1, description="Adresse du site GitHub (autorisation OAuth).")
+    ] = "https://github.com"
+
+    def exiger_api(self) -> None:
+        """Lève `ConfigurationInvalide` si une variable indispensable à l'API manque."""
+        manquantes = [
+            PREFIXE + nom.upper()
+            for nom in (
+                "organisation_id",
+                "api_cle_session",
+                "api_cle_chiffrement",
+                "github_oauth_client_id",
+                "github_oauth_client_secret",
+            )
+            if getattr(self, nom) is None
+        ]
+        if manquantes:
+            raise ConfigurationInvalide(
+                "Configuration invalide, l'API ne démarre pas :\n"
+                + "\n".join(f"- {nom} : variable obligatoire absente" for nom in manquantes)
+            )
+
+    @field_validator("api_cle_session")
+    @classmethod
+    def _verifier_cle_session(cls, valeur: SecretStr | None) -> SecretStr | None:
+        if valeur is not None and len(valeur.get_secret_value()) < LONGUEUR_MIN_CLE_SESSION:
+            raise ValueError(f"au moins {LONGUEUR_MIN_CLE_SESSION} caractères")
+        return valeur
+
+    @field_validator("api_cle_chiffrement")
+    @classmethod
+    def _verifier_cle_chiffrement(cls, valeur: SecretStr | None) -> SecretStr | None:
+        if valeur is not None:
+            try:
+                Fernet(valeur.get_secret_value())
+            except ValueError:
+                raise ValueError("clé Fernet attendue (32 octets en base64 URL)") from None
+        return valeur
+
     # --- Contrôles après passe (session 16, docs/adr/0013-controles-apres-passe.md) -----
     controles_gitleaks: Annotated[
         str, Field(min_length=1, description="Exécutable gitleaks (recherche de secrets).")
@@ -149,6 +219,9 @@ class Configuration(BaseSettings):
             self.smtp_password,
             self.github_orch_private_key,
             self.github_webhook_secret,
+            self.api_cle_session,
+            self.api_cle_chiffrement,
+            self.github_oauth_client_secret,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())

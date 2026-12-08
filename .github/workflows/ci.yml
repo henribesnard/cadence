@@ -173,6 +173,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # Session 09 : le client TypeScript (`src/api/schema.d.ts`) correspond au schéma
+      # OpenAPI publié (`src/api/openapi.json`, vérifié côté service par les tests unitaires).
+      - name: Client de l'API à jour
+        run: |
+          pnpm api:generer
+          git diff --exit-code -- src/api
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
