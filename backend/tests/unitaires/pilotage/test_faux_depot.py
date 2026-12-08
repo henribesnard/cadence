@@ -76,9 +76,7 @@ def test_faits_de_fusion() -> None:
     depot = FauxDepot()
     depot.pousser(B, "dev", ("src/a.py", "rapports/01-socle.md"), P1)
     # Pas encore de verdict ni de rapport de recette.
-    assert depot.faits_fusion(B, "01") == FaitsFusion(
-        True, False, False, False, depot.tete(B)
-    )
+    assert depot.faits_fusion(B, "01") == FaitsFusion(True, False, False, False, depot.tete(B))
     depot.pousser(B, "recette", ("rapports/01-socle.recette.md",), P2)
     depot.enregistrer_verdict(B)
     assert depot.faits_fusion(B, "01") == FaitsFusion(True, True, True, False, depot.tete(B))

@@ -1,7 +1,7 @@
 """Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -12,6 +12,7 @@ from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
+from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
@@ -103,6 +104,9 @@ class Banc:
         )
     )
 
+    depots: Callable[[str], Depot] | None = None
+    """Dépôts des projets ; par défaut le faux dépôt du banc (`depots_simules`)."""
+
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
         self.adaptateur = AdaptateurSimule(self.depot, self.scenario)
@@ -112,7 +116,7 @@ class Banc:
     def worker(self) -> Worker:
         activites = activites_du_pilotage(
             self.fabrique,
-            depots_simules(self.depot),
+            self.depots or depots_simules(self.depot),
             {AdaptateurSimule.nom: self.adaptateur},
             self.notifieur,
             self.parametres,

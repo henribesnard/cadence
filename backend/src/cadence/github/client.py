@@ -28,6 +28,7 @@ from typing import Any, cast
 import httpx
 from githubkit import GitHub
 from githubkit.auth import AppAuthStrategy
+from githubkit.cache import MemCacheStrategy
 from githubkit.exception import RequestFailed
 
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, CompteRenduInvalide, extraire
@@ -81,6 +82,9 @@ def creer_client(
         base_url=base_url,
         async_transport=transport,
         http_cache=False,
+        # Un cache propre au client : JWT et jeton d'installation ne se partagent pas entre
+        # clients (le cache par défaut de githubkit est global au processus).
+        cache_strategy=MemCacheStrategy(),
         user_agent="cadence-orchestrateur",
     )
 
@@ -103,6 +107,7 @@ async def jeton_installation(
         base_url=base_url,
         async_transport=transport,
         http_cache=False,
+        cache_strategy=MemCacheStrategy(),
     )
     reponse = await app.rest.apps.async_create_installation_access_token(
         identite.installation_id, data={"repositories": [nom]}
