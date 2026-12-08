@@ -11,7 +11,7 @@
 | Branche | `session/14-integration-github` |
 | Commit de départ | `d725f8f` (main) |
 | Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` (passe 1) |
+| PR | #14 |
 | Durée approximative | 3 h |
 
 ## État à la fin de la session
@@ -30,7 +30,7 @@ Terminé et prêt pour la recette, **sans essai réel** : le jalon H01 (GitHub A
 - **Configuration** facultative `CADENCE_GITHUB_*` (`.env.example`) ; le worker passe sur GitHub si l'App Orchestrateur est configurée, reste sur le faux dépôt sinon. Clé privée et secret de webhook ajoutés aux valeurs masquées.
 - **Faux serveur GitHub** (`tests/aides/faux_github.py`) : transport `httpx.MockTransport`, JWT vérifié, jetons expirables, fusion 405/409, contenus 409, rulesets simplifiés, entrelacement des requêtes concurrentes.
 - **Documentation** : `docs/GITHUB-APPS.md` (procédure pas à pas pour H01, permissions de chaque App), ADR 0012, `docs/DEVELOPPEMENT.md`, lien depuis `docs/JALONS-HUMAINS.md`.
-- **Tests** : 79 tests nouveaux (unitaires `tests/unitaires/github/`, intégration `tests/integration/pilotage/test_github.py`) ; suite complète hors bac à sable : 845 tests verts, couverture 95 % (pilotage ≥ 90 %).
+- **Tests** : environ 80 tests nouveaux (unitaires `tests/unitaires/github/`, intégration `tests/integration/pilotage/test_github.py`) ; suite complète hors bac à sable : 845 tests verts, couverture 95 % (pilotage ≥ 90 %).
 
 ## Critères d'acceptation
 
