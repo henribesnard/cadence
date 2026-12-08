@@ -11,9 +11,9 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 
 | Élément | Valeur |
 | --- | --- |
-| Phase en cours | A — Socle |
-| Dernière session fusionnée | 14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion |
-| Prochaine session à lancer | Recette de 08 — Budgets, coûts et seuils d'alerte (en parallèle possible : 16, 20) |
+| Phase en cours | B — Interface (phase A terminée) ; C et D en parallèle |
+| Dernière session fusionnée | 08 — Budgets, coûts et seuils d'alerte |
+| Prochaine session à lancer | 09 — API REST, authentification et flux temps réel (en parallèle possible : 17, 20 ; 16 en cours) |
 | Jalons humains ouverts | H01, H02, H03, H04 |
 | Mise à jour | 2026-12-08 |
 <!-- ETAT:FIN -->
