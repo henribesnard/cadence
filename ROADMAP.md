@@ -50,7 +50,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | 🟡 En recette | #18 |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -208,7 +208,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | — | en cours | | |
+| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | 3db87c0, 71fd126, #18 (remplace #16) | terminée | API FastAPI de 39 routes (§ 3.10) qui consigne puis transmet au pilotage Temporal (nouveau signal `jalons_changes`), connexion GitHub (Authlib) + second facteur TOTP chiffré, liste blanche, rôles ADMIN/RELECTEUR, sessions courtes, audit en ajout seul ; flux SSE avec reprise `Last-Event-ID` sans perte (curseur `xact`/`rang`, `LISTEN/NOTIFY`, < 1 s mesuré) ; journal filtrable et CSV ; secrets par nom seulement ; migration 0007 (sur 0005, 0006 non utilisée), ADR 0014 ; OpenAPI publié et client TypeScript généré. Faux positif gitleaks dans un commit intermédiaire de #16 : repris en un seul commit sur `session/09-api-authentification-v2` (#18), #16 fermée, sans exception ni réécriture. S-16 intégrée. 1128 tests en local (hors bac à sable), couverture 95,8 %, CI 6/6. Suites : arrêt des passes en cours, `relancer`/`changer-agent`, httpx2. | [rapport](rapports/09-api-authentification.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
