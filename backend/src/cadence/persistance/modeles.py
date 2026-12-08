@@ -127,6 +127,12 @@ class Projet(Base):
         CheckConstraint("recettes_max >= 1", name="recettes_max"),
         CheckConstraint("budget_total_eur >= 0", name="budget_total_eur"),
         CheckConstraint("budget_mensuel_eur >= 0", name="budget_mensuel_eur"),
+        CheckConstraint("plafond_passe_eur >= 0", name="plafond_passe_eur"),
+        CheckConstraint(
+            "cardinality(seuils_alerte) >= 1 AND 0 < ALL(seuils_alerte) "
+            "AND 100 >= ALL(seuils_alerte)",
+            name="seuils_alerte",
+        ),
     )
 
     nom: Mapped[str] = mapped_column(String(200))
@@ -134,6 +140,14 @@ class Projet(Base):
     etat: Mapped[str] = mapped_column(String(20), server_default="CREATION")
     budget_total_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     budget_mensuel_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    plafond_passe_eur: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), comment="Plafond d'une passe (spec § 4.4) ; ajouté en session 08."
+    )
+    seuils_alerte: Mapped[list[Decimal]] = mapped_column(
+        ARRAY(Numeric(5, 2)),
+        server_default=text("'{80,100}'"),
+        comment="Seuils d'alerte en % des plafonds (spec § 4.4) ; ajouté en session 08.",
+    )
     parallelisme_max: Mapped[int] = mapped_column(server_default="3")
     recettes_max: Mapped[int] = mapped_column(server_default="3")
     langue: Mapped[str] = mapped_column(String(10), server_default="fr")
@@ -343,6 +357,41 @@ class Evenement(Base):
     donnees: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
+class Acces(Base):
+    """Accès aux modèles d'un projet et ses plafonds (§ 3.5, 3.9, 4.4 ; session 08).
+
+    `cle_api` : plafond mensuel en euros ; `abonnement` : quotas (allocation, requêtes,
+    limites horaires ou hebdomadaires). Jamais de valeur de secret : la clé reste dans la
+    passerelle (`secret_ref`).
+    """
+
+    __tablename__ = "acces"
+    __table_args__ = (
+        UniqueConstraint("projet_id", "nom"),
+        dans("type_acces", TYPES_ACCES),
+        CheckConstraint("plafond_mensuel_eur >= 0", name="plafond_mensuel_eur"),
+        CheckConstraint(
+            "type_acces = 'cle_api' OR plafond_mensuel_eur IS NULL", name="abonnement_sans_eur"
+        ),
+        CheckConstraint(
+            "type_acces = 'abonnement' OR quotas = '[]'::jsonb", name="cle_api_sans_quota"
+        ),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
+    nom: Mapped[str] = mapped_column(String(100))
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    type_acces: Mapped[str] = mapped_column(String(20))
+    modeles: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'"), comment="Modèles qui consomment cet accès."
+    )
+    plafond_mensuel_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    quotas: Mapped[list[Any]] = mapped_column(
+        server_default=text("'[]'::jsonb"),
+        comment="Abonnement : [{unite, limite, fenetre (HEURE|SEMAINE|MOIS), nb}].",
+    )
+
+
 class Cout(Base):
     __tablename__ = "cout"
     __table_args__ = (
@@ -352,6 +401,9 @@ class Cout(Base):
 
     projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
     passe_id: Mapped[uuid.UUID | None] = mapped_column(_fk("passe.id"), index=True)
+    acces_id: Mapped[uuid.UUID | None] = mapped_column(
+        _fk("acces.id"), index=True, comment="Accès consommé ; ajouté en session 08."
+    )
     fournisseur: Mapped[str] = mapped_column(String(50))
     montant_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     quantite: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
@@ -390,6 +442,7 @@ class AbonnementNotif(Base):
 
 __all__ = [
     "AbonnementNotif",
+    "Acces",
     "Agent",
     "Base",
     "Cout",

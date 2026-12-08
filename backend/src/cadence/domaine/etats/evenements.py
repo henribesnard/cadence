@@ -20,13 +20,19 @@ class DependancesEvaluees:
 
 @dataclass(frozen=True)
 class CreneauLibre:
-    """Un créneau d'agent est attribué à la session : une passe peut être lancée."""
+    """Un créneau d'agent est attribué à la session : une passe peut être lancée.
 
-    budget_eur: Decimal
+    `budget_eur` et `cout_engage_eur` sont ceux de l'enveloppe la plus serrée qui concerne la
+    passe (`domaine.budgets`) ; `None` : aucun plafond en euros ne s'applique.
+    """
+
+    budget_eur: Decimal | None
     cout_engage_eur: Decimal
     cout_estime_passe_eur: Decimal
     interrupteur_arret: bool
     ci_main_verte: bool
+    plafond_passe_eur: Decimal | None = None
+    """Plafond propre de la passe lancée (`spec` § 4.4) : au-delà, elle est arrêtée net."""
 
 
 @dataclass(frozen=True)
