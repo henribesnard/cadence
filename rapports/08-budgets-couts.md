@@ -71,3 +71,29 @@ Sur indication du pilote : migration `0005`, chaînée après la `0004` de S-18 
 ## Prochaine étape
 
 Lancer la recette : « Lis `CLAUDE.md`, puis recette la PR de `sessions/08-budgets-couts.recette.md` en suivant `docs/PROCESSUS.md` §4. »
+
+## Mise à jour (correction n° 1) — intégration de S-18
+
+| Champ | Valeur |
+| --- | --- |
+| Date | 2026-12-08 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Commit de départ | `b33f786` |
+| Commit de fusion | `68b27eb` (`main` à `5f93739`, S-18 fusionnée en `a859021`) |
+
+**Fait.** `main` intégrée par un merge, sans réécriture d'historique. Les conflits sont ceux prévus plus haut (§ Numérotation) et ont été résolus de la même façon :
+
+- `pilotage/types.py` : `EntreePasse` garde `plafond_passe_eur` ainsi que `session_nom`, `decisions` et `DemandePrompt` ;
+- `pilotage/session.py` : `OrdreDePasse` garde `budget_max_eur` et `modele`, `EntreePasse` garde les deux côtés ;
+- `pilotage/activites.py` : `rendre_prompt` et `cout_courant_passe` sont tous deux enregistrés ;
+- `test_migrations.py` et `test_base_de_donnees.py` attendent la révision `0005`.
+
+**Vérifié.**
+
+- Une seule tête Alembic : `0005 (head)`, chaînée sur `0004_prompt_de_passe`. `alembic check` est propre.
+- `ruff`, `ruff format --check`, `mypy` (121 fichiers) et `lint-imports` passent.
+- 827 tests verts en local, couverture totale 96 % et `pilotage` 97 %. Les 19 tests du bac à sable n'ont pas été joués : Docker Hub répond 429 dans cet environnement. La CI les joue.
+- CI de la PR : voir le journal.
+
+**Écarts.** Aucun : aucune ligne de code de S-08 n'a changé au-delà de la résolution des conflits.
