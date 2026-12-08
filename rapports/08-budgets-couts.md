@@ -23,10 +23,10 @@ Terminé et prêt pour la recette.
 - **Domaine** `cadence.domaine.budgets` (pur, `Decimal`) : réglages et leur validation (plafonds, seuils par défaut 80 % et 100 %, accès `cle_api` en euros et `abonnement` en quotas : allocation, requêtes, limites horaires ou hebdomadaires glissantes, mois civil) ; enveloppes et consommation ; enveloppe bloquante (RG-07 et « à 100 % ») ; réservation du coût estimé ; seuils franchis et nouveaux (clé stable par période) ; estimation avant lancement (médiane du même type et du même modèle, sinon défaut du modèle, sinon défaut de la grille) ; grille tarifaire et coût en jetons ; texte et options de l'escalade Budget.
 - **Garde RG-07** : `budget_suffisant` bloque aussi à 100 % (même une passe à 0 €) ; l'ordonnancement du domaine vérifie toutes les enveloppes concernées (`ContexteProjet.enveloppes`, `SessionPlan.acces`). `type_prochaine_passe` ajouté à la table d'états.
 - **Pilotage** : activité `etat_budget` à chaque tour de `ProjetWorkflow` ; coût estimé engagé jusqu'à la fin de la passe ; une escalade Budget par seuil nouvellement franchi (journal `budget.seuil_franchi` / `budget.seuil_retabli`, non suspensive : la suspension découle des plafonds) ; `budget.lancements_refuses` journalisé. `PasseWorkflow` arrête net une passe qui dépasse son plafond (activité `cout_courant_passe`, capacité facultative `MesureCoutCourant`) et la clôt en échec ; contrôle aussi à la fin. `clore_passe` écrit une ligne `cout` par passe (accès, fournisseur, quantité, unité, source).
-- **Données** : migration `0004` (`projet.plafond_passe_eur`, `projet.seuils_alerte`, table `acces`, `cout.acces_id`), `alembic check` propre, montée/descente testées.
+- **Données** : migration `0005` (`projet.plafond_passe_eur`, `projet.seuils_alerte`, table `acces`, `cout.acces_id`), `alembic check` propre, montée/descente testées.
 - **Grille tarifaire datée** `config/grille-tarifaire.yaml` (variable `CADENCE_GRILLE_TARIFAIRE`, ajoutée à `.env.example`), lue en `Decimal` par un modèle Pydantic strict ; flottants refusés. Aucun tarif de fournisseur réel inventé.
 - **Agent simulé** : coût par passe dans le scénario, coût courant, consommation de quota.
-- **ADR 0010** `docs/adr/0010-budgets-et-couts.md`.
+- **ADR 0011** `docs/adr/0011-budgets-et-couts.md`.
 - **Tests** : `tests/unitaires/domaine/test_budgets.py` (dont une propriété Hypothesis : un seuil n'est jamais signalé deux fois), `tests/unitaires/test_grille_tarifaire.py`, `tests/integration/pilotage/test_budgets.py` (4 essais en temps simulé).
 
 ## Critères d'acceptation
@@ -44,7 +44,7 @@ Terminé et prêt pour la recette.
 - Les escalades Budget créées par les seuils sont **non suspensives** : la suspension « à 100 % » est appliquée par les enveloppes, sur le seul périmètre concerné (un accès épuisé ne bloque pas les autres). Une escalade suspensive aurait tout bloqué, y compris à 80 %.
 - Pas d'escalade Budget pour une passe arrêtée à son plafond : elle suit le chemin des échecs techniques (RG-06), qui escalade au 3e échec.
 - `EntreeProjet.budget_eur` (valeur fixe de la session 06) est supprimé : les plafonds viennent de la base.
-- Deux tests existants ajustés pour la nouvelle règle (et non désactivés) : `test_rg07_budget` (un budget nul, ou atteint, ne laisse plus partir une passe à 0 €) et la propriété RG-07 ; `test_modeles` compte la table `acces` ; révision Alembic attendue `0004`.
+- Deux tests existants ajustés pour la nouvelle règle (et non désactivés) : `test_rg07_budget` (un budget nul, ou atteint, ne laisse plus partir une passe à 0 €) et la propriété RG-07 ; `test_modeles` compte la table `acces` ; révision Alembic attendue `0005`.
 
 ## Non vérifié / hypothèses
 
@@ -56,11 +56,11 @@ Terminé et prêt pour la recette.
 
 - Le worker de la session a redémarré en cours de route : travail repris depuis les fichiers locaux, Docker relancé.
 - Après intégration de `main` (S-15 fusionnée), les 18 tests du bac à sable de S-15 échouent **localement** : Docker Hub répond « 429 Too Many Requests » à la construction des images. Sans lien avec cette session ; la CI les joue.
-- Limite connue (ADR 0010) : la consommation d'un quota n'est pas estimée avant lancement ; deux passes lancées dans le même tour peuvent dépasser un quota presque épuisé.
+- Limite connue (ADR 0011) : la consommation d'un quota n'est pas estimée avant lancement ; deux passes lancées dans le même tour peuvent dépasser un quota presque épuisé.
 
 ## Numérotation
 
-Migration `0004` et ADR `0010` (S-15 a pris l'ADR 0009). S-18 (#9), en correction, prendra sans doute aussi une migration `0004` : celle des deux PR fusionnée en second renumérote la sienne.
+Sur indication du pilote : migration `0005`, chaînée après la `0004` de S-18 (#9, `0004_prompt_de_passe`), et ADR `0011` (S-15 a pris 0009, S-18 prend 0010). **Dépendance de chaîne** : tant que S-18 n'est pas fusionnée, la migration `0005` n'a pas de précédente sur `main` et les tests d'intégration de cette PR échouent ; la recette fusionne S-18 d'abord, puis intègre `main` dans cette branche. Vérifié localement sur une branche d'essai qui fusionne S-18 et S-08 (voir ci-dessous).
 
 ## Suites proposées
 

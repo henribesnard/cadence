@@ -1,4 +1,4 @@
-# ADR 0010 — Budgets, coûts et seuils d'alerte
+# ADR 0011 — Budgets, coûts et seuils d'alerte
 
 | Champ | Valeur |
 | --- | --- |
@@ -58,7 +58,7 @@ Le coût courant vient de la capacité facultative `MesureCoutCourant` d'un adap
 
 `config/grille-tarifaire.yaml` (ou `CADENCE_GRILLE_TARIFAIRE`), lue au démarrage du worker par `yaml.safe_load` puis un modèle Pydantic strict. Un montant écrit en flottant YAML est refusé (« entre guillemets ») : aucun tarif ne passe par un flottant. La grille livrée ne contient **aucun tarif de fournisseur réel** (rien n'a été relevé) : seulement les agents simulés et une estimation par défaut d'une passe (réglage prudent, pas un tarif). Les tarifs réels sont relevés aux sessions 17 et 21.
 
-### 8. Données (migration 0004)
+### 8. Données (migration 0005, chaînée après la 0004 de la session 18)
 
 `projet.plafond_passe_eur`, `projet.seuils_alerte` (`NUMERIC(5,2)[]`, défaut `{80,100}`, contrôle 0 < seuil ≤ 100), table `acces` (projet, nom, fournisseur, type, modèles, plafond mensuel en euros **ou** quotas en JSONB, contraintes qui interdisent le mélange), `cout.acces_id`. La table `acces` porte `organisation_id` et le déclencheur `maj_le`. Le plafond total et le plafond mensuel restent `budget_total_eur` et `budget_mensuel_eur`. `EntreeProjet.budget_eur` (valeur fixe de la session 06) est supprimé : les plafonds viennent de la base.
 

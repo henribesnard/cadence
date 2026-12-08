@@ -6,8 +6,8 @@ projet ; chaque accès aux modèles a son propre budget (euros pour une clé d'A
 un abonnement). La table `acces` porte `organisation_id`, les colonnes communes et le
 déclencheur `maj_le` comme les autres tables métier.
 
-Révision : 0004
-Précédente : 0003
+Révision : 0005
+Précédente : 0004 (session 18, prompt de passe)
 Créée le : 2026-12-07
 """
 
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0004"
-down_revision: str | None = "0003"
+revision: str = "0005"
+down_revision: str | None = "0004"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
