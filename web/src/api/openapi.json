@@ -1,0 +1,4047 @@
+{
+  "components": {
+    "schemas": {
+      "AccesLu": {
+        "properties": {
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modeles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Mensuel Eur"
+          },
+          "quotas": {
+            "items": {},
+            "title": "Quotas",
+            "type": "array"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "fournisseur",
+          "type_acces",
+          "modeles",
+          "plafond_mensuel_eur",
+          "quotas"
+        ],
+        "title": "AccesLu",
+        "type": "object"
+      },
+      "AccesModification": {
+        "properties": {
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Mensuel Eur"
+          }
+        },
+        "required": [
+          "plafond_mensuel_eur"
+        ],
+        "title": "AccesModification",
+        "type": "object"
+      },
+      "ActionTransmise": {
+        "properties": {
+          "signal_transmis": {
+            "title": "Signal Transmis",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signal_transmis"
+        ],
+        "title": "ActionTransmise",
+        "type": "object"
+      },
+      "AgentLu": {
+        "properties": {
+          "adaptateur": {
+            "title": "Adaptateur",
+            "type": "string"
+          },
+          "exclu": {
+            "title": "Exclu",
+            "type": "boolean"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "taux_validation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taux Validation"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "adaptateur",
+          "fournisseur",
+          "modele",
+          "type_acces",
+          "exclu",
+          "taux_validation"
+        ],
+        "title": "AgentLu",
+        "type": "object"
+      },
+      "AgentModification": {
+        "properties": {
+          "exclu": {
+            "title": "Exclu",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "exclu"
+        ],
+        "title": "AgentModification",
+        "type": "object"
+      },
+      "AuditLu": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "cible": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cible"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "donnees": {
+            "additionalProperties": true,
+            "title": "Donnees",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "projet_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projet Id"
+          },
+          "resultat": {
+            "title": "Resultat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "login",
+          "action",
+          "resultat",
+          "projet_id",
+          "cible",
+          "donnees",
+          "cree_le"
+        ],
+        "title": "AuditLu",
+        "type": "object"
+      },
+      "Code2FA": {
+        "properties": {
+          "code": {
+            "description": "Code à 6 chiffres.",
+            "maxLength": 8,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "Code2FA",
+        "type": "object"
+      },
+      "DecisionLue": {
+        "properties": {
+          "auteur": {
+            "title": "Auteur",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "escalade_id": {
+            "format": "uuid",
+            "title": "Escalade Id",
+            "type": "string"
+          },
+          "fichier": {
+            "title": "Fichier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "escalade_id",
+          "fichier",
+          "commit",
+          "auteur"
+        ],
+        "title": "DecisionLue",
+        "type": "object"
+      },
+      "EscaladeLue": {
+        "properties": {
+          "bloque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bloque"
+          },
+          "categorie": {
+            "enum": [
+              "DECISION_PRODUIT",
+              "SECRET_OU_ACCES",
+              "JALON_HUMAIN",
+              "VALIDATION_PLAN",
+              "PLAFOND_PASSES",
+              "BUDGET",
+              "SECURITE",
+              "CHOIX_TECHNIQUE",
+              "LIVRAISON",
+              "TECHNIQUE"
+            ],
+            "title": "Categorie",
+            "type": "string"
+          },
+          "contexte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contexte"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "echeance": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance"
+          },
+          "etat": {
+            "enum": [
+              "OUVERTE",
+              "REPONDUE",
+              "ANNULEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "options": {
+            "items": {},
+            "title": "Options",
+            "type": "array"
+          },
+          "projet_id": {
+            "format": "uuid",
+            "title": "Projet Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "recommandation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommandation"
+          },
+          "repondu_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repondu Le"
+          },
+          "repondu_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repondu Par"
+          },
+          "reponse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reponse"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "id",
+          "projet_id",
+          "session_id",
+          "categorie",
+          "question",
+          "contexte",
+          "bloque",
+          "options",
+          "recommandation",
+          "etat",
+          "echeance",
+          "reponse",
+          "repondu_par",
+          "repondu_le",
+          "cree_le"
+        ],
+        "title": "EscaladeLue",
+        "type": "object"
+      },
+      "EtatConnexion": {
+        "properties": {
+          "etape": {
+            "enum": [
+              "anonyme",
+              "second_facteur",
+              "connecte"
+            ],
+            "title": "Etape",
+            "type": "string"
+          },
+          "expire_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expire Le"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "second_facteur_configure": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Facteur Configure"
+          }
+        },
+        "required": [
+          "etape"
+        ],
+        "title": "EtatConnexion",
+        "type": "object"
+      },
+      "EtatPilotage": {
+        "properties": {
+          "arret_urgence": {
+            "title": "Arret Urgence",
+            "type": "boolean"
+          },
+          "pause": {
+            "title": "Pause",
+            "type": "boolean"
+          },
+          "signal_transmis": {
+            "description": "Faux si le pilotage du projet ne tourne pas : l'état est enregistré et sera appliqué à son démarrage.",
+            "title": "Signal Transmis",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pause",
+          "arret_urgence",
+          "signal_transmis"
+        ],
+        "title": "EtatPilotage",
+        "type": "object"
+      },
+      "EvenementLu": {
+        "description": "Un événement du journal ; `curseur` sert à reprendre le flux (`Last-Event-ID`).",
+        "properties": {
+          "acteur": {
+            "title": "Acteur",
+            "type": "string"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "curseur": {
+            "title": "Curseur",
+            "type": "string"
+          },
+          "donnees": {
+            "additionalProperties": true,
+            "title": "Donnees",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "passe_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passe Id"
+          },
+          "projet_id": {
+            "format": "uuid",
+            "title": "Projet Id",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "curseur",
+          "projet_id",
+          "session_id",
+          "passe_id",
+          "type",
+          "acteur",
+          "donnees",
+          "cree_le"
+        ],
+        "title": "EvenementLu",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Inscription2FA": {
+        "properties": {
+          "secret": {
+            "description": "Même secret, à saisir à la main si besoin.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "uri": {
+            "description": "URI otpauth:// à scanner dans une application TOTP.",
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "secret"
+        ],
+        "title": "Inscription2FA",
+        "type": "object"
+      },
+      "JalonLu": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "A_FAIRE",
+              "LEVE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "leve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Le"
+          },
+          "leve_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Par"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "etat",
+          "leve_par",
+          "leve_le"
+        ],
+        "title": "JalonLu",
+        "type": "object"
+      },
+      "Moi": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "role",
+          "categories"
+        ],
+        "title": "Moi",
+        "type": "object"
+      },
+      "PageJournal": {
+        "properties": {
+          "evenements": {
+            "items": {
+              "$ref": "#/components/schemas/EvenementLu"
+            },
+            "title": "Evenements",
+            "type": "array"
+          },
+          "suivant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Curseur de la page suivante (`apres`).",
+            "title": "Suivant"
+          }
+        },
+        "required": [
+          "evenements",
+          "suivant"
+        ],
+        "title": "PageJournal",
+        "type": "object"
+      },
+      "PasseDetail": {
+        "properties": {
+          "commit_debut": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Debut"
+          },
+          "commit_fin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Fin"
+          },
+          "compte_rendu": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compte Rendu"
+          },
+          "cout_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cout Eur"
+          },
+          "debut": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debut"
+          },
+          "etat": {
+            "title": "Etat",
+            "type": "string"
+          },
+          "fin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin"
+          },
+          "gabarit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gabarit"
+          },
+          "gabarit_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gabarit Version"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jetons_entree": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jetons Entree"
+          },
+          "jetons_sortie": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jetons Sortie"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "motif_echec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif Echec"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "integer"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerdictLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "type",
+          "etat",
+          "modele",
+          "debut",
+          "fin",
+          "cout_eur",
+          "motif_echec",
+          "session_id",
+          "commit_debut",
+          "commit_fin",
+          "jetons_entree",
+          "jetons_sortie",
+          "compte_rendu",
+          "gabarit",
+          "gabarit_version",
+          "prompt"
+        ],
+        "title": "PasseDetail",
+        "type": "object"
+      },
+      "PasseLue": {
+        "properties": {
+          "cout_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cout Eur"
+          },
+          "debut": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debut"
+          },
+          "etat": {
+            "title": "Etat",
+            "type": "string"
+          },
+          "fin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "motif_echec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif Echec"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerdictLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "type",
+          "etat",
+          "modele",
+          "debut",
+          "fin",
+          "cout_eur",
+          "motif_echec"
+        ],
+        "title": "PasseLue",
+        "type": "object"
+      },
+      "PlanApprouve": {
+        "properties": {
+          "pilotage_demarre": {
+            "description": "Vrai si le pilotage du projet vient d'être démarré par cette approbation.",
+            "title": "Pilotage Demarre",
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanLu"
+          }
+        },
+        "required": [
+          "plan",
+          "pilotage_demarre"
+        ],
+        "title": "PlanApprouve",
+        "type": "object"
+      },
+      "PlanLu": {
+        "properties": {
+          "approuve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approuve Le"
+          },
+          "approuve_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approuve Par"
+          },
+          "etat": {
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pr_numero": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Numero"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "etat",
+          "pr_numero",
+          "approuve_par",
+          "approuve_le"
+        ],
+        "title": "PlanLu",
+        "type": "object"
+      },
+      "ProjetCreation": {
+        "properties": {
+          "budget_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Mensuel Eur"
+          },
+          "budget_total_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Total Eur"
+          },
+          "depot": {
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+            "title": "Depot",
+            "type": "string"
+          },
+          "langue": {
+            "default": "fr",
+            "maxLength": 10,
+            "minLength": 2,
+            "title": "Langue",
+            "type": "string"
+          },
+          "nom": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nom",
+            "type": "string"
+          },
+          "parallelisme_max": {
+            "default": 3,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallelisme Max",
+            "type": "integer"
+          },
+          "plafond_passe_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Passe Eur"
+          },
+          "recettes_max": {
+            "default": 3,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Recettes Max",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nom",
+          "depot"
+        ],
+        "title": "ProjetCreation",
+        "type": "object"
+      },
+      "ProjetDetail": {
+        "properties": {
+          "cout_total_eur": {
+            "title": "Cout Total Eur",
+            "type": "string"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "depot": {
+            "title": "Depot",
+            "type": "string"
+          },
+          "escalades_ouvertes": {
+            "title": "Escalades Ouvertes",
+            "type": "integer"
+          },
+          "etat": {
+            "enum": [
+              "CREATION",
+              "ANALYSE",
+              "PLANIFICATION",
+              "EXECUTION",
+              "RECETTE_FINALE",
+              "EN_VALIDATION",
+              "CLOTURE",
+              "SUSPENDU"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "pause": {
+            "title": "Pause",
+            "type": "boolean"
+          },
+          "sessions_par_etat": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Sessions Par Etat",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "depot",
+          "etat",
+          "pause",
+          "cree_le",
+          "sessions_par_etat",
+          "escalades_ouvertes",
+          "cout_total_eur"
+        ],
+        "title": "ProjetDetail",
+        "type": "object"
+      },
+      "ProjetLu": {
+        "properties": {
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "depot": {
+            "title": "Depot",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "CREATION",
+              "ANALYSE",
+              "PLANIFICATION",
+              "EXECUTION",
+              "RECETTE_FINALE",
+              "EN_VALIDATION",
+              "CLOTURE",
+              "SUSPENDU"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "pause": {
+            "title": "Pause",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "depot",
+          "etat",
+          "pause",
+          "cree_le"
+        ],
+        "title": "ProjetLu",
+        "type": "object"
+      },
+      "Reglages-Input": {
+        "description": "Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant\nde l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.",
+        "properties": {
+          "budget_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Mensuel Eur"
+          },
+          "budget_total_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Total Eur"
+          },
+          "parallelisme_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallelisme Max",
+            "type": "integer"
+          },
+          "plafond_passe_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Passe Eur"
+          },
+          "recettes_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Recettes Max",
+            "type": "integer"
+          },
+          "seuils_alerte": {
+            "items": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 100.0,
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Seuils Alerte",
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget_total_eur",
+          "budget_mensuel_eur",
+          "plafond_passe_eur",
+          "seuils_alerte",
+          "parallelisme_max",
+          "recettes_max"
+        ],
+        "title": "Reglages",
+        "type": "object"
+      },
+      "Reglages-Output": {
+        "description": "Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant\nde l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.",
+        "properties": {
+          "budget_mensuel_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Mensuel Eur"
+          },
+          "budget_total_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Total Eur"
+          },
+          "parallelisme_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallelisme Max",
+            "type": "integer"
+          },
+          "plafond_passe_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Passe Eur"
+          },
+          "recettes_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Recettes Max",
+            "type": "integer"
+          },
+          "seuils_alerte": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Seuils Alerte",
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget_total_eur",
+          "budget_mensuel_eur",
+          "plafond_passe_eur",
+          "seuils_alerte",
+          "parallelisme_max",
+          "recettes_max"
+        ],
+        "title": "Reglages",
+        "type": "object"
+      },
+      "ReponseEscaladeEntree": {
+        "properties": {
+          "choix": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choix"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentaire"
+          }
+        },
+        "title": "ReponseEscaladeEntree",
+        "type": "object"
+      },
+      "Sante": {
+        "properties": {
+          "statut": {
+            "const": "ok",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statut"
+        ],
+        "title": "Sante",
+        "type": "object"
+      },
+      "SecretLu": {
+        "description": "Référence à un secret : son nom et où il est injecté, **jamais** sa valeur.",
+        "properties": {
+          "domaine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domaine"
+          },
+          "en_tete": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Tete"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "domaine",
+          "en_tete"
+        ],
+        "title": "SecretLu",
+        "type": "object"
+      },
+      "SessionDetail": {
+        "properties": {
+          "branche": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branche"
+          },
+          "complexite": {
+            "title": "Complexite",
+            "type": "integer"
+          },
+          "dependances": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dependances",
+            "type": "array"
+          },
+          "environnement": {
+            "title": "Environnement",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "PLANIFIEE",
+              "PRETE",
+              "EN_DEVELOPPEMENT",
+              "EN_RECETTE",
+              "A_CORRIGER",
+              "A_FUSIONNER",
+              "BLOQUEE",
+              "FUSIONNEE",
+              "ABANDONNEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "fichiers_declares": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fichiers Declares",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jalons": {
+            "items": {
+              "$ref": "#/components/schemas/JalonLu"
+            },
+            "title": "Jalons",
+            "type": "array"
+          },
+          "nb_recettes_refusees": {
+            "title": "Nb Recettes Refusees",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "string"
+          },
+          "passes": {
+            "items": {
+              "$ref": "#/components/schemas/PasseLue"
+            },
+            "title": "Passes",
+            "type": "array"
+          },
+          "pr_numero": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Numero"
+          },
+          "priorite": {
+            "title": "Priorite",
+            "type": "integer"
+          },
+          "projet_id": {
+            "format": "uuid",
+            "title": "Projet Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "nom",
+          "etat",
+          "priorite",
+          "complexite",
+          "branche",
+          "pr_numero",
+          "nb_recettes_refusees",
+          "projet_id",
+          "fichiers_declares",
+          "environnement",
+          "dependances",
+          "jalons",
+          "passes"
+        ],
+        "title": "SessionDetail",
+        "type": "object"
+      },
+      "SessionLue": {
+        "properties": {
+          "branche": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branche"
+          },
+          "complexite": {
+            "title": "Complexite",
+            "type": "integer"
+          },
+          "etat": {
+            "enum": [
+              "PLANIFIEE",
+              "PRETE",
+              "EN_DEVELOPPEMENT",
+              "EN_RECETTE",
+              "A_CORRIGER",
+              "A_FUSIONNER",
+              "BLOQUEE",
+              "FUSIONNEE",
+              "ABANDONNEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nb_recettes_refusees": {
+            "title": "Nb Recettes Refusees",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "string"
+          },
+          "pr_numero": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Numero"
+          },
+          "priorite": {
+            "title": "Priorite",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "nom",
+          "etat",
+          "priorite",
+          "complexite",
+          "branche",
+          "pr_numero",
+          "nb_recettes_refusees"
+        ],
+        "title": "SessionLue",
+        "type": "object"
+      },
+      "SpecificationDeclaration": {
+        "properties": {
+          "chemin": {
+            "default": "spec/",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Chemin",
+            "type": "string"
+          },
+          "commit_sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Commit Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit_sha"
+        ],
+        "title": "SpecificationDeclaration",
+        "type": "object"
+      },
+      "SpecificationLue": {
+        "properties": {
+          "chemin": {
+            "title": "Chemin",
+            "type": "string"
+          },
+          "commit_sha": {
+            "title": "Commit Sha",
+            "type": "string"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "commit_sha",
+          "chemin",
+          "cree_le"
+        ],
+        "title": "SpecificationLue",
+        "type": "object"
+      },
+      "UtilisateurCreation": {
+        "properties": {
+          "categories": {
+            "default": [],
+            "items": {
+              "enum": [
+                "DECISION_PRODUIT",
+                "SECRET_OU_ACCES",
+                "JALON_HUMAIN",
+                "VALIDATION_PLAN",
+                "PLAFOND_PASSES",
+                "BUDGET",
+                "SECURITE",
+                "CHOIX_TECHNIQUE",
+                "LIVRAISON",
+                "TECHNIQUE"
+              ],
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "login": {
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$",
+            "title": "Login",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ADMIN",
+              "RELECTEUR"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "role"
+        ],
+        "title": "UtilisateurCreation",
+        "type": "object"
+      },
+      "UtilisateurLu": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "derniere_connexion": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Connexion"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ADMIN",
+              "RELECTEUR"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "second_facteur_configure": {
+            "title": "Second Facteur Configure",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "login",
+          "role",
+          "actif",
+          "categories",
+          "second_facteur_configure",
+          "derniere_connexion"
+        ],
+        "title": "UtilisateurLu",
+        "type": "object"
+      },
+      "UtilisateurModification": {
+        "properties": {
+          "actif": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actif"
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "DECISION_PRODUIT",
+                    "SECRET_OU_ACCES",
+                    "JALON_HUMAIN",
+                    "VALIDATION_PLAN",
+                    "PLAFOND_PASSES",
+                    "BUDGET",
+                    "SECURITE",
+                    "CHOIX_TECHNIQUE",
+                    "LIVRAISON",
+                    "TECHNIQUE"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "reinitialiser_second_facteur": {
+            "default": false,
+            "title": "Reinitialiser Second Facteur",
+            "type": "boolean"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ADMIN",
+                  "RELECTEUR"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "title": "UtilisateurModification",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VerdictLu": {
+        "properties": {
+          "commit_recette": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Recette"
+          },
+          "defauts": {
+            "items": {},
+            "title": "Defauts",
+            "type": "array"
+          },
+          "valeur": {
+            "title": "Valeur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "valeur",
+          "defauts",
+          "commit_recette"
+        ],
+        "title": "VerdictLu",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "API REST et flux temps réel de l'orchestrateur Cadence (`spec/SPECIFICATION.md` § 3.10). Authentification : connexion GitHub puis second facteur TOTP ; session courte portée par un cookie signé.",
+    "title": "API de Cadence",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/agents": {
+      "get": {
+        "operationId": "lister_agents_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentLu"
+                  },
+                  "title": "Response Lister Agents Agents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalogue des agents (modèles) disponibles",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/agents/{agent_id}": {
+      "patch": {
+        "operationId": "modifier_agent_agents__agent_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentModification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exclure ou réintégrer un agent",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "lire_audit_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Login"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resultat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resultat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projet_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Projet Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditLu"
+                  },
+                  "title": "Response Lire Audit Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal d'audit des actions humaines (administrateurs)",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/auth/connexion": {
+      "get": {
+        "operationId": "connexion_auth_connexion_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Démarrer la connexion par GitHub",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/deconnexion": {
+      "post": {
+        "operationId": "deconnexion_auth_deconnexion_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Se déconnecter",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/etat": {
+      "get": {
+        "operationId": "etat_auth_etat_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatConnexion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "État de la connexion en cours",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/moi": {
+      "get": {
+        "operationId": "moi_auth_moi_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Utilisateur connecté",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/second-facteur": {
+      "post": {
+        "operationId": "second_facteur_auth_second_facteur_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Code2FA"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatConnexion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Valider le code du second facteur",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/second-facteur/inscription": {
+      "post": {
+        "operationId": "inscription_auth_second_facteur_inscription_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inscription2FA"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Créer le secret du second facteur (première connexion)",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/escalades": {
+      "get": {
+        "operationId": "lister_escalades_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "etat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "OUVERTE",
+                    "REPONDUE",
+                    "ANNULEE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Etat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projet_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Projet Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categorie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DECISION_PRODUIT",
+                    "SECRET_OU_ACCES",
+                    "JALON_HUMAIN",
+                    "VALIDATION_PLAN",
+                    "PLAFOND_PASSES",
+                    "BUDGET",
+                    "SECURITE",
+                    "CHOIX_TECHNIQUE",
+                    "LIVRAISON",
+                    "TECHNIQUE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categorie"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EscaladeLue"
+                  },
+                  "title": "Response Lister Escalades Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "File des escalades",
+        "tags": [
+          "escalades"
+        ]
+      }
+    },
+    "/escalades/{escalade_id}": {
+      "get": {
+        "operationId": "obtenir_escalades__escalade_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "escalade_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Escalade Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscaladeLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fiche d'une escalade",
+        "tags": [
+          "escalades"
+        ]
+      }
+    },
+    "/escalades/{escalade_id}/reponse": {
+      "post": {
+        "description": "Transmet la réponse à l'`EscaladeWorkflow`, qui la consigne (fichier de décision,\nRG-11) avant de débloquer ce qui attendait. Un relecteur délégué ne répond qu'aux\ncatégories qui lui sont confiées.",
+        "operationId": "repondre_escalades__escalade_id__reponse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "escalade_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Escalade Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReponseEscaladeEntree"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Répondre à une escalade",
+        "tags": [
+          "escalades"
+        ]
+      }
+    },
+    "/jalons/{jalon_id}/lever": {
+      "post": {
+        "operationId": "lever_jalons__jalon_id__lever_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jalon_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Jalon Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JalonLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lever un jalon humain",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/passes/{passe_id}": {
+      "get": {
+        "operationId": "obtenir_passe_passes__passe_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Détail d'une passe : compte rendu, prompt, coût",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/projets": {
+      "get": {
+        "operationId": "lister_projets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjetLu"
+                  },
+                  "title": "Response Lister Projets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Projets de l'organisation",
+        "tags": [
+          "projets"
+        ]
+      },
+      "post": {
+        "operationId": "creer_projets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjetCreation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Créer un projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}": {
+      "get": {
+        "operationId": "obtenir_projets__projet_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accueil d'un projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces": {
+      "get": {
+        "operationId": "lister_acces_projets__projet_id__acces_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccesLu"
+                  },
+                  "title": "Response Lister Acces Projets  Projet Id  Acces Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accès aux modèles et leurs plafonds",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}": {
+      "patch": {
+        "operationId": "modifier_acces_projets__projet_id__acces__acces_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccesModification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plafond mensuel d'un accès",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/arret-urgence": {
+      "post": {
+        "description": "Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.\n\nL'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,\nsuite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).",
+        "operationId": "arret_urgence_projets__projet_id__arret_urgence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatPilotage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arrêt d'urgence du projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/evenements": {
+      "get": {
+        "description": "Chaque événement du journal est envoyé avec `event` = son type, `id` = son curseur\net `data` = `EvenementLu` en JSON. Sans curseur, le flux part de maintenant ; avec\n`Last-Event-ID` (envoyé par `EventSource` à la reconnexion), il reprend juste après,\nsans perte ni doublon.",
+        "operationId": "flux_projets__projet_id__evenements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Curseur de départ (équivalent de Last-Event-ID).",
+            "in": "query",
+            "name": "depuis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Curseur de départ (équivalent de Last-Event-ID).",
+              "title": "Depuis"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "description": "Reprise après coupure : curseur du dernier événement reçu.",
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Reprise après coupure : curseur du dernier événement reçu.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flux temps réel des événements du projet (SSE)",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/projets/{projet_id}/jalons": {
+      "get": {
+        "operationId": "lister_jalons_projets__projet_id__jalons_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JalonLu"
+                  },
+                  "title": "Response Lister Jalons Projets  Projet Id  Jalons Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Jalons humains du projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/journal": {
+      "get": {
+        "operationId": "lire_journal_projets__projet_id__journal_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acteur",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acteur"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depuis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Depuis"
+            }
+          },
+          {
+            "in": "query",
+            "name": "jusqua",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jusqua"
+            }
+          },
+          {
+            "description": "Curseur : événements après celui-ci.",
+            "in": "query",
+            "name": "apres",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Curseur : événements après celui-ci.",
+              "title": "Apres"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageJournal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal du projet, filtrable et paginé",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/projets/{projet_id}/journal.csv": {
+      "get": {
+        "operationId": "exporter_journal_projets__projet_id__journal_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acteur",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acteur"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depuis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Depuis"
+            }
+          },
+          {
+            "in": "query",
+            "name": "jusqua",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jusqua"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export CSV du journal (mêmes filtres)",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/projets/{projet_id}/pause": {
+      "post": {
+        "description": "Aucune nouvelle passe ne démarre ; les passes en cours se terminent (`spec` § 2.7).",
+        "operationId": "pause_projets__projet_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatPilotage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mettre le projet en pause",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/plan/approuver": {
+      "post": {
+        "description": "Approuve la dernière version proposée du plan (équivalent de l'approbation de la PR\n`[PLAN]`), puis démarre le pilotage du projet s'il ne tourne pas déjà.",
+        "operationId": "approuver_plan_projets__projet_id__plan_approuver_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanApprouve"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approuver le plan proposé",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/reglages": {
+      "get": {
+        "operationId": "lire_reglages_projets__projet_id__reglages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reglages-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Réglages du projet",
+        "tags": [
+          "projets"
+        ]
+      },
+      "put": {
+        "operationId": "modifier_reglages_projets__projet_id__reglages_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reglages-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reglages-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modifier les réglages du projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/reprendre": {
+      "post": {
+        "operationId": "reprendre_projets__projet_id__reprendre_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatPilotage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reprendre le projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/secrets": {
+      "get": {
+        "operationId": "lister_secrets_projets__projet_id__secrets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SecretLu"
+                  },
+                  "title": "Response Lister Secrets Projets  Projet Id  Secrets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Références des secrets du projet (noms seulement, jamais de valeur)",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/sessions": {
+      "get": {
+        "operationId": "lister_sessions_projets__projet_id__sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "etat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Etat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionLue"
+                  },
+                  "title": "Response Lister Sessions Projets  Projet Id  Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sessions du plan et leur état",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/specification": {
+      "post": {
+        "operationId": "declarer_specification_projets__projet_id__specification_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecificationDeclaration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecificationLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Déclarer une nouvelle version de la spécification",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/sante": {
+      "get": {
+        "operationId": "sante_sante_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sante"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Le service répond",
+        "tags": [
+          "système"
+        ]
+      }
+    },
+    "/sessions/{session_id}": {
+      "get": {
+        "operationId": "obtenir_sessions__session_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fiche d'une session : passes, verdicts, jalons",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/sessions/{session_id}/abandonner": {
+      "post": {
+        "description": "Transmis au `SessionWorkflow` (signal `abandon`) : la transition est faite par le domaine\n(passe en cours arrêtée, session `ABANDONNEE`).",
+        "operationId": "abandonner_sessions__session_id__abandonner_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionTransmise"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Abandonner une session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/utilisateurs": {
+      "get": {
+        "operationId": "lister_utilisateurs_utilisateurs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UtilisateurLu"
+                  },
+                  "title": "Response Lister Utilisateurs Utilisateurs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Comptes autorisés",
+        "tags": [
+          "administration"
+        ]
+      },
+      "post": {
+        "operationId": "ajouter_utilisateur_utilisateurs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UtilisateurCreation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilisateurLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Autoriser un compte GitHub",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/utilisateurs/{utilisateur_id}": {
+      "patch": {
+        "operationId": "modifier_utilisateur_utilisateurs__utilisateur_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "utilisateur_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Utilisateur Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UtilisateurModification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilisateurLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modifier ou retirer un compte",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/webhooks/github": {
+      "post": {
+        "description": "Authentifiée par la signature `X-Hub-Signature-256`, pas par une session : la\nvérification et le traitement idempotent sont ceux de la session 14.",
+        "operationId": "webhook_github_webhooks_github_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "description": "Prise en charge"
+          },
+          "401": {
+            "description": "Signature"
+          }
+        },
+        "summary": "Réception des webhooks GitHub (signature HMAC vérifiée)",
+        "tags": [
+          "système"
+        ]
+      }
+    }
+  }
+}

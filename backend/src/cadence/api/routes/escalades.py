@@ -1,0 +1,123 @@
+"""Escalades : file à traiter, fiche et réponse du porteur (`spec` § 2.6, 2.7)."""
+
+import uuid
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
+
+from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
+from cadence.api.routes.projets import consigner
+from cadence.api.schemas import (
+    CategorieEscalade,
+    DecisionLue,
+    EscaladeLue,
+    EtatEscalade,
+    ReponseEscaladeEntree,
+)
+from cadence.persistance.modeles import Escalade
+from cadence.pilotage.escalade import ReponseRefusee
+from cadence.pilotage.types import ReponseEscalade
+
+routeur = APIRouter(tags=["escalades"])
+
+
+@routeur.get("/escalades", summary="File des escalades")
+async def lister(
+    bd: BdDep,
+    ctx: CtxDep,
+    _: ConnecteDep,
+    etat: EtatEscalade | None = None,
+    projet_id: uuid.UUID | None = None,
+    categorie: CategorieEscalade | None = None,
+) -> list[EscaladeLue]:
+    requete = select(Escalade).where(Escalade.organisation_id == ctx.organisation_id)
+    if etat is not None:
+        requete = requete.where(Escalade.etat == etat)
+    if projet_id is not None:
+        requete = requete.where(Escalade.projet_id == projet_id)
+    if categorie is not None:
+        requete = requete.where(Escalade.categorie == categorie)
+    lignes = await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id))
+    return [EscaladeLue.model_validate(e) for e in lignes]
+
+
+async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
+    escalade = await bd.scalar(
+        select(Escalade).where(
+            Escalade.organisation_id == ctx.organisation_id, Escalade.id == escalade_id
+        )
+    )
+    if escalade is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Escalade introuvable.")
+    return escalade
+
+
+@routeur.get("/escalades/{escalade_id}", summary="Fiche d'une escalade")
+async def obtenir(escalade_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> EscaladeLue:
+    return EscaladeLue.model_validate(await _escalade(bd, ctx, escalade_id))
+
+
+@routeur.post("/escalades/{escalade_id}/reponse", summary="Répondre à une escalade")
+async def repondre(
+    escalade_id: uuid.UUID,
+    corps: ReponseEscaladeEntree,
+    bd: BdDep,
+    ctx: CtxDep,
+    connecte: ConnecteDep,
+) -> DecisionLue:
+    """Transmet la réponse à l'`EscaladeWorkflow`, qui la consigne (fichier de décision,
+    RG-11) avant de débloquer ce qui attendait. Un relecteur délégué ne répond qu'aux
+    catégories qui lui sont confiées."""
+    escalade = await _escalade(bd, ctx, escalade_id)
+    if not connecte.est_admin and escalade.categorie not in connecte.categories:
+        await auditer_seul(
+            ctx,
+            connecte.login,
+            "escalade.reponse",
+            resultat="REFUSEE",
+            projet_id=escalade.projet_id,
+            cible=str(escalade_id),
+            donnees={"motif": "catégorie non déléguée"},
+        )
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Cette catégorie d'escalade ne vous est pas confiée."
+        )
+    if corps.choix is None and not (corps.commentaire or "").strip():
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Choisissez une option ou écrivez une réponse."
+        )
+    try:
+        decision = await ctx.pilote.repondre_escalade(
+            escalade.projet_id,
+            escalade_id,
+            ReponseEscalade(
+                choix=corps.choix, commentaire=corps.commentaire, auteur=connecte.acteur
+            ),
+        )
+    except ReponseRefusee as refus:
+        await auditer_seul(
+            ctx,
+            connecte.login,
+            "escalade.reponse",
+            resultat="REFUSEE",
+            projet_id=escalade.projet_id,
+            cible=str(escalade_id),
+            donnees={"motif": str(refus)},
+        )
+        raise HTTPException(status.HTTP_409_CONFLICT, str(refus)) from None
+    await consigner(
+        bd,
+        ctx,
+        connecte,
+        "escalade.reponse",
+        escalade.projet_id,
+        {"escalade": str(escalade_id), "decision": decision.fichier, "choix": corps.choix},
+        cible=str(escalade_id),
+        session_id=escalade.session_id,
+    )
+    return DecisionLue(
+        escalade_id=decision.escalade_id,
+        fichier=decision.fichier,
+        commit=decision.commit,
+        auteur=decision.auteur,
+    )

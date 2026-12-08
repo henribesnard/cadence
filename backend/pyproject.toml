@@ -6,17 +6,27 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic==1.20.1",
     "asyncpg==0.32.0",
+    "authlib==1.9.11",
+    "cryptography==50.0.2",
     "docker==7.2.0",
+    "fastapi==0.165.2",
     "githubkit[auth-app]==0.17.1",
+    "httpx==0.29.0",
+    "itsdangerous==2.2.0",
     "jinja2==3.1.6",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
+    "pyotp==2.12.4",
     "pyyaml==6.0.4",
     "sqlalchemy[asyncio]==2.1.10",
     "temporalio==1.37.0",
+    "uvicorn==0.56.0",
 ]
 
 [project.scripts]
+cadence-api = "cadence.api.application:main"
+cadence-openapi = "cadence.api.application:exporter_openapi"
+cadence-utilisateur = "cadence.api.comptes:main"
 cadence-demo = "cadence.persistance.demo:main"
 cadence-plan = "cadence.persistance.fichiers_plan:main"
 
@@ -77,6 +87,11 @@ mypy_path = ["src", "tests"]
 # `tests/conftest.py` (session 04) et `tests/integration/conftest.py` (session 02) :
 # modules distincts (`conftest`, `integration.conftest`) grâce aux bases explicites.
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# Authlib et asyncpg ne publient pas d'annotations de types (session 09).
+module = ["authlib.*", "asyncpg.*"]
+ignore_missing_imports = true
 
 # --- Tests --------------------------------------------------------------------
 
