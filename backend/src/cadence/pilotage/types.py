@@ -50,6 +50,12 @@ class Reglages:
     """`spec` § 2.6 : heure locale du récapitulatif quotidien, choisie par le porteur."""
     fuseau: str = "Europe/Paris"
     """Fuseau horaire du porteur (heure du récapitulatif, dates des courriels)."""
+    delai_mesure_passerelle: timedelta = timedelta(seconds=20)
+    """Attente entre la révocation de la clé d'une passe et la lecture de ses dépenses.
+
+    LiteLLM écrit sa base par lots, toutes les `proxy_batch_write_at` secondes (10 par
+    défaut) plus un aléa d'au plus 5 s (LiteLLM 1.112.3) : 20 s couvrent un lot complet.
+    Une mesure encore incomplète est relancée par Temporal (ADR 0015)."""
 
 
 # --- Plan et projet -------------------------------------------------------------------
@@ -291,6 +297,75 @@ class EntreePasse:
     """Nom de la session, pour le prompt rendu (`spec` § 3.8)."""
     decisions: tuple[DecisionConsignee, ...] = ()
     """Décisions du porteur consignées (RG-11), réinjectées dans le prompt rendu."""
+    marge_eur: Decimal | None = None
+    """Marge de l'enveloppe en euros la plus serrée au lancement (plafond moins consommé) ;
+    `None` si aucune ne s'applique. Borne le budget de la clé virtuelle (session 17)."""
+
+
+@dataclass(frozen=True)
+class DemandeClePasse:
+    """Entrée de l'activité `ouvrir_cle_passe` : la clé virtuelle d'une passe."""
+
+    passe_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    session_numero: str
+    modele: str
+    budget_eur: Decimal | None
+    duree_max: timedelta
+    instant: datetime
+    evenement_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class ClePasse:
+    """Clé virtuelle ouverte pour une passe ; jamais sa valeur (dérivée : `cle_de_passe`)."""
+
+    passe_id: uuid.UUID
+    alias: str
+    empreinte: str
+    acces: str
+    modele: str
+    """Modèle de Cadence (clé de la grille tarifaire)."""
+    modele_passerelle: str
+    """Nom du modèle dans la passerelle (`<accès>/<modèle>`), le seul que la clé ouvre."""
+    budget_eur: Decimal | None
+    ouverte_le: datetime
+
+
+@dataclass(frozen=True)
+class FermetureCle:
+    """Entrée de `revoquer_cle_passe` : révocation et événement `passerelle.cle_revoquee`."""
+
+    cle: ClePasse
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    session_numero: str
+    instant: datetime
+    evenement_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class LectureMesure:
+    """Entrée de `mesurer_cle_passe` : dépenses d'une clé entre son ouverture et `fin`."""
+
+    cle: ClePasse
+    fin: datetime
+
+
+@dataclass(frozen=True)
+class MesurePasserelle:
+    """Coût mesuré par la passerelle (`spec` § 3.9) : jetons et coût selon la grille."""
+
+    cout_eur: Decimal
+    jetons_entree: int
+    jetons_sortie: int
+    nb_appels: int
+    acces: str
+    depense_passerelle: Decimal
+    """Dépense comptée par LiteLLM lui-même (flottant), pour contrôle."""
+    complete: bool = True
+    """`False` : le journal des dépenses ne couvrait pas encore toute la dépense de la clé."""
 
 
 @dataclass(frozen=True)
@@ -413,6 +488,8 @@ class CloturePasse:
     adaptateur: str = "simule"
     cout_eur: Decimal | None = None
     """Coût dépensé quand la passe est arrêtée sans résultat (plafond de passe dépassé)."""
+    mesure: MesurePasserelle | None = None
+    """Mesure de la passerelle LLM (session 17) : coût `MESURE` et jetons de la passe."""
 
 
 @dataclass(frozen=True)

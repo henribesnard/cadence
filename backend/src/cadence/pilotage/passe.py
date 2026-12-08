@@ -12,6 +12,11 @@ Déroulé :
    (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16), puis clôt la
    passe en base (`clore_passe`, avec l'événement `passe.terminee` et la ligne `cout`).
 
+Passerelle LLM (session 17, ADR 0015) : avant le lancement, `ouvrir_cle_passe` crée la clé
+virtuelle de la passe, plafonnée, si son modèle relève d'un accès `cle_api`. La clé est
+révoquée avant la clôture, quelle que soit l'issue (fin, échec, délai, plafond, abandon,
+erreur : bloc `finally`), puis le coût mesuré (jetons fois grille) remplace celui de l'agent.
+
 Plafond de passe (`spec` § 4.4) : quand il est réglé, le coût déjà dépensé est relu à
 chaque observation (`cout_courant_passe`) ; une passe qui le dépasse est arrêtée net et
 comptée en échec. Une passe qui ne le dépasse qu'à sa fin est aussi en échec.
@@ -29,6 +34,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
@@ -36,15 +42,21 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.budgets import montant_fr, plafond_passe_depasse
     from cadence.domaine.etats.modele import TypePasse
     from cadence.github.faits import FaitsPasse
+    from cadence.passerelle.regles import budget_cle
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.types import (
+        ClePasse,
         CloturePasse,
+        DemandeClePasse,
         DemandeControles,
         DemandePrompt,
         EntreePasse,
+        FermetureCle,
         Issue,
         IssuePasse,
         LectureFaitsPasse,
+        LectureMesure,
+        MesurePasserelle,
         OuverturePasse,
         RefBranche,
         SuiviPasse,
@@ -60,6 +72,11 @@ RELANCES = RetryPolicy(maximum_interval=timedelta(minutes=1))
 DUREE_CONTROLES = timedelta(minutes=15)
 """Durée maximale d'une tentative des contrôles après passe (gitleaks, osv-scanner)."""
 
+RELANCES_MESURE = RetryPolicy(
+    initial_interval=timedelta(seconds=5), maximum_interval=timedelta(seconds=30)
+)
+"""Relances de la mesure tant que la passerelle n'a pas écrit tout son lot de dépenses."""
+
 
 @workflow.defn(name="PasseWorkflow")
 class PasseWorkflow:
@@ -68,6 +85,10 @@ class PasseWorkflow:
         self._sequence = 0
         self._depense: Decimal | None = None
         """Coût dépensé au moment où le plafond de la passe a été dépassé."""
+        self._cle: ClePasse | None = None
+        """Clé virtuelle de la passe dans la passerelle LLM (session 17)."""
+        self._cle_revoquee = False
+        self._mesure: MesurePasserelle | None = None
 
     def _nouvel_id(self) -> Any:
         self._sequence += 1
@@ -132,6 +153,39 @@ class PasseWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        try:
+            self._cle = await workflow.execute_activity(
+                "ouvrir_cle_passe",
+                DemandeClePasse(
+                    passe_id=ordre.passe_id,
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    session_numero=ordre.session_numero,
+                    modele=ordre.modele or ordre.agent,
+                    budget_eur=budget_cle(entree.plafond_passe_eur, entree.marge_eur),
+                    duree_max=reglages.duree_max_passe,
+                    instant=workflow.now(),
+                    evenement_id=self._nouvel_id(),
+                ),
+                result_type=ClePasse | None,  # type: ignore[arg-type]
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
+            )
+        except ActivityError as erreur:
+            motif = f"clé de la passerelle LLM refusée : {erreur.cause or erreur}"
+            await self._clore(entree, "ECHEC", None, motif)
+            self._etat = EtatPasse.ECHEC
+            return IssuePasse(Issue.ECHEC, motif=motif)
+        try:
+            return await self._executer(entree, tete_avant)
+        finally:
+            # Révocation garantie, même sur une erreur imprévue (la clôture l'a déjà faite
+            # dans tous les cas prévus) : la clé ne survit jamais à sa passe.
+            await self._revoquer(entree)
+
+    async def _executer(self, entree: EntreePasse, tete_avant: str | None) -> IssuePasse:
+        """Lance l'agent, le suit et clôt la passe (après l'ouverture de sa clé)."""
+        ordre, reglages = entree.ordre, entree.reglages
         poignee: PoigneePasse = await workflow.execute_activity(
             "demarrer_passe",
             args=[entree.adaptateur, ordre],
@@ -167,6 +221,9 @@ class PasseWorkflow:
             retry_policy=RELANCES,
         )
         self._etat = etat
+        mesure = await self._fermer_cle(entree)
+        if mesure is not None:
+            resultat = dataclasses.replace(resultat, cout_eur=mesure.cout_eur, cout_mesure=True)
         if plafond_passe_depasse(resultat.cout_eur, entree.plafond_passe_eur):
             motif = self._motif_plafond(resultat.cout_eur, entree)
             await self._clore(entree, "ECHEC", resultat, motif)
@@ -223,9 +280,10 @@ class PasseWorkflow:
             if etat is not EtatPasse.EN_COURS:
                 return etat
             if entree.plafond_passe_eur is not None:
+                # Avec une clé, la dépense est celle que compte la passerelle LLM.
                 depense: Decimal | None = await workflow.execute_activity(
-                    "cout_courant_passe",
-                    poignee,
+                    "depense_cle_passe" if self._cle is not None else "cout_courant_passe",
+                    self._cle if self._cle is not None else poignee,
                     result_type=Decimal | None,  # type: ignore[arg-type]
                     start_to_close_timeout=COURTE,
                     retry_policy=RELANCES,
@@ -251,6 +309,42 @@ class PasseWorkflow:
             "annuler_passe", poignee, start_to_close_timeout=COURTE, retry_policy=RELANCES
         )
 
+    async def _revoquer(self, entree: EntreePasse) -> None:
+        """Révoque la clé de la passe, une seule fois (activité idempotente)."""
+        if self._cle is None or self._cle_revoquee:
+            return
+        await workflow.execute_activity(
+            "revoquer_cle_passe",
+            FermetureCle(
+                cle=self._cle,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                session_numero=entree.ordre.session_numero,
+                instant=workflow.now(),
+                evenement_id=self._nouvel_id(),
+            ),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        self._cle_revoquee = True
+
+    async def _fermer_cle(self, entree: EntreePasse) -> MesurePasserelle | None:
+        """Révoque la clé puis lit le coût mesuré de la passe ; `None` sans clé."""
+        if self._cle is None:
+            return None
+        if self._mesure is None:
+            await self._revoquer(entree)
+            # La passerelle écrit ses dépenses par lots : on lui laisse le temps d'un lot.
+            await workflow.sleep(entree.reglages.delai_mesure_passerelle)
+            self._mesure = await workflow.execute_activity(
+                "mesurer_cle_passe",
+                LectureMesure(self._cle, workflow.now()),
+                result_type=MesurePasserelle,
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES_MESURE,
+            )
+        return self._mesure
+
     async def _clore(
         self,
         entree: EntreePasse,
@@ -259,6 +353,9 @@ class PasseWorkflow:
         motif: str | None,
         cout: Decimal | None = None,
     ) -> None:
+        mesure = await self._fermer_cle(entree)
+        if mesure is not None:
+            cout = mesure.cout_eur
         await workflow.execute_activity(
             "clore_passe",
             CloturePasse(
@@ -274,6 +371,7 @@ class PasseWorkflow:
                 cout_id=self._nouvel_id(),
                 adaptateur=entree.adaptateur,
                 cout_eur=cout,
+                mesure=mesure,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,

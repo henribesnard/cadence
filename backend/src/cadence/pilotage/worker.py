@@ -27,12 +27,14 @@ from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.github.journal import VerrouProjet
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
+from cadence.passerelle.client import ClientPasserelle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
+from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.github import (
@@ -77,9 +79,13 @@ def activites_du_pilotage(
     grille: GrilleTarifaire,
     github: ActivitesGitHub | None = None,
     controles: ParametresControles | None = None,
+    passerelle: ActivitesPasserelle | None = None,
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
-    GitHub, contrôles après passe.
+    GitHub, contrôles après passe, passerelle LLM.
+
+    Sans `passerelle`, les activités de la passerelle sont présentes mais n'ouvrent aucune
+    clé (aucune passerelle configurée).
 
     `depots` donne le dépôt d'un projet d'après son nom (`owner/repo`) : faux dépôt en
     simulation (`depots_simules`), GitHub sinon (`depots_github`). Les écritures sur `main`
@@ -92,6 +98,7 @@ def activites_du_pilotage(
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
+        *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou).toutes(),
         *(github.toutes() if github is not None else []),
     ]
@@ -184,6 +191,21 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
             ),
         )
     notifieur = NotifieurSmtp(configuration)
+    passerelle = ActivitesPasserelle(fabrique, grille)
+    if configuration.passerelle_active:
+        passerelle = ActivitesPasserelle(
+            fabrique,
+            grille,
+            ClientPasserelle(
+                configuration.passerelle_url or "",
+                configuration.passerelle_cle_maitre.get_secret_value()
+                if configuration.passerelle_cle_maitre
+                else "",
+            ),
+            configuration.passerelle_sel_cles.get_secret_value()
+            if configuration.passerelle_sel_cles
+            else None,
+        )
     activites = activites_du_pilotage(
         fabrique,
         depots,
@@ -193,6 +215,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         grille,
         github,
         parametres_controles(configuration),
+        passerelle,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

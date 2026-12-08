@@ -1,0 +1,267 @@
+"""Règles de la passerelle LLM, sans entrée-sortie (`spec/SPECIFICATION.md` § 3.1, 3.2, 3.9).
+
+Tout ce qui se décide pour la passerelle est ici, en code pur et testé (principe 3) :
+
+- la configuration LiteLLM générée depuis les accès `cle_api` et la grille tarifaire ;
+- le nom de la clé virtuelle d'une passe, sa valeur (dérivée, jamais stockée) et son
+  empreinte ;
+- le budget de la clé (plafond de la passe et marge de l'enveloppe la plus serrée) ;
+- le coût mesuré d'une passe, recalculé en `Decimal` depuis les jetons et la grille.
+
+Choix et sources : `docs/adr/0015-passerelle-llm.md`.
+"""
+
+import base64
+import hashlib
+import hmac
+import re
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from cadence.domaine.budgets import GrilleTarifaire, cout_jetons
+
+PREFIXE_ALIAS = "cadence-passe-"
+"""Alias LiteLLM d'une clé virtuelle de passe : `cadence-passe-<passe_id>`."""
+
+PREFIXE_VARIABLE = "CADENCE_PASSERELLE_CLE_"
+"""Variable d'environnement de la passerelle qui porte la clé d'API d'un accès."""
+
+PRECISION_COUT = Decimal("0.000001")
+"""Précision du coût mesuré : celle de la colonne `cout.montant_eur` (NUMERIC(12, 6))."""
+
+MILLION = Decimal(1_000_000)
+
+
+class ConfigurationPasserelleInvalide(ValueError):
+    """La configuration de la passerelle ne peut pas être générée ; le message dit pourquoi."""
+
+
+@dataclass(frozen=True)
+class RouteFournisseur:
+    """Comment LiteLLM joint un fournisseur : préfixe de modèle et, au besoin, adresse.
+
+    `prefixe` est le nom du fournisseur dans LiteLLM (`mistral/…`, `openrouter/…`) ;
+    `api_base` n'est utile que pour un serveur compatible OpenAI (préfixe `openai`).
+    """
+
+    prefixe: str
+    api_base: str | None = None
+
+
+ROUTES: Mapping[str, RouteFournisseur] = {
+    "mistral": RouteFournisseur("mistral"),
+    "openrouter": RouteFournisseur("openrouter"),
+}
+"""Fournisseurs joints par clé d'API (`spec` § 3.1) : Mistral en direct, OpenRouter sinon.
+
+Préfixes LiteLLM lus dans `litellm.types.utils.LlmProviders` (1.112.3). Toute autre route
+(faux fournisseur des tests) se passe explicitement à `generer_configuration`.
+"""
+
+
+@dataclass(frozen=True)
+class AccesCleApi:
+    """Accès `cle_api` vu par la passerelle : un nom, un fournisseur, des modèles."""
+
+    nom: str
+    fournisseur: str
+    modeles: tuple[str, ...]
+
+
+def _normaliser(nom: str) -> str:
+    return re.sub(r"[^A-Z0-9]+", "_", nom.upper()).strip("_")
+
+
+def variable_cle(acces: str) -> str:
+    """Variable d'environnement de la passerelle qui porte la clé d'API de l'accès.
+
+    Le fichier de configuration ne contient que ce **nom** (`os.environ/…`), jamais la clé.
+    """
+    normalise = _normaliser(acces)
+    if not normalise:
+        raise ConfigurationPasserelleInvalide(f"nom d'accès inutilisable : {acces!r}")
+    return f"{PREFIXE_VARIABLE}{normalise}"
+
+
+def modele_passerelle(acces: str, modele: str) -> str:
+    """Nom public d'un modèle dans la passerelle : `<accès>/<modèle>`.
+
+    Le nom de l'accès en fait partie : deux accès qui servent le même modèle (deux clés
+    différentes) restent deux entrées distinctes, jamais réparties l'une sur l'autre.
+    """
+    return f"{acces}/{modele}"
+
+
+def generer_configuration(
+    acces: Iterable[AccesCleApi],
+    grille: GrilleTarifaire,
+    routes: Mapping[str, RouteFournisseur] = ROUTES,
+) -> dict[str, Any]:
+    """Configuration LiteLLM (`config.yaml`) des accès `cle_api`.
+
+    Chaque modèle est déclaré avec son tarif de la grille, converti en euros par jeton
+    (`input_cost_per_token`, `output_cost_per_token`) : la passerelle compte et plafonne
+    donc en euros, et jamais avec sa propre table de prix. Un modèle sans tarif d'entrée et
+    de sortie dans la grille est refusé : un tarif ne se devine pas (`spec` § 3.9).
+    """
+    entrees: dict[str, dict[str, Any]] = {}
+    fournisseur_de: dict[str, str] = {}
+    for a in sorted(acces, key=lambda x: (x.nom, x.fournisseur)):
+        route = routes.get(a.fournisseur)
+        if route is None:
+            raise ConfigurationPasserelleInvalide(
+                f"accès {a.nom} : fournisseur {a.fournisseur!r} inconnu de la passerelle "
+                f"(connus : {', '.join(sorted(routes))})"
+            )
+        if fournisseur_de.setdefault(a.nom, a.fournisseur) != a.fournisseur:
+            raise ConfigurationPasserelleInvalide(
+                f"accès {a.nom} déclaré pour deux fournisseurs : "
+                f"{fournisseur_de[a.nom]} et {a.fournisseur}"
+            )
+        for modele in sorted(set(a.modeles)):
+            tarif = grille.modeles.get(modele)
+            if (
+                tarif is None
+                or tarif.entree_eur_par_million is None
+                or tarif.sortie_eur_par_million is None
+            ):
+                raise ConfigurationPasserelleInvalide(
+                    f"modèle {modele} (accès {a.nom}) : tarifs d'entrée et de sortie absents "
+                    f"de la grille tarifaire ({grille.date.isoformat()}) ; les relever sur la "
+                    "page officielle du fournisseur"
+                )
+            parametres: dict[str, Any] = {
+                "model": f"{route.prefixe}/{modele}",
+                "api_key": f"os.environ/{variable_cle(a.nom)}",
+                # LiteLLM n'accepte que des flottants ici ; le coût enregistré par Cadence
+                # est recalculé en Decimal depuis les jetons (`cout_mesure`).
+                "input_cost_per_token": float(tarif.entree_eur_par_million / MILLION),
+                "output_cost_per_token": float(tarif.sortie_eur_par_million / MILLION),
+            }
+            if route.api_base is not None:
+                parametres["api_base"] = route.api_base
+            nom = modele_passerelle(a.nom, modele)
+            entrees[nom] = {"model_name": nom, "litellm_params": parametres}
+    return {
+        "model_list": [entrees[n] for n in sorted(entrees)],
+        "general_settings": {
+            "master_key": "os.environ/LITELLM_MASTER_KEY",
+            "database_url": "os.environ/DATABASE_URL",
+        },
+    }
+
+
+def variables_requises(acces: Iterable[AccesCleApi]) -> tuple[str, ...]:
+    """Noms des variables de clé d'API que la passerelle doit recevoir (jamais les valeurs)."""
+    return tuple(sorted({variable_cle(a.nom) for a in acces}))
+
+
+def alias_cle(passe_id: uuid.UUID) -> str:
+    """Alias LiteLLM de la clé virtuelle d'une passe."""
+    return f"{PREFIXE_ALIAS}{passe_id}"
+
+
+def cle_de_passe(sel: str, passe_id: uuid.UUID) -> str:
+    """Valeur de la clé virtuelle d'une passe : HMAC-SHA256 du sel et de l'identifiant.
+
+    Dérivée, jamais stockée ni rendue par une activité : elle ne figure ni en base ni dans
+    l'historique de Temporal. L'adaptateur qui lance l'agent (session 19) la recalcule pour
+    la confier au proxy de sortie. Format exigé par LiteLLM : `sk-…`, au moins 16 caractères.
+    """
+    if not sel:
+        raise ValueError("sel des clés de passe vide")
+    condensat = hmac.new(
+        sel.encode(), f"cadence-cle-passe:{passe_id}".encode(), hashlib.sha256
+    ).digest()
+    return "sk-cadence-" + base64.urlsafe_b64encode(condensat).decode().rstrip("=")
+
+
+def empreinte(cle: str) -> str:
+    """Empreinte SHA-256 (hexadécimal) d'une clé : l'identifiant que LiteLLM garde en base.
+
+    Les appels d'administration désignent la clé par cette empreinte, jamais par sa valeur.
+    """
+    return hashlib.sha256(cle.encode()).hexdigest()
+
+
+def budget_cle(plafond_passe_eur: Decimal | None, marge_eur: Decimal | None) -> Decimal | None:
+    """Budget de la clé virtuelle d'une passe.
+
+    Le plus petit du plafond propre de la passe et de la marge restante de l'enveloppe la
+    plus serrée (plafond moins consommé). `None` si aucun plafond ne s'applique (projet sans
+    plafond, ADR 0011). Jamais négatif : une marge épuisée donne un budget nul, et LiteLLM
+    refuse alors tout appel.
+    """
+    bornes = [b for b in (plafond_passe_eur, marge_eur) if b is not None]
+    if not bornes:
+        return None
+    return max(min(bornes), Decimal(0))
+
+
+def duree_cle(duree_max_passe: timedelta, marge: timedelta = timedelta(hours=1)) -> str:
+    """Durée de vie de la clé, au format LiteLLM (`<secondes>s`).
+
+    Filet de sécurité : si la révocation de fin de passe n'a pas pu se faire, la clé expire
+    d'elle-même peu après le délai maximal de la passe.
+    """
+    return f"{int((duree_max_passe + marge).total_seconds())}s"
+
+
+@dataclass(frozen=True)
+class Appel:
+    """Un appel enregistré par la passerelle pour une clé (journal des dépenses LiteLLM)."""
+
+    modele: str
+    jetons_entree: int
+    jetons_sortie: int
+    depense: Decimal
+    """Dépense comptée par LiteLLM (euros, en flottant chez lui) : contrôle de cohérence."""
+
+
+@dataclass(frozen=True)
+class CoutMesure:
+    """Coût d'une passe recalculé par Cadence depuis les jetons et la grille."""
+
+    cout_eur: Decimal
+    jetons_entree: int
+    jetons_sortie: int
+    nb_appels: int
+
+
+def cout_mesure(appels: Iterable[Appel], modele: str, grille: GrilleTarifaire) -> CoutMesure:
+    """Coût des appels d'une clé : jetons fois tarif de la grille, en `Decimal`.
+
+    La clé d'une passe n'ouvre qu'un modèle : tous ses appels sont facturés à son tarif.
+    Arrondi au millionième d'euro (précision de la colonne `cout.montant_eur`).
+    """
+    liste = list(appels)
+    entree = sum(a.jetons_entree for a in liste)
+    sortie = sum(a.jetons_sortie for a in liste)
+    tarif = grille.modeles.get(modele)
+    cout = cout_jetons(tarif, entree, sortie) if tarif is not None else None
+    if cout is None:
+        raise ConfigurationPasserelleInvalide(
+            f"modèle {modele} : tarifs absents de la grille, coût mesuré impossible"
+        )
+    return CoutMesure(
+        cout_eur=cout.quantize(PRECISION_COUT, rounding=ROUND_HALF_UP),
+        jetons_entree=entree,
+        jetons_sortie=sortie,
+        nb_appels=len(liste),
+    )
+
+
+def mesure_complete(appels: Iterable[Appel], depense_cle: Decimal) -> bool:
+    """Vrai si le journal des appels couvre la dépense de la clé.
+
+    LiteLLM écrit sa base par lots (`proxy_batch_write_at`) : juste après la fin d'une passe,
+    le journal peut manquer des derniers appels. La somme des dépenses du journal doit
+    alors rejoindre la dépense de la clé (tolérance : arrondis des flottants de LiteLLM).
+    """
+    total = sum((a.depense for a in appels), Decimal(0))
+    tolerance = max(abs(depense_cle) * Decimal("1e-6"), Decimal("1e-9"))
+    return total + tolerance >= depense_cle
