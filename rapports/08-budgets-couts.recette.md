@@ -215,3 +215,32 @@ La PR est fusionnable : B1 est corrigé et prouvé par une contre-épreuve, R1 �
 Juste avant la fusion, GitHub signale la PR en conflit (`mergeable: false`, `dirty`). S-14 (#14, `7ef2e90`) a été fusionnée sur `main` pendant la recette. `git merge-tree origin/main 398a29e` trouve des conflits dans `backend/src/cadence/config.py`, `pilotage/activites.py`, `pilotage/passe.py`, `pilotage/session.py`, `pilotage/types.py`, `pilotage/worker.py` et `tests/aides/pilotage.py`.
 
 La condition « aucun conflit avec `main` » (`docs/PROCESSUS.md` §7) n'est pas remplie : **la PR n'est pas fusionnée**. Il faut une passe de mise à jour : intégrer `main`, garder les deux côtés, vérifier que la CI est verte et qu'Alembic n'a qu'une tête. Une recette d'intégration courte suivra : non-régression de S-08 et de S-14, puis fusion. Le verdict ci-dessus vaut pour le code de S-08 au commit `377a143`.
+
+## Recette n° 3 (intégration)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette d'intégration de la passe 4 (mise à jour, correction n° 2) |
+| PR | #13 |
+| Commit recetté | `f71b057` (merge d'intégration `1ccd8e5`) |
+| Date | 2026-12-08 |
+| Agent | Claude Code, distinct du développement et des corrections : oui |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** (réserves R5 et R6 de la recette n° 2, en suites) |
+
+### Vérifications
+
+| Point | Résultat | Preuve |
+| --- | --- | --- |
+| Résolution des 7 conflits sans perte | ✅ | Le diff combiné (`git show --cc 1ccd8e5`) ne contient que des juxtapositions. `config.py` : grille tarifaire et App GitHub. `activites_du_pilotage` : `ActivitesBudget(fabrique, grille, secrets)` et `ActivitesDepot(depots, verrou)`, `ActivitesEscalade(…, verrou)`, `github` facultatif. `ci_main_verte` reçoit le dépôt (S-14) et le tour garde la lecture du budget (S-08). Imports `github.faits` (S-14) avec `domaine.budgets` (S-08). `__all__` : `Prevision` et `RefBranche`. Banc d'essai : `grille` et `depots`. |
+| Code de S-08 intact | ✅ | `git diff 377a143 f71b057` est vide pour `domaine/budgets.py`, `pilotage/activites_budget.py` et les tests de budgets. Le code recetté en n° 2 est donc inchangé. |
+| Code de S-14 intact | ✅ | Les tests GitHub (webhooks, configuration, journal, dépôt) et les tests d'intégration passent sur la tête de la PR. |
+| Alembic | ✅ | Base neuve, `alembic heads` → `0005 (head)` seule. Descente vers `0004`, remontée et `alembic check` propres. S-14 n'ajoute pas de migration. |
+| ADR distincts | ✅ | `0011-budgets-et-couts.md` (S-08) et `0012-integration-github.md` (S-14), sans doublon de numéro. |
+| Suite complète | ✅ | `pytest` : 919 passed, 19 deselected (bac à sable S-15, non jouable dans ce conteneur, vert en CI). `ruff check` et `ruff format --check` propres, `mypy` propre (135 fichiers), `lint-imports` : 1 contrat respecté, 0 rompu. Ciblé budgets et GitHub : 141 passed. |
+| CI et fusionnabilité | ✅ | CI 6/6 verte sur `f71b057`. GitHub : `mergeable: true`, `mergeable_state: clean`. |
+| Périmètre | ✅ | La PR ne modifie ni `ROADMAP.md` ni le bloc d'état du `README.md`. |
+
+### Conclusion
+
+La PR est fusionnable. L'intégration de S-14 ne perd rien, ni du budget ni de GitHub. Les réserves R5 et R6 deviennent des suites.
