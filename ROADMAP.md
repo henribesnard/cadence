@@ -72,7 +72,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | 🔵 En cours | |
+| 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | 🟡 En recette | #17 |
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
@@ -252,7 +252,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 11:53 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte (H03 non levé : faux fournisseurs uniquement). | — |
+| 1 | 2026-12-08 11:53 | Développement | Claude Code / CLOUD | 1693963, 8999c1b, cc5be7d, 7c54ddc, #17 | terminée | Passerelle LiteLLM 1.112.3 (image officielle épinglée, profil compose `passerelle`), configuration générée depuis les accès `cle_api` et la grille (`cadence-passerelle`) ; clé virtuelle plafonnée par passe (HMAC, jamais stockée), révoquée avant toute clôture et en `finally`, coût mesuré jetons × grille (`Decimal`, source MESURE). Critères vérifiés contre un LiteLLM réel et un faux fournisseur ; ADR 0015 ; CI 6/6 verte. H03 non levé : essai réel non fait. | [rapport](rapports/17-passerelle-llm.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
