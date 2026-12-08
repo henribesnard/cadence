@@ -11,7 +11,7 @@
 | Branche | `session/09-api-authentification-v2` (un seul commit ; voir « Problèmes rencontrés ») |
 | Commit de départ | `8a62058` (main, ouverture de la passe) |
 | Dernier commit | voir la PR |
-| PR | voir la PR de la branche `-v2` (remplace #16, fermée) |
+| PR | #18 (remplace #16, fermée) |
 | Durée approximative | 4 h |
 
 ## État à la fin de la session
@@ -60,7 +60,7 @@ Autres vérifications : reprise après coupure sans perte ni doublon (`test_repr
 - `cryptography` 51 incompatible avec mitmproxy 12.3.1 (plafond 50.0.2) : version verrouillée conservée.
 - FastAPI 0.165 inclut les routeurs paresseusement : l'énumération des routes passe par `fastapi.routing.iter_route_contexts`.
 - PostgreSQL ne convertit pas un entier en `xid8` : le curseur passe par le texte.
-- **gitleaks** (CI de la première PR, #16) a signalé une chaîne factice d'un test (`generic-api-key`) dans un commit intermédiaire. Sans exception gitleaks ni réécriture d'historique : valeur remplacée par une chaîne qui ne ressemble pas à un secret, et le travail est repris sur une nouvelle branche `session/09-api-authentification-v2` en **un seul commit** depuis `main` (comme S-07) ; #16 est fermée et renvoie à la nouvelle PR.
+- **gitleaks** (CI de la première PR, #16) a signalé une chaîne factice d'un test (`generic-api-key`) dans un commit intermédiaire. Sans exception gitleaks ni réécriture d'historique : valeur remplacée par une chaîne qui ne ressemble pas à un secret, et le travail est repris sur une nouvelle branche `session/09-api-authentification-v2` en **un seul commit** depuis `main` (comme S-07) ; #16 est fermée et renvoie à #18.
 - **S-16 fusionnée pendant la session** : `main` intégrée (conflits de juxtaposition dans `config.py`, `.env.example`, `docs/DEVELOPPEMENT.md`, les deux côtés gardés). S-16 n'a pas pris de migration : la 0007 reste chaînée sur la 0005, une seule tête ; le numéro 0006 reste libre (réservé par le pilote, non utilisé).
 - Tests du bac à sable (S-15) non jouables en local : images de passe non construites dans l'environnement cloud (limite connue, `docs/DEVELOPPEMENT.md`) ; ils tournent en CI.
 
@@ -77,5 +77,5 @@ Autres vérifications : reprise après coupure sans perte ni doublon (`test_repr
 
 Lancer la recette dans une nouvelle session, environnement `CLOUD` :
 
-> Récupère la branche de la PR de S-09 (`git fetch origin && git checkout session/09-api-authentification-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/09-api-authentification.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/09-api-authentification.recette.md`, et fusionne la PR si tu la valides.
+> Récupère la branche de la PR #18 (`git fetch origin && git checkout session/09-api-authentification-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/09-api-authentification.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/09-api-authentification.recette.md`, et fusionne la PR si tu la valides.
 
