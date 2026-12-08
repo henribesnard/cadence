@@ -264,7 +264,7 @@ async def test_cle_revoquee_refusee_et_revocation_idempotente(litellm: Litellm) 
 async def test_couts_remontes_egaux_aux_jetons_du_fournisseur_et_a_la_grille(
     litellm: Litellm,
 ) -> None:
-    cle, alias = await creer(litellm, D(1))
+    cle, _ = await creer(litellm, D(1))
     modele = modele_passerelle(ACCES, "faux-modele")
     textes = [("un deux trois", 4), ("quatre cinq six sept huit neuf", 10), ("dix", 1)]
     for texte, sortie in textes:

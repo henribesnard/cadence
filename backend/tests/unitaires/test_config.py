@@ -117,3 +117,34 @@ def test_worker_refuse_de_demarrer(
     monkeypatch.setenv("CADENCE_TEMPORAL_ADDRESS", "127.0.0.1:7233")
     assert worker.main() == worker.CODE_CONFIGURATION_INVALIDE
     assert "CADENCE_DATABASE_URL : variable obligatoire absente" in capsys.readouterr().err
+
+
+# --- Passerelle LLM (session 17) -------------------------------------------------------
+
+PASSERELLE = {
+    "CADENCE_PASSERELLE_URL": "http://127.0.0.1:4000",
+    "CADENCE_PASSERELLE_CLE_MAITRE": "sk-maitre-factice-0000",
+    "CADENCE_PASSERELLE_SEL_CLES": "sel-factice-0000",
+}
+
+
+def test_passerelle_absente_par_defaut() -> None:
+    assert not charger_configuration(COMPLET).passerelle_active
+
+
+def test_passerelle_complete_et_secrets_masques() -> None:
+    configuration = charger_configuration({**COMPLET, **PASSERELLE})
+    assert configuration.passerelle_active
+    secretes = configuration.valeurs_secretes()
+    assert "sk-maitre-factice-0000" in secretes
+    assert "sel-factice-0000" in secretes
+    assert "sk-maitre-factice-0000" not in repr(configuration)
+
+
+@pytest.mark.parametrize("absente", sorted(PASSERELLE))
+def test_passerelle_incomplete_refusee(absente: str) -> None:
+    partielle = {k: v for k, v in PASSERELLE.items() if k != absente}
+    with pytest.raises(ConfigurationInvalide, match="toutes ou aucune") as erreur:
+        charger_configuration({**COMPLET, **partielle})
+    assert "configuration" in str(erreur.value)
+    assert "sk-maitre-factice-0000" not in str(erreur.value)

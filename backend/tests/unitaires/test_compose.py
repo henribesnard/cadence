@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 COMPOSE = Path(__file__).resolve().parents[3] / "infra" / "docker-compose.dev.yml"
-SERVICES_ATTENDUS = {"postgres", "temporal", "mailpit"}
+SERVICES_ATTENDUS = {"postgres", "temporal", "mailpit", "passerelle-llm-base", "passerelle-llm"}
 
 
 @pytest.fixture(scope="module")
@@ -21,7 +21,9 @@ def _lie_a_localhost(port: str) -> bool:
 
 
 def _ports(compose: dict[str, Any]) -> list[str]:
-    return [str(port) for service in compose["services"].values() for port in service["ports"]]
+    return [
+        str(port) for service in compose["services"].values() for port in service.get("ports", [])
+    ]
 
 
 def test_projet_prefixe_cadence(compose: dict[str, Any]) -> None:
@@ -60,6 +62,35 @@ def test_images_epinglees(compose: dict[str, Any]) -> None:
         assert not image.endswith((":latest", ":edge", ":main")), image
 
 
+def _taches_ponctuelles(compose: dict[str, Any]) -> set[str]:
+    """Services qui s'exécutent puis s'arrêtent : un autre attend leur fin réussie."""
+    return {
+        nom
+        for service in compose["services"].values()
+        for nom, condition in service.get("depends_on", {}).items()
+        if condition.get("condition") == "service_completed_successfully"
+    }
+
+
 def test_chaque_service_a_un_controle_de_sante(compose: dict[str, Any]) -> None:
+    # Une tâche ponctuelle (création de la base de la passerelle, session 17) n'a pas d'état
+    # « en bonne santé » : son succès est son code de sortie, attendu par qui en dépend.
+    ponctuelles = _taches_ponctuelles(compose)
+    assert ponctuelles == {"passerelle-llm-base"}
     for nom, service in compose["services"].items():
-        assert "healthcheck" in service, nom
+        if nom not in ponctuelles:
+            assert "healthcheck" in service, nom
+
+
+def test_passerelle_dans_un_profil_et_epinglee_par_empreinte(compose: dict[str, Any]) -> None:
+    # Session 17 : la passerelle ne démarre pas avec `make infra-up` (profil « passerelle »),
+    # son image officielle est épinglée par empreinte, et aucune clé n'est écrite en dur.
+    for nom in ("passerelle-llm-base", "passerelle-llm"):
+        assert compose["services"][nom]["profiles"] == ["passerelle"]
+    passerelle = compose["services"]["passerelle-llm"]
+    assert passerelle["image"].startswith("ghcr.io/berriai/litellm:v1.112.3@sha256:")
+    assert passerelle["environment"]["LITELLM_MASTER_KEY"] == "${CADENCE_PASSERELLE_CLE_MAITRE:-}"
+    assert "LITELLM_MASTER_KEY" in " ".join(passerelle["entrypoint"])
+    assert passerelle["depends_on"]["passerelle-llm-base"]["condition"] == (
+        "service_completed_successfully"
+    )
