@@ -2958,24 +2958,6 @@
             }
           },
           {
-            "description": "Curseur de départ (équivalent de Last-Event-ID).",
-            "in": "query",
-            "name": "depuis",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Curseur de départ (équivalent de Last-Event-ID).",
-              "title": "Depuis"
-            }
-          },
-          {
             "in": "query",
             "name": "type",
             "required": false,
@@ -3009,6 +2991,24 @@
                 }
               ],
               "title": "Session Id"
+            }
+          },
+          {
+            "description": "Curseur de départ (équivalent de Last-Event-ID).",
+            "in": "query",
+            "name": "depuis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Curseur de départ (équivalent de Last-Event-ID).",
+              "title": "Depuis"
             }
           },
           {

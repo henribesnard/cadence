@@ -113,6 +113,9 @@ asyncio_default_test_loop_scope = "function"
 
 [tool.coverage.run]
 branch = true
+# SQLAlchemy asynchrone passe par greenlet : sans cela, les lignes qui suivent un `await` de
+# base ne sont pas comptées (session 09).
+concurrency = ["thread", "greenlet"]
 source = ["cadence"]
 # Mesure aussi les sous-processus Python (worker lancé par les tests d'intégration).
 patch = ["subprocess"]

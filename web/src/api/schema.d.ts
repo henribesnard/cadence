@@ -2009,10 +2009,10 @@ export interface operations {
   flux_projets__projet_id__evenements_get: {
     parameters: {
       query?: {
-        /** @description Curseur de départ (équivalent de Last-Event-ID). */
-        depuis?: string | null;
         type?: string[] | null;
         session_id?: string | null;
+        /** @description Curseur de départ (équivalent de Last-Event-ID). */
+        depuis?: string | null;
       };
       header?: {
         /** @description Reprise après coupure : curseur du dernier événement reçu. */

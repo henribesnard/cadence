@@ -13,7 +13,8 @@ TABLES = list(Base.metadata.sorted_tables)
 
 
 def test_tables_de_la_specification() -> None:
-    """Les seize tables du § 3.3, plus `acces` (session 08 : plafonds par accès, § 4.4)."""
+    """Les seize tables du § 3.3, plus `acces` (session 08 : plafonds par accès, § 4.4),
+    `utilisateur` et `audit` (session 09 : liste blanche et audit des actions humaines)."""
     assert {table.name for table in TABLES} == {
         "projet",
         "specification",
@@ -32,6 +33,8 @@ def test_tables_de_la_specification() -> None:
         "secret_ref",
         "abonnement_notif",
         "acces",
+        "utilisateur",
+        "audit",
     }
     assert not TABLES_TECHNIQUES & {table.name for table in TABLES}
 
