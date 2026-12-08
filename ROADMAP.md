@@ -209,6 +209,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | 3db87c0, 71fd126, #18 (remplace #16) | terminée | API FastAPI de 39 routes (§ 3.10) qui consigne puis transmet au pilotage Temporal (nouveau signal `jalons_changes`), connexion GitHub (Authlib) + second facteur TOTP chiffré, liste blanche, rôles ADMIN/RELECTEUR, sessions courtes, audit en ajout seul ; flux SSE avec reprise `Last-Event-ID` sans perte (curseur `xact`/`rang`, `LISTEN/NOTIFY`, < 1 s mesuré) ; journal filtrable et CSV ; secrets par nom seulement ; migration 0007 (sur 0005, 0006 non utilisée), ADR 0014 ; OpenAPI publié et client TypeScript généré. Faux positif gitleaks dans un commit intermédiaire de #16 : repris en un seul commit sur `session/09-api-authentification-v2` (#18), #16 fermée, sans exception ni réécriture. S-16 intégrée. 1128 tests en local (hors bac à sable), couverture 95,8 %, CI 6/6. Suites : arrêt des passes en cours, `relancer`/`changer-agent`, httpx2. | [rapport](rapports/09-api-authentification.md) |
+| 1 | 2026-12-08 17:04 | Recette n° 1 | Claude Code / CLOUD | #18 | en cours | Recette en cours. | [rapport](rapports/09-api-authentification.recette.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
