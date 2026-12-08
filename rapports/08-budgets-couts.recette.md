@@ -120,3 +120,92 @@ La PR n'est pas fusionnable en l'état : RG-07, un livrable de la session, est c
 Session de correction (`docs/PROCESSUS.md` §6) :
 
 > Récupère la branche de la PR #13 (`git fetch origin && git checkout session/08-budgets-couts && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après le rapport de recette `rapports/08-budgets-couts.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/08-budgets-couts.recette.md` |
+| Type | Recette n° 2 (de la passe 3, correction n° 1) |
+| PR | #13 |
+| Commit recetté | `377a143` (dernier commit de code de la PR) |
+| Date | 2026-12-08 |
+| Agent | Claude Code. Même agent que la recette n° 1 ; distinct du développement et de la correction : oui |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| Secrets utilisés | aucun |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la recette
+
+`VALIDÉE AVEC RÉSERVES` :
+
+- B1 est corrigé, et la contre-épreuve le prouve.
+- R1 à R4 sont levés.
+- Aucune régression.
+- Il reste deux réserves de confort sur l'escalade « marge insuffisante », ajoutée par la correction.
+
+### Commandes rejouées
+
+```bash
+git checkout session/08-budgets-couts                          # 377a143
+cd backend && uv sync --frozen
+docker compose -f ../infra/docker-compose.dev.yml down -v && make infra-up && make migrer   # base neuve
+uv run alembic heads                                           # 0005 (head) : une seule tête
+uv run alembic downgrade 0004 && uv run alembic upgrade head && uv run alembic check
+                                                               # 0004 → 0005, « No new upgrade operations detected »
+uv run pytest --deselect tests/integration/bac_a_sable         # 838 passed, 19 deselected
+uv run ruff check . && uv run ruff format --check . && uv run mypy   # propres (122 fichiers)
+```
+
+Les 19 tests du bac à sable (S-15) ne sont toujours pas jouables dans ce conteneur ; ils passent en CI. CI sur `377a143` : 6/6 verte. Pas de conflit avec `main` (`git merge-tree`). Les scénarios de la recette ont été joués dans un fichier de tests temporaire, sur le banc Temporal à temps simulé de la PR, puis supprimé (non commité).
+
+### Défaut bloquant de la recette n° 1
+
+| # | Résultat | Preuve |
+| --- | --- | --- |
+| B1 | ✅ corrigé | **Scénario exact** (2 sessions, plafond total 1 €, rien de consommé, grille sans modèle avec un défaut de 2 €, 1 h simulée) : 0 passe, **0 signal `creneau_libre`** dans l'historique du `ProjetWorkflow`, adaptateur jamais appelé. 13 refus journalisés pour 01 et 02, chacun avec `{"montant_eur": "2", "source": "DEFAUT_GRILLE", "type_passe": "DEVELOPPEMENT", "agent": "simule-dev-a"}`. Une seule escalade Budget. **Contre-épreuve** : la recette a remis un repli à 0 € dans `_estimation`. `test_rg07_estimation_par_defaut_…` échoue alors (`assert liste == []`, la passe de 01 est partie). Avec le code d'origine restauré, les 6 tests de `test_budgets.py` passent. **En cours de projet** : 3 sessions, plafond 0,35 €, défaut 0,10 €, passes à 0,10 €, 3 h. Chaque créneau porte une estimation de 0,10 €, jamais 0, et respecte `engagé + estimé ≤ budget`. Au total, 3 passes, 0,30 €. Le **rejeu** de l'historique par `Replayer` est déterministe. |
+
+Le nouveau tour immédiat (`Decision.a_estimer`, puis `_change = True`) ne peut pas boucler sans fin. Une session n'est « à estimer » que si sa vue a changé pendant le tour, sous l'effet d'un signal, donc un nombre fini de fois. Les candidates de l'ordonnancement suivent la même règle que `besoin_de_passe`, qui fixe les prévisions.
+
+### Réserves de la recette n° 1
+
+| # | Résultat | Preuve |
+| --- | --- | --- |
+| R1 Format français | ✅ | Les escalades et les courriels affichent « 0,20 € », « 62,5 % », « Il reste 1,00 € sur 1,00 € (consommé : 0 %) », avec des espaces insécables. L'arrondi se fait au plus proche (0,025 → 0,03), tests paramétrés à l'appui. Le motif d'arrêt d'une passe est en français. |
+| R2 Source de l'estimation | ✅ | `budget.lancements_refuses` donne l'estimation et la source de chaque session (voir B1). `budget.estimation_par_defaut` est journalisé à chaque lancement sur une valeur par défaut : 4 dans le scénario de relèvement, 2 dans le test de la PR. |
+| R3 Masquage | ✅ | Une valeur de secret factice est placée dans le nom d'un accès `cle_api`. Elle est absente des escalades (« cle [valeur masquée] »), des courriels et de **toutes** les données du journal. Le dédoublonnage tient : 1 escalade « 100 % » pendant 2 h, puis 1 seule « 62,5 % » quand le seuil passe à `{62.5, 100}`. Le masquage a lieu avant le calcul des clés : la clé reste stable d'un tour à l'autre. |
+| R4 Docstring `Acces` | ✅ | Elle cite `agent.cle_api_ref`, qui existe (clé étrangère vers `secret_ref`, migration 0002). |
+
+### Non-régression
+
+- La checklist spécifique de la recette n° 1 a été rejouée :
+  - budget atteint : blocage, puis escalades 80 % et 100 % envoyées tout de suite, une seule par seuil ;
+  - changement de seuil : une seule nouvelle escalade ;
+  - plafond à 0 et accès `cle_api` épuisé : seul le périmètre concerné est bloqué ;
+  - quotas et euros dans le même projet ;
+  - plafond de passe dépassé : passe arrêtée net.
+- Tests de la PR et scénarios de la recette : tous verts.
+- Montants : toujours en `Decimal`.
+- Alembic : une seule tête `0005` sur `0004`. L'ADR 0011 décrit la correction (§ 9).
+
+### Escalade « marge insuffisante » (ADR 0011 § 9, ajout non demandé)
+
+| Point | Résultat | Constat |
+| --- | --- | --- |
+| Documentée | ✅ | ADR 0011 § 9 ; écart signalé dans le rapport de correction. |
+| Dédoublonnée | ✅ | Une clé par plafond (`<enveloppe>@marge`), dans le même journal que les seuils. 1 seule escalade après 3 h. Le **redémarrage** du `ProjetWorkflow` (terminé puis relancé) ne la réémet pas. Un relèvement encore insuffisant (1 € → 1,50 €) n'en crée pas d'autre. Après un relèvement suffisant (10 €), elle est journalisée `budget.seuil_retabli` et le projet aboutit (01 et 02 `FUSIONNEE`). |
+| Testée | ✅ | Test de la PR (scénario exact, une seule escalade) et domaine `marges_insuffisantes`. |
+| Conforme à la spécification § 4.4 | ✅ | « Toute limite atteinte lui est remontée par une escalade ». Sans elle, des sessions attendraient en silence avec un plafond non atteint (RG-07). Catégorie Budget, envoi immédiat. Options de § 4.4 : relever la limite, attendre la période suivante si le plafond est mensuel, basculer sur un autre accès s'il y en a un, ne rien changer. |
+
+Elle est acceptable, avec les réserves R5 et R6 ci-dessous.
+
+### Réserves (mineures, deviennent des suites)
+
+- **R5. Sessions citées dans l'escalade « marge insuffisante ».** Elle ne cite que les sessions bloquées au moment où elle est émise. Dans le scénario exact, elle dit « session(s) 01 » et « Les sessions 01 attendent », alors que 02, estimée au tour suivant, attend aussi. Elle n'est pas mise à jour ensuite.
+- **R6. Relèvement encore insuffisant.** Quand le porteur relève un plafond sans que la marge suffise (1 € → 1,50 € pour une passe estimée à 2 €), il ne reçoit aucune nouvelle escalade. La première reste ouverte, mais avec un contexte périmé (« Il reste 1,00 € sur 1,00 € »). La vue Réglages (13) pourra montrer la marge réelle.
+
+Observation hors périmètre : après `terminate` du `ProjetWorkflow` et redémarrage d'un nouveau sur le même projet, aucune passe ne repart, même avec le plafond relevé. La recette n'a utilisé ce redémarrage que pour vérifier le dédoublonnage. Ce comportement relève du pilotage (S-06) et n'a pas été investigué.
+
+### Conclusion
+
+La PR est fusionnable : B1 est corrigé et prouvé par une contre-épreuve, R1 à R4 sont levés, il n'y a pas de régression, la CI est verte et il n'y a pas de conflit. R5 et R6 deviennent des suites.
