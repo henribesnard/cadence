@@ -42,7 +42,7 @@ Objectif : le domaine, la base, la machine à états et les workflows fonctionne
 | 05 | [Format du plan et des fichiers de session](sessions/05-format-plan.md) | 03, 04 | CLOUD | aucun | ✅ Fusionnée | #7 |
 | 06 | [Workflows de pilotage et agent simulé](sessions/06-workflows-simulation.md) | 03, 04, 05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #8 |
 | 07 | [Escalades, décisions et notifications par courriel](sessions/07-escalades.md) | 06 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #12 |
-| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 08 | [Budgets, coûts et seuils d'alerte](sessions/08-budgets-couts.md) | 07 | CLOUD (Docker requis) | aucun | 🟡 En recette | #13 |
 
 ## Phase B — Interface (sessions 09 à 13)
 
@@ -73,7 +73,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
-| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | 🔵 En cours | #9 |
+| 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
@@ -195,7 +195,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | — | en cours | Développement lancé. | [rapport](rapports/08-budgets-couts.md) |
+| 1 | 2026-12-07 21:27 | Développement | Claude Code / CLOUD | 56044a1, 6b2205d, 559466c, d611629, e73381a, b33f786, #13 | terminée | Domaine `budgets` (Decimal) : plafonds total, mensuel, par accès (`cle_api` en euros, `abonnement` en quotas) et par passe, seuils 80/100 %, estimation par médiane ; RG-07 sur toutes les enveloppes (rien ne démarre à 100 %, accès épuisé seul bloqué) ; une escalade Budget par seuil (journal, sans doublon) ; passe au-delà de son plafond arrêtée et en échec ; ligne `cout` par passe ; grille tarifaire datée sans tarif inventé ; migration 0005 chaînée après la 0004 de S-18 et ADR 0011 (numérotation du pilote : **fusionner #9 avant #13**, CI `integration` de #13 rouge d'ici là) ; S-08 + S-18 vérifiées ensemble en local. 744 tests verts en local (bac à sable S-15 non jouable : Docker Hub 429). | [rapport](rapports/08-budgets-couts.md) |
 
 ### S-10 — Système de design et maquettes interactives
 
@@ -225,4 +225,6 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-07 17:11 | Développement | Claude Code / CLOUD | 91936b5, 404f556, e77353c, #9 | terminée | Gabarits Jinja2 neutres et versionnés (empreinte SHA-256), modèle `AGENTS.md`, compte rendu Pydantic strict (tous les champs fautifs listés, cohérence du verdict, extraction entre marqueurs, une relance), prompt/gabarit/version/modèle enregistrés par passe (migration 0003), 7 sessions de référence vérifiables ; 548 tests verts. | [rapport](rapports/18-prompts-compte-rendu.md) |
 | 1 | 2026-12-07 21:08 | Recette n° 1 | Claude Code / CLOUD | #9 (e77353c), 34161b0 | VALIDÉE AVEC RÉSERVES | Rejoué depuis un environnement propre : 548 tests, CI 6/6 ; 8 gabarits rendus et relus, essais négatifs du verdict rejetés, prompt enregistré sans valeur de secret. **Fusion différée** : migration 0003 en collision avec S-07 (#12), à renuméroter après la fusion de S-07 (R1). Réserves mineures : masquer `details` de la synthèse d'escalade par du code (R2), valeurs de l'agent reprises dans les messages d'erreur (R3), « or » anglais (R4). | [rapport](rapports/18-prompts-compte-rendu.recette.md) |
-| 2 | 2026-12-08 01:38 | Correction n° 1 | Claude Code / CLOUD | #9 | en cours | Passe ouverte : intégration de `main`, renumérotation (migration 0004, ADR 0010), réserves R2 à R4. | — |
+| 2 | 2026-12-08 01:38 | Correction n° 1 | Claude Code / CLOUD | ea2204c, aa316be, #9 | terminée | `main` intégrée (S-07, S-15 ; décisions RG-11 passées au gabarit), migration renumérotée 0004 (une seule tête) et ADR 0010 ; R2 synthèse d'escalade masquée par le code avant rendu, R3 valeurs de l'agent masquées et tronquées dans les messages, R4 messages en français. CI 6/6 verte. | [rapport](rapports/18-prompts-compte-rendu.md) |
+| 2 | 2026-12-08 01:47 | Recette n° 2 | Claude Code / CLOUD | #9 (aa316be), e1d2c00 | VALIDÉE | R1 à R4 levés : chaîne Alembic 0001→0004 à une seule tête (montée, descente, check sur base neuve) ; secrets injectés dans tous les champs de l'escalade absents du rendu ; valeurs de l'agent masquées et tronquées dans les messages ; messages en français. Non-régression S-07 (décisions RG-11 dans le gabarit, masquage de bout en bout) et S-15 vérifiée : 785 tests, CI 6/6. | [rapport](rapports/18-prompts-compte-rendu.recette.md) |
+| — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #9 → a859021 (squash) | fusionnée | PR #9 fusionnée ; session 20 débloquée (15 et 18 fusionnées), 19 attend encore 17. Suites : transmettre les valeurs de secret de la configuration quand la synthèse d'escalade sera branchée ; suites de la PR (19, 20, 21, 22, 27, spécification § 3.3 et 3.5). | [rapport](rapports/18-prompts-compte-rendu.recette.md) |

@@ -1,3 +1,18 @@
 # Prompts
 
-Vide pour l'instant. Gabarits Jinja2 des passes et modèles de fichiers (AGENTS.md, sessions) : session 18.
+Gabarits Jinja2 des ordres de passe (`spec/SPECIFICATION.md` § 3.8), rendus par `cadence.prompts.gabarits`. Ils sont écrits pour n'importe quel modèle : aucune syntaxe ni balise propre à un fournisseur (contrôlé par `backend/tests/unitaires/prompts/test_gabarits.py`).
+
+| Fichier | Rôle |
+| --- | --- |
+| `planification.md.j2` | Découpage de la spécification en sessions, PR `[PLAN]` |
+| `developpement.md.j2` | Passe de développement d'une session |
+| `recette.md.j2` | Passe de recette (agent distinct, ne pousse que son rapport) |
+| `correction.md.j2` | Passe de correction après une recette |
+| `mise_a_jour.md.j2` | Fusion de `main` dans la branche en conflit |
+| `synthese_escalade.md.j2` | Question au porteur de projet, rédigée à partir des éléments bruts |
+| `rappel_compte_rendu.md.j2` | Relance unique quand le compte rendu est absent ou invalide |
+| `_regles.md.j2`, `_session.md.j2`, `_compte_rendu.md.j2` | Parties communes incluses par les gabarits ci-dessus |
+| `modeles/AGENTS.md.j2` | Fichier de règles unique posé dans chaque dépôt produit |
+| `references/*.yaml` | Sessions de référence pour évaluer les modèles (session 21) |
+
+La **version** d'un gabarit est l'empreinte SHA-256 de son texte et de celui des parties qu'il inclut : elle change dès qu'un caractère change, sans numéro à tenir à la main. Chaque passe enregistre le nom du gabarit, cette version, le prompt rendu et le modèle utilisé (table `passe`). Détails : [`docs/adr/0010-prompts-et-compte-rendu.md`](../docs/adr/0010-prompts-et-compte-rendu.md).

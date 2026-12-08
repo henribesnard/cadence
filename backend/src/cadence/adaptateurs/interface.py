@@ -62,6 +62,9 @@ class OrdreDePasse:
     secrets_disponibles: tuple[str, ...] = ()
     duree_max: timedelta = timedelta(hours=3)
     budget_max_eur: Decimal = Decimal(0)
+    modele: str | None = None
+    """Modèle à utiliser (choisi par l'Orchestrateur : session 21) ; `None` pour un agent
+    qui n'en a pas (simulé, humain)."""
 
 
 @dataclass(frozen=True)

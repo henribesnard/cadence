@@ -358,10 +358,11 @@ class SessionWorkflow:
             depot=entree.depot,
             branche=self._branche,
             commit_depart=self._commit_depart,
-            prompt=self._prompt(type_passe),
             fichiers_prioritaires=tuple(d.fichier for d in self._decisions),
             duree_max=entree.reglages.duree_max_passe,
             budget_max_eur=self._plafond_passe or Decimal(0),
+            # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
+            modele=agent,
         )
         handle = await workflow.start_child_workflow(
             PasseWorkflow.run,
@@ -373,6 +374,8 @@ class SessionWorkflow:
                 adaptateur=entree.adaptateur,
                 reglages=entree.reglages,
                 plafond_passe_eur=self._plafond_passe,
+                session_nom=entree.nom,
+                decisions=tuple(self._decisions),
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
         )
@@ -463,15 +466,6 @@ class SessionWorkflow:
         if issue is None or issue.resultat is None or issue.resultat.compte_rendu is None:
             return []
         return list(issue.resultat.compte_rendu.reserves)
-
-    def _prompt(self, type_passe: TypePasse) -> str:
-        """Prompt provisoire (gabarits : session 18), avec les décisions du porteur."""
-        entree = self._entree
-        prompt = f"Passe {type_passe.value} de la session {entree.numero} : {entree.nom}"
-        if self._decisions:
-            lignes = "\n".join(f"- {d.fichier} : {d.texte}" for d in self._decisions)
-            prompt += f"\n\nDécisions du porteur à appliquer (RG-11) :\n{lignes}"
-        return prompt
 
     async def _escalader(
         self,

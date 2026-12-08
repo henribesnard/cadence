@@ -23,6 +23,7 @@ from cadence.pilotage.activites import (
 )
 from cadence.pilotage.types import (
     CloturePasse,
+    DemandePrompt,
     EcritureEvenement,
     EcritureTransition,
     LecturePlan,
@@ -30,6 +31,7 @@ from cadence.pilotage.types import (
     SessionPlanifiee,
     SuiviPasse,
 )
+from cadence.prompts.gabarits import Gabarit, version
 
 MAINTENANT = datetime(2026, 12, 7, 12, tzinfo=UTC)
 
@@ -155,3 +157,23 @@ async def test_activites_du_depot() -> None:
     assert depot.branche("session/01").pr_prete
     sha = await activites.fusionner("session/01")
     assert depot.sha_main == sha
+
+
+async def test_rendre_prompt() -> None:
+    """L'activité rend l'ordre depuis le gabarit du type de passe (`spec` § 3.8)."""
+    demande = DemandePrompt(
+        type_passe=TypePasse.RECETTE,
+        depot="exemple/jouet",
+        session_numero="02",
+        session_nom="Suite",
+        branche="session/02-suite",
+        numero_passe=3,
+        duree_max=timedelta(minutes=90),
+        secrets=("CADENCE_TEST_CLE",),
+    )
+    rendu = await ActivityEnvironment().run(ActivitesAgent({}).rendre_prompt, demande)
+    assert rendu.gabarit == "recette"
+    assert rendu.version == version(Gabarit.RECETTE)
+    assert "`rapports/02-suite.recette.md`" in rendu.texte
+    assert "90 minutes" in rendu.texte
+    assert "Projet : jouet (dépôt `exemple/jouet`)" in rendu.texte

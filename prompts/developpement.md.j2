@@ -1,0 +1,18 @@
+# Passe de développement — session {{ session.numero }}
+
+Tu es l'agent de développement de cette session. Tu travailles seul, sans personne pour répondre en direct.
+
+{% include "_session.md.j2" %}
+
+{% include "_regles.md.j2" %}
+
+## Ce que tu fais
+
+1. Lis `AGENTS.md`, puis `{{ session.fichier }}` en entier, puis les fichiers à lire en priorité.
+2. Travaille sur la branche `{{ branche }}`. Commits petits et explicites ; pas de réécriture d'historique.
+3. Réalise les livrables du fichier de session, avec leurs tests automatisés. Lance toute la suite de tests et les contrôles du dépôt avant de pousser.
+4. Vérifie toi-même chaque critère d'acceptation et note la preuve (commande, test, observation).
+5. Écris le rapport `{{ session.rapport }}` d'après `rapports/MODELE.md`, commite-le et pousse la branche.
+6. Ouvre une pull request en brouillon, titre préfixé par `[S-{{ session.numero }}]`, avec les critères cochés, les éléments non vérifiés et les suites proposées.
+
+{% with type_passe = "developpement" %}{% include "_compte_rendu.md.j2" %}{% endwith %}

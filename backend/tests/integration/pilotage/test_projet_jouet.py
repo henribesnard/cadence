@@ -48,6 +48,7 @@ from cadence.pilotage.regles import (
 )
 from cadence.pilotage.session import SessionWorkflow
 from cadence.pilotage.types import ReponseEscalade, TransitionAppliquee
+from cadence.prompts.gabarits import Gabarit, version
 
 DELAI_MAX = 60.0
 
@@ -152,6 +153,17 @@ async def test_projet_jouet_cinq_sessions(
     assert sorted(banc.adaptateur.lancements()) == sorted(p.id for _, p in lignes)
     assert len(set(banc.adaptateur.demarrages)) == len(banc.adaptateur.demarrages) == 16
     assert {p.etat for _, p in lignes} == {"TERMINEE", "BLOQUEE", "ECHEC"}
+
+    # 2 bis. Chaque passe enregistre son prompt rendu, le gabarit, sa version et le modèle
+    # (`spec` § 3.8, session 18).
+    for numero, passe in lignes:
+        gabarit = passe.type.lower()
+        assert passe.gabarit == gabarit
+        assert passe.gabarit_version == version(Gabarit(gabarit))
+        assert passe.prompt is not None and f"session {numero}" in passe.prompt
+        assert passe.modele == _agent(passe)
+    lancees = [e for _, e in await evenements(fabrique, projet_id) if e.type == "passe.lancee"]
+    assert all(e.donnees["gabarit_version"].startswith("sha256:") for e in lancees)
 
     # 3. Les sessions 02 et 03 (zones recouvrantes) n'ont jamais eu de passes en même temps.
     assert not _passes_chevauchent(banc, "02", "03")

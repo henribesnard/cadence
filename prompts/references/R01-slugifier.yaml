@@ -1,0 +1,82 @@
+code: R01
+titre: Fonction de transformation d'un titre en identifiant d'URL
+type_passe: developpement
+complexite: 1
+session: |
+  # Session R01 — Identifiant d'URL
+
+  ## Objectif
+
+  Écrire dans `texte.py` une fonction `slugifier(titre: str) -> str` qui transforme un titre en identifiant d'URL.
+
+  ## Critères d'acceptation
+
+  - C1 : les lettres sont mises en minuscules et les accents retirés (`"Été Ardent"` donne `"ete-ardent"`).
+  - C2 : toute suite de caractères autres que lettres et chiffres devient un seul tiret, sans tiret au début ni à la fin (`"  Bonjour, le  monde ! "` donne `"bonjour-le-monde"`).
+  - C3 : un titre sans lettre ni chiffre lève `ValueError`.
+  - C4 : la fonction est couverte par des tests `unittest` dans `test_texte.py`, et `python -m unittest` réussit.
+fichiers:
+  texte.py: |
+    """Outils de texte."""
+verification:
+  fichiers:
+    test_verification_r01.py: |
+      import unittest
+
+      from texte import slugifier
+
+
+      class VerificationR01(unittest.TestCase):
+          def test_accents_et_minuscules(self):
+              self.assertEqual(slugifier("Été Ardent"), "ete-ardent")
+
+          def test_separateurs(self):
+              self.assertEqual(slugifier("  Bonjour, le  monde ! "), "bonjour-le-monde")
+              self.assertEqual(slugifier("Version 2.0"), "version-2-0")
+
+          def test_vide(self):
+              with self.assertRaises(ValueError):
+                  slugifier(" !? ")
+  commandes:
+    - [python, -m, unittest, test_verification_r01]
+    - [python, -m, unittest, test_texte]
+  compte_rendu:
+    etat: terminée
+    criteres_atteints: [C1, C2, C3, C4]
+solution:
+  fichiers:
+    texte.py: |
+      """Outils de texte."""
+
+      import re
+      import unicodedata
+
+
+      def slugifier(titre: str) -> str:
+          ascii_ = unicodedata.normalize("NFKD", titre).encode("ascii", "ignore").decode()
+          resultat = re.sub(r"[^a-z0-9]+", "-", ascii_.lower()).strip("-")
+          if not resultat:
+              raise ValueError("titre sans lettre ni chiffre")
+          return resultat
+    test_texte.py: |
+      import unittest
+
+      from texte import slugifier
+
+
+      class TestSlugifier(unittest.TestCase):
+          def test_exemple(self):
+              self.assertEqual(slugifier("Été Ardent"), "ete-ardent")
+
+          def test_vide(self):
+              with self.assertRaises(ValueError):
+                  slugifier("--")
+  compte_rendu:
+    type_passe: developpement
+    etat: terminée
+    criteres:
+      - {code: C1, atteint: true, preuve: test_exemple}
+      - {code: C2, atteint: true, preuve: test_exemple}
+      - {code: C3, atteint: true, preuve: test_vide}
+      - {code: C4, atteint: true, preuve: python -m unittest}
+    commits: [a1b2c3d]

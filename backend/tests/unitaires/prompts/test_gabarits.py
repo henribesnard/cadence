@@ -1,0 +1,231 @@
+"""Gabarits des ordres de passe et modèle `AGENTS.md` (`spec` § 3.8)."""
+
+import re
+import shutil
+from pathlib import Path
+
+import jinja2
+import pydantic
+import pytest
+
+from cadence.adaptateurs.compte_rendu import ChampFautif, extraire
+from cadence.domaine.etats.modele import TypePasse
+from cadence.prompts.gabarits import (
+    GABARIT_PAR_TYPE,
+    REPERTOIRE_PAR_DEFAUT,
+    ContexteAgents,
+    ContexteEscalade,
+    ContextePlanification,
+    ContexteRappel,
+    ContexteSession,
+    DecisionPrompt,
+    Gabarit,
+    SessionPrompt,
+    rendre,
+    version,
+)
+
+SESSION = SessionPrompt.depuis_branche("07", "Escalades et décisions", "session/07-escalades")
+CONTEXTE_SESSION = ContexteSession(
+    projet_nom="Jouet",
+    depot="exemple/jouet",
+    session=SESSION,
+    branche="session/07-escalades",
+    numero_passe=2,
+    commit_depart="abc1234",
+    pr_numero=12,
+    secrets=("CADENCE_TEST_CLE",),
+    domaines_reseau=("pypi.org",),
+    fichiers_prioritaires=("spec/SPECIFICATION.md",),
+    decisions=(DecisionPrompt(fichier="decisions/2026-12-07-choix.md", texte="Option B : B"),),
+)
+
+CONTEXTES = {
+    Gabarit.PLANIFICATION: ContextePlanification(
+        projet_nom="Jouet", depot="exemple/jouet", branche="plan/initial"
+    ),
+    Gabarit.DEVELOPPEMENT: CONTEXTE_SESSION,
+    Gabarit.RECETTE: CONTEXTE_SESSION,
+    Gabarit.CORRECTION: CONTEXTE_SESSION,
+    Gabarit.MISE_A_JOUR: CONTEXTE_SESSION,
+    Gabarit.SYNTHESE_ESCALADE: ContexteEscalade(
+        projet_nom="Jouet",
+        categorie="SECRET_OU_ACCES",
+        motif="Variable manquante",
+        details="La variable CADENCE_TEST_CLE est absente.",
+        session=SESSION,
+        bloque="Session 07",
+        options_proposees=("A : fournir", "B : simuler"),
+        recommandation="A",
+    ),
+    Gabarit.RAPPEL_COMPTE_RENDU: ContexteRappel.depuis_erreurs(
+        "recette", [ChampFautif("verdict", "obligatoire pour une recette terminée")]
+    ),
+    Gabarit.AGENTS: ContexteAgents(
+        projet_nom="Jouet", depot_public=True, regles_projet=("Python 3.12",)
+    ),
+}
+
+# Syntaxes et noms propres à un fournisseur ou à un outil : interdits dans un prompt rendu
+# (`spec` § 3.8 : « aucune syntaxe ni balise propre à un fournisseur »).
+INTERDITS = [
+    r"\[INST\]",
+    r"<<SYS>>",
+    r"<\|[a-z_]+\|>",
+    r"</?s>",
+    r"\n\n(Human|Assistant|User|System)\s*:",
+    r"(?i)\b(claude|anthropic|openai|gpt|chatgpt|gemini|mistral|vibe|copilot|codex|openhands)\b",
+    r"CLAUDE\.md",
+    r"copilot-instructions",
+    r"\.cursorrules",
+]
+MARQUEURS_AUTORISES = {
+    "<!-- orchestrateur:compte-rendu -->",
+    "<!-- /orchestrateur:compte-rendu -->",
+}
+
+
+def test_un_gabarit_par_type_de_passe() -> None:
+    assert set(GABARIT_PAR_TYPE) == set(TypePasse)
+    for gabarit in Gabarit:
+        assert (REPERTOIRE_PAR_DEFAUT / gabarit.fichier).is_file()
+
+
+@pytest.mark.parametrize("gabarit", list(Gabarit))
+def test_aucune_syntaxe_propre_a_un_fournisseur(gabarit: Gabarit) -> None:
+    texte = rendre(gabarit, CONTEXTES[gabarit]).texte
+    for motif in INTERDITS:
+        assert re.search(motif, texte) is None, f"{gabarit} contient {motif}"
+    # Aucune balise de type XML ou HTML, hormis les deux marqueurs du compte rendu.
+    balises = set(re.findall(r"<[^<>\n]*>", texte))
+    assert balises <= MARQUEURS_AUTORISES, balises - MARQUEURS_AUTORISES
+
+
+@pytest.mark.parametrize("gabarit", list(Gabarit))
+def test_rendu_complet_et_propre(gabarit: Gabarit) -> None:
+    rendu = rendre(gabarit, CONTEXTES[gabarit])
+    assert rendu.gabarit == gabarit.value
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", rendu.version)
+    assert "{{" not in rendu.texte and "{%" not in rendu.texte
+    assert "\n\n\n" not in rendu.texte
+    assert rendu.texte.startswith("# ")
+
+
+@pytest.mark.parametrize(
+    ("gabarit", "type_passe"),
+    [
+        (Gabarit.PLANIFICATION, "planification"),
+        (Gabarit.DEVELOPPEMENT, "developpement"),
+        (Gabarit.RECETTE, "recette"),
+        (Gabarit.CORRECTION, "correction"),
+        (Gabarit.MISE_A_JOUR, "mise_a_jour"),
+        (Gabarit.RAPPEL_COMPTE_RENDU, "recette"),
+    ],
+)
+def test_exemple_de_compte_rendu_valide(gabarit: Gabarit, type_passe: str) -> None:
+    """L'exemple montré à l'agent passe lui-même la validation stricte."""
+    cr = extraire(rendre(gabarit, CONTEXTES[gabarit]).texte)
+    assert cr.type_passe == type_passe
+
+
+def test_contexte_de_session_dans_le_prompt() -> None:
+    texte = rendre(Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION).texte
+    for attendu in (
+        "`sessions/07-escalades.md`",
+        "`rapports/07-escalades.md`",
+        "`session/07-escalades`, partie du commit `abc1234`",
+        "Pull request : #12",
+        "Passe n° 2",
+        "CADENCE_TEST_CLE",
+        "pypi.org",
+        "`decisions/2026-12-07-choix.md` : Option B : B",
+        "`[S-07]`",
+    ):
+        assert attendu in texte
+    recette = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
+    assert "`rapports/07-escalades.recette.md`" in recette
+    assert "`sessions/07-escalades.recette.md`" in recette
+    assert (
+        "`rapports/07-escalades.recette.md`" in rendre(Gabarit.CORRECTION, CONTEXTE_SESSION).texte
+    )
+
+
+def test_sans_secret_ni_reseau() -> None:
+    contexte = CONTEXTE_SESSION.model_copy(update={"secrets": (), "domaines_reseau": ()})
+    texte = rendre(Gabarit.DEVELOPPEMENT, contexte).texte
+    assert "Aucun secret n'est disponible" in texte
+    assert "aucun domaine externe" in texte
+
+
+def test_planification_peut_ecrire_le_plan() -> None:
+    texte = rendre(Gabarit.PLANIFICATION, CONTEXTES[Gabarit.PLANIFICATION]).texte
+    assert "le plan n'est écrit que sur la branche de cette passe" in texte
+    assert "`[PLAN] Jouet`" in texte
+
+
+def test_agents_md() -> None:
+    texte = rendre(Gabarit.AGENTS, CONTEXTES[Gabarit.AGENTS]).texte
+    assert texte.startswith("# Règles pour tout agent travaillant sur Jouet")
+    for regle in ("Périmètre", "Langue", "Secrets", "Ne rien inventer", "Tests", "Python 3.12"):
+        assert regle in texte
+    prive = rendre(Gabarit.AGENTS, {"projet_nom": "Jouet"}).texte
+    assert "Dépôt privé" in prive
+
+
+def test_contexte_valide_avant_rendu() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        rendre(Gabarit.DEVELOPPEMENT, {"projet_nom": "Jouet", "inconnu": 1})
+
+
+def test_variable_inconnue_refusee(tmp_path: Path) -> None:
+    shutil.copytree(
+        REPERTOIRE_PAR_DEFAUT, tmp_path / "p", ignore=shutil.ignore_patterns("references")
+    )
+    (tmp_path / "p" / "developpement.md.j2").write_text("{{ variable_absente }}\n")
+    with pytest.raises(jinja2.UndefinedError):
+        rendre(Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION, tmp_path / "p")
+
+
+def test_version_suit_le_gabarit_et_ses_parties(tmp_path: Path) -> None:
+    copie = tmp_path / "p"
+    shutil.copytree(REPERTOIRE_PAR_DEFAUT, copie, ignore=shutil.ignore_patterns("references"))
+    depart = version(Gabarit.RECETTE, copie)
+    assert depart == version(Gabarit.RECETTE, REPERTOIRE_PAR_DEFAUT)
+    assert depart != version(Gabarit.DEVELOPPEMENT, copie)
+    partie = copie / "_compte_rendu.md.j2"
+    partie.write_text(partie.read_text() + "\n")
+    assert version(Gabarit.RECETTE, copie) != depart
+    # Un gabarit qui n'inclut pas la partie modifiée garde sa version.
+    assert version(Gabarit.SYNTHESE_ESCALADE, copie) == version(
+        Gabarit.SYNTHESE_ESCALADE, REPERTOIRE_PAR_DEFAUT
+    )
+
+
+# --- Correction n° 1 : synthèse d'escalade masquée par le code avant rendu (R2) ---------
+
+FAUX_JETON = "ghp_" + "Ab1" * 10  # forme de jeton GitHub, valeur factice
+VALEUR_CONNUE = "valeur-connue-de-la-configuration"
+
+
+def test_synthese_escalade_masquee_avant_rendu() -> None:
+    contexte = {
+        "projet_nom": "Jouet",
+        "categorie": "SECURITE",
+        "motif": f"Jeton {FAUX_JETON} poussé",
+        "details": f"API_TOKEN={VALEUR_CONNUE}\nURL postgresql://u:{VALEUR_CONNUE}@hote/b",
+        "bloque": f"Session 07 ({VALEUR_CONNUE})",
+        "options_proposees": (f"A : révoquer {FAUX_JETON}", "B : attendre"),
+        "recommandation": f"A, {VALEUR_CONNUE} est exposée",
+    }
+    texte = rendre(Gabarit.SYNTHESE_ESCALADE, contexte, valeurs_secretes=[VALEUR_CONNUE]).texte
+    assert FAUX_JETON not in texte and VALEUR_CONNUE not in texte
+    assert texte.count("[valeur masquée]") >= 6
+    assert "API_TOKEN=" in texte  # le nom de la variable reste lisible
+
+
+def test_synthese_escalade_masquee_meme_contexte_deja_construit() -> None:
+    contexte = ContexteEscalade(projet_nom="Jouet", categorie="SECURITE", motif="x", details="x")
+    contexte = contexte.model_copy(update={"details": f"fuite : {FAUX_JETON}"})  # sans validation
+    texte = rendre(Gabarit.SYNTHESE_ESCALADE, contexte).texte
+    assert FAUX_JETON not in texte
+    assert "fuite : [valeur masquée]" in texte

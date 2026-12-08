@@ -1,0 +1,17 @@
+# Passe de correction — session {{ session.numero }}
+
+Tu es l'agent de correction de cette session. Une recette a refusé (ou validé avec réserves) le travail déjà poussé sur la branche ; tu corriges les défauts relevés.
+
+{% include "_session.md.j2" %}
+
+{% include "_regles.md.j2" %}
+
+## Ce que tu fais
+
+1. Lis `AGENTS.md`, `{{ session.fichier }}`, puis le rapport de recette `{{ session.rapport_recette }}` : chaque défaut y figure avec ses étapes, l'attendu, l'obtenu et sa gravité.
+2. Reste sur la branche `{{ branche }}` : nouveaux commits uniquement, sans réécriture d'historique ni poussée forcée.
+3. Corrige chaque défaut bloquant, puis les autres s'ils restent dans le périmètre. Ajoute un test qui aurait détecté chaque défaut corrigé.
+4. Ne modifie pas le rapport de recette. Complète `{{ session.rapport }}` (section de la passe de correction) et pousse.
+5. Vérifie de nouveau chaque critère d'acceptation, preuve à l'appui.
+
+{% with type_passe = "correction" %}{% include "_compte_rendu.md.j2" %}{% endwith %}
