@@ -1,0 +1,561 @@
+"""Contrats des routes métier : réponses, effets en base, transmission au pilotage, audit.
+
+Chaque route est appelée authentifiée ; le refus sans authentification est couvert pour
+toutes les routes par `tests/unitaires/api/test_routes_protegees.py`.
+"""
+
+import csv
+import io
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from aides.api import FauxPilote
+from cadence.persistance.modeles import (
+    Acces,
+    Agent,
+    Audit,
+    Cout,
+    Escalade,
+    Evenement,
+    Jalon,
+    Passe,
+    Plan,
+    Projet,
+    SecretRef,
+    Session,
+    Verdict,
+)
+from cadence.persistance.repositories import JournalRepository, SessionRepository
+from integration.api.conftest import Connexion
+
+VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
+
+
+@dataclass
+class Jeu:
+    projet: uuid.UUID
+    s01: uuid.UUID
+    s02: uuid.UUID
+    jalon: uuid.UUID
+    passe: uuid.UUID
+    escalade: uuid.UUID
+    acces_cle: uuid.UUID
+    acces_abonnement: uuid.UUID
+    agent: uuid.UUID
+
+
+@pytest.fixture
+async def jeu(fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID) -> Jeu:
+    org = organisation
+    async with fabrique() as bd, bd.begin():
+        projet = Projet(
+            organisation_id=org, nom="Projet jouet", depot="exemple/jouet", etat="EXECUTION"
+        )
+        bd.add(projet)
+        await bd.flush()
+        s01 = Session(
+            organisation_id=org, projet_id=projet.id, numero="01", nom="Socle", etat="FUSIONNEE"
+        )
+        s02 = Session(
+            organisation_id=org,
+            projet_id=projet.id,
+            numero="02",
+            nom="API",
+            etat="EN_RECETTE",
+            pr_numero=12,
+            fichiers_declares=["src/api/**"],
+        )
+        bd.add_all([s01, s02])
+        await bd.flush()
+        depot = SessionRepository(bd, org)
+        await depot.ajouter_dependance(s02.id, s01.id)
+        jalon = Jalon(organisation_id=org, projet_id=projet.id, code="H01", libelle="Apps")
+        bd.add(jalon)
+        await bd.flush()
+        await depot.lier_jalon(s02.id, jalon.id)
+        debut = datetime(2026, 12, 8, 9, tzinfo=UTC)
+        passe = Passe(
+            organisation_id=org,
+            session_id=s02.id,
+            numero=1,
+            type="DEVELOPPEMENT",
+            etat="TERMINEE",
+            debut=debut,
+            fin=debut + timedelta(hours=1),
+            cout_eur=Decimal("0.42"),
+            modele="simule-dev-a",
+            compte_rendu={"verdict": "ok"},
+            prompt="Réalise la session 02.",
+        )
+        bd.add(passe)
+        await bd.flush()
+        bd.add(
+            Verdict(
+                organisation_id=org, passe_id=passe.id, valeur="REFUSEE", defauts=[{"titre": "B1"}]
+            )
+        )
+        escalade = Escalade(
+            organisation_id=org,
+            projet_id=projet.id,
+            session_id=s02.id,
+            categorie="DECISION_PRODUIT",
+            question="Une ou deux organisations ?",
+            options=[{"cle": "A", "libelle": "Une"}, {"cle": "B", "libelle": "Deux"}],
+        )
+        bd.add(escalade)
+        cle = Acces(
+            organisation_id=org,
+            projet_id=projet.id,
+            nom="mistral",
+            fournisseur="mistral",
+            type_acces="cle_api",
+            plafond_mensuel_eur=Decimal(50),
+        )
+        abonnement = Acces(
+            organisation_id=org,
+            projet_id=projet.id,
+            nom="vibe",
+            fournisseur="mistral",
+            type_acces="abonnement",
+        )
+        bd.add_all([cle, abonnement])
+        bd.add(
+            SecretRef(
+                organisation_id=org,
+                projet_id=projet.id,
+                nom="CLE_MISTRAL",
+                domaine="api.mistral.ai",
+                en_tete="Authorization",
+                coffre_chemin=f"cadence/{VALEUR_SECRETE}",
+            )
+        )
+        agent = Agent(
+            organisation_id=org,
+            adaptateur="simule",
+            fournisseur="essai",
+            modele=f"modele-{uuid.uuid4().hex[:6]}",
+            type_acces="cle_api",
+        )
+        bd.add(agent)
+        bd.add(
+            Cout(
+                organisation_id=org,
+                projet_id=projet.id,
+                passe_id=passe.id,
+                fournisseur="essai",
+                montant_eur=Decimal("0.42"),
+                source="MESURE",
+            )
+        )
+        bd.add(Plan(organisation_id=org, projet_id=projet.id, version=1, etat="PROPOSE"))
+        await bd.flush()
+    return Jeu(
+        projet.id, s01.id, s02.id, jalon.id, passe.id, escalade.id, cle.id, abonnement.id, agent.id
+    )
+
+
+async def _types_journal(
+    fabrique: async_sessionmaker[AsyncSession], projet: uuid.UUID
+) -> list[str]:
+    async with fabrique() as bd:
+        lignes = await bd.scalars(
+            select(Evenement.type).where(Evenement.projet_id == projet).order_by(Evenement.rang)
+        )
+        return list(lignes)
+
+
+# --- Projets ---------------------------------------------------------------------------------
+
+
+async def test_creer_lister_et_lire_un_projet(
+    admin: httpx.AsyncClient, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    cree = await admin.post(
+        "/projets", json={"nom": "Nouveau", "depot": "exemple/nouveau", "budget_total_eur": "100"}
+    )
+    assert cree.status_code == 201, cree.text
+    corps = cree.json()
+    assert corps["etat"] == "CREATION" and corps["sessions_par_etat"] == {}
+    assert [p["nom"] for p in (await admin.get("/projets")).json()] == ["Nouveau"]
+    assert (await admin.get(f"/projets/{corps['id']}")).json()["depot"] == "exemple/nouveau"
+    assert (await admin.get(f"/projets/{uuid.uuid4()}")).status_code == 404
+    invalide = await admin.post("/projets", json={"nom": "X", "depot": "pas un dépôt"})
+    assert invalide.status_code == 422
+    assert await _types_journal(fabrique, uuid.UUID(corps["id"])) == ["humain.projet.cree"]
+
+
+async def test_accueil_du_projet(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    corps = (await admin.get(f"/projets/{jeu.projet}")).json()
+    assert corps["sessions_par_etat"] == {"FUSIONNEE": 1, "EN_RECETTE": 1}
+    assert corps["escalades_ouvertes"] == 1
+    assert Decimal(corps["cout_total_eur"]) == Decimal("0.42")
+
+
+async def test_isolation_entre_organisations(
+    connexion: Connexion, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Un projet d'une autre organisation est introuvable, même avec son identifiant."""
+    admin = await connexion("porteur")
+    autre = uuid.uuid4()
+    async with fabrique() as bd, bd.begin():
+        etranger = Projet(organisation_id=autre, nom="Autre", depot="x/y")
+        bd.add(etranger)
+    assert (await admin.get(f"/projets/{etranger.id}")).status_code == 404
+    assert (await admin.post(f"/projets/{etranger.id}/pause")).status_code == 404
+    assert [p["nom"] for p in (await admin.get("/projets")).json()] == ["Projet jouet"]
+
+
+async def test_declarer_la_specification(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    for version in (1, 2):
+        reponse = await admin.post(
+            f"/projets/{jeu.projet}/specification", json={"commit_sha": "a" * 40}
+        )
+        assert reponse.status_code == 201
+        assert reponse.json()["version"] == version
+    refus = await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "zz"})
+    assert refus.status_code == 422
+
+
+async def test_approuver_le_plan_demarre_le_pilotage(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    reponse = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert reponse.status_code == 200, reponse.text
+    corps = reponse.json()
+    assert corps["plan"]["etat"] == "APPROUVE" and corps["plan"]["approuve_par"] == "porteur"
+    assert corps["pilotage_demarre"] is True
+    [demarrage] = [a for a in pilote.appels if a[0] == "demarrage"]
+    assert demarrage[1].projet_id == jeu.projet and demarrage[1].depot == "exemple/jouet"
+    # Plus de plan proposé : une seconde approbation est refusée.
+    assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 409
+    assert "humain.plan.approuve" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_pause_reprise_et_arret_d_urgence(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    pause = (await admin.post(f"/projets/{jeu.projet}/pause")).json()
+    assert pause == {"pause": True, "arret_urgence": False, "signal_transmis": True}
+    reprise = (await admin.post(f"/projets/{jeu.projet}/reprendre")).json()
+    assert reprise["pause"] is False
+    arret = (await admin.post(f"/projets/{jeu.projet}/arret-urgence")).json()
+    assert arret == {"pause": True, "arret_urgence": True, "signal_transmis": True}
+    assert [a[2:] for a in pilote.appels] == [
+        ("interrupteur_arret", True),
+        ("interrupteur_arret", False),
+        ("interrupteur_arret", True),
+    ]
+    async with fabrique() as bd:
+        assert (await bd.get(Projet, jeu.projet)).pause is True  # type: ignore[union-attr]
+    assert await _types_journal(fabrique, jeu.projet) == [
+        "humain.projet.pause",
+        "humain.projet.reprise",
+        "humain.projet.arret_urgence",
+    ]
+    # Pilotage arrêté : l'état est enregistré, le signal n'a pas pu partir.
+    pilote.en_cours = False
+    assert (await admin.post(f"/projets/{jeu.projet}/reprendre")).json()["signal_transmis"] is False
+
+
+async def test_reglages_lus_et_modifies(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    lus = (await admin.get(f"/projets/{jeu.projet}/reglages")).json()
+    assert lus["seuils_alerte"] == ["80.00", "100.00"] and lus["parallelisme_max"] == 3
+    nouveaux = {**lus, "budget_mensuel_eur": "25.50", "seuils_alerte": ["50", "90", "100"]}
+    reponse = await admin.put(f"/projets/{jeu.projet}/reglages", json=nouveaux)
+    assert reponse.status_code == 200, reponse.text
+    relus = (await admin.get(f"/projets/{jeu.projet}/reglages")).json()
+    assert relus["budget_mensuel_eur"] == "25.50"
+    assert [Decimal(s) for s in relus["seuils_alerte"]] == [50, 90, 100]
+    invalides: list[dict[str, object]] = [
+        {"seuils_alerte": []},
+        {"seuils_alerte": ["120"]},
+        {"parallelisme_max": 0},
+        {"budget_total_eur": "-1"},
+    ]
+    for faux in invalides:
+        assert (
+            await admin.put(f"/projets/{jeu.projet}/reglages", json={**lus, **faux})
+        ).status_code == 422
+    async with fabrique() as bd:
+        [audit] = list(
+            await bd.scalars(
+                select(Audit).where(
+                    Audit.organisation_id == organisation, Audit.action == "reglages.modifies"
+                )
+            )
+        )
+    assert set(audit.donnees) == {"budget_mensuel_eur", "seuils_alerte"}
+
+
+async def test_acces_et_plafonds(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    acces = (await admin.get(f"/projets/{jeu.projet}/acces")).json()
+    assert [a["nom"] for a in acces] == ["mistral", "vibe"]
+    modifie = await admin.patch(
+        f"/projets/{jeu.projet}/acces/{jeu.acces_cle}", json={"plafond_mensuel_eur": "75"}
+    )
+    assert modifie.json()["plafond_mensuel_eur"] == "75.00"
+    refus = await admin.patch(
+        f"/projets/{jeu.projet}/acces/{jeu.acces_abonnement}", json={"plafond_mensuel_eur": "10"}
+    )
+    assert refus.status_code == 422
+    assert (
+        await admin.patch(
+            f"/projets/{jeu.projet}/acces/{uuid.uuid4()}", json={"plafond_mensuel_eur": None}
+        )
+    ).status_code == 404
+
+
+async def test_aucune_valeur_de_secret_renvoyee(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    """`secret_ref` : nom, domaine et en-tête seulement ; ni valeur ni emplacement du coffre."""
+    reponse = await admin.get(f"/projets/{jeu.projet}/secrets")
+    assert [set(s) for s in reponse.json()] == [{"id", "nom", "domaine", "en_tete"}]
+    assert reponse.json()[0]["nom"] == "CLE_MISTRAL"
+    assert VALEUR_SECRETE not in reponse.text and "coffre" not in reponse.text
+    utilisateurs = await admin.get("/utilisateurs")
+    assert "totp" not in utilisateurs.text
+
+
+# --- Sessions, passes, jalons ------------------------------------------------------------
+
+
+async def test_sessions_et_fiche(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    sessions = (await admin.get(f"/projets/{jeu.projet}/sessions")).json()
+    assert [(s["numero"], s["etat"]) for s in sessions] == [
+        ("01", "FUSIONNEE"),
+        ("02", "EN_RECETTE"),
+    ]
+    filtrees = (await admin.get(f"/projets/{jeu.projet}/sessions?etat=FUSIONNEE")).json()
+    assert [s["numero"] for s in filtrees] == ["01"]
+    fiche = (await admin.get(f"/sessions/{jeu.s02}")).json()
+    assert fiche["dependances"] == ["01"] and fiche["pr_numero"] == 12
+    assert [j["code"] for j in fiche["jalons"]] == ["H01"]
+    [passe] = fiche["passes"]
+    assert passe["verdict"]["valeur"] == "REFUSEE" and passe["cout_eur"] == "0.4200"
+    assert "prompt" not in passe  # le détail est dans la fiche de passe
+    detail = (await admin.get(f"/passes/{jeu.passe}")).json()
+    assert detail["prompt"] == "Réalise la session 02." and detail["verdict"]["defauts"]
+    assert (await admin.get(f"/sessions/{uuid.uuid4()}")).status_code == 404
+    assert (await admin.get(f"/passes/{uuid.uuid4()}")).status_code == 404
+
+
+async def test_abandonner_une_session(
+    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
+) -> None:
+    reponse = await admin.post(f"/sessions/{jeu.s02}/abandonner")
+    assert reponse.json() == {"signal_transmis": True}
+    assert pilote.appels == [("session", jeu.projet, "02", "abandon", "humain:porteur")]
+    assert (await admin.post(f"/sessions/{jeu.s01}/abandonner")).status_code == 409
+
+
+async def test_lever_un_jalon(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    jalons = (await admin.get(f"/projets/{jeu.projet}/jalons")).json()
+    assert [(j["code"], j["etat"]) for j in jalons] == [("H01", "A_FAIRE")]
+    leve = (await admin.post(f"/jalons/{jeu.jalon}/lever")).json()
+    assert leve["etat"] == "LEVE" and leve["leve_par"] == "porteur"
+    assert pilote.appels == [("projet", jeu.projet, "jalons_changes")]
+    assert (await admin.post(f"/jalons/{jeu.jalon}/lever")).status_code == 409
+    assert (await admin.post(f"/jalons/{uuid.uuid4()}/lever")).status_code == 404
+    assert "humain.jalon.leve" in await _types_journal(fabrique, jeu.projet)
+
+
+# --- Escalades ---------------------------------------------------------------------------
+
+
+async def test_file_et_reponse_aux_escalades(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    ouvertes = (await admin.get("/escalades?etat=OUVERTE")).json()
+    assert [e["id"] for e in ouvertes] == [str(jeu.escalade)]
+    assert (await admin.get("/escalades?categorie=BUDGET")).json() == []
+    assert (await admin.get(f"/escalades?projet_id={jeu.projet}")).json()[0]["question"]
+    assert (await admin.get("/escalades?etat=INCONNU")).status_code == 422
+    assert (await admin.get(f"/escalades/{jeu.escalade}")).json()["categorie"] == "DECISION_PRODUIT"
+    vide = await admin.post(f"/escalades/{jeu.escalade}/reponse", json={})
+    assert vide.status_code == 422
+    reponse = await admin.post(
+        f"/escalades/{jeu.escalade}/reponse",
+        json={"choix": "A", "commentaire": "Une seule pour la v1."},
+    )
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["fichier"] == "decisions/2026-12-08-essai.md"
+    [(_, projet, escalade, transmise)] = pilote.appels
+    assert (projet, escalade) == (jeu.projet, jeu.escalade)
+    assert transmise.choix == "A" and transmise.auteur == "humain:porteur"
+    assert "humain.escalade.reponse" in await _types_journal(fabrique, jeu.projet)
+    # Réponse refusée par le workflow (déjà répondue, option inconnue…) : 409 et motif.
+    pilote.refus = "Cette escalade n'attend plus de réponse : déjà répondue."
+    refus = await admin.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "B"})
+    assert refus.status_code == 409 and "déjà répondue" in refus.json()["detail"]
+
+
+async def test_relecteur_repond_seulement_a_ses_categories(
+    connexion: Connexion, jeu: Jeu, pilote: FauxPilote
+) -> None:
+    securite = await connexion("relecteur", role="RELECTEUR", categories=("SECURITE",))
+    refus = await securite.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "A"})
+    assert refus.status_code == 403 and pilote.appels == []
+    produit = await connexion("produit", role="RELECTEUR", categories=("DECISION_PRODUIT",))
+    accord = await produit.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "A"})
+    assert accord.status_code == 200
+
+
+# --- Journal -------------------------------------------------------------------------------
+
+
+async def _remplir_journal(
+    fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID, jeu: Jeu
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        journal = JournalRepository(bd, organisation)
+        await journal.ajouter(
+            jeu.projet,
+            "session.transition",
+            "orchestrateur",
+            {"de": "PRETE", "vers": "EN_DEVELOPPEMENT"},
+            session_id=jeu.s01,
+        )
+        await journal.ajouter(jeu.projet, "passe.lancee", "orchestrateur", {}, session_id=jeu.s02)
+        await journal.ajouter(
+            jeu.projet,
+            "session.transition",
+            "orchestrateur",
+            {"motif": f"jeton ghp_{'a' * 30}", "cle": "=1+1"},
+            session_id=jeu.s02,
+        )
+        await journal.ajouter(jeu.projet, "budget.seuil_franchi", "orchestrateur", {"seuil": 80})
+
+
+async def test_journal_filtre_et_pagine(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    await _remplir_journal(fabrique, organisation, jeu)
+    base = f"/projets/{jeu.projet}/journal"
+    tous = (await admin.get(base)).json()
+    assert [e["type"] for e in tous["evenements"]] == [
+        "session.transition",
+        "passe.lancee",
+        "session.transition",
+        "budget.seuil_franchi",
+    ]
+    assert tous["suivant"] is None
+    assert "ghp_" not in str(tous)  # données masquées
+    prefixe = (await admin.get(base, params={"type": "session.*"})).json()["evenements"]
+    assert len(prefixe) == 2
+    plusieurs = (
+        await admin.get(base, params=[("type", "passe.lancee"), ("type", "budget.seuil_franchi")])
+    ).json()
+    assert len(plusieurs["evenements"]) == 2
+    par_session = (await admin.get(base, params={"session_id": str(jeu.s02)})).json()
+    assert len(par_session["evenements"]) == 2
+    assert (await admin.get(base, params={"acteur": "humain:x"})).json()["evenements"] == []
+    futur = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    assert (await admin.get(base, params={"depuis": futur})).json()["evenements"] == []
+    assert len((await admin.get(base, params={"jusqua": futur})).json()["evenements"]) == 4
+    # Pagination par curseur : deux pages de deux, sans recouvrement.
+    page1 = (await admin.get(base, params={"limite": 2})).json()
+    page2 = (await admin.get(base, params={"limite": 2, "apres": page1["suivant"]})).json()
+    identifiants = [e["id"] for e in page1["evenements"] + page2["evenements"]]
+    assert identifiants == [e["id"] for e in tous["evenements"]]
+    assert (await admin.get(base, params={"apres": "n'importe quoi"})).status_code == 422
+
+
+async def test_export_csv_respecte_les_filtres(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    await _remplir_journal(fabrique, organisation, jeu)
+    reponse = await admin.get(
+        f"/projets/{jeu.projet}/journal.csv",
+        params={"type": "session.*", "session_id": str(jeu.s02)},
+    )
+    assert reponse.status_code == 200
+    assert reponse.headers["content-type"].startswith("text/csv")
+    assert "attachment" in reponse.headers["content-disposition"]
+    lignes = list(csv.DictReader(io.StringIO(reponse.text.lstrip("﻿")), delimiter=";"))
+    assert [(ligne["type"], ligne["session_id"]) for ligne in lignes] == [
+        ("session.transition", str(jeu.s02))
+    ]
+    assert "ghp_" not in reponse.text and "'=1+1" not in reponse.text  # JSON entre guillemets
+    tout = await admin.get(f"/projets/{jeu.projet}/journal.csv")
+    page = (await admin.get(f"/projets/{jeu.projet}/journal")).json()
+    assert len(tout.text.strip().splitlines()) == 1 + len(page["evenements"])
+
+
+async def test_audit_des_actions_humaines(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    await admin.post(f"/projets/{jeu.projet}/pause")
+    await admin.post(f"/jalons/{jeu.jalon}/lever")
+    audit = (await admin.get("/audit")).json()
+    actions = [(a["login"], a["action"], a["resultat"]) for a in audit]
+    assert ("porteur", "jalon.leve", "ACCEPTEE") in actions
+    assert ("porteur", "projet.pause", "ACCEPTEE") in actions
+    filtre = (await admin.get("/audit", params={"action": "projet.pause"})).json()
+    assert [a["projet_id"] for a in filtre] == [str(jeu.projet)]
+
+
+# --- Administration et système ----------------------------------------------------------
+
+
+async def test_agents_et_comptes(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    [agent] = (await admin.get("/agents")).json()
+    assert agent["exclu"] is False
+    assert (await admin.patch(f"/agents/{jeu.agent}", json={"exclu": True})).json()["exclu"]
+    cree = await admin.post(
+        "/utilisateurs",
+        json={"login": "relectrice", "role": "RELECTEUR", "categories": ["SECURITE"]},
+    )
+    assert cree.status_code == 201
+    assert cree.json()["second_facteur_configure"] is False
+    assert (
+        await admin.post("/utilisateurs", json={"login": "relectrice", "role": "ADMIN"})
+    ).status_code == 409
+    assert (
+        await admin.post("/utilisateurs", json={"login": "a b", "role": "ADMIN"})
+    ).status_code == 422
+    identifiant = cree.json()["id"]
+    retire = await admin.patch(f"/utilisateurs/{identifiant}", json={"actif": False})
+    assert retire.json()["actif"] is False
+    comptes = (await admin.get("/utilisateurs")).json()
+    moi = next(c for c in comptes if c["login"] == "porteur")
+    assert moi["second_facteur_configure"] is True
+    auto = await admin.patch(f"/utilisateurs/{moi['id']}", json={"actif": False})
+    assert auto.status_code == 409
+
+
+async def test_sante_et_webhook(admin: httpx.AsyncClient, pilote: FauxPilote) -> None:
+    assert (await admin.get("/sante")).json() == {"statut": "ok"}
+    reponse = await admin.post(
+        "/webhooks/github", content=b'{"a": 1}', headers={"X-GitHub-Delivery": "abc"}
+    )
+    assert reponse.status_code == 202
+    assert pilote.appels == [("livraison", "abc", b'{"a": 1}')]

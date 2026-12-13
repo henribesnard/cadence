@@ -97,7 +97,7 @@ async def test_maj_le_tenu_par_la_base(bd: AsyncSession, organisation: uuid.UUID
     assert ecart is not None and ecart.days == 1
 
 
-async def test_declencheur_maj_le_sur_toutes_les_tables_sauf_le_journal(
+async def test_declencheur_maj_le_sur_toutes_les_tables_sauf_les_journaux(
     moteur: AsyncEngine,
 ) -> None:
     async with moteur.connect() as connexion:
@@ -111,4 +111,5 @@ async def test_declencheur_maj_le_sur_toutes_les_tables_sauf_le_journal(
                 )
             ).scalars()
         )
-    assert declencheurs == set(Base.metadata.tables) - {"evenement"}
+    # `evenement` et `audit` (session 09) sont en ajout seul : jamais modifiés.
+    assert declencheurs == set(Base.metadata.tables) - {"evenement", "audit"}

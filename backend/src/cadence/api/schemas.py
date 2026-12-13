@@ -1,0 +1,342 @@
+"""Schémas Pydantic de l'API (entrées validées, sorties publiées dans l'OpenAPI).
+
+Aucun schéma de sortie ne porte de valeur de secret : `SecretLu` ne contient que le nom, le
+domaine et l'en-tête d'une référence (`spec` § 3.3, `secret_ref`) ; `UtilisateurLu` dit si un
+second facteur est enregistré, sans jamais le rendre.
+"""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+EtatProjet = Literal[
+    "CREATION",
+    "ANALYSE",
+    "PLANIFICATION",
+    "EXECUTION",
+    "RECETTE_FINALE",
+    "EN_VALIDATION",
+    "CLOTURE",
+    "SUSPENDU",
+]
+EtatSession = Literal[
+    "PLANIFIEE",
+    "PRETE",
+    "EN_DEVELOPPEMENT",
+    "EN_RECETTE",
+    "A_CORRIGER",
+    "A_FUSIONNER",
+    "BLOQUEE",
+    "FUSIONNEE",
+    "ABANDONNEE",
+]
+EtatEscalade = Literal["OUVERTE", "REPONDUE", "ANNULEE"]
+EtatJalon = Literal["A_FAIRE", "LEVE"]
+CategorieEscalade = Literal[
+    "DECISION_PRODUIT",
+    "SECRET_OU_ACCES",
+    "JALON_HUMAIN",
+    "VALIDATION_PLAN",
+    "PLAFOND_PASSES",
+    "BUDGET",
+    "SECURITE",
+    "CHOIX_TECHNIQUE",
+    "LIVRAISON",
+    "TECHNIQUE",
+]
+Role = Literal["ADMIN", "RELECTEUR"]
+
+# Copies des valeurs de `persistance.modeles` (vérifiées par tests/unitaires/api).
+
+Montant = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+Depot = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=200)]
+
+
+class Lecture(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Projets -------------------------------------------------------------------------------
+
+
+class ProjetCreation(BaseModel):
+    nom: Annotated[str, Field(min_length=1, max_length=200)]
+    depot: Depot
+    budget_total_eur: Montant | None = None
+    budget_mensuel_eur: Montant | None = None
+    plafond_passe_eur: Montant | None = None
+    parallelisme_max: Annotated[int, Field(ge=1, le=10)] = 3
+    recettes_max: Annotated[int, Field(ge=1, le=10)] = 3
+    langue: Annotated[str, Field(min_length=2, max_length=10)] = "fr"
+
+
+class ProjetLu(Lecture):
+    id: uuid.UUID
+    nom: str
+    depot: str
+    etat: EtatProjet
+    pause: bool
+    cree_le: datetime
+
+
+class ProjetDetail(ProjetLu):
+    sessions_par_etat: dict[str, int]
+    escalades_ouvertes: int
+    cout_total_eur: Decimal
+
+
+class SpecificationDeclaration(BaseModel):
+    commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
+
+
+class SpecificationLue(Lecture):
+    id: uuid.UUID
+    version: int
+    commit_sha: str
+    chemin: str
+    cree_le: datetime
+
+
+class PlanLu(Lecture):
+    id: uuid.UUID
+    version: int
+    etat: str
+    pr_numero: int | None
+    approuve_par: str | None
+    approuve_le: datetime | None
+
+
+class PlanApprouve(BaseModel):
+    plan: PlanLu
+    pilotage_demarre: bool = Field(
+        description="Vrai si le pilotage du projet vient d'être démarré par cette approbation."
+    )
+
+
+class EtatPilotage(BaseModel):
+    pause: bool
+    arret_urgence: bool
+    signal_transmis: bool = Field(
+        description="Faux si le pilotage du projet ne tourne pas : l'état est enregistré et "
+        "sera appliqué à son démarrage."
+    )
+
+
+# --- Réglages ------------------------------------------------------------------------------
+
+
+class Reglages(BaseModel):
+    """Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant
+    de l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage."""
+
+    budget_total_eur: Montant | None
+    budget_mensuel_eur: Montant | None
+    plafond_passe_eur: Montant | None
+    seuils_alerte: Annotated[
+        list[Annotated[Decimal, Field(gt=0, le=100, decimal_places=2)]],
+        Field(min_length=1, max_length=5),
+    ]
+    parallelisme_max: Annotated[int, Field(ge=1, le=10)]
+    recettes_max: Annotated[int, Field(ge=1, le=10)]
+
+
+class AccesLu(Lecture):
+    id: uuid.UUID
+    nom: str
+    fournisseur: str
+    type_acces: str
+    modeles: list[str]
+    plafond_mensuel_eur: Decimal | None
+    quotas: list[Any]
+
+
+class AccesModification(BaseModel):
+    plafond_mensuel_eur: Montant | None
+
+
+class SecretLu(Lecture):
+    """Référence à un secret : son nom et où il est injecté, **jamais** sa valeur."""
+
+    id: uuid.UUID
+    nom: str
+    domaine: str | None
+    en_tete: str | None
+
+
+class AgentLu(Lecture):
+    id: uuid.UUID
+    adaptateur: str
+    fournisseur: str
+    modele: str
+    type_acces: str
+    exclu: bool
+    taux_validation: Decimal | None
+
+
+class AgentModification(BaseModel):
+    exclu: bool
+
+
+class UtilisateurCreation(BaseModel):
+    login: Annotated[str, Field(pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")]
+    role: Role
+    categories: list[CategorieEscalade] = []
+
+
+class UtilisateurModification(BaseModel):
+    role: Role | None = None
+    actif: bool | None = None
+    categories: list[CategorieEscalade] | None = None
+    reinitialiser_second_facteur: bool = False
+
+
+class UtilisateurLu(Lecture):
+    id: uuid.UUID
+    login: str
+    role: Role
+    actif: bool
+    categories: list[str]
+    second_facteur_configure: bool
+    derniere_connexion: datetime | None
+
+
+# --- Sessions, passes, jalons -----------------------------------------------------------
+
+
+class SessionLue(Lecture):
+    id: uuid.UUID
+    numero: str
+    nom: str
+    etat: EtatSession
+    priorite: int
+    complexite: int
+    branche: str | None
+    pr_numero: int | None
+    nb_recettes_refusees: int
+
+
+class VerdictLu(Lecture):
+    valeur: str
+    defauts: list[Any]
+    commit_recette: str | None
+
+
+class PasseLue(Lecture):
+    id: uuid.UUID
+    numero: int
+    type: str
+    etat: str
+    modele: str | None
+    debut: datetime | None
+    fin: datetime | None
+    cout_eur: Decimal | None
+    motif_echec: str | None
+    verdict: VerdictLu | None = None
+
+
+class PasseDetail(PasseLue):
+    session_id: uuid.UUID
+    commit_debut: str | None
+    commit_fin: str | None
+    jetons_entree: int | None
+    jetons_sortie: int | None
+    compte_rendu: dict[str, Any] | None
+    gabarit: str | None
+    gabarit_version: str | None
+    prompt: str | None
+
+
+class JalonLu(Lecture):
+    id: uuid.UUID
+    code: str
+    libelle: str
+    etat: EtatJalon
+    leve_par: str | None
+    leve_le: datetime | None
+
+
+class SessionDetail(SessionLue):
+    projet_id: uuid.UUID
+    fichiers_declares: list[str]
+    environnement: str
+    dependances: list[str]
+    jalons: list[JalonLu]
+    passes: list[PasseLue]
+
+
+class ActionTransmise(BaseModel):
+    signal_transmis: bool
+
+
+# --- Escalades -----------------------------------------------------------------------------
+
+
+class EscaladeLue(Lecture):
+    id: uuid.UUID
+    projet_id: uuid.UUID
+    session_id: uuid.UUID | None
+    categorie: CategorieEscalade
+    question: str
+    contexte: str | None
+    bloque: str | None
+    options: list[Any]
+    recommandation: str | None
+    etat: EtatEscalade
+    echeance: datetime | None
+    reponse: str | None
+    repondu_par: str | None
+    repondu_le: datetime | None
+    cree_le: datetime
+
+
+class ReponseEscaladeEntree(BaseModel):
+    choix: Annotated[str | None, Field(max_length=100)] = None
+    commentaire: Annotated[str | None, Field(max_length=5000)] = None
+
+
+class DecisionLue(BaseModel):
+    escalade_id: uuid.UUID
+    fichier: str
+    commit: str
+    auteur: str
+
+
+# --- Journal et flux -------------------------------------------------------------------------
+
+
+class EvenementLu(BaseModel):
+    """Un événement du journal ; `curseur` sert à reprendre le flux (`Last-Event-ID`)."""
+
+    id: uuid.UUID
+    curseur: str
+    projet_id: uuid.UUID
+    session_id: uuid.UUID | None
+    passe_id: uuid.UUID | None
+    type: str
+    acteur: str
+    donnees: dict[str, Any]
+    cree_le: datetime
+
+
+class PageJournal(BaseModel):
+    evenements: list[EvenementLu]
+    suivant: str | None = Field(description="Curseur de la page suivante (`apres`).")
+
+
+class AuditLu(Lecture):
+    id: uuid.UUID
+    login: str
+    action: str
+    resultat: str
+    projet_id: uuid.UUID | None
+    cible: str | None
+    donnees: dict[str, Any]
+    cree_le: datetime
+
+
+class Sante(BaseModel):
+    statut: Literal["ok"]

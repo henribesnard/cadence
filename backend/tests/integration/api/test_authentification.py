@@ -1,0 +1,191 @@
+"""Connexion : liste blanche, second facteur, session courte, droits et audit (`spec` § 2.10)."""
+
+import time
+import uuid
+
+import pyotp
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from aides.api import client_http, connecter
+from cadence.persistance.modeles import Audit, Projet, Utilisateur
+from integration.api.conftest import Connexion, autoriser
+
+
+async def _audit(
+    fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> list[tuple[str, str, str]]:
+    async with fabrique() as bd:
+        lignes = await bd.scalars(
+            select(Audit).where(Audit.organisation_id == organisation).order_by(Audit.cree_le)
+        )
+        return [(a.login, a.action, a.resultat) for a in lignes]
+
+
+async def test_parcours_complet_puis_moi_et_deconnexion(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    await autoriser(fabrique, organisation, "porteur")
+    async with client_http(application) as client:
+        assert (await client.get("/auth/etat")).json()["etape"] == "anonyme"
+        depart = await client.get("/auth/connexion?login=porteur")
+        assert depart.status_code == 302
+        rappel = await client.get(depart.headers["location"])
+        assert rappel.status_code == 303
+        assert rappel.headers["location"] == "http://tableau.exemple.test/connexion/second-facteur"
+        etat = (await client.get("/auth/etat")).json()
+        assert etat["etape"] == "second_facteur" and etat["second_facteur_configure"] is False
+        # Avant le second facteur, rien n'est accessible.
+        assert (await client.get("/projets")).status_code == 401
+        inscription = (await client.post("/auth/second-facteur/inscription")).json()
+        assert inscription["uri"].startswith("otpauth://totp/Cadence:porteur")
+        code = pyotp.TOTP(inscription["secret"]).now()
+        assert (await client.post("/auth/second-facteur", json={"code": code})).status_code == 200
+        assert (await client.get("/auth/moi")).json() == {
+            "login": "porteur",
+            "role": "ADMIN",
+            "categories": [],
+        }
+        assert (await client.get("/projets")).status_code == 200
+        assert (await client.post("/auth/deconnexion")).status_code == 204
+        assert (await client.get("/projets")).status_code == 401
+    async with fabrique() as bd:
+        utilisateur = await bd.scalar(
+            select(Utilisateur).where(Utilisateur.organisation_id == organisation)
+        )
+    assert utilisateur is not None and utilisateur.totp_chiffre is not None
+    assert inscription["secret"] not in utilisateur.totp_chiffre  # chiffré en base
+    assert await _audit(fabrique, organisation) == [
+        ("porteur", "auth.connexion", "ACCEPTEE"),
+        ("porteur", "auth.second_facteur", "ACCEPTEE"),
+        ("porteur", "auth.deconnexion", "ACCEPTEE"),
+    ]
+
+
+async def test_compte_hors_liste_blanche_refuse(
+    application: FastAPI, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    async with client_http(application) as client:
+        rappel = await client.get("/auth/rappel?login=intrus")
+        assert rappel.headers["location"].endswith("/connexion?erreur=non-autorise")
+        assert (await client.post("/auth/second-facteur/inscription")).status_code == 401
+        assert (
+            await client.post("/auth/second-facteur", json={"code": "123456"})
+        ).status_code == 401
+        refus = await client.get("/auth/rappel?refus=1")
+        assert refus.headers["location"].endswith("/connexion?erreur=github")
+    assert await _audit(fabrique, organisation) == [
+        ("intrus", "auth.connexion", "REFUSEE"),
+        ("inconnu", "auth.connexion", "REFUSEE"),
+    ]
+
+
+async def test_compte_retire_coupe_la_session_ouverte(
+    connexion: Connexion, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    client = await connexion("porteur")
+    assert (await client.get("/projets")).status_code == 200
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Utilisateur)
+            .where(Utilisateur.organisation_id == organisation)
+            .values(actif=False)
+        )
+    assert (await client.get("/projets")).status_code == 401
+
+
+async def test_session_expiree_refusee(
+    connexion: Connexion, monkeypatch: pytest.MonkeyPatch, config_api: object
+) -> None:
+    client = await connexion("porteur")
+    assert (await client.get("/projets")).status_code == 200
+    plus_tard = time.time() + 31 * 60  # durée de session : 30 minutes par défaut
+    monkeypatch.setattr(time, "time", lambda: plus_tard)
+    reponse = await client.get("/projets")
+    assert reponse.status_code == 401
+    assert reponse.json()["detail"] == "Authentification requise : connectez-vous."
+
+
+async def test_code_faux_puis_blocage_apres_cinq_essais(
+    application: FastAPI, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    await autoriser(fabrique, organisation, "porteur")
+    async with client_http(application) as client:
+        secret = await connecter(client, "porteur")
+        await client.post("/auth/deconnexion")
+        await client.get("/auth/rappel?login=porteur")
+        faux = str((int(pyotp.TOTP(secret).now()) + 500_000) % 1_000_000).zfill(6)
+        for _ in range(5):
+            reponse = await client.post("/auth/second-facteur", json={"code": faux})
+            assert reponse.status_code == 401
+        # Le bon code lui-même est refusé pendant quinze minutes, même après une reconnexion.
+        await client.get("/auth/rappel?login=porteur")
+        bon = pyotp.TOTP(secret).now()
+        bloque = await client.post("/auth/second-facteur", json={"code": bon})
+        assert bloque.status_code == 429
+        assert (await client.get("/projets")).status_code == 401
+    audit = await _audit(fabrique, organisation)
+    assert audit.count(("porteur", "auth.second_facteur", "REFUSEE")) == 5
+
+
+async def test_second_facteur_deja_inscrit_non_remplacable(
+    application: FastAPI, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    await autoriser(fabrique, organisation, "porteur")
+    async with client_http(application) as client:
+        secret = await connecter(client, "porteur")
+        await client.post("/auth/deconnexion")
+        await client.get("/auth/rappel?login=porteur")
+        # Une session volée à l'étape GitHub ne peut pas imposer son propre secret.
+        assert (await client.post("/auth/second-facteur/inscription")).status_code == 409
+        await connecter(client, "porteur", secret)
+        assert (await client.get("/auth/moi")).status_code == 200
+
+
+async def test_etape_second_facteur_limitee_dans_le_temps(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await autoriser(fabrique, organisation, "porteur")
+    async with client_http(application) as client:
+        await client.get("/auth/rappel?login=porteur")
+        plus_tard = time.time() + 6 * 60
+        monkeypatch.setattr(time, "time", lambda: plus_tard)
+        assert (await client.post("/auth/second-facteur/inscription")).status_code == 401
+
+
+async def test_relecteur_refuse_sur_les_actions_d_administration(
+    connexion: Connexion, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        projet = Projet(organisation_id=organisation, nom="P", depot="exemple/p")
+        bd.add(projet)
+    relecteur = await connexion("relecteur", role="RELECTEUR", categories=("SECURITE",))
+    assert (await relecteur.get(f"/projets/{projet.id}")).status_code == 200  # lecture permise
+    for chemin in ("arret-urgence", "pause", "reprendre", "plan/approuver"):
+        reponse = await relecteur.post(f"/projets/{projet.id}/{chemin}")
+        assert reponse.status_code == 403, chemin
+        assert reponse.json()["detail"] == "Action réservée aux administrateurs du projet."
+    assert (await relecteur.get("/utilisateurs")).status_code == 403
+    assert (await relecteur.post("/projets", json={"nom": "x", "depot": "a/b"})).status_code == 403
+    audit = await _audit(fabrique, organisation)
+    assert ("relecteur", "POST /projets/{projet_id}/arret-urgence", "REFUSEE") in audit
+    async with fabrique() as bd:
+        assert (await bd.get(Projet, projet.id)).pause is False  # type: ignore[union-attr]
+
+
+async def test_audit_en_ajout_seul(
+    connexion: Connexion, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
+) -> None:
+    await connexion("porteur")
+    for ordre in ("UPDATE audit SET login = 'x'", "DELETE FROM audit", "TRUNCATE audit"):
+        async with fabrique() as bd:
+            with pytest.raises(DBAPIError, match="audit est en ajout seul"):
+                await bd.execute(text(ordre))

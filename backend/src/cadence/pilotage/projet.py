@@ -23,6 +23,7 @@ Budget, envoi immédiat) ; la suspension à 100 % découle des enveloppes, pas d
 
 import asyncio
 import contextlib
+import dataclasses
 from decimal import Decimal
 from typing import Any
 
@@ -82,6 +83,7 @@ class ProjetWorkflow:
         self._demandes: list[DemandeEscalade] = []
         self._engagements: dict[str, tuple[str | None, Decimal]] = {}
         """Passes accordées et pas encore terminées : (accès, coût estimé engagé)."""
+        self._jalons_a_relire = False
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -95,6 +97,12 @@ class ProjetWorkflow:
     @workflow.signal(name="interrupteur_arret")
     def interrupteur_arret(self, actif: bool) -> None:
         self._arret = actif
+        self._change = True
+
+    @workflow.signal(name="jalons_changes")
+    def jalons_changes(self) -> None:
+        """Un jalon humain a été levé (API, session 09) : relire les jalons du plan."""
+        self._jalons_a_relire = True
         self._change = True
 
     @workflow.signal(name="escalader")
@@ -159,6 +167,8 @@ class ProjetWorkflow:
         while not all(v.etat in ETATS_FINAUX for v in self._vues.values()):
             while self._demandes:
                 await self._ouvrir_escalade(self._demandes.pop(0))
+            if self._jalons_a_relire:
+                await self._relire_jalons()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
             # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
             self._change = await self._tour(handles)
@@ -265,6 +275,23 @@ class ProjetWorkflow:
             self._en_attente.add(numero)
             await handles[id_session(entree.projet_id, numero)].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
+
+    async def _relire_jalons(self) -> None:
+        """Met à jour les jalons levés de chaque session ; le reste du plan ne change pas ici."""
+        self._jalons_a_relire = False
+        relu: list[SessionPlanifiee] = await workflow.execute_activity(
+            "charger_plan",
+            LecturePlan(self._entree.projet_id, self._entree.organisation_id),
+            result_type=list[SessionPlanifiee],
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        for session in relu:
+            actuelle = self._plan.get(session.numero)
+            if actuelle is not None and actuelle.jalons_leves != session.jalons_leves:
+                self._plan[session.numero] = dataclasses.replace(
+                    actuelle, jalons_leves=session.jalons_leves
+                )
 
     async def _lire_budget(self) -> EtatBudget:
         entree = self._entree

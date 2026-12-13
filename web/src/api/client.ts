@@ -1,0 +1,58 @@
+/**
+ * Client de l'API de Cadence, typé à partir du schéma OpenAPI publié par le service.
+ *
+ * - `schema.d.ts` est généré (`pnpm api:generer`) depuis `openapi.json`, lui-même écrit par
+ *   le service (`uv run cadence-openapi`, dans `backend/`) : ne pas les modifier à la main.
+ * - La session est un cookie signé posé par l'API : toutes les requêtes l'envoient
+ *   (`credentials: "include"`).
+ */
+import createClient, { type Client } from "openapi-fetch";
+
+import type { components, paths } from "./schema";
+
+export type Schemas = components["schemas"];
+export type EvenementLu = Schemas["EvenementLu"];
+export type ProjetDetail = Schemas["ProjetDetail"];
+export type EscaladeLue = Schemas["EscaladeLue"];
+export type SessionDetail = Schemas["SessionDetail"];
+
+export type ClientApi = Client<paths>;
+
+export function creerClientApi(
+  baseUrl: string,
+  options: { fetch?: typeof globalThis.fetch } = {},
+): ClientApi {
+  return createClient<paths>({
+    baseUrl,
+    credentials: "include",
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+}
+
+/**
+ * Ouvre le flux temps réel d'un projet (SSE) et écoute les types d'événement donnés
+ * (`event:` = type du journal, par exemple `session.transition`). Le navigateur se reconnecte
+ * seul en renvoyant `Last-Event-ID` : l'API reprend juste après le dernier événement reçu,
+ * sans perte. Rend une fonction qui ferme le flux.
+ */
+export function ouvrirFlux(
+  baseUrl: string,
+  projetId: string,
+  types: readonly string[],
+  surEvenement: (evenement: EvenementLu) => void,
+  options: { depuis?: string; source?: typeof EventSource } = {},
+): () => void {
+  const url = new URL(`/projets/${encodeURIComponent(projetId)}/evenements`, baseUrl);
+  if (options.depuis) url.searchParams.set("depuis", options.depuis);
+  const Source = options.source ?? EventSource;
+  const source = new Source(url.toString(), { withCredentials: true });
+  const ecouter = (message: Event) => {
+    if (message instanceof MessageEvent && typeof message.data === "string") {
+      surEvenement(JSON.parse(message.data) as EvenementLu);
+    }
+  };
+  for (const type of types) source.addEventListener(type, ecouter);
+  return () => {
+    source.close();
+  };
+}
