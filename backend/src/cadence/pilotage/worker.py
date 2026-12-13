@@ -18,11 +18,18 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.interface import AdaptateurAgent
+from cadence.adaptateurs.moteur_neutre import (
+    AdaptateurMoteurNeutre,
+    ParametresMoteurNeutre,
+    acces_github,
+)
 from cadence.adaptateurs.simule import AdaptateurSimule
+from cadence.bac_a_sable.configuration import charger_configuration_bac_a_sable
+from cadence.bac_a_sable.runner import Runner
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.controles.outils import Outils
 from cadence.domaine.budgets import GrilleTarifaire
-from cadence.github.client import DepotGitHub, IdentiteApp, creer_client
+from cadence.github.client import DepotGitHub, IdentiteApp, creer_client, jeton_installation
 from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.github.journal import VerrouProjet
@@ -133,6 +140,34 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
     return depots
 
 
+def adaptateur_moteur_neutre(configuration: Configuration) -> AdaptateurMoteurNeutre:
+    """Moteur neutre OpenHands (session 19) : runner du bac à sable, passerelle LLM et
+    jetons de l'App « Agents » limités au dépôt de la passe."""
+    assert configuration.moteur_neutre_actif  # noqa: S101 (vérifié par l'appelant)
+    assert configuration.passerelle_sel_cles is not None  # noqa: S101
+    assert configuration.github_agents_private_key is not None  # noqa: S101
+    identite = IdentiteApp(
+        app_id=configuration.github_agents_app_id or 0,
+        cle_privee=configuration.github_agents_private_key.get_secret_value(),
+        installation_id=configuration.github_agents_installation_id or 0,
+        login=configuration.github_agents_login or "",
+    )
+
+    async def jeton(depot: str) -> tuple[str, object]:
+        return await jeton_installation(identite, depot, base_url=configuration.github_api_url)
+
+    return AdaptateurMoteurNeutre(
+        Runner(charger_configuration_bac_a_sable()),
+        ParametresMoteurNeutre(
+            image=configuration.moteur_neutre_image or "",
+            url_passerelle=configuration.moteur_neutre_url_passerelle or "",
+            sel_cles=configuration.passerelle_sel_cles,
+            auteur_git=configuration.moteur_neutre_auteur_git,
+        ),
+        acces_github(jeton),
+    )
+
+
 def parametres_controles(configuration: Configuration) -> ParametresControles:
     """Outils et plafond des contrôles après passe (variables `CADENCE_CONTROLES_*`)."""
     return ParametresControles(
@@ -171,10 +206,10 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
-    # Jusqu'aux sessions 19-20 (agents réels), le seul adaptateur est `simule`, qui pousse
-    # dans un faux dépôt en mémoire du processus. Avec une App « Orchestrateur » configurée,
-    # les activités de dépôt, la réception des webhooks et la réconciliation passent par
-    # GitHub (session 14).
+    # L'adaptateur `simule` pousse dans un faux dépôt en mémoire du processus ; le moteur
+    # neutre OpenHands (session 19) s'ajoute quand il est configuré. Avec une App
+    # « Orchestrateur » configurée, les activités de dépôt, la réception des webhooks et la
+    # réconciliation passent par GitHub (session 14).
     fabrique = fabrique_de_sessions(moteur)
     depot = FauxDepot()
     depots: Callable[[str], Depot] = depots_simules(depot)
@@ -206,10 +241,13 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
             if configuration.passerelle_sel_cles
             else None,
         )
+    adaptateurs: dict[str, AdaptateurAgent] = {AdaptateurSimule.nom: AdaptateurSimule(depot)}
+    if configuration.moteur_neutre_actif:
+        adaptateurs[AdaptateurMoteurNeutre.nom] = adaptateur_moteur_neutre(configuration)
     activites = activites_du_pilotage(
         fabrique,
         depots,
-        {AdaptateurSimule.nom: AdaptateurSimule(depot)},
+        adaptateurs,
         notifieur,
         ParametresCourriel.depuis(configuration),
         grille,

@@ -177,6 +177,10 @@ class PasseWorkflow:
             await self._clore(entree, "ECHEC", None, motif)
             self._etat = EtatPasse.ECHEC
             return IssuePasse(Issue.ECHEC, motif=motif)
+        if self._cle is not None:
+            # Le moteur neutre (session 19) appelle la passerelle sous ce nom de modèle.
+            ordre = dataclasses.replace(ordre, modele_passerelle=self._cle.modele_passerelle)
+            entree = dataclasses.replace(entree, ordre=ordre)
         try:
             return await self._executer(entree, tete_avant)
         finally:
