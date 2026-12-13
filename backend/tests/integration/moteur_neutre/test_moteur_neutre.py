@@ -11,6 +11,7 @@ Critères de la session 19 :
 """
 
 import asyncio
+import contextlib
 import hashlib
 import uuid
 from datetime import date, timedelta
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
 
 from aides.moteur_neutre import BancMoteur
@@ -34,7 +36,7 @@ from cadence.passerelle.regles import alias_cle, cle_de_passe
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
-from cadence.pilotage.regles import branche_de_session, id_session
+from cadence.pilotage.regles import branche_de_session, id_passe, id_session
 from cadence.pilotage.types import Reglages
 from cadence.prompts.references import charger, evaluer
 
@@ -276,12 +278,12 @@ async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
         await env.client.get_workflow_handle(id_session(projet_id, "01")).signal(
             "abandon", "porteur"
         )
-        bilan = await asyncio.wait_for(handle.result(), DELAI_PASSE)
         # La passe se clôt dans son propre workflow (arrêt du conteneur, révocation de la
-        # clé, mesure), éventuellement après la fin de la session : le worker doit tourner.
-        async with asyncio.timeout(DELAI_PASSE):
-            while (await passes(fabrique, projet_id))[0][1].fin is None:
-                await asyncio.sleep(0.5)
+        # clé, mesure) : on attend sa fin, ce qui fait aussi avancer le temps simulé.
+        passe_wf = env.client.get_workflow_handle(id_passe(projet_id, "01", 1))
+        with contextlib.suppress(WorkflowFailureError):
+            await asyncio.wait_for(passe_wf.result(), DELAI_PASSE)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_PASSE)
 
     assert bilan.etats == {"01": Etat.ABANDONNEE}
     (passe,) = [p for _, p in await passes(fabrique, projet_id)]
