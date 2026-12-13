@@ -11,6 +11,7 @@ Critères de la session 19 :
 """
 
 import asyncio
+import hashlib
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -260,12 +261,12 @@ async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
 
     async def passe_lancee() -> uuid.UUID | None:
         for _, p in await passes(fabrique, projet_id):
-            cle = cle_de_passe(SEL_ESSAI, p.id)
-            if passerelle.alias_actifs() and banc_moteur.requetes(cle):
+            if passerelle.alias_actifs() and banc_moteur.requetes(cle_de_passe(SEL_ESSAI, p.id)):
                 return p.id
-            banc_moteur.scripter(cle, ATTENTE_LONGUE, [])
         return None
 
+    deja = len(banc_moteur.toutes_les_requetes())
+    banc_moteur.scripter_par_defaut(ATTENTE_LONGUE)
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation, reglages, adaptateur=adaptateur.nom)
         async with asyncio.timeout(DELAI_PASSE):
@@ -276,9 +277,21 @@ async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
             "abandon", "porteur"
         )
         bilan = await asyncio.wait_for(handle.result(), DELAI_PASSE)
+        # La passe se clôt dans son propre workflow (arrêt du conteneur, révocation de la
+        # clé, mesure), éventuellement après la fin de la session : le worker doit tourner.
+        async with asyncio.timeout(DELAI_PASSE):
+            while (await passes(fabrique, projet_id))[0][1].fin is None:
+                await asyncio.sleep(0.5)
 
     assert bilan.etats == {"01": Etat.ABANDONNEE}
     (passe,) = [p for _, p in await passes(fabrique, projet_id)]
+    banc_moteur.retirer_defaut()
+    # Tous les appels de modèle de la passe portaient sa clé (posée par le proxy).
+    nouvelles = banc_moteur.toutes_les_requetes()[deja:]
+    assert nouvelles
+    assert {r["empreinte"] for r in nouvelles} == {
+        hashlib.sha256(cle_de_passe(SEL_ESSAI, passe.id).encode()).hexdigest()
+    }
     assert passe.etat == "ANNULEE"
     assert await adaptateur.runner.etat(passe_id) is EtatExecution.ABSENTE
     assert passerelle.alias_actifs() == []
