@@ -24,7 +24,7 @@ RUN apt-get update \
     && useradd --create-home --home-dir /home/agent --uid 1000 --user-group --shell /bin/bash agent \
     && mkdir -p /espace && chown agent:agent /espace
 
-COPY --chmod=0755 cadence-passe-openhands /usr/local/bin/cadence-passe-openhands
+COPY cadence-passe-openhands /usr/local/bin/cadence-passe-openhands
 
 ENV HOME=/home/agent \
     PATH=/opt/openhands/bin:$PATH \
