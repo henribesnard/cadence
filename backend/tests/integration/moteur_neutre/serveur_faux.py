@@ -9,8 +9,7 @@ par une autorité de test (`serveur_echo.certificats`, session 15) dont le certi
 
 - `passerelle.test` joue la passerelle LLM : `POST …/chat/completions` (format OpenAI).
   L'en-tête `Authorization` doit valoir `Bearer <clé>` pour une clé déclarée dans
-  `<dossier>/scripts/<empreinte de la clé>.json`, ou de `scripts/defaut.json` s'il existe
-  (sinon 401, comme LiteLLM). Le fichier
+  `<dossier>/scripts/<empreinte de la clé>.json` (sinon 401, comme LiteLLM). Le fichier
   donne les réponses de l'agent : `{"premiere": [...], "relance": [...]}`, une étape par
   appel de modèle, choisie par le nombre de réponses déjà présentes dans la conversation
   (déterministe, quel que soit le nombre de conversations). La liste `relance` sert quand
@@ -145,10 +144,6 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
                 )
                 + "\n"
             )
-        if not script_chemin.is_file():
-            # Script commun, pour une passe dont la clé n'est connue qu'après son lancement
-            # (identifiant tiré par le workflow) : le test vérifie ensuite la clé reçue.
-            script_chemin = DOSSIER / "scripts" / "defaut.json"
         if not entete.startswith("Bearer ") or not script_chemin.is_file():
             self._envoyer(401, b'{"error": {"message": "Authentication Error"}}')
             return

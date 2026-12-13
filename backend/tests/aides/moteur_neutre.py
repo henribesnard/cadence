@@ -116,21 +116,6 @@ class BancMoteur:
         chemin = self.dossier / "scripts" / f"{hashlib.sha256(cle.encode()).hexdigest()}.json"
         chemin.write_text(json.dumps({"premiere": premiere, "relance": relance or premiere}))
 
-    def scripter_par_defaut(self, premiere: list[dict[str, Any]]) -> None:
-        """Réponses pour toute clé sans script propre (retiré par `retirer_defaut`)."""
-        (self.dossier / "scripts" / "defaut.json").write_text(
-            json.dumps({"premiere": premiere, "relance": premiere})
-        )
-
-    def retirer_defaut(self) -> None:
-        (self.dossier / "scripts" / "defaut.json").unlink(missing_ok=True)
-
-    def toutes_les_requetes(self) -> list[dict[str, Any]]:
-        journal = self.dossier / "requetes.jsonl"
-        if not journal.exists():
-            return []
-        return [json.loads(ligne) for ligne in journal.read_text().splitlines() if ligne]
-
     def requetes(self, cle: str) -> list[dict[str, Any]]:
         """Appels de modèle reçus avec la clé d'une passe."""
         trace = hashlib.sha256(cle.encode()).hexdigest()

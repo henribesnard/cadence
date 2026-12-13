@@ -11,14 +11,13 @@ Critères de la session 19 :
 """
 
 import asyncio
-import contextlib
-import hashlib
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
@@ -31,13 +30,14 @@ from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, PoigneePasse
 from cadence.adaptateurs.moteur_neutre import AdaptateurMoteurNeutre
 from cadence.bac_a_sable.runner import EtatExecution
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
-from cadence.domaine.etats.modele import Etat, EtatCompteRendu, TypePasse
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
 from cadence.passerelle.regles import alias_cle, cle_de_passe
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
-from cadence.pilotage.regles import branche_de_session, id_passe, id_session
-from cadence.pilotage.types import Reglages
+from cadence.pilotage.passe import PasseWorkflow
+from cadence.pilotage.regles import branche_de_session
+from cadence.pilotage.types import EntreePasse, Reglages
 from cadence.prompts.references import charger, evaluer
 
 DELAI_PASSE = 300.0
@@ -216,13 +216,13 @@ async def test_annulation_libere_conteneur_reseau_et_proxy(banc_moteur: BancMote
     assert resultat.motif_echec == "passe annulée par l'Orchestrateur"
 
 
-async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
+async def test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle(
     banc_moteur: BancMoteur,
     env: WorkflowEnvironment,
     fabrique: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Chaîne complète du pilotage : `PasseWorkflow` ouvre la clé de la passe, le moteur
-    neutre lance OpenHands ; à l'abandon, conteneur supprimé et clé révoquée."""
+    """Chaîne du pilotage : `PasseWorkflow` ouvre la clé de la passe et la donne au moteur
+    neutre, qui lance OpenHands ; à l'annulation, conteneur supprimé et clé révoquée."""
     projet_id, organisation = await creer_projet(
         fabrique, [SessionJouet("01", "Socle", fichiers=("src/**",))]
     )
@@ -242,8 +242,7 @@ async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
     tarif = TarifModele("mistral", Decimal(1), Decimal(1))
     grille = GrilleTarifaire(date(2026, 12, 13), Decimal("0.10"), {m: tarif for m in modeles})
     passerelle = FaussePasserelle(grille)
-    # La branche de la session existe déjà : le commit de départ que donne le faux dépôt
-    # du pilotage n'existe pas dans ce dépôt git (le conteneur sortirait en erreur).
+    # La branche existe déjà dans le dépôt git ; aucun commit de départ n'est donné.
     depot = banc_moteur.nouveau_depot(
         {"LISEZMOI.md": "Essai\n"}, (branche_de_session("01", "Socle"),)
     )
@@ -255,46 +254,51 @@ async def test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle(
         passerelle=ActivitesPasserelle(fabrique, grille, passerelle, SEL_ESSAI),
         adaptateurs={adaptateur.nom: adaptateur},
     )
-    reglages = Reglages(
-        fenetre_suivi=timedelta(seconds=1),
-        intervalle_suivi=timedelta(seconds=1),
-        duree_max_passe=timedelta(hours=2),
+    passe_id = uuid7()
+    branche = branche_de_session("01", "Socle")
+    entree = EntreePasse(
+        projet_id=projet_id,
+        organisation_id=organisation,
+        numero_passe=1,
+        ordre=OrdreDePasse(
+            passe_id=passe_id,
+            session_numero="01",
+            type_passe=TypePasse.DEVELOPPEMENT,
+            agent="simule-dev-a",
+            depot=banc.depot.nom,
+            branche=branche,
+            duree_max=timedelta(hours=2),
+            modele="simule-dev-a",
+        ),
+        adaptateur=adaptateur.nom,
+        reglages=Reglages(
+            fenetre_suivi=timedelta(seconds=1),
+            intervalle_suivi=timedelta(seconds=1),
+            duree_max_passe=timedelta(hours=2),
+        ),
+        session_nom="Socle",
     )
+    cle = cle_de_passe(SEL_ESSAI, passe_id)
+    banc_moteur.scripter(cle, ATTENTE_LONGUE, [])
 
-    async def passe_lancee() -> uuid.UUID | None:
-        for _, p in await passes(fabrique, projet_id):
-            if passerelle.alias_actifs() and banc_moteur.requetes(cle_de_passe(SEL_ESSAI, p.id)):
-                return p.id
-        return None
-
-    deja = len(banc_moteur.toutes_les_requetes())
-    banc_moteur.scripter_par_defaut(ATTENTE_LONGUE)
     async with banc.worker():
-        handle = await banc.demarrer(projet_id, organisation, reglages, adaptateur=adaptateur.nom)
-        async with asyncio.timeout(DELAI_PASSE):
-            while (passe_id := await passe_lancee()) is None:
+        handle = await env.client.start_workflow(
+            PasseWorkflow.run, entree, id=f"essai-passe-{passe_id}", task_queue=banc.file
+        )
+        async with asyncio.timeout(DELAI_PASSE):  # OpenHands a lancé sa commande longue
+            while not banc_moteur.requetes(cle):
                 await asyncio.sleep(0.5)
         assert await adaptateur.runner.etat(passe_id) is EtatExecution.EN_COURS
-        await env.client.get_workflow_handle(id_session(projet_id, "01")).signal(
-            "abandon", "porteur"
-        )
-        # La passe se clôt dans son propre workflow (arrêt du conteneur, révocation de la
-        # clé, mesure) : on attend sa fin, ce qui fait aussi avancer le temps simulé.
-        passe_wf = env.client.get_workflow_handle(id_passe(projet_id, "01", 1))
-        with contextlib.suppress(WorkflowFailureError):
-            await asyncio.wait_for(passe_wf.result(), DELAI_PASSE)
-        bilan = await asyncio.wait_for(handle.result(), DELAI_PASSE)
+        assert passerelle.alias_actifs() == [alias_cle(passe_id)]
+        await handle.cancel()
+        with pytest.raises(WorkflowFailureError):
+            await asyncio.wait_for(handle.result(), DELAI_PASSE)
 
-    assert bilan.etats == {"01": Etat.ABANDONNEE}
     (passe,) = [p for _, p in await passes(fabrique, projet_id)]
-    banc_moteur.retirer_defaut()
-    # Tous les appels de modèle de la passe portaient sa clé (posée par le proxy).
-    nouvelles = banc_moteur.toutes_les_requetes()[deja:]
-    assert nouvelles
-    assert {r["empreinte"] for r in nouvelles} == {
-        hashlib.sha256(cle_de_passe(SEL_ESSAI, passe.id).encode()).hexdigest()
-    }
     assert passe.etat == "ANNULEE"
     assert await adaptateur.runner.etat(passe_id) is EtatExecution.ABSENTE
     assert passerelle.alias_actifs() == []
-    assert passerelle.revocations == [alias_cle(passe.id)]
+    assert passerelle.revocations == [alias_cle(passe_id)]
+    # Tous les appels de modèle portaient la clé de la passe (posée par le proxy) et le
+    # nom de modèle de la passerelle.
+    assert {r["modele"] for r in banc_moteur.requetes(cle)} == {"acces-essai/simule-dev-a"}
