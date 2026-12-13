@@ -495,10 +495,24 @@ class Utilisateur(Base):
     __tablename__ = "utilisateur"
     __table_args__ = (
         UniqueConstraint("organisation_id", "login"),
+        UniqueConstraint("organisation_id", "github_id"),
         dans("role", ROLES_UTILISATEUR),
     )
 
     login: Mapped[str] = mapped_column(String(100))
+    github_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        comment="Identifiant numérique GitHub, rattaché à la première connexion (il ne change "
+        "pas, contrairement au login).",
+    )
+    generation_session: Mapped[int] = mapped_column(
+        server_default="0",
+        comment="Incrémentée à la déconnexion ou au retrait : les cookies antérieurs sont "
+        "révoqués.",
+    )
+    totp_dernier_pas: Mapped[int | None] = mapped_column(
+        BigInteger, comment="Dernier pas TOTP accepté : un code ne sert qu'une fois."
+    )
     role: Mapped[str] = mapped_column(String(20))
     actif: Mapped[bool] = mapped_column(server_default=text("true"))
     categories: Mapped[list[str]] = mapped_column(

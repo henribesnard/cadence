@@ -8,6 +8,9 @@
   écrit en base ; vérification avec une fenêtre d'un pas (± 30 s).
 """
 
+import hmac
+import time
+from dataclasses import dataclass
 from typing import Protocol
 
 import pyotp
@@ -21,6 +24,14 @@ FENETRE_TOTP = 1
 """Pas de 30 s acceptés de part et d'autre de l'heure courante (dérive d'horloge)."""
 
 
+@dataclass(frozen=True)
+class Identite:
+    """Compte GitHub authentifié : `github_id` est stable, `login` peut changer."""
+
+    login: str
+    github_id: int
+
+
 class IdentiteRefusee(Exception):
     """Le fournisseur n'a pas authentifié l'utilisateur (refus, état invalide, erreur)."""
 
@@ -30,8 +41,8 @@ class FournisseurIdentite(Protocol):
         """Réponse de redirection vers la page de connexion du fournisseur."""
         ...
 
-    async def login(self, request: Request) -> str:
-        """Au rappel : login du compte authentifié, ou `IdentiteRefusee`."""
+    async def identite(self, request: Request) -> Identite:
+        """Au rappel : compte authentifié, ou `IdentiteRefusee`."""
         ...
 
 
@@ -65,7 +76,7 @@ class FournisseurGitHub:
         reponse: Response = await self._client.authorize_redirect(request, url_rappel)
         return reponse
 
-    async def login(self, request: Request) -> str:
+    async def identite(self, request: Request) -> Identite:
         try:
             jeton = await self._client.authorize_access_token(request)
             reponse = await self._client.get("user", token=jeton)
@@ -73,10 +84,11 @@ class FournisseurGitHub:
             raise IdentiteRefusee(f"connexion GitHub refusée ({erreur.error})") from None
         if reponse.status_code != 200:
             raise IdentiteRefusee("profil GitHub illisible")
-        login = reponse.json().get("login")
-        if not isinstance(login, str) or not login:
-            raise IdentiteRefusee("profil GitHub sans login")
-        return login
+        profil = reponse.json()
+        login, github_id = profil.get("login"), profil.get("id")
+        if not isinstance(login, str) or not login or type(github_id) is not int:
+            raise IdentiteRefusee("profil GitHub sans login ni identifiant")
+        return Identite(login, github_id)
 
 
 class Coffre2FA:
@@ -103,8 +115,19 @@ class Coffre2FA:
         return pyotp.TOTP(secret).provisioning_uri(name=login, issuer_name=EMETTEUR_TOTP)
 
     @staticmethod
-    def verifier(secret: str, code: str) -> bool:
+    def verifier(secret: str, code: str, maintenant: float | None = None) -> int | None:
+        """Pas TOTP (compteur de 30 s) auquel correspond `code`, ou `None`.
+
+        Le pas sert à refuser un code déjà utilisé : l'appelant n'accepte qu'un pas
+        strictement supérieur au dernier pas accepté (RFC 6238 § 5.2).
+        """
         code = code.strip().replace(" ", "")
         if not (code.isdigit() and len(code) == 6):
-            return False
-        return pyotp.TOTP(secret).verify(code, valid_window=FENETRE_TOTP)
+            return None
+        totp = pyotp.TOTP(secret)
+        instant = time.time() if maintenant is None else maintenant
+        for decalage in range(-FENETRE_TOTP, FENETRE_TOTP + 1):
+            moment = instant + decalage * totp.interval
+            if hmac.compare_digest(totp.at(moment), code):
+                return totp.timecode(moment)
+        return None

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
+from cadence.api.journal import masquer_modele
 from cadence.api.routes.projets import consigner
 from cadence.api.schemas import (
     ActionTransmise,
@@ -46,7 +47,7 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
         lue = PasseLue.model_validate(p)
         if p.id in verdicts:
             lue.verdict = VerdictLu.model_validate(verdicts[p.id])
-        lues.append(lue)
+        lues.append(masquer_modele(lue, ctx.valeurs_secretes))
     return SessionDetail(
         **SessionLue.model_validate(session).model_dump(),
         projet_id=session.projet_id,
@@ -68,7 +69,7 @@ async def obtenir_passe(passe_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: Connecte
     verdict = await depot.verdict(passe_id)
     if verdict is not None:
         detail.verdict = VerdictLu.model_validate(verdict)
-    return detail
+    return masquer_modele(detail, ctx.valeurs_secretes)
 
 
 @routeur.post("/sessions/{session_id}/abandonner", summary="Abandonner une session")

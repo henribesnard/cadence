@@ -3,10 +3,12 @@
 - `FauxPilote` enregistre les signaux et réponses transmis (les tests de contrat vérifient
   ce que l'API demande au pilotage, pas le pilotage lui-même, testé par ailleurs) ;
 - `FausseIdentite` remplace GitHub : `GET /auth/connexion?login=x` redirige vers
-  `/auth/rappel?login=x`, qui authentifie `x` (`?refus=1` simule un refus de GitHub) ;
+  `/auth/rappel?login=x`, qui authentifie `x` (`&id=n` fixe son identifiant numérique,
+  `?refus=1` simule un refus de GitHub) ;
 - `connecter` déroule le parcours complet : rappel, inscription TOTP, code.
 """
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from cadence.api.application import creer_application
-from cadence.api.identite import IdentiteRefusee
+from cadence.api.identite import Identite, IdentiteRefusee
 from cadence.config import Configuration, charger_configuration
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
@@ -88,15 +90,22 @@ class FauxPilote:
         return Accuse(202, "livraison prise en charge")
 
 
+def identifiant_github(login: str) -> int:
+    """Identifiant numérique factice et stable d'un login (essais)."""
+    return int.from_bytes(login.lower().encode()[:6].ljust(6, b"_"), "big")
+
+
 class FausseIdentite:
     async def rediriger(self, request: Request, url_rappel: str) -> Response:
-        login = request.query_params.get("login", "inconnu")
-        return RedirectResponse(f"{url_rappel}?login={login}", 302)
+        return RedirectResponse(f"{url_rappel}?{request.url.query}", 302)
 
-    async def login(self, request: Request) -> str:
+    async def identite(self, request: Request) -> Identite:
+        """`?login=x` (et `&id=n`, identifiant numérique ; par défaut dérivé du login)."""
         if request.query_params.get("refus"):
             raise IdentiteRefusee("connexion GitHub refusée (access_denied)")
-        return request.query_params["login"]
+        login = request.query_params["login"]
+        github_id = int(request.query_params.get("id") or identifiant_github(login))
+        return Identite(login, github_id)
 
 
 def application_de_test(
@@ -119,15 +128,22 @@ def client_http(application: FastAPI) -> httpx.AsyncClient:
 
 
 async def connecter(client: httpx.AsyncClient, login: str, secret: str | None = None) -> str:
-    """Connexion complète (GitHub factice + second facteur) ; rend le secret TOTP utilisé."""
+    """Connexion complète (GitHub factice + second facteur) ; rend le secret TOTP utilisé.
+
+    Avec un secret déjà enregistré, le code est celui du pas suivant (accepté dans la
+    fenêtre de ± 30 s) : le code courant a pu servir à la connexion précédente, et un code
+    ne sert qu'une fois.
+    """
     rappel = await client.get(f"/auth/rappel?login={login}")
     assert rappel.status_code == 303, rappel.text
     assert rappel.headers["location"].endswith("/connexion/second-facteur")
+    decalage = 30 if secret is not None else 0
     if secret is None:
         inscription = await client.post("/auth/second-facteur/inscription")
         assert inscription.status_code == 200, inscription.text
         secret = inscription.json()["secret"]
-    reponse = await client.post("/auth/second-facteur", json={"code": pyotp.TOTP(secret).now()})
+    code = pyotp.TOTP(secret).at(time.time() + decalage)
+    reponse = await client.post("/auth/second-facteur", json={"code": code})
     assert reponse.status_code == 200, reponse.text
     assert reponse.json()["etape"] == "connecte"
     return secret

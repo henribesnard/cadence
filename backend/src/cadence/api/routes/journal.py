@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from typing import Annotated
 
@@ -15,7 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from cadence.api import journal
-from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep
+from cadence.api.contexte import (
+    AdminDep,
+    BdDep,
+    ConnecteDep,
+    Contexte,
+    CtxDep,
+    verifier_session,
+)
 from cadence.api.journal import Curseur, CurseurInvalide, Filtres
 from cadence.api.routes.projets import projet_ou_404
 from cadence.api.schemas import AuditLu, PageJournal
@@ -28,6 +35,10 @@ ATTENTE_MAX_FLUX = 2.0
 """Secondes entre deux relectures du flux sans notification (horizon retenu, notification
 perdue) : la notification `pg_notify` rend la diffusion immédiate dans le cas courant."""
 LOT_FLUX = 200
+FLUX_MAX_PAR_UTILISATEUR = 5
+"""Flux ouverts en même temps par un compte (onglets du tableau de bord)."""
+FLUX_MAX = 50
+"""Flux ouverts en même temps par processus : chacun tient une connexion PostgreSQL."""
 
 
 def _filtres(
@@ -120,8 +131,19 @@ def _dsn(ctx: Contexte) -> str:
 
 
 async def _flux(
-    ctx: Contexte, projet_id: uuid.UUID, curseur: Curseur, filtres: Filtres
+    ctx: Contexte,
+    projet_id: uuid.UUID,
+    curseur: Curseur,
+    filtres: Filtres,
+    toujours_autorise: Callable[[], Awaitable[bool]],
 ) -> AsyncIterator[ServerSentEvent]:
+    """Événements du projet après `curseur`, jusqu'à ce que l'autorisation tombe.
+
+    `toujours_autorise` est réévaluée avant **chaque** lecture du journal (au plus toutes
+    les `ATTENTE_MAX_FLUX` secondes) : session expirée, déconnexion ou compte retiré de la
+    liste blanche ferment le flux sans rien envoyer de plus. Le navigateur se reconnecte
+    alors et reçoit 401.
+    """
     reveil = asyncio.Event()
     cible = str(projet_id)
 
@@ -134,6 +156,8 @@ async def _flux(
         await ecoute.add_listener(CANAL_EVENEMENTS, notification)
         while True:
             reveil.clear()
+            if not await toujours_autorise():
+                return
             async with ctx.fabrique() as bd:
                 lot = await journal.lire(
                     bd,
@@ -156,6 +180,25 @@ async def _flux(
                     await asyncio.wait_for(reveil.wait(), ATTENTE_MAX_FLUX)
     finally:
         await ecoute.close()
+
+
+async def _place_de_flux(connecte: ConnecteDep, ctx: CtxDep) -> AsyncIterator[None]:
+    """Réserve une place de flux jusqu'à la fin de la réponse (chaque flux tient une
+    connexion PostgreSQL d'écoute) : au plus `FLUX_MAX_PAR_UTILISATEUR` par compte et
+    `FLUX_MAX` par processus, sinon 429."""
+    ouverts = ctx.flux_ouverts
+    if ouverts.get(connecte.id, 0) >= FLUX_MAX_PAR_UTILISATEUR or sum(ouverts.values()) >= FLUX_MAX:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Trop de flux temps réel ouverts : fermez un onglet du tableau de bord.",
+        )
+    ouverts[connecte.id] = ouverts.get(connecte.id, 0) + 1
+    try:
+        yield
+    finally:
+        ouverts[connecte.id] -= 1
+        if not ouverts[connecte.id]:
+            del ouverts[connecte.id]
 
 
 async def _depart_du_flux(
@@ -187,6 +230,7 @@ async def flux(
     request: Request,
     ctx: CtxDep,
     curseur: Annotated[Curseur, Depends(_depart_du_flux)],
+    _place: Annotated[None, Depends(_place_de_flux, scope="request")],
     type: Annotated[list[str] | None, Query()] = None,
     session_id: uuid.UUID | None = None,
 ) -> AsyncIterator[ServerSentEvent]:
@@ -195,7 +239,12 @@ async def flux(
     `Last-Event-ID` (envoyé par `EventSource` à la reconnexion), il reprend juste après,
     sans perte ni doublon."""
     filtres = Filtres(tuple(type or ()), session_id)
-    async for evenement in _flux(ctx, projet_id, curseur, filtres):
+    donnees = dict(request.session)
+
+    async def toujours_autorise() -> bool:
+        return await verifier_session(ctx, donnees) is not None
+
+    async for evenement in _flux(ctx, projet_id, curseur, filtres, toujours_autorise):
         if await request.is_disconnected():
             break
         yield evenement

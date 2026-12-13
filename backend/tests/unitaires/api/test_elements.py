@@ -20,7 +20,7 @@ from starlette.routing import Route
 from aides.api import CLE_CHIFFREMENT, configuration_api
 from cadence.api import schemas
 from cadence.api.application import CHEMIN_OPENAPI, exporter_openapi
-from cadence.api.contexte import ETAPE_CONNECTE, session_valide
+from cadence.api.contexte import ETAPE_CONNECTE, SessionSignee, session_valide
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, IdentiteRefusee
 from cadence.api.journal import Curseur, CurseurInvalide, en_csv
 from cadence.api.schemas import EvenementLu
@@ -67,12 +67,28 @@ def test_secret_chiffre_avec_une_autre_cle_illisible() -> None:
 
 def test_session_valide_seulement_connectee_et_non_expiree() -> None:
     maintenant = time.time()
-    valide = {"login": "porteur", "etape": ETAPE_CONNECTE, "expire": maintenant + 60}
-    assert session_valide(valide, maintenant) == "porteur"
+    uid = uuid.uuid4()
+    valide = {"uid": str(uid), "gen": 3, "etape": ETAPE_CONNECTE, "expire": maintenant + 60}
+    assert session_valide(valide, maintenant) == SessionSignee(uid, 3, maintenant + 60)
     assert session_valide({**valide, "expire": maintenant - 1}, maintenant) is None  # expirée
     assert session_valide({**valide, "etape": "second_facteur"}, maintenant) is None
     assert session_valide({**valide, "expire": "demain"}, maintenant) is None
+    assert session_valide({**valide, "gen": "3"}, maintenant) is None
+    assert session_valide({**valide, "uid": "pas-un-uuid"}, maintenant) is None
     assert session_valide({}, maintenant) is None
+
+
+def test_code_totp_a_usage_unique_par_pas() -> None:
+    """Le pas rendu permet de refuser un code déjà utilisé (R1)."""
+    coffre = Coffre2FA(CLE_CHIFFREMENT)
+    secret = coffre.nouveau_secret()
+    totp = pyotp.TOTP(secret)
+    instant = 1_800_000_000.0
+    pas = coffre.verifier(secret, totp.at(instant), instant)
+    assert pas == totp.timecode(instant)
+    assert coffre.verifier(secret, totp.at(instant + 30), instant) == pas + 1
+    assert coffre.verifier(secret, totp.at(instant - 30), instant) == pas - 1
+    assert coffre.verifier(secret, totp.at(instant + 90), instant) is None
 
 
 # --- Fournisseur GitHub (Authlib) contre un faux serveur -------------------------------------
@@ -93,7 +109,8 @@ def _appli_oauth(fournisseur: FournisseurGitHub) -> Starlette:
 
     async def rappel(request: Request) -> Response:
         try:
-            return JSONResponse({"login": await fournisseur.login(request)})
+            identite = await fournisseur.identite(request)
+            return JSONResponse({"login": identite.login, "id": identite.github_id})
         except IdentiteRefusee as refus:
             return JSONResponse({"refus": str(refus)}, status_code=401)
 
@@ -124,7 +141,7 @@ async def test_fournisseur_github_parcours_complet_et_etat_verifie() -> None:
         debut = await client.get("/debut")
         etat = httpx.URL(debut.headers["location"]).params["state"]
         bon = await client.get("/rappel", params={"code": "c", "state": etat})
-        assert bon.json() == {"login": "porteur"}
+        assert bon.json() == {"login": "porteur", "id": 1}
 
 
 # --- Curseur et CSV -------------------------------------------------------------------------
@@ -222,3 +239,24 @@ def test_schema_openapi_publie_a_jour(tmp_path: Path) -> None:
     schema = json.loads(copie.read_text(encoding="utf-8"))
     assert schema["info"]["title"] == "API de Cadence"
     assert exporter_openapi(["--verifier", str(tmp_path / "absent.json")]) == 1
+
+
+async def test_profil_github_sans_identifiant_numerique_refuse() -> None:
+    def sans_id(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path == "/user":
+            return httpx.Response(200, json={"login": "porteur"})
+        return _faux_github(requete)
+
+    fournisseur = FournisseurGitHub(
+        "id",
+        "secret",
+        "https://github.test",
+        "https://api.github.test",
+        client_kwargs={"transport": httpx.MockTransport(sans_id)},
+    )
+    transport = httpx.ASGITransport(app=_appli_oauth(fournisseur))
+    async with httpx.AsyncClient(transport=transport, base_url="http://api.test") as client:
+        etat = httpx.URL((await client.get("/debut")).headers["location"]).params["state"]
+        refus = await client.get("/rappel", params={"code": "c", "state": etat})
+    assert refus.status_code == 401
+    assert "identifiant" in refus.json()["refus"]

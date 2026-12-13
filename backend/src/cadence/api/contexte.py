@@ -13,7 +13,7 @@ l'heure d'expiration. Une requête n'est acceptée que si :
 import time
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
@@ -39,6 +39,8 @@ class Contexte:
     pilote: Pilote
     identite: FournisseurIdentite
     coffre: Coffre2FA
+    flux_ouverts: dict[uuid.UUID, int] = field(default_factory=dict)
+    """Flux SSE ouverts par compte dans ce processus (plafond, `routes.journal`)."""
 
     @property
     def valeurs_secretes(self) -> tuple[str, ...]:
@@ -53,6 +55,8 @@ class Connecte:
     login: str
     role: str
     categories: tuple[str, ...]
+    expire: float = 0.0
+    """Fin de la session (horodatage Unix)."""
 
     @property
     def est_admin(self) -> bool:
@@ -90,40 +94,87 @@ NON_AUTHENTIFIE = HTTPException(
 )
 
 
-def session_valide(donnees: dict[str, Any], maintenant: float | None = None) -> str | None:
-    """Login d'une session connectée et non expirée, sinon `None`."""
+@dataclass(frozen=True)
+class SessionSignee:
+    """Contenu d'une session connectée, lu dans le cookie signé."""
+
+    utilisateur_id: uuid.UUID
+    generation: int
+    expire: float
+
+
+def session_valide(
+    donnees: dict[str, Any], maintenant: float | None = None
+) -> SessionSignee | None:
+    """Session connectée et non expirée, sinon `None` (la base n'est pas consultée ici)."""
     maintenant = time.time() if maintenant is None else maintenant
-    login = donnees.get("login")
     expire = donnees.get("expire")
+    generation = donnees.get("gen")
+    try:
+        utilisateur_id = uuid.UUID(str(donnees.get("uid")))
+    except ValueError:
+        return None
     if (
         donnees.get("etape") != ETAPE_CONNECTE
-        or not isinstance(login, str)
+        or type(generation) is not int
         or not isinstance(expire, int | float)
         or expire <= maintenant
     ):
         return None
-    return login
+    return SessionSignee(utilisateur_id, generation, expire)
 
 
-async def utilisateur_connecte(request: Request, ctx: CtxDep) -> Connecte:
-    login = session_valide(dict(request.session))
-    if login is None:
-        # Pas d'effacement : une connexion en cours (étape du second facteur) reste valable.
-        raise NON_AUTHENTIFIE
+def ouvrir_session(donnees: dict[str, Any], utilisateur: Utilisateur, duree: int) -> int:
+    """Remplace le contenu de la session par une session connectée ; rend son expiration."""
+    expire = int(time.time()) + duree
+    donnees.clear()
+    donnees.update(
+        {
+            "uid": str(utilisateur.id),
+            "gen": utilisateur.generation_session,
+            "etape": ETAPE_CONNECTE,
+            "expire": expire,
+        }
+    )
+    return expire
+
+
+async def verifier_session(ctx: Contexte, donnees: dict[str, Any]) -> Connecte | None:
+    """Utilisateur d'une session encore valable, relu en base, sinon `None`.
+
+    Valable = connectée, non expirée, compte autorisé (`actif`) et génération inchangée :
+    une déconnexion ou un retrait révoque toutes les copies du cookie. Appelée à chaque
+    requête et, pendant un flux SSE, avant chaque lecture du journal.
+    """
+    session = session_valide(donnees)
+    if session is None:
+        return None
     async with ctx.fabrique() as bd:
         utilisateur = await bd.scalar(
             select(Utilisateur).where(
                 Utilisateur.organisation_id == ctx.organisation_id,
-                Utilisateur.login == login,
+                Utilisateur.id == session.utilisateur_id,
                 Utilisateur.actif.is_(True),
+                Utilisateur.generation_session == session.generation,
             )
         )
     if utilisateur is None:
-        request.session.clear()
-        raise NON_AUTHENTIFIE
+        return None
     return Connecte(
-        utilisateur.id, utilisateur.login, utilisateur.role, tuple(utilisateur.categories)
+        utilisateur.id,
+        utilisateur.login,
+        utilisateur.role,
+        tuple(utilisateur.categories),
+        session.expire,
     )
+
+
+async def utilisateur_connecte(request: Request, ctx: CtxDep) -> Connecte:
+    connecte = await verifier_session(ctx, dict(request.session))
+    if connecte is None:
+        # Pas d'effacement : une connexion en cours (étape du second facteur) reste valable.
+        raise NON_AUTHENTIFIE
+    return connecte
 
 
 ConnecteDep = Annotated[Connecte, Depends(utilisateur_connecte)]

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
+from cadence.api.journal import masquer_modele
 from cadence.api.routes.projets import consigner
 from cadence.api.schemas import (
     CategorieEscalade,
@@ -38,7 +39,7 @@ async def lister(
     if categorie is not None:
         requete = requete.where(Escalade.categorie == categorie)
     lignes = await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id))
-    return [EscaladeLue.model_validate(e) for e in lignes]
+    return [masquer_modele(EscaladeLue.model_validate(e), ctx.valeurs_secretes) for e in lignes]
 
 
 async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
@@ -54,7 +55,8 @@ async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
 
 @routeur.get("/escalades/{escalade_id}", summary="Fiche d'une escalade")
 async def obtenir(escalade_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> EscaladeLue:
-    return EscaladeLue.model_validate(await _escalade(bd, ctx, escalade_id))
+    escalade = EscaladeLue.model_validate(await _escalade(bd, ctx, escalade_id))
+    return masquer_modele(escalade, ctx.valeurs_secretes)
 
 
 @routeur.post("/escalades/{escalade_id}/reponse", summary="Répondre à une escalade")

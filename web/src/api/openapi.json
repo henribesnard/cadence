@@ -2279,6 +2279,7 @@
     },
     "/auth/deconnexion": {
       "post": {
+        "description": "Révoque côté serveur toutes les sessions du compte (génération incrémentée), puis\nefface le cookie. Protégée contre la falsification de requête (`SameSite=Lax` et\ncontrôle de l'origine des requêtes qui modifient).",
         "operationId": "deconnexion_auth_deconnexion_post",
         "responses": {
           "204": {

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import Select, Text, and_, bindparam, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -116,13 +117,19 @@ def _requete(
     return requete.order_by(Evenement.xact, Evenement.rang)
 
 
-def _masquer(valeur: Any, secrets: tuple[str, ...]) -> Any:
+def masquer_modele[M: BaseModel](modele: M, secrets: tuple[str, ...]) -> M:
+    """Copie de `modele` dont toutes les chaînes sont masquées (défense en profondeur : le
+    compte rendu d'une passe et le texte d'une escalade viennent en partie d'un agent)."""
+    return type(modele).model_validate(masquer_donnees(modele.model_dump(), secrets))
+
+
+def masquer_donnees(valeur: Any, secrets: tuple[str, ...]) -> Any:
     if isinstance(valeur, str):
         return masquer(valeur, secrets)
     if isinstance(valeur, dict):
-        return {cle: _masquer(v, secrets) for cle, v in valeur.items()}
+        return {cle: masquer_donnees(v, secrets) for cle, v in valeur.items()}
     if isinstance(valeur, list):
-        return [_masquer(v, secrets) for v in valeur]
+        return [masquer_donnees(v, secrets) for v in valeur]
     return valeur
 
 
@@ -135,7 +142,7 @@ def lu(evenement: Evenement, secrets: tuple[str, ...] = ()) -> EvenementLu:
         passe_id=evenement.passe_id,
         type=evenement.type,
         acteur=evenement.acteur,
-        donnees=_masquer(evenement.donnees, secrets),
+        donnees=masquer_donnees(evenement.donnees, secrets),
         cree_le=evenement.cree_le,
     )
 

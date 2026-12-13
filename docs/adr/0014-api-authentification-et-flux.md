@@ -73,6 +73,20 @@ Filtres communs (types exacts ou préfixes `session.*`, session, acteur, périod
 
 `CADENCE_ORGANISATION_ID` fixe l'organisation servie ; toute lecture et écriture la filtre (dépôts existants). Le multi-organisation reste une suite (§ 3.3).
 
+## Correction n° 1 (recette n° 1 refusée)
+
+Changements apportés après la recette n° 1 (`rapports/09-api-authentification.recette.md`) :
+
+- **Flux révoqué en direct (D1)** : avant chaque lecture du journal (au plus toutes les 2 s), le flux revérifie la session (expiration, génération) et la liste blanche (`verifier_session`, la même fonction que pour une requête) ; dès que l'une tombe, il se termine. Le navigateur se reconnecte et reçoit 401.
+- **Blocage du second facteur sous concurrence (D2)** : la ligne `utilisateur` est verrouillée (`SELECT … FOR UPDATE`) **avant** de compter les échecs dans l'audit ; les essais d'un compte sont donc évalués un par un, et chacun voit les échecs validés des précédents. Au plus cinq codes faux sont évalués par fenêtre de quinze minutes, quel que soit le nombre de requêtes parallèles.
+- **Code à usage unique (R1)** : `utilisateur.totp_dernier_pas` mémorise le pas accepté ; un pas inférieur ou égal est refusé (et compté comme échec).
+- **Révocation côté serveur (R2)** : le cookie porte l'identifiant du compte et sa `generation_session` ; la déconnexion l'incrémente, ce qui révoque toutes les copies du cookie (toutes les sessions du compte, choix assumé pour un outil mono-porteur).
+- **Masquage (R3)** : fiche de passe (prompt, compte rendu, motif, verdict) et escalades passent par le même masquage que le journal.
+- **Webhook borné (R4)** : `Content-Length` contrôlé avant lecture ; sans lui, lecture par morceaux arrêtée à 25 Mo.
+- **Flux plafonnés (R5)** : au plus 5 flux par compte et 50 par processus (compteur en mémoire du processus, libéré à la fin de la réponse par une dépendance FastAPI) ; au-delà, 429. L'écouteur `LISTEN` partagé reste une suite si le nombre de tableaux de bord grandit.
+- **Identifiant numérique GitHub (R6)** : `utilisateur.github_id` est rattaché à la première connexion (login comparé sans la casse) ; ensuite seul l'identifiant numérique est reconnu, si bien qu'un login réattribué ne donne pas accès.
+- **Falsification de requête (R7)** : une requête modifiante (`POST`, `PUT`, `PATCH`, `DELETE`) dont `Origin` ou `Referer` désigne une autre origine que le tableau de bord ou l'API est refusée (403), en plus de `SameSite=Lax` ; le webhook signé en est exempté. Starlette ne fournit pas de protection CSRF : la vérification d'origine tient en quelques lignes (`application.meme_origine`). Une connexion ratée ou abandonnée (`/auth/connexion`, rappel refusé) n'efface plus la session ouverte.
+
 ## Conséquences
 
 - Nouvelles dépendances : fastapi, uvicorn, authlib, pyotp, itsdangerous (déjà présente), cryptography et httpx (déjà présentes par githubkit, déclarées car utilisées directement ; cryptography reste en 50.0.2, plafond imposé par mitmproxy 12.3.1).

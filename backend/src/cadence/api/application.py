@@ -16,9 +16,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -55,6 +57,19 @@ ROUTES_PUBLIQUES = frozenset(
 )
 """Routes sans session connectée : santé, webhook (signature HMAC) et étapes de connexion
 (le second facteur exige l'étape GitHub réussie, vérifiée dans la route)."""
+
+METHODES_MODIFIANTES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+SANS_ORIGINE = frozenset({"/webhooks/github"})
+"""Routes modifiantes authentifiées autrement que par le cookie (signature HMAC)."""
+
+
+def _origine(url: str) -> str:
+    """`schéma://hôte[:port]` d'une adresse, en minuscules (« null » si illisible)."""
+    morceaux = urlsplit(url)
+    if not morceaux.scheme or not morceaux.netloc:
+        return "null"
+    return f"{morceaux.scheme}://{morceaux.netloc}".lower()
+
 
 CHEMIN_OPENAPI = Path(__file__).resolve().parents[4] / "web" / "src" / "api" / "openapi.json"
 
@@ -103,6 +118,25 @@ def creer_application(
         same_site="lax",
         https_only=configuration.api_cookie_securise,
     )
+    origines = {_origine(configuration.dashboard_url)}
+
+    @application.middleware("http")
+    async def meme_origine(requete: Request, suite: Any) -> Response:
+        """Refuse une requête qui modifie (POST, PUT, PATCH, DELETE) venant d'une autre
+        origine que le tableau de bord ou l'API elle-même (protection CSRF en plus de
+        `SameSite=Lax`). Les clients hors navigateur n'envoient ni `Origin` ni `Referer` :
+        ils passent, et n'ont de toute façon pas de cookie volé à rejouer par ce biais."""
+        if requete.method in METHODES_MODIFIANTES and requete.url.path not in SANS_ORIGINE:
+            source = requete.headers.get("origin") or requete.headers.get("referer")
+            if source is not None and _origine(source) not in (
+                origines | {_origine(str(requete.base_url))}
+            ):
+                return JSONResponse(
+                    {"detail": "Requête refusée : origine non autorisée."}, status_code=403
+                )
+        reponse: Response = await suite(requete)
+        return reponse
+
     for module in (
         systeme,
         authentification,

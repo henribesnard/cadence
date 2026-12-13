@@ -51,6 +51,27 @@ def upgrade() -> None:
         "utilisateur",
         *_colonnes_communes(),
         sa.Column("login", sa.String(length=100), nullable=False),
+        sa.Column(
+            "github_id",
+            sa.BigInteger(),
+            nullable=True,
+            comment="Identifiant numérique GitHub, rattaché à la première connexion (il ne "
+            "change pas, contrairement au login).",
+        ),
+        sa.Column(
+            "generation_session",
+            sa.Integer(),
+            server_default="0",
+            nullable=False,
+            comment="Incrémentée à la déconnexion ou au retrait : les cookies antérieurs sont "
+            "révoqués.",
+        ),
+        sa.Column(
+            "totp_dernier_pas",
+            sa.BigInteger(),
+            nullable=True,
+            comment="Dernier pas TOTP accepté : un code ne sert qu'une fois.",
+        ),
         sa.Column("role", sa.String(length=20), nullable=False),
         sa.Column("actif", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column(
@@ -68,6 +89,11 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_utilisateur")),
         sa.UniqueConstraint(
             "organisation_id", "login", name=op.f("uq_utilisateur_organisation_id_login")
+        ),
+        sa.UniqueConstraint(
+            "organisation_id",
+            "github_id",
+            name=op.f("uq_utilisateur_organisation_id_github_id"),
         ),
     )
     op.create_index(

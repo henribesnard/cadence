@@ -79,3 +79,45 @@ Lancer la recette dans une nouvelle session, environnement `CLOUD` :
 
 > Récupère la branche de la PR #18 (`git fetch origin && git checkout session/09-api-authentification-v2 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/09-api-authentification.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/09-api-authentification.recette.md`, et fusionne la PR si tu la valides.
 
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (après la recette n° 1, REFUSÉE) |
+| Date | 2026-12-13 |
+| Agent | Claude Code (cloud) |
+| Environnement | `CLOUD` (Docker lancé à la main, uv 0.13.13, gitleaks 8.30.1 et osv-scanner 2.7.1 installés comme en CI) |
+| Branche | `session/09-api-authentification-v2` (mêmes branche et PR, aucune réécriture d'historique) |
+| PR | #18 |
+
+### État
+
+Terminée : D1 et D2 corrigés, réserves R1 à R7 traitées dans la même passe ; prête pour la recette n° 2.
+
+### Corrections
+
+| Point | Correction | Preuve (`tests/integration/api/test_securite.py`) |
+| --- | --- | --- |
+| D1 flux non révoqué | Avant chaque lecture du journal (au plus toutes les 2 s), le flux revérifie session et liste blanche (`verifier_session`, comme une requête) et se termine dès que l'une tombe | `test_flux_ferme_quand_le_compte_est_retire`, `…_quand_la_session_expire`, `…_a_la_deconnexion_et_cookie_revoque` : uvicorn et PostgreSQL réels, rien reçu après, flux fermé par le serveur. Contre-épreuve : sans la revérification, les 3 tests échouent |
+| D2 blocage contourné en parallèle | Verrou `FOR UPDATE` sur la ligne `utilisateur` **avant** de compter les échecs : essais d'un compte sérialisés | `test_codes_faux_en_parallele_plafonnes_a_cinq[20]` et `[60]` : exactement 5 réponses 401 et 5 refus audités, tout le reste 429. Contre-épreuve : compteur lu hors verrou → échec |
+| R1 rejeu TOTP | `utilisateur.totp_dernier_pas` ; un pas inférieur ou égal est refusé et compté comme échec | `test_code_totp_non_rejouable` ; unitaire `test_code_totp_a_usage_unique_par_pas` |
+| R2 cookie après déconnexion | Le cookie porte l'identifiant du compte et sa génération ; la déconnexion l'incrémente (toutes les copies révoquées) | `test_flux_ferme_a_la_deconnexion_et_cookie_revoque` (copie du cookie → 401) |
+| R3 masquage | Fiche de passe, passes de la fiche de session et escalades (liste, fiche) masquées comme le journal | `test_fiche_de_passe_et_escalade_masquees` (jeton factice absent des 4 réponses) |
+| R4 webhook non borné | `Content-Length` contrôlé avant lecture ; lecture par morceaux arrêtée à la limite | `test_webhook_trop_gros_refuse_sans_lecture` (annoncé et par morceaux → 413, rien transmis) |
+| R5 une connexion PostgreSQL par flux | Plafond : 5 flux par compte, 50 par processus (dépendance FastAPI qui libère la place à la fin de la réponse), sinon 429 | `test_nombre_de_flux_par_compte_plafonne` |
+| R6 identité = login | `utilisateur.github_id` rattaché à la première connexion (login sans casse), seul reconnu ensuite | `test_identite_rattachee_a_l_identifiant_numerique` (login renommé accepté, login repris par un autre compte refusé) ; unitaire : profil sans identifiant refusé |
+| R7 CSRF et lien de déconnexion | Requête modifiante d'une autre origine (`Origin` ou `Referer`) → 403 ; connexion ratée ou abandonnée sans effacer la session | `test_requete_d_une_autre_origine_refusee`, `test_lien_tiers_vers_la_connexion_ne_deconnecte_pas` |
+
+Migration 0007 complétée (non fusionnée, donc modifiée sur place) : `utilisateur.github_id` (unique par organisation), `generation_session`, `totp_dernier_pas`. ADR 0014 : section « Correction n° 1 ».
+
+### Écarts et choix
+
+- La déconnexion révoque toutes les sessions du compte (génération unique par compte) : choix simple pour un outil à un porteur, documenté dans l'ADR.
+- Le plafond de flux est compté dans la mémoire du processus (une instance d'API en version 1). L'écouteur `LISTEN` partagé reste une suite.
+- La vérification d'origine est écrite dans l'application (Starlette n'a pas de protection CSRF) ; justifiée dans l'ADR 0014.
+
+### Problèmes rencontrés
+
+- Démon Docker arrêté par un redémarrage de l'environnement (fichier PID périmé), relancé à la main.
+- Les tests de pilotage exigent gitleaks et osv-scanner sur le `PATH` depuis S-16 ; installés depuis les versions et sommes de contrôle de la CI.

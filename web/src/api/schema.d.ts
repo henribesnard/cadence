@@ -81,7 +81,12 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Se déconnecter */
+    /**
+     * Se déconnecter
+     * @description Révoque côté serveur toutes les sessions du compte (génération incrémentée), puis
+     *     efface le cookie. Protégée contre la falsification de requête (`SameSite=Lax` et
+     *     contrôle de l'origine des requêtes qui modifient).
+     */
     post: operations["deconnexion_auth_deconnexion_post"];
     delete?: never;
     options?: never;
