@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 PREFIXE = "CADENCE_"
@@ -120,6 +120,42 @@ class Configuration(BaseSettings):
         str, Field(min_length=1, description="Nom de l'artefact de CI des rapports JUnit.")
     ] = "junit"
 
+    # --- Passerelle LLM (session 17, docs/adr/0015-passerelle-llm.md) --------------------
+    # Toutes trois ou aucune : sans passerelle, aucune passe n'a de clé virtuelle.
+    passerelle_url: Annotated[
+        str | None, Field(description="Adresse de l'API de la passerelle LiteLLM.")
+    ] = None
+    passerelle_cle_maitre: Annotated[
+        SecretStr | None,
+        Field(description="Clé maîtresse de la passerelle (administration des clés)."),
+    ] = None
+    passerelle_sel_cles: Annotated[
+        SecretStr | None,
+        Field(description="Secret dont sont dérivées les clés virtuelles des passes."),
+    ] = None
+
+    @property
+    def passerelle_active(self) -> bool:
+        """Vrai si la passerelle LLM est entièrement configurée."""
+        return None not in (
+            self.passerelle_url,
+            self.passerelle_cle_maitre,
+            self.passerelle_sel_cles,
+        )
+
+    @model_validator(mode="after")
+    def _verifier_passerelle(self) -> "Configuration":
+        renseignees = [
+            v is not None
+            for v in (self.passerelle_url, self.passerelle_cle_maitre, self.passerelle_sel_cles)
+        ]
+        if any(renseignees) and not all(renseignees):
+            raise ValueError(
+                "passerelle LLM : CADENCE_PASSERELLE_URL, CADENCE_PASSERELLE_CLE_MAITRE et "
+                "CADENCE_PASSERELLE_SEL_CLES vont ensemble (toutes ou aucune)"
+            )
+        return self
+
     @property
     def github_actif(self) -> bool:
         """Vrai si l'App « Orchestrateur » est entièrement configurée (mode GitHub réel)."""
@@ -149,6 +185,8 @@ class Configuration(BaseSettings):
             self.smtp_password,
             self.github_orch_private_key,
             self.github_webhook_secret,
+            self.passerelle_cle_maitre,
+            self.passerelle_sel_cles,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())
@@ -171,7 +209,7 @@ class _ConfigurationExplicite(Configuration):
 
 
 def _nom_variable(localisation: tuple[int | str, ...]) -> str:
-    return PREFIXE + str(localisation[0]).upper() if localisation else PREFIXE + "?"
+    return PREFIXE + str(localisation[0]).upper() if localisation else "configuration"
 
 
 def charger_configuration(environnement: Mapping[str, str] | None = None) -> Configuration:
