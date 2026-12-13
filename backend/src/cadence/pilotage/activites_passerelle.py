@@ -1,0 +1,265 @@
+"""Activités de la passerelle LLM : clé virtuelle de chaque passe et coût mesuré.
+
+`PasseWorkflow` ouvre une clé avant de lancer l'agent (`ouvrir_cle_passe`), relit sa
+dépense pendant la passe (`depense_cle_passe`), la révoque à la fin quelle que soit l'issue
+(`revoquer_cle_passe` : clé bloquée, tout appel refusé), puis lit le coût mesuré et
+supprime la clé (`mesurer_cle_passe`). La clé n'est supprimée qu'après la mesure : son
+compteur de dépense en temps réel n'est lisible que tant qu'elle existe. Une passe dont le
+modèle ne relève pas d'un accès `cle_api` du projet, ou un worker sans passerelle
+configurée, n'a pas de clé : `ouvrir_cle_passe` rend `None`.
+
+Idempotence (reprises de Temporal) : la valeur de la clé est dérivée de l'identifiant de
+la passe, donc une seconde ouverture retrouve la clé déjà créée ; une clé déjà révoquée
+n'est jamais recréée ; révoquer ou supprimer une clé absente n'est pas une erreur ; les
+événements ont
+un identifiant fixé par le workflow. Choix : `docs/adr/0015-passerelle-llm.md`.
+"""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+from cadence.domaine.budgets import GrilleTarifaire
+from cadence.passerelle.client import ErreurPasserelle, Passerelle
+from cadence.passerelle.regles import (
+    ConfigurationPasserelleInvalide,
+    alias_cle,
+    cle_de_passe,
+    cout_mesure,
+    duree_cle,
+    empreinte,
+    mesure_complete,
+    modele_passerelle,
+)
+from cadence.persistance.modeles import Acces
+from cadence.pilotage.activites import ActivitesPersistance
+from cadence.pilotage.types import (
+    ACTEUR_ORCHESTRATEUR,
+    ClePasse,
+    DemandeClePasse,
+    EcritureEvenement,
+    FermetureCle,
+    LectureMesure,
+    MesurePasserelle,
+)
+
+EVENEMENT_CLE_OUVERTE = "passerelle.cle_ouverte"
+EVENEMENT_CLE_REVOQUEE = "passerelle.cle_revoquee"
+
+DUREE_MAX_MESURE = timedelta(minutes=5)
+"""Durée réelle, depuis la révocation, au-delà de laquelle la mesure est rendue telle
+quelle, marquée incomplète. Comptée sur l'horloge des activités, pas en nombre de
+tentatives : l'intervalle des relances ne dépend alors ni de la politique de relance ni d'un
+environnement de test à temps simulé."""
+
+MARGE_JOURNAL = timedelta(days=1)
+"""Fenêtre de lecture du journal des dépenses autour de la passe (dates de LiteLLM en UTC)."""
+
+
+class ClePasseRefusee(ApplicationError):
+    """La passerelle refuse la clé de la passe : relancer n'y changerait rien."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, type="ClePasseRefusee", non_retryable=True)
+
+
+class MesureIncomplete(ApplicationError):
+    """Le journal des dépenses n'a pas encore rattrapé la dépense de la clé : à relancer."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, type="MesureIncomplete")
+
+
+class ActivitesPasserelle:
+    def __init__(
+        self,
+        fabrique: async_sessionmaker[AsyncSession],
+        grille: GrilleTarifaire,
+        passerelle: Passerelle | None = None,
+        sel: str | None = None,
+    ) -> None:
+        self.fabrique = fabrique
+        self.grille = grille
+        self.passerelle = passerelle
+        self.sel = sel
+
+    async def _journaliser(
+        self,
+        bd: AsyncSession,
+        ecriture: EcritureEvenement,
+    ) -> None:
+        session_id = await ActivitesPersistance._session_id(
+            bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero or ""
+        )
+        await ActivitesPersistance._inserer_evenement(bd, ecriture, session_id)
+
+    def _client(self) -> Passerelle:
+        if self.passerelle is None:  # pragma: no cover (pas de clé sans passerelle)
+            raise ClePasseRefusee("aucune passerelle LLM configurée")
+        return self.passerelle
+
+    @activity.defn(name="ouvrir_cle_passe")
+    async def ouvrir_cle_passe(self, demande: DemandeClePasse) -> ClePasse | None:
+        """Crée la clé virtuelle plafonnée de la passe, si son modèle passe par la passerelle."""
+        if self.passerelle is None or not self.sel:
+            return None
+        async with self.fabrique() as bd:
+            acces = await bd.scalar(
+                select(Acces).where(
+                    Acces.organisation_id == demande.organisation_id,
+                    Acces.projet_id == demande.projet_id,
+                    Acces.type_acces == "cle_api",
+                    Acces.modeles.any_() == demande.modele,
+                )
+            )
+        if acces is None:
+            return None
+        cle = cle_de_passe(self.sel, demande.passe_id)
+        trace = empreinte(cle)
+        alias = alias_cle(demande.passe_id)
+        modele = modele_passerelle(acces.nom, demande.modele)
+        try:
+            etat = await self.passerelle.etat_cle(trace)
+            if etat is None:
+                await self.passerelle.creer_cle(
+                    cle,
+                    alias,
+                    modele,
+                    demande.budget_eur,
+                    duree_cle(demande.duree_max),
+                    {
+                        "organisation": str(demande.organisation_id),
+                        "projet": str(demande.projet_id),
+                        "session": demande.session_numero,
+                        "passe": str(demande.passe_id),
+                    },
+                )
+            elif etat.statut != "active":
+                # Reprise après la révocation : une clé révoquée ne renaît jamais.
+                raise ClePasseRefusee(f"clé {alias} déjà {etat.statut} : elle n'est pas recréée")
+        except ErreurPasserelle as erreur:
+            raise ClePasseRefusee(str(erreur)) from None
+        ouverte = ClePasse(
+            passe_id=demande.passe_id,
+            alias=alias,
+            empreinte=trace,
+            acces=acces.nom,
+            modele=demande.modele,
+            modele_passerelle=modele,
+            budget_eur=demande.budget_eur,
+            ouverte_le=demande.instant,
+        )
+        async with self.fabrique() as bd, bd.begin():
+            await self._journaliser(
+                bd,
+                EcritureEvenement(
+                    id=demande.evenement_id,
+                    projet_id=demande.projet_id,
+                    organisation_id=demande.organisation_id,
+                    type=EVENEMENT_CLE_OUVERTE,
+                    acteur=ACTEUR_ORCHESTRATEUR,
+                    horodatage=demande.instant,
+                    donnees={
+                        "alias": alias,
+                        "acces": acces.nom,
+                        "modele": modele,
+                        "budget_eur": (
+                            f"{demande.budget_eur:f}" if demande.budget_eur is not None else None
+                        ),
+                    },
+                    session_numero=demande.session_numero,
+                    passe_id=demande.passe_id,
+                ),
+            )
+        return ouverte
+
+    @activity.defn(name="depense_cle_passe")
+    async def depense_cle_passe(self, cle: ClePasse) -> Decimal | None:
+        """Dépense déjà comptée par la passerelle pour la clé (euros, grille de Cadence)."""
+        try:
+            etat = await self._client().etat_cle(cle.empreinte)
+        except ErreurPasserelle as erreur:
+            raise ClePasseRefusee(str(erreur)) from None
+        return etat.depense_courante if etat is not None else None
+
+    @activity.defn(name="revoquer_cle_passe")
+    async def revoquer_cle_passe(self, fermeture: FermetureCle) -> datetime:
+        """Révoque la clé (bloquée : tout appel refusé ; idempotent) et le consigne.
+
+        Rend l'instant réel de la révocation (horloge du worker), gardé dans l'historique :
+        il borne la durée de la mesure (`DUREE_MAX_MESURE`).
+        """
+        try:
+            supprimee = await self._client().bloquer_cle(fermeture.cle.empreinte)
+        except ErreurPasserelle as erreur:
+            raise ClePasseRefusee(str(erreur)) from None
+        async with self.fabrique() as bd, bd.begin():
+            await self._journaliser(
+                bd,
+                EcritureEvenement(
+                    id=fermeture.evenement_id,
+                    projet_id=fermeture.projet_id,
+                    organisation_id=fermeture.organisation_id,
+                    type=EVENEMENT_CLE_REVOQUEE,
+                    acteur=ACTEUR_ORCHESTRATEUR,
+                    horodatage=fermeture.instant,
+                    donnees={"alias": fermeture.cle.alias, "deja_revoquee": not supprimee},
+                    session_numero=fermeture.session_numero,
+                    passe_id=fermeture.cle.passe_id,
+                ),
+            )
+        return datetime.now(UTC)
+
+    @activity.defn(name="mesurer_cle_passe")
+    async def mesurer_cle_passe(self, lecture: LectureMesure) -> MesurePasserelle:
+        """Jetons et coût de la passe, depuis le journal des dépenses ; puis suppression.
+
+        Le coût est recalculé par Cadence (jetons fois grille, `Decimal`). Tant que le journal
+        ne couvre pas la dépense temps réel de la clé (écriture par lots de LiteLLM),
+        l'activité échoue et Temporal la relance ; après `DUREE_MAX_MESURE` depuis la révocation, la
+        mesure est rendue telle quelle (`complete=False`). La clé, déjà révoquée, est
+        supprimée une fois mesurée.
+        """
+        client = self._client()
+        cle = lecture.cle
+        try:
+            etat = await client.etat_cle(cle.empreinte)
+            appels = await client.appels(
+                cle.empreinte, cle.ouverte_le - MARGE_JOURNAL, lecture.fin + MARGE_JOURNAL
+            )
+        except ErreurPasserelle as erreur:
+            raise ClePasseRefusee(str(erreur)) from None
+        depense = etat.depense_courante if etat is not None else Decimal(0)
+        complete = mesure_complete(appels, depense)
+        ecoule = datetime.now(UTC) - (lecture.revoquee_le or datetime.now(UTC))
+        if not complete and ecoule < DUREE_MAX_MESURE:
+            raise MesureIncomplete(
+                f"journal des dépenses de {cle.alias} incomplet : écriture par lots en cours"
+            )
+        try:
+            mesure = cout_mesure(appels, cle.modele, self.grille)
+            await client.supprimer_cle(cle.alias)
+        except (ConfigurationPasserelleInvalide, ErreurPasserelle) as erreur:
+            raise ClePasseRefusee(str(erreur)) from None
+        return MesurePasserelle(
+            cout_eur=mesure.cout_eur,
+            jetons_entree=mesure.jetons_entree,
+            jetons_sortie=mesure.jetons_sortie,
+            nb_appels=mesure.nb_appels,
+            acces=cle.acces,
+            depense_passerelle=depense,
+            complete=complete,
+        )
+
+    def toutes(self) -> list[Any]:
+        return [
+            self.ouvrir_cle_passe,
+            self.depense_cle_passe,
+            self.revoquer_cle_passe,
+            self.mesurer_cle_passe,
+        ]

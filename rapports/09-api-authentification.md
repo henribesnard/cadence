@@ -121,3 +121,8 @@ Migration 0007 complétée (non fusionnée, donc modifiée sur place) : `utilisa
 
 - Démon Docker arrêté par un redémarrage de l'environnement (fichier PID périmé), relancé à la main.
 - Les tests de pilotage exigent gitleaks et osv-scanner sur le `PATH` depuis S-16 ; installés depuis les versions et sommes de contrôle de la CI.
+- **S-17 fusionnée pendant la correction** : `main` intégrée par un merge (conflits de juxtaposition dans `Makefile`, `pyproject.toml`, `config.py`, `uv.lock` régénéré par `uv lock`) ; S-17 n'a pas de migration, la 0007 reste la seule tête.
+
+### Vérifications
+
+1219 tests verts en local hors bac à sable (S-15 : images non constructibles en cloud, jouées en CI), couverture 96,0 % ; ruff, mypy strict, import-linter, `alembic check`, `cadence-openapi --verifier` propres ; web : typecheck, lint, 3 tests du client ; gitleaks : aucune fuite sur les commits de la branche.

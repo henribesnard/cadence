@@ -12,10 +12,10 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | B — Interface (phases A et C terminées) ; D en parallèle |
-| Dernière session fusionnée | 16 — Contrôles après passe |
-| Prochaine session à lancer | 09 — API REST, authentification et flux temps réel (en cours) ; en parallèle possible : 17, 20 |
+| Dernière session fusionnée | 17 — Passerelle LLM et mesure des coûts |
+| Prochaine session à lancer | 09 — API REST, authentification et flux temps réel (correction en cours) ; en parallèle possible : 19, 20 |
 | Jalons humains ouverts | H01, H02, H03, H04 |
-| Mise à jour | 2026-12-08 |
+| Mise à jour | 2026-12-13 |
 <!-- ETAT:FIN -->
 
 ## Documents

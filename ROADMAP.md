@@ -50,7 +50,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | 🔵 En cours | #18 |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
@@ -72,9 +72,9 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | 🔵 En cours | |
+| 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #17 |
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
-| 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ⬜ À faire | |
+| 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | 🔵 En cours | |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
 
@@ -208,7 +208,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | — | en cours | | |
+| 1 | 2026-12-08 07:18 | Développement | Claude Code / CLOUD | 3db87c0, 71fd126, #18 (remplace #16) | terminée | API FastAPI de 39 routes (§ 3.10) qui consigne puis transmet au pilotage Temporal (nouveau signal `jalons_changes`), connexion GitHub (Authlib) + second facteur TOTP chiffré, liste blanche, rôles ADMIN/RELECTEUR, sessions courtes, audit en ajout seul ; flux SSE avec reprise `Last-Event-ID` sans perte (curseur `xact`/`rang`, `LISTEN/NOTIFY`, < 1 s mesuré) ; journal filtrable et CSV ; secrets par nom seulement ; migration 0007 (sur 0005, 0006 non utilisée), ADR 0014 ; OpenAPI publié et client TypeScript généré. Faux positif gitleaks dans un commit intermédiaire de #16 : repris en un seul commit sur `session/09-api-authentification-v2` (#18), #16 fermée, sans exception ni réécriture. S-16 intégrée. 1128 tests en local (hors bac à sable), couverture 95,8 %, CI 6/6. Suites : arrêt des passes en cours, `relancer`/`changer-agent`, httpx2. | [rapport](rapports/09-api-authentification.md) |
+| 1 | 2026-12-08 17:04 | Recette n° 1 | Claude Code / CLOUD | #18 (71fd126), 1127c4a | REFUSÉE | Bloquants : D1, un flux SSE ouvert continue d'émettre après le retrait du compte et après l'expiration de la session ; D2, le blocage après 5 codes faux se contourne en parallèle (17 à 18 codes évalués). Le reste passe : 1128 tests, CI 6/6, 39 opérations OpenAPI en anonyme/relecteur/admin (401, 403, aucune 500), webhook HMAC réel, audit en ajout seul, reprise SSE sans perte, aucun secret renvoyé. Réserves R1 à R7 (rejeu TOTP, cookie après déconnexion, masquage de la fiche de passe, taille du webhook, connexions SSE, login GitHub, déconnexion par lien). | [rapport](rapports/09-api-authentification.recette.md) |
+| 2 | 2026-12-08 17:12 | Correction n° 1 | Claude Code / CLOUD | #18 | en cours | | |
 
 ### S-10 — Système de design et maquettes interactives
 
@@ -252,7 +254,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-08 11:53 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte (H03 non levé : faux fournisseurs uniquement). | — |
+| 1 | 2026-12-08 11:53 | Développement | Claude Code / CLOUD | 1693963, 8999c1b, cc5be7d, 7c54ddc, #17 | terminée | Passerelle LiteLLM 1.112.3 (image officielle épinglée, profil compose `passerelle`), configuration générée depuis les accès `cle_api` et la grille (`cadence-passerelle`) ; clé virtuelle plafonnée par passe (HMAC, jamais stockée), révoquée avant toute clôture et en `finally`, coût mesuré jetons × grille (`Decimal`, source MESURE). Critères vérifiés contre un LiteLLM réel et un faux fournisseur ; ADR 0015 ; CI 6/6 verte. H03 non levé : essai réel non fait. | [rapport](rapports/17-passerelle-llm.md) |
+| 1 | 2026-12-08 16:48 | Recette n° 1 | Claude Code / CLOUD | #17 (7c54ddc), e71bd71 | VALIDÉE AVEC RÉSERVES | Rejoué : unitaires 966/966 ; essais contre LiteLLM réel avec un faux fournisseur rejoués (budget dépassé 422, clé révoquée 401, coût exact 0,007000 €) ; tests de workflow jugés sur la CI (1118 tests, 6/6), car le temps simulé ne progresse pas dans ce conteneur, y compris sur `main`. LiteLLM porte clés, budgets et comptage ; règles de S-08 réutilisées ; révocation avant toute clôture et dans un `finally` ; coût en `Decimal`. Réserves : R1, une requête en vol plus de 20 s après le blocage n'est pas mesurée (coût engagé sous-estimé d'un appel au plus, à traiter avant les vrais coûts) ; R2, l'ADR 0015 ignore `litellm.proxy.client` (la conclusion tient) ; R3, `test_passe_reelle_…` à surveiller. | [rapport](rapports/17-passerelle-llm.recette.md) |
+| — | 2026-12-13 22:29 | Fusion | Claude Code / CLOUD (agent de recette) | #17 → f493b01 (squash) | fusionnée | PR #17 fusionnée ; session 19 débloquée (15, 17 et 18 fusionnées). Suites : R1 à R3. Tests instables de `main`, hors périmètre : `test_budgets` (S-08), une course entre le signal `session_changee` et le tour d'ordonnancement (priorité appliquée seulement dans un même tour, d'où le créneau donné à 02 avant la recette de 01) ; `test_scenario_depassement_de_memoire` (S-15), le drapeau `OOMKilled` de Docker n'est pas fiable sous cgroup v2 (se fonder sur le code 137 et `memory.events`). | [rapport](rapports/17-passerelle-llm.recette.md) |
 
 ### S-18 — Prompts des passes, AGENTS.md et compte rendu structuré
 
@@ -263,3 +267,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-08 01:38 | Correction n° 1 | Claude Code / CLOUD | ea2204c, aa316be, #9 | terminée | `main` intégrée (S-07, S-15 ; décisions RG-11 passées au gabarit), migration renumérotée 0004 (une seule tête) et ADR 0010 ; R2 synthèse d'escalade masquée par le code avant rendu, R3 valeurs de l'agent masquées et tronquées dans les messages, R4 messages en français. CI 6/6 verte. | [rapport](rapports/18-prompts-compte-rendu.md) |
 | 2 | 2026-12-08 01:47 | Recette n° 2 | Claude Code / CLOUD | #9 (aa316be), e1d2c00 | VALIDÉE | R1 à R4 levés : chaîne Alembic 0001→0004 à une seule tête (montée, descente, check sur base neuve) ; secrets injectés dans tous les champs de l'escalade absents du rendu ; valeurs de l'agent masquées et tronquées dans les messages ; messages en français. Non-régression S-07 (décisions RG-11 dans le gabarit, masquage de bout en bout) et S-15 vérifiée : 785 tests, CI 6/6. | [rapport](rapports/18-prompts-compte-rendu.recette.md) |
 | — | 2026-12-08 | Fusion | Claude Code / CLOUD (agent de recette) | #9 → a859021 (squash) | fusionnée | PR #9 fusionnée ; session 20 débloquée (15 et 18 fusionnées), 19 attend encore 17. Suites : transmettre les valeurs de secret de la configuration quand la synthèse d'escalade sera branchée ; suites de la PR (19, 20, 21, 22, 27, spécification § 3.3 et 3.5). | [rapport](rapports/18-prompts-compte-rendu.recette.md) |
+
+### S-19 — Adaptateur moteur neutre (OpenHands)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-13 22:30 | Développement | Claude Code / CLOUD | — | en cours | Adaptateur `moteur_neutre` (OpenHands sans interface), image de passe, résultat, journaux et coût ; H03 non levé : pas d'essai réel. | — |

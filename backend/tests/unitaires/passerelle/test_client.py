@@ -1,0 +1,203 @@
+"""Client de l'API d'administration de LiteLLM : requêtes émises et réponses d'erreur.
+
+Le comportement réel de LiteLLM est vérifié contre l'image officielle dans
+`tests/integration/pilotage/test_passerelle_litellm.py` ; ici, un transport httpx simulé
+couvre les cas rares (pannes, pagination, erreurs) sans conteneur.
+"""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import httpx
+import pytest
+
+from cadence.passerelle.client import (
+    COMPTAGE_SANS_PLAFOND,
+    ClientPasserelle,
+    ErreurPasserelle,
+    EtatCle,
+    PasserelleIndisponible,
+)
+
+D = Decimal
+MAITRE = "sk-maitre-factice"
+
+
+def client(repondre: Callable[[httpx.Request], httpx.Response]) -> ClientPasserelle:
+    return ClientPasserelle("http://passerelle.test/", MAITRE, httpx.MockTransport(repondre))
+
+
+async def test_creation_de_cle() -> None:
+    recues: list[httpx.Request] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        recues.append(requete)
+        return httpx.Response(200, json={"key": "sk-x"})
+
+    await client(repondre).creer_cle(
+        "sk-cadence-x", "cadence-passe-1", "acces/modele", D("0.25"), "3600s", {"passe": "1"}
+    )
+    (requete,) = recues
+    assert requete.url == "http://passerelle.test/key/generate"
+    assert requete.headers["authorization"] == f"Bearer {MAITRE}"
+    corps = json.loads(requete.content)
+    assert corps == {
+        "key": "sk-cadence-x",
+        "key_alias": "cadence-passe-1",
+        "models": ["acces/modele"],
+        "duration": "3600s",
+        "metadata": {"passe": "1"},
+        "key_type": "llm_api",
+        "max_budget": 0.25,
+        "budget_limits": [{"max_budget": 0.25, "budget_duration": "30d"}],
+    }
+
+
+async def test_cle_sans_budget_fenetre_de_comptage_seule() -> None:
+    corps: dict[str, Any] = {}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        corps.update(json.loads(requete.content))
+        return httpx.Response(200, json={})
+
+    await client(repondre).creer_cle("sk-c", "a", "m", None, "1s", {})
+    assert "max_budget" not in corps
+    assert corps["budget_limits"][0]["max_budget"] == float(COMPTAGE_SANS_PLAFOND)
+
+
+async def test_creation_refusee() -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": "alias déjà pris"}})
+
+    with pytest.raises(ErreurPasserelle, match=r"refusée \(400\) : alias déjà pris"):
+        await client(repondre).creer_cle("sk-c", "a", "m", None, "1s", {})
+
+
+@pytest.mark.parametrize(
+    "reponse",
+    [httpx.Response(503, text="indisponible"), httpx.Response(500, json={})],
+)
+async def test_erreur_serveur_a_relancer(reponse: httpx.Response) -> None:
+    with pytest.raises(PasserelleIndisponible, match="erreur 5"):
+        await client(lambda _: reponse).etat_cle("e")
+
+
+async def test_passerelle_injoignable_sans_fuite_de_la_cle_maitre() -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"refus de connexion {requete.headers['authorization']}")
+
+    with pytest.raises(PasserelleIndisponible) as erreur:
+        await client(repondre).etat_cle("e")
+    assert MAITRE not in str(erreur.value)
+    assert "ConnectError" in str(erreur.value)
+
+
+async def test_etat_cle_et_compteur_temps_reel() -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        assert requete.url.params["key"] == "empreinte"
+        return httpx.Response(
+            200,
+            json={
+                "info": {
+                    "status": "revoked",
+                    "spend": 0.0,
+                    "max_budget": 0.5,
+                    "budget_limits_usage": {"30d": {"current_spend": 0.0017}},
+                }
+            },
+        )
+
+    etat = await client(repondre).etat_cle("empreinte")
+    assert etat == EtatCle("revoked", D("0.0"), D("0.5"), D("0.0017"))
+    assert etat.depense_courante == D("0.0017")
+
+
+def test_depense_courante_sans_compteur() -> None:
+    assert EtatCle("deleted", D("0.3"), None).depense_courante == D("0.3")
+    assert EtatCle("active", D("0.3"), None, D("0.1")).depense_courante == D("0.3")
+
+
+@pytest.mark.parametrize("statut", [400, 404])
+async def test_cle_inconnue(statut: int) -> None:
+    assert await client(lambda _: httpx.Response(statut, json={})).etat_cle("e") is None
+
+
+async def test_lecture_refusee() -> None:
+    with pytest.raises(ErreurPasserelle, match=r"\(403\) : interdit"):
+        await client(lambda _: httpx.Response(403, text="interdit")).etat_cle("e")
+
+
+@pytest.mark.parametrize(("statut", "attendu"), [(200, True), (404, False)])
+async def test_blocage(statut: int, attendu: bool) -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        assert requete.url.path == "/key/block"
+        assert json.loads(requete.content) == {"key": "empreinte"}
+        return httpx.Response(statut, json={})
+
+    assert await client(repondre).bloquer_cle("empreinte") is attendu
+
+
+@pytest.mark.parametrize(("statut", "attendu"), [(200, True), (404, False)])
+async def test_suppression(statut: int, attendu: bool) -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        assert requete.url.path == "/key/delete"
+        assert json.loads(requete.content) == {"key_aliases": ["alias"]}
+        return httpx.Response(statut, json={})
+
+    assert await client(repondre).supprimer_cle("alias") is attendu
+
+
+@pytest.mark.parametrize("methode", ["bloquer_cle", "supprimer_cle"])
+async def test_revocation_refusee(methode: str) -> None:
+    erreur = httpx.Response(401, json={"error": "non autorisé"})
+    with pytest.raises(ErreurPasserelle, match="non autorisé"):
+        await getattr(client(lambda _: erreur), methode)("x")
+
+
+async def test_journal_des_depenses_pagine() -> None:
+    pages: list[httpx.QueryParams] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        pages.append(requete.url.params)
+        page = int(requete.url.params["page"])
+        ligne = {
+            "model_group": "acces/m",
+            "prompt_tokens": page,
+            "completion_tokens": 2 * page,
+            "spend": 0.001,
+        }
+        return httpx.Response(200, json={"data": [ligne], "total_pages": 2})
+
+    debut = datetime(2026, 12, 7, 23, 0, tzinfo=UTC)
+    fin = datetime(2026, 12, 9, 1, 2, 3, tzinfo=UTC)
+    appels = await client(repondre).appels("empreinte", debut, fin)
+    assert [(a.modele, a.jetons_entree, a.jetons_sortie) for a in appels] == [
+        ("acces/m", 1, 2),
+        ("acces/m", 2, 4),
+    ]
+    assert appels[0].depense == D("0.001")
+    assert pages[0]["api_key"] == "empreinte"
+    assert pages[0]["start_date"] == "2026-12-07 23:00:00"
+    assert pages[0]["end_date"] == "2026-12-09 01:02:03"
+    assert pages[0]["page_size"] == "1000"
+
+
+async def test_journal_lignes_incompletes_et_refus() -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"model": "m"}]})
+
+    (appel,) = await client(repondre).appels("e", datetime.now(UTC), datetime.now(UTC))
+    assert (appel.modele, appel.jetons_entree, appel.depense) == ("m", 0, D(0))
+    refus = client(lambda _: httpx.Response(400, json={"error": {"message": "dates"}}))
+    with pytest.raises(ErreurPasserelle, match="dates"):
+        await refus.appels("e", datetime.now(UTC), datetime.now(UTC))
+
+
+async def test_message_d_erreur_non_dictionnaire() -> None:
+    with pytest.raises(ErreurPasserelle, match=r"\['a'\]"):
+        await client(lambda _: httpx.Response(400, json=["a"])).creer_cle(
+            "k", "a", "m", None, "1s", {}
+        )

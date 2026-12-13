@@ -144,6 +144,8 @@ class SessionWorkflow:
         self._passe_precedente_agent: str | None = None
         self._plafond_passe: Decimal | None = None
         """Plafond de la prochaine passe, reçu avec le créneau (`spec` § 4.4)."""
+        self._marge: Decimal | None = None
+        """Marge de l'enveloppe la plus serrée au dernier créneau (budget de la clé, S-17)."""
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -242,6 +244,11 @@ class SessionWorkflow:
         avant = self._session
         if isinstance(evenement, CreneauLibre):
             self._plafond_passe = evenement.plafond_passe_eur
+            self._marge = (
+                evenement.budget_eur - evenement.cout_engage_eur
+                if evenement.budget_eur is not None
+                else None
+            )
         try:
             resultat = appliquer(avant, evenement)
         except TransitionInterdite as erreur:
@@ -392,6 +399,7 @@ class SessionWorkflow:
                 adaptateur=entree.adaptateur,
                 reglages=entree.reglages,
                 plafond_passe_eur=self._plafond_passe,
+                marge_eur=self._marge,
                 session_nom=entree.nom,
                 decisions=tuple(self._decisions),
             ),

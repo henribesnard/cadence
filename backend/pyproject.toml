@@ -29,6 +29,7 @@ cadence-openapi = "cadence.api.application:exporter_openapi"
 cadence-utilisateur = "cadence.api.comptes:main"
 cadence-demo = "cadence.persistance.demo:main"
 cadence-plan = "cadence.persistance.fichiers_plan:main"
+cadence-passerelle = "cadence.passerelle.configurer:main"
 
 [dependency-groups]
 dev = [
