@@ -1,7 +1,7 @@
 """Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -118,6 +118,8 @@ class Banc:
     """Activités de la passerelle LLM (session 17) ; par défaut, aucune passerelle."""
     agent: AdaptateurAgent | None = None
     """Agent à la place de l'agent simulé (même nom `simule`), ex. `AgentConsommateur`."""
+    adaptateurs: Mapping[str, AdaptateurAgent] = field(default_factory=dict)
+    """Adaptateurs supplémentaires, sous leur propre nom (ex. `moteur_neutre`, session 19)."""
 
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
@@ -129,7 +131,7 @@ class Banc:
         activites = activites_du_pilotage(
             self.fabrique,
             self.depots or depots_simules(self.depot),
-            {AdaptateurSimule.nom: self.agent or self.adaptateur},
+            {AdaptateurSimule.nom: self.agent or self.adaptateur, **self.adaptateurs},
             self.notifieur,
             self.parametres,
             self.grille,
