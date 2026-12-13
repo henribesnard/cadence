@@ -128,3 +128,90 @@ Mineures ; à traiter de préférence dans la passe de correction, sinon en suit
 ## Conclusion
 
 Non fusionnable en l'état : D1 et D2 cassent deux garanties de sécurité que la PR annonce (révocation immédiate, blocage du second facteur) sur le point d'entrée exposé de l'orchestrateur. Correction attendue sur la même branche (D1, D2, idéalement R1 à R4), puis recette n° 2.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/09-api-authentification.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1) |
+| PR | #18 |
+| Commit recetté | `ea45c23` (correction `1aa5a6a` puis intégration de `main` avec S-17) |
+| Date | 2026-12-13 |
+| Agent | Claude Code (session distincte du développement et de la correction : oui) |
+| Environnement | `CLOUD` (démon Docker lancé à la main, volumes de la base recréés) |
+| Secrets utilisés | aucun |
+| Branche | `session/09-api-authentification-v2` |
+| Commit de départ | `03f7860` (main, passe de recette ouverte) |
+| Durée approximative | 1 h |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la session
+
+D1 et D2 sont levés, vérifiés par mes propres essais d'attaque (les mêmes qu'à la recette n° 1, plus des contournements). R1 à R7 sont traitées et vérifiées. La non-régression de S-17 est vérifiée (merge relu, suite complète verte). Il reste deux réserves mineures, de documentation et de déploiement, qui deviennent des suites.
+
+### Commandes rejouées
+
+```bash
+cd backend
+uv sync --frozen                                     # uv 0.13.13 ; gitleaks 8.30.1 et osv-scanner 2.7.1 sur le PATH
+make infra-down ; docker volume rm <volumes cadence> ; make infra-up && make migrer   # base neuve, jusqu'à 0007
+uv run alembic check ; uv run alembic heads          # aucune opération en attente ; une seule tête, 0007
+uv run ruff check && uv run ruff format --check      # propres (248 fichiers)
+uv run mypy                                          # Success: no issues found in 187 source files
+uv run lint-imports --no-cache                       # 1 contrat tenu
+uv run cadence-openapi --verifier                    # à jour
+uv run pytest --deselect tests/integration/bac_a_sable   # 1219 passed, 19 désélectionnés (bac à sable, en CI), couverture 96,02 %
+cd ../web && pnpm install --frozen-lockfile && pnpm api:generer && git diff --exit-code -- src/api   # diff vide
+pnpm typecheck && pnpm test                          # compilation OK, 67 tests
+gitleaks git --log-opts="origin/main..HEAD" ..       # no leaks found
+git merge-tree --write-tree origin/main HEAD         # aucun conflit avec main
+```
+
+Essais d'attaque : un fichier de tests temporaire, non commité, copié dans `backend/tests/integration/api/` puis supprimé, avec 22 essais.
+
+### Défauts de la recette n° 1
+
+| # | Essai de la recette | Recette n° 1 | Recette n° 2 |
+| --- | --- | --- | --- |
+| D1 | Flux SSE ouvert, puis compte retiré (`actif = false`), puis événement écrit | événement reçu | ✅ rien reçu |
+| D1 | Flux SSE ouvert avec une session qui expire 2 s plus tard, puis événement écrit à 3 s | événement reçu | ✅ rien reçu |
+| D2 | 20 codes faux en parallèle (ASGI) | 18 évalués | ✅ 5 × 401, 15 × 429 ; 5 échecs audités ; ensuite même le bon code donne 429 |
+| D2 | 100 codes faux en parallèle (uvicorn réel) | 17 évalués | ✅ 5 × 401, 95 × 429 ; 5 échecs audités |
+| R1 | Même code TOTP rejoué pour une seconde connexion | 200 | ✅ 401 (refus audité « code déjà utilisé ») |
+| R2 | Copie du cookie rejouée après `POST /auth/deconnexion` | 200 | ✅ 401 ; cookie bien signé avec une génération future ou booléenne : 401 |
+| R3 | Masquage de la fiche de passe et des escalades | absent | ✅ code relu (`masquer_modele`) et `test_fiche_de_passe_et_escalade_masquees` |
+| R4 | Webhook trop gros | lu en entier | ✅ `Content-Length` contrôlé avant lecture, lecture par morceaux bornée (`test_webhook_trop_gros_refuse_sans_lecture`) ; HMAC réel inchangé : 401 sans signature, signature fausse ou corps altéré, puis 202 et 200 au rejeu |
+| R5 | 7 flux ouverts par le même compte | sans limite | ✅ 5 × 200 puis 2 × 429 ; place libérée à la fermeture (nouveau flux : 200) |
+| R6 | Login GitHub repris par un autre compte, ou compte renommé | login seul | ✅ casse ignorée au premier rattachement ; un autre identifiant numérique avec le même login est refusé ; le compte renommé est accepté |
+| R7 | `POST` d'une autre origine | accepté | ✅ 403 pour `Origin` tiers, `null`, `Referer` tiers et suffixe trompeur (`tableau.exemple.test.attaquant…`) ; même origine (casse ignorée) ou sans en-tête : accepté ; déconnexion tierce : 403, la session reste ouverte |
+
+Non-régression des autres essais de la recette n° 1 : l'appel des 39 opérations OpenAPI en anonyme, relecteur et admin ne donne aucune 500, avec 401 et 403 comme attendu. Rôle relu à chaque requête, relecteur qui se promeut refusé, audit en ajout seul (UPDATE, DELETE, TRUNCATE refusés), reprise SSE sans perte ni doublon (tests rejoués) : inchangés.
+
+Constat sans gravité : après une connexion acceptée avec le code du pas suivant (horloge du téléphone en avance), le code du pas courant est refusé jusqu'au pas d'après. C'est l'effet attendu de l'usage unique (RFC 6238 § 5.2).
+
+### Choix à juger
+
+1. **La déconnexion révoque toutes les sessions du compte** (génération unique par compte) : accepté. C'est plus sûr qu'une révocation par appareil et ça suffit pour un outil à un porteur. Le choix est documenté dans l'ADR 0014. Une révocation par session pourra venir avec le multi-organisation.
+2. **Plafond de flux en mémoire du processus** : accepté pour la v1 (un seul processus `cadence-api`, § 3.12). Il est libéré par une dépendance FastAPI à la fin de la réponse (vérifié). Plusieurs processus multiplieraient le plafond par processus (réserve R9).
+3. **Vérification d'origine écrite à la main** : acceptée. Starlette ne fournit pas de protection CSRF, et la vérification de `Origin`/`Referer` est la défense recommandée en plus de `SameSite`. Elle tient en une quinzaine de lignes, avec une comparaison stricte d'origine (schéma, hôte, port), justifiée dans l'ADR 0014 comme l'exige « Ne pas réinventer ». Elle n'est pas signalée dans la description de la PR (réserve R8).
+
+**Ne pas réinventer** : pyotp (`at`, `timecode`) pour le pas TOTP, `hmac.compare_digest`, verrou `FOR UPDATE` de PostgreSQL, dépendance FastAPI à portée « request » pour le plafond. Aucune file, aucun ordonnanceur ni aucune boucle de relance maison. Le flux garde sa boucle `LISTEN` existante et y ajoute la revérification.
+
+### Non-régression avec S-17
+
+Le merge `ea45c23` a été relu avec `git show --remerge-diff`. Les 4 conflits sont résolus en juxtaposant les deux côtés : cibles `passerelle-up/down` et `api` du `Makefile` ; `itsdangerous` gardé ; `model_validator` et `Fernet` importés ; clés de la passerelle **et** de l'API dans `valeurs_secretes()`. `uv.lock` est régénéré, S-17 n'apporte pas de migration et la seule tête reste 0007. La suite complète, tests de S-17 compris, est verte (voir ci-dessus). La CI 6/6 est verte sur `ea45c23`.
+
+### Checklist commune
+
+Inchangée depuis la recette n° 1 (tous ✅). Points revus : la PR ne touche ni `ROADMAP.md` ni le bloc d'état du `README.md` (les différences viennent de `main`). Aucun test désactivé : 91 tests ajoutés, et `connecter` des aides prend le pas suivant pour les reconnexions, justifié par l'usage unique. gitleaks propre. Journal fidèle (passes 1 et 2).
+
+### Réserves et suites proposées
+
+- **R8** (documentation) : la description de la PR n'a pas été mise à jour pour la correction n° 1. Elle ne signale pas la vérification d'origine écrite à la main que CLAUDE.md demande de signaler, ni les nouvelles colonnes de la migration 0007. Le rapport de développement et l'ADR le disent.
+- **R9** (déploiement) : le plafond de flux est par processus. Si l'API passe à plusieurs processus ou instances, il faudra un plafond partagé (ou l'écouteur `LISTEN` partagé, déjà en suite).
+- Suites reprises : arrêt des passes en cours, `relancer` et `changer-agent`, réglages à chaud, écouteur partagé, CLI `orch`, `ReconciliationWorkflow` à l'approbation, httpx2.
+
+### Conclusion
+
+Fusionnable : les deux défauts bloquants sont levés, vérifiés par des essais d'attaque indépendants, R1 à R7 traitées, CI verte et aucun conflit avec `main`. Les réserves R8 et R9 sont mineures.
