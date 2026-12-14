@@ -76,7 +76,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #19 |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ✅ Fusionnée | #23 |
-| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | 🟡 En recette | #25 |
+| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | 🔴 À corriger | #25 |
 
 ## Phase E — Planification (sessions 22 à 23)
 
@@ -323,7 +323,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 14:36 | Développement | Claude Code / CLOUD | 39d04a3, d446759, 76ac849, 47e4727, fa27a07, 337964d, #25 | terminée | Règle de choix pure (`domaine.selection`) : candidats (exclusion, rôle, niveau ≥ complexité, contexte, outils, accès déclaré, quota et enveloppes S-08/S-20, RG-02), coût attendu par session validée, montée en gamme ; événement `AucunModele` → `BLOQUEE` avec escalade et options ; choix avant lancement, modèle prévu calculé par `etat_budget` ; justification journalisée et exposée (`GET /sessions/{id}`) ; catalogue depuis les accès et les listes Mistral/OpenRouter (`cadence-catalogue`), évaluation sur les références et mise à jour par les résultats réels ; ADR 0018. R2 de S-20 traitée (modèle hors accès écarté), impact de R1 de S-17 documenté. CI 7/7 (1404 tests). H03 non levé : évaluation réelle non vérifiée ; tarifs en euros non relevés ; références limitées à la complexité 2 (suite). | [rapport](rapports/21-selection-modeles.md) |
-| 1 | 2026-12-14 19:25 | Recette n° 1 | Claude Code / CLOUD | #25 (337964d) | en cours | Recette lancée. | [rapport](rapports/21-selection-modeles.recette.md) |
+| 1 | 2026-12-14 21:05 | Recette n° 1 | Claude Code / CLOUD | #25 (337964d), 9e72e14 | REFUSÉE | Rejoué : 1172 unitaires, 195 d'intégration sans échec (30 erreurs d'environnement : images de passe non construites, vertes en CI), CI 7/7 ; règle, justifications, essai négatif et champs des listes (OpenRouter par vrai appel, Mistral par la documentation, appel refusé) conformes. **Bloquant D1** : l'accès d'un modèle est déduit de son seul nom (sélection, coût, `acces.quota_epuise`). Un même modèle déclaré par un abonnement Vibe et une clé Studio relance Vibe sur un quota épuisé, ou empêche la bascule. R2 de S-20 n'est donc traitée qu'en partie. Mineurs : R-1 lancement malgré `en_attente_budget`, R-2 texte, R-3 docstring OpenRouter. | [rapport](rapports/21-selection-modeles.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
