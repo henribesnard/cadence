@@ -52,7 +52,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | --- | --- | --- | --- | --- | --- | --- |
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #18 |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
-| 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | 🟡 En recette | #20 |
+| 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #20 |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -230,7 +230,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 03:28 | Développement | Claude Code / CLOUD | 46509a6, 78a15e5, f6c472b, #20 | terminée | Vue d'ensemble, plan et connexion (GitHub puis TOTP, garde des routes) branchés sur l'API via le client généré ; flux SSE qui ajoute les événements et invalide TanStack Query sans saut de mise en page ; écrans de S-12/S-13 signalés « à venir » en mode API. Backend de test (vraie API et base, transitions par les activités du pilotage), 24 tests Playwright sur API réelle (job CI `web-api`), 59 des maquettes et 81 Vitest verts ; CI 7/7. Écarts (OIDC → GitHub+TOTP, champs non publiés par l'API) listés dans la PR. | [rapport](rapports/11-ecrans-vue-plan.md) |
-| 1 | 2026-12-14 04:08 | Recette n° 1 | Claude Code / CLOUD | #20 | en cours | Recette en cours. | [rapport](rapports/11-ecrans-vue-plan.recette.md) |
+| 1 | 2026-12-14 04:08 | Recette n° 1 | Claude Code / CLOUD | #20 (f6c472b), 33b514c | REFUSÉE | **D1 bloquant** : API injoignable sans bandeau de reconnexion ; au chargement, page d'erreur brute en anglais (« Something went wrong! », aucun `errorComponent`) qui ne se rétablit pas au retour de l'API. Conformes : temps réel sans rechargement (vue d'ensemble 28 ms, plan < 200 ms), axe-core 0 violation (38 analyses, clair/sombre, 1440/390), fidélité aux maquettes H05, écarts annoncés acceptés ; Vitest 81, Playwright 59 + 24 sur API réelle, CI 7/7. Réserves R1 à R6. | [rapport](rapports/11-ecrans-vue-plan.recette.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
