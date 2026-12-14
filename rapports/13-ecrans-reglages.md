@@ -10,7 +10,7 @@
 | Secrets utilisés | aucun (clés fictives générées par les tests) |
 | Branche | `session/13-ecrans-reglages` |
 | Commit de départ | `54b16b1` (`main`, après ouverture de la passe) |
-| Dernier commit | voir la PR |
+| Dernier commit | `e181b84` (code) |
 | PR | #26 |
 | Durée approximative | 5 h |
 
@@ -66,7 +66,7 @@ Terminé et prêt pour la recette.
 | Une valeur de secret saisie n'est plus jamais renvoyée par l'API ni affichée (test) | ✅ | `tests/integration/api/test_reglages.py::test_cle_saisie_jamais_rendue_ni_stockee_en_clair` : réponses (création, test, listes, journal, CSV, OpenAPI, 422), audit, événements, journaux Python, `row_to_json` de toutes les tables ; seule `secret_valeur` la contient, chiffrée. Côté écran, `5-reglages.spec.ts` vérifie le HTML de la page et toutes les réponses de l'API reçues par le navigateur, après ajout, remplacement et révocation |
 | Les plafonds saisis sont appliqués par l'ordonnancement (test de bout en bout) | ✅ | `test_plafonds_saisis_dans_les_reglages_appliques_par_l_ordonnancement` : vraie API, vrai `ProjetWorkflow` (Temporal de test), agent simulé. Avec un budget de 0,05 € saisi par l'API, aucune passe et `budget.lancements_refuses`. Avec le budget relevé par l'API, la session va jusqu'à `FUSIONNEE`. `test_parallelisme_saisi_transmis_au_pilotage` : parallélisme ramené à 1, jamais deux passes simultanées |
 | L'arrêt d'urgence suspend tout lancement en moins de 5 secondes (test) | ✅ | `test_arret_d_urgence_suspend_tout_lancement_en_moins_de_5_secondes` : `POST /arret-urgence`, puis la requête `interrupteur` du workflow est vraie en moins de 5 s (horloge réelle). Le jalon levé rend la session lançable, et aucune passe ne démarre en 30 min simulées. La reprise mène à `FUSIONNEE` |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ (CI : voir la PR) | Clés fictives (`sk-fictive-…`, `sk-valide-e2e-…`), aucune valeur réelle ; gitleaks en CI |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ CI 7/7 sur `e181b84` (backend 1 389 tests, web, web-api 69) | Clés fictives (`sk-fictive-…`, `sk-valide-e2e-…`), aucune valeur réelle ; gitleaks en CI |
 
 ## Écarts par rapport au prompt de session
 
@@ -88,6 +88,9 @@ Terminé et prêt pour la recette.
 - Les tests Temporal du pilotage échouaient en local, sur `main` aussi : sans `gitleaks` ni `osv-scanner`, les contrôles après passe échouaient et la session tournait en boucle. Les deux outils ont été installés comme dans la CI (versions et sommes de contrôle du fichier `ci.yml`).
 - uv 0.11 dans le conteneur : uv 0.13.13 installé dans un environnement virtuel temporaire, comme en S-11 et S-12.
 - Un test historique du pilotage (`test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement`) échoue de façon intermittente sur `main` (dernière CI de `main`), sans lien avec cette session.
+
+- Première CI rouge : l'OpenAPI publié n'avait pas été régénéré après les derniers changements de routes, et `test_base_de_donnees.py` attendait encore la révision 0007. Les deux sont corrigés (`e181b84`).
+- En local, les tests qui construisent des images Docker (bac à sable, CLI, moteur neutre) n'ont pas pu tourner, à cause de la limite de Docker Hub. Ils passent en CI.
 
 ## Prochaine étape
 
