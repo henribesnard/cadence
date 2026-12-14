@@ -27,7 +27,11 @@ from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Cout, Escalade, Passe, Projet
-from cadence.pilotage.activites_budget import ActivitesBudget, BudgetIncoherent
+from cadence.pilotage.activites_budget import (
+    EVENEMENT_QUOTA_EPUISE,
+    ActivitesBudget,
+    BudgetIncoherent,
+)
 from cadence.pilotage.regles import id_session
 from cadence.pilotage.types import LectureBudget
 
@@ -355,3 +359,65 @@ async def test_estimation_par_defaut_journalisee_au_lancement(
         ("01", "DEVELOPPEMENT", "DEFAUT_GRILLE"),
         ("01", "RECETTE", "DEFAUT_GRILLE"),
     ]
+
+
+async def test_quota_epuise_signale_par_la_cli_bloque_l_acces_jusqu_a_la_reprise(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Session 20 : un quota épuisé, signalé par la CLI d'une passe, est consigné au journal
+    (`acces.quota_epuise`) ; le budget tient l'accès pour épuisé (une escalade, aucune passe
+    sur cet accès) jusqu'à la reprise, puis les passes repartent."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    await regler_budget(
+        fabrique,
+        projet_id,
+        organisation,
+        acces=(
+            {
+                "nom": "abonnement-cli",
+                "fournisseur": "anthropic",
+                "type_acces": "abonnement",
+                "modeles": ["simule-dev-a", "simule-dev-b", "simule-recette-a"],
+            },
+            {
+                "nom": "studio",
+                "fournisseur": "mistral",
+                "type_acces": "cle_api",
+                "modeles": ["simule-recette-b"],
+            },
+        ),
+    )
+    scenario = Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.QUOTA_EPUISE})
+    banc = Banc(env.client, fabrique, scenario=scenario, grille=GRILLE_GRATUITE)
+    async with banc.worker():
+        await banc.demarrer(projet_id, organisation, parallelisme_max=1)
+
+        async def quota_signale() -> bool:
+            return EVENEMENT_QUOTA_EPUISE in await types_journal(fabrique, projet_id)
+
+        await attendre(quota_signale)
+        # Moins d'une heure (délai par défaut sans reprise annoncée) : rien ne repart.
+        for _ in range(4):
+            await env.sleep(timedelta(minutes=10))
+            await asyncio.sleep(0.05)
+        pendant = await passes(fabrique, projet_id)
+        escalades = await escalades_budget(fabrique, projet_id)
+        journal = await evenements(fabrique, projet_id)
+        # Après la reprise : les passes repartent sur l'accès.
+        await laisser_tourner(env, heures=3)
+        apres = await passes(fabrique, projet_id)
+        types = await types_journal(fabrique, projet_id)
+
+    [signal] = [e for _, e in journal if e.type == EVENEMENT_QUOTA_EPUISE]
+    assert signal.donnees["acces"] == "abonnement-cli"
+    assert signal.donnees["message"] == "You've hit your session limit (simulé)"
+    assert signal.donnees["reprise"] is None
+    assert signal.passe_id == pendant[0][1].id
+    assert [(n, p.etat) for n, p in pendant] == [("01", "ECHEC")]
+    assert pendant[0][1].motif_echec == "quota de l'abonnement épuisé (simulé)"
+    [escalade] = escalades
+    assert escalade.question == "Quota de l'abonnement « abonnement-cli » épuisé : que faire ?"
+    assert escalade.options[0].startswith("Attendre la reprise de l'abonnement (jusqu'au ")
+    assert "Basculer sur un autre accès (studio)" in escalade.options
+    assert len(apres) > len(pendant)
+    assert "budget.seuil_retabli" in types

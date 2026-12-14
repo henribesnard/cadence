@@ -20,7 +20,7 @@ ici : ils viennent de la grille tarifaire datée (fichier de configuration, § 3
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -171,6 +171,32 @@ class Depense:
     unite: str | None = None
 
 
+DELAI_REPRISE_QUOTA = timedelta(hours=1)
+"""Quota épuisé sans date de reprise donnée par la CLI : l'accès est tenu pour épuisé
+pendant ce délai, après quoi une passe peut repartir (et le signaler de nouveau)."""
+UNITE_QUOTA_EPUISE = "quota_epuise"
+
+
+@dataclass(frozen=True)
+class SignalementQuota:
+    """Quota d'un accès par abonnement épuisé, constaté par la CLI d'une passe (§ 3.5).
+
+    Vient de l'événement `acces.quota_epuise` du journal (clôture de la passe).
+    """
+
+    acces: str
+    instant: datetime
+    reprise: datetime | None = None
+    message: str = ""
+
+    @property
+    def fin(self) -> datetime:
+        """Fin de l'épuisement : reprise annoncée, sinon `DELAI_REPRISE_QUOTA` après."""
+        if self.reprise is not None and self.reprise > self.instant:
+            return self.reprise
+        return self.instant + DELAI_REPRISE_QUOTA
+
+
 def debut_fenetre(fenetre: Fenetre, nb: int, maintenant: datetime, fuseau: tzinfo) -> datetime:
     """Début de la période en cours (inclus), dans le fuseau de `maintenant`."""
     if fenetre is Fenetre.HEURE:
@@ -206,6 +232,8 @@ class Perimetre(StrEnum):
     PROJET_MENSUEL = "PROJET_MENSUEL"
     ACCES_MENSUEL = "ACCES_MENSUEL"
     QUOTA = "QUOTA"
+    QUOTA_EPUISE = "QUOTA_EPUISE"
+    """Quota d'un abonnement épuisé, signalé par sa CLI officielle (session 20)."""
 
 
 @dataclass(frozen=True)
@@ -257,6 +285,8 @@ class Enveloppe:
                 return f"plafond mensuel de l'accès « {self.acces} » ({self.periode})"
             case Perimetre.QUOTA:
                 return f"quota « {self.unite} » de l'abonnement « {self.acces} » ({_duree(self)})"
+            case Perimetre.QUOTA_EPUISE:
+                return f"quota de l'abonnement « {self.acces} » (épuisé, signalé par sa CLI)"
 
 
 def _duree(enveloppe: Enveloppe) -> str:
@@ -280,8 +310,14 @@ def enveloppes(
     depenses: Sequence[Depense],
     maintenant: datetime,
     fuseau: tzinfo,
+    signalements: Sequence[SignalementQuota] = (),
 ) -> tuple[Enveloppe, ...]:
-    """Toutes les enveloppes du projet, avec leur consommation à `maintenant`."""
+    """Toutes les enveloppes du projet, avec leur consommation à `maintenant`.
+
+    Un quota épuisé signalé par une CLI et pas encore échu donne une enveloppe atteinte
+    (`QUOTA_EPUISE`) sur son accès : aucune passe n'y démarre (RG-07), une escalade Budget
+    est levée (une par signalement) et la sélection écarte l'accès (`acces_epuises`).
+    """
     resultat: list[Enveloppe] = []
     mois = debut_fenetre(Fenetre.MOIS, 1, maintenant, fuseau)
     id_mois = periode(Fenetre.MOIS, maintenant, fuseau)
@@ -334,7 +370,28 @@ def enveloppes(
                     nb=quota.nb,
                 )
             )
+        en_cours = [sig for sig in signalements if sig.acces == acces.nom and sig.fin > maintenant]
+        if en_cours:
+            fin = max(sig.fin for sig in en_cours)
+            resultat.append(
+                Enveloppe(
+                    Perimetre.QUOTA_EPUISE,
+                    Decimal(1),
+                    Decimal(1),
+                    f"jusqu'au {fin.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')}",
+                    unite=UNITE_QUOTA_EPUISE,
+                    acces=acces.nom,
+                )
+            )
     return tuple(resultat)
+
+
+def acces_epuises(liste: Iterable[Enveloppe]) -> frozenset[str]:
+    """Accès dont le quota est épuisé (signalé par une CLI) : à écarter par la sélection
+    (bascule vers un autre accès, `spec` § 3.5, session 21)."""
+    return frozenset(
+        e.acces for e in liste if e.perimetre is Perimetre.QUOTA_EPUISE and e.acces is not None
+    )
 
 
 # --- Lancement d'une passe (RG-07) ----------------------------------------------------
@@ -398,9 +455,18 @@ class SeuilFranchi:
 def seuils_franchis(
     liste: Iterable[Enveloppe], seuils: Iterable[Decimal]
 ) -> tuple[SeuilFranchi, ...]:
-    """Seuils atteints ou dépassés, pour chaque enveloppe."""
+    """Seuils atteints ou dépassés, pour chaque enveloppe.
+
+    Un quota épuisé signalé par une CLI (`QUOTA_EPUISE`) n'a pas de progression : seul son
+    plus haut seuil compte (une seule escalade par signalement).
+    """
     ordonnes = sorted(set(seuils))
-    return tuple(SeuilFranchi(e, s) for e in liste for s in ordonnes if e.taux >= s)
+    return tuple(
+        SeuilFranchi(e, s)
+        for e in liste
+        for s in (ordonnes[-1:] if e.perimetre is Perimetre.QUOTA_EPUISE else ordonnes)
+        if e.taux >= s
+    )
 
 
 @dataclass(frozen=True)
@@ -596,6 +662,12 @@ def texte_escalade(
         f"({pourcentage_fr(env.taux)}).\n"
         f"Seuil d'alerte franchi : {seuil}."
     )
+    if env.perimetre is Perimetre.QUOTA_EPUISE:
+        question = f"Quota de l'abonnement « {env.acces} » épuisé : que faire ?"
+        contexte = (
+            "La CLI officielle de cet abonnement a signalé un quota épuisé pendant une passe.\n"
+            f"L'accès est tenu pour épuisé {env.periode} (heure UTC)."
+        )
     if env.acces is None:
         portee = "Aucune nouvelle passe ne démarre sur le projet"
     else:
@@ -620,7 +692,9 @@ def _options(
 ) -> list[str]:
     """Options d'une escalade Budget (`spec` § 4.4)."""
     options = [f"Relever la limite ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
-    if env.fenetre is Fenetre.MOIS:
+    if env.perimetre is Perimetre.QUOTA_EPUISE:
+        options = [f"Attendre la reprise de l'abonnement ({env.periode}, heure UTC)"]
+    elif env.fenetre is Fenetre.MOIS:
         suivant = debut_mois_suivant(maintenant, fuseau)
         options.append(f"Attendre la période suivante (le {suivant.strftime('%d/%m/%Y')})")
     elif env.fenetre is not None:

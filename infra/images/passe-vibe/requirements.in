@@ -1,0 +1,3 @@
+# Image de passe `vibe` (session 20) : Mistral Vibe CLI officielle, non modifiée.
+# Régénérer requirements.txt : voir le README de infra/.
+mistral-vibe==3.2.3

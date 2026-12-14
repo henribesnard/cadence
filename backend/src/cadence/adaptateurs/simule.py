@@ -38,6 +38,7 @@ from cadence.adaptateurs.interface import (
     EtatPasse,
     OrdreDePasse,
     PoigneePasse,
+    QuotaEpuise,
     ResultatPasse,
 )
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
@@ -65,6 +66,8 @@ class Comportement(StrEnum):
     """Le développement pousse un jeton factice (format de jeton GitHub) dans le code."""
     TEST_SUPPRIME = "TEST_SUPPRIME"
     """Le développement supprime un test ; la CI reste verte (RG-08)."""
+    QUOTA_EPUISE = "QUOTA_EPUISE"
+    """La CLI d'abonnement signale un quota épuisé : passe en échec (session 20)."""
 
 
 CleScenario = tuple[str, TypePasse, int]
@@ -230,6 +233,12 @@ class AdaptateurSimule:
             passe.resultat = ResultatPasse(None, motif_echec="passe annulée par l'Orchestrateur")
         elif passe.comportement is Comportement.ECHEC_TECHNIQUE:
             passe.resultat = ResultatPasse(None, motif_echec="plantage simulé de l'agent")
+        elif passe.comportement is Comportement.QUOTA_EPUISE:
+            passe.resultat = ResultatPasse(
+                None,
+                motif_echec="quota de l'abonnement épuisé (simulé)",
+                quota_epuise=QuotaEpuise("You've hit your session limit (simulé)"),
+            )
         elif passe.ordre.type_passe is TypePasse.RECETTE:
             passe.resultat = self._recette(passe)
         else:

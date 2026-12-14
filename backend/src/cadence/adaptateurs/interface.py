@@ -15,7 +15,7 @@ après la perte d'un worker) :
 
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
@@ -111,6 +111,22 @@ class CompteRendu:
 
 
 @dataclass(frozen=True)
+class QuotaEpuise:
+    """L'accès par abonnement d'une passe a épuisé son quota (`spec` § 3.5).
+
+    Constaté par l'adaptateur dans la sortie de la CLI officielle (erreur de quota). Sert à
+    la sélection (bascule vers un autre accès) et au budget (aucune passe ne démarre sur cet
+    accès avant `reprise`) : `domaine.budgets.SignalementQuota`.
+    """
+
+    message: str
+    """Message de la CLI, tel quel (court)."""
+    reprise: datetime | None = None
+    """Fin de l'épuisement annoncée par la CLI, `None` si elle ne la donne pas sous une forme
+    exploitable : le budget applique alors un délai par défaut."""
+
+
+@dataclass(frozen=True)
 class ResultatPasse:
     """Ce que rend une passe terminée : compte rendu, coût et journaux (`spec` § 3.5).
 
@@ -127,6 +143,8 @@ class ResultatPasse:
     quantite: Decimal | None = None
     """Consommation d'un accès par abonnement, dans l'unité de son quota (ex. 1 requête)."""
     unite: str | None = None
+    quota_epuise: QuotaEpuise | None = None
+    """Quota de l'accès par abonnement épuisé pendant la passe (passe en échec)."""
 
 
 class AdaptateurAgent(Protocol):

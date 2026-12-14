@@ -48,6 +48,7 @@ from cadence.persistance.modeles import (
     SessionJalon,
     Verdict,
 )
+from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
@@ -325,6 +326,40 @@ class ActivitesPersistance:
                 ),
                 passe.session_id,
             )
+            quota = resultat.quota_epuise if resultat is not None else None
+            if quota is not None and cloture.quota_evenement_id is not None:
+                acces = await self._acces_de_l_agent(bd, cloture, passe)
+                await self._inserer_evenement(
+                    bd,
+                    EcritureEvenement(
+                        id=cloture.quota_evenement_id,
+                        projet_id=cloture.projet_id,
+                        organisation_id=cloture.organisation_id,
+                        type=EVENEMENT_QUOTA_EPUISE,
+                        acteur=cloture.adaptateur,
+                        horodatage=cloture.fin,
+                        donnees={
+                            "acces": acces.nom if acces is not None else None,
+                            "adaptateur": cloture.adaptateur,
+                            "message": quota.message,
+                            "reprise": quota.reprise.isoformat() if quota.reprise else None,
+                        },
+                        passe_id=cloture.passe_id,
+                    ),
+                    passe.session_id,
+                )
+
+    @staticmethod
+    async def _acces_de_l_agent(bd: AsyncSession, cloture: CloturePasse, passe: Passe) -> Any:
+        """Accès consommé par la passe : celui dont les modèles contiennent son agent."""
+        agent = str((passe.compte_rendu or {}).get("agent", ""))
+        return await bd.scalar(
+            select(Acces).where(
+                Acces.organisation_id == cloture.organisation_id,
+                Acces.projet_id == cloture.projet_id,
+                Acces.modeles.any_() == agent,
+            )
+        )
 
     @staticmethod
     async def _enregistrer_cout(
@@ -334,14 +369,7 @@ class ActivitesPersistance:
         if cloture.cout_id is None:
             return
         resultat = cloture.resultat
-        agent = str((passe.compte_rendu or {}).get("agent", ""))
-        acces = await bd.scalar(
-            select(Acces).where(
-                Acces.organisation_id == cloture.organisation_id,
-                Acces.projet_id == cloture.projet_id,
-                Acces.modeles.any_() == agent,
-            )
-        )
+        acces = await ActivitesPersistance._acces_de_l_agent(bd, cloture, passe)
         await bd.execute(
             insert(Cout)
             .values(
