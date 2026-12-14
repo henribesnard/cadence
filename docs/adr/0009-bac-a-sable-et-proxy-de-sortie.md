@@ -77,6 +77,19 @@ Les Dockerfiles utilisent les sources apt par défaut de Debian (HTTP, paquets s
 
 Le runner ne demande aucun privilège à l'hôte : il suffit de pointer `DOCKER_HOST` vers le socket du démon rootless. Le proxy peut recevoir un utilisateur explicite (`CADENCE_BAC_A_SABLE_UTILISATEUR_PROXY`). **`non vérifié`** : les tests tournent sur un démon Docker classique (environnement cloud et CI) ; un essai sur démon rootless est à faire au déploiement (session 27). Points à surveiller : réseaux `internal` et limites cgroup (délégation cgroup v2 requise pour `mem_limit`, `nano_cpus`, `pids_limit` en rootless).
 
+### 8. Détection du dépassement de mémoire (correction transverse « stabilité du pilotage »)
+
+Le runner lisait seulement `State.OOMKilled`, instable en CI (cgroup v2). Vérifié à la source :
+
+- Docker (moby, `daemon/monitor.go`) ne pose `OOMKilled = true` qu'à la réception d'un événement OOM de containerd ; la sortie du conteneur est traitée indépendamment de cet événement.
+- containerd (`pkg/oom/v2/v2.go`), sous cgroup v2, ne publie cet événement que s'il lit une hausse du compteur `oom_kill` de `memory.events` ; le canal se ferme quand le cgroup est supprimé. L'événement peut donc manquer : un `OOMKilled` faux ne prouve rien.
+- Le noyau (`mm/oom_kill.c`, `__oom_kill_process`) incrémente `oom_kill` puis envoie **SIGKILL** à la victime (`Documentation/admin-guide/cgroup-v2.rst` : `oom_kill`, « The number of processes belonging to this cgroup killed by any kind of OOM killer »).
+- Le conteneur tourne avec `init=True` (docker-init, c'est-à-dire tini) ; tini sort en `128 + numéro du signal` quand son enfant est tué par un signal (`src/tini.c`, `reap_zombies`), soit **137** pour SIGKILL.
+
+Décision : `memoire_depassee` est vrai si `OOMKilled` est vrai, **ou** si le conteneur s'est arrêté avec le code 137 sans que le runner l'ait tué (le seul SIGKILL du runner est celui du délai dépassé ; une annulation supprime le conteneur sans lire son résultat). Le compteur `memory.events` n'est pas lu directement : le runner n'utilise que l'API Docker (hôte distant ou rootless possible) et le cgroup disparaît avec le conteneur.
+
+Limites : un agent qui tue lui-même son processus principal par SIGKILL est compté en dépassement de mémoire (sans conséquence de sécurité : la passe échoue dans les deux cas) ; une victime OOM autre que le processus principal (sous-processus de l'agent) ne donne pas 137 et n'est signalée que si Docker a reçu l'événement OOM.
+
 ## Mécanismes écrits à la main (règle « Ne pas réinventer »)
 
 | Mécanisme | Brique envisagée | Pourquoi |

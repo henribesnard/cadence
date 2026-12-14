@@ -160,6 +160,32 @@ class ResultatExecution:
     fin: datetime | None = None
 
 
+CODE_SORTIE_SIGKILL = 128 + 9
+"""Code de sortie d'un processus principal tué par SIGKILL (137).
+
+Le tueur OOM du noyau envoie SIGKILL à sa victime (`mm/oom_kill.c`, `__oom_kill_process`) ;
+le conteneur est lancé avec `init=True` (docker-init, c'est-à-dire tini), qui sort alors en
+`128 + numéro du signal` (`tini.c`, `reap_zombies`), comme Docker sans init.
+"""
+
+
+def memoire_depassee(etat: Mapping[str, object], delai_depasse: bool) -> bool:
+    """Dépassement de mémoire d'après l'état Docker du conteneur terminé (ADR 0009 § 8).
+
+    `State.OOMKilled` n'est posé par Docker qu'à la réception de l'événement OOM de
+    containerd, lequel, sous cgroup v2, dépend de la lecture du compteur `oom_kill` de
+    `memory.events` avant la suppression du cgroup : vrai, il est sûr ; faux, il ne prouve
+    rien. Le code 137 (SIGKILL) fait donc foi aussi, sauf quand c'est le runner lui-même
+    qui a tué le conteneur (délai dépassé) : la mémoire est le seul quota de la passe qui se
+    traduit par un SIGKILL sans que le runner l'ait envoyé.
+    """
+    if etat.get("OOMKilled") is True:
+        return True
+    return etat.get("ExitCode") == CODE_SORTIE_SIGKILL and not delai_depasse and not bool(
+        etat.get("Running", False)
+    )
+
+
 def verifier_montages(volumes: Mapping[str, Mapping[str, str]]) -> None:
     """Refuse tout montage de l'hôte en écriture, du socket Docker ou d'un chemin sensible."""
     for source, montage in volumes.items():
@@ -371,7 +397,7 @@ class Runner:
             passe_id=passe_id,
             code_sortie=None if en_cours else etat.get("ExitCode"),
             delai_depasse=delai_depasse,
-            memoire_depassee=bool(etat.get("OOMKilled", False)),
+            memoire_depassee=memoire_depassee(etat, delai_depasse),
             journaux=journaux[-TAILLE_JOURNAL_MAX:],
             requetes_refusees=self.proxy.refus(passe_id),
             debut=_date_docker(etat.get("StartedAt")),
