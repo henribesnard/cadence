@@ -69,7 +69,23 @@ Les recettes S-17 et S-19 notaient que « le temps simulé ne progresse pas dans
 | Aucun test désactivé, ignoré ou supprimé ; pas de mécanisme maison | ✅ | Diff : seuls des tests ajoutés et une assertion ajoutée ; Temporal (politique de fermeture, `is_cancelled_exception`, `asyncio.shield`), Docker (état du conteneur) |
 | CI verte | voir la PR | — |
 
-Rejeux de stabilité (environnement cloud, après correction) : voir la section « Rejeux » de la PR, reprise ci-dessous à la fin de la passe.
+### Rejeux de stabilité (environnement cloud, après correction, tête `3002261`)
+
+| Test | Rejeux réussis |
+| --- | --- |
+| `test_budgets.py::test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil` | 30/30 |
+| `test_budgets.py::test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement` | 30/30 |
+| `test_budgets.py::test_priorite_gardee_quand_la_fin_de_passe_arrive_pendant_un_tour` | 30/30 |
+| `test_budgets.py` complet | 10/10 |
+| `test_bac_a_sable.py -k "memoire or delai_depasse"` (Docker réel) | 20/20 |
+| `test_fermeture_session.py` (vrai serveur Temporal) | 20/20 |
+| `test_passerelle.py::test_annulation_pendant_le_demarrage_de_l_agent_rien_ne_survit` | 20/20 |
+| `test_scenarios.py` complet (non-régression de l'annulation) | 40/40 |
+| Suite complète (unitaires + intégration, dont moteur neutre avec OpenHands réel) | 1293 réussis, couverture 97,75 % |
+
+CI 6/6 verte sur `8006aeb` (job `integration` sous cgroup v2 compris).
+
+Note : `test_budgets` réussissait déjà 30/30 dans ce conteneur **avant** la correction (la course dépend de la vitesse relative du worker et du serveur) ; la preuve de la correction est donc la reproduction déterministe, en échec sans elle, et non le seul taux de réussite.
 
 ## Écarts par rapport au prompt de session
 
@@ -86,6 +102,7 @@ Rejeux de stabilité (environnement cloud, après correction) : voir la section 
 
 - Démon Docker lancé à la main ; images de passe construites depuis une copie hors dépôt (procédure de `docs/DEVELOPPEMENT.md`).
 - Redémarrage du processus de la session en cours de passe : démon Docker et infrastructure relancés, aucun travail perdu.
+- Régression introduite puis corrigée pendant la passe : la première version de la correction 3 faisait échouer `test_scenarios.py::test_blocage_par_changement_de_specification_pendant_une_passe` 2 fois sur 21 (0 sur 20 sur `main`). Cause : une demande d'annulation de l'activité de suivi croisait sa fin, refusée par le serveur de test (`ACTIVITY_UNKNOWN`), et le workflow restait bloqué. Les observations sont désormais abritées elles aussi (ADR 0007 § 10) : 40/40.
 - `result()` sur un workflow annulé échoue dans le serveur de test (« No completion event found », la trace vue en S-19) : les tests attendent l'état en base en faisant avancer le temps simulé (`env.sleep`).
 
 ## Prochaine étape
