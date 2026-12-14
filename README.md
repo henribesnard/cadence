@@ -12,8 +12,8 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | B — Interface (phases A et C terminées) ; D en parallèle |
-| Dernière session fusionnée | 19 — Adaptateur moteur neutre (OpenHands) |
-| Prochaine session à lancer | 20 — Adaptateurs CLI d'abonnement (débloque 21) ; en parallèle possible : 25 (observabilité) ; 11 en recette (#20), puis 12 |
+| Dernière session fusionnée | 11 — Écrans branchés : vue d'ensemble et plan |
+| Prochaine session à lancer | 20 — Adaptateurs CLI d'abonnement (débloque 21) ; en parallèle possible : 25 (observabilité) ; 12 (écrans sessions, escalades et journal) débloquée |
 | Jalons humains ouverts | H01, H02, H03, H04 |
 | Mise à jour | 2026-12-14 |
 <!-- ETAT:FIN -->
