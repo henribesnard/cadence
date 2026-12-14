@@ -415,3 +415,90 @@ def test_justification_lisible() -> None:
     assert "Coût attendu par session validée" in texte
     assert "pas encore mesuré" in texte
     assert "Accès consommé : cle-a." in texte
+
+
+# --- Même modèle servi par deux accès (D1 de la recette n° 1) ---------------------------
+
+STUDIO = Acces(
+    "studio",
+    TypeAcces.CLE_API,
+    "mistral",
+    frozenset({"devstral"}),
+    plafond_mensuel_eur=Decimal(100),
+)
+VIBE = Acces("vibe-abo", TypeAcces.ABONNEMENT, "mistral", frozenset({"devstral"}))
+DEUX_ENTREES = (
+    ModeleCatalogue("devstral", "vibe", "mistral", niveaux=TOUS),
+    ModeleCatalogue("devstral", "moteur_neutre", "mistral", niveaux=TOUS),
+)
+
+
+@pytest.mark.parametrize("ordre", [(STUDIO, VIBE), (VIBE, STUDIO)])
+def test_meme_modele_sur_deux_acces_quota_epuise_bascule_sur_l_autre(
+    ordre: tuple[Acces, Acces],
+) -> None:
+    """L'accès épuisé est celui du couple (accès, modèle), quel que soit l'ordre des accès."""
+    contexte = budget(ordre, (SignalementQuota("vibe-abo", MAINTENANT),))
+    for catalogue in (DEUX_ENTREES, tuple(reversed(DEUX_ENTREES))):
+        choix = choisir(dev(1), catalogue, contexte)
+        assert isinstance(choix, Choix)
+        assert (choix.retenu.adaptateur, choix.retenu.acces) == ("moteur_neutre", "studio")
+        [ecarte] = [e for e in choix.ecartes if e.adaptateur == "vibe"]
+        assert ecarte.motif is MotifEcart.QUOTA_EPUISE
+        assert "devstral par vibe (quota de l'accès « vibe-abo » épuisé)" in choix.justification
+
+
+@pytest.mark.parametrize("ordre", [(STUDIO, VIBE), (VIBE, STUDIO)])
+def test_meme_modele_sur_deux_acces_chaque_entree_garde_son_acces(
+    ordre: tuple[Acces, Acces],
+) -> None:
+    choix = choisir(dev(1), DEUX_ENTREES, budget(ordre))
+    assert isinstance(choix, Choix)
+    assert {(c.adaptateur, c.acces) for c in choix.candidats} == {
+        ("moteur_neutre", "studio"),
+        ("vibe", "vibe-abo"),
+    }
+
+
+def test_meme_modele_sur_deux_acces_tous_deux_epuises() -> None:
+    signaux = (SignalementQuota("vibe-abo", MAINTENANT),)
+    acces = (
+        Acces(
+            "studio",
+            TypeAcces.CLE_API,
+            "mistral",
+            frozenset({"devstral"}),
+            plafond_mensuel_eur=Decimal(0),
+        ),
+        VIBE,
+    )
+    resultat = choisir(dev(1), DEUX_ENTREES, budget(acces, signaux))
+    assert isinstance(resultat, AucunCandidat)
+    assert resultat.budget
+    assert {(e.adaptateur, e.motif) for e in resultat.ecartes} == {
+        ("vibe", MotifEcart.QUOTA_EPUISE),
+        ("moteur_neutre", MotifEcart.BUDGET),
+    }
+    assert "- devstral par vibe :" in texte_aucun_candidat(resultat, "07").contexte
+
+
+def test_type_d_acces_du_catalogue_prime_sur_l_adaptateur() -> None:
+    entree = ModeleCatalogue(
+        "devstral", "autre", "mistral", niveaux=TOUS, type_acces=TypeAcces.CLE_API
+    )
+    assert entree.type_acces_retenu is TypeAcces.CLE_API
+    assert ModeleCatalogue("x", "vibe", "mistral").type_acces_retenu is TypeAcces.ABONNEMENT
+    assert ModeleCatalogue("x", "simule", "simule").type_acces_retenu is None
+    choix = choisir(dev(1), (entree,), budget((STUDIO, VIBE)))
+    assert isinstance(choix, Choix) and choix.retenu.acces == "studio"
+
+
+def test_justification_seul_candidat() -> None:
+    """R-2 de la recette n° 1 : « seul candidat », pas « le plus bas des 1 candidat(s) »."""
+    choix = choisir(dev(3, exclus=frozenset({"fort"})))
+    assert isinstance(choix, Choix)
+    assert "seul candidat." in choix.justification
+    assert "candidat(s)" not in choix.justification
+    plusieurs = choisir(dev(1))
+    assert isinstance(plusieurs, Choix)
+    assert f"le plus bas des {len(plusieurs.candidats)} candidats." in plusieurs.justification

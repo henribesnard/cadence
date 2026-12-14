@@ -24,7 +24,7 @@ Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.bud
 `acces_epuises` (sessions 08 et 20).
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -35,6 +35,7 @@ from cadence.domaine.budgets import (
     Enveloppe,
     Estimation,
     GrilleTarifaire,
+    TypeAcces,
     acces_du_modele,
     acces_epuises,
     enveloppe_bloquante,
@@ -62,6 +63,21 @@ TAUX_VALIDATION_PLANCHER = Decimal("0.05")
 ADAPTATEURS_SANS_ACCES: frozenset[str] = frozenset({"simule", "humain"})
 """Adaptateurs qui ne consomment aucun accès : agents simulés des tests et reprise humaine."""
 ADAPTATEURS_AVEC_OUTILS: frozenset[str] = frozenset({"moteur_neutre"})
+TYPES_ACCES_ADAPTATEUR: Mapping[str, TypeAcces] = {
+    "moteur_neutre": TypeAcces.CLE_API,
+    "vibe": TypeAcces.ABONNEMENT,
+    "claude_code": TypeAcces.ABONNEMENT,
+}
+"""Type d'accès que consomme chaque adaptateur (`spec` § 3.5) : le moteur neutre passe par
+une clé d'API de la passerelle, une CLI officielle par son abonnement."""
+
+
+def type_acces_de(adaptateur: str) -> TypeAcces | None:
+    """Type d'accès consommé par un adaptateur ; `None` s'il n'en consomme pas (simulé,
+    humain) ou s'il est inconnu."""
+    return TYPES_ACCES_ADAPTATEUR.get(adaptateur)
+
+
 """Adaptateurs qui font travailler le modèle par appels d'outils (OpenHands, session 19)."""
 
 
@@ -102,6 +118,13 @@ class ModeleCatalogue:
     """Fenêtre de contexte en jetons ; `None` si le fournisseur ne la donne pas."""
     appel_outils: bool = True
     exclu: bool = False
+    type_acces: TypeAcces | None = None
+    """Type de l'accès qui sert cette entrée (table `agent`) ; à défaut, celui que consomme
+    son adaptateur (`type_acces_de`). Avec le nom du modèle, il désigne un accès unique."""
+
+    @property
+    def type_acces_retenu(self) -> TypeAcces | None:
+        return self.type_acces or type_acces_de(self.adaptateur)
 
     def niveau(self, role: Role) -> int:
         return max(NIVEAU_MIN, min(NIVEAU_MAX, int(self.niveaux.get(role, NIVEAU_MIN))))
@@ -243,6 +266,9 @@ class Ecart:
     modele: str
     motif: MotifEcart
     detail: str
+    adaptateur: str = ""
+    """Adaptateur de l'entrée écartée : un même modèle peut être servi par deux adaptateurs
+    (clé d'API et abonnement), donc par deux accès."""
 
 
 @dataclass(frozen=True)
@@ -361,47 +387,45 @@ def choisir_modele(
     ecartes: list[Ecart] = []
     candidats: list[Candidat] = []
     inferieurs: list[str] = []
-    par_nom = {m.nom: m for m in catalogue}
     recette = demande.role is Role.RECETTE
     niveau_dev = max(
-        (par_nom[d].niveau(Role.DEVELOPPEMENT) for d in demande.developpeurs if d in par_nom),
+        (m.niveau(Role.DEVELOPPEMENT) for m in catalogue if m.nom in demande.developpeurs),
         default=NIVEAU_MIN,
     )
     # Le modèle imposé ne vaut pas pour la recette s'il a touché à la session (RG-02 prime).
     impose = demande.impose
     if recette and impose is not None and impose in demande.developpeurs:
         impose = None
-    for modele in sorted(catalogue, key=lambda m: m.nom):
+    for modele in sorted(catalogue, key=lambda m: (m.nom, m.adaptateur)):
         nom = modele.nom
+
+        def ecart(motif: MotifEcart, detail: str, m: ModeleCatalogue = modele) -> Ecart:
+            return Ecart(m.nom, motif, detail, m.adaptateur)
+
         if modele.exclu or nom in demande.exclus:
-            ecartes.append(Ecart(nom, MotifEcart.EXCLU, "exclu par le porteur"))
+            ecartes.append(ecart(MotifEcart.EXCLU, "exclu par le porteur"))
             continue
         if impose is not None and nom != impose:
-            ecartes.append(Ecart(nom, MotifEcart.NON_IMPOSE, f"le porteur impose « {impose} »"))
+            ecartes.append(ecart(MotifEcart.NON_IMPOSE, f"le porteur impose « {impose} »"))
             continue
         if demande.role not in modele.roles:
-            ecartes.append(
-                Ecart(nom, MotifEcart.ROLE, f"adaptateur {modele.adaptateur} sans ce rôle")
-            )
+            ecartes.append(ecart(MotifEcart.ROLE, f"adaptateur {modele.adaptateur} sans ce rôle"))
             continue
         if recette and nom in demande.developpeurs:
             ecartes.append(
-                Ecart(nom, MotifEcart.A_DEVELOPPE, "a développé ou corrigé la session (RG-02)")
+                ecart(MotifEcart.A_DEVELOPPE, "a développé ou corrigé la session (RG-02)")
             )
             continue
         if demande.changer and nom == demande.precedent:
             ecartes.append(
-                Ecart(
-                    nom, MotifEcart.CHANGEMENT_AGENT, "deux échecs techniques consécutifs (RG-06)"
-                )
+                ecart(MotifEcart.CHANGEMENT_AGENT, "deux échecs techniques consécutifs (RG-06)")
             )
             continue
         if demande.contexte_requis is not None and (
             modele.contexte_max is None or modele.contexte_max < demande.contexte_requis
         ):
             ecartes.append(
-                Ecart(
-                    nom,
+                ecart(
                     MotifEcart.CONTEXTE,
                     f"contexte {modele.contexte_max or 'inconnu'} "
                     f"< {demande.contexte_requis} jetons",
@@ -410,13 +434,12 @@ def choisir_modele(
             continue
         outils = demande.outils_requis or modele.adaptateur in ADAPTATEURS_AVEC_OUTILS
         if outils and not modele.appel_outils:
-            ecartes.append(Ecart(nom, MotifEcart.OUTILS, "pas d'appel d'outils"))
+            ecartes.append(ecart(MotifEcart.OUTILS, "pas d'appel d'outils"))
             continue
-        acces = acces_du_modele(nom, budget.acces)
+        acces = acces_du_modele(nom, budget.acces, modele.type_acces_retenu)
         if acces is None and modele.adaptateur not in ADAPTATEURS_SANS_ACCES:
             ecartes.append(
-                Ecart(
-                    nom,
+                ecart(
                     MotifEcart.SANS_ACCES,
                     "rattaché à aucun accès déclaré du projet : budget et quota invérifiables",
                 )
@@ -425,15 +448,14 @@ def choisir_modele(
         nom_acces = acces.nom if acces is not None else None
         if nom_acces is not None and nom_acces in epuises:
             ecartes.append(
-                Ecart(nom, MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
+                ecart(MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
             )
             continue
         estimation = _estimation(nom, type_passe, budget)
         bloquante = enveloppe_bloquante(budget.enveloppes, nom_acces, estimation.montant_eur)
         if bloquante is not None:
             ecartes.append(
-                Ecart(
-                    nom,
+                ecart(
                     MotifEcart.BUDGET,
                     f"{bloquante.libelle} : passe estimée à {montant_fr(estimation.montant_eur)}, "
                     f"consommé {montant_fr(bloquante.consomme, bloquante.unite)} sur "
@@ -444,15 +466,12 @@ def choisir_modele(
         niveau = modele.niveau(demande.role)
         if impose is None and niveau < complexite:
             inferieurs.append(nom)
-            ecartes.append(
-                Ecart(nom, MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}")
-            )
+            ecartes.append(ecart(MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}"))
             continue
         if recette and impose is None and niveau < niveau_dev:
             inferieurs.append(nom)
             ecartes.append(
-                Ecart(
-                    nom,
+                ecart(
                     MotifEcart.NIVEAU_DEVELOPPEUR,
                     f"niveau de recette {niveau} < niveau du développeur ({niveau_dev})",
                 )
@@ -471,7 +490,7 @@ def choisir_modele(
             )
         )
     if recette and candidats:
-        fournisseurs_dev = {par_nom[d].fournisseur for d in demande.developpeurs if d in par_nom}
+        fournisseurs_dev = {m.fournisseur for m in catalogue if m.nom in demande.developpeurs}
         autres = [c for c in candidats if c.fournisseur not in fournisseurs_dev]
         if autres and len(autres) < len(candidats):
             for c in candidats:
@@ -482,6 +501,7 @@ def choisir_modele(
                             MotifEcart.MEME_FOURNISSEUR,
                             f"même fournisseur ({c.fournisseur}) que le développement, "
                             "un autre est disponible (RG-02)",
+                            c.adaptateur,
                         )
                     )
             candidats = autres
@@ -491,20 +511,29 @@ def choisir_modele(
             complexite,
             tuple(ecartes),
             _raison(ecartes, demande, complexite),
-            tuple(inferieurs),
+            tuple(sorted(set(inferieurs))),
         )
     if demande.role is Role.PLANIFICATION:
-        ordonnes = sorted(candidats, key=lambda c: (-c.niveau, c.cout_attendu_eur, c.modele))
+        ordonnes = sorted(
+            candidats, key=lambda c: (-c.niveau, c.cout_attendu_eur, c.modele, c.adaptateur)
+        )
         meilleur = ordonnes[0].niveau
         retenus = [c for c in ordonnes if c.niveau == meilleur]
         for c in ordonnes:
             if c.niveau < meilleur:
                 ecartes.append(
-                    Ecart(c.modele, MotifEcart.MOINS_BON_NIVEAU, f"niveau {c.niveau} < {meilleur}")
+                    Ecart(
+                        c.modele,
+                        MotifEcart.MOINS_BON_NIVEAU,
+                        f"niveau {c.niveau} < {meilleur}",
+                        c.adaptateur,
+                    )
                 )
         ordonnes = retenus
     else:
-        ordonnes = sorted(candidats, key=lambda c: (c.cout_attendu_eur, -c.niveau, c.modele))
+        ordonnes = sorted(
+            candidats, key=lambda c: (c.cout_attendu_eur, -c.niveau, c.modele, c.adaptateur)
+        )
     retenu = ordonnes[0]
     for c in ordonnes[1:]:
         ecartes.append(
@@ -512,6 +541,7 @@ def choisir_modele(
                 c.modele,
                 MotifEcart.PLUS_CHER,
                 f"coût attendu {montant_fr(c.cout_attendu_eur)} par session validée",
+                c.adaptateur,
             )
         )
     choix_sans_texte = Choix(demande, complexite, retenu, tuple(candidats), tuple(ecartes), "")
@@ -561,6 +591,23 @@ def _taux_fr(c: Candidat) -> str:
     return texte if c.taux_mesure else f"{texte} (par défaut, pas encore mesuré)"
 
 
+def _libelles(ecartes: Sequence[Ecart], candidats: Sequence[Candidat]) -> Callable[[Ecart], str]:
+    """Nom affiché d'une entrée écartée : l'adaptateur n'est précisé que si le même modèle
+    est servi par plusieurs adaptateurs (deux entrées, deux accès)."""
+    adaptateurs: dict[str, set[str]] = {}
+    for modele, adaptateur in [(e.modele, e.adaptateur) for e in ecartes] + [
+        (c.modele, c.adaptateur) for c in candidats
+    ]:
+        adaptateurs.setdefault(modele, set()).add(adaptateur)
+
+    def libelle(e: Ecart) -> str:
+        if e.adaptateur and len(adaptateurs.get(e.modele, ())) > 1:
+            return f"{e.modele} par {e.adaptateur}"
+        return e.modele
+
+    return libelle
+
+
 def justifier(choix: Choix) -> str:
     """Justification en français clair, lisible par le porteur (fiche de session)."""
     d, r = choix.demande, choix.retenu
@@ -578,8 +625,12 @@ def justifier(choix: Choix) -> str:
         lignes.append(
             f"Coût attendu par session validée : {montant_fr(r.cout_attendu_eur)} "
             f"(passe estimée à {montant_fr(r.estimation.montant_eur)}, "
-            f"taux de validation {_taux_fr(r)}) ; le plus bas des "
-            f"{len(choix.candidats)} candidat(s)."
+            f"taux de validation {_taux_fr(r)}) ; "
+            + (
+                "seul candidat."
+                if len(choix.candidats) == 1
+                else f"le plus bas des {len(choix.candidats)} candidats."
+            )
         )
     if d.role is Role.RECETTE and d.developpeurs:
         lignes.append(
@@ -590,7 +641,8 @@ def justifier(choix: Choix) -> str:
         lignes.append(f"Accès consommé : {r.acces}.")
     ecartes = [e for e in choix.ecartes if e.motif is not MotifEcart.PLUS_CHER]
     if ecartes:
-        lignes.append("Écartés : " + " ; ".join(f"{e.modele} ({e.detail})" for e in ecartes) + ".")
+        noms = _libelles(choix.ecartes, choix.candidats)
+        lignes.append("Écartés : " + " ; ".join(f"{noms(e)} ({e.detail})" for e in ecartes) + ".")
     return "\n".join(lignes)
 
 
@@ -610,7 +662,8 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
     question = (
         f"Aucun modèle disponible pour la passe de {role} de la session {session} : que faire ?"
     )
-    details = "\n".join(f"- {e.modele} : {e.detail}" for e in resultat.ecartes)
+    noms = _libelles(resultat.ecartes, ())
+    details = "\n".join(f"- {noms(e)} : {e.detail}" for e in resultat.ecartes)
     contexte = f"Raison : {resultat.raison}.\nComplexité retenue : {resultat.complexite}.\n" + (
         f"Modèles écartés :\n{details}" if details else "Le catalogue est vide."
     )

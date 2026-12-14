@@ -37,7 +37,6 @@ from cadence.domaine.budgets import (
     SignalementQuota,
     TexteEscaladeBudget,
     TypeAcces,
-    acces_du_modele,
     enveloppes,
     estimer,
     marges_insuffisantes,
@@ -254,7 +253,8 @@ class ActivitesBudget:
         acces_des_sessions: dict[str, str] = {}
         modeles_prevus: dict[str, str | None] = {}
         for prevision in lecture.previsions:
-            modele = await self._modele_prevu(lecture, prevision, donnees, liste)
+            choix = await self._modele_prevu(lecture, prevision, donnees, liste)
+            modele = choix.modele if choix is not None else None
             modeles_prevus[prevision.numero] = modele
             estimations[prevision.numero] = estimer(
                 prevision.type_passe,
@@ -263,9 +263,10 @@ class ActivitesBudget:
                 self.grille.defaut_du_modele(modele),
                 self.grille.cout_defaut_passe_eur,
             )
-            acces = acces_du_modele(modele, plafonds.acces)
-            if acces is not None:
-                acces_des_sessions[prevision.numero] = acces.nom
+            # L'accès est celui du couple (accès, modèle) retenu par la sélection : un même
+            # modèle peut être servi par deux accès de types différents (session 21).
+            if choix is not None and choix.acces is not None:
+                acces_des_sessions[prevision.numero] = choix.acces
         franchis = seuils_franchis(liste, plafonds.seuils)
         marges = marges_insuffisantes(
             liste,
@@ -315,8 +316,8 @@ class ActivitesBudget:
         prevision: Prevision,
         donnees: DonneesBudget,
         liste: Sequence[Enveloppe],
-    ) -> str | None:
-        """Modèle que la sélection prendrait pour la prochaine passe (même règle qu'au
+    ) -> ChoixModele | None:
+        """Choix que la sélection ferait pour la prochaine passe (même règle qu'au
         lancement) : il fixe l'accès consommé et l'estimation (§ 3.9)."""
         if self.selection is None:
             return None
@@ -334,7 +335,7 @@ class ActivitesBudget:
             donnees,
             liste,
         )
-        return choix.modele
+        return choix
 
     def _alerte(
         self,

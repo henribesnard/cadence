@@ -262,7 +262,18 @@ class SessionWorkflow:
                 else None
             )
         if isinstance(evenement, CreneauLibre):
-            evenement = await self._selection_avant_lancement(avant, evenement)
+            selection = await self._selection_avant_lancement(avant, evenement)
+            if selection is None:
+                choix = self._choix
+                self._choix = None
+                await self._journaliser(
+                    "modele.lancement_differe",
+                    ACTEUR_ORCHESTRATEUR,
+                    choix.journal() if choix is not None else {},
+                )
+                await self._notifier()
+                return
+            evenement = selection
         try:
             resultat = appliquer(avant, evenement)
         except TransitionInterdite as erreur:
@@ -348,12 +359,14 @@ class SessionWorkflow:
 
     async def _selection_avant_lancement(
         self, avant: Session, evenement: CreneauLibre
-    ) -> Evenement:
+    ) -> Evenement | None:
         """Si le créneau lance une passe, son modèle est choisi avant la transition.
 
         Aucun candidat : l'événement devient `AucunModele` (session bloquée, escalade) ;
-        rien n'est lancé. La table est appliquée à blanc (code pur) pour savoir si le
-        créneau lancerait une passe, et de quel type.
+        rien n'est lancé. Candidats tous retenus par le budget : `None`, le créneau est
+        rendu sans transition (la session attend le retour du budget). La table est
+        appliquée à blanc (code pur) pour savoir si le créneau lancerait une passe, et de
+        quel type.
         """
         self._choix = None
         try:
@@ -371,6 +384,11 @@ class SessionWorkflow:
             self._choix = await self._choisir(type_passe, changer)
             if self._choix.modele is None:
                 return AucunModele(self._choix.justification)
+            if self._choix.en_attente_budget:
+                # Budget ou quota épuisé depuis la lecture du projet (réserve R-1 de la
+                # recette n° 1) : pas de lancement ; le créneau est rendu au projet, dont la
+                # garde RG-07 et l'escalade Budget (S-08) retiennent la passe.
+                return None
             return evenement
         return evenement
 

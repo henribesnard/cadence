@@ -66,12 +66,12 @@ La session est terminée et prête pour la recette. L'essai réel n'a pas été 
 
 Essai négatif de la recette : avec un seul modèle disponible et une recette à lancer, la session passe à `BLOQUEE`. L'escalade TECHNIQUE cite RG-02, et aucune recette n'est lancée par le même modèle. Après l'ajout d'un second modèle et la réponse du porteur, la recette reprend avec lui. Ce scénario est couvert par `test_un_seul_modele_pour_la_recette_escalade_puis_reprise`.
 
-Exemple de justification (journal `modele.choisi`, test d'intégration) :
+Exemple de justification (journal `modele.choisi`, test d'intégration ; texte de la correction n° 1) :
 
 ```
 Modèle retenu : modele-recette (fournisseur-b, adaptateur simule).
 Complexité 1 ; niveau du modèle en recette : 3.
-Coût attendu par session validée : 0,20 € (passe estimée à 0,10 €, taux de validation 50 % (par défaut, pas encore mesuré)) ; le plus bas des 1 candidat(s).
+Coût attendu par session validée : 0,20 € (passe estimée à 0,10 €, taux de validation 50 % (par défaut, pas encore mesuré)) ; seul candidat.
 Distinct des modèles qui ont développé la session : modele-unique (RG-02).
 Écartés : modele-unique (a développé ou corrigé la session (RG-02)).
 ```
@@ -116,5 +116,61 @@ Distinct des modèles qui ont développé la session : modele-unique (RG-02).
 ## Prochaine étape
 
 Lancer la recette dans une nouvelle session, dans le même environnement :
+
+> Récupère la branche de la PR #25 (`git fetch origin && git checkout session/21-selection-modeles && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/21-selection-modeles.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/21-selection-modeles.recette.md`, et fusionne la PR si tu la valides.
+
+
+---
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (après la recette n° 1, `REFUSÉE`) |
+| Date | 2026-12-14 |
+| Agent | Claude Code (cloud), session du développement |
+| Environnement | `CLOUD` (Docker relancé à la main ; gitleaks 8.30.1 et osv-scanner 2.7.1 sur le `PATH`) |
+| Secrets utilisés | aucun |
+| Commit de départ | `9e72e14` (rapport de la recette n° 1) |
+| Dernier commit | voir la PR |
+| PR | #25 |
+
+### État à la fin de la passe
+
+La passe est terminée : le défaut bloquant D1 et les réserves R-1 à R-3 sont traités. La PR est prête pour une nouvelle recette.
+
+### Ce qui a été corrigé
+
+- **D1 (bloquant) : un candidat est un couple (accès, modèle) de bout en bout.**
+  - L'invariant de S-08 est affiné. Un modèle peut être servi par une clé d'API **et** par un abonnement, mais deux accès du même type restent refusés, de sorte que le couple (modèle, type d'accès) désigne un seul accès. Les tests S-08 existants (deux clés d'API) sont inchangés.
+  - Le type d'accès d'un adaptateur est fixé : `moteur_neutre` consomme une clé d'API, `vibe` et `claude_code` un abonnement. Une entrée du catalogue porte en plus le type de sa ligne `agent`, qui prime.
+  - Le couple est appliqué partout. La sélection cherche l'accès de chaque entrée avec `acces_du_modele(modèle, accès, type)` (S-08, étendu). L'estimation du projet reprend l'accès du choix. La clôture d'une passe impute son coût et `acces.quota_epuise` à l'accès du couple (modèle, type d'accès de l'adaptateur de la passe).
+  - La justification et l'escalade précisent l'adaptateur quand un modèle a deux entrées (« devstral par vibe »).
+- **R-1 : pas de lancement en attente de budget.** Si le choix au lancement ne trouve qu'un modèle « en attente de budget », la passe n'est pas lancée. La session journalise `modele.lancement_differe` et rend le créneau sans transition. La garde RG-07 du projet prend le relais au tour suivant.
+- **R-2** : la justification dit « seul candidat » ou « le plus bas des N candidats ».
+- **R-3** : la docstring de `catalogue/sources.py` indique que la liste d'OpenRouter répond aussi sans clé (constat de la recette).
+- ADR 0018 : nouvelles sections 5 bis (couple accès-modèle) et 5 ter (lancement différé).
+
+### Tests ajoutés
+
+- **Règle pure.** Même modèle servi par Vibe et par la clé Studio, avec le quota de l'abonnement épuisé, dans les deux ordres d'accès et de catalogue : bascule sur le moteur neutre et l'accès Studio. Autres cas : chaque entrée garde son accès, les deux accès sont épuisés (aucun candidat, motif par entrée), le type d'accès du catalogue prime, et « seul candidat ».
+- **Budgets (S-08).** Une clé d'API et un abonnement pour le même modèle sont acceptés ; deux abonnements sont refusés ; `acces_du_modele` filtre par type.
+- **Intégration (vraie base).**
+  - `choisir_modele` et `etat_budget` retiennent la clé Studio, dans les deux ordres des accès en base.
+  - Le coût et le quota sont imputés à l'accès de l'adaptateur (Vibe sur l'abonnement, moteur neutre sur la clé).
+  - Lancement différé (vrai Temporal) : rien n'est lancé, puis la session va au bout.
+
+### Problèmes rencontrés
+
+- La machine de la session a changé entre les deux passes : Docker a été relancé à la main et l'infrastructure redémarrée.
+- Un premier test du lancement différé renvoyait **toujours** « en attente de budget ». Le créneau était alors rendu puis réaccordé sans fin, sans que le temps simulé n'avance. En production, ce désaccord n'est que transitoire : le tour suivant du projet relit le même budget, et son modèle prévu tombe aussi en attente, ce qui arrête les créneaux. Le test simule donc un seul désaccord, puis le vrai choix.
+
+### Non vérifié / hypothèses
+
+Inchangé depuis la passe 1 (H03, tarifs en euros, réponses réelles des listes de modèles, écart dû à R1 de S-17, seuils).
+
+### Prochaine étape
+
+Nouvelle recette, par un agent distinct :
 
 > Récupère la branche de la PR #25 (`git fetch origin && git checkout session/21-selection-modeles && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/21-selection-modeles.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/21-selection-modeles.recette.md`, et fusionne la PR si tu la valides.

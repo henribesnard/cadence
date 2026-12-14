@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
 from cadence.catalogue.niveaux import actualiser_niveaux
-from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, enveloppes
+from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, TypeAcces, enveloppes
 from cadence.domaine.selection import (
     AucunCandidat,
     Choix,
@@ -72,6 +72,7 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
         contexte_max=agent.contexte_max,
         appel_outils=agent.appel_outils,
         exclu=agent.exclu,
+        type_acces=TypeAcces(agent.type_acces),
     )
 
 

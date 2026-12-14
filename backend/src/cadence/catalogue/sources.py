@@ -7,8 +7,10 @@ Champs vérifiés à la source le 2026-12-14 (ADR 0018) :
   `max_context_length`, `deprecation`, `archived` (modèles affinés), `capabilities` avec
   `completion_chat` et `function_calling` (booléens). L'exemple de la documentation est un
   tableau nu : les deux formes sont acceptées.
-- OpenRouter, `GET https://openrouter.ai/api/v1/models` (authentification exigée par le
-  schéma publié) : `{"data": [...]}` ; chaque modèle a `id`, `context_length` (entier ou
+- OpenRouter, `GET https://openrouter.ai/api/v1/models` : le schéma publié déclare une
+  authentification, mais la liste répond aussi sans clé (constaté par la recette n° 1 de
+  S-21, 2026-12-14) ; la clé de l'accès est envoyée si elle est disponible.
+  `{"data": [...]}` ; chaque modèle a `id`, `context_length` (entier ou
   `null`) et `supported_parameters` (contient `tools` si le modèle sait appeler des outils).
   Ses `pricing` sont en dollars par jeton : **jamais** repris comme tarif (la grille
   tarifaire en euros reste la seule source des coûts, `spec` § 3.9).

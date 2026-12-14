@@ -71,6 +71,20 @@ On évite ainsi deux escalades pour une même cause et un blocage qui demanderai
 
 Un modèle réel du catalogue qui n'est rattaché à aucun accès du projet est **écarté** (motif `SANS_ACCES`). La sélection ne peut donc jamais lancer de passe dont le budget ou le quota serait invérifiable. Un quota épuisé s'applique toujours au modèle choisi. Seuls les adaptateurs `simule` (tests) et `humain` n'ont pas besoin d'accès. L'escalade propose de rattacher le modèle à un accès.
 
+### 5 bis. Un candidat est un couple (accès, modèle) — correction n° 1, défaut D1
+
+Un même modèle peut être servi par une clé d'API (moteur neutre) et par un abonnement (CLI officielle, par exemple Vibe) : le catalogue y prévoit deux entrées, l'unicité de la table `agent` portant sur l'adaptateur et le type d'accès. Avant la correction, l'accès d'une passe se déduisait du **seul nom** du modèle (premier accès qui le contenait). Un quota d'abonnement épuisé pouvait alors être imputé à la clé d'API, ou empêcher de basculer sur elle. La recette n° 1 a refusé la PR pour ce motif.
+
+- **Invariant de S-08 affiné** (`budgets.verifier_plafonds`). Un modèle se rattache à au plus **un accès par type** : une clé d'API et un abonnement peuvent servir le même modèle, mais deux clés d'API restent refusées, comme deux abonnements. Le couple (modèle, type d'accès) désigne donc un accès unique. Les tests de S-08 sur deux clés d'API sont inchangés.
+- **Type d'accès d'un adaptateur** (`selection.type_acces_de`) : `moteur_neutre` consomme une clé d'API, `vibe` et `claude_code` un abonnement, `simule` et `humain` rien. Une entrée du catalogue porte aussi le type d'accès de sa ligne `agent`, qui prime.
+- **De bout en bout.** La règle cherche l'accès de chaque entrée par `acces_du_modele(modèle, accès, type)`. L'estimation du projet reprend l'accès du choix (`ChoixModele.acces`). La clôture d'une passe impute son coût et son quota épuisé (`acces.quota_epuise`) à l'accès du couple (modèle, type d'accès de l'adaptateur de la passe). La passerelle ne cherchait déjà que parmi les clés d'API.
+- **Affichage.** Quand un modèle a deux entrées, la justification et l'escalade précisent l'adaptateur (« devstral par vibe »).
+- **Tests.** Même modèle sur deux accès dont l'un est épuisé, dans les deux ordres d'accès et de catalogue (règle pure, activité en base, `etat_budget`, imputation du coût et du quota).
+
+### 5 ter. Budget épuisé au moment du lancement — réserve R-1
+
+Si le choix fait au lancement ne trouve qu'un modèle « en attente de budget », c'est que le budget ou un quota a manqué entre la lecture du projet et le lancement. La passe n'est alors **pas** lancée : la session journalise `modele.lancement_differe`, ne fait aucune transition et rend le créneau au projet. Au tour suivant, le projet relit le même budget ; son modèle prévu est alors lui aussi en attente, et la garde RG-07 retient la passe avec l'escalade Budget de S-08.
+
 ### 6. Catalogue construit depuis les accès déclarés
 
 `cadence-catalogue construire` lit les accès de tous les projets et produit une entrée de la table `agent` par modèle **déclaré** dans un accès. Pour un accès `cle_api`, ce modèle doit aussi être **exposé** par la liste de son fournisseur. La fenêtre de contexte et l'appel d'outils viennent de cette liste.
