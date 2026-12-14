@@ -57,7 +57,8 @@ export interface Projet {
   budget_total_eur: number;
   budget_mensuel_eur: number;
   cout_engage_eur: number;
-  cout_mois_eur: number;
+  /** Consommation du mois ; `null` quand l'API ne la fournit pas. */
+  cout_mois_eur: number | null;
   seuils_alerte_pct: number[];
   parallelisme_max: number;
   recettes_max: number;
@@ -83,12 +84,15 @@ export interface Passe {
   numero: number;
   type: TypePasse;
   agent_id: string;
+  /** Modèle utilisé, quand l'API le publie. */
+  modele?: string | null;
   etat: EtatPasse;
   debut: string;
   fin: string | null;
-  cout_eur: number;
-  jetons_entree: number;
-  jetons_sortie: number;
+  /** Coût mesuré ; `null` tant que la passe n'est pas close (mesure à la clôture). */
+  cout_eur: number | null;
+  jetons_entree: number | null;
+  jetons_sortie: number | null;
   verdict: Verdict | null;
   motif_echec: string | null;
 }
@@ -108,7 +112,7 @@ export interface Session {
   priorite: number;
   complexite: 1 | 2 | 3;
   environnement: string;
-  branche: string;
+  branche: string | null;
   pr_numero: number | null;
   dependances: string[];
   jalons: string[];
@@ -155,12 +159,13 @@ export interface Escalade {
   session_numero: string | null;
   categorie: CategorieEscalade;
   titre: string;
-  contexte: [string, string, string];
+  /** Contexte en trois lignes au plus. */
+  contexte: string[];
   question: string;
   options: OptionEscalade[];
   recommandation: string;
   bloque: string;
-  echeance: string;
+  echeance: string | null;
   etat: EtatEscalade;
   cree_le: string;
   reponse: string | null;
@@ -176,7 +181,9 @@ export type TypeEvenement =
   | "ESCALADE_REPONDUE"
   | "JALON_LEVE"
   | "BUDGET_SEUIL"
-  | "CI";
+  | "CI"
+  | "TRANSITION"
+  | "PILOTAGE";
 
 export interface Evenement {
   id: string;
@@ -186,6 +193,8 @@ export interface Evenement {
   session_numero: string | null;
   resume: string;
   cout_eur: number | null;
+  /** Position dans le journal de l'API (reprise du flux temps réel). */
+  curseur?: string;
 }
 
 export interface CoutJournalier {

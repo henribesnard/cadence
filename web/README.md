@@ -2,7 +2,16 @@
 
 Tableau de bord du porteur de projet : React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui, TanStack Router et Query, React Flow. Règles : [`docs/DESIGN.md`](../docs/DESIGN.md). Versions : [`docs/adr/0005-outillage-web.md`](../docs/adr/0005-outillage-web.md).
 
-**État : maquettes interactives sur données fictives** (session 10, jalon H05). Le branchement sur l'API arrive avec les sessions 11 à 13.
+**État** : maquettes interactives sur données fictives (session 10, jalon H05) ; la vue d'ensemble, le plan et la connexion sont branchés sur l'API (session 11). Les autres écrans le seront par les sessions 12 et 13 : branchée sur l'API, l'interface les signale comme « à venir » au lieu d'afficher des données fictives.
+
+## Deux modes
+
+| Mode       | Activation                                    | Données                                                                                                              |
+| ---------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Maquettes  | par défaut                                    | Données fictives (`src/donnees/fictives.ts`), sans connexion                                                         |
+| API réelle | `VITE_API_URL=/api` au build ou au `pnpm dev` | API de Cadence via le client généré (`src/api/`), connexion GitHub puis second facteur, mises à jour par le flux SSE |
+
+En mode API, Vite relaie `/api` vers `CADENCE_API_CIBLE` (http://127.0.0.1:8000 par défaut) en retirant le préfixe ; l'API est servie avec la racine `/api`. Même origine : cookie de session et protection CSRF sans CORS.
 
 ## Démarrer
 
@@ -17,13 +26,14 @@ pnpm dev                        # http://localhost:5173
 
 ## Commandes
 
-| Commande         | Rôle                                                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm lint`      | ESLint (règles strictes typées) et Prettier                                                                                               |
-| `pnpm typecheck` | TypeScript strict                                                                                                                         |
-| `pnpm test`      | Tests Vitest (logique, composants, API fictive)                                                                                           |
-| `pnpm build`     | Build de production dans `dist/`                                                                                                          |
-| `pnpm test:e2e`  | Playwright : axe-core et captures de chaque écran (clair, sombre, 1440 et 390 px) dans `captures/`, parcours au clavier, données extrêmes |
+| Commande            | Rôle                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`         | ESLint (règles strictes typées) et Prettier                                                                                                                    |
+| `pnpm typecheck`    | TypeScript strict                                                                                                                                              |
+| `pnpm test`         | Tests Vitest (logique, composants, API fictive)                                                                                                                |
+| `pnpm build`        | Build de production dans `dist/`                                                                                                                               |
+| `pnpm test:e2e`     | Playwright : axe-core et captures de chaque écran (clair, sombre, 1440 et 390 px) dans `captures/`, parcours au clavier, données extrêmes                      |
+| `pnpm test:e2e:api` | Playwright sur l'API réelle : connexion, vue d'ensemble, plan, mises à jour en direct ; captures dans `captures/api/` (PostgreSQL démarré, `uv` sur le `PATH`) |
 
 Pour Playwright, installer une fois le navigateur (`pnpm exec playwright install chromium`) ou, si un Chromium compatible est déjà présent, indiquer son chemin dans `PW_CHROMIUM_PATH`.
 

@@ -16,7 +16,7 @@ import { ContenuFicheSession } from "./fiche-session";
 export function EcranSessions() {
   const { data: sessions, isError, refetch } = useSessions();
   const { data: agents = [] } = useAgents();
-  const recherche = useSearch({ from: "/sessions/" });
+  const recherche = useSearch({ from: "/_app/sessions/" });
   const navigate = useNavigate({ from: "/sessions/" });
 
   const nomAgent = (s: Session) =>

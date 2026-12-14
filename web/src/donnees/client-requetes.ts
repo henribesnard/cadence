@@ -1,0 +1,29 @@
+import { QueryCache, QueryClient } from "@tanstack/react-query";
+
+import { estNonConnecte } from "./erreurs";
+
+type SurNonConnecte = () => void;
+let surNonConnecte: SurNonConnecte | null = null;
+
+/** Action à mener quand une lecture répond 401 (session expirée) : retour à la connexion. */
+export function definirSurNonConnecte(action: SurNonConnecte | null): void {
+  surNonConnecte = action;
+}
+
+/** Client TanStack Query unique de l'application (cache, invalidation par le flux SSE). */
+export const clientRequetes = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (erreur) => {
+      if (!estNonConnecte(erreur)) return;
+      clientRequetes.removeQueries({ queryKey: ["auth"] });
+      surNonConnecte?.();
+    },
+  }),
+  defaultOptions: {
+    queries: {
+      retry: (echecs, erreur) => !estNonConnecte(erreur) && echecs < 1,
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});

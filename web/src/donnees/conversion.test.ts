@@ -1,0 +1,340 @@
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+
+import type { Schemas } from "@/api/client";
+import { cheminCritique } from "@/lib/plan";
+
+import {
+  resumerEvenement,
+  versAgent,
+  versDefaut,
+  versEscalade,
+  versEvenement,
+  versNombre,
+  versPasse,
+  versProjet,
+  versSession,
+} from "./conversion";
+import { cheminInterne, validerRechercheConnexion } from "./connexion";
+import { ErreurApi, estNonConnecte } from "./erreurs";
+import { cles } from "./requetes";
+import { ajouterEvenement, invalidationsPour, TYPES_TEMPS_REEL } from "./temps-reel";
+import type { Evenement, Session } from "./types";
+
+const PROJET = "01900000-0000-7000-8000-000000000002";
+
+const passe: Schemas["PasseLue"] = {
+  id: "p1",
+  numero: 1,
+  type: "RECETTE",
+  etat: "TERMINEE",
+  debut: "2026-01-05T09:00:00Z",
+  fin: "2026-01-05T09:30:00Z",
+  modele: "modele-demo-recette",
+  cout_eur: "0.4000",
+  motif_echec: null,
+  verdict: {
+    valeur: "REFUSEE",
+    defauts: [{ etapes: "Importer un fichier vide", attendu: "Message", obtenu: "Erreur" }],
+    commit_recette: null,
+  },
+};
+
+function lue(numero: string, etat: Schemas["SessionLue"]["etat"]): Schemas["SessionLue"] {
+  return {
+    id: `s${numero}`,
+    numero,
+    nom: `Session ${numero}`,
+    etat,
+    complexite: 2,
+    priorite: 1,
+    branche: `session/${numero}-demo`,
+    pr_numero: null,
+    nb_recettes_refusees: 0,
+  };
+}
+
+function detail(numero: string, dependances: string[], jalons: string[] = []) {
+  return {
+    ...lue(numero, "PLANIFIEE"),
+    projet_id: PROJET,
+    fichiers_declares: [],
+    environnement: "CLOUD",
+    dependances,
+    jalons: jalons.map((code) => ({
+      id: code,
+      code,
+      libelle: code,
+      etat: "A_FAIRE" as const,
+      leve_le: null,
+      leve_par: null,
+    })),
+    passes: [passe],
+  } satisfies Schemas["SessionDetail"];
+}
+
+describe("conversion des réponses de l'API", () => {
+  it("lit les montants décimaux et garde l'absence de valeur", () => {
+    expect(versNombre("6.2000")).toBe(6.2);
+    expect(versNombre(null)).toBeNull();
+    expect(versNombre("")).toBeNull();
+    expect(versNombre("abc")).toBeNull();
+  });
+
+  it("assemble le projet, ses budgets et ses seuils (déjà en pourcentage)", () => {
+    const projet = versProjet(
+      {
+        id: PROJET,
+        nom: "Carnet de recettes",
+        depot: "exemple/carnet-de-recettes",
+        etat: "EXECUTION",
+        pause: true,
+        cree_le: "2026-01-05T08:00:00Z",
+        cout_total_eur: "6.20",
+        escalades_ouvertes: 1,
+        sessions_par_etat: {},
+      },
+      {
+        budget_total_eur: "300.00",
+        budget_mensuel_eur: null,
+        plafond_passe_eur: null,
+        seuils_alerte: ["80", "100"],
+        parallelisme_max: 2,
+        recettes_max: 3,
+      },
+    );
+    expect(projet).toMatchObject({
+      marche: "EN_PAUSE",
+      cout_engage_eur: 6.2,
+      budget_total_eur: 300,
+      budget_mensuel_eur: 0,
+      cout_mois_eur: null,
+      seuils_alerte_pct: [80, 100],
+      recettes_max: 3,
+    });
+  });
+
+  it("assemble une session avec ses dépendances, jalons et coût cumulé", () => {
+    const session = versSession(lue("07", "PLANIFIEE"), detail("07", ["05", "03"], ["H1"]), PROJET);
+    expect(session).toMatchObject({
+      numero: "07",
+      dependances: ["03", "05"],
+      jalons: ["H1"],
+      environnement: "CLOUD",
+      cout_eur: 0.4,
+      branche: "session/07-demo",
+      phase: "",
+    });
+    expect(versSession(lue("01", "FUSIONNEE"), undefined, PROJET).dependances).toEqual([]);
+  });
+
+  it("calcule le chemin critique à partir des dépendances lues", () => {
+    const sessions = [
+      versSession(lue("01", "FUSIONNEE"), detail("01", []), PROJET),
+      versSession(lue("02", "EN_RECETTE"), detail("02", ["01"]), PROJET),
+      versSession(lue("03", "PLANIFIEE"), detail("03", ["02"]), PROJET),
+      versSession(lue("04", "PRETE"), detail("04", ["01"]), PROJET),
+    ];
+    expect(cheminCritique(sessions)).toEqual(["02", "03"]);
+  });
+
+  it("retrouve l'agent d'une passe par son modèle et convertit le verdict", () => {
+    const agents = [
+      versAgent({
+        id: "a2",
+        adaptateur: "simule",
+        fournisseur: "fictif-b",
+        modele: "modele-demo-recette",
+        type_acces: "abonnement",
+        exclu: false,
+        taux_validation: null,
+      }),
+    ];
+    const lue = versPasse(passe, "04", agents);
+    expect(lue).toMatchObject({
+      agent_id: "a2",
+      modele: "modele-demo-recette",
+      cout_eur: 0.4,
+      session_numero: "04",
+    });
+    expect(lue.verdict?.defauts[0]).toMatchObject({
+      titre: "Importer un fichier vide",
+      gravite: "BLOQUANT",
+    });
+    expect(versPasse({ ...passe, modele: null, cout_eur: null }, "04", agents)).toMatchObject({
+      agent_id: "",
+      cout_eur: null,
+    });
+  });
+
+  it("donne un titre et une gravité à tout défaut, même incomplet", () => {
+    expect(versDefaut({ critere: "bloquant 1" }, 0).titre).toBe("bloquant 1");
+    expect(versDefaut({ gravite: "mineur" }, 1)).toMatchObject({
+      titre: "Défaut 2",
+      gravite: "MINEUR",
+    });
+    expect(versDefaut(null, 2).gravite).toBe("BLOQUANT");
+  });
+
+  it("convertit une escalade : catégorie, session, contexte en trois lignes, options", () => {
+    const escalade = versEscalade(
+      {
+        id: "e1",
+        projet_id: PROJET,
+        session_id: "s05",
+        categorie: "SECRET_OU_ACCES",
+        question: "Faut-il une clé ?",
+        contexte: "Ligne 1\n\nLigne 2\nLigne 3\nLigne 4",
+        bloque: null,
+        options: [{ code: "A", libelle: "Oui", consequence: "On attend." }, { libelle: "Non" }],
+        recommandation: null,
+        etat: "OUVERTE",
+        echeance: null,
+        reponse: null,
+        repondu_par: null,
+        repondu_le: null,
+        cree_le: "2026-01-05T08:00:00Z",
+      },
+      (id) => (id === "s05" ? "05" : null),
+    );
+    expect(escalade).toMatchObject({
+      categorie: "SECRET_ACCES",
+      session_numero: "05",
+      titre: "Faut-il une clé ?",
+      contexte: ["Ligne 1", "Ligne 2", "Ligne 3"],
+      echeance: null,
+      bloque: "",
+      recommandation: "",
+    });
+    expect(escalade.options).toEqual([
+      { code: "A", titre: "Oui", consequences: "On attend." },
+      { code: "B", titre: "Non", consequences: "" },
+    ]);
+  });
+
+  it("résume chaque événement en français clair", () => {
+    expect(resumerEvenement("session.transition", { de: "PRETE", vers: "BLOQUEE" }, "06")).toBe(
+      "Session 06 : Prête → Bloquée.",
+    );
+    expect(
+      resumerEvenement("session.transition", { de: "PRETE", vers: "EN_DEVELOPPEMENT" }, "06"),
+    ).toBe("Session 06 : Prête → En développement.");
+    expect(
+      resumerEvenement("passe.lancee", { type_passe: "DEVELOPPEMENT", modele: "m" }, "06"),
+    ).toBe("Passe de développement lancée avec m (session 06).");
+    expect(resumerEvenement("passe.terminee", { etat: "ECHEC" }, null)).toBe("Passe en échec.");
+    expect(resumerEvenement("verdict", { valeur: "REFUSEE" }, "04")).toBe(
+      "Recette refusée (session 04).",
+    );
+    expect(resumerEvenement("humain.projet.pause", {}, null)).toBe("Projet mis en pause.");
+    expect(resumerEvenement("humain.jalon.leve", { jalon: "H1" }, null)).toBe("Jalon H1 levé.");
+    expect(resumerEvenement("inconnu.type", {}, "02")).toBe(
+      "Événement « inconnu.type » (session 02).",
+    );
+    for (const type of TYPES_TEMPS_REEL) {
+      expect(resumerEvenement(type, {}, null), type).not.toMatch(/^Événement « /);
+    }
+  });
+
+  it("convertit un événement du journal et garde son curseur", () => {
+    const evenement = versEvenement(
+      {
+        id: "ev1",
+        projet_id: PROJET,
+        session_id: "s04",
+        passe_id: null,
+        type: "passe.terminee",
+        acteur: "orchestrateur",
+        donnees: { etat: "TERMINEE", cout_eur: "1.25" },
+        cree_le: "2026-01-05T09:00:00Z",
+        curseur: "12-1",
+      },
+      () => "04",
+    );
+    expect(evenement).toMatchObject({
+      type: "PASSE_TERMINEE",
+      session_numero: "04",
+      cout_eur: 1.25,
+      curseur: "12-1",
+      horodatage: "2026-01-05T09:00:00Z",
+    });
+  });
+});
+
+describe("mise à jour en direct", () => {
+  it("invalide les requêtes concernées par chaque type d'événement", () => {
+    const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
+    expect(cleDe("session.transition")).toEqual([
+      cles.sessions(PROJET),
+      cles.passes(PROJET),
+      cles.projet(PROJET),
+    ]);
+    expect(cleDe("passe.lancee")).toContainEqual(cles.passes(PROJET));
+    expect(cleDe("escalade.creee")).toContainEqual(["projets", PROJET, "escalades"]);
+    expect(cleDe("humain.escalade.reponse")).toContainEqual(["projets", PROJET, "escalades"]);
+    expect(cleDe("humain.jalon.leve")).toContainEqual(cles.jalons(PROJET));
+    expect(cleDe("humain.plan.approuve")).toContainEqual(cles.sessions(PROJET));
+    expect(cleDe("humain.projet.pause")).toEqual([cles.projet(PROJET), cles.projets]);
+    expect(cleDe("budget.seuil_franchi")).toContainEqual(cles.projet(PROJET));
+    expect(cleDe("autre")).toEqual([cles.projet(PROJET)]);
+    expect(invalidationsPour("humain.projet.pause", PROJET)[0]?.exact).toBe(true);
+  });
+
+  it("ajoute l'événement reçu en tête de l'activité, une seule fois", () => {
+    const client = new QueryClient();
+    const sessions = [{ id: "s06", numero: "06" }] as Session[];
+    client.setQueryData(cles.sessions(PROJET), sessions);
+    const ancien = { id: "ev0", resume: "Avant" } as Evenement;
+    client.setQueryData<Evenement[]>(cles.evenements(PROJET), [ancien]);
+    const recu: Schemas["EvenementLu"] = {
+      id: "ev1",
+      projet_id: PROJET,
+      session_id: "s06",
+      passe_id: null,
+      type: "session.transition",
+      acteur: "orchestrateur",
+      donnees: { de: "PRETE", vers: "EN_DEVELOPPEMENT" },
+      cree_le: "2026-12-14T10:00:00Z",
+      curseur: "20-1",
+    };
+    ajouterEvenement(client, PROJET, recu);
+    ajouterEvenement(client, PROJET, recu);
+    const liste = client.getQueryData<Evenement[]>(cles.evenements(PROJET)) ?? [];
+    expect(liste.map((e) => e.id)).toEqual(["ev1", "ev0"]);
+    expect(liste[0]?.resume).toBe("Session 06 : Prête → En développement.");
+  });
+
+  it("n'invente pas d'activité tant que le journal n'est pas chargé", () => {
+    const client = new QueryClient();
+    ajouterEvenement(client, PROJET, {
+      id: "ev1",
+      projet_id: PROJET,
+      session_id: null,
+      passe_id: null,
+      type: "projet.pause",
+      acteur: "x",
+      donnees: {},
+      cree_le: "2026-12-14T10:00:00Z",
+      curseur: "1-1",
+    });
+    expect(client.getQueryData(cles.evenements(PROJET))).toBeUndefined();
+  });
+});
+
+describe("connexion", () => {
+  it("n'accepte qu'un chemin interne comme suite de la connexion", () => {
+    expect(cheminInterne("/plan?session=04")).toBe("/plan?session=04");
+    expect(cheminInterne("//exemple.invalid/x")).toBeUndefined();
+    expect(cheminInterne("https://exemple.invalid")).toBeUndefined();
+    expect(cheminInterne(3)).toBeUndefined();
+    expect(validerRechercheConnexion({ suite: "https://x", erreur: "github" })).toEqual({
+      erreur: "github",
+    });
+  });
+
+  it("reconnaît une session expirée", () => {
+    expect(estNonConnecte(new ErreurApi("x", 401))).toBe(true);
+    expect(estNonConnecte(new ErreurApi("x", 403))).toBe(false);
+    expect(estNonConnecte(new Error("x"))).toBe(false);
+  });
+});

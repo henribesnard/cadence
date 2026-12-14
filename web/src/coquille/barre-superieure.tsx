@@ -1,10 +1,12 @@
-import { Link, useMatches } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useMatches, useNavigate } from "@tanstack/react-router";
 import {
   Bell,
   ChevronRight,
   CircleUser,
   Database,
   Keyboard,
+  LogOut,
   Menu,
   Monitor,
   Moon,
@@ -30,6 +32,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/composants/
 import { Switch } from "@/composants/ui/switch";
 import { changerScenario, scenarioCourant } from "@/donnees/api";
 import type { Scenario } from "@/donnees/fictives";
+import { CLE_MOI, deconnecter, lireMoi } from "@/donnees/connexion";
+import { MODE_API } from "@/donnees/mode";
 import { useChangerMarche, useEvenements, useProjet } from "@/donnees/requetes";
 import type { MarcheProjet } from "@/donnees/types";
 import { formaterRelatif } from "@/lib/format";
@@ -193,9 +197,37 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   vide: "Projet vide",
 };
 
+function EnTeteCompte() {
+  const { data: moi } = useQuery({ queryKey: CLE_MOI, queryFn: lireMoi, enabled: MODE_API });
+  if (!MODE_API) {
+    return (
+      <DropdownMenuLabel>
+        <span className="block">Porteur de projet</span>
+        <span className="block text-xs font-normal text-muted-foreground">
+          Compte de démonstration
+        </span>
+      </DropdownMenuLabel>
+    );
+  }
+  return (
+    <DropdownMenuLabel>
+      <span className="block truncate">{moi?.login ?? "Compte connecté"}</span>
+      <span className="block text-xs font-normal text-muted-foreground">
+        {moi ? (LIBELLES_ROLE[moi.role] ?? moi.role) : "Connexion GitHub et second facteur"}
+      </span>
+    </DropdownMenuLabel>
+  );
+}
+
+const LIBELLES_ROLE: Record<string, string> = {
+  ADMIN: "Administrateur",
+  RELECTEUR: "Relecteur (lecture seule)",
+};
+
 function MenuCompte() {
   const { choix, choisir } = useTheme();
   const { ouvrirAide } = useRaccourcis();
+  const navigate = useNavigate();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -204,12 +236,7 @@ function MenuCompte() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel>
-          <span className="block">Porteur de projet</span>
-          <span className="block text-xs font-normal text-muted-foreground">
-            Compte de démonstration
-          </span>
-        </DropdownMenuLabel>
+        <EnTeteCompte />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">Thème</DropdownMenuLabel>
         <DropdownMenuRadioGroup
@@ -229,22 +256,26 @@ function MenuCompte() {
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Database aria-hidden="true" className="size-3.5" /> Données de démonstration
-        </DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={scenarioCourant()}
-          onValueChange={(v) => {
-            changerScenario(v as Scenario);
-          }}
-        >
-          {(Object.keys(LIBELLES_SCENARIO) as Scenario[]).map((s) => (
-            <DropdownMenuRadioItem key={s} value={s}>
-              {LIBELLES_SCENARIO[s]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
+        {MODE_API ? null : (
+          <>
+            <DropdownMenuLabel className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Database aria-hidden="true" className="size-3.5" /> Données de démonstration
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={scenarioCourant()}
+              onValueChange={(v) => {
+                changerScenario(v as Scenario);
+              }}
+            >
+              {(Object.keys(LIBELLES_SCENARIO) as Scenario[]).map((s) => (
+                <DropdownMenuRadioItem key={s} value={s}>
+                  {LIBELLES_SCENARIO[s]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem
           onSelect={() => {
             ouvrirAide(true);
@@ -252,6 +283,18 @@ function MenuCompte() {
         >
           <Keyboard aria-hidden="true" /> Raccourcis clavier
         </DropdownMenuItem>
+        {MODE_API ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                void deconnecter().finally(() => navigate({ to: "/connexion" }));
+              }}
+            >
+              <LogOut aria-hidden="true" /> Se déconnecter
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -185,6 +185,9 @@ export function GraphePlan({
         draggable: false,
         selectable: false,
         focusable: false,
+        // Nœud ni déplaçable ni sélectionnable : React Flow lui retire les événements de
+        // pointeur ; le bouton qu'il contient doit pourtant rester cliquable à la souris.
+        style: { pointerEvents: "all" },
       })),
       ...jalons
         .filter((j) => codesJalons.includes(j.code))
@@ -252,7 +255,7 @@ export function GraphePlan({
         nodeTypes={TYPES_NOEUDS}
         forceColorMode={sombre ? "dark" : "light"}
         fitView
-        fitViewOptions={{ padding: 0.08, minZoom: 0.72, maxZoom: 1 }}
+        fitViewOptions={{ padding: 0.12, minZoom: 0.72, maxZoom: 1 }}
         minZoom={0.2}
         maxZoom={1.6}
         nodesDraggable={false}

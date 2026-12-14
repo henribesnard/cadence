@@ -42,6 +42,7 @@ import {
 } from "@/composants/ui/dropdown-menu";
 import { useAgents, useProjet, useSession, useSessions } from "@/donnees/requetes";
 import type { Defaut, EtatSession, Passe } from "@/donnees/types";
+import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { cn } from "@/lib/utils";
 
@@ -133,14 +134,20 @@ export function ContenuFicheSession({
   if (!requete.data) return <SqueletteEcran />;
 
   const { session, passes } = requete.data;
-  const agent = agents.find((a) => a.id === session.modele_choisi?.agent_id);
+  // Branchée sur l'API, le choix du modèle n'est pas encore publié : celui de la dernière
+  // passe en tient lieu (suite proposée : exposer `modele_choisi` et sa raison).
+  const dernierePasse = passes.at(-1);
+  const agent =
+    agents.find((a) => a.id === session.modele_choisi?.agent_id) ??
+    (MODE_API ? agents.find((a) => a.id === dernierePasse?.agent_id) : undefined);
+  const modeleDernierePasse = MODE_API ? (dernierePasse?.modele ?? null) : null;
   const derniereRecette: Passe | undefined = [...passes].reverse().find((p) => p.verdict);
   const defauts =
     derniereRecette?.verdict?.valeur === "REFUSEE" ? derniereRecette.verdict.defauts : [];
   const debloque = toutes.filter((s) => s.dependances.includes(session.numero));
   const termine = ETATS_TERMINES.has(session.etat);
   const actionPrincipale = ACTION_PRINCIPALE[session.etat];
-  const nomFichier = session.branche.replace("session/", "");
+  const nomFichier = (session.branche ?? "").replace("session/", "");
   const urlDepot = `https://github.com/${projet?.depot ?? ""}`;
 
   const simuler = (texte: string) => {
@@ -214,16 +221,17 @@ export function ContenuFicheSession({
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
             Modèle choisi
           </p>
-          {agent ? (
+          {agent || modeleDernierePasse ? (
             <>
               <p className="mt-1 text-sm font-semibold">
-                {agent.libelle}{" "}
+                {agent?.libelle}{" "}
                 <span className="font-mono text-xs font-normal text-muted-foreground">
-                  {agent.modele}
+                  {agent?.modele ?? modeleDernierePasse}
                 </span>
               </p>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                {session.modele_choisi?.raison}
+                {session.modele_choisi?.raison ??
+                  (MODE_API ? "Modèle de la dernière passe." : null)}
               </p>
             </>
           ) : (
@@ -294,137 +302,144 @@ export function ContenuFicheSession({
             ) : null}
           </Section>
 
-          <Section titre="Fichiers et liens">
-            <ul className="space-y-1 text-sm">
-              {[
-                {
-                  icone: FileText,
-                  libelle: "Fichier de session",
-                  chemin: `sessions/${nomFichier}.md`,
-                },
-                {
-                  icone: FileText,
-                  libelle: "Fichier de recette",
-                  chemin: `sessions/${nomFichier}.recette.md`,
-                },
-                {
-                  icone: FileText,
-                  libelle: "Rapport de développement",
-                  chemin: `rapports/${nomFichier}.md`,
-                },
-                { icone: GitBranch, libelle: "Branche", chemin: session.branche },
-              ].map((l) => (
-                <li key={l.libelle}>
-                  <a
-                    href={`${urlDepot}/blob/main/${l.chemin}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-2 rounded-md p-1 hover:bg-accent"
-                  >
-                    <l.icone aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block">{l.libelle}</span>
-                      <span className="block truncate font-mono text-xs text-muted-foreground">
-                        {l.chemin}
+          {session.branche === null ? null : (
+            <Section titre="Fichiers et liens">
+              <ul className="space-y-1 text-sm">
+                {[
+                  {
+                    icone: FileText,
+                    libelle: "Fichier de session",
+                    chemin: `sessions/${nomFichier}.md`,
+                  },
+                  {
+                    icone: FileText,
+                    libelle: "Fichier de recette",
+                    chemin: `sessions/${nomFichier}.recette.md`,
+                  },
+                  {
+                    icone: FileText,
+                    libelle: "Rapport de développement",
+                    chemin: `rapports/${nomFichier}.md`,
+                  },
+                  { icone: GitBranch, libelle: "Branche", chemin: session.branche },
+                ].map((l) => (
+                  <li key={l.libelle}>
+                    <a
+                      href={`${urlDepot}/blob/main/${l.chemin}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 rounded-md p-1 hover:bg-accent"
+                    >
+                      <l.icone
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">{l.libelle}</span>
+                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                          {l.chemin}
+                        </span>
                       </span>
-                    </span>
-                    <ExternalLink
-                      aria-hidden="true"
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                    />
-                    <span className="sr-only"> (nouvel onglet)</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </Section>
+                      <ExternalLink
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="sr-only"> (nouvel onglet)</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
-          <Section titre="Actions">
-            <div className="flex flex-col gap-2">
-              {dansPanneau ? (
-                <Button asChild>
-                  <Link to="/sessions/$numero" params={{ numero: session.numero }}>
-                    Ouvrir la fiche complète
-                    <ArrowRight aria-hidden="true" />
-                  </Link>
+          {MODE_API ? null : (
+            <Section titre="Actions">
+              <div className="flex flex-col gap-2">
+                {dansPanneau ? (
+                  <Button asChild>
+                    <Link to="/sessions/$numero" params={{ numero: session.numero }}>
+                      Ouvrir la fiche complète
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button
+                  variant="outline"
+                  disabled={termine}
+                  onClick={() => {
+                    simuler("Relance demandée");
+                  }}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  Relancer la session
                 </Button>
-              ) : null}
-              <Button
-                variant="outline"
-                disabled={termine}
-                onClick={() => {
-                  simuler("Relance demandée");
-                }}
-              >
-                <RotateCcw aria-hidden="true" />
-                Relancer la session
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" disabled={termine}>
-                    <Shuffle aria-hidden="true" />
-                    Changer de modèle
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-64">
-                  <DropdownMenuLabel>Modèle pour les prochaines passes</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuRadioGroup
-                    value={session.modele_choisi?.agent_id ?? ""}
-                    onValueChange={(v) => {
-                      simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
-                    }}
-                  >
-                    {agents
-                      .filter((a) => !a.exclu)
-                      .map((a) => (
-                        <DropdownMenuRadioItem key={a.id} value={a.id}>
-                          {a.libelle}
-                        </DropdownMenuRadioItem>
-                      ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    disabled={termine}
-                  >
-                    <Ban aria-hidden="true" />
-                    Abandonner la session
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Abandonner la session {session.numero} ?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      La passe en cours sera arrêtée et la session retirée du plan.
-                      {debloque.length > 0
-                        ? ` Les sessions ${debloque.map((s) => s.numero).join(", ")} qui en dépendent resteront bloquées tant que le plan n'est pas modifié.`
-                        : ""}{" "}
-                      Cette action est consignée dans le journal.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Garder la session</AlertDialogCancel>
-                    <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      onClick={() => {
-                        simuler("Abandon demandé");
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" disabled={termine}>
+                      <Shuffle aria-hidden="true" />
+                      Changer de modèle
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-64">
+                    <DropdownMenuLabel>Modèle pour les prochaines passes</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuRadioGroup
+                      value={session.modele_choisi?.agent_id ?? ""}
+                      onValueChange={(v) => {
+                        simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
                       }}
                     >
-                      Abandonner
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-              <p role="status" className="text-xs text-muted-foreground">
-                {message}
-              </p>
-            </div>
-          </Section>
+                      {agents
+                        .filter((a) => !a.exclu)
+                        .map((a) => (
+                          <DropdownMenuRadioItem key={a.id} value={a.id}>
+                            {a.libelle}
+                          </DropdownMenuRadioItem>
+                        ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      disabled={termine}
+                    >
+                      <Ban aria-hidden="true" />
+                      Abandonner la session
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Abandonner la session {session.numero} ?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        La passe en cours sera arrêtée et la session retirée du plan.
+                        {debloque.length > 0
+                          ? ` Les sessions ${debloque.map((s) => s.numero).join(", ")} qui en dépendent resteront bloquées tant que le plan n'est pas modifié.`
+                          : ""}{" "}
+                        Cette action est consignée dans le journal.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Garder la session</AlertDialogCancel>
+                      <AlertDialogAction
+                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        onClick={() => {
+                          simuler("Abandon demandé");
+                        }}
+                      >
+                        Abandonner
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+                <p role="status" className="text-xs text-muted-foreground">
+                  {message}
+                </p>
+              </div>
+            </Section>
+          )}
         </div>
       </div>
     </div>
@@ -432,6 +447,6 @@ export function ContenuFicheSession({
 }
 
 export function EcranFicheSession() {
-  const { numero } = useParams({ from: "/sessions/$numero" });
+  const { numero } = useParams({ from: "/_app/sessions/$numero" });
   return <ContenuFicheSession numero={numero} />;
 }

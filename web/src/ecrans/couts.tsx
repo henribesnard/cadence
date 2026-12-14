@@ -86,7 +86,7 @@ export function EcranCouts() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Indicateur
           libelle="Ce mois-ci"
-          valeur={formaterEuros(p.cout_mois_eur)}
+          valeur={formaterEuros(p.cout_mois_eur ?? 0)}
           detail={`sur ${formaterEuros(p.budget_mensuel_eur, { arrondi: true })}`}
         />
         <Indicateur
@@ -182,7 +182,7 @@ export function EcranCouts() {
           <div className="space-y-5">
             <JaugeBudget
               libelle="Ce mois-ci"
-              consomme={p.cout_mois_eur}
+              consomme={p.cout_mois_eur ?? 0}
               plafond={p.budget_mensuel_eur}
               seuils={p.seuils_alerte_pct}
             />

@@ -123,7 +123,7 @@ export function BarreAvancement({
           <div
             key={e}
             className={cn(
-              "h-full first:rounded-l-full last:rounded-r-full",
+              "h-full transition-[width] duration-200 first:rounded-l-full last:rounded-r-full",
               ETATS[e].classePlein,
               e === "ABANDONNEE" && "opacity-50",
             )}

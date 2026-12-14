@@ -115,6 +115,17 @@ Lancer l'API en local (après `make infra-up` et `make migrer`) :
 3. Autoriser son compte : `uv run cadence-utilisateur ajouter <login-github> --role ADMIN`.
 4. `make api` (port 8000), puis ouvrir <http://127.0.0.1:8000/auth/connexion> ; à la première connexion, `POST /auth/second-facteur/inscription` donne le secret à enregistrer dans une application TOTP. Documentation interactive : <http://127.0.0.1:8000/docs>.
 
+## Interface branchée sur l'API (session 11)
+
+La vue d'ensemble, le plan et la connexion lisent l'API réelle quand l'interface est construite avec `VITE_API_URL=/api` (voir `web/README.md`). Les essais de bout en bout tournent contre un backend de test (`backend/tests/aides/serveur_e2e.py`) : vraie API et vraie base, identité GitHub et pilotage Temporal remplacés comme dans les tests d'intégration de l'API, base `cadence_e2e` recréée et jeu `cadence-demo` chargé à chaque lancement.
+
+```bash
+cd backend && make infra-up             # PostgreSQL suffit
+cd ../web && pnpm test:e2e:api          # lance le backend de test et l'interface, puis Playwright
+# déclencher à la main une transition vue en direct par l'interface :
+cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
+```
+
 ## Contrôles après passe
 
 Après chaque passe de développement, de correction ou de mise à jour, l'activité `controler_passe` relit la PR et rend un résultat par contrôle (réussi ou échec, motif) : zones déclarées, plan et journal (RG-09), nombre de tests de l'artefact JUnit `junit` de la CI (RG-08), secrets (gitleaks), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme à `rapports/MODELE.md`. Le bilan est enregistré dans le journal (`passe.controles`) ; un secret ou une vulnérabilité critique bloque la session et ouvre une escalade Sécurité. Choix et limites : [`adr/0013-controles-apres-passe.md`](adr/0013-controles-apres-passe.md).

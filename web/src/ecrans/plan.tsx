@@ -45,9 +45,9 @@ function ListePlan({
   return (
     <div className="space-y-5">
       {phases.map((phase) => (
-        <section key={phase} aria-label={`Phase ${phase}`}>
+        <section key={phase} aria-label={phase ? `Phase ${phase}` : "Sessions du plan"}>
           <h2 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {phase}
+            {phase || "Sessions"}
           </h2>
           <ul className="overflow-hidden rounded-xl border bg-card">
             {sessions
@@ -126,7 +126,7 @@ function Legende({ etats }: { etats: EtatSession[] }) {
 export function EcranPlan() {
   const { data: sessions, isError, refetch } = useSessions();
   const { data: jalons = [] } = useJalons();
-  const recherche = useSearch({ from: "/plan" });
+  const recherche = useSearch({ from: "/_app/plan" });
   const navigate = useNavigate({ from: "/plan" });
   const [vue, setVue] = useState<"graphe" | "liste">(vueParDefaut);
   const [filtre, setFiltre] = useState<FiltrePlan>("tout");
@@ -156,7 +156,9 @@ export function EcranPlan() {
   }
   if (!sessions) return <SqueletteEcran />;
 
-  const etatsPresents = ORDRE_AVANCEMENT.filter((e) => sessions.some((s) => s.etat === e));
+  // Légende fixe (tous les états) : une transition reçue en direct ne la fait pas changer de
+  // largeur ni de nombre de lignes, donc le graphe ne se décale pas (docs/DESIGN.md, principe 5).
+  const etatsLegende = ORDRE_AVANCEMENT;
   const sessionOuverte = recherche.session
     ? sessions.find((s) => s.numero === recherche.session)
     : undefined;
@@ -233,7 +235,7 @@ export function EcranPlan() {
                 </button>
               ))}
             </div>
-            <Legende etats={etatsPresents} />
+            <Legende etats={etatsLegende} />
           </div>
 
           {vue === "graphe" ? (
@@ -260,7 +262,7 @@ export function EcranPlan() {
         ouvert={Boolean(sessionOuverte)}
         onFermer={() => void navigate({ search: {} })}
         titre={sessionOuverte ? `${sessionOuverte.numero} · ${sessionOuverte.nom}` : ""}
-        description={sessionOuverte?.phase}
+        description={sessionOuverte?.phase || undefined}
       >
         {sessionOuverte ? <ContenuFicheSession numero={sessionOuverte.numero} dansPanneau /> : null}
       </PanneauLateral>

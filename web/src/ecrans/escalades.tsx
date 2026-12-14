@@ -2,7 +2,7 @@ import { CircleCheck, FileText, History } from "lucide-react";
 
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { BadgeCategorie, CarteEscalade } from "@/composants/metier/escalades";
-import { estEnRetard } from "@/lib/escalades";
+import { parUrgence } from "@/lib/escalades";
 import { EtatErreur, EtatVide, SqueletteCartes } from "@/composants/metier/etats-ecran";
 import { DateRelative } from "@/composants/metier/valeurs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/composants/ui/tabs";
@@ -23,12 +23,7 @@ function nomDecision(e: Escalade): string {
 
 export function EcranEscalades() {
   const { data, isError, refetch } = useEscalades();
-  const ouvertes = (data ?? [])
-    .filter((e) => e.etat === "OUVERTE")
-    .sort(
-      (a, b) =>
-        Number(estEnRetard(b)) - Number(estEnRetard(a)) || a.echeance.localeCompare(b.echeance),
-    );
+  const ouvertes = (data ?? []).filter((e) => e.etat === "OUVERTE").sort(parUrgence);
   const historique = (data ?? [])
     .filter((e) => e.etat !== "OUVERTE")
     .sort((a, b) => (b.repondu_le ?? "").localeCompare(a.repondu_le ?? ""));

@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
-import { estEnRetard } from "@/lib/escalades";
+import { parUrgence } from "@/lib/escalades";
 import {
   EtatErreur,
   EtatVide,
@@ -26,10 +27,18 @@ import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { calculerAvancement, cheminCritique } from "@/lib/plan";
 
-function parUrgence(a: Escalade, b: Escalade): number {
-  const ra = estEnRetard(a) ? 0 : 1;
-  const rb = estEnRetard(b) ? 0 : 1;
-  return ra - rb || a.echeance.localeCompare(b.echeance);
+/** Durée d'une passe en cours, recalculée toutes les 15 s (sans relire l'API). */
+function DureeEnDirect({ debut }: { debut: string }) {
+  const [, battre] = useState(0);
+  useEffect(() => {
+    const minuterie = setInterval(() => {
+      battre((n) => n + 1);
+    }, 15_000);
+    return () => {
+      clearInterval(minuterie);
+    };
+  }, []);
+  return <>{debut ? dureeEntre(debut, null) : "—"}</>;
 }
 
 function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
@@ -208,12 +217,14 @@ export function EcranVueEnsemble() {
           }
         >
           <div className="space-y-5">
-            <JaugeBudget
-              libelle="Ce mois-ci"
-              consomme={p.cout_mois_eur}
-              plafond={p.budget_mensuel_eur}
-              seuils={p.seuils_alerte_pct}
-            />
+            {p.cout_mois_eur === null ? null : (
+              <JaugeBudget
+                libelle="Ce mois-ci"
+                consomme={p.cout_mois_eur}
+                plafond={p.budget_mensuel_eur}
+                seuils={p.seuils_alerte_pct}
+              />
+            )}
             <JaugeBudget
               libelle="Total du projet"
               consomme={p.cout_engage_eur}
@@ -254,16 +265,31 @@ export function EcranVueEnsemble() {
                         {session?.nom}
                       </Link>
                       <p className="truncate text-xs text-muted-foreground">
-                        {LIBELLES_TYPE_PASSE[x.type]} · {agent?.libelle} ·{" "}
-                        <span className="font-mono">{agent?.modele}</span>
+                        {LIBELLES_TYPE_PASSE[x.type]}
+                        {agent ? ` · ${agent.libelle}` : ""}
+                        {(x.modele ?? agent?.modele) ? (
+                          <>
+                            {" · "}
+                            <span className="font-mono">{x.modele ?? agent?.modele}</span>
+                          </>
+                        ) : null}
                       </p>
                     </div>
                     <div className="flex items-center gap-4 text-sm">
                       {session ? <BadgeEtat etat={session.etat} taille="sm" /> : null}
                       <span className="chiffres w-16 text-right" title="Durée depuis le début">
-                        {dureeEntre(x.debut, null)}
+                        <DureeEnDirect debut={x.debut} />
                       </span>
-                      <Montant eur={x.cout_eur} className="w-16 text-right font-medium" />
+                      {x.cout_eur === null ? (
+                        <span
+                          className="w-16 text-right text-xs text-muted-foreground"
+                          title="Le coût est mesuré à la clôture de la passe"
+                        >
+                          À mesurer
+                        </span>
+                      ) : (
+                        <Montant eur={x.cout_eur} className="w-16 text-right font-medium" />
+                      )}
                     </div>
                   </li>
                 );
