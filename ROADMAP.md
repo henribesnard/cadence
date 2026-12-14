@@ -53,7 +53,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #18 |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #20 |
-| 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase C — GitHub et bac à sable (sessions 14 à 16)
@@ -240,6 +240,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-14 08:38 | Correction n° 1 | Claude Code / CLOUD | e198024, 42ed2db, edfa614, #20 | terminée | D1 corrigé : `onlineManager` de TanStack Query (requêtes et flux SSE en échec, sonde `/sante`), bandeau « Connexion au serveur perdue / rétablie », flux SSE rouvert au retour, `errorComponent` et `pendingComponent` de TanStack Router en français avec « Réessayer » et reprise automatique ; tests Playwright qui arrêtent puis relancent l'API (page ouverte, rechargement). R1, R3, R4 traitées ; R2, R5, R6 en suites. Vitest 84, Playwright 59 + 26 (×3), CI 7/7. | [rapport](rapports/11-ecrans-vue-plan.md) |
 | 2 | 2026-12-14 09:05 | Recette n° 2 | Claude Code / CLOUD | #20 (edfa614), ea1de24 | VALIDÉE AVEC RÉSERVES | D1 corrigé, vérifié en arrêtant et relançant réellement l'API : bandeau « Connexion au serveur perdue » (~8 s) puis « rétablie » (2,8 s) sans rechargement, flux SSE rouvert ; au rechargement, écran « Cadence ne répond pas » en français avec « Réessayer » et reprise automatique (6,3 s) ; axe-core 0 violation (clair et sombre), 390 px sans débordement ; mode maquettes `?erreur=1` intact. R1, R3, R4 levées ; R2, R5, R6 acceptées en suites. Vitest 84, Playwright 59 + 26, backend 1031 + 54, CI 7/7 (integration relancée : échec `moteur_neutre` aussi présent sur `main`, traité par #21). Nouvelles réserves mineures R7 (délai de la sonde ~10 s), R8 (bandeau sur le contenu à 390 px). | [rapport](rapports/11-ecrans-vue-plan.recette.md) |
 | — | 2026-12-14 09:45 | Fusion | Claude Code / CLOUD (agent de recette) | #20 → 680e975 (squash) | fusionnée | PR #20 fusionnée ; session 12 débloquée. Suites : R2 (réponse aux escalades, S-12), R5 (sessions avec dépendances en un appel), R6 (pile Temporal réelle, S-24), R7, R8 ; champs d'API manquants (coût du mois, coût en direct, modèle choisi, phase, `ordre=desc`) ; cadrage des grands plans ; Caddy `/api` (S-27) ; supprimer la branche `captures/11-ecrans-vue-plan`. | [rapport](rapports/11-ecrans-vue-plan.recette.md) |
+
+### S-12 — Écrans branchés : sessions, escalades et journal
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-14 13:29 | Développement | Claude Code / CLOUD | | en cours | | |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
