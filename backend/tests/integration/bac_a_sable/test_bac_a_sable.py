@@ -497,6 +497,8 @@ async def test_delai_depasse(banc: Banc, image_python: str) -> None:
     resultat = await banc.runner().executer(o)
     assert resultat.delai_depasse is True
     assert resultat.code_sortie == 137
+    # Le SIGKILL vient du runner (délai), pas du noyau : ce n'est pas un dépassement de mémoire.
+    assert resultat.memoire_depassee is False
     assert ressources_restantes(banc, o.passe_id) == []
 
 

@@ -22,6 +22,7 @@ from cadence.bac_a_sable.runner import (
     Runner,
     SecretInjecte,
     _date_docker,
+    memoire_depassee,
     verifier_montages,
 )
 from cadence.config import ConfigurationInvalide
@@ -178,3 +179,24 @@ def test_configuration_lue_dans_le_processus(monkeypatch: pytest.MonkeyPatch) ->
 def test_configuration_invalide_nommee(variable: str, valeur: str) -> None:
     with pytest.raises(ConfigurationInvalide, match=variable):
         charger_configuration_bac_a_sable({variable: valeur})
+
+
+@pytest.mark.parametrize(
+    ("etat", "delai_depasse", "attendu"),
+    [
+        # Docker a reçu l'événement OOM de containerd : le drapeau fait foi.
+        ({"OOMKilled": True, "ExitCode": 137, "Running": False}, False, True),
+        ({"OOMKilled": True, "ExitCode": 1, "Running": False}, False, True),
+        # Événement OOM manqué (cgroup v2) : le SIGKILL du noyau (137) suffit.
+        ({"OOMKilled": False, "ExitCode": 137, "Running": False}, False, True),
+        ({"ExitCode": 137}, False, True),
+        # SIGKILL envoyé par le runner au délai dépassé : pas un dépassement de mémoire.
+        ({"OOMKilled": False, "ExitCode": 137, "Running": False}, True, False),
+        # Sorties ordinaires et conteneur encore en cours.
+        ({"OOMKilled": False, "ExitCode": 0, "Running": False}, False, False),
+        ({"OOMKilled": False, "ExitCode": 143, "Running": False}, False, False),
+        ({"OOMKilled": False, "ExitCode": 137, "Running": True}, False, False),
+    ],
+)
+def test_memoire_depassee(etat: dict[str, object], delai_depasse: bool, attendu: bool) -> None:
+    assert memoire_depassee(etat, delai_depasse) is attendu

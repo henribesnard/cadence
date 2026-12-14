@@ -16,11 +16,12 @@ from typing import Any
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from aides.passerelle import SEL_ESSAI, AgentConsommateur, FaussePasserelle
 from aides.pilotage import Banc, SessionJouet, creer_projet, evenements, passes
-from cadence.adaptateurs.interface import OrdreDePasse
+from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
@@ -32,7 +33,7 @@ from cadence.pilotage.activites_passerelle import (
     ActivitesPasserelle,
     MesureIncomplete,
 )
-from cadence.pilotage.regles import id_session
+from cadence.pilotage.regles import id_passe, id_session
 from cadence.pilotage.types import ClePasse, LectureMesure
 
 D = Decimal
@@ -250,6 +251,65 @@ async def test_cle_revoquee_a_l_abandon_pendant_la_passe(
     assert passerelle.alias_actifs() == []
     assert passerelle.revocations == [alias_cle(passe.id)]
     assert passe.cout_eur == D("0.3000")
+
+
+async def passe_close(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    projet_id: uuid.UUID,
+    numero: int = 1,
+) -> None:
+    """Attend que la passe `numero` de 01 soit close, en faisant avancer le temps simulé
+    (minuterie de mesure de la passerelle pendant le nettoyage)."""
+    async with asyncio.timeout(DELAI_MAX):
+        while not any(
+            p.numero == numero and p.etat != "EN_COURS"
+            for _, p in await passes(fabrique, projet_id)
+        ):
+            await env.sleep(timedelta(seconds=30))
+            await asyncio.sleep(0.05)
+
+
+async def test_annulation_pendant_le_demarrage_de_l_agent_rien_ne_survit(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Annulation reçue pendant `demarrer_passe` : le démarrage va à son terme (abrité par
+    `asyncio.shield`), puis l'agent est arrêté, la passe close `ANNULEE` et la clé révoquée.
+
+    Sans abri, l'annulation sortait aussitôt du workflow : agent lancé ensuite et jamais
+    arrêté, passe laissée `EN_COURS`.
+    """
+    projet_id, organisation = await projet_avec_acces(fabrique)
+    en_cours, liberer = asyncio.Event(), asyncio.Event()
+    banc: Banc
+
+    @activity.defn(name="demarrer_passe")
+    async def demarrer_lent(adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
+        if ordre.session_numero == "01" and not en_cours.is_set():
+            en_cours.set()
+            await asyncio.wait_for(liberer.wait(), DELAI_MAX)
+        assert banc.agent is not None
+        return await banc.agent.demarrer(ordre)
+
+    banc, passerelle, _ = banc_passerelle(env, fabrique)
+    banc.remplacements = (demarrer_lent,)
+    async with banc.worker():
+        projet = await banc.demarrer(projet_id, organisation)
+        await asyncio.wait_for(en_cours.wait(), DELAI_MAX)
+        handle_passe = env.client.get_workflow_handle(id_passe(projet_id, "01", 1))
+        await handle_passe.cancel()
+        await asyncio.sleep(0.5)  # la demande d'annulation arrive pendant le démarrage
+        liberer.set()
+        await passe_close(env, fabrique, projet_id)
+        # La session compte la passe en échec technique et la relance : le projet aboutit.
+        bilan = await asyncio.wait_for(projet.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    premiere = next(p for _, p in await passes(fabrique, projet_id) if p.numero == 1)
+    assert premiere.etat == "ANNULEE"
+    assert banc.adaptateur.passes[premiere.id].annulee
+    assert alias_cle(premiere.id) in passerelle.revocations
+    assert passerelle.alias_actifs() == []
 
 
 async def test_creation_de_cle_refusee_passe_en_echec(

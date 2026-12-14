@@ -233,3 +233,60 @@ def test_proprietes_de_l_ordonnancement(
     for i, s in enumerate(nouvelles):
         for autre in nouvelles[i + 1 :]:
             assert not zones_se_recouvrent(s.fichiers, autre.fichiers)
+
+
+def test_session_a_estimer_garde_son_creneau() -> None:
+    """§ 2.4 : une session prioritaire pas encore estimée (prévision changée pendant le tour)
+    garde son créneau ; une session moins prioritaire ne le prend pas.
+
+    Cas de l'instabilité de `test_budgets` (S-08) : 01 vient de finir son développement et
+    attend sa recette, 02 est `PRETE`, un seul créneau.
+    """
+    sessions = [
+        SessionPlan("01", Etat.EN_RECETTE, cout_estime_passe_eur=None),
+        SessionPlan("02", Etat.PRETE, cout_estime_passe_eur=Decimal("0.10")),
+    ]
+    decision = ordonnancer(sessions, contexte(parallelisme_max=1))
+    assert decision.lancements == ()
+    assert decision.a_estimer == ("01",)
+    # Au tour suivant, avec son estimation, 01 part.
+    estimee = [
+        SessionPlan("01", Etat.EN_RECETTE, cout_estime_passe_eur=Decimal("0.10")),
+        sessions[1],
+    ]
+    assert ordonnancer(estimee, contexte(parallelisme_max=1)).lancements == ("01",)
+
+
+def test_session_a_estimer_garde_sa_zone() -> None:
+    sessions = [
+        SessionPlan("01", Etat.PRETE, fichiers=("src/a/**",), cout_estime_passe_eur=None),
+        SessionPlan("02", Etat.PRETE, fichiers=("src/a/b.py",)),
+        SessionPlan("03", Etat.PRETE, fichiers=("src/c/**",)),
+    ]
+    decision = ordonnancer(sessions, contexte())
+    assert decision.a_estimer == ("01",)
+    assert decision.lancements == ("03",)
+
+
+@given(
+    st.lists(
+        st.builds(
+            SessionPlan,
+            numero=st.sampled_from([f"{n:02d}" for n in range(8)]),
+            etat=ETATS,
+            passe_en_cours=st.booleans(),
+            cout_estime_passe_eur=st.none() | st.decimals(0, 5, places=2),
+        ),
+        max_size=8,
+        unique_by=lambda s: s.numero,
+    ),
+    st.integers(1, 4),
+)
+def test_proprietes_priorite_avec_sessions_a_estimer(
+    sessions: list[SessionPlan], parallelisme: int
+) -> None:
+    """Les sessions à estimer comptent dans les créneaux : lancements et attentes
+    d'estimation n'en prennent jamais plus qu'il n'y en a de libres."""
+    decision = ordonnancer(sessions, contexte(parallelisme_max=parallelisme))
+    en_cours = sum(1 for s in sessions if s.passe_en_cours)
+    assert len(decision.lancements) + len(decision.a_estimer) <= max(0, parallelisme - en_cours)
