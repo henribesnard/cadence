@@ -101,7 +101,14 @@ export function CartePasse({
               <span className="font-normal text-muted-foreground">· passe {passe.numero}</span>
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {agent?.libelle ?? "Agent inconnu"}
+              {agent ? (
+                <>
+                  {agent.libelle}
+                  {passe.modele ? <span className="font-mono"> · {passe.modele}</span> : null}
+                </>
+              ) : (
+                (passe.modele ?? "Agent non renseigné")
+              )}
             </p>
           </div>
         </div>

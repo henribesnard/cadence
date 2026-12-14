@@ -236,7 +236,9 @@ export function ContenuFicheSession({
             </>
           ) : (
             <p className="mt-1 text-sm text-muted-foreground">
-              Choisi automatiquement au lancement de la première passe.
+              {passes.length > 0
+                ? "Non renseigné pour les passes enregistrées."
+                : "Choisi automatiquement au lancement de la première passe."}
             </p>
           )}
         </div>

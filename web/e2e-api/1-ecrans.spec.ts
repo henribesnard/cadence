@@ -45,7 +45,9 @@ for (const theme of THEMES) {
           await sansDebordement(page);
           await page.screenshot({
             path: `captures/api/${ecran.id}--${theme.id}--${taille.largeur}.png`,
-            fullPage: true,
+            // Panneau ouvert : capture de la fenêtre (une capture pleine page mêlerait le
+            // panneau fixe et la page dessous).
+            fullPage: !ecran.chemin.includes("session="),
             animations: "disabled",
           });
         });
