@@ -18,6 +18,7 @@ from cadence.domaine.etats.actions import (
     CreerEscalade,
     EnregistrerSuitesProposees,
     EscaladerAlerteSecurite,
+    EscaladerAucunModele,
     EscaladerDemandeAgent,
     Fusionner,
     InvaliderRecette,
@@ -30,6 +31,7 @@ from cadence.domaine.etats.actions import (
 from cadence.domaine.etats.evenements import (
     EVENEMENTS_FIN_DE_PASSE,
     Abandon,
+    AucunModele,
     BlocageDemande,
     ConditionsFusionEvaluees,
     CreneauLibre,
@@ -333,6 +335,19 @@ def _echecs(
     ]
 
 
+def _aucun_modele_ligne(source: Etat) -> Transition:
+    """Aucun modèle pour la passe à lancer (session 21) : blocage et escalade dédiée."""
+    return _t(
+        source,
+        AucunModele,
+        "blocage",
+        _aucune_passe,
+        Etat.BLOQUEE,
+        (EscaladerAucunModele(),),
+        (Effet.MEMORISER_ETAT,),
+    )
+
+
 def _lancement_refuse_ligne(source: Etat) -> Transition:
     return _t(source, CreneauLibre, "lancement-refuse", _lancement_refuse, source)
 
@@ -404,6 +419,7 @@ TABLE: tuple[Transition, ...] = (
         _PR, CreneauLibre, "lancement", _lancement_ok, _DEV, (LancerPasse(TypePasse.DEVELOPPEMENT),)
     ),
     _lancement_refuse_ligne(_PR),
+    _aucun_modele_ligne(_PR),
     *_sorties_communes(_PR, passe_possible=False),
     # EN_DEVELOPPEMENT — passe en cours
     _t(
@@ -457,6 +473,7 @@ TABLE: tuple[Transition, ...] = (
     _t(_DEV, CreneauLibre, "relance", _relance(False), _DEV, (RelancerPasse(False),)),
     _t(_DEV, CreneauLibre, "relance-autre-agent", _relance(True), _DEV, (RelancerPasse(True),)),
     _lancement_refuse_ligne(_DEV),
+    _aucun_modele_ligne(_DEV),
     *_sorties_communes(_DEV, passe_possible=True),
     # EN_RECETTE — passe de recette en cours
     _t(
@@ -526,6 +543,7 @@ TABLE: tuple[Transition, ...] = (
     _t(_REC, CreneauLibre, "relance", _relance(False), _REC, (RelancerPasse(False),)),
     _t(_REC, CreneauLibre, "relance-autre-agent", _relance(True), _REC, (RelancerPasse(True),)),
     _lancement_refuse_ligne(_REC),
+    _aucun_modele_ligne(_REC),
     *_sorties_communes(_REC, passe_possible=True),
     # A_CORRIGER — RG-05
     _t(
@@ -541,6 +559,7 @@ TABLE: tuple[Transition, ...] = (
         (Effet.MEMORISER_ETAT,),
     ),
     _lancement_refuse_ligne(_COR),
+    _aucun_modele_ligne(_COR),
     *_sorties_communes(_COR, passe_possible=False),
     # A_FUSIONNER — RG-04
     _t(
