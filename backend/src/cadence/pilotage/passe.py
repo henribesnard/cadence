@@ -7,7 +7,8 @@ Déroulé :
    worker ne relance pas l'agent) ;
 2. l'observe par l'activité `suivre_passe` (battements de cœur) entrecoupée de minuteries
    durables, jusqu'à la fin ou jusqu'au délai maximal (RG-06) ;
-3. au délai dépassé, ou si le workflow est annulé (abandon, blocage), annule l'agent ;
+3. au délai dépassé, ou si le workflow est annulé (abandon, blocage, fermeture de la
+   session : `parent_close_policy=REQUEST_CANCEL`), annule l'agent ;
 4. lit le résultat de l'agent et les faits du dépôt, fait les contrôles après passe
    (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16), puis clôt la
    passe en base (`clore_passe`, avec l'événement `passe.terminee` et la ligne `cout`).
@@ -21,6 +22,12 @@ Plafond de passe (`spec` § 4.4) : quand il est réglé, le coût déjà dépens
 chaque observation (`cout_courant_passe`) ; une passe qui le dépasse est arrêtée net et
 comptée en échec. Une passe qui ne le dépasse qu'à sa fin est aussi en échec.
 
+Annulation (`spec` § 3.4, réserve R1 de la recette S-19) : quelle que soit la phase où
+elle arrive, la passe ouverte est close `ANNULEE`, l'agent lancé est arrêté et la clé
+révoquée. Les activités qui créent quelque chose (passe en base, clé, conteneur, clôture)
+sont abritées par `asyncio.shield` (mécanisme documenté du SDK) : une annulation reçue
+pendant l'une d'elles attend sa fin, pour que le nettoyage connaisse ce qu'elle a créé.
+
 Le workflow ne décide rien : il rend une `IssuePasse` que `SessionWorkflow` traduit en
 événement de la machine à états. Aucune horloge, aucun aléa, aucune entrée-sortie hors
 activités : `workflow.now()` et les minuteries de Temporal seulement.
@@ -28,13 +35,14 @@ activités : `workflow.now()` et les minuteries de Temporal seulement.
 
 import asyncio
 import dataclasses
+from collections.abc import Awaitable
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError
+from temporalio.exceptions import ActivityError, is_cancelled_exception
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
@@ -63,6 +71,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.prompts.gabarits import PromptRendu
 
+_T = TypeVar("_T")
+
 COURTE = timedelta(minutes=1)
 """Durée maximale d'une tentative d'activité courte (base, dépôt, appel d'adaptateur)."""
 
@@ -90,10 +100,28 @@ class PasseWorkflow:
         self._cle_revoquee = False
         self._revoquee_le: datetime | None = None
         self._mesure: MesurePasserelle | None = None
+        self._ouverte = False
+        """La passe est consignée en base (`ouvrir_passe`) : elle doit être close."""
+        self._close = False
+        self._poignee: PoigneePasse | None = None
+        """Agent lancé (`demarrer_passe`) : il doit être arrêté si la passe est annulée."""
 
     def _nouvel_id(self) -> Any:
         self._sequence += 1
         return nouvel_id(self._sequence)
+
+    @staticmethod
+    async def _abriter(operation: Awaitable[_T]) -> _T:
+        """Mène `operation` à son terme même si le workflow est annulé pendant qu'elle tourne.
+
+        L'annulation est ensuite relevée telle quelle : le nettoyage la traite.
+        """
+        tache = asyncio.ensure_future(operation)
+        try:
+            return await asyncio.shield(tache)
+        except asyncio.CancelledError:
+            await tache
+            raise
 
     @workflow.query(name="etat")
     def etat(self) -> EtatPasse:
@@ -101,7 +129,6 @@ class PasseWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreePasse) -> IssuePasse:
-        reglages = entree.reglages
         rendu: PromptRendu = await workflow.execute_activity(
             "rendre_prompt",
             DemandePrompt(
@@ -124,6 +151,23 @@ class PasseWorkflow:
         )
         ordre = dataclasses.replace(entree.ordre, prompt=rendu.texte)
         entree = dataclasses.replace(entree, ordre=ordre)
+        try:
+            await self._abriter(self._ouvrir(entree, rendu))
+            return await self._apres_ouverture(entree)
+        except BaseException as erreur:
+            # Abandon, blocage ou fermeture de la session : rien ne survit à la passe. Une
+            # annulation reçue pendant une activité remonte en `ActivityError` (cause
+            # `CancelledError`) : `is_cancelled_exception` du SDK reconnaît toutes les formes.
+            if is_cancelled_exception(erreur):
+                await self._nettoyer_annulation(entree)
+            raise
+        finally:
+            # Révocation garantie, même sur une erreur imprévue (la clôture l'a déjà faite
+            # dans tous les cas prévus) : la clé ne survit jamais à sa passe.
+            await self._revoquer(entree)
+
+    async def _ouvrir(self, entree: EntreePasse, rendu: PromptRendu) -> None:
+        ordre = entree.ordre
         await workflow.execute_activity(
             "ouvrir_passe",
             OuverturePasse(
@@ -145,6 +189,49 @@ class PasseWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        self._ouverte = True
+
+    async def _ouvrir_cle(self, entree: EntreePasse) -> ClePasse | None:
+        ordre = entree.ordre
+        self._cle = await workflow.execute_activity(
+            "ouvrir_cle_passe",
+            DemandeClePasse(
+                passe_id=ordre.passe_id,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                session_numero=ordre.session_numero,
+                modele=ordre.modele or ordre.agent,
+                budget_eur=budget_cle(entree.plafond_passe_eur, entree.marge_eur),
+                duree_max=entree.reglages.duree_max_passe,
+                instant=workflow.now(),
+                evenement_id=self._nouvel_id(),
+            ),
+            result_type=ClePasse | None,  # type: ignore[arg-type]
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        return self._cle
+
+    async def _demarrer(self, entree: EntreePasse) -> PoigneePasse:
+        self._poignee = await workflow.execute_activity(
+            "demarrer_passe",
+            args=[entree.adaptateur, entree.ordre],
+            result_type=PoigneePasse,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        return self._poignee
+
+    async def _nettoyer_annulation(self, entree: EntreePasse) -> None:
+        """Après une annulation : agent arrêté, passe close `ANNULEE` (clé révoquée ensuite)."""
+        if self._poignee is not None and not self._close:
+            await self._annuler(self._poignee)
+        if self._ouverte and not self._close:
+            await self._clore(entree, "ANNULEE", None, "passe arrêtée par l'Orchestrateur")
+
+    async def _apres_ouverture(self, entree: EntreePasse) -> IssuePasse:
+        """Clé de la passerelle, lancement et suivi de l'agent, clôture."""
+        ordre = entree.ordre
         # Tête de la branche avant que l'agent ne pousse : les fichiers de la passe sont le
         # diff depuis elle (GitHub ; le faux dépôt marque lui-même les commits de sa passe).
         tete_avant: str | None = await workflow.execute_activity(
@@ -155,23 +242,7 @@ class PasseWorkflow:
             retry_policy=RELANCES,
         )
         try:
-            self._cle = await workflow.execute_activity(
-                "ouvrir_cle_passe",
-                DemandeClePasse(
-                    passe_id=ordre.passe_id,
-                    projet_id=entree.projet_id,
-                    organisation_id=entree.organisation_id,
-                    session_numero=ordre.session_numero,
-                    modele=ordre.modele or ordre.agent,
-                    budget_eur=budget_cle(entree.plafond_passe_eur, entree.marge_eur),
-                    duree_max=reglages.duree_max_passe,
-                    instant=workflow.now(),
-                    evenement_id=self._nouvel_id(),
-                ),
-                result_type=ClePasse | None,  # type: ignore[arg-type]
-                start_to_close_timeout=COURTE,
-                retry_policy=RELANCES,
-            )
+            await self._abriter(self._ouvrir_cle(entree))
         except ActivityError as erreur:
             motif = f"clé de la passerelle LLM refusée : {erreur.cause or erreur}"
             await self._clore(entree, "ECHEC", None, motif)
@@ -181,30 +252,14 @@ class PasseWorkflow:
             # Le moteur neutre (session 19) appelle la passerelle sous ce nom de modèle.
             ordre = dataclasses.replace(ordre, modele_passerelle=self._cle.modele_passerelle)
             entree = dataclasses.replace(entree, ordre=ordre)
-        try:
-            return await self._executer(entree, tete_avant)
-        finally:
-            # Révocation garantie, même sur une erreur imprévue (la clôture l'a déjà faite
-            # dans tous les cas prévus) : la clé ne survit jamais à sa passe.
-            await self._revoquer(entree)
+        return await self._executer(entree, tete_avant)
 
     async def _executer(self, entree: EntreePasse, tete_avant: str | None) -> IssuePasse:
         """Lance l'agent, le suit et clôt la passe (après l'ouverture de sa clé)."""
         ordre, reglages = entree.ordre, entree.reglages
-        poignee: PoigneePasse = await workflow.execute_activity(
-            "demarrer_passe",
-            args=[entree.adaptateur, ordre],
-            result_type=PoigneePasse,
-            start_to_close_timeout=COURTE,
-            retry_policy=RELANCES,
-        )
-        try:
-            etat = await self._suivre(poignee, entree)
-        except asyncio.CancelledError:
-            # Abandon ou blocage : on arrête l'agent avant de rendre la main.
-            await self._annuler(poignee)
-            await self._clore(entree, "ANNULEE", None, "passe arrêtée par l'Orchestrateur")
-            raise
+        poignee = await self._abriter(self._demarrer(entree))
+        # Une annulation pendant le suivi ou la suite est traitée par `run`.
+        etat = await self._suivre(poignee, entree)
         if self._depense is not None:
             await self._annuler(poignee)
             motif = self._motif_plafond(self._depense, entree)
@@ -274,24 +329,32 @@ class PasseWorkflow:
         reglages = entree.reglages
         echeance = workflow.now() + reglages.duree_max_passe
         while True:
-            etat: EtatPasse = await workflow.execute_activity(
-                "suivre_passe",
-                SuiviPasse(poignee, reglages.fenetre_suivi),
-                result_type=EtatPasse,
-                start_to_close_timeout=reglages.fenetre_suivi + COURTE,
-                heartbeat_timeout=reglages.battement_max,
-                retry_policy=RELANCES,
+            # Les observations sont abritées : une annulation attend la fin de l'observation
+            # en cours (au plus `fenetre_suivi`) au lieu d'annuler l'activité. Aucune demande
+            # d'annulation ne croise ainsi une activité qui vient de finir (refusée en
+            # `ACTIVITY_UNKNOWN` par le serveur de test).
+            etat: EtatPasse = await self._abriter(
+                workflow.execute_activity(
+                    "suivre_passe",
+                    SuiviPasse(poignee, reglages.fenetre_suivi),
+                    result_type=EtatPasse,
+                    start_to_close_timeout=reglages.fenetre_suivi + COURTE,
+                    heartbeat_timeout=reglages.battement_max,
+                    retry_policy=RELANCES,
+                )
             )
             if etat is not EtatPasse.EN_COURS:
                 return etat
             if entree.plafond_passe_eur is not None:
                 # Avec une clé, la dépense est celle que compte la passerelle LLM.
-                depense: Decimal | None = await workflow.execute_activity(
-                    "depense_cle_passe" if self._cle is not None else "cout_courant_passe",
-                    self._cle if self._cle is not None else poignee,
-                    result_type=Decimal | None,  # type: ignore[arg-type]
-                    start_to_close_timeout=COURTE,
-                    retry_policy=RELANCES,
+                depense: Decimal | None = await self._abriter(
+                    workflow.execute_activity(
+                        "depense_cle_passe" if self._cle is not None else "cout_courant_passe",
+                        self._cle if self._cle is not None else poignee,
+                        result_type=Decimal | None,  # type: ignore[arg-type]
+                        start_to_close_timeout=COURTE,
+                        retry_policy=RELANCES,
+                    )
                 )
                 if depense is not None and plafond_passe_depasse(depense, entree.plafond_passe_eur):
                     self._depense = depense
@@ -362,6 +425,17 @@ class PasseWorkflow:
         mesure = await self._fermer_cle(entree)
         if mesure is not None:
             cout = mesure.cout_eur
+        await self._abriter(self._ecrire_cloture(entree, etat, resultat, motif, cout, mesure))
+
+    async def _ecrire_cloture(
+        self,
+        entree: EntreePasse,
+        etat: str,
+        resultat: ResultatPasse | None,
+        motif: str | None,
+        cout: Decimal | None,
+        mesure: MesurePasserelle | None,
+    ) -> None:
         await workflow.execute_activity(
             "clore_passe",
             CloturePasse(
@@ -387,3 +461,4 @@ class PasseWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        self._close = True
