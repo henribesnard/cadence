@@ -7,8 +7,8 @@ import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etat
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
 import { DateRelative, Montant } from "@/composants/metier/valeurs";
-import { useAgents, useSessions } from "@/donnees/requetes";
-import type { Session } from "@/donnees/types";
+import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
+import type { Passe, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
 
 import { ContenuFicheSession } from "./fiche-session";
@@ -16,11 +16,26 @@ import { ContenuFicheSession } from "./fiche-session";
 export function EcranSessions() {
   const { data: sessions, isError, refetch } = useSessions();
   const { data: agents = [] } = useAgents();
+  const { data: passes = [] } = usePasses();
   const recherche = useSearch({ from: "/_app/sessions/" });
   const navigate = useNavigate({ from: "/sessions/" });
 
+  // Dernière passe de chaque session : l'API ne publie ni le modèle choisi ni la date de mise
+  // à jour d'une session ; la dernière passe en tient lieu (écart listé dans la PR).
+  const dernieres = new Map<string, Passe>();
+  for (const p of passes) {
+    const actuelle = dernieres.get(p.session_numero);
+    if (!actuelle || p.debut > actuelle.debut) dernieres.set(p.session_numero, p);
+  }
   const nomAgent = (s: Session) =>
-    agents.find((a) => a.id === s.modele_choisi?.agent_id)?.libelle ?? "—";
+    agents.find((a) => a.id === s.modele_choisi?.agent_id)?.libelle ??
+    dernieres.get(s.numero)?.modele ??
+    "—";
+  const majLe = (s: Session) => {
+    const p = dernieres.get(s.numero);
+    return s.maj_le || (p ? (p.fin ?? p.debut) : "");
+  };
+  const phases = [...new Set((sessions ?? []).map((s) => s.phase).filter(Boolean))];
 
   const colonnes: Colonne<Session>[] = [
     {
@@ -40,7 +55,7 @@ export function EcranSessions() {
           <p className="truncate font-medium" title={s.nom}>
             {s.nom}
           </p>
-          <p className="truncate text-xs text-muted-foreground">{s.phase}</p>
+          {s.phase ? <p className="truncate text-xs text-muted-foreground">{s.phase}</p> : null}
         </div>
       ),
       tri: (s) => s.nom,
@@ -78,8 +93,13 @@ export function EcranSessions() {
     {
       id: "maj",
       titre: "Mise à jour",
-      rendu: (s) => <DateRelative iso={s.maj_le} className="text-muted-foreground" />,
-      tri: (s) => s.maj_le,
+      rendu: (s) =>
+        majLe(s) ? (
+          <DateRelative iso={majLe(s)} className="text-muted-foreground" />
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+      tri: majLe,
     },
   ];
 
@@ -90,15 +110,17 @@ export function EcranSessions() {
       options: ORDRE_AVANCEMENT.map((e) => ({ valeur: e, libelle: ETATS[e].libelleCourt })),
       valeurDe: (s) => s.etat,
     },
-    {
-      id: "phase",
-      titre: "Phase",
-      options: [...new Set((sessions ?? []).map((s) => s.phase))].map((p) => ({
-        valeur: p,
-        libelle: p,
-      })),
-      valeurDe: (s) => s.phase,
-    },
+    // Le modèle de données de l'API ne porte pas de phase : filtre absent dans ce cas.
+    ...(phases.length > 0
+      ? [
+          {
+            id: "phase",
+            titre: "Phase",
+            options: phases.map((p) => ({ valeur: p, libelle: p })),
+            valeurDe: (s: Session) => s.phase,
+          },
+        ]
+      : []),
   ];
 
   const ouverte = recherche.session

@@ -120,7 +120,8 @@ export function CarteEscalade({
 
 /**
  * Formulaire de réponse : options en cartes avec leurs conséquences, recommandation mise
- * en avant, champ libre. Entièrement utilisable au clavier (flèches dans les options).
+ * en avant, champ libre. Une option, un texte libre, ou les deux (`spec` § 2.6). Entièrement
+ * utilisable au clavier (flèches dans les options).
  */
 export function FormulaireReponse({
   escalade,
@@ -133,103 +134,167 @@ export function FormulaireReponse({
 }) {
   const [option, setOption] = useState<string>(escalade.recommandation);
   const [commentaire, setCommentaire] = useState("");
+  const [vide, setVide] = useState(false);
   const idCommentaire = useId();
   const idLegende = useId();
+  const idAide = useId();
+  const idErreur = useId();
+  const avecOptions = escalade.options.length > 0;
+  const retenue = escalade.options.find((o) => o.code === option);
 
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
-    onRepondre({ option, commentaire: commentaire.trim() });
+    const texte = commentaire.trim();
+    if (!retenue && !texte) {
+      setVide(true);
+      return;
+    }
+    onRepondre({ option: retenue ? retenue.code : null, commentaire: texte });
   };
 
   return (
-    <form onSubmit={envoyer} className="space-y-5">
-      <fieldset>
-        <legend id={idLegende} className="text-sm font-semibold">
-          {escalade.question}
-        </legend>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Utilisez les flèches pour changer d'option.
+    <form onSubmit={envoyer} className="space-y-5" noValidate>
+      {escalade.recommandation_detail ? (
+        <p className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+          <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span>
+            <span className="font-medium">Recommandation de l'agent : </span>
+            {escalade.recommandation_detail}
+          </span>
         </p>
-        <RadioGroup
-          aria-labelledby={idLegende}
-          value={option}
-          onValueChange={setOption}
-          className="mt-3 grid grid-cols-1 gap-2.5"
-        >
-          {escalade.options.map((o) => {
-            const recommandee = o.code === escalade.recommandation;
-            const choisie = o.code === option;
-            const id = `${escalade.id}-option-${o.code}`;
-            return (
-              // Le libellé n'englobe pas le bouton radio : Radix gère seul les flèches.
-              <div
-                key={o.code}
-                onClick={(e) => {
-                  // Radix réémet des clics sur ses entrées cachées : on les ignore.
-                  if (e.target instanceof HTMLInputElement) return;
-                  setOption(o.code);
-                }}
-                className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-3.5 transition-colors hover:bg-accent/60",
-                  "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
-                  choisie && "border-primary bg-primary/5 hover:bg-primary/5",
-                )}
-              >
-                <RadioGroupItem
-                  value={o.code}
-                  id={id}
-                  className="mt-0.5"
-                  // Motif ARIA : une flèche déplace le focus et coche l'option.
-                  onFocus={() => {
+      ) : null}
+      {avecOptions ? (
+        <fieldset>
+          <legend id={idLegende} className="text-sm font-semibold">
+            {/* La question est déjà le titre de l'écran : la légende ne la répète pas. */}
+            {escalade.question === escalade.titre ? "Votre décision" : escalade.question}
+          </legend>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Utilisez les flèches pour changer d'option.
+          </p>
+          <RadioGroup
+            aria-labelledby={idLegende}
+            value={option}
+            onValueChange={(v) => {
+              setOption(v);
+              setVide(false);
+            }}
+            className="mt-3 grid grid-cols-1 gap-2.5"
+          >
+            {escalade.options.map((o) => {
+              const recommandee = o.code === escalade.recommandation;
+              const choisie = o.code === option;
+              const id = `${escalade.id}-option-${o.code}`;
+              return (
+                // Le libellé n'englobe pas le bouton radio : Radix gère seul les flèches.
+                <div
+                  key={o.code}
+                  onClick={(e) => {
+                    // Radix réémet des clics sur ses entrées cachées : on les ignore.
+                    if (e.target instanceof HTMLInputElement) return;
                     setOption(o.code);
+                    setVide(false);
                   }}
-                />
-                <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold">
-                      {o.code}. {o.titre}
+                  className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-3.5 transition-colors hover:bg-accent/60",
+                    "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                    choisie && "border-primary bg-primary/5 hover:bg-primary/5",
+                  )}
+                >
+                  <RadioGroupItem
+                    value={o.code}
+                    id={id}
+                    className="mt-0.5"
+                    // Motif ARIA : une flèche déplace le focus et coche l'option.
+                    onFocus={() => {
+                      setOption(o.code);
+                    }}
+                  />
+                  <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold break-words">
+                        {o.code}. {o.titre}
+                      </span>
+                      {recommandee ? (
+                        <Badge
+                          variant="secondary"
+                          className="gap-1 border-primary/30 bg-primary/10 text-primary"
+                        >
+                          <Sparkles aria-hidden="true" />
+                          Recommandée
+                        </Badge>
+                      ) : null}
                     </span>
-                    {recommandee ? (
-                      <Badge
-                        variant="secondary"
-                        className="gap-1 border-primary/30 bg-primary/10 text-primary"
-                      >
-                        <Sparkles aria-hidden="true" />
-                        Recommandée
-                      </Badge>
+                    {o.consequences ? (
+                      <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+                        {o.consequences}
+                      </span>
                     ) : null}
-                  </span>
-                  <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-                    {o.consequences}
-                  </span>
-                </Label>
-              </div>
-            );
-          })}
-        </RadioGroup>
-      </fieldset>
+                  </Label>
+                </div>
+              );
+            })}
+          </RadioGroup>
+        </fieldset>
+      ) : (
+        <p className="text-sm font-semibold">{escalade.question}</p>
+      )}
       <div className="space-y-1.5">
-        <Label htmlFor={idCommentaire}>Précision ou autre réponse (facultatif)</Label>
+        <Label htmlFor={idCommentaire}>
+          {avecOptions ? "Précision ou autre réponse (facultatif)" : "Votre réponse"}
+        </Label>
         <Textarea
           id={idCommentaire}
           value={commentaire}
+          aria-invalid={vide || undefined}
+          aria-describedby={vide ? `${idErreur} ${idAide}` : idAide}
           onChange={(e) => {
             setCommentaire(e.target.value);
+            setVide(false);
           }}
-          placeholder="Ajoutez une consigne pour les agents, ou décrivez une autre option."
+          placeholder={
+            avecOptions
+              ? "Ajoutez une consigne pour les agents, ou décrivez une autre option."
+              : "Décrivez votre décision."
+          }
           rows={3}
         />
-        <p className="text-xs text-muted-foreground">
+        {vide ? (
+          <p id={idErreur} className="text-sm font-medium text-destructive">
+            {avecOptions
+              ? "Choisissez une option ou écrivez votre réponse."
+              : "Écrivez votre réponse."}
+          </p>
+        ) : null}
+        <p id={idAide} className="text-xs text-muted-foreground">
           Votre réponse est consignée comme décision du projet avant d'être utilisée par les agents.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={enCours}>
+        <Button type="submit" disabled={enCours} className="w-full sm:w-auto">
           {enCours ? "Envoi…" : "Envoyer la réponse"}
         </Button>
-        <span className="text-xs text-muted-foreground">
-          Option retenue : <strong className="text-foreground">{option}</strong>
-        </span>
+        {avecOptions ? (
+          <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <span>
+              Option retenue :{" "}
+              <strong className="text-foreground">{retenue ? retenue.code : "aucune"}</strong>
+            </span>
+            {retenue ? (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-xs"
+                onClick={() => {
+                  setOption("");
+                }}
+              >
+                Ne retenir aucune option
+              </Button>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </form>
   );

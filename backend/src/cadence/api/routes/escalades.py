@@ -15,7 +15,7 @@ from cadence.api.schemas import (
     EtatEscalade,
     ReponseEscaladeEntree,
 )
-from cadence.persistance.modeles import Escalade
+from cadence.persistance.modeles import Decision, Escalade
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import ReponseEscalade
 
@@ -38,8 +38,29 @@ async def lister(
         requete = requete.where(Escalade.projet_id == projet_id)
     if categorie is not None:
         requete = requete.where(Escalade.categorie == categorie)
-    lignes = await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id))
-    return [masquer_modele(EscaladeLue.model_validate(e), ctx.valeurs_secretes) for e in lignes]
+    lignes = list(await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id)))
+    fichiers = await _fichiers_decision(bd, ctx, [e.id for e in lignes])
+    return [_lue(e, fichiers.get(e.id), ctx) for e in lignes]
+
+
+async def _fichiers_decision(
+    bd: BdDep, ctx: CtxDep, escalades: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Fichier de décision de chaque escalade répondue (historique des décisions)."""
+    if not escalades:
+        return {}
+    lignes = await bd.execute(
+        select(Decision.escalade_id, Decision.fichier_adr).where(
+            Decision.organisation_id == ctx.organisation_id, Decision.escalade_id.in_(escalades)
+        )
+    )
+    return {escalade: fichier for escalade, fichier in lignes.tuples()}
+
+
+def _lue(escalade: Escalade, fichier: str | None, ctx: CtxDep) -> EscaladeLue:
+    lue = EscaladeLue.model_validate(escalade)
+    lue.decision_fichier = fichier
+    return masquer_modele(lue, ctx.valeurs_secretes)
 
 
 async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
@@ -55,8 +76,9 @@ async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
 
 @routeur.get("/escalades/{escalade_id}", summary="Fiche d'une escalade")
 async def obtenir(escalade_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> EscaladeLue:
-    escalade = EscaladeLue.model_validate(await _escalade(bd, ctx, escalade_id))
-    return masquer_modele(escalade, ctx.valeurs_secretes)
+    escalade = await _escalade(bd, ctx, escalade_id)
+    fichiers = await _fichiers_decision(bd, ctx, [escalade.id])
+    return _lue(escalade, fichiers.get(escalade.id), ctx)
 
 
 @routeur.post("/escalades/{escalade_id}/reponse", summary="Répondre à une escalade")

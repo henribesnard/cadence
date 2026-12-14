@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
-import type { EtatEscalade } from "./types";
+import type { EtatEscalade, FiltresJournal } from "./types";
 
 export const cles = {
   projets: ["projets"] as const,
@@ -18,6 +18,10 @@ export const cles = {
   jalons: (id: string) => ["projets", id, "jalons"] as const,
   agents: ["agents"] as const,
   evenements: (id: string) => ["projets", id, "evenements"] as const,
+  journal: (id: string, filtres?: FiltresJournal) =>
+    filtres
+      ? (["projets", id, "journal", filtres] as const)
+      : (["projets", id, "journal"] as const),
   couts: (id: string) => ["projets", id, "couts"] as const,
   reglages: ["reglages"] as const,
 };
@@ -97,6 +101,40 @@ export function useEvenements() {
   });
 }
 
+export function useJournal(filtres: FiltresJournal) {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.journal(projetId, filtres),
+    queryFn: () => api.listerJournal(projetId, filtres),
+    enabled: projetId !== "",
+    // Changer de filtre garde le tableau affiché jusqu'à la nouvelle lecture (pas de saut).
+    placeholderData: (precedentes) => precedentes,
+  });
+}
+
+export function useExporterJournal() {
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (filtres: FiltresJournal) => api.exporterJournal(projetId, filtres),
+  });
+}
+
+/**
+ * Abandon d'une session : la demande part à l'API, qui la transmet au pilotage ; l'état
+ * affiché vient ensuite du serveur (relecture et flux temps réel), jamais d'une décision locale.
+ */
+export function useAbandonnerSession() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (numero: string) => api.abandonnerSession(projetId, numero),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["projets", projetId] });
+      await client.invalidateQueries({ queryKey: ["escalades"] });
+    },
+  });
+}
+
 export function useCouts() {
   const { projetId } = useProjetCourant();
   return useQuery({
@@ -120,6 +158,11 @@ export function useRepondreEscalade() {
       }),
     onSuccess: async () => {
       await client.invalidateQueries();
+    },
+    // Refus (réponse déjà donnée ailleurs, escalade annulée) : la fiche est relue pour
+    // montrer l'état réel publié par le serveur.
+    onError: async (_erreur, variables) => {
+      await client.invalidateQueries({ queryKey: cles.escalade(variables.id) });
     },
   });
 }

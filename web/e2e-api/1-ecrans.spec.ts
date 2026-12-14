@@ -1,6 +1,7 @@
 /**
- * Vue d'ensemble et plan sur les données réelles de l'API (jeu `cadence-demo`) : contenu,
- * accessibilité (axe-core), absence de débordement et captures clair et sombre, 1440 et 390 px.
+ * Écrans sur les données réelles de l'API (jeu `cadence-demo`) : contenu, accessibilité
+ * (axe-core), absence de débordement et captures clair et sombre, 1440 et 390 px. Vue
+ * d'ensemble et plan (session 11) ; sessions, fiche, escalades, réponse et journal (session 12).
  */
 import { expect, test } from "@playwright/test";
 
@@ -17,8 +18,26 @@ const ECRANS = [
   { id: "01-vue-ensemble", chemin: "/", titre: PROJET },
   { id: "02-plan", chemin: "/plan", titre: "Plan" },
   { id: "03-plan-fiche-panneau", chemin: "/plan?session=04", titre: "Plan" },
-  { id: "04-ecran-non-branche", chemin: "/escalades", titre: "Escalades" },
-] as const;
+  { id: "04-ecran-non-branche", chemin: "/agents", titre: "Agents et modèles" },
+  { id: "05-sessions", chemin: "/sessions", titre: "Sessions" },
+  { id: "06-fiche-session", chemin: "/sessions/04", titre: "04 · Import depuis un fichier" },
+  { id: "07-escalades", chemin: "/escalades", titre: "Escalades" },
+  {
+    id: "08-escalade-reponse",
+    chemin: "/escalades",
+    titre: "Une recette partagée doit-elle rester modifiable par son auteur ?",
+    ouvrir: "Répondre",
+  },
+  { id: "09-escalades-historique", chemin: "/escalades", titre: "Escalades", onglet: "Historique" },
+  { id: "10-journal", chemin: "/journal", titre: "Journal" },
+  { id: "11-journal-filtre", chemin: "/journal?categorie=ESCALADES&periode=30J", titre: "Journal" },
+] as const satisfies readonly {
+  id: string;
+  chemin: string;
+  titre: string;
+  ouvrir?: string;
+  onglet?: string;
+}[];
 
 for (const theme of THEMES) {
   for (const taille of LARGEURS) {
@@ -37,8 +56,19 @@ for (const theme of THEMES) {
             const panneau = page.getByRole("dialog");
             await expect(panneau.getByRole("heading", { name: /^04 · / })).toBeVisible();
             await expect(panneau.locator('[data-slot="skeleton"]')).toHaveCount(0);
+          } else if ("ouvrir" in ecran) {
+            await attendreEcran(page, "Escalades");
+            await page
+              .getByRole("link", { name: new RegExp(`^${ecran.ouvrir}`) })
+              .first()
+              .click();
+            await attendreEcran(page, ecran.titre);
           } else {
             await attendreEcran(page, ecran.titre);
+          }
+          if ("onglet" in ecran) {
+            await page.getByRole("tab", { name: ecran.onglet }).click();
+            await expect(page.getByText("decisions/2026-01-07-format-import.md")).toBeVisible();
           }
           await page.waitForTimeout(350);
           expect(await analyserAccessibilite(page)).toEqual([]);
@@ -127,7 +157,10 @@ test.describe("données réelles", () => {
     await expect(panneau).toContainText("Défauts de la dernière recette (1)");
     await expect(panneau).toContainText("Importer un fichier vide");
     await expect(panneau).toContainText("Modèle des recettes");
-    await expect(panneau.getByRole("heading", { name: "Actions" })).toHaveCount(0);
+    // Session 12 : la fiche résumée porte les actions et le lien vers la fiche complète.
+    await expect(panneau.getByRole("heading", { name: "Actions" })).toBeVisible();
+    await expect(panneau.getByRole("button", { name: "Abandonner la session" })).toBeEnabled();
+    await expect(panneau.getByRole("link", { name: /Ouvrir la fiche complète/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panneau).toBeHidden();
     await expect(page).not.toHaveURL(/session=/);
@@ -136,9 +169,52 @@ test.describe("données réelles", () => {
   test("un écran pas encore branché le dit au lieu de montrer des données fictives", async ({
     page,
   }) => {
-    await page.goto("/journal");
-    await attendreEcran(page, "Journal");
+    await page.goto("/agents");
+    await attendreEcran(page, "Agents et modèles");
     await expect(page.getByText("Cet écran arrive bientôt")).toBeVisible();
     await expect(page.getByText(/prochaine version de Cadence/)).toBeVisible();
+  });
+
+  test("la liste des sessions se filtre par état et ouvre la fiche en panneau", async ({
+    page,
+  }) => {
+    await page.goto("/sessions");
+    await attendreEcran(page, "Sessions");
+    const liste = page.getByRole("region", { name: "Liste des sessions" });
+    await expect(liste).toContainText("7 sur 7");
+    // Le modèle de données de l'API ne porte pas de phase : pas de filtre « Phase ».
+    await expect(liste.getByRole("button", { name: "Phase" })).toHaveCount(0);
+    // Le filtre précède le tableau, dont l'en-tête « État » est aussi un bouton (tri).
+    await liste.getByRole("button", { name: "État" }).first().click();
+    await page.getByRole("menuitemcheckbox", { name: "Fusionnée" }).click();
+    await page.keyboard.press("Escape");
+    await expect(liste).toContainText("2 sur 7");
+    await expect(liste.getByRole("row", { name: /Socle du dépôt/ })).toBeVisible();
+    await expect(liste.getByRole("row", { name: /Liste de courses/ })).toHaveCount(0);
+    await liste.getByRole("searchbox").fill("modèle");
+    await expect(liste).toContainText("1 sur 7");
+    await liste.getByRole("row", { name: /Modèle des recettes/ }).click();
+    await expect(page).toHaveURL(/session=02/);
+    const panneau = page.getByRole("dialog");
+    await expect(panneau.getByRole("heading", { name: "02 · Modèle des recettes" })).toBeVisible();
+    // Session fusionnée : aucune action possible, et c'est dit.
+    await expect(panneau.getByRole("button", { name: "Abandonner la session" })).toBeDisabled();
+    await expect(panneau).toContainText("Session terminée : aucune action n'est plus possible.");
+  });
+
+  test("la fiche montre passes, défauts, liens et dit honnêtement ce qui manque", async ({
+    page,
+  }) => {
+    await page.goto("/sessions/04");
+    await attendreEcran(page, "04 · Import depuis un fichier");
+    await expect(page.getByText("Défauts de la dernière recette (1)")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Passes" })).toContainText("Recette");
+    await expect(page.getByRole("link", { name: /Fichier de session/ })).toHaveAttribute(
+      "href",
+      /exemple\/carnet-de-recettes\/blob\/main\/sessions\/04-demo\.md$/,
+    );
+    await expect(page.getByRole("button", { name: "Relancer la session" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Changer de modèle" })).toBeDisabled();
+    await expect(page.getByText(/le serveur de Cadence ne les propose pas encore/)).toBeVisible();
   });
 });

@@ -184,13 +184,38 @@ const CATEGORIES: Record<S["EscaladeLue"]["categorie"], CategorieEscalade> = {
   TECHNIQUE: "CHOIX_TECHNIQUE",
 };
 
-function versOption(brute: unknown, rang: number): Escalade["options"][number] {
+/**
+ * Option d'escalade de l'API vers l'option affichée. Le pilotage enregistre une option comme
+ * un texte (« libellé et conséquences », `spec` § 2.6) ; un objet (`code`/`cle`, `titre`/
+ * `libelle`, `consequences`) est aussi accepté. Les options sont lettrées A à D dans l'ordre,
+ * comme le fait le domaine (`options_lettrees`) : c'est cette lettre que la réponse transmet.
+ */
+export function versOption(brute: unknown, rang: number): Escalade["options"][number] {
+  const code = String.fromCharCode(65 + rang);
+  if (typeof brute === "string") return { code, titre: brute.trim(), consequences: "" };
   const o = (typeof brute === "object" && brute !== null ? brute : {}) as Record<string, unknown>;
   return {
-    code: texte(o.code) || String.fromCharCode(65 + rang),
+    code: (texte(o.code) || texte(o.cle) || code).toUpperCase(),
     titre: texte(o.titre) || texte(o.libelle),
     consequences: texte(o.consequences) || texte(o.consequence),
   };
+}
+
+/**
+ * Lettre de l'option recommandée par l'agent, d'après sa recommandation en texte libre :
+ * « B », « Option B : … », « B. … » ou le libellé exact d'une option. `""` si elle ne désigne
+ * aucune option (la recommandation reste alors affichée telle quelle).
+ */
+export function codeRecommande(
+  options: Escalade["options"],
+  recommandation: string | null | undefined,
+): string {
+  const texteReco = (recommandation ?? "").trim();
+  if (!texteReco) return "";
+  const lettre = /^(?:option\s+)?([a-d])(?=$|[\s.:)\u2014,-])/i.exec(texteReco)?.[1]?.toUpperCase();
+  if (lettre && options.some((o) => o.code === lettre)) return lettre;
+  const normaliser = (v: string) => v.trim().toLocaleLowerCase("fr-FR");
+  return options.find((o) => normaliser(o.titre) === normaliser(texteReco))?.code ?? "";
 }
 
 export function versEscalade(
@@ -202,6 +227,9 @@ export function versEscalade(
     .map((l) => l.trim())
     .filter(Boolean)
     .slice(0, 3);
+  const options = escalade.options.map(versOption);
+  const recommandation = codeRecommande(options, escalade.recommandation);
+  const detail = (escalade.recommandation ?? "").trim();
   return {
     id: escalade.id,
     projet_id: escalade.projet_id,
@@ -210,14 +238,18 @@ export function versEscalade(
     titre: escalade.question,
     contexte,
     question: escalade.question,
-    options: escalade.options.map(versOption),
-    recommandation: escalade.recommandation ?? "",
+    options,
+    recommandation,
+    // La recommandation en texte libre n'est répétée que si elle dit plus que la lettre.
+    recommandation_detail: detail && detail.toUpperCase() !== recommandation ? detail : "",
     bloque: escalade.bloque ?? "",
     echeance: escalade.echeance ?? null,
     etat: escalade.etat,
     cree_le: escalade.cree_le,
     reponse: escalade.reponse ?? null,
     repondu_le: escalade.repondu_le ?? null,
+    repondu_par: escalade.repondu_par ?? null,
+    decision_fichier: escalade.decision_fichier ?? null,
   };
 }
 
@@ -237,6 +269,8 @@ const TYPES_EVENEMENT: Record<string, TypeEvenement> = {
   "budget.seuil_franchi": "BUDGET_SEUIL",
   "budget.seuil_retabli": "BUDGET_SEUIL",
   "passe.controles": "CI",
+  "decision.consignee": "ESCALADE_REPONDUE",
+  "escalade.annulee": "ESCALADE_ANNULEE",
 };
 
 function libelleEtat(valeur: unknown): string {
@@ -296,6 +330,11 @@ export function resumerEvenement(
     case "escalade.reponse":
     case "escalade_repondue":
       return `Réponse enregistrée à une escalade${dans}.`;
+    case "decision.consignee": {
+      const decision =
+        typeof donnees.decision === "string" ? ` : ${donnees.decision.replace(/[.\s]+$/, "")}` : "";
+      return `Décision consignée${dans}${decision}.`;
+    }
     case "escalade.annulee":
       return `Escalade annulée${dans}.`;
     case "jalon.leve":
@@ -341,7 +380,10 @@ export function versEvenement(
   return {
     id: evenement.id,
     horodatage: evenement.cree_le,
-    type: TYPES_EVENEMENT[evenement.type] ?? "PILOTAGE",
+    type:
+      TYPES_EVENEMENT[evenement.type] ??
+      TYPES_EVENEMENT[evenement.type.replace(/^humain\./, "")] ??
+      "PILOTAGE",
     acteur: evenement.acteur,
     session_numero: session,
     resume: resumerEvenement(evenement.type, donnees, session),

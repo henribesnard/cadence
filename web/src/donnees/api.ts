@@ -14,7 +14,9 @@ import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
 import { MODE_API } from "./mode";
-import type { SourceDonnees } from "./source";
+import type { ActionTransmise, ExportJournal, JournalLu, SourceDonnees } from "./source";
+import { ETATS } from "@/lib/etats";
+import { filtrerJournal, nomExportJournal, versCsv } from "@/lib/journal";
 import { maintenant } from "./horloge";
 import type {
   Agent,
@@ -22,6 +24,7 @@ import type {
   Escalade,
   EtatEscalade,
   Evenement,
+  FiltresJournal,
   Jalon,
   Passe,
   Projet,
@@ -134,6 +137,8 @@ const apiFictive = {
         .filter(Boolean)
         .join(" ");
       escalade.repondu_le = maintenant().toISOString();
+      escalade.repondu_par = "Porteur";
+      escalade.decision_fichier = `decisions/${escalade.repondu_le.slice(0, 10)}-${escalade.id}.md`;
       jeu.evenements.unshift({
         id: `ev-reponse-${id}`,
         horodatage: escalade.repondu_le,
@@ -157,6 +162,45 @@ const apiFictive = {
 
   listerEvenements: (projetId: string) =>
     repondre<Evenement[]>(() => (jeu.projets.some((p) => p.id === projetId) ? jeu.evenements : [])),
+
+  listerJournal: (projetId: string, filtres: FiltresJournal) =>
+    repondre<JournalLu>(() => ({
+      evenements: jeu.projets.some((p) => p.id === projetId)
+        ? filtrerJournal(jeu.evenements, filtres, maintenant())
+        : [],
+      tronque: false,
+    })),
+
+  exporterJournal: (projetId: string, filtres: FiltresJournal) =>
+    repondre<ExportJournal>(() => {
+      const evenements = jeu.projets.some((p) => p.id === projetId)
+        ? filtrerJournal(jeu.evenements, filtres, maintenant())
+        : [];
+      return {
+        nom: nomExportJournal(maintenant()),
+        contenu: new Blob(["\uFEFF", versCsv(evenements)], { type: "text/csv;charset=utf-8" }),
+      };
+    }),
+
+  abandonnerSession: (projetId: string, numero: string) =>
+    repondre<ActionTransmise>(() => {
+      const session =
+        jeu.sessions.find((s) => s.projet_id === projetId && s.numero === numero) ??
+        introuvable("Session");
+      const avant = session.etat;
+      session.etat = "ABANDONNEE";
+      session.maj_le = maintenant().toISOString();
+      jeu.evenements.unshift({
+        id: `ev-abandon-${numero}-${jeu.evenements.length}`,
+        horodatage: session.maj_le,
+        type: "TRANSITION",
+        acteur: "Porteur",
+        session_numero: numero,
+        resume: `Session ${numero} : ${ETATS[avant].libelleCourt} → Abandonnée.`,
+        cout_eur: null,
+      });
+      return { signal_transmis: true };
+    }),
 
   listerCouts: (projetId: string) =>
     repondre<CoutJournalier[]>(() => (projetId === jeu.projets[0]?.id ? jeu.couts : [])),

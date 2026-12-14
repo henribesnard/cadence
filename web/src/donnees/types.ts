@@ -163,13 +163,20 @@ export interface Escalade {
   contexte: string[];
   question: string;
   options: OptionEscalade[];
+  /** Lettre de l'option recommandée ; `""` si la recommandation ne désigne aucune option. */
   recommandation: string;
+  /** Recommandation de l'agent en texte libre, quand elle dit plus que la lettre. */
+  recommandation_detail?: string;
   bloque: string;
   echeance: string | null;
   etat: EtatEscalade;
   cree_le: string;
   reponse: string | null;
   repondu_le: string | null;
+  /** Auteur de la réponse (`humain:login`), quand l'API le publie. */
+  repondu_par?: string | null;
+  /** Fichier de décision consigné dans le dépôt (`decisions/…`), une fois répondue. */
+  decision_fichier?: string | null;
 }
 
 export type TypeEvenement =
@@ -179,6 +186,7 @@ export type TypeEvenement =
   | "FUSION"
   | "ESCALADE_OUVERTE"
   | "ESCALADE_REPONDUE"
+  | "ESCALADE_ANNULEE"
   | "JALON_LEVE"
   | "BUDGET_SEUIL"
   | "CI"
@@ -221,4 +229,25 @@ export interface Reglages {
   secrets: SecretRef[];
   notifications: ReglageNotification[];
   arret_urgence: boolean;
+}
+
+/** Familles d'événements du journal proposées comme filtre (écran Journal). */
+export const CATEGORIES_JOURNAL = [
+  "SESSIONS",
+  "PASSES",
+  "ESCALADES",
+  "JALONS",
+  "BUDGET",
+  "PROJET",
+] as const;
+export type CategorieJournal = (typeof CATEGORIES_JOURNAL)[number];
+
+/** Période du journal, comptée à partir de maintenant. */
+export type PeriodeJournal = "24H" | "7J" | "30J" | "TOUT";
+
+/** Filtres du journal, appliqués par l'API (lecture et export CSV identiques). */
+export interface FiltresJournal {
+  categories: CategorieJournal[];
+  session: string | null;
+  periode: PeriodeJournal;
 }

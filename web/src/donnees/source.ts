@@ -8,6 +8,7 @@ import type {
   Escalade,
   EtatEscalade,
   Evenement,
+  FiltresJournal,
   Jalon,
   Passe,
   Projet,
@@ -19,6 +20,22 @@ export interface FicheSessionLue {
   session: Session;
   passes: Passe[];
   escalades: Escalade[];
+}
+
+export interface JournalLu {
+  evenements: Evenement[];
+  /** Vrai si le journal dépasse ce qui a été lu (affiner les filtres ou exporter). */
+  tronque: boolean;
+}
+
+export interface ExportJournal {
+  nom: string;
+  contenu: Blob;
+}
+
+export interface ActionTransmise {
+  /** Faux si le pilotage du projet ne tourne pas : la demande est consignée, sans effet immédiat. */
+  signal_transmis: boolean;
 }
 
 export interface SourceDonnees {
@@ -37,6 +54,12 @@ export interface SourceDonnees {
   changerMarche: (projetId: string, pause: boolean) => Promise<Projet>;
   listerAgents: () => Promise<Agent[]>;
   listerEvenements: (projetId: string) => Promise<Evenement[]>;
+  /** Journal filtré, du plus récent au plus ancien. */
+  listerJournal: (projetId: string, filtres: FiltresJournal) => Promise<JournalLu>;
+  /** Export CSV du journal avec les mêmes filtres. */
+  exporterJournal: (projetId: string, filtres: FiltresJournal) => Promise<ExportJournal>;
+  /** Demande d'abandon d'une session (le pilotage décide et applique la transition). */
+  abandonnerSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
   lireReglages: () => Promise<Reglages>;
 }

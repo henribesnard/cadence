@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client";
 import { cheminCritique } from "@/lib/plan";
 
 import {
+  codeRecommande,
   resumerEvenement,
   versAgent,
   versDefaut,
@@ -212,6 +213,67 @@ describe("conversion des réponses de l'API", () => {
     ]);
   });
 
+  it("lettre les options enregistrées en texte et retrouve l'option recommandée", () => {
+    const base = {
+      id: "e2",
+      projet_id: PROJET,
+      session_id: null,
+      categorie: "DECISION_PRODUIT",
+      question: "Une ou deux organisations ?",
+      contexte: null,
+      bloque: "la session 02",
+      etat: "REPONDUE",
+      echeance: null,
+      reponse: "Option B : Deux",
+      repondu_par: "humain:porteur",
+      repondu_le: "2026-01-05T09:00:00Z",
+      cree_le: "2026-01-05T08:00:00Z",
+    } as const;
+    const escalade = versEscalade(
+      {
+        ...base,
+        options: ["Une seule : plus simple", "Deux : plus souple"],
+        recommandation: "Option A : la v1 reste simple.",
+        decision_fichier: "decisions/2026-01-05-une-ou-deux.md",
+      },
+      () => null,
+    );
+    expect(escalade.options).toEqual([
+      { code: "A", titre: "Une seule : plus simple", consequences: "" },
+      { code: "B", titre: "Deux : plus souple", consequences: "" },
+    ]);
+    expect(escalade.recommandation).toBe("A");
+    expect(escalade.recommandation_detail).toBe("Option A : la v1 reste simple.");
+    expect(escalade.decision_fichier).toBe("decisions/2026-01-05-une-ou-deux.md");
+    expect(escalade.repondu_par).toBe("humain:porteur");
+    // Recommandation réduite à la lettre : pas de répétition en texte.
+    expect(
+      versEscalade({ ...base, options: ["Oui", "Non"], recommandation: "b" }, () => null)
+        .recommandation_detail,
+    ).toBe("");
+    expect(
+      versEscalade(
+        { ...base, options: [{ cle: "A", libelle: "Une" }], recommandation: null },
+        () => null,
+      ).options,
+    ).toEqual([{ code: "A", titre: "Une", consequences: "" }]);
+  });
+
+  it("ne déduit une option recommandée que si le texte la désigne", () => {
+    const options = [
+      { code: "A", titre: "Oui", consequences: "" },
+      { code: "B", titre: "Non", consequences: "" },
+    ];
+    expect(codeRecommande(options, "B")).toBe("B");
+    expect(codeRecommande(options, "option a — plus simple")).toBe("A");
+    expect(codeRecommande(options, "B. Reporter")).toBe("B");
+    expect(codeRecommande(options, " non ")).toBe("B");
+    expect(codeRecommande(options, "C")).toBe("");
+    expect(codeRecommande(options, "Attendre le juriste")).toBe("");
+    expect(codeRecommande(options, "Accepter")).toBe("");
+    expect(codeRecommande(options, null)).toBe("");
+  });
+
   it("résume chaque événement en français clair", () => {
     expect(resumerEvenement("session.transition", { de: "PRETE", vers: "BLOQUEE" }, "06")).toBe(
       "Session 06 : Prête → Bloquée.",
@@ -265,6 +327,7 @@ describe("mise à jour en direct", () => {
   it("invalide les requêtes concernées par chaque type d'événement", () => {
     const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
     expect(cleDe("session.transition")).toEqual([
+      cles.journal(PROJET),
       cles.sessions(PROJET),
       cles.passes(PROJET),
       cles.projet(PROJET),
@@ -274,10 +337,18 @@ describe("mise à jour en direct", () => {
     expect(cleDe("humain.escalade.reponse")).toContainEqual(["projets", PROJET, "escalades"]);
     expect(cleDe("humain.jalon.leve")).toContainEqual(cles.jalons(PROJET));
     expect(cleDe("humain.plan.approuve")).toContainEqual(cles.sessions(PROJET));
-    expect(cleDe("humain.projet.pause")).toEqual([cles.projet(PROJET), cles.projets]);
+    expect(cleDe("humain.projet.pause")).toEqual([
+      cles.journal(PROJET),
+      cles.projet(PROJET),
+      cles.projets,
+    ]);
     expect(cleDe("budget.seuil_franchi")).toContainEqual(cles.projet(PROJET));
-    expect(cleDe("autre")).toEqual([cles.projet(PROJET)]);
-    expect(invalidationsPour("humain.projet.pause", PROJET)[0]?.exact).toBe(true);
+    expect(cleDe("autre")).toEqual([cles.journal(PROJET), cles.projet(PROJET)]);
+    expect(invalidationsPour("humain.projet.pause", PROJET)[1]?.exact).toBe(true);
+    // Une décision consignée change la fiche de l'escalade et débloque une session.
+    expect(cleDe("decision.consignee")).toContainEqual(["escalades"]);
+    expect(cleDe("decision.consignee")).toContainEqual(cles.sessions(PROJET));
+    expect(TYPES_TEMPS_REEL).toContain("decision.consignee");
   });
 
   it("ajoute l'événement reçu en tête de l'activité, une seule fois", () => {

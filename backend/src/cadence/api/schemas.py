@@ -291,6 +291,8 @@ class EscaladeLue(Lecture):
     repondu_par: str | None
     repondu_le: datetime | None
     cree_le: datetime
+    decision_fichier: str | None = None
+    """Fichier de décision consigné dans le dépôt (`decisions/…`, RG-11), une fois répondue."""
 
 
 class ReponseEscaladeEntree(BaseModel):

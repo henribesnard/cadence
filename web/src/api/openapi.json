@@ -313,6 +313,17 @@
             "title": "Cree Le",
             "type": "string"
           },
+          "decision_fichier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Fichier"
+          },
           "echeance": {
             "anyOf": [
               {
