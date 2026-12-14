@@ -65,7 +65,7 @@ Le proxy n'injecte un secret que sur une requête chiffrée, vers les ports 80 e
 
 ### 5. Annulation
 
-`annuler` supprime conteneur, réseau et configuration de la passe dans le proxy (`runner.supprimer`, idempotent) : plus aucune requête de la passe ne sort, et la clé n'est plus injectée. `PasseWorkflow` révoque ensuite la clé virtuelle (session 17). Vérifié par un test d'intégration au niveau de l'adaptateur et au niveau du workflow (abandon pendant la passe).
+`annuler` supprime conteneur, réseau et configuration de la passe dans le proxy (`runner.supprimer`, idempotent) : plus aucune requête de la passe ne sort, et la clé n'est plus injectée. `PasseWorkflow` révoque ensuite la clé virtuelle (session 17). Vérifié par un test d'intégration au niveau de l'adaptateur et au niveau de `PasseWorkflow` (annulation pendant la passe).
 
 ### 6. Reprises (Temporal)
 

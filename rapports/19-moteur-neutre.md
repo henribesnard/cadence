@@ -10,9 +10,9 @@
 | Secrets utilisés | aucun |
 | Branche | `session/19-moteur-neutre` |
 | Commit de départ | `8186263` (main, ouverture de la passe) |
-| Dernier commit | voir la PR |
+| Dernier commit | `b222a80` (code) |
 | PR | #19 |
-| Durée approximative | 2 h |
+| Durée approximative | 3 h |
 
 ## État à la fin de la session
 
@@ -37,9 +37,9 @@ Terminé et prêt pour la recette. Essai réel non fait : jalon H03 non levé (`
 | Critère | Atteint | Comment c'est vérifié |
 | --- | --- | --- |
 | Le test d'intégration fait passer une session de référence simple de bout en bout (faux fournisseur) | ✅ | `test_session_de_reference_r01_de_bout_en_bout` : OpenHands réel modifie `texte.py`, ajoute les tests, pousse la branche ; compte rendu valide (C1 à C4) ; la vérification automatique de R01 (`references.evaluer`, tests cachés) réussit sur le clone de la branche |
-| Annulation d'une passe en cours : conteneur et clé virtuelle libérés (test) | ✅ | `test_annulation_libere_conteneur_reseau_et_proxy` (conteneur, réseau et configuration du proxy supprimés pendant un `sleep 600` de l'agent) ; `test_abandon_dans_le_workflow_libere_conteneur_et_cle_virtuelle` (abandon de la session pendant la passe : passe `ANNULEE`, conteneur absent, clé révoquée) |
+| Annulation d'une passe en cours : conteneur et clé virtuelle libérés (test) | ✅ | `test_annulation_libere_conteneur_reseau_et_proxy` (conteneur, réseau et configuration du proxy supprimés pendant un `sleep 600` de l'agent) ; `test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle` (`PasseWorkflow` réel ouvre la clé, OpenHands tourne, le workflow est annulé : passe `ANNULEE`, conteneur absent, clé révoquée) |
 | Options de ligne de commande vérifiées à la source ou marquées `non vérifié` | ✅ | ADR 0016 § 1 : chaque option avec sa page de documentation officielle et le code lu |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | voir la PR | gitleaks 8.30.1 local sur les nouveaux fichiers : aucune fuite ; valeurs de test factices |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ | CI 6/6 verte sur `b222a80` (1279 tests, couverture de l'adaptateur 96 %, seuil CI 90 %) ; gitleaks 8.30.1 local et en CI : aucune fuite ; valeurs de test factices |
 
 ## Écarts par rapport au prompt de session
 
@@ -58,6 +58,8 @@ Terminé et prêt pour la recette. Essai réel non fait : jalon H03 non levé (`
 - **CLI non maintenu** : la documentation officielle signale qu'OpenHands CLI « n'est plus activement maintenu » (au profit d'Agent Canvas, avec interface). C'est encore le seul mode sans interface documenté ; retenu, épinglé, remplacement en suite.
 - **Dépendances cassées** à la résolution du jour (`authlib`) : résolution figée à la date de publication.
 - Outils d'OpenHands 1.16.0 : un appel sans `security_risk` est refusé, `create` n'écrase pas un fichier existant (constaté ; le faux fournisseur scripté en tient compte).
+- CI : le constructeur classique de Docker (utilisé par le SDK Python dans les tests) refuse `COPY --chmod` ; option retirée (le script est exécutable dans git).
+- **Abandon d'une session pendant une passe longue à clôturer** : en essayant un test d'abandon de bout en bout (session → passe → OpenHands), le workflow de passe a été vu, de façon intermittente, se terminer sans clôturer la passe (restée `EN_COURS`, journal Temporal « Activity not found on completion… Completed workflow », puis « No completion event found »). Hypothèse : la session se termine avant que sa passe enfant ait fini de s'annuler (clôture lente ici : arrêt Docker, puis minuterie de mesure de 20 s), et la passe est alors terminée par la politique de fermeture par défaut (`TERMINATE`). Comportement du pilotage (sessions 06 et 17), hors périmètre : non corrigé, test remplacé par une annulation directe de `PasseWorkflow` (déterministe, 5/5 et CI verte) ; voir les suites.
 - Environnement cloud : image construite depuis une copie temporaire (autorité de l'environnement, apt en HTTPS), Dockerfile inchangé (`docs/DEVELOPPEMENT.md`).
 - Tests à temps simulé du pilotage : comme signalé par la recette S-17, ceux qui attendent un délai ne progressent pas dans ce conteneur (ex. `test_cle_revoquee_apres_un_delai_depasse`) ; jugés sur la CI. Tests instables connus de `main` (`test_budgets::test_plafond_total…`, `test_scenario_depassement_de_memoire`) : hors périmètre, non modifiés.
 
@@ -67,6 +69,7 @@ Terminé et prêt pour la recette. Essai réel non fait : jalon H03 non levé (`
 - Exposer la passerelle LLM en HTTPS sur 443 pour les passes (le proxy n'injecte de secret qu'en TLS) : session 27.
 - Renouveler le jeton d'installation (une heure) pour les passes plus longues (suite de S-15).
 - R1 de S-17 : mesurer l'appel en vol après la révocation.
+- Pilotage (06/17) : vérifier qu'une session abandonnée attend la fin de l'annulation de sa passe enfant (ou `parent_close_policy=REQUEST_CANCEL` pour les passes), sinon la passe peut rester `EN_COURS` et sa clé non révoquée (filet : durée de vie de la clé).
 - Session 21 : choix de l'adaptateur et du modèle par passe (aujourd'hui `adaptateur` de l'entrée du projet).
 
 ## Prochaine étape
