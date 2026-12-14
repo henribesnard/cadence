@@ -76,7 +76,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #19 |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ✅ Fusionnée | #23 |
-| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
+| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | 🔵 En cours | |
 
 ## Phase E — Planification (sessions 22 à 23)
 
@@ -310,6 +310,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-14 10:30 | Développement | Claude Code / CLOUD | 34ee4f4, f92f133, 1eae6b0, #23 (remplace #22) | terminée | Adaptateurs `vibe` (Vibe 3.2.3) et `claude_code` (Claude Code 2.1.346), CLI officielles non modifiées dans le bac à sable : jeton lié à son adaptateur, posé par le proxy vers le seul domaine officiel (valeur factice dans le conteneur) ; socle commun extrait du moteur neutre ; quota épuisé → journal `acces.quota_epuise` → accès bloqué jusqu'à la reprise avec escalade (bascule), `acces_epuises()` pour S-21 ; images `passe-vibe`, `passe-claude-code` ; ADR 0017. Options vérifiées à la source, erreurs de quota constatées avec les vraies CLI. 8 tests d'intégration sur CLI simulées (succès, échec, quota, délai), CI 7/7 (1342 tests, couverture 98 %). #22 fermée : faux positif gitleaks sur un commit intermédiaire, repris en un commit sans exception ni réécriture. H03 non levé : essai réel non vérifié. | [rapport](rapports/20-adaptateurs-abonnement.md) |
 | 1 | 2026-12-14 13:59 | Recette n° 1 | Claude Code / CLOUD | #23 (1eae6b0), 96c65b5 | VALIDÉE AVEC RÉSERVES | Rejoué : 1118 unitaires, 8/8 intégration sur CLI simulées (vraies images, vrai proxy), 8/8 budgets (quota épuisé), CI 7/7. CLI officielles non modifiées (empreintes PyPI et npm, options relues dans `--help` et la documentation). Essai d'exfiltration propre avec une CLI piégée (Vibe et Claude Code) : jeton introuvable dans le conteneur, clair, Host détourné, autre domaine, sous-domaine et sortie directe refusés ; vrai jeton reçu seulement par le domaine officiel. Quota épuisé : arrêt sans relance, `acces.quota_epuise`, accès bloqué jusqu'à la reprise, escalade attendre/basculer. Socle commun sans régression (tests du moteur neutre inchangés). Réserves : R1 `JetonHorsAdaptateur` n'est pas une `OrdreInvalide` (relances Temporal) ; R2 quota non bloquant si le modèle de l'agent n'est dans aucun accès ; R3 classement approché des 429 de Claude Code ; R4 motifs de quota Vibe larges ; R5 `--trust` charge `.vibe/` du dépôt produit (à documenter). | [rapport](rapports/20-adaptateurs-abonnement.recette.md) |
 | — | 2026-12-14 14:35 | Fusion | Claude Code / CLOUD (agent de recette) | #23 → 350a0a3 (squash) | fusionnée | PR #23 fusionnée. Session 21 débloquée (19 et 20 fusionnées). Suites : R1 à R5 (R2 et R4 avant H03 et la bascule de S-21) ; suites de la PR (`acces_epuises` en 21, date de reprise de Claude Code, limite de débit et allocation Mistral après H03, Codex, Antigravity, Copilot). | [rapport](rapports/20-adaptateurs-abonnement.recette.md) |
+
+### S-21 — Catalogue des modèles et sélection automatique
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-14 14:36 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. H03 non levé : pas d'essai réel (non vérifié). | [rapport](rapports/21-selection-modeles.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
