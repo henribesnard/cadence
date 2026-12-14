@@ -24,6 +24,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
 )
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
+from cadence.domaine.selection import TexteAucunCandidat
 from cadence.github.faits import FaitsFusion, FaitsPasse
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
@@ -664,3 +665,66 @@ __all__ = [
     "VueEscalade",
     "VueSession",
 ]
+
+
+# --- Sélection du modèle (session 21) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DemandeSelection:
+    """Passe à pourvoir d'un modèle : ce que `choisir_modele` ne lit pas en base."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    session_numero: str
+    type_passe: TypePasse
+    instant: datetime
+    fuseau: str = "Europe/Paris"
+    adaptateur_projet: str = "simule"
+    """`simule` : catalogue des agents simulés (tests, démonstration) ; sinon le catalogue
+    de l'organisation (table `agent`)."""
+    developpeurs: tuple[str, ...] = ()
+    precedent: str | None = None
+    changer: bool = False
+    echecs_consecutifs: int = 0
+    recettes_refusees: int = 0
+
+
+@dataclass(frozen=True)
+class EcartModele:
+    modele: str
+    motif: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class ChoixModele:
+    """Résultat de la sélection, journalisé (`modele.choisi`) et affiché sur la fiche."""
+
+    modele: str | None
+    """`None` : aucun candidat (la session est bloquée, `escalade` dit pourquoi)."""
+    adaptateur: str | None = None
+    acces: str | None = None
+    complexite: int = 1
+    justification: str = ""
+    candidats: tuple[str, ...] = ()
+    ecartes: tuple[EcartModele, ...] = ()
+    en_attente_budget: bool = False
+    """Tous les candidats sont arrêtés par le budget ou un quota : le modèle est celui qui
+    serait pris sans cette contrainte, et c'est la garde RG-07 du projet (escalade Budget,
+    session 08) qui retient la passe jusqu'à ce que le budget revienne."""
+    escalade: TexteAucunCandidat | None = None
+
+    def journal(self) -> dict[str, Any]:
+        return {
+            "modele": self.modele,
+            "adaptateur": self.adaptateur,
+            "acces": self.acces,
+            "complexite": self.complexite,
+            "justification": self.justification,
+            "candidats": list(self.candidats),
+            "ecartes": [
+                {"modele": e.modele, "motif": e.motif, "detail": e.detail} for e in self.ecartes
+            ],
+            "en_attente_budget": self.en_attente_budget,
+        }

@@ -1,0 +1,194 @@
+"""Activité `choisir_modele` : catalogue, budget et règle de sélection (session 21).
+
+Lit en base ce que la règle pure `domaine.selection.choisir_modele` doit connaître : le
+catalogue des modèles de l'organisation (table `agent`), la complexité et le modèle imposé
+de la session, et l'état du budget du projet (plafonds, dépenses, coûts des passes, quotas
+épuisés), lu par `ActivitesBudget.lire` (session 08). La décision est du code pur ; ce
+module ne fait que l'alimenter. Le résultat est consigné dans l'historique de Temporal.
+
+Quand **tous** les candidats ne sont écartés que par le budget ou un quota, la règle est
+rejouée sans cette contrainte : la session garde un modèle prévu et c'est la garde RG-07 du
+projet, avec son escalade Budget (session 08), qui retient la passe jusqu'au retour du
+budget. On évite ainsi deux escalades pour la même cause, et la reprise reste automatique.
+"""
+
+import uuid
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
+
+from cadence.catalogue.niveaux import actualiser_niveaux
+from cadence.domaine.budgets import GrilleTarifaire, enveloppes
+from cadence.domaine.selection import (
+    AucunCandidat,
+    Choix,
+    ContexteBudget,
+    DemandeChoix,
+    ModeleCatalogue,
+    Role,
+    choisir_modele,
+    role_de,
+    texte_aucun_candidat,
+)
+from cadence.persistance.modeles import Agent, Session
+from cadence.pilotage.activites_budget import ActivitesBudget
+from cadence.pilotage.regles import catalogue_simule
+from cadence.pilotage.types import ChoixModele, DemandeSelection, EcartModele
+
+ROLES_ADAPTATEUR: dict[str, frozenset[Role]] = {
+    "moteur_neutre": frozenset(Role),
+    "claude_code": frozenset(Role),
+    "vibe": frozenset({Role.DEVELOPPEMENT, Role.RECETTE}),
+}
+"""Rôles visés par chaque adaptateur (`spec` § 3.5, tableau des adaptateurs)."""
+
+
+def niveaux_du_json(valeurs: dict[str, Any]) -> dict[Role, int]:
+    """`agent.niveau_par_role` ({"developpement": 2, ...}, casse indifférente) ; rôle ou
+    valeur inconnus ignorés."""
+    niveaux: dict[Role, int] = {}
+    for cle, valeur in valeurs.items():
+        role = str(cle).upper()
+        if role in Role.__members__ and isinstance(valeur, int) and not isinstance(valeur, bool):
+            niveaux[Role(role)] = valeur
+    return niveaux
+
+
+def entree_catalogue(agent: Agent) -> ModeleCatalogue:
+    return ModeleCatalogue(
+        nom=agent.modele,
+        adaptateur=agent.adaptateur,
+        fournisseur=agent.fournisseur,
+        roles=ROLES_ADAPTATEUR.get(agent.adaptateur, frozenset(Role)),
+        niveaux=niveaux_du_json(dict(agent.niveau_par_role or {})),
+        taux_validation=(
+            Decimal(agent.taux_validation) if agent.taux_validation is not None else None
+        ),
+        contexte_max=agent.contexte_max,
+        appel_outils=agent.appel_outils,
+        exclu=agent.exclu,
+    )
+
+
+def resultat(choix: Choix | AucunCandidat, numero: str, attente: bool = False) -> ChoixModele:
+    ecartes = tuple(EcartModele(e.modele, e.motif.value, e.detail) for e in choix.ecartes)
+    if isinstance(choix, AucunCandidat):
+        return ChoixModele(
+            modele=None,
+            complexite=choix.complexite,
+            justification=f"Aucun modèle disponible : {choix.raison}.",
+            ecartes=ecartes,
+            escalade=texte_aucun_candidat(choix, numero),
+        )
+    justification = choix.justification
+    if attente:
+        justification += (
+            "\nBudget ou quota insuffisant pour tous les candidats : la passe attend le "
+            "retour du budget (escalade Budget du projet)."
+        )
+    return ChoixModele(
+        modele=choix.retenu.modele,
+        adaptateur=choix.retenu.adaptateur,
+        acces=choix.retenu.acces,
+        complexite=choix.complexite,
+        justification=justification,
+        candidats=tuple(c.modele for c in choix.candidats),
+        ecartes=ecartes,
+        en_attente_budget=attente,
+    )
+
+
+class ActivitesSelection:
+    def __init__(
+        self,
+        fabrique: async_sessionmaker[AsyncSession],
+        grille: GrilleTarifaire,
+        budget: ActivitesBudget,
+    ) -> None:
+        self.fabrique = fabrique
+        self.grille = grille
+        self.budget = budget
+
+    async def _catalogue_et_session(
+        self, demande: DemandeSelection
+    ) -> tuple[tuple[ModeleCatalogue, ...], int, str | None]:
+        org = demande.organisation_id
+        async with self.fabrique() as bd:
+            session = await bd.scalar(
+                select(Session).where(
+                    Session.organisation_id == org,
+                    Session.projet_id == demande.projet_id,
+                    Session.numero == demande.session_numero,
+                )
+            )
+            complexite = session.complexite if session is not None else 1
+            impose: str | None = None
+            if session is not None and session.modele_impose is not None:
+                agent = await bd.scalar(
+                    select(Agent).where(
+                        Agent.organisation_id == org, Agent.id == session.modele_impose
+                    )
+                )
+                impose = agent.modele if agent is not None else None
+            if demande.adaptateur_projet == "simule":
+                return catalogue_simule(), complexite, impose
+            agents = await bd.scalars(
+                select(Agent).where(Agent.organisation_id == org).order_by(Agent.modele)
+            )
+            return tuple(entree_catalogue(a) for a in agents), complexite, impose
+
+    @activity.defn(name="choisir_modele")
+    async def choisir_modele(self, demande: DemandeSelection) -> ChoixModele:
+        catalogue, complexite, impose = await self._catalogue_et_session(demande)
+        donnees = await self.budget.lire(
+            demande.organisation_id, demande.projet_id, demande.instant
+        )
+        liste = enveloppes(
+            donnees.plafonds,
+            donnees.depenses,
+            demande.instant,
+            ZoneInfo(demande.fuseau),
+            donnees.signalements,
+        )
+        demande_choix = DemandeChoix(
+            role=role_de(demande.type_passe),
+            complexite=complexite,
+            type_passe=demande.type_passe,
+            recettes_refusees=demande.recettes_refusees,
+            echecs_consecutifs=demande.echecs_consecutifs,
+            impose=impose,
+            developpeurs=frozenset(demande.developpeurs),
+            precedent=demande.precedent,
+            changer=demande.changer,
+        )
+        contexte = ContexteBudget(
+            acces=donnees.plafonds.acces,
+            enveloppes=liste,
+            historique=tuple(donnees.historique),
+            grille=self.grille,
+        )
+        choix = choisir_modele(demande_choix, catalogue, contexte)
+        if isinstance(choix, AucunCandidat) and choix.budget:
+            sans_budget = ContexteBudget(
+                acces=contexte.acces, historique=contexte.historique, grille=self.grille
+            )
+            repli = choisir_modele(demande_choix, catalogue, sans_budget)
+            if isinstance(repli, Choix):
+                return resultat(repli, demande.session_numero, attente=True)
+        return resultat(choix, demande.session_numero)
+
+    @activity.defn(name="actualiser_niveaux")
+    async def actualiser_niveaux(self, organisation_id: uuid.UUID) -> int:
+        """Mise à jour continue des niveaux par les résultats réels (après un verdict)."""
+        async with self.fabrique() as bd, bd.begin():
+            return await actualiser_niveaux(bd, organisation_id)
+
+    def toutes(self) -> list[Any]:
+        return [self.choisir_modele, self.actualiser_niveaux]
+
+
+__all__ = ["ActivitesSelection", "entree_catalogue", "niveaux_du_json"]

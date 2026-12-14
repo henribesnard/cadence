@@ -259,6 +259,29 @@ class JalonLu(Lecture):
     leve_le: datetime | None
 
 
+class EcartModeleLu(BaseModel):
+    modele: str
+    motif: str
+    detail: str
+
+
+class ChoixModeleLu(BaseModel):
+    """Dernier choix de modèle de la session et sa justification (session 21)."""
+
+    horodatage: datetime
+    numero_passe: int | None
+    type_passe: str | None
+    modele: str | None
+    """`None` : aucun modèle disponible, la session est bloquée (escalade)."""
+    adaptateur: str | None
+    acces: str | None
+    complexite: int
+    justification: str
+    candidats: list[str]
+    ecartes: list[EcartModeleLu]
+    en_attente_budget: bool
+
+
 class SessionDetail(SessionLue):
     projet_id: uuid.UUID
     fichiers_declares: list[str]
@@ -266,6 +289,7 @@ class SessionDetail(SessionLue):
     dependances: list[str]
     jalons: list[JalonLu]
     passes: list[PasseLue]
+    choix_modele: ChoixModeleLu | None = None
 
 
 class ActionTransmise(BaseModel):

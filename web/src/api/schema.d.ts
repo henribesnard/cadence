@@ -742,6 +742,37 @@ export interface components {
       /** Resultat */
       resultat: string;
     };
+    /**
+     * ChoixModeleLu
+     * @description Dernier choix de modèle de la session et sa justification (session 21).
+     */
+    ChoixModeleLu: {
+      /** Acces */
+      acces: string | null;
+      /** Adaptateur */
+      adaptateur: string | null;
+      /** Candidats */
+      candidats: string[];
+      /** Complexite */
+      complexite: number;
+      /** Ecartes */
+      ecartes: components["schemas"]["EcartModeleLu"][];
+      /** En Attente Budget */
+      en_attente_budget: boolean;
+      /**
+       * Horodatage
+       * Format: date-time
+       */
+      horodatage: string;
+      /** Justification */
+      justification: string;
+      /** Modele */
+      modele: string | null;
+      /** Numero Passe */
+      numero_passe: number | null;
+      /** Type Passe */
+      type_passe: string | null;
+    };
     /** Code2FA */
     Code2FA: {
       /**
@@ -763,6 +794,15 @@ export interface components {
       escalade_id: string;
       /** Fichier */
       fichier: string;
+    };
+    /** EcartModeleLu */
+    EcartModeleLu: {
+      /** Detail */
+      detail: string;
+      /** Modele */
+      modele: string;
+      /** Motif */
+      motif: string;
     };
     /** EscaladeLue */
     EscaladeLue: {
@@ -1215,6 +1255,7 @@ export interface components {
     SessionDetail: {
       /** Branche */
       branche: string | null;
+      choix_modele?: components["schemas"]["ChoixModeleLu"] | null;
       /** Complexite */
       complexite: number;
       /** Dependances */

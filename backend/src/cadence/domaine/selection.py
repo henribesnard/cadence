@@ -61,6 +61,8 @@ TAUX_VALIDATION_PLANCHER = Decimal("0.05")
 
 ADAPTATEURS_SANS_ACCES: frozenset[str] = frozenset({"simule", "humain"})
 """Adaptateurs qui ne consomment aucun accès : agents simulés des tests et reprise humaine."""
+ADAPTATEURS_AVEC_OUTILS: frozenset[str] = frozenset({"moteur_neutre"})
+"""Adaptateurs qui font travailler le modèle par appels d'outils (OpenHands, session 19)."""
 
 
 class Role(StrEnum):
@@ -406,7 +408,8 @@ def choisir_modele(
                 )
             )
             continue
-        if demande.outils_requis and not modele.appel_outils:
+        outils = demande.outils_requis or modele.adaptateur in ADAPTATEURS_AVEC_OUTILS
+        if outils and not modele.appel_outils:
             ecartes.append(Ecart(nom, MotifEcart.OUTILS, "pas d'appel d'outils"))
             continue
         acces = acces_du_modele(nom, budget.acces)

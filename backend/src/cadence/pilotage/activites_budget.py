@@ -11,7 +11,7 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -122,6 +122,17 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
     return plafonds
 
 
+@dataclass(frozen=True)
+class DonneesBudget:
+    """Ce que le budget d'un projet lit en base (noms d'accès masqués)."""
+
+    plafonds: PlafondsProjet
+    depenses: list[Depense]
+    historique: list[CoutPasse]
+    signalements: list[SignalementQuota]
+    signales: frozenset[str]
+
+
 class ActivitesBudget:
     def __init__(
         self,
@@ -136,9 +147,14 @@ class ActivitesBudget:
     def _masquer(self, texte: str) -> str:
         return masquer(texte, self.secrets)
 
-    @activity.defn(name="etat_budget")
-    async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
-        org, projet_id = lecture.organisation_id, lecture.projet_id
+    async def lire(
+        self, organisation_id: Any, projet_id: Any, maintenant: datetime
+    ) -> DonneesBudget:
+        """Plafonds, dépenses, coûts des passes, signalements de quota et seuils signalés.
+
+        Partagé par `etat_budget` et la sélection des modèles (`choisir_modele`, session 21).
+        """
+        org = organisation_id
         async with self.fabrique() as bd:
             plafonds = await lire_plafonds(bd, org, projet_id)
             # Noms d'accès masqués dès l'entrée (défense en profondeur, comme les escalades) :
@@ -186,7 +202,7 @@ class ActivitesBudget:
                         Evenement.organisation_id == org,
                         Evenement.projet_id == projet_id,
                         Evenement.type == EVENEMENT_QUOTA_EPUISE,
-                        Evenement.cree_le > lecture.maintenant - FENETRE_SIGNALEMENTS,
+                        Evenement.cree_le > maintenant - FENETRE_SIGNALEMENTS,
                     )
                     .order_by(Evenement.id)
                 )
@@ -208,6 +224,13 @@ class ActivitesBudget:
                 else:
                     signales.discard(cle)
 
+        return DonneesBudget(plafonds, depenses, historique, signalements, frozenset(signales))
+
+    @activity.defn(name="etat_budget")
+    async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
+        donnees = await self.lire(lecture.organisation_id, lecture.projet_id, lecture.maintenant)
+        plafonds, depenses, historique = donnees.plafonds, donnees.depenses, donnees.historique
+        signalements, signales = donnees.signalements, set(donnees.signales)
         fuseau = ZoneInfo(lecture.fuseau)
         liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau, signalements)
         estimations: dict[str, Estimation] = {}
