@@ -1,0 +1,85 @@
+#!/opt/vibe/bin/python
+"""Vibe CLI simulée (tests de la session 20) : mêmes options et même sortie que Vibe 3.2.3.
+
+N'accepte que les options vérifiées que lance `cadence-passe-vibe` (toute autre : code 1,
+comme Vibe). Le scénario est lu dans l'ordre de la passe (`SCENARIO: …`) ; le texte qui suit
+la ligne `RÉPONSE:` est le dernier message de l'assistant.
+
+- succes : un appel à l'API (vrai jeton posé par le proxy), un commit poussé, issue finished ;
+- echec : issue usage_error, code 1 ;
+- quota : l'API répond 429 ; issue infrastructure_failure, code d'erreur rate_limit, code 2 ;
+- delai : un appel réussi, puis attente de --time-limit ; issue deadline, code 3.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ATTENDUES = {"--prompt-file": 1, "--auto-approve": 0, "--trust": 0, "--time-limit": 1,
+             "--output": 1, "--output-dir": 1, "--max-turns": 1, "--model": 1}
+
+args, options = sys.argv[1:], {}
+while args:
+    nom = args.pop(0)
+    if nom not in ATTENDUES:
+        print(f"Error: unknown option {nom}", file=sys.stderr)
+        sys.exit(1)
+    options[nom] = args.pop(0) if ATTENDUES[nom] else True
+assert options.get("--output") == "json" and "--auto-approve" in options and "--trust" in options
+
+ordre = open(options["--prompt-file"], encoding="utf-8").read()
+scenario = ordre.split("SCENARIO:", 1)[1].split()[0] if "SCENARIO:" in ordre else "succes"
+reponse = ordre.split("RÉPONSE:", 1)[1].strip() if "RÉPONSE:" in ordre else "Fini."
+cle = os.environ.get("MISTRAL_API_KEY", "")
+print(f"simulateur vibe : clé {'factice' if cle.startswith('cadence-factice-') else 'NON FACTICE'}",
+      file=sys.stderr)
+
+
+def appeler(chemin):
+    requete = urllib.request.Request("https://api.mistral.ai" + chemin, data=b"{}", method="POST",
+                                     headers={"Authorization": f"Bearer {cle}"})
+    try:
+        with urllib.request.urlopen(requete, timeout=30) as reponse_http:
+            return reponse_http.status
+    except urllib.error.HTTPError as erreur:
+        return erreur.code
+
+
+def exporter(outcome, code, jetons, cout, erreur=None):
+    dossier = options["--output-dir"]
+    os.makedirs(dossier, exist_ok=True)
+    export = {"outcome": outcome, "stop_reason": None, "error": erreur, "session_id": "s",
+              "usage": {"input_tokens": jetons, "output_tokens": 0, "cached_input_tokens": 0,
+                        "total_tokens": jetons},
+              "cost_usd": cout, "steps": 1, "schema_version": 1, "vibe_version": "3.2.3",
+              "limits": {"max_turns": int(options.get("--max-turns", 0)) or None},
+              "exit_code": code}
+    with open(os.path.join(dossier, "export.json"), "w") as fichier:
+        json.dump(export, fichier, indent=2)
+    sys.exit(code)
+
+
+if scenario == "echec":
+    exporter("usage_error", 1, 0, 0.0, {"message": "unknown model alias", "code": None})
+if scenario == "quota":
+    statut = appeler("/v1/quota")
+    exporter("infrastructure_failure", 2, 0, 0.0,
+             {"message": f"API error occurred: Status {statut}. Body: rate limited",
+              "code": "rate_limit"})
+statut = appeler("/v1/chat/completions")
+if statut != 200:
+    exporter("infrastructure_failure", 2, 0, 0.0, {"message": f"Status {statut}", "code": None})
+if scenario == "delai":
+    time.sleep(float(options["--time-limit"]))
+    exporter("deadline", 3, 50, 0.002)
+subprocess.run(["git", "commit", "--quiet", "--allow-empty", "-m", "Passe simulée"], check=True)
+subprocess.run(["git", "push", "--quiet", "origin", "HEAD"], check=True)
+messages = [{"role": "user", "content": [{"type": "text", "text": "ordre"}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "Je commence."}]},
+            {"role": "assistant", "content": [{"type": "text", "text": reponse}]}]
+print(json.dumps(messages, indent=2))
+exporter("finished", 0, 150, 0.0125)

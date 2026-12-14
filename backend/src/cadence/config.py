@@ -232,6 +232,38 @@ class Configuration(BaseSettings):
         str, Field(min_length=3, description="Auteur des commits des passes (`Nom <adresse>`).")
     ] = "Agent Cadence <agent@cadence.invalid>"
 
+    # --- CLI d'abonnement (session 20, docs/adr/0017-cli-abonnement.md) -------------------
+    # Chaque adaptateur est actif si son image et son jeton sont donnés, avec l'App
+    # « Agents ». Le jeton n'est remis qu'à son adaptateur et posé par le proxy de sortie.
+    vibe_image: Annotated[
+        str | None, Field(description="Image de passe Mistral Vibe (`infra/images/passe-vibe`).")
+    ] = None
+    vibe_cle: Annotated[
+        SecretStr | None,
+        Field(description="Clé Mistral de type Vibe du porteur (allocation Vibe du forfait)."),
+    ] = None
+    claude_code_image: Annotated[
+        str | None,
+        Field(description="Image de passe Claude Code (`infra/images/passe-claude-code`)."),
+    ] = None
+    claude_code_jeton: Annotated[
+        SecretStr | None,
+        Field(description="Jeton `claude setup-token` du porteur (abonnement Claude)."),
+    ] = None
+
+    @property
+    def vibe_actif(self) -> bool:
+        """Vrai si l'adaptateur `vibe` peut lancer des passes (image, clé, App Agents)."""
+        return None not in (self.vibe_image, self.vibe_cle) and self.github_agents_actif
+
+    @property
+    def claude_code_actif(self) -> bool:
+        """Vrai si l'adaptateur `claude_code` peut lancer des passes (image, jeton, App)."""
+        return (
+            None not in (self.claude_code_image, self.claude_code_jeton)
+            and self.github_agents_actif
+        )
+
     @property
     def moteur_neutre_actif(self) -> bool:
         """Vrai si le moteur neutre peut lancer des passes (image, passerelle, App Agents)."""
@@ -308,6 +340,8 @@ class Configuration(BaseSettings):
             self.github_oauth_client_secret,
             self.passerelle_cle_maitre,
             self.passerelle_sel_cles,
+            self.vibe_cle,
+            self.claude_code_jeton,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())

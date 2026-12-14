@@ -1,0 +1,400 @@
+"""Base commune des adaptateurs de CLI d'abonnement (`spec` § 3.5, session 20).
+
+Un accès `abonnement` (Mistral Vibe, Claude Code) ne s'utilise **que** par la CLI officielle
+de son éditeur, non modifiée, en mode non interactif, dans un conteneur de passe du bac à
+sable (session 15). Cette base fournit :
+
+- le **jeton d'abonnement** (`JetonAbonnement`), lié à un seul adaptateur : un adaptateur
+  refuse tout jeton qui n'est pas le sien (`JetonHorsAdaptateur`) ; le jeton n'est posé que
+  vers le domaine officiel de l'éditeur, fixé dans le code (`ProfilCli.domaine`) ;
+- la **construction de l'ordre d'exécution** : la CLI reçoit une valeur factice dans sa
+  variable d'authentification, le proxy de sortie pose la vraie valeur dans l'en-tête
+  `Authorization` vers ce seul domaine (ADR 0009) : le conteneur ne voit jamais le jeton ;
+- la **lecture de la sortie** : le point d'entrée de l'image encadre la CLI par des lignes
+  `cadence:…` et recopie sa sortie structurée (JSON) en base64 sur une ligne, que
+  l'adaptateur relit après la fin du conteneur ;
+- la **conclusion** : compte rendu (session 18, relance unique), consommation du quota
+  (`quantite`, `unite`), et **quota épuisé** (`QuotaEpuise`), signalé au budget et à la
+  sélection par la clôture de la passe.
+
+Cycle de vie (lancement idempotent, observation, relance, annulation) : `AdaptateurConteneur`.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from abc import abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from pydantic import SecretStr
+
+from cadence.adaptateurs.compte_rendu import Accepte, Relancer, decider, vers_interface
+from cadence.adaptateurs.conteneur import (
+    MARGE_ARRET,
+    AccesDepot,
+    AdaptateurConteneur,
+    FournisseurAccesDepot,
+    domaine_de,
+    fin_des_journaux,
+    refus,
+    variables_depot,
+    verifier_prompt,
+)
+from cadence.adaptateurs.interface import OrdreDePasse, QuotaEpuise, ResultatPasse
+from cadence.bac_a_sable.runner import (
+    Limites,
+    OrdreExecution,
+    ResultatExecution,
+    Runner,
+    SecretInjecte,
+)
+from cadence.domaine.etats.modele import TypePasse
+
+DEBUT_AGENT = "cadence:debut-agent"
+FIN_AGENT = "cadence:fin-agent"
+SORTIE = "cadence:sortie"
+"""Sortie standard de la CLI (JSON), en base64 sur une ligne."""
+EXPORT = "cadence:export"
+"""Fichier d'export de la CLI (JSON, Vibe : `export.json`), en base64 sur une ligne."""
+MARQUEURS = (DEBUT_AGENT, FIN_AGENT, SORTIE, EXPORT)
+
+UNITE_COUT_CLI = "usd_cli"
+"""Unité de la consommation rapportée : coût indicatif en dollars que la CLI calcule
+elle-même (`cost_usd` de Vibe, `total_cost_usd` de Claude Code). L'abonnement n'est pas
+facturé à l'usage ; c'est la seule mesure que les deux CLI rendent (quota déclaré par le
+porteur dans cette unité, `acces.quotas`)."""
+
+MARGE_EXPORT = timedelta(minutes=5)
+"""La CLI reçoit une limite de temps plus courte que la passe de cette marge : elle s'arrête
+et écrit sa sortie avant que `PasseWorkflow` n'annule la passe (RG-06)."""
+
+DUREE_CLI_MIN = timedelta(minutes=1)
+
+
+class JetonHorsAdaptateur(ValueError):
+    """Un jeton d'abonnement est présenté à un autre adaptateur que le sien (§ 3.5)."""
+
+
+@dataclass(frozen=True)
+class JetonAbonnement:
+    """Jeton d'abonnement du porteur, utilisable par un seul adaptateur de CLI officielle.
+
+    `adaptateur` est fixé à la lecture de la configuration du worker ; aucun autre code ne
+    peut l'employer : `AdaptateurCliAbonnement` vérifie qu'il lui est destiné, et la valeur
+    n'est jamais lue ailleurs que dans la configuration du proxy de la passe.
+    """
+
+    adaptateur: str
+    valeur: SecretStr = field(repr=False)
+
+    def __post_init__(self) -> None:
+        texte = self.valeur.get_secret_value()
+        if not texte.strip() or any(c in texte for c in "\r\n"):
+            raise ValueError("jeton d'abonnement vide ou invalide")
+
+
+@dataclass(frozen=True)
+class ProfilCli:
+    """Ce qui distingue une CLI officielle : fixé dans le code, jamais par configuration."""
+
+    nom: str
+    domaine: str
+    """Domaine officiel de l'API de l'éditeur : seul domaine où le jeton est posé."""
+    variable: str
+    """Variable d'authentification lue par la CLI (reçoit une valeur factice)."""
+    commande: tuple[str, ...]
+    """Point d'entrée de l'image de passe."""
+    prefixe: str = "Bearer "
+    """Préfixe de l'en-tête `Authorization` (constaté pour les deux CLI : `Bearer`)."""
+    domaines: tuple[str, ...] = ()
+    """Autres domaines nécessaires à la CLI (sans secret)."""
+
+
+@dataclass(frozen=True)
+class ParametresCli:
+    """Réglages d'un adaptateur de CLI (variables `CADENCE_<ADAPTATEUR>_*` du worker)."""
+
+    image: str
+    auteur_git: str = "Agent Cadence <agent@cadence.invalid>"
+    tours_max: int | None = 150
+    """Nombre maximal de tours de l'agent (`--max-turns` des deux CLI) ; `None` : aucun."""
+    limites: Limites = field(default_factory=Limites)
+    """Quotas du conteneur ; sa durée est remplacée par celle de la passe (plus la marge)."""
+
+    def __post_init__(self) -> None:
+        if not self.image.strip():
+            raise ValueError("image de passe manquante")
+        if self.tours_max is not None and self.tours_max < 1:
+            raise ValueError("nombre de tours maximal invalide")
+
+
+def duree_cli(duree_max: timedelta) -> int:
+    """Limite de temps donnée à la CLI, en secondes : la passe moins `MARGE_EXPORT`."""
+    return int(max(duree_max - MARGE_EXPORT, DUREE_CLI_MIN).total_seconds())
+
+
+def construire_execution_cli(
+    profil: ProfilCli,
+    ordre: OrdreDePasse,
+    parametres: ParametresCli,
+    jeton: JetonAbonnement,
+    acces: AccesDepot,
+    prompt: str,
+    tentative: int,
+    variables_cli: Mapping[str, str],
+) -> OrdreExecution:
+    """Ordre d'exécution du runner pour une passe de CLI d'abonnement (code pur).
+
+    Le jeton n'est posé que vers `profil.domaine` ; le conteneur ne reçoit dans
+    `profil.variable` qu'une valeur factice (runner, session 15).
+    """
+    if jeton.adaptateur != profil.nom:
+        raise JetonHorsAdaptateur(
+            f"jeton d'abonnement de « {jeton.adaptateur} » refusé par « {profil.nom} »"
+        )
+    verifier_prompt(prompt)
+    secret = SecretInjecte(
+        profil.domaine,
+        "Authorization",
+        SecretStr(profil.prefixe + jeton.valeur.get_secret_value()),
+        variable=profil.variable,
+    )
+    if any(s.domaine == profil.domaine for s in acces.secrets):
+        raise JetonHorsAdaptateur("le domaine de l'abonnement ne peut pas recevoir d'autre secret")
+    domaines = tuple(
+        dict.fromkeys(
+            (
+                *ordre.domaines_reseau,
+                profil.domaine,
+                *profil.domaines,
+                domaine_de(acces.url),
+                *(s.domaine for s in acces.secrets),
+            )
+        )
+    )
+    variables = variables_depot(ordre, acces, parametres.auteur_git, prompt, tentative)
+    variables["CADENCE_DUREE_CLI_S"] = str(duree_cli(ordre.duree_max))
+    if parametres.tours_max is not None:
+        variables["CADENCE_TOURS_MAX"] = str(parametres.tours_max)
+    if ordre.modele:
+        variables["CADENCE_MODELE"] = ordre.modele
+    variables.update(variables_cli)
+    limites = parametres.limites
+    return OrdreExecution(
+        passe_id=ordre.passe_id,
+        image=parametres.image,
+        commande=profil.commande,
+        domaines=domaines,
+        secrets=(secret, *acces.secrets),
+        variables=variables,
+        limites=Limites(
+            cpus=limites.cpus,
+            memoire_mo=limites.memoire_mo,
+            disque_mo=limites.disque_mo,
+            processus_max=limites.processus_max,
+            duree=ordre.duree_max + MARGE_ARRET,
+        ),
+    )
+
+
+# --- Lecture de la sortie (code pur) --------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Marqueurs:
+    """Lignes `cadence:…` relues dans la sortie du conteneur."""
+
+    code_cli: int | None = None
+    """Code de sortie de la CLI (ligne `cadence:fin-agent`), `None` si elle n'a pas fini."""
+    sortie: bytes | None = None
+    export: bytes | None = None
+
+
+def _decoder(texte: str) -> bytes | None:
+    try:
+        return base64.b64decode(texte.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def lire_marqueurs(journaux: str) -> Marqueurs:
+    code: int | None = None
+    sortie: bytes | None = None
+    export: bytes | None = None
+    for ligne in journaux.splitlines():
+        ligne = ligne.strip()
+        if ligne.startswith(FIN_AGENT):
+            try:
+                code = int(ligne.removeprefix(FIN_AGENT).strip())
+            except ValueError:
+                code = None
+        elif ligne.startswith(SORTIE + " "):
+            sortie = _decoder(ligne.removeprefix(SORTIE))
+        elif ligne.startswith(EXPORT + " "):
+            export = _decoder(ligne.removeprefix(EXPORT))
+    return Marqueurs(code, sortie, export)
+
+
+def decimal_ou_none(valeur: Any) -> Decimal | None:
+    """Nombre JSON (entier ou flottant) en `Decimal` exact de son écriture, sinon `None`."""
+    if isinstance(valeur, bool) or not isinstance(valeur, int | float):
+        return None
+    try:
+        nombre = Decimal(str(valeur))
+    except InvalidOperation:  # pragma: no cover - str d'un nombre JSON toujours lisible
+        return None
+    return nombre if nombre.is_finite() and nombre >= 0 else None
+
+
+@dataclass(frozen=True)
+class SortieCli:
+    """Ce que l'adaptateur retient de la sortie d'une CLI."""
+
+    textes: tuple[str, ...] = ()
+    """Où chercher le compte rendu, du plus fiable au moins fiable (dernier message)."""
+    bilan: str = ""
+    """Résumé d'une ligne pour les journaux (issue, tours, jetons…)."""
+    echec: str | None = None
+    """Échec rapporté par la CLI (erreur, limite atteinte), `None` si elle a fini."""
+    quota: QuotaEpuise | None = None
+    quantite: Decimal | None = None
+    unite: str | None = None
+
+
+def resume_journaux(
+    nom: str, execution: ResultatExecution, marqueurs: Marqueurs, sortie: SortieCli, tentative: int
+) -> tuple[str, ...]:
+    """Journaux rendus dans `ResultatPasse` : courts (ils vont dans l'historique Temporal).
+
+    Le conteneur ne voit jamais de vraie valeur de secret (valeur factice, en-tête posé par
+    le proxy) : ses journaux n'en contiennent pas.
+    """
+    lignes = [
+        f"{nom} : tentative {tentative + 1}, code conteneur {execution.code_sortie}, "
+        f"code CLI {marqueurs.code_cli}"
+        + (f", {sortie.bilan}" if sortie.bilan else "")
+        + (", délai dépassé" if execution.delai_depasse else "")
+        + (", mémoire dépassée" if execution.memoire_depassee else ""),
+        *(refus(r) for r in execution.requetes_refusees),
+    ]
+    fin = fin_des_journaux(execution, lambda ligne: ligne.startswith(MARQUEURS))
+    return (*lignes, *fin)
+
+
+def conclure_cli(
+    nom: str,
+    type_attendu: TypePasse | None,
+    execution: ResultatExecution,
+    tentative: int,
+    sortie: SortieCli,
+    marqueurs: Marqueurs,
+) -> ResultatPasse | Relancer:
+    """Issue d'une exécution de CLI terminée : résultat de la passe, ou relance (une seule).
+
+    Un quota épuisé termine la passe en échec, sans relance (la relance consommerait un
+    quota absent) : le budget et la sélection en sont informés par `quota_epuise`.
+    """
+    journaux = resume_journaux(nom, execution, marqueurs, sortie, tentative)
+
+    def issue(compte_rendu: Any = None, motif: str | None = None) -> ResultatPasse:
+        return ResultatPasse(
+            compte_rendu,
+            journaux=journaux,
+            motif_echec=motif,
+            quantite=sortie.quantite,
+            unite=sortie.unite if sortie.quantite is not None else None,
+            quota_epuise=sortie.quota,
+        )
+
+    if sortie.quota is not None:
+        return issue(motif=f"quota de l'abonnement épuisé ({nom}) : {sortie.quota.message}")
+    decision = decider(sortie.textes, relances_faites=tentative)
+    if isinstance(decision, Accepte):
+        try:
+            compte_rendu = vers_interface(decision.compte_rendu)
+        except ValueError as erreur:
+            return issue(motif=str(erreur))
+        if type_attendu is not None and compte_rendu.type_passe is not type_attendu:
+            return issue(
+                motif=(
+                    f"compte rendu d'une passe {compte_rendu.type_passe.value}, "
+                    f"attendu {type_attendu.value}"
+                )
+            )
+        return issue(compte_rendu)
+    if isinstance(decision, Relancer):
+        if sortie.echec is None:
+            return decision
+        motif = "compte rendu absent"
+    else:
+        motif = decision.motif
+    if sortie.echec is not None:
+        motif = f"{nom} en échec : {sortie.echec} ; {motif}"
+    elif marqueurs.code_cli not in (0, None) or execution.code_sortie not in (0, None):
+        motif = (
+            f"{nom} en échec (code {marqueurs.code_cli}, conteneur {execution.code_sortie}) ; "
+            f"{motif}"
+        )
+    return issue(motif=motif)
+
+
+# --- Adaptateur ---------------------------------------------------------------------------
+
+
+class AdaptateurCliAbonnement(AdaptateurConteneur):
+    """Adaptateur d'une CLI officielle d'abonnement dans le bac à sable.
+
+    Une sous-classe donne son `profil`, ses variables propres (`variables_cli`) et la
+    lecture de sa sortie (`lire`).
+    """
+
+    profil: ProfilCli
+
+    def __init__(
+        self,
+        runner: Runner,
+        parametres: ParametresCli,
+        jeton: JetonAbonnement,
+        acces_depot: FournisseurAccesDepot,
+    ) -> None:
+        if jeton.adaptateur != self.profil.nom:
+            raise JetonHorsAdaptateur(
+                f"jeton d'abonnement de « {jeton.adaptateur} » refusé par « {self.profil.nom} »"
+            )
+        super().__init__(runner, acces_depot)
+        self.parametres = parametres
+        self._jeton = jeton
+
+    def variables_cli(self, ordre: OrdreDePasse) -> Mapping[str, str]:
+        """Variables propres à la CLI (aucune valeur de secret)."""
+        return {}
+
+    @abstractmethod
+    def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
+        """Lit la sortie structurée de la CLI (code pur)."""
+
+    def construire(
+        self, ordre: OrdreDePasse, acces: AccesDepot, prompt: str, tentative: int
+    ) -> OrdreExecution:
+        return construire_execution_cli(
+            self.profil,
+            ordre,
+            self.parametres,
+            self._jeton,
+            acces,
+            prompt,
+            tentative,
+            self.variables_cli(ordre),
+        )
+
+    def conclure(
+        self, type_attendu: TypePasse | None, execution: ResultatExecution, tentative: int
+    ) -> ResultatPasse | Relancer:
+        marqueurs = lire_marqueurs(execution.journaux)
+        sortie = self.lire(marqueurs, execution)
+        return conclure_cli(self.nom, type_attendu, execution, tentative, sortie, marqueurs)

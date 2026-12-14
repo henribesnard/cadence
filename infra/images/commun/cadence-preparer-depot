@@ -1,0 +1,33 @@
+# Préparation commune d'une passe de CLI d'abonnement (session 20), lue par `.` depuis le
+# point d'entrée de l'image (passe-vibe, passe-claude-code).
+#
+# Variables posées par l'adaptateur (`cadence.adaptateurs.cli_abonnement`) :
+#   CADENCE_PROMPT         ordre de la passe (prompt rendu, sans aucune valeur de secret)
+#   CADENCE_DEPOT_URL      adresse HTTPS du dépôt (l'authentification est posée par le proxy)
+#   CADENCE_BRANCHE        branche de la session
+#   CADENCE_COMMIT_DEPART  commit de départ si la branche n'existe pas encore (facultatif)
+#   CADENCE_GIT_AUTEUR     nom et adresse de l'auteur des commits (« Nom <adresse> »)
+#
+# Écrit l'ordre dans /tmp/cadence/tache.md, clone le dépôt dans /espace/depot et s'y place,
+# sur la branche de la session.
+
+mkdir -p /tmp/cadence
+printf '%s\n' "$CADENCE_PROMPT" > /tmp/cadence/tache.md
+unset CADENCE_PROMPT
+
+git clone --quiet "$CADENCE_DEPOT_URL" /espace/depot
+cd /espace/depot
+git config user.name "${CADENCE_GIT_AUTEUR%% <*}"
+git config user.email "$(printf '%s' "$CADENCE_GIT_AUTEUR" | sed -n 's/.*<\(.*\)>.*/\1/p')"
+if git ls-remote --exit-code --heads origin "$CADENCE_BRANCHE" >/dev/null 2>&1; then
+    git checkout --quiet -B "$CADENCE_BRANCHE" "origin/$CADENCE_BRANCHE"
+else
+    git checkout --quiet -b "$CADENCE_BRANCHE" ${CADENCE_COMMIT_DEPART:+"$CADENCE_COMMIT_DEPART"}
+fi
+
+# Recopie un fichier JSON en base64 sur une seule ligne, après un marqueur `cadence:…`.
+cadence_recopier() {
+    if [ -s "$2" ]; then
+        printf '%s %s\n' "$1" "$(base64 -w0 < "$2")"
+    fi
+}

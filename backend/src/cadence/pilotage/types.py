@@ -492,6 +492,9 @@ class CloturePasse:
     """Coût dépensé quand la passe est arrêtée sans résultat (plafond de passe dépassé)."""
     mesure: MesurePasserelle | None = None
     """Mesure de la passerelle LLM (session 17) : coût `MESURE` et jetons de la passe."""
+    quota_evenement_id: uuid.UUID | None = None
+    """Identifiant de l'événement `acces.quota_epuise` (session 20), quand le résultat
+    signale un quota d'abonnement épuisé."""
 
 
 @dataclass(frozen=True)
