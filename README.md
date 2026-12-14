@@ -11,9 +11,9 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 
 | Élément | Valeur |
 | --- | --- |
-| Phase en cours | B — Interface (phases A et C terminées) ; D en parallèle |
-| Dernière session fusionnée | 12 — Écrans branchés : sessions, escalades et journal |
-| Prochaine session à lancer | 13 — Écran Réglages (débloquée) ; en parallèle possible : 25 (observabilité) ; 21 en cours |
+| Phase en cours | B — Interface (phases A, C et D terminées) |
+| Dernière session fusionnée | 21 — Catalogue des modèles et sélection automatique |
+| Prochaine session à lancer | 22 — Agent planificateur et PR [PLAN] (débloquée) ; 13 en cours ; en parallèle possible : 25 (observabilité) |
 | Jalons humains ouverts | H01, H02, H03, H04 |
 | Mise à jour | 2026-12-14 |
 <!-- ETAT:FIN -->
