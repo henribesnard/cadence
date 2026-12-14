@@ -329,24 +329,32 @@ class PasseWorkflow:
         reglages = entree.reglages
         echeance = workflow.now() + reglages.duree_max_passe
         while True:
-            etat: EtatPasse = await workflow.execute_activity(
-                "suivre_passe",
-                SuiviPasse(poignee, reglages.fenetre_suivi),
-                result_type=EtatPasse,
-                start_to_close_timeout=reglages.fenetre_suivi + COURTE,
-                heartbeat_timeout=reglages.battement_max,
-                retry_policy=RELANCES,
+            # Les observations sont abritées : une annulation attend la fin de l'observation
+            # en cours (au plus `fenetre_suivi`) au lieu d'annuler l'activité. Aucune demande
+            # d'annulation ne croise ainsi une activité qui vient de finir (refusée en
+            # `ACTIVITY_UNKNOWN` par le serveur de test).
+            etat: EtatPasse = await self._abriter(
+                workflow.execute_activity(
+                    "suivre_passe",
+                    SuiviPasse(poignee, reglages.fenetre_suivi),
+                    result_type=EtatPasse,
+                    start_to_close_timeout=reglages.fenetre_suivi + COURTE,
+                    heartbeat_timeout=reglages.battement_max,
+                    retry_policy=RELANCES,
+                )
             )
             if etat is not EtatPasse.EN_COURS:
                 return etat
             if entree.plafond_passe_eur is not None:
                 # Avec une clé, la dépense est celle que compte la passerelle LLM.
-                depense: Decimal | None = await workflow.execute_activity(
-                    "depense_cle_passe" if self._cle is not None else "cout_courant_passe",
-                    self._cle if self._cle is not None else poignee,
-                    result_type=Decimal | None,  # type: ignore[arg-type]
-                    start_to_close_timeout=COURTE,
-                    retry_policy=RELANCES,
+                depense: Decimal | None = await self._abriter(
+                    workflow.execute_activity(
+                        "depense_cle_passe" if self._cle is not None else "cout_courant_passe",
+                        self._cle if self._cle is not None else poignee,
+                        result_type=Decimal | None,  # type: ignore[arg-type]
+                        start_to_close_timeout=COURTE,
+                        retry_policy=RELANCES,
+                    )
                 )
                 if depense is not None and plafond_passe_depasse(depense, entree.plafond_passe_eur):
                     self._depense = depense
