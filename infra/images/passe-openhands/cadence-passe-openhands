@@ -1,0 +1,43 @@
+#!/bin/sh
+# Point d'entrée d'une passe du moteur neutre (session 19).
+#
+# Variables posées par l'adaptateur `moteur_neutre` :
+#   CADENCE_PROMPT         ordre de la passe (prompt rendu, sans aucune valeur de secret)
+#   CADENCE_DEPOT_URL      adresse HTTPS du dépôt (l'authentification est posée par le proxy)
+#   CADENCE_BRANCHE        branche de la session
+#   CADENCE_COMMIT_DEPART  commit de départ si la branche n'existe pas encore (facultatif)
+#   CADENCE_DUREE_MAX_S    durée maximale de l'agent, en secondes
+#   CADENCE_GIT_AUTEUR     nom et adresse de l'auteur des commits (« Nom <adresse> »)
+#   LLM_MODEL, LLM_BASE_URL, LLM_API_KEY  lus par OpenHands (--override-with-envs) ;
+#                          LLM_API_KEY est une valeur factice, remplacée par le proxy.
+#
+# Sortie : les événements d'OpenHands en JSON (une ligne par événement), encadrés par les
+# lignes `cadence:debut-agent` et `cadence:fin-agent <code>` que l'adaptateur relit.
+set -eu
+
+mkdir -p /tmp/cadence
+printf '%s\n' "$CADENCE_PROMPT" > /tmp/cadence/tache.md
+unset CADENCE_PROMPT
+
+# OpenHands CLI clone au démarrage un dépôt public de « skills » non épinglé
+# (github.com/OpenHands/extensions) : on le détourne vers un domaine réservé, que le proxy
+# refuse, pour que seul le contenu voulu par Cadence entre dans le contexte de l'agent.
+git config --global url."https://openhands-extensions.invalid/".insteadOf \
+    "https://github.com/OpenHands/extensions"
+
+git clone --quiet "$CADENCE_DEPOT_URL" /espace/depot
+cd /espace/depot
+git config user.name "${CADENCE_GIT_AUTEUR%% <*}"
+git config user.email "$(printf '%s' "$CADENCE_GIT_AUTEUR" | sed -n 's/.*<\(.*\)>.*/\1/p')"
+if git ls-remote --exit-code --heads origin "$CADENCE_BRANCHE" >/dev/null 2>&1; then
+    git checkout --quiet -B "$CADENCE_BRANCHE" "origin/$CADENCE_BRANCHE"
+else
+    git checkout --quiet -b "$CADENCE_BRANCHE" ${CADENCE_COMMIT_DEPART:+"$CADENCE_COMMIT_DEPART"}
+fi
+
+echo "cadence:debut-agent"
+code=0
+timeout --kill-after=30 "${CADENCE_DUREE_MAX_S:-10800}" \
+    openhands --headless --json --override-with-envs -f /tmp/cadence/tache.md || code=$?
+echo "cadence:fin-agent $code"
+exit "$code"

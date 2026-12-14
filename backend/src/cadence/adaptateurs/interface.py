@@ -68,6 +68,9 @@ class OrdreDePasse:
     zones: tuple[str, ...] = ()
     """Zones de fichiers déclarées de la session (`fichiers_declares`) : la PR doit y rester
     (contrôle après passe, session 16)."""
+    modele_passerelle: str | None = None
+    """Nom du modèle dans la passerelle LLM (`<accès>/<modèle>`), posé par `PasseWorkflow`
+    quand la clé virtuelle de la passe est ouverte (sessions 17, 19) ; `None` sans clé."""
 
 
 @dataclass(frozen=True)

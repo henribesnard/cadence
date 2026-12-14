@@ -97,6 +97,15 @@ class Configuration(BaseSettings):
     github_agents_login: Annotated[
         str | None, Field(description="Compte bot de l'App « Agents » (`<slug>[bot]`).")
     ] = None
+    github_agents_app_id: Annotated[
+        int | None, Field(description="App « Agents » (jetons des conteneurs de passe).")
+    ] = None
+    github_agents_private_key: Annotated[
+        SecretStr | None, Field(description="Clé privée PEM de l'App « Agents ».")
+    ] = None
+    github_agents_installation_id: Annotated[
+        int | None, Field(description="Installation de l'App « Agents ».")
+    ] = None
     github_webhook_secret: Annotated[
         SecretStr | None, Field(description="Secret des webhooks (signature HMAC-SHA256).")
     ] = None
@@ -204,6 +213,44 @@ class Configuration(BaseSettings):
         Field(description="Secret dont sont dérivées les clés virtuelles des passes."),
     ] = None
 
+    # --- Moteur neutre OpenHands (session 19, docs/adr/0016-moteur-neutre-openhands.md) ---
+    # Actif si l'image est donnée, avec la passerelle et l'App « Agents » configurées.
+    moteur_neutre_image: Annotated[
+        str | None,
+        Field(description="Image de passe OpenHands (`infra/images/passe-openhands`)."),
+    ] = None
+    moteur_neutre_url_passerelle: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Adresse HTTPS (port 443) de la passerelle LLM vue depuis les conteneurs de "
+                "passe, à travers le proxy de sortie."
+            )
+        ),
+    ] = None
+    moteur_neutre_auteur_git: Annotated[
+        str, Field(min_length=3, description="Auteur des commits des passes (`Nom <adresse>`).")
+    ] = "Agent Cadence <agent@cadence.invalid>"
+
+    @property
+    def moteur_neutre_actif(self) -> bool:
+        """Vrai si le moteur neutre peut lancer des passes (image, passerelle, App Agents)."""
+        return (
+            self.moteur_neutre_image is not None
+            and self.moteur_neutre_url_passerelle is not None
+            and self.passerelle_active
+            and self.github_agents_actif
+        )
+
+    @property
+    def github_agents_actif(self) -> bool:
+        """Vrai si l'App « Agents » est entièrement configurée."""
+        return None not in (
+            self.github_agents_app_id,
+            self.github_agents_private_key,
+            self.github_agents_installation_id,
+        )
+
     @property
     def passerelle_active(self) -> bool:
         """Vrai si la passerelle LLM est entièrement configurée."""
@@ -254,6 +301,7 @@ class Configuration(BaseSettings):
         for secret in (
             self.smtp_password,
             self.github_orch_private_key,
+            self.github_agents_private_key,
             self.github_webhook_secret,
             self.api_cle_session,
             self.api_cle_chiffrement,

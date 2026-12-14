@@ -1,0 +1,9 @@
+# OpenHands CLI (mode sans interface), dernière version publiée : 1.16.0 (PyPI, 2026-05-08).
+# requirements.txt est généré, toutes dépendances épinglées par empreinte :
+#   uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --exclude-newer 2026-05-09T00:00:00Z \
+#     -o requirements.txt
+# `--exclude-newer` fige la résolution à la date de publication du CLI : résolues plus tard,
+# les dépendances ne fonctionnent plus (fastmcp 4 ne tire plus authlib, que le SDK importe ;
+# constaté le 2026-12-13).
+openhands==1.16.0
