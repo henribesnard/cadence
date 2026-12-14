@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Keyboard, Moon, Pause, Play, Sun } from "lucide-react";
+import { Ban, Download, Keyboard, Moon, Pause, Play, ScrollText, Sun } from "lucide-react";
+import { useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { ICONES_CATEGORIE } from "@/lib/escalades";
@@ -14,7 +15,15 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/composants/ui/command";
-import { useChangerMarche, useEscalades, useProjet, useSessions } from "@/donnees/requetes";
+import {
+  useChangerMarche,
+  useEscalades,
+  useExporterJournal,
+  useProjet,
+  useSessions,
+} from "@/donnees/requetes";
+import { ETATS_TERMINES } from "@/lib/etats";
+import { telecharger } from "@/lib/telechargement";
 import { useTheme } from "@/lib/theme";
 
 import { NAVIGATION } from "./navigation";
@@ -29,6 +38,13 @@ export function PaletteCommandes() {
   const { data: projet } = useProjet();
   const marche = useChangerMarche();
   const { sombre, choisir } = useTheme();
+  const exporter = useExporterJournal();
+  const [saisie, setSaisie] = useState("");
+  // Les actions par session ne sont proposées qu'à la recherche (« abandonner 06 ») :
+  // la liste reste courte à l'ouverture.
+  const proposerAbandon =
+    saisie.trim().length >= 3 &&
+    "abandonner".startsWith(saisie.trim().split(/\s+/)[0]?.toLowerCase() ?? "");
 
   const executer = (action: () => void) => {
     ouvrirPalette(false);
@@ -36,8 +52,19 @@ export function PaletteCommandes() {
   };
 
   return (
-    <CommandDialog open={paletteOuverte} onOpenChange={ouvrirPalette} className="sm:max-w-xl">
-      <CommandInput placeholder="Écran, session, escalade ou action…" />
+    <CommandDialog
+      open={paletteOuverte}
+      onOpenChange={(ouverte) => {
+        ouvrirPalette(ouverte);
+        if (!ouverte) setSaisie("");
+      }}
+      className="sm:max-w-xl"
+    >
+      <CommandInput
+        placeholder="Écran, session, escalade ou action…"
+        value={saisie}
+        onValueChange={setSaisie}
+      />
       <CommandList className="max-h-[60vh]">
         <CommandEmpty>Aucun résultat.</CommandEmpty>
         {escalades.length > 0 ? (
@@ -104,6 +131,44 @@ export function PaletteCommandes() {
             </CommandItem>
           ) : null}
           <CommandItem
+            value="exporter le journal en csv"
+            onSelect={() => {
+              executer(() => {
+                exporter.mutate(
+                  { categories: [], session: null, periode: "TOUT" },
+                  {
+                    onSuccess: ({ nom, contenu }) => {
+                      telecharger(nom, contenu);
+                    },
+                  },
+                );
+              });
+            }}
+          >
+            <Download aria-hidden="true" />
+            Exporter le journal en CSV
+          </CommandItem>
+          <CommandItem
+            value="journal escalades et décisions filtrer"
+            onSelect={() => {
+              executer(
+                () => void navigate({ to: "/journal", search: { categorie: ["ESCALADES"] } }),
+              );
+            }}
+          >
+            <ScrollText aria-hidden="true" />
+            Journal : escalades et décisions
+          </CommandItem>
+          <CommandItem
+            value="journal dernières 24 heures filtrer"
+            onSelect={() => {
+              executer(() => void navigate({ to: "/journal", search: { periode: "24H" } }));
+            }}
+          >
+            <ScrollText aria-hidden="true" />
+            Journal : dernières 24 heures
+          </CommandItem>
+          <CommandItem
             value="changer de thème clair sombre"
             onSelect={() => {
               executer(() => {
@@ -129,6 +194,33 @@ export function PaletteCommandes() {
             </CommandShortcut>
           </CommandItem>
         </CommandGroup>
+        {proposerAbandon ? (
+          <CommandGroup heading="Abandonner une session (confirmation demandée)">
+            {sessions
+              .filter((s) => !ETATS_TERMINES.has(s.etat))
+              .map((s) => (
+                <CommandItem
+                  key={s.id}
+                  value={`abandonner session ${s.numero} ${s.nom}`}
+                  onSelect={() => {
+                    executer(
+                      () =>
+                        void navigate({
+                          to: "/sessions/$numero",
+                          params: { numero: s.numero },
+                          search: { action: "abandonner" },
+                        }),
+                    );
+                  }}
+                >
+                  <Ban aria-hidden="true" className="text-destructive" />
+                  <span className="min-w-0 flex-1 truncate">
+                    Abandonner {s.numero} · {s.nom}
+                  </span>
+                </CommandItem>
+              ))}
+          </CommandGroup>
+        ) : null}
         {sessions.length > 0 ? (
           <CommandGroup heading="Sessions">
             {sessions.map((s) => (
@@ -137,7 +229,12 @@ export function PaletteCommandes() {
                 value={`session ${s.numero} ${s.nom}`}
                 onSelect={() => {
                   executer(
-                    () => void navigate({ to: "/sessions/$numero", params: { numero: s.numero } }),
+                    () =>
+                      void navigate({
+                        to: "/sessions/$numero",
+                        params: { numero: s.numero },
+                        search: {},
+                      }),
                   );
                 }}
               >

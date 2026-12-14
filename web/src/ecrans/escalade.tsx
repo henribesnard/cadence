@@ -1,5 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CircleCheck, Hourglass } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, CircleCheck, FileText, Hourglass } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
@@ -8,14 +8,25 @@ import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { DateRelative } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useEscalade, useEscalades, useRepondreEscalade, useSessions } from "@/donnees/requetes";
+import type { Session } from "@/donnees/types";
 
-function Confirmation({ reponse, suivante }: { reponse: string; suivante: string | undefined }) {
+function Confirmation({
+  reponse,
+  fichier,
+  session,
+  suivante,
+}: {
+  reponse: string;
+  fichier: string | null;
+  session: Session | undefined;
+  suivante: string | undefined;
+}) {
   const titre = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     titre.current?.focus();
   }, []);
   return (
-    <div className="rounded-xl border border-etat-succes/40 bg-etat-succes-fond p-5">
+    <div className="rounded-xl border border-etat-succes/40 bg-etat-succes-fond p-4 sm:p-5">
       <h2
         ref={titre}
         tabIndex={-1}
@@ -24,10 +35,26 @@ function Confirmation({ reponse, suivante }: { reponse: string; suivante: string
         <CircleCheck aria-hidden="true" className="size-5" />
         Réponse enregistrée
       </h2>
-      <p className="mt-2 text-sm">{reponse}</p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Elle est consignée comme décision du projet ; la session concernée reprend automatiquement.
-      </p>
+      <p className="mt-2 text-sm break-words">{reponse}</p>
+      {fichier ? (
+        <p className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-xs text-muted-foreground">
+          <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate">{fichier}</span>
+        </p>
+      ) : null}
+      {session ? (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm" role="status">
+          <span className="text-muted-foreground">Session {session.numero} :</span>
+          <BadgeEtat etat={session.etat} court taille="sm" />
+          <span className="text-muted-foreground">
+            {session.etat === "BLOQUEE" ? "reprise en cours…" : "la session a repris son cours."}
+          </span>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Elle est consignée comme décision du projet ; ce qui attendait reprend automatiquement.
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap gap-2">
         {suivante ? (
           <Button asChild>
@@ -37,7 +64,14 @@ function Confirmation({ reponse, suivante }: { reponse: string; suivante: string
             </Link>
           </Button>
         ) : null}
-        <Button asChild variant={suivante ? "outline" : "default"}>
+        {session ? (
+          <Button asChild variant="outline">
+            <Link to="/sessions/$numero" params={{ numero: session.numero }}>
+              Voir la session {session.numero}
+            </Link>
+          </Button>
+        ) : null}
+        <Button asChild variant={suivante || session ? "ghost" : "default"}>
           <Link to="/">Retour à la vue d'ensemble</Link>
         </Button>
       </div>
@@ -71,6 +105,7 @@ export function EcranEscalade() {
   const session = sessions.find((s) => s.numero === escalade.session_numero);
   const suivante = ouvertes.find((e) => e.id !== escalade.id)?.id;
   const repondue = escalade.etat === "REPONDUE";
+  const annulee = escalade.etat === "ANNULEE";
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -84,7 +119,7 @@ export function EcranEscalade() {
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <BadgeCategorie categorie={escalade.categorie} />
-          {repondue ? null : <Echeance escalade={escalade} />}
+          {escalade.etat === "OUVERTE" ? <Echeance escalade={escalade} /> : null}
         </div>
         <h1 className="text-xl font-semibold tracking-tight text-balance break-words sm:text-2xl">
           {escalade.titre}
@@ -132,17 +167,41 @@ export function EcranEscalade() {
         </p>
       </section>
 
-      <section aria-label="Votre réponse" className="rounded-xl border bg-card p-4 shadow-1 sm:p-5">
+      <section
+        aria-label={repondue || annulee ? "Décision" : "Votre réponse"}
+        className="rounded-xl border bg-card p-4 shadow-1 sm:p-5"
+      >
         {repondre.isSuccess ? (
-          <Confirmation reponse={repondre.data.reponse ?? ""} suivante={suivante} />
+          <Confirmation
+            reponse={repondre.data.reponse ?? ""}
+            fichier={repondre.data.decision_fichier ?? null}
+            session={session}
+            suivante={suivante}
+          />
         ) : repondue ? (
           <div>
+            {repondre.isError ? (
+              <p role="alert" className="mb-3 rounded-lg bg-etat-alerte-fond p-2.5 text-sm">
+                Votre réponse n'a pas été enregistrée : une réponse avait déjà été donnée, la voici.
+              </p>
+            ) : null}
             <p className="flex items-center gap-2 text-sm font-semibold text-etat-succes-texte">
               <CircleCheck aria-hidden="true" className="size-4" />
               Répondue <DateRelative iso={escalade.repondu_le ?? escalade.cree_le} />
             </p>
-            <p className="mt-2 text-sm">{escalade.reponse}</p>
+            <p className="mt-2 text-sm break-words">{escalade.reponse}</p>
+            {escalade.decision_fichier ? (
+              <p className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-xs text-muted-foreground">
+                <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="truncate">{escalade.decision_fichier}</span>
+              </p>
+            ) : null}
           </div>
+        ) : annulee ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Ban aria-hidden="true" className="size-4" />
+            Escalade annulée : elle n'attend plus de réponse (session terminée ou abandonnée).
+          </p>
         ) : (
           <>
             <FormulaireReponse
@@ -155,7 +214,8 @@ export function EcranEscalade() {
             {repondre.isError ? (
               <EtatErreur
                 className="mt-4"
-                description="La réponse n'a pas été enregistrée. Votre saisie est conservée : réessayez."
+                titre="Réponse non enregistrée"
+                description={`${repondre.error.message} Votre saisie est conservée.`}
               />
             ) : null}
           </>

@@ -1,11 +1,14 @@
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   ArrowRight,
   Ban,
+  CircleCheck,
   ExternalLink,
   FileText,
   GitBranch,
   GitPullRequest,
+  Hand,
+  Info,
   Lock,
   RotateCcw,
   Shuffle,
@@ -32,16 +35,14 @@ import {
 } from "@/composants/ui/alert-dialog";
 import { Button } from "@/composants/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/composants/ui/dropdown-menu";
-import { useAgents, useProjet, useSession, useSessions } from "@/donnees/requetes";
-import type { Defaut, EtatSession, Passe } from "@/donnees/types";
+  useAbandonnerSession,
+  useAgents,
+  useEscalades,
+  useProjet,
+  useSession,
+  useSessions,
+} from "@/donnees/requetes";
+import type { Defaut, Passe } from "@/donnees/types";
 import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { cn } from "@/lib/utils";
@@ -97,25 +98,127 @@ function CarteDefaut({ defaut }: { defaut: Defaut }) {
   );
 }
 
-const ACTION_PRINCIPALE: Partial<Record<EtatSession, string>> = {
-  A_CORRIGER: "Lancer la correction",
-  PRETE: "Lancer maintenant",
-  BLOQUEE: "Relancer après réponse",
-};
+/** Actions que le serveur ne propose pas encore (`spec` § 3.10 : relancer, changer d'agent). */
+const ACTIONS_A_VENIR =
+  "Relancer et changer de modèle arrivent dans une prochaine version : le serveur de Cadence ne les propose pas encore.";
+
+function MessageAction({ etat, texte }: { etat: "succes" | "erreur"; texte: string }) {
+  return (
+    <p
+      role={etat === "erreur" ? "alert" : "status"}
+      className={cn(
+        "flex items-start gap-1.5 text-sm",
+        etat === "erreur" ? "text-destructive" : "text-etat-succes-texte",
+      )}
+    >
+      {etat === "erreur" ? (
+        <TriangleExclamationPoint aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      ) : (
+        <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      )}
+      <span>{texte}</span>
+    </p>
+  );
+}
+
+/**
+ * Abandon avec confirmation qui nomme la conséquence (docs/DESIGN.md, principe 3). La demande
+ * part à l'API ; le pilotage arrête la passe et applique la transition.
+ */
+function ActionAbandonner({
+  numero,
+  debloque,
+  desactive,
+  ouvertInitial,
+  onFermer,
+}: {
+  numero: string;
+  debloque: string[];
+  desactive: boolean;
+  ouvertInitial: boolean;
+  onFermer: () => void;
+}) {
+  const abandonner = useAbandonnerSession();
+  const [ouvert, setOuvert] = useState(ouvertInitial && !desactive);
+  const changer = (valeur: boolean) => {
+    setOuvert(valeur);
+    if (!valeur) onFermer();
+  };
+  return (
+    <>
+      <AlertDialog open={ouvert} onOpenChange={changer}>
+        <AlertDialogTrigger asChild>
+          <Button
+            variant="ghost"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            disabled={desactive || abandonner.isPending}
+          >
+            <Ban aria-hidden="true" />
+            {abandonner.isPending ? "Abandon en cours…" : "Abandonner la session"}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Abandonner la session {numero} ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              La passe en cours sera arrêtée, ses escalades ouvertes annulées et la session retirée
+              du plan. On ne peut pas la reprendre ensuite.
+              {debloque.length === 1
+                ? ` La session ${debloque[0] ?? ""}, qui en dépend, restera bloquée tant que le plan n'est pas modifié.`
+                : debloque.length > 1
+                  ? ` Les sessions ${debloque.join(", ")}, qui en dépendent, resteront bloquées tant que le plan n'est pas modifié.`
+                  : ""}{" "}
+              Cette action est consignée dans le journal.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Garder la session</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                abandonner.mutate(numero);
+              }}
+            >
+              Abandonner définitivement
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {abandonner.isSuccess ? (
+        <MessageAction
+          etat="succes"
+          texte={
+            abandonner.data.signal_transmis
+              ? "Abandon demandé : il est consigné et appliqué par le pilotage."
+              : "Abandon consigné. Le pilotage du projet est à l'arrêt : il l'appliquera à sa reprise."
+          }
+        />
+      ) : null}
+      {abandonner.isError ? (
+        <MessageAction etat="erreur" texte={`Abandon refusé : ${abandonner.error.message}`} />
+      ) : null}
+    </>
+  );
+}
 
 /** Contenu de la fiche, partagé par l'écran et le panneau latéral. */
 export function ContenuFicheSession({
   numero,
   dansPanneau = false,
+  abandonDemande = false,
+  onFermerAbandon = () => undefined,
 }: {
   numero: string;
   dansPanneau?: boolean;
+  /** Ouvre la confirmation d'abandon (palette de commandes). */
+  abandonDemande?: boolean;
+  onFermerAbandon?: () => void;
 }) {
   const requete = useSession(numero);
   const { data: agents = [] } = useAgents();
   const { data: projet } = useProjet();
   const { data: toutes = [] } = useSessions();
-  const [message, setMessage] = useState<string | null>(null);
+  const { data: ouvertes = [] } = useEscalades("OUVERTE");
 
   if (requete.isError) {
     return (
@@ -146,13 +249,9 @@ export function ContenuFicheSession({
     derniereRecette?.verdict?.valeur === "REFUSEE" ? derniereRecette.verdict.defauts : [];
   const debloque = toutes.filter((s) => s.dependances.includes(session.numero));
   const termine = ETATS_TERMINES.has(session.etat);
-  const actionPrincipale = ACTION_PRINCIPALE[session.etat];
+  const escaladeEnAttente = ouvertes.find((e) => e.session_numero === session.numero);
   const nomFichier = (session.branche ?? "").replace("session/", "");
   const urlDepot = `https://github.com/${projet?.depot ?? ""}`;
-
-  const simuler = (texte: string) => {
-    setMessage(`${texte} — maquette : l'action sera branchée sur l'API à la session 12.`);
-  };
 
   return (
     <div className="space-y-5">
@@ -161,14 +260,12 @@ export function ContenuFicheSession({
           titre={`${session.numero} · ${session.nom}`}
           description={session.phase}
           action={
-            actionPrincipale ? (
-              <Button
-                onClick={() => {
-                  simuler(actionPrincipale);
-                }}
-              >
-                <RotateCcw aria-hidden="true" />
-                {actionPrincipale}
+            escaladeEnAttente ? (
+              <Button asChild>
+                <Link to="/escalades/$escaladeId" params={{ escaladeId: escaladeEnAttente.id }}>
+                  <Hand aria-hidden="true" />
+                  Répondre à l'escalade
+                </Link>
               </Button>
             ) : null
           }
@@ -354,94 +451,43 @@ export function ContenuFicheSession({
             </Section>
           )}
 
-          {MODE_API ? null : (
-            <Section titre="Actions">
-              <div className="flex flex-col gap-2">
-                {dansPanneau ? (
-                  <Button asChild>
-                    <Link to="/sessions/$numero" params={{ numero: session.numero }}>
-                      Ouvrir la fiche complète
-                      <ArrowRight aria-hidden="true" />
-                    </Link>
-                  </Button>
-                ) : null}
-                <Button
-                  variant="outline"
-                  disabled={termine}
-                  onClick={() => {
-                    simuler("Relance demandée");
-                  }}
-                >
-                  <RotateCcw aria-hidden="true" />
-                  Relancer la session
+          <Section titre="Actions">
+            <div className="flex flex-col gap-2">
+              {dansPanneau ? (
+                <Button asChild>
+                  <Link to="/sessions/$numero" params={{ numero: session.numero }}>
+                    Ouvrir la fiche complète
+                    <ArrowRight aria-hidden="true" />
+                  </Link>
                 </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" disabled={termine}>
-                      <Shuffle aria-hidden="true" />
-                      Changer de modèle
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent className="w-64">
-                    <DropdownMenuLabel>Modèle pour les prochaines passes</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuRadioGroup
-                      value={session.modele_choisi?.agent_id ?? ""}
-                      onValueChange={(v) => {
-                        simuler(`Modèle imposé : ${agents.find((a) => a.id === v)?.libelle ?? v}`);
-                      }}
-                    >
-                      {agents
-                        .filter((a) => !a.exclu)
-                        .map((a) => (
-                          <DropdownMenuRadioItem key={a.id} value={a.id}>
-                            {a.libelle}
-                          </DropdownMenuRadioItem>
-                        ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      disabled={termine}
-                    >
-                      <Ban aria-hidden="true" />
-                      Abandonner la session
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Abandonner la session {session.numero} ?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        La passe en cours sera arrêtée et la session retirée du plan.
-                        {debloque.length > 0
-                          ? ` Les sessions ${debloque.map((s) => s.numero).join(", ")} qui en dépendent resteront bloquées tant que le plan n'est pas modifié.`
-                          : ""}{" "}
-                        Cette action est consignée dans le journal.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Garder la session</AlertDialogCancel>
-                      <AlertDialogAction
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        onClick={() => {
-                          simuler("Abandon demandé");
-                        }}
-                      >
-                        Abandonner
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-                <p role="status" className="text-xs text-muted-foreground">
-                  {message}
+              ) : null}
+              <Button variant="outline" disabled>
+                <RotateCcw aria-hidden="true" />
+                Relancer la session
+              </Button>
+              <Button variant="outline" disabled>
+                <Shuffle aria-hidden="true" />
+                Changer de modèle
+              </Button>
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                {ACTIONS_A_VENIR}
+              </p>
+              <ActionAbandonner
+                key={session.numero}
+                numero={session.numero}
+                debloque={debloque.map((s) => s.numero)}
+                desactive={termine}
+                ouvertInitial={abandonDemande}
+                onFermer={onFermerAbandon}
+              />
+              {termine ? (
+                <p className="text-xs text-muted-foreground">
+                  Session terminée : aucune action n'est plus possible.
                 </p>
-              </div>
-            </Section>
-          )}
+              ) : null}
+            </div>
+          </Section>
         </div>
       </div>
     </div>
@@ -450,5 +496,15 @@ export function ContenuFicheSession({
 
 export function EcranFicheSession() {
   const { numero } = useParams({ from: "/_app/sessions/$numero" });
-  return <ContenuFicheSession numero={numero} />;
+  const { action } = useSearch({ from: "/_app/sessions/$numero" });
+  const navigate = useNavigate({ from: "/sessions/$numero" });
+  return (
+    <ContenuFicheSession
+      numero={numero}
+      abandonDemande={action === "abandonner"}
+      onFermerAbandon={() => {
+        if (action) void navigate({ search: {}, replace: true });
+      }}
+    />
+  );
 }

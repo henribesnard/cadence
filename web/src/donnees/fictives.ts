@@ -538,7 +538,25 @@ function passesNominales(sessions: Session[]): Passe[] {
   return liste;
 }
 
+/** Fichier de décision consigné pour une escalade répondue (`decisions/AAAA-MM-JJ-titre.md`). */
+function avecDecision(e: Escalade): Escalade {
+  if (e.etat !== "REPONDUE") return e;
+  const jour = (e.repondu_le ?? e.cree_le).slice(0, 10);
+  const titre = e.titre
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+  return { ...e, decision_fichier: `decisions/${jour}-${titre}.md` };
+}
+
 function escaladesNominales(): Escalade[] {
+  return escaladesSansDecision().map(avecDecision);
+}
+
+function escaladesSansDecision(): Escalade[] {
   return [
     {
       id: "es-paiement",

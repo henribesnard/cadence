@@ -7,19 +7,6 @@ import { EtatErreur, EtatVide, SqueletteCartes } from "@/composants/metier/etats
 import { DateRelative } from "@/composants/metier/valeurs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/composants/ui/tabs";
 import { useEscalades } from "@/donnees/requetes";
-import type { Escalade } from "@/donnees/types";
-
-function nomDecision(e: Escalade): string {
-  const jour = (e.repondu_le ?? e.cree_le).slice(0, 10);
-  const titre = e.titre
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
-  return `decisions/${jour}-${titre}.md`;
-}
 
 export function EcranEscalades() {
   const { data, isError, refetch } = useEscalades();
@@ -94,17 +81,27 @@ export function EcranEscalades() {
                         ) : null}
                       </div>
                       <p className="mt-1.5 text-sm font-semibold break-words">{e.titre}</p>
-                      <p className="mt-1 text-sm">
-                        <span className="text-muted-foreground">Réponse : </span>
-                        {e.reponse}
-                      </p>
-                      <p className="mt-1 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                        <FileText aria-hidden="true" className="size-3.5" />
-                        {nomDecision(e)}
-                      </p>
+                      {e.etat === "ANNULEE" ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Annulée sans réponse : la session est terminée ou abandonnée.
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-sm break-words">
+                          <span className="text-muted-foreground">Réponse : </span>
+                          {e.reponse}
+                        </p>
+                      )}
+                      {e.decision_fichier ? (
+                        <p className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-xs text-muted-foreground">
+                          <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                          <span className="truncate">{e.decision_fichier}</span>
+                        </p>
+                      ) : null}
                     </div>
                     <p className="shrink-0 text-xs text-muted-foreground">
-                      Répondu <DateRelative iso={e.repondu_le ?? e.cree_le} />
+                      {e.etat === "ANNULEE" ? "Ouverte " : "Répondu "}
+                      <DateRelative iso={e.repondu_le ?? e.cree_le} />
+                      {e.repondu_par ? ` par ${e.repondu_par.replace(/^humain:/, "")}` : null}
                     </p>
                   </li>
                 ))}

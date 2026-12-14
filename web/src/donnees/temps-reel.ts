@@ -39,6 +39,7 @@ export const TYPES_TEMPS_REEL = [
   "escalade.creee",
   "escalade.reponse",
   "escalade.annulee",
+  "decision.consignee",
   "jalon.leve",
   "budget.seuil_franchi",
   "budget.seuil_retabli",
@@ -67,6 +68,11 @@ export interface Invalidation {
 
 /** Requêtes rendues périmées par un événement du journal (règle pure, testée). */
 export function invalidationsPour(type: string, projetId: string): Invalidation[] {
+  // Tout événement allonge le journal : l'écran Journal (quels que soient ses filtres) est relu.
+  return [{ queryKey: cles.journal(projetId) }, ...invalidationsMetier(type, projetId)];
+}
+
+function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   const sujet = type.replace(/^humain\./, "");
   const projet: Invalidation = { queryKey: cles.projet(projetId), exact: true };
   const plan: Invalidation[] = [
@@ -75,8 +81,13 @@ export function invalidationsPour(type: string, projetId: string): Invalidation[
     projet,
   ];
   if (sujet.startsWith("session.") || sujet.startsWith("passe.")) return plan;
-  if (sujet.startsWith("escalade.")) {
-    return [{ queryKey: ["projets", projetId, "escalades"] }, projet];
+  if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
+    return [
+      { queryKey: ["projets", projetId, "escalades"] },
+      { queryKey: ["escalades"] },
+      { queryKey: cles.sessions(projetId) },
+      projet,
+    ];
   }
   if (sujet.startsWith("jalon.")) {
     return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }];

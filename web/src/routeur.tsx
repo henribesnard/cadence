@@ -32,6 +32,7 @@ import { signalerInjoignable } from "@/donnees/serveur";
 import { definirSurNonConnecte } from "@/donnees/client-requetes";
 import { etatConnexion, validerRechercheConnexion } from "@/donnees/connexion";
 import { MODE_API } from "@/donnees/mode";
+import { validerRechercheJournal } from "@/lib/journal";
 
 declare module "@tanstack/react-router" {
   interface Register {
@@ -46,6 +47,13 @@ export interface RechercheSession {
   session?: string | undefined;
 }
 
+export interface RechercheFiche {
+  action?: "abandonner" | undefined;
+}
+
+const validerRechercheFiche = (s: Record<string, unknown>): RechercheFiche =>
+  s.action === "abandonner" ? { action: "abandonner" } : {};
+
 const validerRechercheSession = (s: Record<string, unknown>): RechercheSession => {
   const valeur = s.session;
   return typeof valeur === "string" || typeof valeur === "number"
@@ -54,8 +62,8 @@ const validerRechercheSession = (s: Record<string, unknown>): RechercheSession =
 };
 
 /**
- * Écran des sessions 12 et 13 : la maquette en mode fictif ; un écran d'attente quand
- * l'interface est branchée sur l'API, tant que la session qui le branche n'est pas livrée.
+ * Écran pas encore relié à l'API (agents, coûts, réglages) : la maquette en mode fictif ; un
+ * écran d'attente quand l'interface est branchée sur l'API, plutôt que des données fictives.
  */
 function brancheA(Ecran: () => ReactNode, titre: string): () => ReactNode {
   if (!MODE_API) return Ecran;
@@ -147,14 +155,15 @@ const sessions = createRoute({
 const listeSessions = createRoute({
   getParentRoute: () => sessions,
   path: "/",
-  component: brancheA(EcranSessions, "Sessions"),
+  component: EcranSessions,
   validateSearch: validerRechercheSession,
 });
 
 const ficheSession = createRoute({
   getParentRoute: () => sessions,
   path: "$numero",
-  component: brancheA(EcranFicheSession, "Fiche de session"),
+  component: EcranFicheSession,
+  validateSearch: validerRechercheFiche,
   staticData: { titre: "Fiche de session" },
 });
 
@@ -168,13 +177,13 @@ const escalades = createRoute({
 const listeEscalades = createRoute({
   getParentRoute: () => escalades,
   path: "/",
-  component: brancheA(EcranEscalades, "Escalades"),
+  component: EcranEscalades,
 });
 
 const escalade = createRoute({
   getParentRoute: () => escalades,
   path: "$escaladeId",
-  component: brancheA(EcranEscalade, "Répondre à une escalade"),
+  component: EcranEscalade,
   staticData: { titre: "Répondre" },
 });
 
@@ -195,7 +204,8 @@ const couts = createRoute({
 const journal = createRoute({
   getParentRoute: () => application,
   path: "/journal",
-  component: brancheA(EcranJournal, "Journal"),
+  component: EcranJournal,
+  validateSearch: validerRechercheJournal,
   staticData: { titre: "Journal" },
 });
 

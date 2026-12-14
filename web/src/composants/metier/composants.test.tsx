@@ -68,6 +68,53 @@ describe("FormulaireReponse", () => {
   });
 });
 
+describe("FormulaireReponse : réponse libre", () => {
+  it("permet de ne retenir aucune option et exige alors un texte", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse escalade={escalade} enCours={false} onRepondre={onRepondre} />
+      </div>,
+    );
+    await utilisateur.click(screen.getByRole("button", { name: /Ne retenir aucune option/ }));
+    expect(screen.getByText("aucune")).toBeInTheDocument();
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).not.toHaveBeenCalled();
+    const champ = screen.getByLabelText(/Précision ou autre réponse/);
+    expect(champ).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Choisissez une option ou écrivez votre réponse.")).toBeVisible();
+
+    await utilisateur.type(champ, "Ni l'un ni l'autre : on attend le juriste.");
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).toHaveBeenCalledWith({
+      option: null,
+      commentaire: "Ni l'un ni l'autre : on attend le juriste.",
+    });
+  });
+
+  it("question sans option : un seul champ de réponse, recommandation en texte", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    const ouverte = {
+      ...escalade,
+      options: [],
+      recommandation: "",
+      recommandation_detail: "Attendre le retour du juriste.",
+    };
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse escalade={ouverte} enCours={false} onRepondre={onRepondre} />
+      </div>,
+    );
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(screen.getByText("Attendre le retour du juriste.")).toBeInTheDocument();
+    await utilisateur.type(screen.getByLabelText("Votre réponse"), "D'accord.");
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).toHaveBeenCalledWith({ option: null, commentaire: "D'accord." });
+  });
+});
+
 describe("CarteEscalade", () => {
   it("donne le contexte en trois lignes et un lien de réponse explicite", async () => {
     await rendre(

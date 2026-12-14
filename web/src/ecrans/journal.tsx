@@ -1,27 +1,179 @@
-import { Download, ScrollText } from "lucide-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { CalendarRange, Download, Funnel, ListFilter, ScrollText, X } from "lucide-react";
+import { useState } from "react";
 
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
-import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
+import { TableauFiltrable, type Colonne } from "@/composants/metier/tableau-filtrable";
 import { DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
-import { useEvenements } from "@/donnees/requetes";
-import type { Evenement, TypeEvenement } from "@/donnees/types";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/composants/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/composants/ui/select";
+import { useExporterJournal, useJournal, useSessions } from "@/donnees/requetes";
+import {
+  CATEGORIES_JOURNAL,
+  type CategorieJournal,
+  type Evenement,
+  type PeriodeJournal,
+} from "@/donnees/types";
 import { formaterDateExacte } from "@/lib/format";
-import { LIBELLES_EVENEMENT, versCsv } from "@/lib/journal";
+import {
+  LIBELLES_CATEGORIE_JOURNAL,
+  LIBELLES_EVENEMENT,
+  LIBELLES_PERIODE,
+  versFiltres,
+  type RechercheJournal,
+} from "@/lib/journal";
+import { telecharger } from "@/lib/telechargement";
 
-function telecharger(evenements: Evenement[]) {
-  const blob = new Blob(["﻿", versCsv(evenements)], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const lien = document.createElement("a");
-  lien.href = url;
-  lien.download = "journal-cadence.csv";
-  lien.click();
-  URL.revokeObjectURL(url);
+const TOUTES = "toutes";
+
+/** Filtres appliqués par le serveur : ils valent pour le tableau et pour l'export CSV. */
+function BarreFiltres({
+  recherche,
+  changer,
+}: {
+  recherche: RechercheJournal;
+  changer: (suite: RechercheJournal) => void;
+}) {
+  const { data: sessions = [] } = useSessions();
+  const categories = recherche.categorie ?? [];
+  const actifs = categories.length + (recherche.session ? 1 : 0) + (recherche.periode ? 1 : 0);
+
+  const basculer = (c: CategorieJournal) => {
+    const suite = categories.includes(c) ? categories.filter((x) => x !== c) : [...categories, c];
+    changer({ ...recherche, categorie: suite.length > 0 ? suite : undefined });
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Filtres du journal"
+      className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2.5 shadow-1"
+    >
+      <span className="hidden items-center gap-1.5 px-1 text-sm font-medium text-muted-foreground sm:inline-flex">
+        <ListFilter aria-hidden="true" className="size-4" />
+        Filtres
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" className="bg-card">
+            <Funnel aria-hidden="true" />
+            Type
+            {categories.length > 0 ? (
+              <span className="chiffres rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+                {categories.length}
+              </span>
+            ) : null}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuLabel>Type d'événement</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {CATEGORIES_JOURNAL.map((c) => (
+            <DropdownMenuCheckboxItem
+              key={c}
+              checked={categories.includes(c)}
+              onCheckedChange={() => {
+                basculer(c);
+              }}
+              onSelect={(e) => {
+                e.preventDefault();
+              }}
+            >
+              {LIBELLES_CATEGORIE_JOURNAL[c]}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Select
+        value={recherche.session ?? TOUTES}
+        onValueChange={(v) => {
+          changer({ ...recherche, session: v === TOUTES ? undefined : v });
+        }}
+      >
+        <SelectTrigger aria-label="Session" className="w-[11.5rem] bg-card">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={TOUTES}>Toutes les sessions</SelectItem>
+          {sessions.map((s) => (
+            <SelectItem key={s.id} value={s.numero}>
+              Session {s.numero}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select
+        value={recherche.periode ?? "TOUT"}
+        onValueChange={(v) => {
+          changer({ ...recherche, periode: v === "TOUT" ? undefined : (v as PeriodeJournal) });
+        }}
+      >
+        <SelectTrigger aria-label="Période" className="w-[12.5rem] bg-card">
+          <CalendarRange aria-hidden="true" />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {(Object.keys(LIBELLES_PERIODE) as PeriodeJournal[]).map((p) => (
+            <SelectItem key={p} value={p}>
+              {LIBELLES_PERIODE[p]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      {actifs > 0 ? (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            changer({});
+          }}
+        >
+          <X aria-hidden="true" />
+          Effacer les filtres
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 export function EcranJournal() {
-  const { data, isError, refetch } = useEvenements();
+  const recherche = useSearch({ from: "/_app/journal" });
+  const navigate = useNavigate({ from: "/journal" });
+  const filtres = versFiltres(recherche);
+  const { data, isError, refetch, isPlaceholderData } = useJournal(filtres);
+  const exporter = useExporterJournal();
+  const [annonce, setAnnonce] = useState("");
+
+  const changer = (suite: RechercheJournal) => {
+    void navigate({ search: suite, replace: true });
+  };
+
+  const lancerExport = () => {
+    setAnnonce("");
+    exporter.mutate(filtres, {
+      onSuccess: ({ nom, contenu }) => {
+        telecharger(nom, contenu);
+        setAnnonce(`Export prêt : ${nom}`);
+      },
+    });
+  };
 
   const colonnes: Colonne<Evenement>[] = [
     {
@@ -68,79 +220,106 @@ export function EcranJournal() {
     },
   ];
 
-  const filtres: Filtre<Evenement>[] = [
-    {
-      id: "type",
-      titre: "Type",
-      options: (Object.keys(LIBELLES_EVENEMENT) as TypeEvenement[]).map((t) => ({
-        valeur: t,
-        libelle: LIBELLES_EVENEMENT[t],
-      })),
-      valeurDe: (e) => e.type,
-    },
-  ];
+  const evenements = data?.evenements;
+  const filtre = Boolean(recherche.categorie ?? recherche.session ?? recherche.periode);
 
   return (
     <div className="space-y-5">
       <EnTeteEcran
         titre="Journal"
-        description="Toutes les actions automatiques, avec leur déclencheur, leur acteur et leur coût. Le journal est en ajout seul."
+        description="Toutes les actions de Cadence et du porteur, avec leur acteur et leur coût. Le journal est en ajout seul : rien n'y est jamais effacé."
         action={
-          <Button
-            disabled={!data || data.length === 0}
-            onClick={() => {
-              if (data) telecharger(data);
-            }}
-          >
+          <Button disabled={exporter.isPending || !evenements} onClick={lancerExport}>
             <Download aria-hidden="true" />
-            Exporter en CSV
+            {exporter.isPending ? "Préparation…" : "Exporter en CSV"}
           </Button>
         }
       />
+      <BarreFiltres recherche={recherche} changer={changer} />
+      <p role="status" className="sr-only">
+        {annonce}
+      </p>
+      {exporter.isError ? (
+        <EtatErreur
+          description="L'export n'a pas pu être préparé. Réessayez dans un instant."
+          onReessayer={lancerExport}
+        />
+      ) : null}
       {isError ? (
         <EtatErreur
           description="Le journal n'a pas pu être chargé."
           onReessayer={() => void refetch()}
         />
-      ) : !data ? (
+      ) : !evenements ? (
         <SqueletteTableau lignes={8} />
-      ) : data.length === 0 ? (
-        <EtatVide
-          icone={ScrollText}
-          titre="Journal vide"
-          description="Chaque action automatique de Cadence sera consignée ici."
-        />
+      ) : evenements.length === 0 ? (
+        filtre ? (
+          <EtatVide
+            icone={Funnel}
+            titre="Aucun événement pour ces filtres"
+            description="Élargissez la période ou retirez un filtre."
+            action={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  changer({});
+                }}
+              >
+                Effacer les filtres
+              </Button>
+            }
+          />
+        ) : (
+          <EtatVide
+            icone={ScrollText}
+            titre="Journal vide"
+            description="Chaque action de Cadence sera consignée ici."
+          />
+        )
       ) : (
-        <TableauFiltrable
-          libelle="Événements du journal"
-          lignes={data}
-          colonnes={colonnes}
-          filtres={filtres}
-          cle={(e) => e.id}
-          texteRecherche={(e) =>
-            `${e.resume} ${e.acteur} ${e.session_numero ?? ""} ${LIBELLES_EVENEMENT[e.type]}`
-          }
-          carte={(e) => (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{LIBELLES_EVENEMENT[e.type]}</span>
-                <time dateTime={e.horodatage} title={formaterDateExacte(e.horodatage)}>
-                  <DateRelative iso={e.horodatage} />
-                </time>
+        <div
+          aria-busy={isPlaceholderData}
+          className="space-y-2 transition-opacity duration-200 aria-busy:opacity-60"
+        >
+          {data.tronque ? (
+            <p className="text-sm text-muted-foreground">
+              Seuls les événements les plus récents sont affichés. L'export CSV contient tout le
+              journal pour ces filtres.
+            </p>
+          ) : null}
+          <TableauFiltrable
+            libelle="Événements du journal"
+            lignes={evenements}
+            colonnes={colonnes}
+            cle={(e) => e.id}
+            texteRecherche={(e) =>
+              `${e.resume} ${e.acteur} ${e.session_numero ?? ""} ${LIBELLES_EVENEMENT[e.type]}`
+            }
+            carte={(e) => (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    {LIBELLES_EVENEMENT[e.type]}
+                    {e.session_numero ? ` · Session ${e.session_numero}` : ""}
+                  </span>
+                  <time dateTime={e.horodatage} title={formaterDateExacte(e.horodatage)}>
+                    <DateRelative iso={e.horodatage} />
+                  </time>
+                </div>
+                <p className="text-sm break-words">{e.resume}</p>
+                <p className="text-xs text-muted-foreground">
+                  {e.acteur}
+                  {e.cout_eur !== null ? (
+                    <>
+                      {" "}
+                      · <Montant eur={e.cout_eur} />
+                    </>
+                  ) : null}
+                </p>
               </div>
-              <p className="text-sm break-words">{e.resume}</p>
-              <p className="text-xs text-muted-foreground">
-                {e.acteur}
-                {e.cout_eur !== null ? (
-                  <>
-                    {" "}
-                    · <Montant eur={e.cout_eur} />
-                  </>
-                ) : null}
-              </p>
-            </div>
-          )}
-        />
+            )}
+          />
+        </div>
       )}
     </div>
   );
