@@ -3603,7 +3603,7 @@
     },
     "/projets/{projet_id}/arret-urgence": {
       "post": {
-        "description": "Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.\n\nL'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,\nsuite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).",
+        "description": "Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.\nL'arrêt d'urgence met aussi le projet en pause ; seule la reprise lève les deux.\n\nL'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,\nsuite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).",
         "operationId": "arret_urgence_projets__projet_id__arret_urgence_post",
         "parameters": [
           {

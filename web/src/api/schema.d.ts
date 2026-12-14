@@ -397,6 +397,7 @@ export interface paths {
     /**
      * Arrêt d'urgence du projet
      * @description Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.
+     *     L'arrêt d'urgence met aussi le projet en pause ; seule la reprise lève les deux.
      *
      *     L'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,
      *     suite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).
