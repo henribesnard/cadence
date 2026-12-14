@@ -137,3 +137,68 @@ Puis une nouvelle recette par un agent distinct.
 ### Conclusion
 
 Non fusionnable en l'état. La règle de choix, les justifications, l'escalade « aucun candidat » et la lecture des listes de modèles sont conformes. En revanche, l'accès d'un modèle est déduit de son seul nom. Le quota épuisé, et donc la bascule automatique, est alors faux dès qu'un même modèle est déclaré par deux accès, une configuration que le catalogue prévoit explicitement.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/21-selection-modeles.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1) |
+| Date | 2026-12-14 |
+| Agent | Claude Code (n'a ni développé ni corrigé la session) |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| Secrets utilisés | aucun |
+| Branche | `session/21-selection-modeles` |
+| PR | #25 |
+| Commit recetté | `5ca02b5` |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+### État à la fin de la session
+
+Recette **VALIDÉE AVEC RÉSERVES**. D1 est corrigé de bout en bout et R-1 à R-3 sont traités. Il reste une réserve cosmétique (R-4).
+
+### Commandes rejouées
+
+```bash
+cd backend && uv sync --frozen && make infra-up && make migrer
+uv run pytest tests/unitaires --no-cov                                   # 1180 réussis
+uv run pytest tests/integration/pilotage --no-cov -k "not litellm"       # 83 réussis
+uv run python -I <essai D1 de la recette n° 1>                           # voir ci-dessous
+gitleaks git --redact --log-opts="origin/main..HEAD" .                   # no leaks found
+```
+
+CI sur `5ca02b5` : 7/7 jobs verts (dont « integration », qui couvre le bac à sable, les CLI d'abonnement et le moteur neutre, non constructibles dans le conteneur de recette). La PR ne modifie ni `ROADMAP.md` ni le `README.md`.
+
+### Vérification de la correction
+
+| Point | Résultat | Preuve |
+| --- | --- | --- |
+| D1 : règle pure | ✅ | Essai de la recette n° 1 rejoué sans changement : même modèle sur `studio` (clé d'API) et `vibe-abo` (abonnement épuisé). **Dans les deux ordres**, le choix est `moteur_neutre` avec l'accès `studio`, et l'entrée Vibe est écartée avec « quota de l'accès « vibe-abo » épuisé ». Tests `test_meme_modele_sur_deux_acces_*` (4) |
+| D1 : de bout en bout | ✅ | Le catalogue porte le type d'accès de sa ligne `agent`. `etat_budget` reprend l'accès du choix (`ChoixModele.acces`). La clôture impute le coût et `acces.quota_epuise` au couple (modèle, type d'accès de l'adaptateur de la passe), dans un ordre déterministe (`order_by(nom)`). Tests d'intégration `test_meme_modele_deux_acces_quota_epuise_bascule_sur_la_cle` et `test_cout_et_quota_imputes_a_l_acces_de_l_adaptateur` réussis |
+| Invariant de S-08 affiné | ✅ | `verifier_plafonds` accepte une clé d'API et un abonnement pour le même modèle, mais refuse toujours deux accès du même type. Les tests de S-08 ne sont pas modifiés (diff : ajouts seulement) ; `test_meme_modele_cle_api_et_abonnement_accepte` réussi |
+| R-1 : pas de lancement en attente de budget | ✅ | Le créneau est rendu sans transition, avec l'événement `modele.lancement_differe`. La vue notifiée libère l'engagement du projet (`session_changee` : pas de passe en cours, donc l'engagement est retiré). `test_pas_de_lancement_si_le_budget_manque_au_lancement` réussi |
+| R-2 : texte | ✅ | « seul candidat » ou « le plus bas des N candidats ». Quand un modèle a deux entrées, l'adaptateur est précisé : « devstral-2 par vibe » |
+| R-3 : docstring OpenRouter | ✅ | Corrigée |
+| ADR 0018, § 5 bis et 5 ter | ✅ | Fidèles au code : couple (accès, modèle), invariant par type, imputation, affichage, tests ; lancement différé et reprise par la garde RG-07 |
+| Non-régression | ✅ | Pilotage complet (budgets S-08, quota S-20, sélection) : 83/83 |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat |
+| --- | --- | --- | --- |
+| 1 | Tests de la règle de choix rejoués | oui | ✅ 1180 tests unitaires, 83 tests d'intégration du pilotage |
+| 2 | Justifications compréhensibles | oui | ✅ Celles de la recette n° 1 restent valables, et le cas à deux entrées est clair |
+| 3 | Critères d'acceptation vérifiés | oui | ✅ Inchangés depuis la recette n° 1. L'essai négatif (un seul modèle pour la recette : escalade) est toujours vert |
+
+### Réserves et suites proposées
+
+- **R-4 (cosmétique)** : dans `domaine/selection.py`, la docstring de `ADAPTATEURS_AVEC_OUTILS` s'est retrouvée isolée après `type_acces_de`. C'est une chaîne sans effet, à remettre sous la constante à la prochaine occasion.
+- Suites de la PR inchangées : références de complexité 2 et 3, évaluateur réel (H03), affichage de `choix_modele`, tarifs en euros, R1 de S-17, `contexte_requis` (S-22).
+
+### Non vérifié / hypothèses
+
+Inchangé : réponse réelle de Mistral (`GET /v1/models`) ; évaluation réelle (H03).
+
+### Conclusion
+
+Fusionnable : D1 est corrigé et testé de bout en bout, la CI est verte et la PR n'a pas de conflit avec `main`.
