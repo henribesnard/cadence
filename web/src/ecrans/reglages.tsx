@@ -1,13 +1,16 @@
-import {
-  CircleCheck,
-  CircleExclamationPoint,
-  KeyRound,
-  OctagonX,
-  Save,
-  Ticket,
-} from "lucide-react";
-import { useId, useState, type SubmitEvent, type ReactNode } from "react";
+/**
+ * Écran Réglages (session 13, maquette validée au jalon H05) : budgets et seuils,
+ * parallélisme, accès et clés, modèles exclus ou imposés, notifications, arrêt d'urgence.
+ *
+ * Le bouton « Enregistrer » envoie le formulaire du projet (budgets, seuils, parallélisme,
+ * heure du récapitulatif) et les notifications du compte. Les accès, les modèles et l'arrêt
+ * d'urgence agissent aussitôt, chacun avec sa confirmation. Après chaque action, l'écran
+ * relit ce que le serveur a enregistré.
+ */
+import { CircleCheck, OctagonX, Play, Save } from "lucide-react";
+import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
+import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import {
@@ -33,17 +36,36 @@ import {
   SelectValue,
 } from "@/composants/ui/select";
 import { Switch } from "@/composants/ui/switch";
-import { useAgents, useProjet, useReglages } from "@/donnees/requetes";
-import type { CanalNotification } from "@/donnees/types";
-import { LIBELLES_CATEGORIE } from "@/lib/format";
+import { api } from "@/donnees/api";
+import { messageDErreur } from "@/donnees/erreurs";
+import {
+  useActionReglages,
+  useAgents,
+  useProjet,
+  useReglages,
+  useSessions,
+} from "@/donnees/requetes";
+import type {
+  AbonnementNotification,
+  Agent,
+  Notifications,
+  Projet,
+  Reglages,
+  ReglagesBudget,
+  Session,
+} from "@/donnees/types";
+import {
+  CANAUX,
+  SEUILS_PROPOSES,
+  basculerAbonnement,
+  confirmationArret,
+  incoherenceBudget,
+  lireMontant,
+} from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
-const CANAUX: { id: CanalNotification; libelle: string }[] = [
-  { id: "COURRIEL", libelle: "Courriel" },
-  { id: "MOBILE", libelle: "Mobile" },
-  { id: "WEBHOOK", libelle: "Slack ou Teams" },
-  { id: "ISSUE", libelle: "Issue GitHub" },
-];
+const ETATS_TERMINES = new Set(["FUSIONNEE", "ABANDONNEE"]);
+const AUTOMATIQUE = "automatique";
 
 function Bloc({
   id,
@@ -53,7 +75,7 @@ function Bloc({
 }: {
   id: string;
   titre: string;
-  description: string;
+  description: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -66,26 +88,40 @@ function Bloc({
         <h2 id={`titre-${id}`} className="text-sm font-semibold">
           {titre}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        <div className="mt-1 text-sm text-muted-foreground">{description}</div>
       </div>
       <div className="min-w-0">{children}</div>
     </section>
   );
 }
 
-function ChampEuros({ libelle, valeur }: { libelle: string; valeur: number }) {
+function ChampEuros({
+  libelle,
+  valeur,
+  onChange,
+  aide,
+}: {
+  libelle: string;
+  valeur: string;
+  onChange: (v: string) => void;
+  aide: string;
+}) {
   const id = useId();
+  const invalide = Number.isNaN(lireMontant(valeur)) || (lireMontant(valeur) ?? 0) < 0;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{libelle}</Label>
       <div className="relative">
         <Input
           id={id}
-          type="number"
           inputMode="decimal"
-          min={0}
-          step={10}
-          defaultValue={valeur}
+          value={valeur}
+          onChange={(e) => {
+            onChange(e.target.value);
+          }}
+          placeholder="Sans plafond"
+          aria-invalid={invalide ? true : undefined}
+          aria-describedby={`${id}-aide`}
           className="chiffres bg-card pr-8"
         />
         <span
@@ -95,51 +131,461 @@ function ChampEuros({ libelle, valeur }: { libelle: string; valeur: number }) {
           €
         </span>
       </div>
+      <p id={`${id}-aide`} className="text-xs text-muted-foreground">
+        {aide}
+      </p>
     </div>
   );
 }
 
-export function EcranReglages() {
-  const projet = useProjet();
-  const reglages = useReglages();
-  const { data: agents = [] } = useAgents();
-  const [message, setMessage] = useState<string | null>(null);
-  const [arret, setArret] = useState(false);
-  const idParallelisme = useId();
-  const idHeure = useId();
+const texteMontant = (m: number | null) => (m === null ? "" : String(m));
 
-  if (projet.isError || reglages.isError) {
+interface Formulaire {
+  total: string;
+  mensuel: string;
+  passe: string;
+  seuils: number[];
+  parallelisme: number;
+  heure: string;
+  courriel: string;
+  abonnements: AbonnementNotification[];
+}
+
+function formulaireDe(r: Reglages): Formulaire {
+  return {
+    total: texteMontant(r.budget.budget_total_eur),
+    mensuel: texteMontant(r.budget.budget_mensuel_eur),
+    passe: texteMontant(r.budget.plafond_passe_eur),
+    seuils: [...r.budget.seuils_alerte_pct],
+    parallelisme: r.budget.parallelisme_max,
+    heure: r.budget.heure_recapitulatif,
+    courriel: r.notifications.courriel ?? "",
+    abonnements: r.notifications.abonnements,
+  };
+}
+
+function budgetDe(f: Formulaire, r: Reglages): ReglagesBudget {
+  return {
+    budget_total_eur: lireMontant(f.total),
+    budget_mensuel_eur: lireMontant(f.mensuel),
+    plafond_passe_eur: lireMontant(f.passe),
+    seuils_alerte_pct: [...f.seuils].sort((a, b) => a - b),
+    parallelisme_max: f.parallelisme,
+    recettes_max: r.budget.recettes_max,
+    heure_recapitulatif: f.heure,
+  };
+}
+
+function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] }) {
+  const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
+  const exclusion = useActionReglages((_: string, a: { id: string; exclu: boolean }) =>
+    api.exclureModele(a.id, a.exclu),
+  );
+  const imposition = useActionReglages((projetId, a: { numero: string; agentId: string | null }) =>
+    api.imposerModele(projetId, a.numero, a.agentId),
+  );
+  const ouvertes = sessions.filter((s) => !ETATS_TERMINES.has(s.etat));
+  const autorises = agents.filter((a) => !a.exclu);
+  const nomAgent = (id: string | null) => agents.find((a) => a.id === id)?.modele ?? null;
+
+  const agir = async (action: () => Promise<unknown>, succes: string) => {
+    setRetour(null);
+    try {
+      await action();
+      setRetour({ ton: "succes", texte: succes });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+
+  if (agents.length === 0) {
     return (
-      <EtatErreur
-        description="Les réglages n'ont pas pu être chargés."
-        onReessayer={() => void reglages.refetch()}
-      />
+      <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+        Aucun modèle : déclarez d'abord un accès.
+      </p>
     );
   }
-  if (!projet.data || !reglages.data) return <SqueletteEcran />;
-  const p = projet.data;
-  const r = reglages.data;
+  return (
+    <div className="space-y-5">
+      <ul className="divide-y rounded-lg border" aria-label="Modèles autorisés">
+        {agents.map((a) => (
+          <li key={a.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{a.libelle}</p>
+              <p className="truncate font-mono text-xs text-muted-foreground">
+                {a.modele} · {a.fournisseur}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id={`autorise-${a.id}`}
+                checked={!a.exclu}
+                disabled={exclusion.isPending}
+                onCheckedChange={(autorise) =>
+                  void agir(
+                    () => exclusion.mutateAsync({ id: a.id, exclu: !autorise }),
+                    autorise
+                      ? `${a.modele} peut de nouveau être choisi.`
+                      : `${a.modele} ne sera plus choisi.`,
+                  )
+                }
+              />
+              <Label htmlFor={`autorise-${a.id}`} className="font-normal">
+                Autorisé<span className="sr-only"> : {a.modele}</span>
+              </Label>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium">Modèle imposé par session</h3>
+        <p className="text-xs text-muted-foreground">
+          « Automatique » laisse Cadence choisir selon la complexité, le taux de validation et le
+          budget. Un modèle imposé s'applique aux prochaines passes de la session.
+        </p>
+        {ouvertes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aucune session en cours ou à venir.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border" aria-label="Modèle imposé par session">
+            {ouvertes.map((s) => {
+              const impose = s.modele_impose;
+              const choix = autorises.some((a) => a.id === impose) ? impose : null;
+              return (
+                <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
+                  <Label
+                    htmlFor={`impose-${s.id}`}
+                    className="min-w-0 flex-1 basis-48 truncate font-normal"
+                  >
+                    <span className="chiffres font-medium">{s.numero}</span> — {s.nom}
+                  </Label>
+                  <Select
+                    value={choix ?? AUTOMATIQUE}
+                    disabled={imposition.isPending}
+                    onValueChange={(v) => {
+                      const agentId = v === AUTOMATIQUE ? null : v;
+                      void agir(
+                        () => imposition.mutateAsync({ numero: s.numero, agentId }),
+                        agentId === null
+                          ? `Session ${s.numero} : sélection automatique.`
+                          : `Session ${s.numero} : ${nomAgent(agentId)} imposé.`,
+                      );
+                    }}
+                  >
+                    <SelectTrigger id={`impose-${s.id}`} className="w-full bg-card sm:w-64">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={AUTOMATIQUE}>Automatique</SelectItem>
+                      {autorises.map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.modele}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <p
+        role={retour?.ton === "erreur" ? "alert" : "status"}
+        className={cn(
+          "text-sm",
+          retour?.ton === "erreur" ? "text-etat-critique-texte" : "text-etat-succes-texte",
+          !retour && "sr-only",
+        )}
+      >
+        {retour?.texte}
+      </p>
+    </div>
+  );
+}
 
-  const enregistrer = (e: SubmitEvent) => {
-    e.preventDefault();
-    setMessage("Réglages enregistrés (maquette : non transmis au serveur avant la session 13).");
+function GrilleNotifications({
+  notifications,
+  abonnements,
+  onChange,
+}: {
+  notifications: Notifications;
+  abonnements: AbonnementNotification[];
+  onChange: (a: AbonnementNotification[]) => void;
+}) {
+  return (
+    <div className="relative overflow-x-auto rounded-lg border">
+      <table className="w-full min-w-[520px] text-sm">
+        <caption className="sr-only">Canaux de notification par catégorie</caption>
+        <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className="px-3 py-2 text-left font-medium">
+              Catégorie
+            </th>
+            {CANAUX.map((c) => (
+              <th key={c.id} scope="col" className="px-3 py-2 text-center font-medium">
+                {c.libelle}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {notifications.categories.map((n) => (
+            <tr key={n.categorie}>
+              <th scope="row" className="px-3 py-2 text-left font-medium">
+                {n.libelle}
+                {n.immediat ? (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">immédiat</span>
+                ) : null}
+              </th>
+              {CANAUX.map((c) => (
+                <td key={c.id} className="px-3 py-2 text-center">
+                  <Checkbox
+                    aria-label={`${n.libelle} par ${c.libelle}`}
+                    checked={abonnements.some(
+                      (a) => a.categorie === n.categorie && a.canal === c.id,
+                    )}
+                    onCheckedChange={() => {
+                      onChange(basculerAbonnement(abonnements, n.categorie, c.id));
+                    }}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ArretUrgence({ projet, reglages }: { projet: Projet; reglages: Reglages }) {
+  const id = useId();
+  const [saisie, setSaisie] = useState("");
+  const [ouvert, setOuvert] = useState(false);
+  const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
+  const arret = useActionReglages((projetId: string) => api.arreterUrgence(projetId));
+  const reprise = useActionReglages((projetId: string) => api.changerMarche(projetId, false));
+  const confirme = confirmationArret(saisie, projet.nom);
+
+  const arreter = async () => {
+    try {
+      const r = await arret.mutateAsync();
+      setRetour({
+        ton: "succes",
+        texte: r.signal_transmis
+          ? "Arrêt d'urgence actif : plus aucune passe ne démarre."
+          : "Arrêt d'urgence enregistré ; il s'appliquera au démarrage du pilotage.",
+      });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+  const reprendre = async () => {
+    try {
+      await reprise.mutateAsync();
+      setRetour({ ton: "succes", texte: "Projet repris : les lancements reprennent." });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
   };
 
   return (
-    <form onSubmit={enregistrer} className="space-y-5">
+    <div className="space-y-2">
+      <div
+        className={cn(
+          "flex flex-col items-start gap-3 rounded-lg border p-4 sm:flex-row sm:items-center",
+          reglages.arret_urgence
+            ? "border-etat-critique bg-etat-critique-fond"
+            : "border-etat-critique/40 bg-etat-critique-fond/60",
+        )}
+      >
+        <p className="flex-1 text-sm">
+          {reglages.arret_urgence ? (
+            <>
+              <strong className="font-semibold">Arrêt d'urgence actif.</strong> Aucune passe ne
+              démarre sur ce projet. Reprenez quand la situation est réglée.
+            </>
+          ) : (
+            "Bloque aussitôt tout nouveau lancement de passe sur ce projet, quels que soient le plan et les budgets. Les passes déjà lancées vont à leur terme (ou à leur durée maximale)."
+          )}
+        </p>
+        {reglages.arret_urgence ? (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline">
+                <Play aria-hidden="true" />
+                Lever l'arrêt et reprendre
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Lever l'arrêt d'urgence ?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Les lancements reprennent dès maintenant, selon le plan et les budgets.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Rester à l'arrêt</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void reprendre()}>Reprendre</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        ) : (
+          <AlertDialog
+            open={ouvert}
+            onOpenChange={(o) => {
+              setOuvert(o);
+              if (!o) setSaisie("");
+            }}
+          >
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="destructive">
+                <OctagonX aria-hidden="true" />
+                Arrêt d'urgence
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Arrêter tous les lancements maintenant ?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Plus aucune passe ne démarrera sur « {projet.nom} » jusqu'à ce que vous leviez
+                  l'arrêt. Les passes en cours vont à leur terme ; les sessions prêtes attendent.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <div className="space-y-1.5">
+                <Label htmlFor={id}>
+                  Pour confirmer, saisissez le nom du projet :{" "}
+                  <span className="font-semibold">{projet.nom}</span>
+                </Label>
+                <Input
+                  id={id}
+                  value={saisie}
+                  onChange={(e) => {
+                    setSaisie(e.target.value);
+                  }}
+                  autoComplete="off"
+                  className="bg-card"
+                />
+              </div>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Annuler</AlertDialogCancel>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={!confirme || arret.isPending}
+                  onClick={() => {
+                    setOuvert(false);
+                    setSaisie("");
+                    void arreter();
+                  }}
+                >
+                  Tout arrêter
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </div>
+      <p
+        role={retour?.ton === "erreur" ? "alert" : "status"}
+        className={cn(
+          "text-sm",
+          retour?.ton === "erreur" ? "text-etat-critique-texte" : "text-etat-succes-texte",
+          !retour && "sr-only",
+        )}
+      >
+        {retour?.texte}
+      </p>
+    </div>
+  );
+}
+
+function FormulaireReglages({
+  projet,
+  reglages,
+  agents,
+  sessions,
+}: {
+  projet: Projet;
+  reglages: Reglages;
+  agents: Agent[];
+  sessions: Session[];
+}) {
+  const [f, setF] = useState<Formulaire>(() => formulaireDe(reglages));
+  const [tente, setTente] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [refus, setRefus] = useState<string | null>(null);
+  const idParallelisme = useId();
+  const idHeure = useId();
+  const idCourriel = useId();
+  const enregistrement = useActionReglages(
+    async (projetId, a: { budget: ReglagesBudget; notifications: Formulaire }) => {
+      const budget = await api.enregistrerBudget(projetId, a.budget);
+      const notifications = await api.enregistrerNotifications({
+        courriel: a.notifications.courriel.trim() || null,
+        abonnements: a.notifications.abonnements,
+      });
+      return { budget, notifications };
+    },
+  );
+
+  const budget = budgetDe(f, reglages);
+  const incoherence = incoherenceBudget(budget);
+  const courrielManquant =
+    f.abonnements.some((a) => a.canal === "COURRIEL") && f.courriel.trim() === "";
+  const seuilsAffiches = [...new Set([...SEUILS_PROPOSES, ...f.seuils])].sort((a, b) => a - b);
+  const parallelismes = [...new Set([1, 2, 3, 4, 5, f.parallelisme])].sort((a, b) => a - b);
+
+  const enregistrer = async (e: SubmitEvent) => {
+    e.preventDefault();
+    setTente(true);
+    setMessage(null);
+    setRefus(null);
+    if (incoherence !== null || courrielManquant) return;
+    try {
+      const r = await enregistrement.mutateAsync({ budget, notifications: f });
+      setF((actuel) => ({
+        ...actuel,
+        total: texteMontant(r.budget.budget_total_eur),
+        mensuel: texteMontant(r.budget.budget_mensuel_eur),
+        passe: texteMontant(r.budget.plafond_passe_eur),
+        seuils: r.budget.seuils_alerte_pct,
+        abonnements: r.notifications.abonnements,
+      }));
+      setTente(false);
+      setMessage("Réglages enregistrés : l'ordonnancement les applique dès maintenant.");
+    } catch (err) {
+      setRefus(messageDErreur(err));
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void enregistrer(e)} className="space-y-5" noValidate>
       <EnTeteEcran
         titre="Réglages"
-        description={`Réglages du projet ${p.nom}. Les valeurs des clés ne sont jamais affichées.`}
+        description={`Réglages du projet ${projet.nom}. Les valeurs des clés ne sont jamais affichées.`}
         action={
-          <Button type="submit">
+          <Button type="submit" disabled={enregistrement.isPending}>
             <Save aria-hidden="true" />
-            Enregistrer
+            {enregistrement.isPending ? "Enregistrement…" : "Enregistrer"}
           </Button>
         }
       />
-      <p role="status" className={cn("text-sm text-etat-succes-texte", !message && "sr-only")}>
-        {message}
-      </p>
+      <div aria-live="polite">
+        {message ? (
+          <p role="status" className="flex items-center gap-1.5 text-sm text-etat-succes-texte">
+            <CircleCheck aria-hidden="true" className="size-4" />
+            {message}
+          </p>
+        ) : null}
+        {refus || (tente && (incoherence || courrielManquant)) ? (
+          <p role="alert" className="text-sm font-medium text-etat-critique-texte">
+            {refus ??
+              incoherence ??
+              "Indiquez une adresse de courriel pour les notifications par courriel."}
+          </p>
+        ) : null}
+      </div>
       <BandeauEscalades
         filtre={(e) => e.categorie === "SECRET_ACCES" || e.categorie === "BUDGET"}
       />
@@ -148,29 +594,60 @@ export function EcranReglages() {
         <Bloc
           id="budgets"
           titre="Budgets et seuils"
-          description="À 100 % d'un budget, aucune nouvelle passe n'est lancée. Une escalade est envoyée à chaque seuil."
+          description="À 100 % d'un budget, aucune nouvelle passe n'est lancée. Une escalade est envoyée à chaque seuil. Laissez un champ vide pour ne pas plafonner."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <ChampEuros libelle="Budget total du projet" valeur={p.budget_total_eur} />
-            <ChampEuros libelle="Budget mensuel" valeur={p.budget_mensuel_eur} />
-            <div className="space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium">Seuils d'alerte</span>
+            <ChampEuros
+              libelle="Budget total du projet"
+              valeur={f.total}
+              onChange={(total) => {
+                setF({ ...f, total });
+              }}
+              aide="Toutes dépenses confondues, depuis le début du projet."
+            />
+            <ChampEuros
+              libelle="Budget mensuel"
+              valeur={f.mensuel}
+              onChange={(mensuel) => {
+                setF({ ...f, mensuel });
+              }}
+              aide="Remis à zéro le premier de chaque mois."
+            />
+            <ChampEuros
+              libelle="Plafond par passe"
+              valeur={f.passe}
+              onChange={(passe) => {
+                setF({ ...f, passe });
+              }}
+              aide="Filet contre l'emballement : une passe qui le dépasse est arrêtée."
+            />
+            <fieldset className="space-y-1.5 sm:col-span-2">
+              <legend className="text-sm font-medium">Seuils d'alerte</legend>
               <div className="flex flex-wrap gap-2">
-                {[50, 80, 90, 100].map((s) => (
+                {seuilsAffiches.map((s) => (
                   <Label
                     key={s}
                     className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
                   >
                     <Checkbox
-                      defaultChecked={p.seuils_alerte_pct.includes(s)}
+                      checked={f.seuils.includes(s)}
                       disabled={s === 100}
+                      onCheckedChange={(coche) => {
+                        setF({
+                          ...f,
+                          seuils: coche ? [...f.seuils, s] : f.seuils.filter((x) => x !== s),
+                        });
+                      }}
                     />
                     <span className="chiffres">{s} %</span>
                   </Label>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">Le seuil de 100 % est toujours actif.</p>
-            </div>
+              <p className="text-xs text-muted-foreground">
+                Le seuil de 100 % est toujours actif. Les plafonds des clés se règlent dans « Accès
+                ».
+              </p>
+            </fieldset>
           </div>
         </Bloc>
 
@@ -181,12 +658,17 @@ export function EcranReglages() {
         >
           <div className="max-w-xs space-y-1.5">
             <Label htmlFor={idParallelisme}>Passes en parallèle</Label>
-            <Select defaultValue={String(p.parallelisme_max)}>
+            <Select
+              value={String(f.parallelisme)}
+              onValueChange={(v) => {
+                setF({ ...f, parallelisme: Number(v) });
+              }}
+            >
               <SelectTrigger id={idParallelisme} className="w-full bg-card">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {[1, 2, 3, 4, 5].map((n) => (
+                {parallelismes.map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n} {n > 1 ? "passes" : "passe"}
                   </SelectItem>
@@ -199,189 +681,102 @@ export function EcranReglages() {
         <Bloc
           id="acces"
           titre="Accès"
-          description="Clés d'API et abonnements déclarés. Seuls les noms apparaissent ici ; les valeurs restent dans le coffre."
+          description="Clés d'API et abonnements. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
         >
-          {r.secrets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucun accès déclaré.</p>
-          ) : (
-            <ul className="divide-y rounded-lg border">
-              {r.secrets.map((s) => (
-                <li key={s.nom} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                  {s.type === "ABONNEMENT" ? (
-                    <Ticket aria-hidden="true" className="size-4 text-muted-foreground" />
-                  ) : (
-                    <KeyRound aria-hidden="true" className="size-4 text-muted-foreground" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-sm">{s.nom}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {s.fournisseur} · {s.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
-                    </p>
-                  </div>
-                  {s.configure ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-etat-succes-texte">
-                      <CircleCheck aria-hidden="true" className="size-3.5" />
-                      Enregistrée
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-etat-critique-texte">
-                      <CircleExclamationPoint aria-hidden="true" className="size-3.5" />
-                      Manquante
-                    </span>
-                  )}
-                  <Button type="button" variant="outline" size="sm">
-                    {s.configure ? "Remplacer" : "Ajouter"}
-                    <span className="sr-only"> {s.nom}</span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ListeAcces acces={reglages.acces} />
         </Bloc>
 
         <Bloc
           id="modeles"
           titre="Modèles"
-          description="Un modèle exclu n'est jamais choisi. Un modèle imposé remplace la sélection automatique pour tout le projet."
+          description="Un modèle exclu n'est jamais choisi. Un modèle imposé remplace la sélection automatique pour une session."
         >
-          {agents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Aucun modèle : déclarez d'abord un accès.
-            </p>
-          ) : (
-            <ul className="divide-y rounded-lg border">
-              {agents.map((a) => (
-                <li key={a.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{a.libelle}</p>
-                    <p className="truncate font-mono text-xs text-muted-foreground">{a.modele}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch id={`autorise-${a.id}`} defaultChecked={!a.exclu} />
-                    <Label htmlFor={`autorise-${a.id}`} className="font-normal">
-                      Autorisé
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch id={`impose-${a.id}`} defaultChecked={a.impose} />
-                    <Label htmlFor={`impose-${a.id}`} className="font-normal">
-                      Imposé
-                    </Label>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+          <Modeles agents={agents} sessions={sessions} />
         </Bloc>
 
         <Bloc
           id="notifications"
           titre="Notifications"
-          description="Canaux par catégorie d'escalade. Sécurité et budget atteint sont envoyés immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
+          description="Vos canaux par catégorie d'escalade. Sécurité et budget sont envoyés immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
         >
           <div className="space-y-4">
-            <div className="max-w-xs space-y-1.5">
-              <Label htmlFor={idHeure}>Heure du récapitulatif quotidien</Label>
-              <Input
-                id={idHeure}
-                type="time"
-                defaultValue={p.heure_recapitulatif}
-                className="chiffres bg-card"
-              />
-            </div>
-            {r.notifications.length > 0 ? (
-              <div className="relative overflow-x-auto rounded-lg border">
-                <table className="w-full min-w-[520px] text-sm">
-                  <caption className="sr-only">Canaux de notification par catégorie</caption>
-                  <thead className="bg-muted/50 text-xs text-muted-foreground">
-                    <tr>
-                      <th scope="col" className="px-3 py-2 text-left font-medium">
-                        Catégorie
-                      </th>
-                      {CANAUX.map((c) => (
-                        <th key={c.id} scope="col" className="px-3 py-2 text-center font-medium">
-                          {c.libelle}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {r.notifications.map((n) => (
-                      <tr key={n.categorie}>
-                        <th scope="row" className="px-3 py-2 text-left font-medium">
-                          {LIBELLES_CATEGORIE[n.categorie]}
-                          {n.immediat ? (
-                            <span className="ml-2 text-xs font-normal text-muted-foreground">
-                              immédiat
-                            </span>
-                          ) : null}
-                        </th>
-                        {CANAUX.map((c) => (
-                          <td key={c.id} className="px-3 py-2 text-center">
-                            <Checkbox
-                              aria-label={`${LIBELLES_CATEGORIE[n.categorie]} par ${c.libelle}`}
-                              defaultChecked={n.canaux.includes(c.id)}
-                            />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor={idHeure}>Heure du récapitulatif quotidien</Label>
+                <Input
+                  id={idHeure}
+                  type="time"
+                  value={f.heure}
+                  onChange={(e) => {
+                    setF({ ...f, heure: e.target.value });
+                  }}
+                  className="chiffres bg-card"
+                />
               </div>
-            ) : null}
+              <div className="space-y-1.5">
+                <Label htmlFor={idCourriel}>Adresse de courriel</Label>
+                <Input
+                  id={idCourriel}
+                  type="email"
+                  autoComplete="email"
+                  value={f.courriel}
+                  onChange={(e) => {
+                    setF({ ...f, courriel: e.target.value });
+                  }}
+                  aria-invalid={tente && courrielManquant ? true : undefined}
+                  placeholder="vous@exemple.fr"
+                  className="bg-card"
+                />
+              </div>
+            </div>
+            <GrilleNotifications
+              notifications={reglages.notifications}
+              abonnements={f.abonnements}
+              onChange={(abonnements) => {
+                setF({ ...f, abonnements });
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Mobile, Slack ou Teams et issue GitHub partent vers les destinations réglées au
+              déploiement ; vos choix sont enregistrés dès maintenant.
+            </p>
           </div>
         </Bloc>
 
         <Bloc
           id="arret"
           titre="Arrêt d'urgence"
-          description="Arrête immédiatement toutes les passes en cours et bloque tout nouveau lancement, sur tous les projets."
+          description="Interrupteur d'arrêt du projet : à utiliser en cas d'emballement ou de doute sur un agent."
         >
-          <div className="flex flex-col items-start gap-3 rounded-lg border border-etat-critique/40 bg-etat-critique-fond/60 p-4 sm:flex-row sm:items-center">
-            <p className="flex-1 text-sm">
-              {arret
-                ? "Arrêt d'urgence actif : aucune passe ne tourne. Reprenez depuis cet écran."
-                : "Les passes en cours seront interrompues et comptées en échec ; leur travail non poussé sera perdu."}
-            </p>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button type="button" variant={arret ? "outline" : "destructive"}>
-                  <OctagonX aria-hidden="true" />
-                  {arret ? "Lever l'arrêt d'urgence" : "Arrêt d'urgence"}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    {arret ? "Lever l'arrêt d'urgence ?" : "Arrêter toutes les passes maintenant ?"}
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {arret
-                      ? "Les lancements reprendront selon le plan et les budgets."
-                      : "Les passes en cours seront interrompues immédiatement et comptées en échec. Le travail non poussé sera perdu. Aucune nouvelle passe ne sera lancée jusqu'à la levée de l'arrêt."}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Annuler</AlertDialogCancel>
-                  <AlertDialogAction
-                    className={
-                      arret
-                        ? undefined
-                        : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    }
-                    onClick={() => {
-                      setArret(!arret);
-                    }}
-                  >
-                    {arret ? "Lever l'arrêt" : "Tout arrêter"}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
+          <ArretUrgence projet={projet} reglages={reglages} />
         </Bloc>
       </div>
     </form>
+  );
+}
+
+export function EcranReglages() {
+  const projet = useProjet();
+  const reglages = useReglages();
+  const { data: agents = [] } = useAgents();
+  const { data: sessions = [] } = useSessions();
+
+  if (projet.isError || reglages.isError) {
+    return (
+      <EtatErreur
+        description="Les réglages n'ont pas pu être chargés."
+        onReessayer={() => void reglages.refetch()}
+      />
+    );
+  }
+  if (!projet.data || !reglages.data) return <SqueletteEcran />;
+  return (
+    <FormulaireReglages
+      key={projet.data.id}
+      projet={projet.data}
+      reglages={reglages.data}
+      agents={agents}
+      sessions={sessions}
+    />
   );
 }

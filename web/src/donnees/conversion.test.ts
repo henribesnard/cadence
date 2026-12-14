@@ -7,11 +7,16 @@ import { cheminCritique } from "@/lib/plan";
 import {
   codeRecommande,
   resumerEvenement,
+  depuisBudget,
+  depuisNotifications,
+  versAcces,
   versAgent,
+  versBudget,
   versDefaut,
   versEscalade,
   versEvenement,
   versNombre,
+  versNotifications,
   versPasse,
   versProjet,
   versSession,
@@ -90,6 +95,7 @@ describe("conversion des réponses de l'API", () => {
         depot: "exemple/carnet-de-recettes",
         etat: "EXECUTION",
         pause: true,
+        arret_urgence: false,
         cree_le: "2026-01-05T08:00:00Z",
         cout_total_eur: "6.20",
         escalades_ouvertes: 1,
@@ -102,10 +108,12 @@ describe("conversion des réponses de l'API", () => {
         seuils_alerte: ["80", "100"],
         parallelisme_max: 2,
         recettes_max: 3,
+        heure_recapitulatif: "07:30:00",
       },
     );
     expect(projet).toMatchObject({
       marche: "EN_PAUSE",
+      heure_recapitulatif: "07:30",
       cout_engage_eur: 6.2,
       budget_total_eur: 300,
       budget_mensuel_eur: 0,
@@ -341,7 +349,12 @@ describe("mise à jour en direct", () => {
       cles.journal(PROJET),
       cles.projet(PROJET),
       cles.projets,
+      cles.reglages(PROJET),
     ]);
+    // Session 13 : les réglages sont relus quand un accès, une clé ou un modèle imposé change.
+    expect(cleDe("humain.acces.cle_revoquee")).toContainEqual(cles.reglages(PROJET));
+    expect(cleDe("humain.session.modele_impose")).toContainEqual(cles.sessions(PROJET));
+    expect(cleDe("humain.session.modele_impose")).toContainEqual(cles.reglages(PROJET));
     expect(cleDe("budget.seuil_franchi")).toContainEqual(cles.projet(PROJET));
     expect(cleDe("autre")).toEqual([cles.journal(PROJET), cles.projet(PROJET)]);
     expect(invalidationsPour("humain.projet.pause", PROJET)[1]?.exact).toBe(true);
@@ -407,5 +420,98 @@ describe("connexion", () => {
     expect(estNonConnecte(new ErreurApi("x", 401))).toBe(true);
     expect(estNonConnecte(new ErreurApi("x", 403))).toBe(false);
     expect(estNonConnecte(new Error("x"))).toBe(false);
+  });
+});
+
+describe("réglages (session 13)", () => {
+  it("convertit budgets, heure et seuils dans les deux sens", () => {
+    const budget = versBudget({
+      budget_total_eur: "600.00",
+      budget_mensuel_eur: null,
+      plafond_passe_eur: "15.00",
+      seuils_alerte: ["100.00", "80.00"],
+      parallelisme_max: 2,
+      recettes_max: 3,
+      heure_recapitulatif: "18:30:00",
+    });
+    expect(budget).toEqual({
+      budget_total_eur: 600,
+      budget_mensuel_eur: null,
+      plafond_passe_eur: 15,
+      seuils_alerte_pct: [80, 100],
+      parallelisme_max: 2,
+      recettes_max: 3,
+      heure_recapitulatif: "18:30",
+    });
+    expect(depuisBudget(budget)).toEqual({
+      budget_total_eur: "600.00",
+      budget_mensuel_eur: null,
+      plafond_passe_eur: "15.00",
+      seuils_alerte: ["80", "100"],
+      parallelisme_max: 2,
+      recettes_max: 3,
+      heure_recapitulatif: "18:30",
+    });
+  });
+
+  it("publie l'état d'une clé sans jamais de valeur", () => {
+    const acces = versAcces({
+      id: "a1",
+      nom: "vibe",
+      fournisseur: "mistral",
+      type_acces: "abonnement",
+      modeles: ["devstral"],
+      plafond_mensuel_eur: null,
+      quotas: [],
+      cle_enregistree: true,
+      verification: "NON_TESTABLE",
+      verifie_le: "2026-12-14T10:00:00Z",
+    });
+    expect(acces).toMatchObject({ type: "ABONNEMENT", cle_enregistree: true });
+    expect(Object.keys(acces)).not.toContain("valeur");
+  });
+
+  it("traduit canaux et catégories des notifications", () => {
+    const lues = versNotifications({
+      courriel: "porteur@exemple.test",
+      abonnements: [
+        { categorie: "SECRET_OU_ACCES", canal: "ISSUE_GITHUB" },
+        { categorie: "TECHNIQUE", canal: "COURRIEL" },
+      ],
+      categories: [
+        { categorie: "SECRET_OU_ACCES", libelle: "Secret ou accès", immediat: false },
+        { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
+      ],
+    });
+    expect(lues.abonnements).toEqual([{ categorie: "SECRET_ACCES", canal: "ISSUE" }]);
+    expect(lues.categories.map((c) => c.categorie)).toEqual(["SECRET_ACCES"]);
+    expect(depuisNotifications({ courriel: " ", abonnements: lues.abonnements })).toEqual({
+      courriel: null,
+      abonnements: [{ categorie: "SECRET_OU_ACCES", canal: "ISSUE_GITHUB" }],
+    });
+  });
+
+  it("résume les actions sur les accès en français", () => {
+    const ev = (type: string, donnees: Record<string, unknown>) =>
+      versEvenement(
+        {
+          id: "e",
+          projet_id: PROJET,
+          session_id: null,
+          passe_id: null,
+          type,
+          acteur: "humain:porteur",
+          donnees,
+          cree_le: "2026-12-14T10:00:00Z",
+          curseur: "1",
+        },
+        () => null,
+      ).resume;
+    expect(ev("humain.acces.cle_testee", { acces: "mistral", resultat: "INVALIDE" })).toBe(
+      "Clé de l'accès « mistral » testée : refusée par le fournisseur.",
+    );
+    expect(ev("humain.acces.cle_revoquee", { acces: "vibe" })).toBe(
+      "Clé de l'accès « vibe » révoquée.",
+    );
   });
 });

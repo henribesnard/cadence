@@ -24,3 +24,9 @@ export function estInjoignable(erreur: unknown): boolean {
     (erreur.statut === null || STATUTS_INJOIGNABLE.has(erreur.statut))
   );
 }
+
+/** Message en français d'une erreur d'action, à afficher tel quel. */
+export function messageDErreur(erreur: unknown): string {
+  if (erreur instanceof ErreurApi) return erreur.message;
+  return "L'action n'a pas abouti. Réessayez dans un instant.";
+}

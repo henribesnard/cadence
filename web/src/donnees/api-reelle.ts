@@ -4,17 +4,23 @@
  * types des écrans (`conversion.ts`).
  *
  * Branché par la session 11 : vue d'ensemble, plan et coquille (projets, escalades ouvertes,
- * pause) ; par la session 12 : sessions et abandon, escalades et réponse, journal et export.
- * Les écrans encore à brancher (agents, coûts, réglages) répondent par une erreur explicite.
+ * pause) ; par la session 12 : sessions et abandon, escalades et réponse, journal et export ;
+ * par la session 13 : réglages (budgets, accès et clés, modèles, notifications, arrêt
+ * d'urgence). Les écrans encore à brancher (agents, coûts) répondent par une erreur explicite.
  */
 import { creerClientApi, type Schemas } from "@/api/client";
 
 import { clientRequetes } from "./client-requetes";
 import {
+  depuisBudget,
+  depuisNotifications,
+  versAcces,
   versAgent,
+  versBudget,
   versEscalade,
   versEvenement,
   versJalon,
+  versNotifications,
   versPasse,
   versProjet,
   versProjetResume,
@@ -26,6 +32,7 @@ import { URL_API } from "./mode";
 import type { ActionTransmise, ExportJournal, JournalLu, SourceDonnees } from "./source";
 import { debutPeriode, nomExportJournal, typesApi } from "@/lib/journal";
 import type {
+  AccesModeles,
   Agent,
   CoutJournalier,
   Escalade,
@@ -33,10 +40,14 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  Notifications,
   Passe,
   Projet,
   Reglages,
+  ReglagesBudget,
+  SaisieAcces,
   Session,
+  VerificationCle,
 } from "./types";
 
 const client = creerClientApi(URL_API ?? "/api");
@@ -54,6 +65,7 @@ function messageErreur(statut: number, erreur: unknown): string {
   if (statut === 401) return "Votre session a expiré : reconnectez-vous.";
   if (statut === 403) return "Votre rôle ne permet pas cette action.";
   if (statut === 404) return "Élément introuvable.";
+  if (statut === 422) return "Une valeur saisie est refusée : vérifiez les champs du formulaire.";
   return "Le serveur de Cadence n'a pas pu répondre. Réessayez dans un instant.";
 }
 
@@ -311,6 +323,153 @@ async function lireSession(projetId: string, numero: string) {
   };
 }
 
+// --- Réglages (session 13) ------------------------------------------------------------------
+
+async function lireReglages(projetId: string): Promise<Reglages> {
+  const chemin = { params: { path: { projet_id: projetId } } };
+  const [reglages, acces, notifications, projet] = await Promise.all([
+    lire(client.GET("/projets/{projet_id}/reglages", chemin)),
+    lire(client.GET("/projets/{projet_id}/acces", chemin)),
+    lire(client.GET("/moi/notifications")),
+    lire(client.GET("/projets/{projet_id}", chemin)),
+  ]);
+  return {
+    budget: versBudget(reglages),
+    acces: acces.map(versAcces),
+    notifications: versNotifications(notifications),
+    pause: projet.pause,
+    arret_urgence: projet.arret_urgence,
+  };
+}
+
+async function enregistrerBudget(
+  projetId: string,
+  budget: ReglagesBudget,
+): Promise<ReglagesBudget> {
+  return versBudget(
+    await lire(
+      client.PUT("/projets/{projet_id}/reglages", {
+        params: { path: { projet_id: projetId } },
+        body: depuisBudget(budget),
+      }),
+    ),
+  );
+}
+
+/** La valeur n'est gardée que le temps de l'envoi ; la réponse ne la contient jamais. */
+async function ajouterAcces(projetId: string, saisie: SaisieAcces): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.POST("/projets/{projet_id}/acces", {
+        params: { path: { projet_id: projetId } },
+        body: {
+          nom: saisie.nom,
+          fournisseur: saisie.fournisseur,
+          type_acces: saisie.type === "ABONNEMENT" ? "abonnement" : "cle_api",
+          modeles: saisie.modeles,
+          plafond_mensuel_eur:
+            saisie.type === "CLE_API" && saisie.plafond_mensuel_eur !== null
+              ? saisie.plafond_mensuel_eur.toFixed(2)
+              : null,
+          quotas: [],
+          valeur: saisie.valeur,
+        },
+      }),
+    ),
+  );
+}
+
+function cheminAcces(projetId: string, accesId: string) {
+  return { params: { path: { projet_id: projetId, acces_id: accesId } } };
+}
+
+async function remplacerCle(
+  projetId: string,
+  accesId: string,
+  valeur: string,
+): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.PUT("/projets/{projet_id}/acces/{acces_id}/cle", {
+        ...cheminAcces(projetId, accesId),
+        body: { valeur },
+      }),
+    ),
+  );
+}
+
+async function testerCle(projetId: string, accesId: string): Promise<VerificationCle> {
+  return lire(
+    client.POST("/projets/{projet_id}/acces/{acces_id}/cle/tester", cheminAcces(projetId, accesId)),
+  );
+}
+
+async function revoquerCle(projetId: string, accesId: string): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.DELETE("/projets/{projet_id}/acces/{acces_id}/cle", cheminAcces(projetId, accesId)),
+    ),
+  );
+}
+
+async function modifierPlafondAcces(
+  projetId: string,
+  accesId: string,
+  plafond: number | null,
+): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.PATCH("/projets/{projet_id}/acces/{acces_id}", {
+        ...cheminAcces(projetId, accesId),
+        body: { plafond_mensuel_eur: plafond === null ? null : plafond.toFixed(2) },
+      }),
+    ),
+  );
+}
+
+async function exclureModele(agentId: string, exclu: boolean): Promise<Agent> {
+  return versAgent(
+    await lire(
+      client.PATCH("/agents/{agent_id}", {
+        params: { path: { agent_id: agentId } },
+        body: { exclu },
+      }),
+    ),
+  );
+}
+
+async function imposerModele(
+  projetId: string,
+  numero: string,
+  agentId: string | null,
+): Promise<Session> {
+  const session = (await lireSessions(projetId)).find((s) => s.numero === numero);
+  if (!session) throw new ErreurApi("Session introuvable.", 404);
+  const lue = await lire(
+    client.PUT("/sessions/{session_id}/modele-impose", {
+      params: { path: { session_id: session.id } },
+      body: { agent_id: agentId },
+    }),
+  );
+  return versSession(lue, undefined, projetId);
+}
+
+async function enregistrerNotifications(
+  notifications: Pick<Notifications, "courriel" | "abonnements">,
+): Promise<Notifications> {
+  return versNotifications(
+    await lire(client.PUT("/moi/notifications", { body: depuisNotifications(notifications) })),
+  );
+}
+
+async function arreterUrgence(projetId: string): Promise<ActionTransmise> {
+  return lire(
+    client.POST("/projets/{projet_id}/arret-urgence", {
+      params: { path: { projet_id: projetId } },
+    }),
+  );
+}
+
 function nonBranche(): never {
   throw new ErreurApi("Cet écran n'est pas encore relié au serveur de Cadence.", 501);
 }
@@ -354,5 +513,15 @@ export const apiReelle: SourceDonnees = {
 
   listerCouts: (): Promise<CoutJournalier[]> => Promise.resolve(nonBranche()),
 
-  lireReglages: (): Promise<Reglages> => Promise.resolve(nonBranche()),
+  lireReglages,
+  enregistrerBudget,
+  ajouterAcces,
+  remplacerCle,
+  testerCle,
+  revoquerCle,
+  modifierPlafondAcces,
+  exclureModele,
+  imposerModele,
+  enregistrerNotifications,
+  arreterUrgence,
 };
