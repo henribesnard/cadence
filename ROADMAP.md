@@ -54,7 +54,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #20 |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #24 |
-| 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | 🟡 En recette | #26 |
 
 ## Phase C — GitHub et bac à sable (sessions 14 à 16)
 
@@ -253,7 +253,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | — |
+| 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | 5cc8062, e8a95a0, 682ba95, e181b84, #26 | terminée | Écran Réglages branché (H05) : budgets, seuils, plafond par passe, parallélisme, heure du récapitulatif ; accès avec clé saisie une fois, chiffrée (coffre `MultiFernet`, `CADENCE_COFFRE_CLE`, table `secret_valeur`, ADR 0018), testée (adaptateur Mistral/OpenRouter), remplacée, révoquée ; modèles exclus ou imposés par session ; notifications par catégorie et canal ; arrêt d'urgence avec confirmation forte. Pilotage par Temporal : signaux `reglages_modifies` et `heure_recapitulatif`, requête `interrupteur`. Tests : clé introuvable en clair (réponses, journaux, toutes les tables), plafonds appliqués par `ProjetWorkflow`, arrêt en moins de 5 s ; Vitest 113, Playwright 59 + 69, backend 1 389 ; CI 7/7. Écarts : modèle imposé par session, arrêt sans interruption des passes en cours, clés du coffre pas encore remises à la passerelle (suites). | [rapport](rapports/13-ecrans-reglages.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
