@@ -11,7 +11,7 @@
 | Branche | `session/12-ecrans-sessions-escalades` |
 | Commit de départ | `3ece3de` (`main`, après ouverture de la passe) |
 | Dernier commit | voir la PR |
-| PR | voir la PR `[S-12]` |
+| PR | #24 |
 | Durée approximative | 3 h |
 
 ## État à la fin de la session
@@ -75,4 +75,4 @@ Tout repose sur les fondations de S-11 : client généré depuis l'OpenAPI, TanS
 
 Lancer la recette dans une nouvelle session :
 
-> Récupère la branche de la PR #X (`git fetch origin && git checkout session/12-ecrans-sessions-escalades && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/12-ecrans-sessions-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/12-ecrans-sessions-escalades.recette.md`, et fusionne la PR si tu la valides.
+> Récupère la branche de la PR #24 (`git fetch origin && git checkout session/12-ecrans-sessions-escalades && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/12-ecrans-sessions-escalades.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/12-ecrans-sessions-escalades.recette.md`, et fusionne la PR si tu la valides.
