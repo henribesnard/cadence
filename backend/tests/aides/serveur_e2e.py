@@ -5,7 +5,9 @@ par `LISTEN/NOTIFY`) ; seuls deux éléments extérieurs sont remplacés, comme 
 d'intégration de l'API :
 
 - GitHub, par `FausseIdentite` (`/auth/connexion?login=x` authentifie `x`) ;
-- le pilotage Temporal, par `FauxPilote` (les signaux sont acceptés et enregistrés).
+- le pilotage Temporal, par `PiloteE2E` (`aides.pilote_e2e`) : une réponse à une escalade et
+  un abandon ont l'effet qu'ils ont en production (décision consignée, puis transition décidée
+  par la machine à états du domaine et écrite par les activités du pilotage).
 
 Commandes (depuis `backend/`, `PYTHONPATH=tests`, infrastructure démarrée) :
 
@@ -15,6 +17,14 @@ python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
+python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
+    --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
+```
+
+`--bloquer` met d'abord la session `BLOQUEE` (transition écrite comme `transition`), comme le
+fait le pilotage quand un agent demande une décision.
+
+```
 ```
 
 `transition`, `passe` et `escalade` passent par les **activités du pilotage**
@@ -37,7 +47,8 @@ import uvicorn
 from sqlalchemy import make_url, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from aides.api import FauxPilote, application_de_test, configuration_api
+from aides.api import application_de_test, configuration_api
+from aides.pilote_e2e import PiloteE2E
 from cadence.config import Configuration
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
 from cadence.notifications.courriel import NotifieurSmtp
@@ -114,7 +125,9 @@ def preparer() -> None:
 def servir(port: int, tableau: str) -> None:
     configuration = _configuration(tableau)
     moteur = creer_moteur(configuration)
-    application = application_de_test(configuration, fabrique_de_sessions(moteur), FauxPilote())
+    fabrique = fabrique_de_sessions(moteur)
+    pilote = PiloteE2E(fabrique=fabrique, organisation_id=ORGANISATION_DEMO)
+    application = application_de_test(configuration, fabrique, pilote)
     serveur = uvicorn.Server(
         uvicorn.Config(
             application, host="127.0.0.1", port=port, root_path=RACINE_API, log_level="warning"
@@ -193,8 +206,20 @@ def _sans_depot(depot: str) -> NoReturn:
     raise RuntimeError(f"aucun dépôt dans le backend de test ({depot})")
 
 
-async def escalade(numero: str, question: str) -> uuid.UUID:
-    """Ouvre une escalade Décision produit (`escalade.creee`), comme l'activité du pilotage."""
+async def escalade(
+    numero: str,
+    question: str,
+    options: tuple[str, ...] = ("Oui", "Non"),
+    recommandation: str | None = None,
+    contexte: tuple[str, ...] = ("Escalade ouverte par les essais de bout en bout.",),
+    bloquer: bool = False,
+) -> uuid.UUID:
+    """Ouvre une escalade Décision produit (`escalade.creee`), comme l'activité du pilotage.
+
+    `bloquer` : la session passe d'abord `BLOQUEE`, comme quand un agent demande une décision.
+    """
+    if bloquer:
+        await transition(numero, Etat.BLOQUEE)
     configuration = _configuration()
     moteur = creer_moteur(configuration)
     try:
@@ -213,9 +238,10 @@ async def escalade(numero: str, question: str) -> uuid.UUID:
                     organisation_id=ORGANISATION_DEMO,
                     categorie=CategorieEscalade.DECISION_PRODUIT,
                     question=question,
-                    contexte="Escalade ouverte par les essais de bout en bout.",
+                    contexte="\n".join(contexte),
                     bloque=f"la session {numero}",
-                    options=("Oui", "Non"),
+                    options=options,
+                    recommandation=recommandation,
                     session_numero=numero,
                     echeance=timedelta(days=1),
                 ),
@@ -247,6 +273,10 @@ def main(argv: list[str] | None = None) -> None:
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
+    commande_escalade.add_argument("--option", action="append", dest="options")
+    commande_escalade.add_argument("--recommandation")
+    commande_escalade.add_argument("--contexte", action="append")
+    commande_escalade.add_argument("--bloquer", action="store_true")
     arguments = analyseur.parse_args(argv)
     if arguments.commande == "preparer":
         preparer()
@@ -255,7 +285,20 @@ def main(argv: list[str] | None = None) -> None:
     elif arguments.commande == "transition":
         asyncio.run(transition(arguments.numero, Etat(arguments.vers)))
     elif arguments.commande == "escalade":
-        print(asyncio.run(escalade(arguments.numero, arguments.question)))
+        print(
+            asyncio.run(
+                escalade(
+                    arguments.numero,
+                    arguments.question,
+                    tuple(arguments.options or ("Oui", "Non")),
+                    arguments.recommandation,
+                    tuple(
+                        arguments.contexte or ("Escalade ouverte par les essais de bout en bout.",)
+                    ),
+                    arguments.bloquer,
+                )
+            )
+        )
     else:
         type_passe = TypePasse(arguments.type)
         print(asyncio.run(passe(arguments.numero, type_passe, arguments.agent, arguments.modele)))

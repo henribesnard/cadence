@@ -790,6 +790,8 @@ export interface components {
        * Format: date-time
        */
       cree_le: string;
+      /** Decision Fichier */
+      decision_fichier?: string | null;
       /** Echeance */
       echeance: string | null;
       /**
