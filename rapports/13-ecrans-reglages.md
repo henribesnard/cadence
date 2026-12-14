@@ -11,7 +11,7 @@
 | Branche | `session/13-ecrans-reglages` |
 | Commit de départ | `54b16b1` (`main`, après ouverture de la passe) |
 | Dernier commit | voir la PR |
-| PR | voir la PR |
+| PR | #26 |
 | Durée approximative | 5 h |
 
 ## État à la fin de la session
@@ -93,4 +93,4 @@ Terminé et prêt pour la recette.
 
 Lancer la recette dans une nouvelle session :
 
-> Récupère la branche de la PR #X (`git fetch origin && git checkout session/13-ecrans-reglages && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/13-ecrans-reglages.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/13-ecrans-reglages.recette.md`, et fusionne la PR si tu la valides.
+> Récupère la branche de la PR #26 (`git fetch origin && git checkout session/13-ecrans-reglages && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/13-ecrans-reglages.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/13-ecrans-reglages.recette.md`, et fusionne la PR si tu la valides.
