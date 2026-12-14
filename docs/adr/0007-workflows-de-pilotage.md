@@ -53,6 +53,8 @@ Les identifiants des événements, passes, escalades et décisions sont des UUID
 
 Le projet considère qu'une session à qui il vient d'envoyer un signal est « en attente » jusqu'à son rapport : elle ne reçoit pas d'autre signal, un créneau accordé compte comme occupé et, si la session était `PRETE`, elle est présentée au domaine comme `EN_DEVELOPPEMENT` (sa zone de fichiers est occupée). Sans cette projection, deux sessions aux zones recouvrantes pouvaient partir ensemble entre deux rapports (défaut constaté pendant le développement, corrigé et couvert par le test du projet jouet).
 
+**Priorité d'un tour à l'autre** (correction transverse « stabilité du pilotage ») : une session dont la prévision change pendant un tour (signal de fin de passe reçu entre la lecture des budgets et la décision) n'a pas encore d'estimation et ne part pas (RG-07). Elle garde alors son créneau et, si elle est `PRETE`, sa zone : une session moins prioritaire ne les prend pas, et le tour suivant, immédiat, la lance (`domaine.ordonnancement.ordonnancer`, § 2.4 étapes 2 et 3). C'était la cause de l'instabilité de `test_budgets` (S-08).
+
 ### 7. Faits du dépôt et agent simulé
 
 - `cadence.github.faux_depot.FauxDepot` : dépôt en mémoire du processus du worker (branches, commits, PR, CI, nombre de tests, conflit). Il sera remplacé par le client GitHub App (session 14). Il ne survit pas à l'arrêt du processus.
@@ -76,6 +78,17 @@ Le projet considère qu'une session à qui il vient d'envoyer un signal est « e
 
 - `start_time_skipping()` (v1) plutôt que `start_time_skipping_v2()` : la v2 est marquée « experimental and unstable » dans le SDK 1.37.0 ; la v1 suffit (signaux, enfants, minuteries, requêtes). Le binaire du serveur de test est téléchargé au premier usage depuis `https://temporal.download/` (vu dans le module natif du SDK) puis gardé dans le répertoire temporaire ; la CI et l'environnement cloud y ont accès.
 - **Constaté** : après l'arrêt d'un worker, le serveur de test ne rend pas au nouveau worker les tâches de workflow de la file « collante » de l'ancien (requête bloquée 30 s). Les tests de redémarrage tournent donc sur le vrai serveur de développement, comme le test de reprise de la session 02.
+
+### 10. Fermeture d'une session et annulation de sa passe (correction transverse « stabilité du pilotage »)
+
+Réserve R1 de la recette S-19 : `SessionWorkflow` démarrait `PasseWorkflow` sans `parent_close_policy`, donc avec `TERMINATE` (valeur par défaut du SDK `temporalio` 1.37.0, `workflow/_workflow_ops.py`). Une session fermée avant sa passe la faisait tuer sans nettoyage. Corrections, toutes sur les mécanismes de Temporal :
+
+- **`parent_close_policy=REQUEST_CANCEL`** pour les passes : si la session se ferme (terminée, en échec, finie avant l'annulation de sa passe), le serveur demande l'annulation de la passe. Vérifié contre le vrai serveur (compose) ; le serveur de test à temps contrôlé du SDK n'applique pas cette politique (essai hors dépôt : l'enfant y reste en cours), d'où `test_fermeture_session.py` sur le serveur de développement.
+- **Nettoyage quelle que soit la phase** : une annulation reçue pendant une activité remonte en `ActivityError` (cause `CancelledError`), pas en `asyncio.CancelledError` ; `PasseWorkflow` la reconnaît par `temporalio.exceptions.is_cancelled_exception` (aide du SDK) et, dans tous les cas, arrête l'agent lancé, clôt la passe `ANNULEE` puis révoque la clé.
+- **Opérations qui créent quelque chose abritées par `asyncio.shield`** (ouverture de la passe, clé, démarrage de l'agent, clôture ; mécanisme documenté du SDK, « Asyncio Cancellation ») : une annulation reçue pendant l'une d'elles attend sa fin, pour que le nettoyage connaisse ce qu'elle a créé.
+- L'attente de l'annulation par la session reste celle du SDK : `ChildWorkflowCancellationType.WAIT_CANCELLATION_COMPLETED` (valeur par défaut), la session attend la fin de sa passe annulée avant de finir.
+
+Déterminisme : la suite des commandes d'une passe sans annulation est inchangée ; une passe annulée émet ses activités de nettoyage dans un ordre fixe. Aucune version en production à rejouer (aucun déploiement à ce jour).
 
 ## Conséquences
 

@@ -404,6 +404,11 @@ class SessionWorkflow:
                 decisions=tuple(self._decisions),
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
+            # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
+            # finie, session terminée ou en échec), Temporal demande l'annulation de la
+            # passe au lieu de la terminer : elle s'arrête proprement (agent arrêté, passe
+            # close, clé révoquée). Réserve R1 de la recette S-19.
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
         passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle)
         self._passe = passe
