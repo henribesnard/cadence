@@ -45,6 +45,7 @@ from cadence.domaine.budgets import (
     texte_escalade,
     variation_seuils,
     verifier_plafonds,
+    verifier_saisie,
 )
 from cadence.domaine.etats.modele import Etat, Session, TypePasse
 from cadence.domaine.etats.table import type_prochaine_passe
@@ -550,3 +551,34 @@ def test_quota_epuise_une_seule_escalade_par_signalement() -> None:
     assert {e.cle for e in autre if e.acces == "vibe"} != {
         e.cle for e in liste if e.acces == "vibe"
     }
+
+
+# --- Saisie de l'écran Réglages (session 13) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("plafonds", "message"),
+    [
+        (PlafondsProjet(total_eur=D(10), mensuel_eur=D(20)), "budget mensuel"),
+        (PlafondsProjet(mensuel_eur=D(10), passe_eur=D(11)), "plafond d'une passe.*mensuel"),
+        (PlafondsProjet(total_eur=D(5), passe_eur=D(6)), "plafond d'une passe.*total"),
+        (PlafondsProjet(seuils=(D(80), D(120))), "pourcentage"),
+        (PlafondsProjet(seuils=(D(80), D(80))), "distincts"),
+    ],
+)
+def test_saisie_incoherente_refusee(plafonds: PlafondsProjet, message: str) -> None:
+    with pytest.raises(BudgetInvalide, match=message):
+        verifier_saisie(plafonds)
+
+
+@pytest.mark.parametrize(
+    "plafonds",
+    [
+        PlafondsProjet(),
+        PlafondsProjet(total_eur=D(100), mensuel_eur=D(100), passe_eur=D(100)),
+        PlafondsProjet(total_eur=D(100), passe_eur=D(5)),
+        PlafondsProjet(mensuel_eur=D(30), passe_eur=D(2), seuils=(D(50), D(80), D(100))),
+    ],
+)
+def test_saisie_coherente_acceptee(plafonds: PlafondsProjet) -> None:
+    verifier_saisie(plafonds)

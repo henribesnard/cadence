@@ -20,10 +20,12 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
+from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
 from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
 from cadence.api.pilote import Pilote, PiloteTemporal
@@ -33,11 +35,13 @@ from cadence.api.routes import (
     escalades,
     journal,
     projets,
+    reglages,
     sessions,
     systeme,
 )
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.persistance.coffre import Coffre
 from cadence.pilotage.worker import connecter
 
 TITRE = "API de Cadence"
@@ -80,6 +84,7 @@ def creer_application(
     pilote: Pilote,
     fabrique: async_sessionmaker[AsyncSession],
     identite: FournisseurIdentite | None = None,
+    verificateur: VerificateurAcces | None = None,
 ) -> FastAPI:
     """Assemble l'application ; lève `ConfigurationInvalide` s'il manque une variable."""
     configuration.exiger_api()
@@ -109,7 +114,23 @@ def creer_application(
         pilote=pilote,
         identite=identite,
         coffre=Coffre2FA(configuration.api_cle_chiffrement.get_secret_value()),
+        coffre_secrets=(
+            Coffre(configuration.coffre_cle.get_secret_value())
+            if configuration.coffre_cle is not None
+            else None
+        ),
+        verificateur=verificateur or VerificateurHttp(),
     )
+
+    @application.exception_handler(RequestValidationError)
+    async def saisie_invalide(_: Request, erreur: RequestValidationError) -> JSONResponse:
+        """Erreurs de validation **sans** la valeur saisie (`input`) : une clé d'API mal
+        formée ne doit jamais revenir dans la réponse ni dans un journal (session 13)."""
+        details = [
+            {k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in erreur.errors()
+        ]
+        return JSONResponse({"detail": details}, status_code=422)
+
     application.add_middleware(
         SessionMiddleware,
         secret_key=configuration.api_cle_session.get_secret_value(),
@@ -141,6 +162,7 @@ def creer_application(
         systeme,
         authentification,
         projets,
+        reglages,
         sessions,
         escalades,
         journal,

@@ -132,6 +132,14 @@ class Configuration(BaseSettings):
         SecretStr | None,
         Field(description="Clé Fernet de chiffrement des secrets du second facteur (TOTP)."),
     ] = None
+    coffre_cle: Annotated[
+        SecretStr | None,
+        Field(
+            description="Clé maître du coffre (clés d'API et jetons saisis dans les Réglages) : "
+            "une clé Fernet, ou plusieurs séparées par des virgules pour une rotation (la "
+            "première chiffre, toutes déchiffrent). Hors base, jamais dans le dépôt."
+        ),
+    ] = None
     api_duree_session_minutes: Annotated[
         int, Field(ge=5, le=720, description="Durée d'une session de l'interface, en minutes.")
     ] = 30
@@ -183,6 +191,20 @@ class Configuration(BaseSettings):
                 Fernet(valeur.get_secret_value())
             except ValueError:
                 raise ValueError("clé Fernet attendue (32 octets en base64 URL)") from None
+        return valeur
+
+    @field_validator("coffre_cle")
+    @classmethod
+    def _verifier_cle_coffre(cls, valeur: SecretStr | None) -> SecretStr | None:
+        if valeur is not None:
+            try:
+                for cle in valeur.get_secret_value().split(","):
+                    Fernet(cle.strip())
+            except ValueError:
+                raise ValueError(
+                    "clé Fernet attendue (32 octets en base64 URL), ou plusieurs séparées "
+                    "par des virgules"
+                ) from None
         return valeur
 
     # --- Contrôles après passe (session 16, docs/adr/0013-controles-apres-passe.md) -----
@@ -337,6 +359,7 @@ class Configuration(BaseSettings):
             self.github_webhook_secret,
             self.api_cle_session,
             self.api_cle_chiffrement,
+            self.coffre_cle,
             self.github_oauth_client_secret,
             self.passerelle_cle_maitre,
             self.passerelle_sel_cles,

@@ -125,6 +125,33 @@ def verifier_plafonds(plafonds: PlafondsProjet) -> None:
             vus[modele] = acces.nom
 
 
+def verifier_saisie(plafonds: PlafondsProjet) -> None:
+    """Contrôle d'une saisie du porteur (écran Réglages, session 13), plus strict que
+    `verifier_plafonds` : en plus, un plafond ne dépasse pas celui qui le contient.
+
+    Le plafond d'une passe ne dépasse ni le budget mensuel ni le budget total ; le budget
+    mensuel ne dépasse pas le budget total. Un plafond absent n'est pas comparé. Les seuils
+    d'alerte sont des pourcentages (au plus 100 %) : un seuil au-delà du plafond est refusé.
+    """
+    verifier_plafonds(plafonds)
+    total, mensuel, passe = plafonds.total_eur, plafonds.mensuel_eur, plafonds.passe_eur
+
+    def depasse(petit: Decimal | None, grand: Decimal | None) -> bool:
+        return petit is not None and grand is not None and petit > grand
+
+    if depasse(mensuel, total):
+        raise BudgetInvalide("Le budget mensuel ne peut pas dépasser le budget total du projet.")
+    if depasse(passe, mensuel):
+        raise BudgetInvalide("Le plafond d'une passe ne peut pas dépasser le budget mensuel.")
+    if depasse(passe, total):
+        raise BudgetInvalide("Le plafond d'une passe ne peut pas dépasser le budget total.")
+    for acces in plafonds.acces:
+        if depasse(acces.plafond_mensuel_eur, mensuel) or depasse(acces.plafond_mensuel_eur, total):
+            raise BudgetInvalide(
+                f"Le plafond mensuel de l'accès « {acces.nom} » dépasse le budget du projet."
+            )
+
+
 def _verifier_acces(acces: Acces) -> None:
     if not acces.nom.strip():
         raise BudgetInvalide("Un accès doit porter un nom.")

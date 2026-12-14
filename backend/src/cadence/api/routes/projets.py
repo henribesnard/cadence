@@ -1,5 +1,6 @@
 """Projets : création, spécification, approbation du plan, pilotage global et réglages."""
 
+import dataclasses
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -26,6 +27,8 @@ from cadence.api.schemas import (
     SpecificationDeclaration,
     SpecificationLue,
 )
+from cadence.domaine.budgets import Acces as AccesDomaine
+from cadence.domaine.budgets import BudgetInvalide, PlafondsProjet, verifier_saisie
 from cadence.persistance.modeles import (
     Acces,
     Cout,
@@ -34,11 +37,14 @@ from cadence.persistance.modeles import (
     Plan,
     Projet,
     SecretRef,
+    SecretValeur,
     Session,
     Specification,
 )
 from cadence.persistance.repositories import JournalRepository, ProjetRepository
-from cadence.pilotage.types import EntreeProjet
+from cadence.pilotage.activites_budget import acces_du_domaine
+from cadence.pilotage.types import EntreeProjet, ReglagesModifies
+from cadence.pilotage.types import Reglages as ReglagesPilotage
 
 routeur = APIRouter(tags=["projets"])
 
@@ -196,35 +202,54 @@ async def approuver_plan(
             depot=projet.depot,
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
+            reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
-    if demarre and projet.pause:
+    if demarre and (projet.pause or projet.arret_urgence):
         await ctx.pilote.signaler_projet(projet.id, "interrupteur_arret", True)
     return PlanApprouve(plan=PlanLu.model_validate(plan), pilotage_demarre=demarre)
 
 
 async def _interrupteur(
-    projet_id: uuid.UUID, bd: AsyncSession, ctx: Contexte, admin: Connecte, action: str, actif: bool
+    projet_id: uuid.UUID,
+    bd: AsyncSession,
+    ctx: Contexte,
+    admin: Connecte,
+    action: str,
+    *,
+    pause: bool,
+    arret_urgence: bool,
 ) -> EtatPilotage:
+    """Enregistre l'état puis le transmet au `ProjetWorkflow` (signal `interrupteur_arret`,
+    actif en pause comme en arrêt d'urgence) : le tour suivant ne lance plus rien."""
     projet = await projet_ou_404(bd, ctx, projet_id)
-    projet.pause = actif
-    await consigner(bd, ctx, admin, action, projet_id, {"pause": actif})
-    await bd.commit()
-    transmis = await ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", actif)
-    return EtatPilotage(
-        pause=actif, arret_urgence=action == "projet.arret_urgence", signal_transmis=transmis
+    projet.pause = pause
+    projet.arret_urgence = arret_urgence
+    await consigner(
+        bd, ctx, admin, action, projet_id, {"pause": pause, "arret_urgence": arret_urgence}
     )
+    await bd.commit()
+    transmis = await ctx.pilote.signaler_projet(
+        projet_id, "interrupteur_arret", pause or arret_urgence
+    )
+    return EtatPilotage(pause=pause, arret_urgence=arret_urgence, signal_transmis=transmis)
 
 
 @routeur.post("/projets/{projet_id}/pause", summary="Mettre le projet en pause")
 async def pause(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> EtatPilotage:
     """Aucune nouvelle passe ne démarre ; les passes en cours se terminent (`spec` § 2.7)."""
-    return await _interrupteur(projet_id, bd, ctx, admin, "projet.pause", True)
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    return await _interrupteur(
+        projet_id, bd, ctx, admin, "projet.pause", pause=True, arret_urgence=projet.arret_urgence
+    )
 
 
 @routeur.post("/projets/{projet_id}/reprendre", summary="Reprendre le projet")
 async def reprendre(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> EtatPilotage:
-    return await _interrupteur(projet_id, bd, ctx, admin, "projet.reprise", False)
+    """Lève la pause **et** l'arrêt d'urgence : les lancements reprennent au tour suivant."""
+    return await _interrupteur(
+        projet_id, bd, ctx, admin, "projet.reprise", pause=False, arret_urgence=False
+    )
 
 
 @routeur.post("/projets/{projet_id}/arret-urgence", summary="Arrêt d'urgence du projet")
@@ -232,11 +257,53 @@ async def arret_urgence(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> EtatPilotage:
     """Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.
+    L'arrêt d'urgence met aussi le projet en pause ; seule la reprise lève les deux.
 
     L'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,
     suite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).
     """
-    return await _interrupteur(projet_id, bd, ctx, admin, "projet.arret_urgence", True)
+    return await _interrupteur(
+        projet_id, bd, ctx, admin, "projet.arret_urgence", pause=True, arret_urgence=True
+    )
+
+
+async def plafonds_du_projet(
+    bd: AsyncSession, ctx: Contexte, projet: Projet, reglages: Reglages | None = None
+) -> PlafondsProjet:
+    """Plafonds du projet tels qu'ils seraient avec `reglages` (sinon ceux en base)."""
+    r = reglages or Reglages.model_validate(projet, from_attributes=True)
+    lignes = await bd.scalars(
+        select(Acces)
+        .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id)
+        .order_by(Acces.nom)
+    )
+    return PlafondsProjet(
+        total_eur=r.budget_total_eur,
+        mensuel_eur=r.budget_mensuel_eur,
+        passe_eur=r.plafond_passe_eur,
+        seuils=tuple(r.seuils_alerte),
+        acces=tuple(acces_du_domaine(a) for a in lignes),
+    )
+
+
+def controler_saisie(plafonds: PlafondsProjet) -> None:
+    """Refus explicite (422, message en français) d'une saisie incohérente (domaine)."""
+    try:
+        verifier_saisie(plafonds)
+    except BudgetInvalide as erreur:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erreur)) from None
+
+
+def avec_acces(plafonds: PlafondsProjet, acces: AccesDomaine) -> PlafondsProjet:
+    """Plafonds où `acces` remplace (même nom) ou complète les accès existants."""
+    autres = tuple(a for a in plafonds.acces if a.nom != acces.nom)
+    return PlafondsProjet(
+        total_eur=plafonds.total_eur,
+        mensuel_eur=plafonds.mensuel_eur,
+        passe_eur=plafonds.passe_eur,
+        seuils=plafonds.seuils,
+        acces=(*autres, acces),
+    )
 
 
 @routeur.get("/projets/{projet_id}/reglages", summary="Réglages du projet")
@@ -248,7 +315,11 @@ async def lire_reglages(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: Connect
 async def modifier_reglages(
     projet_id: uuid.UUID, corps: Reglages, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> Reglages:
+    """Budgets et seuils relus par l'ordonnancement dès le tour suivant, provoqué aussitôt
+    (signal `reglages_modifies`) ; parallélisme et heure du récapitulatif transmis au
+    pilotage. Les recettes maximales s'appliquent au prochain démarrage du pilotage."""
     projet = await projet_ou_404(bd, ctx, projet_id)
+    controler_saisie(await plafonds_du_projet(bd, ctx, projet, corps))
     avant = Reglages.model_validate(projet, from_attributes=True)
     for champ, valeur in corps.model_dump().items():
         setattr(projet, champ, valeur)
@@ -259,7 +330,31 @@ async def modifier_reglages(
         if getattr(avant, champ) != valeur
     }
     await consigner(bd, ctx, admin, "reglages.modifies", projet_id, changes)
+    await bd.commit()
+    await ctx.pilote.signaler_projet(
+        projet_id,
+        "reglages_modifies",
+        ReglagesModifies(corps.parallelisme_max, corps.heure_recapitulatif),
+    )
     return corps
+
+
+async def acces_lu(bd: AsyncSession, ctx: Contexte, acces: Acces) -> AccesLu:
+    """Un accès tel que publié : sa clé est-elle rangée au coffre ? (jamais sa valeur)."""
+    enregistree = (
+        acces.secret_ref_id is not None
+        and (
+            await bd.scalar(
+                select(func.count()).where(
+                    SecretValeur.organisation_id == ctx.organisation_id,
+                    SecretValeur.secret_ref_id == acces.secret_ref_id,
+                )
+            )
+            or 0
+        )
+        > 0
+    )
+    return AccesLu.model_validate(acces).model_copy(update={"cle_enregistree": enregistree})
 
 
 @routeur.get("/projets/{projet_id}/acces", summary="Accès aux modèles et leurs plafonds")
@@ -272,7 +367,7 @@ async def lister_acces(
         .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id)
         .order_by(Acces.nom)
     )
-    return [AccesLu.model_validate(a) for a in lignes]
+    return [await acces_lu(bd, ctx, a) for a in lignes]
 
 
 @routeur.patch("/projets/{projet_id}/acces/{acces_id}", summary="Plafond mensuel d'un accès")
@@ -284,7 +379,7 @@ async def modifier_acces(
     ctx: CtxDep,
     admin: AdminDep,
 ) -> AccesLu:
-    await projet_ou_404(bd, ctx, projet_id)
+    projet = await projet_ou_404(bd, ctx, projet_id)
     acces = await bd.scalar(
         select(Acces).where(
             Acces.organisation_id == ctx.organisation_id,
@@ -299,6 +394,15 @@ async def modifier_acces(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Un abonnement se règle en quotas, pas en euros.",
         )
+    plafonds = await plafonds_du_projet(bd, ctx, projet)
+    controler_saisie(
+        avec_acces(
+            plafonds,
+            dataclasses.replace(
+                acces_du_domaine(acces), plafond_mensuel_eur=corps.plafond_mensuel_eur
+            ),
+        )
+    )
     acces.plafond_mensuel_eur = corps.plafond_mensuel_eur
     await bd.flush()
     await bd.refresh(acces)
@@ -311,7 +415,13 @@ async def modifier_acces(
         {"acces": acces.nom, "plafond_mensuel_eur": str(corps.plafond_mensuel_eur)},
         cible=str(acces.id),
     )
-    return AccesLu.model_validate(acces)
+    await bd.commit()
+    await ctx.pilote.signaler_projet(
+        projet_id,
+        "reglages_modifies",
+        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    )
+    return await acces_lu(bd, ctx, acces)
 
 
 @routeur.get(

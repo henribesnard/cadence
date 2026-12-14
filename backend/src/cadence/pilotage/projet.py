@@ -61,6 +61,7 @@ with workflow.unsafe.imports_passed_through():
         LectureBudget,
         LecturePlan,
         Prevision,
+        ReglagesModifies,
         SessionPlanifiee,
         VueSession,
     )
@@ -76,6 +77,9 @@ class ProjetWorkflow:
         self._en_attente: set[str] = set()
         self._change = False
         self._arret = False
+        self._parallelisme = entree.parallelisme_max
+        self._heure_recapitulatif = entree.reglages.heure_recapitulatif
+        self._recapitulatif: Any = None
         self._sequence = 0
         self._escalades: list[Any] = []
         self._suspensives: set[Any] = set()
@@ -98,6 +102,24 @@ class ProjetWorkflow:
     def interrupteur_arret(self, actif: bool) -> None:
         self._arret = actif
         self._change = True
+
+    @workflow.signal(name="reglages_modifies")
+    async def reglages_modifies(self, reglages: ReglagesModifies) -> None:
+        """Réglages changés dans l'interface : nouveau tour aussitôt (budgets relus en base),
+        parallélisme appliqué, heure du récapitulatif transmise à son workflow."""
+        self._parallelisme = reglages.parallelisme_max
+        self._change = True
+        if reglages.heure_recapitulatif == self._heure_recapitulatif:
+            return
+        self._heure_recapitulatif = reglages.heure_recapitulatif
+        # Pas encore démarré : il partira avec la nouvelle heure (`run`).
+        if self._recapitulatif is not None and not self._recapitulatif.done():
+            await self._recapitulatif.signal("heure_recapitulatif", reglages.heure_recapitulatif)
+
+    @workflow.query(name="interrupteur")
+    def interrupteur(self) -> bool:
+        """Vrai si l'interrupteur d'arrêt est actif (pause ou arrêt d'urgence)."""
+        return self._arret
 
     @workflow.signal(name="jalons_changes")
     def jalons_changes(self) -> None:
@@ -131,12 +153,19 @@ class ProjetWorkflow:
         )
         self._plan = {s.numero: s for s in plan}
         await self._journaliser("projet.demarre", {"sessions": sorted(self._plan)})
-        recapitulatif = await workflow.start_child_workflow(
+        heure_au_depart = self._heure_recapitulatif
+        recapitulatif = self._recapitulatif = await workflow.start_child_workflow(
             RecapitulatifWorkflow.run,
-            EntreeRecapitulatif(entree.projet_id, entree.organisation_id, entree.reglages),
+            EntreeRecapitulatif(
+                entree.projet_id,
+                entree.organisation_id,
+                dataclasses.replace(entree.reglages, heure_recapitulatif=self._heure_recapitulatif),
+            ),
             id=id_recapitulatif(entree.projet_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
+        if heure_au_depart != self._heure_recapitulatif:  # changée pendant le démarrage
+            await recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
         enfants: list[Any] = []
         for session in plan:
             self._vues[session.numero] = VueSession(session.numero, session.etat, False)
@@ -218,7 +247,7 @@ class ProjetWorkflow:
             cout_engage_eur=Decimal(0),
             interrupteur_arret=self._arret,
             ci_main_verte=ci_main_verte,
-            parallelisme_max=entree.parallelisme_max,
+            parallelisme_max=self._parallelisme,
             escalade_suspensive=bool(self._suspensives),
             enveloppes=enveloppes,
         )
