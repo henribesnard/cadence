@@ -8,10 +8,10 @@
 | Agent | Claude Code (cloud) |
 | Environnement | `CLOUD` (Docker lancé à la main) |
 | Secrets utilisés | aucun (H03 non levé : pas d'essai réel) |
-| Branche | `session/20-adaptateurs-abonnement` |
+| Branche | `session/20-adaptateurs-abonnement-v2` (reprend `session/20-adaptateurs-abonnement`) |
 | Commit de départ | `4016212` (`main`), puis `main` intégrée (`6b191d7`, PR #21 fusionnée) |
 | Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` |
+| PR | #23 (remplace #22) |
 | Durée approximative | 4 h |
 
 ## État à la fin de la session
@@ -60,6 +60,7 @@ Terminé et prêt pour la recette ; essai réel non fait (jalon H03 non levé), 
 
 - Docker Hub a répondu 429 (limite de téléchargement) pendant une partie de la session ; les images ont été construites quand il a de nouveau répondu. Dans l'environnement cloud, construction depuis une copie temporaire qui fait confiance à l'autorité de l'environnement (`docs/DEVELOPPEMENT.md`), Dockerfiles inchangés.
 - `test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil` (S-08) échoue en local par délai, **à l'identique sur `main` sans les changements de cette session** : à suivre par la CI.
+- **Faux positif `gitleaks`** sur #22 : deux valeurs d'essai de jetons (`essai-abonnement-…-0001`) dans `tests/aides/cli_abonnement.py`, règle `generic-api-key`, commit intermédiaire `dda22db`. Valeurs remplacées par des valeurs de faible entropie (`ac4b49d`) ; `gitleaks` analysant tout l'historique du commit testé, le contenu est repris en un seul commit sur `session/20-adaptateurs-abonnement-v2` (#23), #22 fermée, sans exception ni réécriture d'historique (comme S-07 et S-09). Vérifié avec gitleaks 8.30.1 : aucune fuite sur l'arbre ni sur l'historique de la nouvelle branche.
 - Redémarrage du worker de la session en cours de route : travail déjà sur disque, poussé aussitôt.
 
 ## Prochaine étape
