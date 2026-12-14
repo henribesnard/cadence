@@ -323,6 +323,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 14:36 | Développement | Claude Code / CLOUD | 39d04a3, d446759, 76ac849, 47e4727, fa27a07, 337964d, #25 | terminée | Règle de choix pure (`domaine.selection`) : candidats (exclusion, rôle, niveau ≥ complexité, contexte, outils, accès déclaré, quota et enveloppes S-08/S-20, RG-02), coût attendu par session validée, montée en gamme ; événement `AucunModele` → `BLOQUEE` avec escalade et options ; choix avant lancement, modèle prévu calculé par `etat_budget` ; justification journalisée et exposée (`GET /sessions/{id}`) ; catalogue depuis les accès et les listes Mistral/OpenRouter (`cadence-catalogue`), évaluation sur les références et mise à jour par les résultats réels ; ADR 0018. R2 de S-20 traitée (modèle hors accès écarté), impact de R1 de S-17 documenté. CI 7/7 (1404 tests). H03 non levé : évaluation réelle non vérifiée ; tarifs en euros non relevés ; références limitées à la complexité 2 (suite). | [rapport](rapports/21-selection-modeles.md) |
+| 1 | 2026-12-14 19:25 | Recette n° 1 | Claude Code / CLOUD | #25 (337964d) | en cours | Recette lancée. | [rapport](rapports/21-selection-modeles.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
