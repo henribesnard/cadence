@@ -254,6 +254,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | 5cc8062, e8a95a0, 682ba95, e181b84, #26 | terminée | Écran Réglages branché (H05) : budgets, seuils, plafond par passe, parallélisme, heure du récapitulatif ; accès avec clé saisie une fois, chiffrée (coffre `MultiFernet`, `CADENCE_COFFRE_CLE`, table `secret_valeur`, ADR 0018), testée (adaptateur Mistral/OpenRouter), remplacée, révoquée ; modèles exclus ou imposés par session ; notifications par catégorie et canal ; arrêt d'urgence avec confirmation forte. Pilotage par Temporal : signaux `reglages_modifies` et `heure_recapitulatif`, requête `interrupteur`. Tests : clé introuvable en clair (réponses, journaux, toutes les tables), plafonds appliqués par `ProjetWorkflow`, arrêt en moins de 5 s ; Vitest 113, Playwright 59 + 69, backend 1 389 ; CI 7/7. Écarts : modèle imposé par session, arrêt sans interruption des passes en cours, clés du coffre pas encore remises à la passerelle (suites). | [rapport](rapports/13-ecrans-reglages.md) |
+| 1 | 2026-12-15 00:16 | Recette n° 1 | Claude Code / CLOUD | #26 | en cours | Recette en cours. | [rapport](rapports/13-ecrans-reglages.recette.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
