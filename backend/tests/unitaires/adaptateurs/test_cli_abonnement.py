@@ -10,9 +10,11 @@ schéma 1) et Claude Code 2.1.346 (objet `result`) : `docs/adr/0017-cli-abonneme
 
 import base64
 import json
+import re
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -57,7 +59,9 @@ from cadence.adaptateurs.vibe import (
     textes_assistant,
 )
 from cadence.bac_a_sable.runner import OrdreInvalide, Runner, SecretInjecte
+from cadence.config import charger_configuration
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
+from cadence.pilotage import worker
 
 JETON_VIBE = JetonAbonnement("vibe", SecretStr("valeur-de-test-vibe"))
 JETON_CLAUDE = JetonAbonnement("claude_code", SecretStr("valeur-de-test-claude"))
@@ -530,3 +534,88 @@ async def test_annulation() -> None:
     await a.annuler(poignee)
     assert runner.supprimes == [o.passe_id]
     assert (await a.resultat(poignee)).motif_echec == "passe annulée par l'Orchestrateur"
+
+
+# --- Configuration du worker et cloisonnement du jeton --------------------------------------
+
+BASE = {
+    "CADENCE_DATABASE_URL": "postgresql+asyncpg://u:mdp-factice@127.0.0.1:5432/base",
+    "CADENCE_TEMPORAL_ADDRESS": "127.0.0.1:7233",
+}
+APP_AGENTS = {
+    "CADENCE_GITHUB_AGENTS_APP_ID": "12",
+    "CADENCE_GITHUB_AGENTS_PRIVATE_KEY": "cle-privee-factice-agents",
+    "CADENCE_GITHUB_AGENTS_INSTALLATION_ID": "34",
+}
+ABONNEMENTS = {
+    "CADENCE_VIBE_IMAGE": "cadence-passe-vibe:essai",
+    "CADENCE_VIBE_CLE": "essai-vibe-factice",
+    "CADENCE_CLAUDE_CODE_IMAGE": "cadence-passe-claude-code:essai",
+    "CADENCE_CLAUDE_CODE_JETON": "essai-claude-factice",
+}
+
+
+def test_adaptateurs_d_abonnement_inactifs_par_defaut() -> None:
+    configuration = charger_configuration(BASE)
+    assert not configuration.vibe_actif and not configuration.claude_code_actif
+    assert worker.adaptateurs_abonnement(configuration) == []
+    # Sans l'App « Agents », aucun accès au dépôt : inactifs aussi.
+    sans_app = charger_configuration({**BASE, **ABONNEMENTS})
+    assert not sans_app.vibe_actif and not sans_app.claude_code_actif
+
+
+def test_worker_remet_chaque_jeton_a_son_seul_adaptateur(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setenv("CADENCE_BAC_A_SABLE_DOSSIER_ETAT", str(tmp_path))
+    monkeypatch.setattr(worker, "Runner", lambda configuration: ("runner", configuration))
+    configuration = charger_configuration({**BASE, **APP_AGENTS, **ABONNEMENTS})
+    assert configuration.vibe_actif and configuration.claude_code_actif
+    secretes = configuration.valeurs_secretes()
+    assert "essai-vibe-factice" in secretes and "essai-claude-factice" in secretes
+    vibe_a, claude_a = worker.adaptateurs_abonnement(configuration)
+    assert isinstance(vibe_a, AdaptateurVibe) and isinstance(claude_a, AdaptateurClaudeCode)
+    assert vibe_a.parametres.image == "cadence-passe-vibe:essai"
+    o = ordre()
+    ex_vibe = vibe_a.construire(o, ACCES, "p", 0)
+    ex_claude = claude_a.construire(o, ACCES, "p", 0)
+    assert ex_vibe.secrets[0].valeur.get_secret_value() == "Bearer essai-vibe-factice"
+    assert ex_claude.secrets[0].valeur.get_secret_value() == "Bearer essai-claude-factice"
+    # Un seul des deux : l'autre adaptateur n'est pas enregistré.
+    seul = charger_configuration(
+        {**BASE, **APP_AGENTS, **{k: v for k, v in ABONNEMENTS.items() if "VIBE" in k}}
+    )
+    assert [a.nom for a in worker.adaptateurs_abonnement(seul)] == ["vibe"]
+
+
+SOURCES = Path(__file__).resolve().parents[3] / "src" / "cadence"
+LECTEURS_AUTORISES = {"config.py", "pilotage/worker.py"}
+CONSTRUCTEURS_AUTORISES = {
+    "pilotage/worker.py",
+    "adaptateurs/cli_abonnement.py",
+    "adaptateurs/vibe.py",
+    "adaptateurs/claude_code.py",
+}
+
+
+def test_jeton_d_abonnement_lu_seulement_par_la_configuration_et_le_worker() -> None:
+    """Interdiction technique (§ 3.5) : aucun autre module ne lit les jetons d'abonnement ni
+    ne construit de `JetonAbonnement` ; la passerelle LLM et le moteur neutre n'y ont pas
+    accès."""
+    for fichier in SOURCES.rglob("*.py"):
+        relatif = fichier.relative_to(SOURCES).as_posix()
+        texte = fichier.read_text(encoding="utf-8")
+        if re.search(r"\b(vibe_cle|claude_code_jeton|CADENCE_VIBE_CLE|CLAUDE_CODE_JETON)\b", texte):
+            assert relatif in LECTEURS_AUTORISES, relatif
+        if "JetonAbonnement" in texte:
+            assert relatif in CONSTRUCTEURS_AUTORISES, relatif
+    for module in ("passerelle", "adaptateurs/moteur_neutre.py", "adaptateurs/conteneur.py"):
+        chemin = SOURCES / module
+        for fichier in [chemin] if chemin.is_file() else chemin.rglob("*.py"):
+            texte = fichier.read_text(encoding="utf-8")
+            assert not re.search(
+                r"^\s*(from|import) cadence\.adaptateurs\.(cli_abonnement|vibe|claude_code)",
+                texte,
+                re.M,
+            )
+            assert "JetonAbonnement" not in texte

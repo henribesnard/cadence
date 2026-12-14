@@ -340,6 +340,8 @@ class Configuration(BaseSettings):
             self.github_oauth_client_secret,
             self.passerelle_cle_maitre,
             self.passerelle_sel_cles,
+            self.vibe_cle,
+            self.claude_code_jeton,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())
