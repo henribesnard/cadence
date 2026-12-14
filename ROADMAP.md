@@ -246,6 +246,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 13:29 | Développement | Claude Code / CLOUD | 60cfae9, 901fa79, 3a1b11f, #24 | terminée | Sessions (liste filtrable, fiche, abandon avec confirmation), escalades (réponse par option ou texte libre, recommandation, historique des décisions avec leur fichier), journal (filtres appliqués par l'API, export CSV de l'API), palette reliée aux actions. API : `EscaladeLue.decision_fichier`. Backend de test : `PiloteE2E`, décision consignée puis transition décidée par la machine à états du domaine. Vitest 93, Playwright 59 + 63 sur API réelle (4 fois sans échec), axe-core vide en clair et en sombre, à 1440 et 390 px. Relancer et changer de modèle sont absents de l'API : boutons désactivés et suite proposée. | [rapport](rapports/12-ecrans-sessions-escalades.md) |
+| 1 | 2026-12-14 14:32 | Recette n° 1 | Claude Code / CLOUD | #24 | en cours | Recette de la PR #24 en cours. | [rapport](rapports/12-ecrans-sessions-escalades.recette.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
