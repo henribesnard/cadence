@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "playwright-report", "test-results", "captures", "coverage"] },
+  { ignores: ["dist", "dist-api", "playwright-report", "test-results", "captures", "coverage"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.strictTypeChecked],
     files: ["**/*.{ts,tsx}"],
@@ -42,7 +42,7 @@ export default tseslint.config(
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
-    files: ["**/*.test.{ts,tsx}", "e2e/**"],
+    files: ["**/*.test.{ts,tsx}", "e2e/**", "e2e-api/**"],
     rules: { "@typescript-eslint/no-non-null-assertion": "off" },
   },
 );

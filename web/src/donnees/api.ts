@@ -1,4 +1,6 @@
 /**
+ * Point d'entrée des données des écrans.
+ *
  * API fictive : mêmes opérations que l'API de l'Orchestrateur (spec § 3.10), servies
  * depuis les données fictives avec une latence simulée. La session 11 la remplacera
  * par le client généré depuis l'OpenAPI, sans changer les écrans.
@@ -8,7 +10,11 @@
  * - `latence=<ms>` : latence simulée (300 ms par défaut) ;
  * - `erreur=1` : toutes les lectures échouent (écran d'erreur).
  */
+import { apiReelle } from "./api-reelle";
+import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
+import { MODE_API } from "./mode";
+import type { SourceDonnees } from "./source";
 import { maintenant } from "./horloge";
 import type {
   Agent,
@@ -61,12 +67,7 @@ export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
 }
 
-export class ErreurApi extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ErreurApi";
-  }
-}
+export { ErreurApi };
 
 function latence(): number {
   const valeur = Number(lireParametre("latence"));
@@ -86,7 +87,7 @@ function introuvable(quoi: string): never {
   throw new ErreurApi(`${quoi} introuvable.`);
 }
 
-export const api = {
+const apiFictive = {
   listerProjets: () => repondre<Projet[]>(() => jeu.projets),
 
   lireProjet: (id: string) =>
@@ -162,3 +163,6 @@ export const api = {
 
   lireReglages: () => repondre<Reglages>(() => jeu.reglages),
 };
+
+/** Source des écrans : l'API réelle si `VITE_API_URL` est défini, sinon les maquettes. */
+export const api: SourceDonnees = MODE_API ? apiReelle : apiFictive;

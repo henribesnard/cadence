@@ -881,7 +881,9 @@ function coutsParSession(sessions: Session[], passes: Passe[]): Session[] {
   return sessions.map((s) => ({
     ...s,
     cout_eur: arrondi(
-      passes.filter((p) => p.session_numero === s.numero).reduce((t, p) => t + p.cout_eur, 0),
+      passes
+        .filter((p) => p.session_numero === s.numero)
+        .reduce((t, p) => t + (p.cout_eur ?? 0), 0),
     ),
   }));
 }

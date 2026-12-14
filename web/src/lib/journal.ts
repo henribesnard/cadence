@@ -10,6 +10,8 @@ export const LIBELLES_EVENEMENT: Record<TypeEvenement, string> = {
   JALON_LEVE: "Jalon levé",
   BUDGET_SEUIL: "Seuil de budget",
   CI: "Intégration continue",
+  TRANSITION: "Changement d'état",
+  PILOTAGE: "Pilotage",
 };
 
 /** Export CSV (séparateur « ; », usage français) : déterministe et testé. */

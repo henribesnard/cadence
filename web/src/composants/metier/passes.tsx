@@ -101,7 +101,14 @@ export function CartePasse({
               <span className="font-normal text-muted-foreground">· passe {passe.numero}</span>
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {agent?.libelle ?? "Agent inconnu"}
+              {agent ? (
+                <>
+                  {agent.libelle}
+                  {passe.modele ? <span className="font-mono"> · {passe.modele}</span> : null}
+                </>
+              ) : (
+                (passe.modele ?? "Agent non renseigné")
+              )}
             </p>
           </div>
         </div>
@@ -122,16 +129,24 @@ export function CartePasse({
         </div>
         <div>
           <dt className="text-muted-foreground">Coût</dt>
-          <dd className="chiffres mt-0.5 font-medium">{formaterEuros(passe.cout_eur)}</dd>
+          <dd className="chiffres mt-0.5 font-medium">
+            {passe.cout_eur === null ? (
+              <span title="Le coût est mesuré à la clôture de la passe">À mesurer</span>
+            ) : (
+              formaterEuros(passe.cout_eur)
+            )}
+          </dd>
         </div>
       </dl>
       {passe.motif_echec ? (
         <p className="mt-2 text-xs text-etat-critique-texte">{passe.motif_echec}</p>
       ) : null}
-      <p className="sr-only">
-        {formaterNombre(passe.jetons_entree)} jetons en entrée,{" "}
-        {formaterNombre(passe.jetons_sortie)} en sortie.
-      </p>
+      {passe.jetons_entree !== null && passe.jetons_sortie !== null ? (
+        <p className="sr-only">
+          {formaterNombre(passe.jetons_entree)} jetons en entrée,{" "}
+          {formaterNombre(passe.jetons_sortie)} en sortie.
+        </p>
+      ) : null}
     </article>
   );
 }

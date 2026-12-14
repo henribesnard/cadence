@@ -46,7 +46,7 @@ function Confirmation({ reponse, suivante }: { reponse: string; suivante: string
 }
 
 export function EcranEscalade() {
-  const { escaladeId } = useParams({ from: "/escalades/$escaladeId" });
+  const { escaladeId } = useParams({ from: "/_app/escalades/$escaladeId" });
   const { data: escalade, isError, refetch } = useEscalade(escaladeId);
   const { data: ouvertes = [] } = useEscalades("OUVERTE");
   const { data: sessions = [] } = useSessions();

@@ -41,10 +41,12 @@ Les versions sont vérifiées et figées par la session 10 (ADR).
 | `EN_DEVELOPPEMENT` | En développement | `etat-actif` (indigo, pulsation lente) | `loader-circle` |
 | `EN_RECETTE` | En recette | `etat-recette` (violet) | `clipboard-check` |
 | `A_CORRIGER` | À corriger | `etat-alerte` (orange) | `wrench` |
-| `A_FUSIONNER` | À fusionner | `etat-info` (cyan) | `git-merge` |
+| `A_FUSIONNER` | À fusionner | `etat-info-cyan` (cyan, distinct du bleu de « Prête » ; décision H05 n° 1) | `git-merge` |
 | `BLOQUEE` | Bloquée — vous êtes attendu | `etat-critique` (rouge) | `hand` |
 | `FUSIONNEE` | Fusionnée | `etat-succes` (vert) | `circle-check` |
 | `ABANDONNEE` | Abandonnée | `etat-neutre` barré | `circle-slash` |
+
+Libellés abrégés (« En dév. ») admis dans les légendes et le graphe ; libellé complet dans les en-têtes et infobulles (décision H05 n° 2). La légende du plan liste toujours les neuf états, pour qu'une mise à jour en direct ne décale pas le graphe.
 
 ## Structure des écrans
 

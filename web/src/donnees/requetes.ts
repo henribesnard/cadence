@@ -15,7 +15,7 @@ export const cles = {
   escalades: (id: string, etat?: EtatEscalade) =>
     ["projets", id, "escalades", etat ?? "toutes"] as const,
   escalade: (id: string) => ["escalades", id] as const,
-  jalons: ["jalons"] as const,
+  jalons: (id: string) => ["projets", id, "jalons"] as const,
   agents: ["agents"] as const,
   evenements: (id: string) => ["projets", id, "evenements"] as const,
   couts: (id: string) => ["projets", id, "couts"] as const,
@@ -28,7 +28,11 @@ export function useProjets() {
 
 export function useProjet() {
   const { projetId } = useProjetCourant();
-  return useQuery({ queryKey: cles.projet(projetId), queryFn: () => api.lireProjet(projetId) });
+  return useQuery({
+    queryKey: cles.projet(projetId),
+    queryFn: () => api.lireProjet(projetId),
+    enabled: projetId !== "",
+  });
 }
 
 export function useSessions() {
@@ -36,6 +40,7 @@ export function useSessions() {
   return useQuery({
     queryKey: cles.sessions(projetId),
     queryFn: () => api.listerSessions(projetId),
+    enabled: projetId !== "",
   });
 }
 
@@ -44,16 +49,26 @@ export function useSession(numero: string) {
   return useQuery({
     queryKey: cles.session(projetId, numero),
     queryFn: () => api.lireSession(projetId, numero),
+    enabled: projetId !== "",
   });
 }
 
 export function usePasses() {
   const { projetId } = useProjetCourant();
-  return useQuery({ queryKey: cles.passes(projetId), queryFn: () => api.listerPasses(projetId) });
+  return useQuery({
+    queryKey: cles.passes(projetId),
+    queryFn: () => api.listerPasses(projetId),
+    enabled: projetId !== "",
+  });
 }
 
 export function useJalons() {
-  return useQuery({ queryKey: cles.jalons, queryFn: api.listerJalons });
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.jalons(projetId),
+    queryFn: () => api.listerJalons(projetId),
+    enabled: projetId !== "",
+  });
 }
 
 export function useEscalades(etat?: EtatEscalade) {
@@ -61,6 +76,7 @@ export function useEscalades(etat?: EtatEscalade) {
   return useQuery({
     queryKey: cles.escalades(projetId, etat),
     queryFn: () => api.listerEscalades(projetId, etat),
+    enabled: projetId !== "",
   });
 }
 
@@ -77,12 +93,17 @@ export function useEvenements() {
   return useQuery({
     queryKey: cles.evenements(projetId),
     queryFn: () => api.listerEvenements(projetId),
+    enabled: projetId !== "",
   });
 }
 
 export function useCouts() {
   const { projetId } = useProjetCourant();
-  return useQuery({ queryKey: cles.couts(projetId), queryFn: () => api.listerCouts(projetId) });
+  return useQuery({
+    queryKey: cles.couts(projetId),
+    queryFn: () => api.listerCouts(projetId),
+    enabled: projetId !== "",
+  });
 }
 
 export function useReglages() {
@@ -108,8 +129,9 @@ export function useChangerMarche() {
   const { projetId } = useProjetCourant();
   return useMutation({
     mutationFn: (pause: boolean) => api.changerMarche(projetId, pause),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: cles.projets });
+    onSuccess: (projet) => {
+      client.setQueryData(cles.projet(projetId), projet);
+      void client.invalidateQueries({ queryKey: cles.projets, exact: true });
     },
   });
 }

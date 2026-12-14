@@ -1,7 +1,15 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
+import { MODE_API } from "@/donnees/mode";
+
 const CLE = "cadence-projet";
-const PAR_DEFAUT = "pr-facturation";
+/** Branchée sur l'API, l'interface choisit le premier projet listé tant qu'aucun n'est retenu. */
+const PAR_DEFAUT = MODE_API ? "" : "pr-facturation";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function valide(id: string | null): id is string {
+  return id !== null && (!MODE_API || UUID.test(id));
+}
 
 interface ContexteProjet {
   projetId: string;
@@ -15,7 +23,8 @@ const Contexte = createContext<ContexteProjet>({
 
 function lire(): string {
   try {
-    return window.localStorage.getItem(CLE) ?? PAR_DEFAUT;
+    const lu = window.localStorage.getItem(CLE);
+    return valide(lu) ? lu : PAR_DEFAUT;
   } catch {
     return PAR_DEFAUT;
   }

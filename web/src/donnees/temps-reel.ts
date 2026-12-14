@@ -1,0 +1,159 @@
+/**
+ * Mise à jour en direct par le flux SSE du projet (`GET /projets/{id}/evenements`, session 09).
+ *
+ * - Chaque événement reçu est ajouté en tête de l'activité récente (cache TanStack Query),
+ *   puis les requêtes qu'il rend périmées sont invalidées ; TanStack Query les relit en
+ *   gardant les données affichées : pas de squelette, pas de saut de mise en page.
+ * - Les invalidations d'une rafale d'événements sont regroupées (une relecture par requête).
+ * - À l'ouverture et à chaque reconnexion (le navigateur renvoie `Last-Event-ID`, l'API
+ *   reprend sans perte), tout le projet est invalidé une fois : rien de ce qui s'est passé
+ *   entre le premier chargement et l'ouverture du flux n'est manqué.
+ */
+import {
+  onlineManager,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { ouvrirFlux, type EvenementLu } from "@/api/client";
+
+import { EVENEMENTS_RECENTS } from "./api-reelle";
+import { versEvenement } from "./conversion";
+import { MODE_API, URL_API } from "./mode";
+import { cles } from "./requetes";
+import { signalerInjoignable, signalerJoignable } from "./serveur";
+import type { Evenement, Session } from "./types";
+
+/** Types d'événement du journal écoutés (le flux SSE les nomme ; `docs/adr/0014`). */
+export const TYPES_TEMPS_REEL = [
+  "session.transition",
+  "session.fusionnee",
+  "session.dependantes_relachees",
+  "session.abandon_demande",
+  "passe.lancee",
+  "passe.terminee",
+  "passe.controles",
+  "passe.resultat_ignore",
+  "escalade.creee",
+  "escalade.reponse",
+  "escalade.annulee",
+  "jalon.leve",
+  "budget.seuil_franchi",
+  "budget.seuil_retabli",
+  "budget.lancements_refuses",
+  "budget.estimation_par_defaut",
+  "projet.demarre",
+  "projet.termine",
+  "projet.pause",
+  "projet.reprise",
+  "projet.arret_urgence",
+  "humain.projet.pause",
+  "humain.projet.reprise",
+  "humain.projet.arret_urgence",
+  "humain.plan.approuve",
+  "humain.reglages.modifies",
+  "humain.jalon.leve",
+  "humain.escalade.reponse",
+  "humain.session.abandon_demande",
+  "humain.specification.declaree",
+] as const;
+
+export interface Invalidation {
+  queryKey: QueryKey;
+  exact?: boolean;
+}
+
+/** Requêtes rendues périmées par un événement du journal (règle pure, testée). */
+export function invalidationsPour(type: string, projetId: string): Invalidation[] {
+  const sujet = type.replace(/^humain\./, "");
+  const projet: Invalidation = { queryKey: cles.projet(projetId), exact: true };
+  const plan: Invalidation[] = [
+    { queryKey: cles.sessions(projetId) },
+    { queryKey: cles.passes(projetId) },
+    projet,
+  ];
+  if (sujet.startsWith("session.") || sujet.startsWith("passe.")) return plan;
+  if (sujet.startsWith("escalade.")) {
+    return [{ queryKey: ["projets", projetId, "escalades"] }, projet];
+  }
+  if (sujet.startsWith("jalon.")) {
+    return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }];
+  }
+  if (sujet === "plan.approuve") return [...plan, { queryKey: cles.jalons(projetId) }];
+  if (sujet.startsWith("budget.") || sujet.startsWith("projet.") || sujet.startsWith("reglages.")) {
+    return [projet, { queryKey: cles.projets, exact: true }];
+  }
+  return [projet];
+}
+
+/** Ajoute un événement reçu en tête de l'activité récente (sans doublon). */
+export function ajouterEvenement(client: QueryClient, projetId: string, brut: EvenementLu): void {
+  const sessions = client.getQueryData<Session[]>(cles.sessions(projetId)) ?? [];
+  const numero = (id: string) => sessions.find((s) => s.id === id)?.numero ?? null;
+  const evenement = versEvenement(brut, numero);
+  client.setQueryData<Evenement[]>(cles.evenements(projetId), (actuels) =>
+    actuels === undefined || actuels.some((e) => e.id === evenement.id)
+      ? actuels
+      : [evenement, ...actuels].slice(0, EVENEMENTS_RECENTS),
+  );
+}
+
+const DELAI_REGROUPEMENT_MS = 150;
+
+/**
+ * Ouvre le flux du projet courant (mode API seulement) et le ferme au changement de projet.
+ *
+ * Une coupure du flux marque le serveur injoignable (bandeau, sonde : `serveur.ts`). Au retour
+ * en ligne, le flux est rouvert : le navigateur a pu l'abandonner (le relais a répondu 502
+ * pendant l'arrêt de l'API) ou le relais le garder ouvert sans API derrière. La réouverture
+ * invalide tout le projet (`surOuverture`) : rien de ce qui s'est passé entre-temps n'est perdu.
+ */
+export function useTempsReel(projetId: string | null): void {
+  const client = useQueryClient();
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    if (!MODE_API || URL_API === null || projetId === null) return;
+    const enAttente = new Map<string, Invalidation>();
+    let minuterie: ReturnType<typeof setTimeout> | null = null;
+    const vider = () => {
+      minuterie = null;
+      const lot = [...enAttente.values()];
+      enAttente.clear();
+      for (const invalidation of lot) void client.invalidateQueries(invalidation);
+    };
+    const planifier = (invalidations: Invalidation[]) => {
+      for (const i of invalidations) enAttente.set(JSON.stringify(i), i);
+      minuterie ??= setTimeout(vider, DELAI_REGROUPEMENT_MS);
+    };
+    const fermer = ouvrirFlux(
+      URL_API,
+      projetId,
+      TYPES_TEMPS_REEL,
+      (evenement) => {
+        ajouterEvenement(client, projetId, evenement);
+        planifier(invalidationsPour(evenement.type, projetId));
+      },
+      {
+        surOuverture: () => {
+          signalerJoignable();
+          planifier([{ queryKey: ["projets", projetId] }]);
+        },
+        surErreur: () => {
+          signalerInjoignable();
+        },
+      },
+    );
+    let horsLigne = !onlineManager.isOnline();
+    const desabonner = onlineManager.subscribe((enLigne) => {
+      if (enLigne && horsLigne) setGeneration((g) => g + 1);
+      horsLigne = !enLigne;
+    });
+    return () => {
+      desabonner();
+      fermer();
+      if (minuterie !== null) clearTimeout(minuterie);
+    };
+  }, [client, projetId, generation]);
+}

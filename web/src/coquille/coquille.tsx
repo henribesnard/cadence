@@ -1,7 +1,14 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { FolderGit2 } from "lucide-react";
+
+import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { TooltipProvider } from "@/composants/ui/tooltip";
+import { MODE_API } from "@/donnees/mode";
+import { useProjets } from "@/donnees/requetes";
+import { useTempsReel } from "@/donnees/temps-reel";
+import { useProjetCourant } from "@/lib/projet-courant";
 
 import { BarreLaterale } from "./barre-laterale";
 import { BarreSuperieure } from "./barre-superieure";
@@ -16,6 +23,43 @@ function lireRepli(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Contenu branché sur l'API : retient un projet existant (le premier par défaut), ouvre le
+ * flux temps réel de ce projet et n'affiche l'écran qu'une fois le projet connu.
+ */
+function ContenuBranche() {
+  const { data: projets, isError, refetch } = useProjets();
+  const { projetId, choisirProjet } = useProjetCourant();
+  const connu = projets?.some((p) => p.id === projetId) ?? false;
+  const premier = projets?.[0]?.id;
+
+  useEffect(() => {
+    if (!connu && premier !== undefined) choisirProjet(premier);
+  }, [connu, premier, choisirProjet]);
+  useTempsReel(connu ? projetId : null);
+
+  if (isError) {
+    return (
+      <EtatErreur
+        description="La liste des projets n'a pas pu être chargée. Vérifiez votre connexion puis réessayez."
+        onReessayer={() => void refetch()}
+      />
+    );
+  }
+  if (projets?.length === 0) {
+    return (
+      <EtatVide
+        icone={FolderGit2}
+        titre="Aucun projet pour l'instant"
+        description="Un administrateur crée le premier projet et déclare sa spécification ; il apparaîtra ici."
+        className="bg-card"
+      />
+    );
+  }
+  if (!connu) return <SqueletteEcran />;
+  return <Outlet />;
 }
 
 /** Coquille de l'application : lien d'évitement, barre latérale, barre supérieure, contenu. */
@@ -64,7 +108,7 @@ export function Coquille() {
               tabIndex={-1}
               className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 outline-none sm:px-6 lg:px-8 lg:py-7"
             >
-              <Outlet />
+              {MODE_API ? <ContenuBranche /> : <Outlet />}
             </main>
           </div>
         </div>

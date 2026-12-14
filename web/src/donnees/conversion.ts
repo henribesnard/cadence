@@ -1,0 +1,354 @@
+/**
+ * Conversion des réponses de l'API (schéma OpenAPI de la session 09) vers les types affichés
+ * par les écrans (`types.ts`, validés avec les maquettes au jalon H05). Code pur et testé :
+ * aucune décision n'y est prise, seulement des correspondances et des textes en français.
+ */
+import type { components } from "@/api/schema";
+
+import type {
+  Agent,
+  CategorieEscalade,
+  Defaut,
+  Escalade,
+  EtatSession,
+  Evenement,
+  Jalon,
+  Passe,
+  Projet,
+  Session,
+  TypeEvenement,
+  TypePasse,
+  ValeurVerdict,
+} from "./types";
+import { LIBELLES_TYPE_PASSE } from "@/lib/format";
+import { ETATS } from "@/lib/etats";
+
+type S = components["schemas"];
+
+/** Montant décimal de l'API (chaîne) en nombre, `null` conservé. */
+export function versNombre(valeur: string | null | undefined): number | null {
+  if (valeur === null || valeur === undefined || valeur === "") return null;
+  const n = Number(valeur);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function versProjet(
+  detail: S["ProjetDetail"],
+  reglages: S["Reglages-Output"] | null,
+): Projet {
+  return {
+    id: detail.id,
+    nom: detail.nom,
+    depot: detail.depot,
+    etat: detail.etat,
+    marche: detail.pause ? "EN_PAUSE" : "EN_COURS",
+    budget_total_eur: versNombre(reglages?.budget_total_eur) ?? 0,
+    budget_mensuel_eur: versNombre(reglages?.budget_mensuel_eur) ?? 0,
+    cout_engage_eur: versNombre(detail.cout_total_eur) ?? 0,
+    // L'API ne publie pas encore la consommation du mois (suite proposée).
+    cout_mois_eur: null,
+    seuils_alerte_pct: (reglages?.seuils_alerte ?? [])
+      .map((s) => Math.round(versNombre(s) ?? 0))
+      .filter((s) => s > 0),
+    parallelisme_max: reglages?.parallelisme_max ?? 1,
+    recettes_max: reglages?.recettes_max ?? 3,
+    heure_recapitulatif: "",
+  };
+}
+
+export function versProjetResume(projet: S["ProjetLu"]): Projet {
+  return versProjet(
+    { ...projet, cout_total_eur: "0", escalades_ouvertes: 0, sessions_par_etat: {} },
+    null,
+  );
+}
+
+/** Libellé d'un agent d'après son adaptateur (celui que nomme l'événement `passe.lancee`). */
+const LIBELLES_ADAPTATEUR: Record<string, string> = {
+  simule: "Agent simulé",
+  moteur_neutre: "Moteur neutre",
+  cli_abonnement: "CLI sur abonnement",
+};
+
+export function versAgent(agent: S["AgentLu"]): Agent {
+  return {
+    id: agent.id,
+    libelle: LIBELLES_ADAPTATEUR[agent.adaptateur] ?? agent.adaptateur,
+    adaptateur: agent.adaptateur as Agent["adaptateur"],
+    fournisseur: agent.fournisseur,
+    modele: agent.modele,
+    exclu: agent.exclu,
+    impose: false,
+    taux_validation: versNombre(agent.taux_validation),
+    cout_moyen_session_eur: null,
+    nb_passes: 0,
+    quota: agent.type_acces === "abonnement" ? "Abonnement" : "Clé d'API",
+    budget_restant_eur: null,
+  };
+}
+
+function versGravite(valeur: unknown): Defaut["gravite"] {
+  return typeof valeur === "string" && valeur.toUpperCase() === "MINEUR" ? "MINEUR" : "BLOQUANT";
+}
+
+function texte(valeur: unknown): string {
+  return typeof valeur === "string" ? valeur : "";
+}
+
+/** Défaut de recette tel qu'enregistré par le pilotage (champs libres) vers le défaut affiché. */
+export function versDefaut(brut: unknown, rang: number): Defaut {
+  const d = (typeof brut === "object" && brut !== null ? brut : {}) as Record<string, unknown>;
+  return {
+    titre: texte(d.titre) || texte(d.critere) || texte(d.etapes) || `Défaut ${rang + 1}`,
+    gravite: versGravite(d.gravite),
+    etapes: texte(d.etapes),
+    attendu: texte(d.attendu),
+    obtenu: texte(d.obtenu),
+  };
+}
+
+/**
+ * Passe de l'API vers la passe affichée. L'agent n'est pas publié par passe : il est retrouvé
+ * par son modèle parmi les agents déclarés (un modèle par agent dans le registre).
+ */
+export function versPasse(passe: S["PasseLue"], sessionNumero: string, agents: Agent[]): Passe {
+  return {
+    id: passe.id,
+    session_numero: sessionNumero,
+    numero: passe.numero,
+    type: passe.type as TypePasse,
+    agent_id: agents.find((a) => a.modele === passe.modele)?.id ?? "",
+    modele: passe.modele ?? null,
+    etat: passe.etat as Passe["etat"],
+    debut: passe.debut ?? "",
+    fin: passe.fin ?? null,
+    cout_eur: versNombre(passe.cout_eur),
+    jetons_entree: null,
+    jetons_sortie: null,
+    verdict: passe.verdict
+      ? {
+          valeur: passe.verdict.valeur as ValeurVerdict,
+          defauts: passe.verdict.defauts.map(versDefaut),
+        }
+      : null,
+    motif_echec: passe.motif_echec ?? null,
+  };
+}
+
+export function versJalon(jalon: S["JalonLu"]): Jalon {
+  return { id: jalon.id, code: jalon.code, libelle: jalon.libelle, etat: jalon.etat };
+}
+
+export function versSession(
+  lue: S["SessionLue"],
+  detail: S["SessionDetail"] | undefined,
+  projetId: string,
+): Session {
+  const passes = detail?.passes ?? [];
+  const cout = passes.reduce((total, p) => total + (versNombre(p.cout_eur) ?? 0), 0);
+  return {
+    id: lue.id,
+    projet_id: projetId,
+    numero: lue.numero,
+    nom: lue.nom,
+    // Le modèle de données ne porte pas de phase (spec § 3.3) : une seule liste.
+    phase: "",
+    etat: lue.etat,
+    priorite: lue.priorite,
+    complexite: Math.min(3, Math.max(1, lue.complexite)) as Session["complexite"],
+    environnement: detail?.environnement ?? "",
+    branche: lue.branche ?? null,
+    pr_numero: lue.pr_numero ?? null,
+    dependances: [...(detail?.dependances ?? [])].sort(),
+    jalons: (detail?.jalons ?? []).map((j) => j.code),
+    fichiers_declares: detail?.fichiers_declares ?? [],
+    nb_recettes_refusees: lue.nb_recettes_refusees,
+    modele_choisi: null,
+    modele_impose: null,
+    chemin_critique: false,
+    cout_eur: cout,
+    maj_le: "",
+  };
+}
+
+const CATEGORIES: Record<S["EscaladeLue"]["categorie"], CategorieEscalade> = {
+  DECISION_PRODUIT: "DECISION_PRODUIT",
+  SECRET_OU_ACCES: "SECRET_ACCES",
+  JALON_HUMAIN: "JALON_HUMAIN",
+  VALIDATION_PLAN: "VALIDATION_PLAN",
+  PLAFOND_PASSES: "PLAFOND_PASSES",
+  BUDGET: "BUDGET",
+  SECURITE: "SECURITE",
+  CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
+  LIVRAISON: "LIVRAISON",
+  TECHNIQUE: "CHOIX_TECHNIQUE",
+};
+
+function versOption(brute: unknown, rang: number): Escalade["options"][number] {
+  const o = (typeof brute === "object" && brute !== null ? brute : {}) as Record<string, unknown>;
+  return {
+    code: texte(o.code) || String.fromCharCode(65 + rang),
+    titre: texte(o.titre) || texte(o.libelle),
+    consequences: texte(o.consequences) || texte(o.consequence),
+  };
+}
+
+export function versEscalade(
+  escalade: S["EscaladeLue"],
+  numeroDeSession: (sessionId: string) => string | null,
+): Escalade {
+  const contexte = (escalade.contexte ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  return {
+    id: escalade.id,
+    projet_id: escalade.projet_id,
+    session_numero: escalade.session_id ? numeroDeSession(escalade.session_id) : null,
+    categorie: CATEGORIES[escalade.categorie],
+    titre: escalade.question,
+    contexte,
+    question: escalade.question,
+    options: escalade.options.map(versOption),
+    recommandation: escalade.recommandation ?? "",
+    bloque: escalade.bloque ?? "",
+    echeance: escalade.echeance ?? null,
+    etat: escalade.etat,
+    cree_le: escalade.cree_le,
+    reponse: escalade.reponse ?? null,
+    repondu_le: escalade.repondu_le ?? null,
+  };
+}
+
+const TYPES_EVENEMENT: Record<string, TypeEvenement> = {
+  "session.transition": "TRANSITION",
+  "session.fusionnee": "FUSION",
+  "passe.lancee": "PASSE_DEMARREE",
+  "passe.terminee": "PASSE_TERMINEE",
+  passe_terminee: "PASSE_TERMINEE",
+  verdict: "VERDICT",
+  "escalade.creee": "ESCALADE_OUVERTE",
+  "escalade.reponse": "ESCALADE_REPONDUE",
+  "humain.escalade.reponse": "ESCALADE_REPONDUE",
+  escalade_repondue: "ESCALADE_REPONDUE",
+  "jalon.leve": "JALON_LEVE",
+  "humain.jalon.leve": "JALON_LEVE",
+  "budget.seuil_franchi": "BUDGET_SEUIL",
+  "budget.seuil_retabli": "BUDGET_SEUIL",
+  "passe.controles": "CI",
+};
+
+function libelleEtat(valeur: unknown): string {
+  if (typeof valeur !== "string" || !(valeur in ETATS)) return "";
+  const etat = ETATS[valeur as EtatSession];
+  // Libellé complet, sauf « Bloquée — vous êtes attendu », trop long dans une phrase.
+  return valeur === "BLOQUEE" ? etat.libelleCourt : etat.libelle;
+}
+
+function libelleTypePasse(valeur: unknown): string {
+  return typeof valeur === "string" && valeur in LIBELLES_TYPE_PASSE
+    ? LIBELLES_TYPE_PASSE[valeur as TypePasse].toLowerCase()
+    : "";
+}
+
+/** Phrase française d'un événement du journal (jamais le nom technique brut quand il est connu). */
+export function resumerEvenement(
+  type: string,
+  donnees: Record<string, unknown>,
+  session: string | null,
+): string {
+  const dans = session ? ` (session ${session})` : "";
+  const sur = session ? `Session ${session} : ` : "";
+  // Une action humaine (`humain.x`) se raconte comme l'événement `x` du pilotage.
+  switch (type.replace(/^humain\./, "")) {
+    case "session.transition": {
+      const de = libelleEtat(donnees.de);
+      const vers = libelleEtat(donnees.vers);
+      return de && vers ? `${sur}${de} → ${vers}.` : `${sur}changement d'état.`;
+    }
+    case "session.fusionnee":
+      return `${sur}PR fusionnée.`;
+    case "session.dependantes_relachees":
+      return `${sur}les sessions qui en dépendent peuvent démarrer.`;
+    case "session.abandon_demande":
+      return `${sur}abandon demandé.`;
+    case "passe.lancee": {
+      const genre = libelleTypePasse(donnees.type_passe);
+      const modele = typeof donnees.modele === "string" ? ` avec ${donnees.modele}` : "";
+      return `Passe ${genre ? `de ${genre} ` : ""}lancée${modele}${dans}.`;
+    }
+    case "passe.terminee":
+    case "passe_terminee": {
+      const echec = donnees.etat === "ECHEC";
+      return `Passe ${echec ? "en échec" : "terminée"}${dans}.`;
+    }
+    case "verdict": {
+      const refusee = donnees.valeur === "REFUSEE";
+      return `${refusee ? "Recette refusée" : "Recette validée"}${dans}.`;
+    }
+    case "passe.controles":
+      return `Contrôles après passe enregistrés${dans}.`;
+    case "passe.resultat_ignore":
+      return `Résultat d'une passe déjà traité, ignoré${dans}.`;
+    case "escalade.creee":
+      return `Nouvelle escalade : votre décision est attendue${dans}.`;
+    case "escalade.reponse":
+    case "escalade_repondue":
+      return `Réponse enregistrée à une escalade${dans}.`;
+    case "escalade.annulee":
+      return `Escalade annulée${dans}.`;
+    case "jalon.leve":
+      return `Jalon ${typeof donnees.jalon === "string" ? `${donnees.jalon} ` : ""}levé.`;
+    case "budget.seuil_franchi":
+      return "Seuil de budget franchi.";
+    case "budget.seuil_retabli":
+      return "Budget revenu sous le seuil.";
+    case "budget.lancements_refuses":
+      return "Lancements suspendus : budget atteint.";
+    case "budget.estimation_par_defaut":
+      return `Coût de passe estimé par défaut, faute d'historique${dans}.`;
+    case "projet.cree":
+    case "projet_cree":
+      return "Projet créé.";
+    case "projet.demarre":
+      return "Pilotage du projet démarré.";
+    case "projet.termine":
+      return "Projet terminé.";
+    case "projet.pause":
+      return "Projet mis en pause.";
+    case "projet.reprise":
+      return "Projet repris.";
+    case "projet.arret_urgence":
+      return "Arrêt d'urgence déclenché.";
+    case "plan.approuve":
+      return "Plan approuvé.";
+    case "reglages.modifies":
+      return "Réglages du projet modifiés.";
+    case "specification.declaree":
+      return "Nouvelle version de la spécification déclarée.";
+    default:
+      return `Événement « ${type} »${dans}.`;
+  }
+}
+
+export function versEvenement(
+  evenement: S["EvenementLu"],
+  numeroDeSession: (sessionId: string) => string | null,
+): Evenement {
+  const session = evenement.session_id ? numeroDeSession(evenement.session_id) : null;
+  const donnees = evenement.donnees;
+  return {
+    id: evenement.id,
+    horodatage: evenement.cree_le,
+    type: TYPES_EVENEMENT[evenement.type] ?? "PILOTAGE",
+    acteur: evenement.acteur,
+    session_numero: session,
+    resume: resumerEvenement(evenement.type, donnees, session),
+    cout_eur:
+      evenement.type === "passe.terminee" && typeof donnees.cout_eur === "string"
+        ? versNombre(donnees.cout_eur)
+        : null,
+    curseur: evenement.curseur,
+  };
+}

@@ -33,6 +33,14 @@ export function BadgeCategorie({ categorie }: { categorie: CategorieEscalade }) 
 
 export function Echeance({ escalade }: { escalade: Escalade }) {
   const retard = estEnRetard(escalade);
+  if (escalade.echeance === null) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <CalendarClock aria-hidden="true" className="size-3.5" />
+        Sans échéance
+      </span>
+    );
+  }
   return (
     <span
       title={formaterDateExacte(escalade.echeance)}
@@ -91,9 +99,13 @@ export function CarteEscalade({
         </ul>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-        <p className="min-w-0 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">En attente :</span> {escalade.bloque}
-        </p>
+        {escalade.bloque ? (
+          <p className="min-w-0 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">En attente :</span> {escalade.bloque}
+          </p>
+        ) : (
+          <span />
+        )}
         <Button asChild size="sm">
           <Link to="/escalades/$escaladeId" params={{ escaladeId: escalade.id }}>
             Répondre

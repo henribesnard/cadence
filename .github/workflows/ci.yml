@@ -202,3 +202,51 @@ jobs:
             web/captures/
             web/playwright-report/
           retention-days: 14
+
+  web-api:
+    name: web-api (écrans branchés sur l'API réelle, flux SSE, axe-core)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          working-directory: backend
+      - run: uv sync --frozen
+        working-directory: backend
+      # Session 11 : seul PostgreSQL sert (le pilotage Temporal est remplacé par le backend de
+      # test, comme dans les tests d'intégration de l'API).
+      - run: docker compose -f ../infra/docker-compose.dev.yml up --detach --wait postgres
+        working-directory: backend
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Installer Chromium pour Playwright
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Tests de bout en bout sur l'API réelle (connexion, vue d'ensemble, plan, SSE)
+        run: pnpm test:e2e:api
+        env:
+          CI: "true"
+      - name: Joindre les captures et le rapport Playwright
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captures-web-api
+          path: |
+            web/captures/api/
+            web/playwright-report/
+          retention-days: 14
+      - run: docker compose -f ../infra/docker-compose.dev.yml down
+        if: always()
+        working-directory: backend
