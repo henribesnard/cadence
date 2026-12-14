@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 from cadence.domaine.etats.actions import Action, Fusionner, LancerPasse, RelancerPasse
 from cadence.domaine.etats.evenements import (
     Abandon,
+    AucunModele,
     BlocageDemande,
     ConditionsFusionEvaluees,
     CreneauLibre,
@@ -102,6 +103,7 @@ PAR_TYPE: dict[type, st.SearchStrategy[Evenement]] = {
     ),
     ReponseHumaine: st.builds(ReponseHumaine, SOUVENT_VRAI),
     BlocageDemande: st.builds(BlocageDemande, st.just("spec")),
+    AucunModele: st.builds(AucunModele, st.just("aucun candidat")),
     Abandon: st.builds(Abandon),
 }
 evenements: st.SearchStrategy[Evenement] = st.one_of(*PAR_TYPE.values())

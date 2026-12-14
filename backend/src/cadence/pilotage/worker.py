@@ -46,6 +46,7 @@ from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
+from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.github import (
@@ -103,9 +104,11 @@ def activites_du_pilotage(
     (journal, décisions) sont sérialisées par le verrou consultatif du projet.
     """
     verrou = VerrouProjet(fabrique)
+    budget = ActivitesBudget(fabrique, grille, parametres.secrets)
     return [
         *ActivitesPersistance(fabrique).toutes(),
-        *ActivitesBudget(fabrique, grille, parametres.secrets).toutes(),
+        *budget.toutes(),
+        *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),

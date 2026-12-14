@@ -21,17 +21,26 @@ from cadence.domaine.etats.evenements import (
     VerdictRendu,
 )
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.selection import (
+    Choix,
+    ContexteBudget,
+    DemandeChoix,
+    ModeleCatalogue,
+    Role,
+    choisir_modele,
+    role_de,
+)
 from cadence.pilotage.types import Issue, IssuePasse
 
 DEVELOPPEURS_SIMULES: tuple[str, ...] = ("simule-dev-a", "simule-dev-b")
-"""Agents de développement et de correction (en attendant le catalogue, session 21)."""
+"""Agents simulés de développement et de correction (catalogue simulé)."""
 
 RECETTEURS_SIMULES: tuple[str, ...] = (
     "simule-recette-a",
     "simule-recette-b",
     "simule-recette-c",
 )
-"""Agents de recette (en attendant le catalogue, session 21)."""
+"""Agents simulés de recette (catalogue simulé)."""
 
 
 # --- Identifiants de workflow (`spec` § 3.4) ------------------------------------------
@@ -67,6 +76,25 @@ def branche_de_session(numero: str, nom: str) -> str:
 # --- Choix de l'agent -----------------------------------------------------------------
 
 
+def catalogue_simule(
+    developpeurs: Sequence[str] = DEVELOPPEURS_SIMULES,
+    recetteurs: Sequence[str] = RECETTEURS_SIMULES,
+) -> tuple[ModeleCatalogue, ...]:
+    """Catalogue des agents simulés (adaptateur `simule`) : tests et démonstrations.
+
+    Les développeurs ne font que développer, les recetteurs que recetter ; tous au niveau 3,
+    sans accès (aucun coût réel). La sélection réelle (session 21) s'applique telle quelle.
+    """
+    niveaux = {role: 3 for role in Role}
+    return tuple(
+        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.DEVELOPPEMENT}), niveaux)
+        for nom in developpeurs
+    ) + tuple(
+        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.RECETTE}), niveaux)
+        for nom in recetteurs
+    )
+
+
 def choisir_agent(
     type_passe: TypePasse,
     agents_ayant_touche: Iterable[str],
@@ -75,25 +103,25 @@ def choisir_agent(
     developpeurs: Sequence[str] = DEVELOPPEURS_SIMULES,
     recetteurs: Sequence[str] = RECETTEURS_SIMULES,
 ) -> str | None:
-    """Choisit l'agent d'une passe, de façon déterministe.
+    """Agent simulé d'une passe, choisi par la règle de sélection (`domaine.selection`).
 
-    - Développement, correction, mise à jour : le premier développeur, ou celui qui suit
+    - Développement, correction, mise à jour : le premier développeur, ou un autre que
       `precedent` quand il faut changer d'agent (RG-06, deux échecs consécutifs).
     - Recette : le premier recetteur qui n'a pas touché à la session (RG-02), autre que
       `precedent` quand il faut en changer. `None` si aucun ne convient.
-
-    Règle provisoire : la sélection d'après le catalogue des modèles arrive en session 21.
     """
-    if type_passe is not TypePasse.RECETTE:
-        if not developpeurs:
-            return None
-        if changer and precedent is not None and precedent in developpeurs:
-            return developpeurs[(list(developpeurs).index(precedent) + 1) % len(developpeurs)]
-        return developpeurs[0]
-    exclus = set(agents_ayant_touche)
-    if changer and precedent is not None:
-        exclus.add(precedent)
-    return next((a for a in recetteurs if a not in exclus), None)
+    choix = choisir_modele(
+        DemandeChoix(
+            role_de(type_passe),
+            type_passe=type_passe,
+            developpeurs=frozenset(agents_ayant_touche),
+            precedent=precedent,
+            changer=changer,
+        ),
+        catalogue_simule(developpeurs, recetteurs),
+        ContexteBudget(),
+    )
+    return choix.retenu.modele if isinstance(choix, Choix) else None
 
 
 # --- Traduction de la fin d'une passe en événement du domaine -------------------------

@@ -81,6 +81,14 @@ class EscaladerAlerteSecurite:
 
 
 @dataclass(frozen=True)
+class EscaladerAucunModele:
+    """Escalade « aucun candidat » de la sélection des modèles (`spec` § 3.5, point 5).
+
+    Le motif, les modèles écartés et les options sont ceux du dernier choix du pilotage.
+    """
+
+
+@dataclass(frozen=True)
 class ConsignerDecision:
     """Consigner la réponse du porteur (ADR) avant de l'utiliser (RG-11)."""
 
@@ -98,5 +106,6 @@ Action = (
     | CreerEscalade
     | EscaladerDemandeAgent
     | EscaladerAlerteSecurite
+    | EscaladerAucunModele
     | ConsignerDecision
 )

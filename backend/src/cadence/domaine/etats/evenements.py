@@ -104,6 +104,18 @@ class BlocageDemande:
 
 
 @dataclass(frozen=True)
+class AucunModele:
+    """Aucun modèle ne convient pour la passe qu'un créneau allait lancer (`spec` § 3.5,
+    point 5) : crédits épuisés, aucun modèle assez fort, un seul modèle pour la recette.
+
+    Émis par le pilotage d'après la règle pure `domaine.selection.choisir_modele`, avant
+    tout lancement : la session est bloquée et une escalade explique pourquoi.
+    """
+
+    motif: str
+
+
+@dataclass(frozen=True)
 class Abandon:
     """Le porteur retire la session du plan."""
 
@@ -118,6 +130,7 @@ Evenement = (
     | ConditionsFusionEvaluees
     | ReponseHumaine
     | BlocageDemande
+    | AucunModele
     | Abandon
 )
 

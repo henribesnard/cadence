@@ -26,6 +26,7 @@ from cadence.domaine.etats.actions import (
     CreerEscalade,
     EnregistrerSuitesProposees,
     EscaladerAlerteSecurite,
+    EscaladerAucunModele,
     EscaladerDemandeAgent,
     Fusionner,
     InvaliderRecette,
@@ -37,6 +38,7 @@ from cadence.domaine.etats.actions import (
 )
 from cadence.domaine.etats.evenements import (
     Abandon,
+    AucunModele,
     BlocageDemande,
     DelaiDepasse,
     DependancesEvaluees,
@@ -537,6 +539,23 @@ CAS: list[Cas] = [
         (VerifierConditionsFusion(),),
     ),
     Cas("BLOQUEE/Abandon/abandon", _bloquee(DEV), Abandon(), Etat.ABANDONNEE),
+    # --- Aucun modèle disponible (session 21) : blocage et escalade dédiée ---
+    *(
+        Cas(
+            f"{depart.etat.value}/AucunModele/blocage",
+            depart,
+            AucunModele("aucun candidat"),
+            Etat.BLOQUEE,
+            (EscaladerAucunModele(),),
+            lambda s, avant=depart.etat: s.etat_avant_blocage is avant,  # type: ignore[misc]
+        )
+        for depart in (
+            session(Etat.PRETE),
+            session(DEV, derniere_passe=TypePasse.DEVELOPPEMENT, echecs_consecutifs=2),
+            session(REC),
+            session(COR, nb_recettes_refusees=1),
+        )
+    ),
 ]
 
 
@@ -577,3 +596,21 @@ def test_blocage_d_une_session_deja_bloquee_est_interdit() -> None:
     """Choix délibéré : une seule escalade suivie à la fois ; le pilotage escalade l'erreur."""
     with pytest.raises(TransitionInterdite, match="BlocageDemande"):
         appliquer(_bloquee(DEV), BlocageDemande("spec"))
+
+
+def test_aucun_modele_refuse_pendant_une_passe() -> None:
+    """Le choix se fait avant le lancement : jamais pendant une passe en cours."""
+    with pytest.raises(TransitionInterdite):
+        appliquer(en_developpement(), AucunModele("aucun candidat"))
+
+
+def test_reprise_apres_aucun_modele_relance_le_meme_type_de_passe() -> None:
+    """Après la décision du porteur, la session reprend là où elle attendait son créneau."""
+    for depart, attendu in (
+        (session(Etat.PRETE), Etat.PRETE),
+        (session(REC), REC),
+        (session(COR, nb_recettes_refusees=1), COR),
+    ):
+        bloquee = appliquer(depart, AucunModele("aucun candidat")).session
+        reprise = appliquer(bloquee, ReponseHumaine(decision_consignee=True)).session
+        assert reprise.etat is attendu

@@ -33,6 +33,7 @@ from cadence.adaptateurs.interface import (
 )
 from cadence.domaine.etats.modele import Etat
 from cadence.domaine.plan.roadmap import LigneJournal
+from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
 from cadence.github.faits import FaitsFusion, FaitsPasse, FusionRefusee
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
@@ -351,15 +352,22 @@ class ActivitesPersistance:
 
     @staticmethod
     async def _acces_de_l_agent(bd: AsyncSession, cloture: CloturePasse, passe: Passe) -> Any:
-        """Accès consommé par la passe : celui dont les modèles contiennent son agent."""
+        """Accès consommé par la passe : le couple (modèle, type d'accès de son adaptateur).
+
+        Un même modèle peut être servi par une clé d'API (moteur neutre) et par un abonnement
+        (CLI officielle) : le type d'accès consommé par l'adaptateur de la passe désigne le
+        bon (session 21). Un adaptateur sans accès connu (simulé) garde le premier par nom.
+        """
         agent = str((passe.compte_rendu or {}).get("agent", ""))
-        return await bd.scalar(
-            select(Acces).where(
-                Acces.organisation_id == cloture.organisation_id,
-                Acces.projet_id == cloture.projet_id,
-                Acces.modeles.any_() == agent,
-            )
+        requete = select(Acces).where(
+            Acces.organisation_id == cloture.organisation_id,
+            Acces.projet_id == cloture.projet_id,
+            Acces.modeles.any_() == agent,
         )
+        type_acces = type_acces_de(cloture.adaptateur)
+        if type_acces is not None:
+            requete = requete.where(Acces.type_acces == type_acces.value)
+        return await bd.scalar(requete.order_by(Acces.nom).limit(1))
 
     @staticmethod
     async def _enregistrer_cout(

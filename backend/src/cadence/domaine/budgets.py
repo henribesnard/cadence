@@ -113,16 +113,20 @@ def verifier_plafonds(plafonds: PlafondsProjet) -> None:
     noms = [a.nom for a in plafonds.acces]
     if len(set(noms)) != len(noms):
         raise BudgetInvalide("Deux accès portent le même nom.")
-    vus: dict[str, str] = {}
+    # Un modèle se rattache à au plus un accès **par type** : une clé d'API (moteur neutre)
+    # et un abonnement (CLI officielle) peuvent servir le même modèle (session 21), le couple
+    # (modèle, type d'accès) désigne alors un seul accès.
+    vus: dict[tuple[str, TypeAcces], str] = {}
     for acces in plafonds.acces:
         _verifier_acces(acces)
         for modele in sorted(acces.modeles):
-            if modele in vus:
+            cle = (modele, acces.type_acces)
+            if cle in vus:
                 raise BudgetInvalide(
-                    f"Le modèle « {modele} » est rattaché à deux accès : "
-                    f"« {vus[modele]} » et « {acces.nom} »."
+                    f"Le modèle « {modele} » est rattaché à deux accès de type "
+                    f"{acces.type_acces.value} : « {vus[cle]} » et « {acces.nom} »."
                 )
-            vus[modele] = acces.nom
+            vus[cle] = acces.nom
 
 
 def _verifier_acces(acces: Acces) -> None:
@@ -150,11 +154,25 @@ def _verifier_acces(acces: Acces) -> None:
         raise BudgetInvalide(f"L'accès « {acces.nom} » déclare deux fois le même quota.")
 
 
-def acces_du_modele(modele: str | None, acces: Iterable[Acces]) -> Acces | None:
-    """Accès consommé par les passes d'un modèle, ou `None` s'il n'est rattaché à aucun."""
+def acces_du_modele(
+    modele: str | None, acces: Iterable[Acces], type_acces: TypeAcces | None = None
+) -> Acces | None:
+    """Accès consommé par les passes d'un modèle, ou `None` s'il n'est rattaché à aucun.
+
+    Avec `type_acces`, seul un accès de ce type convient : c'est le cas dès que le modèle
+    est servi par un adaptateur connu (clé d'API pour le moteur neutre, abonnement pour une
+    CLI officielle) ; le couple (modèle, type) désigne un accès unique (`verifier_plafonds`).
+    """
     if modele is None:
         return None
-    return next((a for a in acces if modele in a.modeles), None)
+    return next(
+        (
+            a
+            for a in acces
+            if modele in a.modeles and (type_acces is None or a.type_acces is type_acces)
+        ),
+        None,
+    )
 
 
 # --- Dépenses et fenêtres -------------------------------------------------------------
