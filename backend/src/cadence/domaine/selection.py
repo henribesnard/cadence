@@ -1,0 +1,630 @@
+"""Sélection automatique du modèle d'une passe (`spec/SPECIFICATION.md` § 3.5, 3.9, RG-02).
+
+Code pur, sans entrée-sortie. Un LLM estime la complexité d'une session ; **c'est ce code
+qui choisit** (principe 3), avec une justification enregistrée et affichée.
+
+- **Niveau mesuré** (1 à 3, par rôle) : calculé à partir des résultats d'un modèle sur les
+  sessions de référence (session 18) et de ses résultats réels (validation en première
+  recette, échecs techniques, respect du format du compte rendu). Un modèle jamais évalué
+  est au niveau 1 : il n'obtient que des sessions de complexité 1.
+- **Complexité effective** : celle du plan, rehaussée d'un cran par recette refusée et par
+  série de deux échecs techniques (montée en gamme), plafonnée à 3.
+- **Règle de choix** : candidats = modèles non exclus, du bon rôle, de niveau ≥ complexité,
+  au contexte suffisant, rattachés à un accès déclaré dont le quota n'est pas épuisé et dont
+  les enveloppes laissent passer la passe (RG-07) ; pour la recette, un modèle qui n'a ni
+  développé ni corrigé la session (RG-02), de niveau au moins égal, et d'un autre
+  fournisseur si possible. Parmi eux : le plus bas **coût attendu par session validée**
+  (coût estimé de la passe ÷ taux de validation). La planification prend le meilleur
+  niveau disponible.
+- **Aucun candidat** : la session est bloquée, avec une escalade qui explique pourquoi et
+  propose des options (relever un budget, ajouter une clé, accepter un niveau inférieur…).
+
+Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.budgets.estimer`
+(session 08) ; les enveloppes et les quotas épuisés, de `domaine.budgets.enveloppes` et
+`acces_epuises` (sessions 08 et 20).
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
+
+from cadence.domaine.budgets import (
+    Acces,
+    CoutPasse,
+    Enveloppe,
+    Estimation,
+    GrilleTarifaire,
+    acces_du_modele,
+    acces_epuises,
+    enveloppe_bloquante,
+    estimer,
+    montant_fr,
+    pourcentage_fr,
+)
+from cadence.domaine.etats.modele import (
+    ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
+    CategorieEscalade,
+    TypePasse,
+)
+
+NIVEAU_MIN = 1
+NIVEAU_MAX = 3
+COMPLEXITE_MIN = 1
+COMPLEXITE_MAX = 3
+
+TAUX_VALIDATION_DEFAUT = Decimal("0.5")
+"""Taux de validation d'un modèle sans résultat réel ni évaluation : hypothèse prudente,
+la même pour tous, qui ne favorise aucun modèle inconnu (réglage documenté, ADR 0018)."""
+TAUX_VALIDATION_PLANCHER = Decimal("0.05")
+"""Un taux nul rendrait le coût attendu infini : on le borne, le modèle est classé dernier."""
+
+ADAPTATEURS_SANS_ACCES: frozenset[str] = frozenset({"simule", "humain"})
+"""Adaptateurs qui ne consomment aucun accès : agents simulés des tests et reprise humaine."""
+
+
+class Role(StrEnum):
+    """Rôle pour lequel un niveau est mesuré (`spec` § 3.5)."""
+
+    DEVELOPPEMENT = "DEVELOPPEMENT"
+    """Développement, correction et mise à jour : écrire du code."""
+    RECETTE = "RECETTE"
+    PLANIFICATION = "PLANIFICATION"
+
+
+def role_de(type_passe: TypePasse) -> Role:
+    return Role.RECETTE if type_passe is TypePasse.RECETTE else Role.DEVELOPPEMENT
+
+
+# --- Catalogue ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ModeleCatalogue:
+    """Une entrée du catalogue des modèles disponibles (`spec` § 3.5, table `agent`).
+
+    `nom` est l'identifiant du modèle tel que le connaissent les accès (`acces.modeles`), la
+    grille tarifaire et le journal des passes.
+    """
+
+    nom: str
+    adaptateur: str
+    fournisseur: str
+    roles: frozenset[Role] = frozenset(Role)
+    """Rôles que l'adaptateur sait tenir (ex. Vibe : développement et recette)."""
+    niveaux: Mapping[Role, int] = field(default_factory=dict)
+    """Niveau mesuré par rôle ; absent = jamais évalué = niveau 1."""
+    taux_validation: Decimal | None = None
+    """Taux de validation en première recette mesuré ; `None` si inconnu."""
+    contexte_max: int | None = None
+    """Fenêtre de contexte en jetons ; `None` si le fournisseur ne la donne pas."""
+    appel_outils: bool = True
+    exclu: bool = False
+
+    def niveau(self, role: Role) -> int:
+        return max(NIVEAU_MIN, min(NIVEAU_MAX, int(self.niveaux.get(role, NIVEAU_MIN))))
+
+    @property
+    def taux_retenu(self) -> Decimal:
+        taux = TAUX_VALIDATION_DEFAUT if self.taux_validation is None else self.taux_validation
+        return max(taux, TAUX_VALIDATION_PLANCHER)
+
+
+# --- Niveau mesuré ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ResultatReference:
+    """Résultat d'un modèle sur une session de référence (évaluation, session 18)."""
+
+    code: str
+    role: Role
+    complexite: int
+    reussie: bool
+    format_respecte: bool = True
+    """Compte rendu présent et valide (sans relance)."""
+    echec_technique: bool = False
+
+
+@dataclass(frozen=True)
+class ResultatsReels:
+    """Résultats réels d'un modèle sur les projets, pour un rôle (mise à jour continue).
+
+    Développement : `premieres_recettes` = sessions dont la première recette a jugé son
+    travail, `validees` = celles validées du premier coup. Recette : recettes rendues
+    (`premieres_recettes`) et non invalidées (`validees`, verdict cohérent et périmètre
+    respecté).
+    """
+
+    passes: int = 0
+    echecs_techniques: int = 0
+    comptes_rendus_invalides: int = 0
+    premieres_recettes: int = 0
+    validees: int = 0
+
+
+MIN_PASSES_REELLES = 5
+"""En deçà, les résultats réels ne suffisent pas à juger un modèle : l'évaluation prime."""
+SEUIL_ECHECS_TECHNIQUES = Decimal("0.3")
+"""Au-delà de cette part d'échecs techniques (ou de comptes rendus invalides), le modèle
+perd un niveau : il se perd en route ou ne suit pas le format."""
+SEUIL_VALIDATION_BAS = Decimal("0.4")
+"""Taux de validation en première recette sous lequel le modèle perd un niveau."""
+SEUIL_VALIDATION_HAUT = Decimal("0.8")
+"""Taux au-dessus duquel le modèle gagne un niveau (jamais au-delà de ce que l'évaluation
+a montré + 1, ni de 3)."""
+
+
+def niveau_evalue(resultats: Iterable[ResultatReference], role: Role) -> int:
+    """Niveau d'un rôle d'après l'évaluation : la plus haute complexité dont **toutes** les
+    sessions de référence (et celles de complexité inférieure) sont réussies, format compris.
+
+    Aucune référence évaluée pour ce rôle : niveau 1 (modèle jamais évalué).
+    """
+    du_role = [r for r in resultats if r.role is role]
+    niveau = NIVEAU_MIN
+    for complexite in range(COMPLEXITE_MIN, COMPLEXITE_MAX + 1):
+        jusque_la = [r for r in du_role if r.complexite <= complexite]
+        a_ce_niveau = [r for r in du_role if r.complexite == complexite]
+        if not a_ce_niveau:
+            break
+        if not all(r.reussie and r.format_respecte and not r.echec_technique for r in jusque_la):
+            break
+        niveau = complexite
+    return niveau
+
+
+def taux_validation(reels: ResultatsReels) -> Decimal | None:
+    if reels.premieres_recettes <= 0:
+        return None
+    return Decimal(reels.validees) / Decimal(reels.premieres_recettes)
+
+
+def niveau_mesure(resultats: Iterable[ResultatReference], reels: ResultatsReels, role: Role) -> int:
+    """Niveau d'un rôle : évaluation, puis correction d'un cran par les résultats réels.
+
+    Avec au moins `MIN_PASSES_REELLES` passes réelles : un niveau de moins si les échecs
+    techniques ou les comptes rendus invalides dépassent `SEUIL_ECHECS_TECHNIQUES`, ou si
+    le taux de validation est sous `SEUIL_VALIDATION_BAS` ; un niveau de plus s'il dépasse
+    `SEUIL_VALIDATION_HAUT` sans ces défauts. Toujours entre 1 et 3.
+    """
+    base = niveau_evalue(resultats, role)
+    if reels.passes < MIN_PASSES_REELLES:
+        return base
+    passes = Decimal(reels.passes)
+    defauts = Decimal(reels.echecs_techniques + reels.comptes_rendus_invalides) / passes
+    taux = taux_validation(reels)
+    if defauts > SEUIL_ECHECS_TECHNIQUES or (taux is not None and taux < SEUIL_VALIDATION_BAS):
+        return max(NIVEAU_MIN, base - 1)
+    if taux is not None and taux >= SEUIL_VALIDATION_HAUT:
+        return min(NIVEAU_MAX, base + 1)
+    return base
+
+
+def complexite_effective(complexite: int, recettes_refusees: int, echecs_consecutifs: int) -> int:
+    """Complexité du plan rehaussée d'un cran par recette refusée et par série de deux
+    échecs techniques consécutifs (`spec` § 3.5, point 3), plafonnée à 3."""
+    hausse = max(0, recettes_refusees) + max(0, echecs_consecutifs) // (
+        ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
+    )
+    return max(COMPLEXITE_MIN, min(COMPLEXITE_MAX, complexite + hausse))
+
+
+# --- Règle de choix ---------------------------------------------------------------------
+
+
+class MotifEcart(StrEnum):
+    """Pourquoi un modèle du catalogue n'est pas candidat."""
+
+    EXCLU = "EXCLU"
+    NON_IMPOSE = "NON_IMPOSE"
+    ROLE = "ROLE"
+    NIVEAU = "NIVEAU"
+    CONTEXTE = "CONTEXTE"
+    OUTILS = "OUTILS"
+    SANS_ACCES = "SANS_ACCES"
+    QUOTA_EPUISE = "QUOTA_EPUISE"
+    BUDGET = "BUDGET"
+    A_DEVELOPPE = "A_DEVELOPPE"
+    NIVEAU_DEVELOPPEUR = "NIVEAU_DEVELOPPEUR"
+    MEME_FOURNISSEUR = "MEME_FOURNISSEUR"
+    CHANGEMENT_AGENT = "CHANGEMENT_AGENT"
+    MOINS_BON_NIVEAU = "MOINS_BON_NIVEAU"
+    PLUS_CHER = "PLUS_CHER"
+
+
+MOTIFS_BUDGET = frozenset({MotifEcart.QUOTA_EPUISE, MotifEcart.BUDGET})
+
+
+@dataclass(frozen=True)
+class Ecart:
+    modele: str
+    motif: MotifEcart
+    detail: str
+
+
+@dataclass(frozen=True)
+class DemandeChoix:
+    """Ce que la règle doit savoir de la passe à lancer."""
+
+    role: Role
+    complexite: int = COMPLEXITE_MIN
+    """Complexité de la session (1 à 3), estimée par le planificateur."""
+    type_passe: TypePasse | None = None
+    """`None` pour la planification (pas de passe de session)."""
+    recettes_refusees: int = 0
+    echecs_consecutifs: int = 0
+    exclus: frozenset[str] = frozenset()
+    """Modèles exclus par le porteur (en plus de ceux marqués `exclu` au catalogue)."""
+    impose: str | None = None
+    """Modèle imposé par le porteur pour la session."""
+    developpeurs: frozenset[str] = frozenset()
+    """Modèles qui ont développé ou corrigé la session (RG-02)."""
+    precedent: str | None = None
+    """Modèle de la passe précédente de même type."""
+    changer: bool = False
+    """RG-06 : deux échecs techniques consécutifs, changer de modèle."""
+    contexte_requis: int | None = None
+    """Taille de contexte nécessaire en jetons, si connue."""
+    outils_requis: bool = False
+    """L'adaptateur exige l'appel d'outils (moteur neutre)."""
+
+
+@dataclass(frozen=True)
+class Candidat:
+    modele: str
+    adaptateur: str
+    fournisseur: str
+    acces: str | None
+    niveau: int
+    estimation: Estimation
+    taux_validation: Decimal
+    """Taux retenu pour le calcul (mesuré, sinon `TAUX_VALIDATION_DEFAUT`)."""
+    taux_mesure: bool
+
+    @property
+    def cout_attendu_eur(self) -> Decimal:
+        """Coût attendu par session validée : coût estimé de la passe ÷ taux de validation."""
+        return self.estimation.montant_eur / self.taux_validation
+
+
+@dataclass(frozen=True)
+class Choix:
+    """Modèle retenu pour la passe, avec tout ce qui justifie le choix (`spec` § 3.5, 6)."""
+
+    demande: DemandeChoix
+    complexite: int
+    """Complexité effective (après montée en gamme)."""
+    retenu: Candidat
+    candidats: tuple[Candidat, ...]
+    ecartes: tuple[Ecart, ...]
+    justification: str
+
+
+@dataclass(frozen=True)
+class AucunCandidat:
+    """Aucun modèle ne convient : la session est bloquée et une escalade est levée."""
+
+    demande: DemandeChoix
+    complexite: int
+    ecartes: tuple[Ecart, ...]
+    raison: str
+    inferieurs: tuple[str, ...] = ()
+    """Modèles qui conviendraient à un niveau inférieur (option « accepter un niveau
+    inférieur »)."""
+
+    @property
+    def budget(self) -> bool:
+        """Au moins un modèle n'est écarté que faute de budget ou de quota."""
+        return any(e.motif in MOTIFS_BUDGET for e in self.ecartes)
+
+
+ResultatChoix = Choix | AucunCandidat
+
+
+@dataclass(frozen=True)
+class ContexteBudget:
+    """Ce que le budget dit des accès à l'instant du choix (session 08, 20)."""
+
+    acces: tuple[Acces, ...] = ()
+    enveloppes: tuple[Enveloppe, ...] = ()
+    historique: tuple[CoutPasse, ...] = ()
+    grille: GrilleTarifaire | None = None
+
+
+def _estimation(modele: str, type_passe: TypePasse, budget: ContexteBudget) -> Estimation:
+    grille = budget.grille
+    return estimer(
+        type_passe,
+        modele,
+        budget.historique,
+        grille.defaut_du_modele(modele) if grille is not None else None,
+        grille.cout_defaut_passe_eur if grille is not None else Decimal(0),
+    )
+
+
+def choisir_modele(
+    demande: DemandeChoix, catalogue: Sequence[ModeleCatalogue], budget: ContexteBudget
+) -> ResultatChoix:
+    """Choisit le modèle d'une passe, de façon déterministe (ordre du catalogue indifférent)."""
+    complexite = (
+        complexite_effective(
+            demande.complexite, demande.recettes_refusees, demande.echecs_consecutifs
+        )
+        if demande.role is not Role.PLANIFICATION
+        else demande.complexite
+    )
+    type_passe = demande.type_passe or TypePasse.DEVELOPPEMENT
+    epuises = acces_epuises(budget.enveloppes)
+    ecartes: list[Ecart] = []
+    candidats: list[Candidat] = []
+    inferieurs: list[str] = []
+    par_nom = {m.nom: m for m in catalogue}
+    recette = demande.role is Role.RECETTE
+    niveau_dev = max(
+        (par_nom[d].niveau(Role.DEVELOPPEMENT) for d in demande.developpeurs if d in par_nom),
+        default=NIVEAU_MIN,
+    )
+    # Le modèle imposé ne vaut pas pour la recette s'il a touché à la session (RG-02 prime).
+    impose = demande.impose
+    if recette and impose is not None and impose in demande.developpeurs:
+        impose = None
+    for modele in sorted(catalogue, key=lambda m: m.nom):
+        nom = modele.nom
+        if modele.exclu or nom in demande.exclus:
+            ecartes.append(Ecart(nom, MotifEcart.EXCLU, "exclu par le porteur"))
+            continue
+        if impose is not None and nom != impose:
+            ecartes.append(Ecart(nom, MotifEcart.NON_IMPOSE, f"le porteur impose « {impose} »"))
+            continue
+        if demande.role not in modele.roles:
+            ecartes.append(
+                Ecart(nom, MotifEcart.ROLE, f"adaptateur {modele.adaptateur} sans ce rôle")
+            )
+            continue
+        if recette and nom in demande.developpeurs:
+            ecartes.append(
+                Ecart(nom, MotifEcart.A_DEVELOPPE, "a développé ou corrigé la session (RG-02)")
+            )
+            continue
+        if demande.changer and nom == demande.precedent:
+            ecartes.append(
+                Ecart(
+                    nom, MotifEcart.CHANGEMENT_AGENT, "deux échecs techniques consécutifs (RG-06)"
+                )
+            )
+            continue
+        if demande.contexte_requis is not None and (
+            modele.contexte_max is None or modele.contexte_max < demande.contexte_requis
+        ):
+            ecartes.append(
+                Ecart(
+                    nom,
+                    MotifEcart.CONTEXTE,
+                    f"contexte {modele.contexte_max or 'inconnu'} "
+                    f"< {demande.contexte_requis} jetons",
+                )
+            )
+            continue
+        if demande.outils_requis and not modele.appel_outils:
+            ecartes.append(Ecart(nom, MotifEcart.OUTILS, "pas d'appel d'outils"))
+            continue
+        acces = acces_du_modele(nom, budget.acces)
+        if acces is None and modele.adaptateur not in ADAPTATEURS_SANS_ACCES:
+            ecartes.append(
+                Ecart(
+                    nom,
+                    MotifEcart.SANS_ACCES,
+                    "rattaché à aucun accès déclaré du projet : budget et quota invérifiables",
+                )
+            )
+            continue
+        nom_acces = acces.nom if acces is not None else None
+        if nom_acces is not None and nom_acces in epuises:
+            ecartes.append(
+                Ecart(nom, MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
+            )
+            continue
+        estimation = _estimation(nom, type_passe, budget)
+        bloquante = enveloppe_bloquante(budget.enveloppes, nom_acces, estimation.montant_eur)
+        if bloquante is not None:
+            ecartes.append(
+                Ecart(
+                    nom,
+                    MotifEcart.BUDGET,
+                    f"{bloquante.libelle} : passe estimée à {montant_fr(estimation.montant_eur)}, "
+                    f"consommé {montant_fr(bloquante.consomme, bloquante.unite)} sur "
+                    f"{montant_fr(bloquante.limite, bloquante.unite)}",
+                )
+            )
+            continue
+        niveau = modele.niveau(demande.role)
+        if impose is None and niveau < complexite:
+            inferieurs.append(nom)
+            ecartes.append(
+                Ecart(nom, MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}")
+            )
+            continue
+        if recette and impose is None and niveau < niveau_dev:
+            inferieurs.append(nom)
+            ecartes.append(
+                Ecart(
+                    nom,
+                    MotifEcart.NIVEAU_DEVELOPPEUR,
+                    f"niveau de recette {niveau} < niveau du développeur ({niveau_dev})",
+                )
+            )
+            continue
+        candidats.append(
+            Candidat(
+                modele=nom,
+                adaptateur=modele.adaptateur,
+                fournisseur=modele.fournisseur,
+                acces=nom_acces,
+                niveau=niveau,
+                estimation=estimation,
+                taux_validation=modele.taux_retenu,
+                taux_mesure=modele.taux_validation is not None,
+            )
+        )
+    if recette and candidats:
+        fournisseurs_dev = {par_nom[d].fournisseur for d in demande.developpeurs if d in par_nom}
+        autres = [c for c in candidats if c.fournisseur not in fournisseurs_dev]
+        if autres and len(autres) < len(candidats):
+            for c in candidats:
+                if c not in autres:
+                    ecartes.append(
+                        Ecart(
+                            c.modele,
+                            MotifEcart.MEME_FOURNISSEUR,
+                            f"même fournisseur ({c.fournisseur}) que le développement, "
+                            "un autre est disponible (RG-02)",
+                        )
+                    )
+            candidats = autres
+    if not candidats:
+        return AucunCandidat(
+            demande,
+            complexite,
+            tuple(ecartes),
+            _raison(ecartes, demande, complexite),
+            tuple(inferieurs),
+        )
+    if demande.role is Role.PLANIFICATION:
+        ordonnes = sorted(candidats, key=lambda c: (-c.niveau, c.cout_attendu_eur, c.modele))
+        meilleur = ordonnes[0].niveau
+        retenus = [c for c in ordonnes if c.niveau == meilleur]
+        for c in ordonnes:
+            if c.niveau < meilleur:
+                ecartes.append(
+                    Ecart(c.modele, MotifEcart.MOINS_BON_NIVEAU, f"niveau {c.niveau} < {meilleur}")
+                )
+        ordonnes = retenus
+    else:
+        ordonnes = sorted(candidats, key=lambda c: (c.cout_attendu_eur, -c.niveau, c.modele))
+    retenu = ordonnes[0]
+    for c in ordonnes[1:]:
+        ecartes.append(
+            Ecart(
+                c.modele,
+                MotifEcart.PLUS_CHER,
+                f"coût attendu {montant_fr(c.cout_attendu_eur)} par session validée",
+            )
+        )
+    choix_sans_texte = Choix(demande, complexite, retenu, tuple(candidats), tuple(ecartes), "")
+    return Choix(
+        demande,
+        complexite,
+        retenu,
+        tuple(candidats),
+        tuple(ecartes),
+        justifier(choix_sans_texte),
+    )
+
+
+def _raison(ecartes: Sequence[Ecart], demande: DemandeChoix, complexite: int) -> str:
+    motifs = {e.motif for e in ecartes}
+    if not ecartes:
+        return "le catalogue des modèles est vide : aucun accès n'a été déclaré"
+    morceaux: list[str] = []
+    if motifs & MOTIFS_BUDGET:
+        morceaux.append("budget ou quota épuisé sur les accès des modèles qui conviendraient")
+    if motifs & {MotifEcart.NIVEAU, MotifEcart.NIVEAU_DEVELOPPEUR}:
+        morceaux.append(f"aucun modèle de niveau suffisant (complexité {complexite})")
+    if MotifEcart.A_DEVELOPPE in motifs and demande.role is Role.RECETTE:
+        morceaux.append(
+            "aucun modèle distinct de ceux qui ont développé la session pour la recette (RG-02)"
+        )
+    if MotifEcart.SANS_ACCES in motifs:
+        morceaux.append("des modèles du catalogue ne sont rattachés à aucun accès déclaré")
+    if MotifEcart.NON_IMPOSE in motifs:
+        morceaux.append(f"le modèle imposé « {demande.impose} » ne convient pas")
+    if not morceaux:
+        morceaux.append("tous les modèles sont exclus ou inadaptés")
+    return " ; ".join(morceaux)
+
+
+# --- Textes (justification, escalade) ---------------------------------------------------
+
+LIBELLES_ROLE = {
+    Role.DEVELOPPEMENT: "développement",
+    Role.RECETTE: "recette",
+    Role.PLANIFICATION: "planification",
+}
+
+
+def _taux_fr(c: Candidat) -> str:
+    texte = pourcentage_fr((c.taux_validation * 100).quantize(Decimal("0.1"), ROUND_HALF_UP))
+    return texte if c.taux_mesure else f"{texte} (par défaut, pas encore mesuré)"
+
+
+def justifier(choix: Choix) -> str:
+    """Justification en français clair, lisible par le porteur (fiche de session)."""
+    d, r = choix.demande, choix.retenu
+    lignes = [f"Modèle retenu : {r.modele} ({r.fournisseur}, adaptateur {r.adaptateur})."]
+    if d.impose is not None and r.modele == d.impose:
+        lignes.append("Imposé par le porteur pour cette session.")
+    if d.role is Role.PLANIFICATION:
+        lignes.append(f"Planification : meilleur niveau disponible ({r.niveau}).")
+    else:
+        hausse = choix.complexite - d.complexite
+        complexite = f"Complexité {choix.complexite}"
+        if hausse > 0:
+            complexite += f" (plan : {d.complexite}, rehaussée après échec ou recette refusée)"
+        lignes.append(f"{complexite} ; niveau du modèle en {LIBELLES_ROLE[d.role]} : {r.niveau}.")
+        lignes.append(
+            f"Coût attendu par session validée : {montant_fr(r.cout_attendu_eur)} "
+            f"(passe estimée à {montant_fr(r.estimation.montant_eur)}, "
+            f"taux de validation {_taux_fr(r)}) ; le plus bas des "
+            f"{len(choix.candidats)} candidat(s)."
+        )
+    if d.role is Role.RECETTE and d.developpeurs:
+        lignes.append(
+            "Distinct des modèles qui ont développé la session : "
+            f"{', '.join(sorted(d.developpeurs))} (RG-02)."
+        )
+    if r.acces is not None:
+        lignes.append(f"Accès consommé : {r.acces}.")
+    ecartes = [e for e in choix.ecartes if e.motif is not MotifEcart.PLUS_CHER]
+    if ecartes:
+        lignes.append("Écartés : " + " ; ".join(f"{e.modele} ({e.detail})" for e in ecartes) + ".")
+    return "\n".join(lignes)
+
+
+@dataclass(frozen=True)
+class TexteAucunCandidat:
+    categorie: CategorieEscalade
+    question: str
+    contexte: str
+    options: tuple[str, ...]
+    recommandation: str
+
+
+def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCandidat:
+    """Escalade « aucun candidat » (`spec` § 3.5, point 5) : pourquoi, et quoi faire."""
+    d = resultat.demande
+    role = LIBELLES_ROLE[d.role]
+    question = (
+        f"Aucun modèle disponible pour la passe de {role} de la session {session} : que faire ?"
+    )
+    details = "\n".join(f"- {e.modele} : {e.detail}" for e in resultat.ecartes)
+    contexte = f"Raison : {resultat.raison}.\nComplexité retenue : {resultat.complexite}.\n" + (
+        f"Modèles écartés :\n{details}" if details else "Le catalogue est vide."
+    )
+    options: list[str] = []
+    if resultat.budget:
+        options.append("Relever le budget ou attendre la reprise de l'accès épuisé")
+    options.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
+    if resultat.inferieurs:
+        options.append(
+            "Accepter un modèle de niveau inférieur pour cette session : "
+            + ", ".join(sorted(resultat.inferieurs))
+        )
+    if any(e.motif is MotifEcart.EXCLU for e in resultat.ecartes):
+        options.append("Réintégrer un modèle exclu")
+    if any(e.motif is MotifEcart.SANS_ACCES for e in resultat.ecartes):
+        options.append("Rattacher les modèles du catalogue à un accès déclaré")
+    options.append("Laisser la session bloquée")
+    categorie = CategorieEscalade.BUDGET if resultat.budget else CategorieEscalade.TECHNIQUE
+    recommandation = options[0]
+    return TexteAucunCandidat(categorie, question, contexte, tuple(options), recommandation)

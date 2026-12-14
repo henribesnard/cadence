@@ -1,0 +1,417 @@
+"""Règle de choix du modèle (`spec` § 3.5, session 21).
+
+Critères d'acceptation : complexité, exclusion, modèle imposé, budget épuisé, recette
+différente du développement, aucun candidat ; un modèle jamais évalué n'obtient que des
+sessions de complexité 1.
+"""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from cadence.domaine.budgets import (
+    Acces,
+    CoutPasse,
+    GrilleTarifaire,
+    PlafondsProjet,
+    SignalementQuota,
+    TarifModele,
+    TypeAcces,
+    enveloppes,
+)
+from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
+from cadence.domaine.selection import (
+    AucunCandidat,
+    Choix,
+    ContexteBudget,
+    DemandeChoix,
+    ModeleCatalogue,
+    MotifEcart,
+    ResultatReference,
+    ResultatsReels,
+    Role,
+    choisir_modele,
+    complexite_effective,
+    niveau_evalue,
+    niveau_mesure,
+    role_de,
+    texte_aucun_candidat,
+)
+
+MAINTENANT = datetime(2026, 12, 14, 12, tzinfo=UTC)
+PARIS = ZoneInfo("Europe/Paris")
+GRILLE = GrilleTarifaire(
+    date=date(2026, 12, 14),
+    cout_defaut_passe_eur=Decimal("1.00"),
+    modeles={
+        "fort": TarifModele("fournisseur-a", cout_defaut_passe_eur=Decimal("2.00")),
+        "moyen": TarifModele("fournisseur-a", cout_defaut_passe_eur=Decimal("0.50")),
+        "autre": TarifModele("fournisseur-b", cout_defaut_passe_eur=Decimal("1.00")),
+    },
+)
+TOUS = {Role.DEVELOPPEMENT: 3, Role.RECETTE: 3, Role.PLANIFICATION: 3}
+
+
+def modele(
+    nom: str, fournisseur: str = "fournisseur-a", niveau: int | None = 3, **kw: object
+) -> ModeleCatalogue:
+    niveaux = {r: niveau for r in Role} if niveau is not None else {}
+    return ModeleCatalogue(
+        nom=nom,
+        adaptateur="moteur_neutre",
+        fournisseur=fournisseur,
+        niveaux=niveaux,
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+ACCES = (
+    Acces(
+        "cle-a",
+        TypeAcces.CLE_API,
+        "fournisseur-a",
+        frozenset({"fort", "moyen", "nouveau"}),
+        plafond_mensuel_eur=Decimal("100"),
+    ),
+    Acces(
+        "cle-b",
+        TypeAcces.CLE_API,
+        "fournisseur-b",
+        frozenset({"autre"}),
+        plafond_mensuel_eur=Decimal("100"),
+    ),
+)
+
+
+def budget(
+    acces: tuple[Acces, ...] = ACCES, signalements: tuple[SignalementQuota, ...] = (), **kw: object
+) -> ContexteBudget:
+    plafonds = PlafondsProjet(acces=acces, **kw)  # type: ignore[arg-type]
+    liste = enveloppes(plafonds, (), MAINTENANT, PARIS, signalements)
+    return ContexteBudget(acces=acces, enveloppes=liste, grille=GRILLE)
+
+
+CATALOGUE = (
+    modele("fort"),
+    modele("moyen", niveau=2),
+    modele("autre", fournisseur="fournisseur-b"),
+)
+
+
+def choisir(
+    demande: DemandeChoix,
+    catalogue: tuple[ModeleCatalogue, ...] = CATALOGUE,
+    contexte: ContexteBudget | None = None,
+) -> Choix | AucunCandidat:
+    return choisir_modele(demande, catalogue, contexte or budget())
+
+
+def dev(complexite: int = 1, **kw: object) -> DemandeChoix:
+    return DemandeChoix(Role.DEVELOPPEMENT, complexite, TypePasse.DEVELOPPEMENT, **kw)  # type: ignore[arg-type]
+
+
+def ecart(resultat: Choix | AucunCandidat, nom: str) -> MotifEcart | None:
+    return next((e.motif for e in resultat.ecartes if e.modele == nom), None)
+
+
+# --- Complexité ---------------------------------------------------------------------
+
+
+def test_complexite_1_prend_le_cout_attendu_le_plus_bas() -> None:
+    choix = choisir(dev(1))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "moyen"  # 0,50 € ÷ 0,5 = 1 € par session validée
+    assert ecart(choix, "fort") is MotifEcart.PLUS_CHER
+
+
+def test_complexite_3_ecarte_les_modeles_de_niveau_inferieur() -> None:
+    choix = choisir(dev(3))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "autre"
+    assert ecart(choix, "moyen") is MotifEcart.NIVEAU
+
+
+def test_le_taux_de_validation_entre_dans_le_cout_attendu() -> None:
+    catalogue = (
+        modele("fort", taux_validation=Decimal("1")),  # 2,00 € ÷ 1 = 2 €
+        modele("moyen", niveau=2, taux_validation=Decimal("0.2")),  # 0,50 ÷ 0,2 = 2,50 €
+        modele("autre", fournisseur="fournisseur-b", exclu=True),
+    )
+    choix = choisir(dev(2), catalogue)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "fort"
+    assert choix.retenu.cout_attendu_eur == Decimal("2")
+
+
+def test_la_mediane_des_passes_du_projet_prime_sur_la_grille() -> None:
+    contexte = budget()
+    contexte = ContexteBudget(
+        contexte.acces,
+        contexte.enveloppes,
+        tuple(CoutPasse(TypePasse.DEVELOPPEMENT, "fort", Decimal("0.10")) for _ in range(3)),
+        GRILLE,
+    )
+    choix = choisir(dev(1), contexte=contexte)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "fort"
+
+
+def test_complexite_rehaussee_apres_recette_refusee_ou_deux_echecs() -> None:
+    assert complexite_effective(1, 0, 0) == 1
+    assert complexite_effective(1, 1, 0) == 2
+    assert complexite_effective(1, 0, 1) == 1
+    assert complexite_effective(1, 0, 2) == 2
+    assert complexite_effective(2, 1, 2) == 3
+    assert complexite_effective(3, 2, 2) == 3
+    choix = choisir(dev(2, recettes_refusees=1))
+    assert isinstance(choix, Choix)
+    assert choix.complexite == 3
+    assert choix.retenu.modele == "autre"  # montée en gamme : « moyen » (niveau 2) écarté
+    assert "rehaussée" in choix.justification
+
+
+def test_changer_d_agent_apres_deux_echecs_ecarte_le_precedent() -> None:
+    choix = choisir(dev(1, precedent="moyen", changer=True, echecs_consecutifs=2))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele != "moyen"
+    assert ecart(choix, "moyen") is MotifEcart.CHANGEMENT_AGENT
+
+
+# --- Modèle jamais évalué -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("complexite", [2, 3])
+def test_un_modele_jamais_evalue_n_obtient_que_la_complexite_1(complexite: int) -> None:
+    catalogue = (modele("nouveau", niveau=None),)
+    assert isinstance(choisir(dev(1), catalogue), Choix)
+    resultat = choisir(dev(complexite), catalogue)
+    assert isinstance(resultat, AucunCandidat)
+    assert ecart(resultat, "nouveau") is MotifEcart.NIVEAU
+    assert resultat.inferieurs == ("nouveau",)
+
+
+def test_niveau_evalue_sur_les_sessions_de_reference() -> None:
+    def r(code: str, c: int, ok: bool = True, fmt: bool = True) -> ResultatReference:
+        return ResultatReference(code, Role.DEVELOPPEMENT, c, ok, fmt)
+
+    assert niveau_evalue([], Role.DEVELOPPEMENT) == 1
+    assert niveau_evalue([r("R01", 1), r("R02", 2)], Role.DEVELOPPEMENT) == 2
+    assert niveau_evalue([r("R01", 1), r("R02", 2), r("R03", 3)], Role.DEVELOPPEMENT) == 3
+    assert niveau_evalue([r("R01", 1), r("R02", 2, ok=False), r("R03", 3)], Role.DEVELOPPEMENT) == 1
+    assert niveau_evalue([r("R01", 1), r("R02", 2, fmt=False)], Role.DEVELOPPEMENT) == 1
+    # Un rôle sans référence évaluée reste au niveau 1.
+    assert niveau_evalue([r("R01", 1), r("R02", 2)], Role.RECETTE) == 1
+
+
+def test_niveau_mis_a_jour_par_les_resultats_reels() -> None:
+    refs = [ResultatReference(c, Role.DEVELOPPEMENT, n, True) for c, n in (("R01", 1), ("R02", 2))]
+    assert (
+        niveau_mesure(refs, ResultatsReels(passes=3, premieres_recettes=3), Role.DEVELOPPEMENT) == 2
+    )
+    bon = ResultatsReels(passes=10, premieres_recettes=10, validees=9)
+    assert niveau_mesure(refs, bon, Role.DEVELOPPEMENT) == 3
+    mauvais = ResultatsReels(passes=10, premieres_recettes=10, validees=2)
+    assert niveau_mesure(refs, mauvais, Role.DEVELOPPEMENT) == 1
+    format_ko = ResultatsReels(
+        passes=10, comptes_rendus_invalides=4, premieres_recettes=5, validees=5
+    )
+    assert niveau_mesure(refs, format_ko, Role.DEVELOPPEMENT) == 1
+
+
+# --- Exclusion et modèle imposé -------------------------------------------------------
+
+
+def test_un_modele_exclu_n_est_jamais_choisi() -> None:
+    choix = choisir(dev(1, exclus=frozenset({"moyen"})))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele != "moyen"
+    assert ecart(choix, "moyen") is MotifEcart.EXCLU
+    catalogue = (modele("moyen", niveau=2, exclu=True), *CATALOGUE[::2])
+    assert ecart(choisir(dev(1), catalogue), "moyen") is MotifEcart.EXCLU
+
+
+def test_le_modele_impose_est_retenu_meme_sous_la_complexite() -> None:
+    choix = choisir(dev(3, impose="moyen"))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "moyen"
+    assert ecart(choix, "fort") is MotifEcart.NON_IMPOSE
+    assert "Imposé par le porteur" in choix.justification
+
+
+def test_le_modele_impose_exclu_donne_aucun_candidat() -> None:
+    resultat = choisir(dev(1, impose="moyen", exclus=frozenset({"moyen"})))
+    assert isinstance(resultat, AucunCandidat)
+    assert "imposé" in resultat.raison
+
+
+def test_le_modele_impose_ne_recette_pas_ce_qu_il_a_developpe() -> None:
+    demande = DemandeChoix(
+        Role.RECETTE, 1, TypePasse.RECETTE, impose="moyen", developpeurs=frozenset({"moyen"})
+    )
+    choix = choisir(demande)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele != "moyen"
+
+
+# --- Budget épuisé (R2 de la recette S-20) --------------------------------------------
+
+
+def test_quota_epuise_ecarte_les_modeles_de_l_acces() -> None:
+    signal = SignalementQuota("cle-a", MAINTENANT)
+    choix = choisir(dev(1), contexte=budget(signalements=(signal,)))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "autre"
+    assert ecart(choix, "moyen") is MotifEcart.QUOTA_EPUISE
+    assert ecart(choix, "fort") is MotifEcart.QUOTA_EPUISE
+
+
+def test_plafond_atteint_ecarte_l_acces_rg07() -> None:
+    acces = (
+        Acces(
+            "cle-a",
+            TypeAcces.CLE_API,
+            "fournisseur-a",
+            frozenset({"fort", "moyen"}),
+            plafond_mensuel_eur=Decimal("0.40"),
+        ),
+        ACCES[1],
+    )
+    choix = choisir(dev(1), contexte=budget(acces))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "autre"
+    assert ecart(choix, "moyen") is MotifEcart.BUDGET
+
+
+def test_budget_du_projet_epuise_donne_aucun_candidat_budget() -> None:
+    resultat = choisir(dev(1), contexte=budget(total_eur=Decimal("0.10")))
+    assert isinstance(resultat, AucunCandidat)
+    assert resultat.budget
+    texte = texte_aucun_candidat(resultat, "07")
+    assert texte.categorie is CategorieEscalade.BUDGET
+    assert texte.options[0].startswith("Relever le budget")
+
+
+def test_modele_sans_acces_declare_n_est_jamais_choisi() -> None:
+    """R2 (S-20) : un quota épuisé ne bloquerait rien pour un modèle hors de tout accès."""
+    catalogue = (*CATALOGUE, modele("orphelin"))
+    contexte = budget()
+    orphelin_seul = choisir(dev(1), (modele("orphelin"),), contexte)
+    assert isinstance(orphelin_seul, AucunCandidat)
+    assert ecart(orphelin_seul, "orphelin") is MotifEcart.SANS_ACCES
+    assert any("Rattacher" in o for o in texte_aucun_candidat(orphelin_seul, "07").options)
+    choix = choisir(dev(1), catalogue, contexte)
+    assert isinstance(choix, Choix)
+    assert ecart(choix, "orphelin") is MotifEcart.SANS_ACCES
+
+
+def test_les_agents_simules_ne_demandent_pas_d_acces() -> None:
+    simule = ModeleCatalogue("simule-dev-a", "simule", "simule", niveaux=TOUS)
+    choix = choisir(dev(1), (simule,), ContexteBudget(grille=GRILLE))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.acces is None
+
+
+# --- Recette différente du développement (RG-02) --------------------------------------
+
+
+def recette(*developpeurs: str, complexite: int = 1) -> DemandeChoix:
+    return DemandeChoix(
+        Role.RECETTE, complexite, TypePasse.RECETTE, developpeurs=frozenset(developpeurs)
+    )
+
+
+def test_la_recette_prend_un_autre_modele_et_un_autre_fournisseur_si_possible() -> None:
+    choix = choisir(recette("moyen"))
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "autre"
+    assert ecart(choix, "moyen") is MotifEcart.A_DEVELOPPE
+    assert ecart(choix, "fort") is MotifEcart.MEME_FOURNISSEUR
+    assert "RG-02" in choix.justification
+
+
+def test_la_recette_accepte_le_meme_fournisseur_a_defaut() -> None:
+    catalogue = CATALOGUE[:2]
+    choix = choisir(recette("moyen"), catalogue)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "fort"
+
+
+def test_la_recette_est_de_niveau_au_moins_egal_au_developpeur() -> None:
+    catalogue = (modele("fort"), modele("moyen", niveau=2))
+    resultat = choisir(recette("fort"), catalogue)
+    assert isinstance(resultat, AucunCandidat)
+    assert ecart(resultat, "moyen") is MotifEcart.NIVEAU_DEVELOPPEUR
+
+
+def test_un_seul_modele_disponible_pour_la_recette_escalade() -> None:
+    """Essai négatif de la recette : un seul fournisseur, une recette → escalade."""
+    resultat = choisir(recette("fort"), (modele("fort"),))
+    assert isinstance(resultat, AucunCandidat)
+    assert "RG-02" in resultat.raison
+    texte = texte_aucun_candidat(resultat, "07")
+    assert texte.categorie is CategorieEscalade.TECHNIQUE
+    assert any("Ajouter une clé" in o for o in texte.options)
+
+
+# --- Aucun candidat, planification, déterminisme --------------------------------------
+
+
+def test_catalogue_vide() -> None:
+    resultat = choisir(dev(1), ())
+    assert isinstance(resultat, AucunCandidat)
+    assert "vide" in resultat.raison
+    assert "Le catalogue est vide" in texte_aucun_candidat(resultat, "01").contexte
+
+
+def test_aucun_modele_assez_fort_propose_un_niveau_inferieur() -> None:
+    resultat = choisir(dev(3), (modele("moyen", niveau=2),))
+    assert isinstance(resultat, AucunCandidat)
+    options = texte_aucun_candidat(resultat, "07").options
+    assert any("niveau inférieur" in o and "moyen" in o for o in options)
+
+
+def test_la_planification_prend_le_meilleur_niveau() -> None:
+    demande = DemandeChoix(Role.PLANIFICATION, 1)
+    choix = choisir(demande)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.niveau == 3
+    assert ecart(choix, "moyen") is MotifEcart.MOINS_BON_NIVEAU
+    assert "meilleur niveau" in choix.justification
+
+
+def test_contexte_et_outils_requis() -> None:
+    catalogue = (
+        modele("moyen", niveau=2, contexte_max=8000),
+        modele("fort", contexte_max=200000, appel_outils=False),
+        modele("autre", fournisseur="fournisseur-b", contexte_max=200000),
+    )
+    choix = choisir(dev(1, contexte_requis=100000, outils_requis=True), catalogue)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "autre"
+    assert ecart(choix, "moyen") is MotifEcart.CONTEXTE
+    assert ecart(choix, "fort") is MotifEcart.OUTILS
+
+
+def test_le_choix_ne_depend_pas_de_l_ordre_du_catalogue() -> None:
+    a = choisir(dev(1), CATALOGUE)
+    b = choisir(dev(1), tuple(reversed(CATALOGUE)))
+    assert isinstance(a, Choix) and isinstance(b, Choix)
+    assert a == b
+
+
+def test_role_de() -> None:
+    assert role_de(TypePasse.RECETTE) is Role.RECETTE
+    assert role_de(TypePasse.CORRECTION) is Role.DEVELOPPEMENT
+    assert role_de(TypePasse.MISE_A_JOUR) is Role.DEVELOPPEMENT
+
+
+def test_justification_lisible() -> None:
+    choix = choisir(dev(1))
+    assert isinstance(choix, Choix)
+    texte = choix.justification
+    assert texte.startswith("Modèle retenu : moyen")
+    assert "Coût attendu par session validée" in texte
+    assert "pas encore mesuré" in texte
+    assert "Accès consommé : cle-a." in texte
