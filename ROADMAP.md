@@ -75,7 +75,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #17 |
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #19 |
-| 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | 🔵 En cours | |
+| 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | 🟡 En recette | #23 |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
 
 ## Phase E — Planification (sessions 22 à 23)
@@ -306,7 +306,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-14 10:30 | Développement | Claude Code / CLOUD | — | en cours | Adaptateurs `vibe` et `claude_code` sur la base du runner S-15. H03 non levé : pas d'essai réel. | — |
+| 1 | 2026-12-14 10:30 | Développement | Claude Code / CLOUD | 34ee4f4, f92f133, 1eae6b0, #23 (remplace #22) | terminée | Adaptateurs `vibe` (Vibe 3.2.3) et `claude_code` (Claude Code 2.1.346), CLI officielles non modifiées dans le bac à sable : jeton lié à son adaptateur, posé par le proxy vers le seul domaine officiel (valeur factice dans le conteneur) ; socle commun extrait du moteur neutre ; quota épuisé → journal `acces.quota_epuise` → accès bloqué jusqu'à la reprise avec escalade (bascule), `acces_epuises()` pour S-21 ; images `passe-vibe`, `passe-claude-code` ; ADR 0017. Options vérifiées à la source, erreurs de quota constatées avec les vraies CLI. 8 tests d'intégration sur CLI simulées (succès, échec, quota, délai), CI 7/7 (1342 tests, couverture 98 %). #22 fermée : faux positif gitleaks sur un commit intermédiaire, repris en un commit sans exception ni réécriture. H03 non levé : essai réel non vérifié. | [rapport](rapports/20-adaptateurs-abonnement.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
