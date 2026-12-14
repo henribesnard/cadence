@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { estInjoignable, estNonConnecte } from "./erreurs";
+import { MODE_API } from "./mode";
 import { signalerInjoignable } from "./serveur";
 
 type SurNonConnecte = () => void;
@@ -15,7 +16,8 @@ export function definirSurNonConnecte(action: SurNonConnecte | null): void {
 export const clientRequetes = new QueryClient({
   queryCache: new QueryCache({
     onError: (erreur) => {
-      if (estInjoignable(erreur)) signalerInjoignable();
+      // Maquettes : les erreurs simulées (`?erreur=1`) restent des erreurs d'écran.
+      if (MODE_API && estInjoignable(erreur)) signalerInjoignable();
       if (!estNonConnecte(erreur)) return;
       clientRequetes.removeQueries({ queryKey: ["auth"] });
       surNonConnecte?.();
@@ -23,7 +25,8 @@ export const clientRequetes = new QueryClient({
   }),
   mutationCache: new MutationCache({
     onError: (erreur) => {
-      if (estInjoignable(erreur)) signalerInjoignable();
+      // Maquettes : les erreurs simulées (`?erreur=1`) restent des erreurs d'écran.
+      if (MODE_API && estInjoignable(erreur)) signalerInjoignable();
     },
   }),
   defaultOptions: {
