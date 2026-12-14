@@ -84,7 +84,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase F — Mise en service (sessions 24 à 28)
@@ -328,6 +328,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-14 23:35 | Correction n° 1 | Claude Code / CLOUD | 5ca02b5, #25 | terminée | D1 corrigé : un candidat est un couple (accès, modèle) ; un modèle peut être servi par une clé d'API et un abonnement (invariant S-08 affiné : un accès par type), l'accès se déduit du modèle et du type d'accès de l'adaptateur dans la sélection, l'estimation et l'imputation du coût et de `acces.quota_epuise` ; tests même modèle sur deux accès dont un épuisé, dans les deux ordres. R-1 : pas de lancement en attente de budget (`modele.lancement_differe`, créneau rendu). R-2 texte, R-3 docstring. CI 7/7 (1417 tests, couverture 97,86 %). | [rapport](rapports/21-selection-modeles.md) |
 | 2 | 2026-12-14 23:59 | Recette n° 2 | Claude Code / CLOUD | #25 (5ca02b5), d1ec69d | VALIDÉE AVEC RÉSERVES | D1 corrigé de bout en bout : essai de la recette n° 1 rejoué, même modèle sur une clé Studio et un abonnement Vibe épuisé, dans les deux ordres : passe par le moteur neutre sur `studio`, Vibe écarté ; coût et `acces.quota_epuise` imputés au couple (modèle, type d'accès). Invariant S-08 par type (tests S-08 inchangés), R-1 (lancement différé, engagement libéré), R-2, R-3 et ADR 0018 § 5 bis/5 ter conformes. Rejoué : 1180 unitaires, pilotage 83/83, gitleaks propre, CI 7/7. Réserve R-4 (cosmétique) : docstring de `ADAPTATEURS_AVEC_OUTILS` isolée. | [rapport](rapports/21-selection-modeles.recette.md) |
 | — | 2026-12-15 00:20 | Fusion | Claude Code / CLOUD (agent de recette) | #25 → 52357b6 (squash) | fusionnée | PR #25 fusionnée ; phase D terminée. Session 22 débloquée (05, 14, 21 fusionnées). Suites : R-4 ; suites de la PR (références de complexité 2 et 3, évaluateur réel après H03, affichage de `choix_modele` en 12/13, tarifs en euros, R1 de S-17, `contexte_requis` en 22). | [rapport](rapports/21-selection-modeles.recette.md) |
+
+### S-22 — Agent planificateur et PR [PLAN]
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | — | en cours | Dépendances 05, 14 et 21 fusionnées, aucun jalon bloquant. | — |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
