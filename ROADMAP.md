@@ -74,7 +74,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | --- | --- | --- | --- | --- | --- | --- |
 | 17 | [Passerelle LLM et mesure des coûts](sessions/17-passerelle-llm.md) | 08, 15 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #17 |
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
-| 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | 🔵 En cours | |
+| 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | 🟡 En recette | #19 |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ⬜ À faire | |
 | 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ⬜ À faire | |
 
@@ -274,4 +274,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-13 22:30 | Développement | Claude Code / CLOUD | — | en cours | Adaptateur `moteur_neutre` (OpenHands sans interface), image de passe, résultat, journaux et coût ; H03 non levé : pas d'essai réel. | — |
+| 1 | 2026-12-13 22:30 | Développement | Claude Code / CLOUD | e6ee57f, e516a07, 586fea9, 4975106, d57e58f, bcca214, 12b3f09, 29a19ec, b222a80, 014307c, #19 | terminée | Adaptateur `moteur_neutre` : OpenHands CLI 1.16.0 sans interface (`--headless --json --override-with-envs -f`, vérifié à la source) dans le runner S-15, clé de passe S-17 et jeton du dépôt posés par le proxy (valeurs factices dans le conteneur) ; image `passe-openhands` (dépendances épinglées par empreinte, résolues à la date du CLI) ; compte rendu par `decider` S-18, une relance avec rappel ; coût = mesure de la passerelle. Tests réels avec OpenHands et faux fournisseur scripté : R01 de bout en bout, relance, annulation (adaptateur et `PasseWorkflow` : conteneur supprimé, clé révoquée). ADR 0016 ; CI 6/6 (1279 tests, couverture 96 %). H03 non levé : essai réel non vérifié ; CLI signalé non maintenu ; impact R1 (S-17) : au plus un appel non mesuré par passe interrompue. | [rapport](rapports/19-moteur-neutre.md) |
