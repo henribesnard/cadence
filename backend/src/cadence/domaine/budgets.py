@@ -145,11 +145,6 @@ def verifier_saisie(plafonds: PlafondsProjet) -> None:
         raise BudgetInvalide("Le plafond d'une passe ne peut pas dépasser le budget mensuel.")
     if depasse(passe, total):
         raise BudgetInvalide("Le plafond d'une passe ne peut pas dépasser le budget total.")
-    for acces in plafonds.acces:
-        if depasse(acces.plafond_mensuel_eur, mensuel) or depasse(acces.plafond_mensuel_eur, total):
-            raise BudgetInvalide(
-                f"Le plafond mensuel de l'accès « {acces.nom} » dépasse le budget du projet."
-            )
 
 
 def _verifier_acces(acces: Acces) -> None:
