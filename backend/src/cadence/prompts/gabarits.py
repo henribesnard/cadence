@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, meta
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
@@ -47,6 +47,7 @@ class Gabarit(StrEnum):
 
 
 GABARIT_PAR_TYPE: dict[TypePasse, Gabarit] = {
+    TypePasse.PLANIFICATION: Gabarit.PLANIFICATION,
     TypePasse.DEVELOPPEMENT: Gabarit.DEVELOPPEMENT,
     TypePasse.RECETTE: Gabarit.RECETTE,
     TypePasse.CORRECTION: Gabarit.CORRECTION,
@@ -114,11 +115,30 @@ class ContexteSession(_Commun):
     """Décisions du porteur (`decisions/AAAA-MM-JJ-titre.md`) à appliquer (RG-11)."""
 
 
+class ReponsePrompt(_Contexte):
+    """Réponse du porteur à une question bloquante de la critique (session 22)."""
+
+    code: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+    reponse: str = Field(min_length=1)
+
+
 class ContextePlanification(_Commun):
+    """Contexte des deux passes du planificateur (`spec` § 2.3, phases 2 et 3)."""
+
     branche: str = Field(min_length=1)
+    etape: Literal["critique", "plan"] = "plan"
     dossier_specification: str = "spec/"
     version_specification: str | None = None
     format_plan: str = "docs/FORMAT-PLAN.md"
+    critique: str = "sessions/critique.yaml"
+    reponses: tuple[ReponsePrompt, ...] = ()
+    """Réponses du porteur aux questions bloquantes, à appliquer telles quelles."""
+    hypotheses: tuple[str, ...] = ()
+    """Hypothèses retenues par la critique (questions à défaut comprises)."""
+    erreurs: tuple[str, ...] = ()
+    """Erreurs du contrôle du plan précédent : le plan avait été refusé avant proposition."""
+    decisions: tuple[DecisionPrompt, ...] = ()
 
 
 def _valeurs_secretes(info: ValidationInfo) -> tuple[str, ...]:

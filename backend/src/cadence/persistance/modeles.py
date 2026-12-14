@@ -52,7 +52,8 @@ ETATS_PROJET = (
     "CLOTURE",
     "SUSPENDU",
 )
-ETATS_PLAN = ("PROPOSE", "APPROUVE", "REMPLACE", "REJETE")
+ETATS_PLAN = ("EN_PREPARATION", "PROPOSE", "APPROUVE", "REMPLACE", "REJETE")
+"""`EN_PREPARATION` : critique et plan en cours d'écriture par le planificateur (session 22)."""
 ETATS_SESSION = (
     "PLANIFIEE",
     "PRETE",
@@ -66,7 +67,7 @@ ETATS_SESSION = (
 )
 ETATS_JALON = ("A_FAIRE", "LEVE")
 TYPES_ACCES = ("cle_api", "abonnement")
-TYPES_PASSE = ("DEVELOPPEMENT", "RECETTE", "CORRECTION", "MISE_A_JOUR")
+TYPES_PASSE = ("PLANIFICATION", "DEVELOPPEMENT", "RECETTE", "CORRECTION", "MISE_A_JOUR")
 ETATS_PASSE = ("EN_COURS", "TERMINEE", "BLOQUEE", "ECHEC", "ANNULEE")
 VALEURS_VERDICT = ("VALIDEE", "VALIDEE_AVEC_RESERVES", "REFUSEE")
 CATEGORIES_ESCALADE = (
@@ -192,6 +193,21 @@ class Plan(Base):
     etat: Mapped[str] = mapped_column(String(20), server_default="PROPOSE")
     approuve_par: Mapped[str | None] = mapped_column(String(200))
     approuve_le: Mapped[datetime | None]
+    specification_id: Mapped[uuid.UUID | None] = mapped_column(
+        _fk("specification.id"), comment="Version de la spécification planifiée (session 22)."
+    )
+    branche: Mapped[str | None] = mapped_column(
+        String(200), comment="Branche de la PR [PLAN] (`plan/vN`) ; session 22."
+    )
+    critique: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, comment="Rapport de critique de la spécification (spec § 2.3, phase 2)."
+    )
+    resume: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, comment="Résumé du plan contrôlé (sessions, dépendances) pour l'écran."
+    )
+    erreurs: Mapped[list[Any] | None] = mapped_column(
+        JSONB, comment="Erreurs du dernier contrôle du plan (format, cycle, testabilité)."
+    )
 
 
 class Agent(Base):
@@ -286,9 +302,19 @@ class Passe(Base):
         CheckConstraint("numero >= 1", name="numero"),
         CheckConstraint("cout_eur >= 0", name="cout_eur"),
         CheckConstraint("fin IS NULL OR fin >= debut", name="fin_apres_debut"),
+        # Une passe de session a sa session ; une passe de planification (session 22) n'a
+        # pas de session mais le plan qu'elle écrit.
+        CheckConstraint(
+            "(type = 'PLANIFICATION' AND session_id IS NULL AND plan_id IS NOT NULL) OR "
+            "(type <> 'PLANIFICATION' AND session_id IS NOT NULL AND plan_id IS NULL)",
+            name="rattachement",
+        ),
     )
 
-    session_id: Mapped[uuid.UUID] = mapped_column(_fk("session.id"), index=True)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(_fk("session.id"), index=True)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        _fk("plan.id"), index=True, comment="Plan écrit par une passe de planification."
+    )
     numero: Mapped[int]
     type: Mapped[str] = mapped_column(String(20))
     agent_id: Mapped[uuid.UUID | None] = mapped_column(_fk("agent.id"), index=True)

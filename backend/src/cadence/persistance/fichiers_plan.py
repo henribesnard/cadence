@@ -12,7 +12,7 @@ le domaine (`cadence.domaine.plan.valider_plan`) vérifie les règles entre fich
 import argparse
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -40,6 +40,12 @@ from cadence.domaine.plan import (
     lire_roadmap,
     separer_entete,
     valider_plan,
+)
+from cadence.domaine.planification import (
+    CHEMIN_CRITIQUE,
+    Critique,
+    Question,
+    controler_testabilite,
 )
 
 CHEMIN_ROADMAP = "ROADMAP.md"
@@ -279,11 +285,31 @@ def lire_plan(racine: Path) -> Plan:
     Chaque fichier est d'abord validé seul (YAML, schéma Pydantic) ; le domaine vérifie
     ensuite les règles entre fichiers. Toutes les erreurs sont rendues ensemble.
     """
-    erreurs: list[ErreurPlan] = []
-    entete_plan: EntetePlan | None = None
+    fichiers: dict[str, str] = {}
     fichier_plan = racine / CHEMIN_PLAN
     if fichier_plan.is_file():
-        brut = _decoder(fichier_plan.read_text(encoding="utf-8"), CHEMIN_PLAN, erreurs)
+        fichiers[CHEMIN_PLAN] = fichier_plan.read_text(encoding="utf-8")
+    dossier = racine / "sessions"
+    if dossier.is_dir():
+        for fichier in dossier.iterdir():
+            if fichier.is_file():
+                # Seule la présence des autres fichiers compte (recettes) : pas de lecture.
+                texte = fichier.read_text(encoding="utf-8") if _est_fichier_session(fichier) else ""
+                fichiers.setdefault(f"sessions/{fichier.name}", texte)
+    return lire_plan_fichiers(fichiers)
+
+
+def lire_plan_fichiers(fichiers: Mapping[str, str]) -> Plan:
+    """Comme `lire_plan`, sur des contenus déjà lus (chemin relatif au dépôt → texte).
+
+    Sert au planificateur (session 22) : le plan est lu sur la branche de la PR `[PLAN]`,
+    par l'API du dépôt, sans copie de travail. Seuls `sessions/plan.yaml` et les fichiers
+    directement sous `sessions/` comptent ; les autres chemins sont ignorés.
+    """
+    erreurs: list[ErreurPlan] = []
+    entete_plan: EntetePlan | None = None
+    if CHEMIN_PLAN in fichiers:
+        brut = _decoder(fichiers[CHEMIN_PLAN], CHEMIN_PLAN, erreurs)
         if not erreurs:
             try:
                 entete_plan = EntetePlan.model_validate(brut)
@@ -292,18 +318,13 @@ def lire_plan(racine: Path) -> Plan:
     else:
         erreurs.append(ErreurPlan(CHEMIN_PLAN, "fichier absent"))
 
-    dossier = racine / "sessions"
-    presents = (
-        {f"sessions/{f.name}" for f in dossier.iterdir() if f.is_file()}
-        if dossier.is_dir()
-        else set()
-    )
+    presents = {c for c in fichiers if c.startswith("sessions/") and c.count("/") == 1}
     sessions: list[SessionPlan] = []
     ecartes: set[str] = set()
     for chemin in sorted(presents):
         if not _est_fichier_session(Path(chemin)):
             continue
-        separe = separer_entete((racine / chemin).read_text(encoding="utf-8"))
+        separe = separer_entete(fichiers[chemin])
         nb_erreurs = len(erreurs)
         session = None
         if separe is None:
@@ -331,6 +352,85 @@ def lire_plan(racine: Path) -> Plan:
         suites=tuple(entete_plan.suites),
         numeros_ecartes=ecartes,
         erreurs_prealables=erreurs,
+    )
+
+
+def verifier_plan_propose(fichiers: Mapping[str, str]) -> Plan:
+    """Contrôle d'un plan avant proposition et avant approbation (`spec` § 2.3, phase 4).
+
+    Format et graphe acyclique (`lire_plan_fichiers`), puis testabilité des critères et des
+    recettes (`domaine.planification.controler_testabilite`). Lève `PlanInvalide` avec
+    toutes les erreurs.
+    """
+    plan = lire_plan_fichiers(fichiers)
+    erreurs = controler_testabilite(plan, fichiers)
+    if erreurs:
+        raise PlanInvalide(erreurs)
+    return plan
+
+
+# --- Rapport de critique (`sessions/critique.yaml`, session 22) -----------------------
+
+
+class QuestionYaml(_Schema):
+    code: Texte
+    texte: Texte
+    bloquante: bool
+    options: list[Texte] = []
+    recommandation: Texte | None = None
+    hypothese: Texte | None = None
+
+    @model_validator(mode="after")
+    def _coherence(self) -> "QuestionYaml":
+        if self.bloquante and not 2 <= len(self.options) <= 4:
+            raise ValueError("une question bloquante propose 2 à 4 options (spec § 2.6)")
+        if self.bloquante and self.recommandation is None:
+            raise ValueError("une question bloquante porte une recommandation (spec § 2.6)")
+        if not self.bloquante and self.hypothese is None:
+            raise ValueError("une question à défaut porte l'hypothèse retenue (`hypothese`)")
+        return self
+
+
+class CritiqueYaml(_Schema):
+    manques: list[Texte] = []
+    contradictions: list[Texte] = []
+    hypotheses: list[Texte] = []
+    questions: list[QuestionYaml] = []
+
+    @model_validator(mode="after")
+    def _codes_uniques(self) -> "CritiqueYaml":
+        codes = [q.code for q in self.questions]
+        _sans_doublon(codes)
+        return self
+
+
+def lire_critique(texte: str | None) -> Critique:
+    """Rapport de critique validé ; lève `PlanInvalide` (fichier absent ou invalide)."""
+    erreurs: list[ErreurPlan] = []
+    if texte is None:
+        raise PlanInvalide((ErreurPlan(CHEMIN_CRITIQUE, "fichier absent"),))
+    brut = _decoder(texte, CHEMIN_CRITIQUE, erreurs)
+    if erreurs:
+        raise PlanInvalide(tuple(erreurs))
+    try:
+        lu = CritiqueYaml.model_validate(brut if brut is not None else {})
+    except ValidationError as erreur:
+        raise PlanInvalide(tuple(_traduire(CHEMIN_CRITIQUE, erreur))) from None
+    return Critique(
+        manques=tuple(lu.manques),
+        contradictions=tuple(lu.contradictions),
+        hypotheses=tuple(lu.hypotheses),
+        questions=tuple(
+            Question(
+                code=q.code,
+                texte=q.texte,
+                bloquante=q.bloquante,
+                options=tuple(q.options),
+                recommandation=q.recommandation,
+                hypothese=q.hypothese,
+            )
+            for q in lu.questions
+        ),
     )
 
 

@@ -31,8 +31,9 @@ from cadence.adaptateurs.interface import (
     PoigneePasse,
     ResultatPasse,
 )
-from cadence.domaine.etats.modele import Etat
+from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.plan.roadmap import LigneJournal
+from cadence.domaine.planification import PlanNonApprouve, verifier_lancement
 from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
 from cadence.github.faits import FaitsFusion, FaitsPasse, FusionRefusee
@@ -44,6 +45,7 @@ from cadence.persistance.modeles import (
     Evenement,
     Jalon,
     Passe,
+    Plan,
     Projet,
     Session,
     SessionJalon,
@@ -59,6 +61,7 @@ from cadence.pilotage.types import (
     EcritureEvenement,
     EcritureJournalDepot,
     EcritureTransition,
+    LectureApprobation,
     LectureFaitsFusion,
     LectureFaitsPasse,
     LecturePlan,
@@ -69,9 +72,12 @@ from cadence.pilotage.types import (
 )
 from cadence.prompts.gabarits import (
     GABARIT_PAR_TYPE,
+    ContextePlanification,
     ContexteSession,
     DecisionPrompt,
+    Gabarit,
     PromptRendu,
+    ReponsePrompt,
     SessionPrompt,
     rendre,
 )
@@ -167,6 +173,24 @@ class ActivitesPersistance:
             for s in sessions
         ]
 
+    @activity.defn(name="plan_approuve")
+    async def plan_approuve(self, lecture: LectureApprobation) -> None:
+        """Garde de lancement (`spec` § 2.3, phase 4) : aucune session ne démarre avant
+        l'approbation du plan. Lève une erreur non relançable s'il n'y a pas de plan approuvé."""
+        async with self.fabrique() as bd:
+            etats = list(
+                await bd.scalars(
+                    select(Plan.etat).where(
+                        Plan.organisation_id == lecture.organisation_id,
+                        Plan.projet_id == lecture.projet_id,
+                    )
+                )
+            )
+        try:
+            verifier_lancement(etats)
+        except PlanNonApprouve as refus:
+            raise ApplicationError(str(refus), type="PlanNonApprouve", non_retryable=True) from None
+
     @activity.defn(name="journaliser")
     async def journaliser(self, ecriture: EcritureEvenement) -> None:
         """Ajoute un événement au journal (sans effet s'il y est déjà)."""
@@ -205,16 +229,21 @@ class ActivitesPersistance:
 
     @activity.defn(name="ouvrir_passe")
     async def ouvrir_passe(self, ouverture: OuverturePasse) -> None:
+        """Consigne la passe : rattachée à sa session, ou à son plan pour une passe de
+        planification (session 22)."""
         async with self.fabrique() as bd, bd.begin():
-            session_id = await self._session_id(
-                bd, ouverture.organisation_id, ouverture.projet_id, ouverture.session_numero
-            )
+            session_id = None
+            if ouverture.plan_id is None:
+                session_id = await self._session_id(
+                    bd, ouverture.organisation_id, ouverture.projet_id, ouverture.session_numero
+                )
             await bd.execute(
                 insert(Passe)
                 .values(
                     id=ouverture.passe_id,
                     organisation_id=ouverture.organisation_id,
                     session_id=session_id,
+                    plan_id=ouverture.plan_id,
                     numero=ouverture.numero,
                     type=ouverture.type_passe.value,
                     etat="EN_COURS",
@@ -402,6 +431,7 @@ class ActivitesPersistance:
     def toutes(self) -> list[Any]:
         return [
             self.charger_plan,
+            self.plan_approuve,
             self.journaliser,
             self.enregistrer_transition,
             self.ouvrir_passe,
@@ -495,7 +525,9 @@ class ActivitesDepot:
 
 
 def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
-    """Prompt d'une passe de session, rendu depuis le gabarit de son type."""
+    """Prompt d'une passe, rendu depuis le gabarit de son type."""
+    if demande.type_passe is TypePasse.PLANIFICATION:
+        return rendre_planification(demande)
     contexte = ContexteSession(
         projet_nom=demande.depot.rsplit("/", 1)[-1],
         depot=demande.depot,
@@ -514,6 +546,34 @@ def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
+
+
+def rendre_planification(demande: DemandePrompt) -> PromptRendu:
+    """Prompt d'une passe de planification (critique ou plan), session 22."""
+    consigne = demande.planification
+    if consigne is None:
+        raise DonneeIntrouvable("passe de planification sans consigne")
+    contexte = ContextePlanification(
+        projet_nom=consigne.projet_nom,
+        depot=demande.depot,
+        branche=demande.branche,
+        etape=consigne.etape.value,
+        dossier_specification=consigne.dossier_specification,
+        version_specification=consigne.version_specification,
+        reponses=tuple(
+            ReponsePrompt(code=r.code, question=r.question, reponse=r.reponse)
+            for r in consigne.reponses
+        ),
+        hypotheses=consigne.hypotheses,
+        erreurs=consigne.erreurs,
+        decisions=tuple(
+            DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
+        ),
+        secrets=demande.secrets,
+        domaines_reseau=demande.domaines_reseau,
+        duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
+    )
+    return rendre(Gabarit.PLANIFICATION, contexte)
 
 
 class ActivitesAgent:
