@@ -27,12 +27,11 @@ IMAGE_CLAUDE = "cadence-passe-claude-code:test"
 IMAGE_VIBE_SIMULEE = "cadence-passe-vibe-simulee:test"
 IMAGE_CLAUDE_SIMULEE = "cadence-passe-claude-code-simulee:test"
 JETON_DEPOT = "jeton-de-depot-des-essais"
-JETONS = {
-    # Valeurs propres aux essais, sans forme de vrai jeton : elles ne servent qu'au faux
-    # serveur, qui vérifie que le proxy les a posées.
-    "api.mistral.ai": "essai-abonnement-vibe-0001",
-    "api.anthropic.com": "essai-abonnement-claude-0001",
-}
+JETON_ESSAI_VIBE = "essai" * 4
+JETON_ESSAI_CLAUDE = "claude" * 4
+"""Valeurs propres aux essais, de faible entropie, sans forme de vrai jeton : elles ne
+servent qu'au faux serveur, qui vérifie que le proxy les a posées."""
+JETONS = {"api.mistral.ai": JETON_ESSAI_VIBE, "api.anthropic.com": JETON_ESSAI_CLAUDE}
 LIMITES = Limites(cpus=1, memoire_mo=1024, disque_mo=256, processus_max=256)
 
 
