@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
 from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
@@ -88,6 +89,12 @@ async def creer_projet(
     return projet.id, organisation
 
 
+def _nom_activite(activite: Callable[..., Any]) -> str:
+    definition = activity._Definition.from_callable(activite)
+    assert definition is not None and definition.name is not None
+    return definition.name
+
+
 @dataclass
 class Banc:
     """Banc d'essai : client Temporal, base, faux dépôt et agent simulé.
@@ -120,6 +127,8 @@ class Banc:
     """Agent à la place de l'agent simulé (même nom `simule`), ex. `AgentConsommateur`."""
     adaptateurs: Mapping[str, AdaptateurAgent] = field(default_factory=dict)
     """Adaptateurs supplémentaires, sous leur propre nom (ex. `moteur_neutre`, session 19)."""
+    remplacements: Sequence[Callable[..., Any]] = ()
+    """Activités qui remplacent celles du pilotage de même nom (ex. une activité ralentie)."""
 
     def __post_init__(self) -> None:
         self.depot = FauxDepot()
@@ -137,7 +146,9 @@ class Banc:
             self.grille,
             passerelle=self.passerelle,
         )
-        return creer_worker(self.client, self.file, activites)
+        noms = {_nom_activite(a) for a in self.remplacements}
+        activites = [a for a in activites if _nom_activite(a) not in noms]
+        return creer_worker(self.client, self.file, [*activites, *self.remplacements])
 
     async def demarrer(
         self,

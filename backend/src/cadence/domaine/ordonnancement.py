@@ -77,7 +77,11 @@ class Decision:
     reparation_requise: bool
     budget_insuffisant: tuple[str, ...]
     a_estimer: tuple[str, ...] = ()
-    """Sessions qui auraient pu partir mais dont la passe n'est pas encore estimée (RG-07)."""
+    """Sessions qui auraient pu partir mais dont la passe n'est pas encore estimée (RG-07).
+
+    Chacune garde son créneau (et sa zone, si elle est `PRETE`) pour le tour suivant : une
+    session moins prioritaire ne le prend pas (`spec` § 2.4, étapes 2 et 3).
+    """
 
 
 # --- Étape 1 : RG-01 ----------------------------------------------------------------
@@ -209,7 +213,8 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
     budget_insuffisant: list[str] = []
     a_estimer: list[str] = []
     for numero in trier_par_priorite(candidates, plan):
-        if len(lancements) >= creneaux:
+        # Une session à estimer garde son créneau : la priorité vaut d'un tour à l'autre.
+        if len(lancements) + len(a_estimer) >= creneaux:
             break
         session = plan[numero]
         if session.etat is Etat.PRETE and any(
@@ -219,7 +224,10 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
         estime = session.cout_estime_passe_eur
         if estime is None:
             # RG-07 : jamais de lancement sans coût estimé (pas de repli implicite à 0 €).
+            # Le créneau et la zone restent à elle : le tour suivant l'estime et la lance.
             a_estimer.append(numero)
+            if session.etat is Etat.PRETE:
+                zones_occupees.append(session.fichiers)
             continue
         if not budget_suffisant(contexte.budget_eur, engage, estime) or (
             enveloppe_bloquante(enveloppes, session.acces, estime) is not None

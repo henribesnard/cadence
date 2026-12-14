@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from aides.pilotage import Banc, SessionJouet, creer_projet, etats_sessions, evenements, passes
@@ -149,6 +150,61 @@ async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
     assert {(c.montant_eur, c.source, c.fournisseur) for c, _ in lignes} == {
         (D("0.10"), "ESTIME", "simule")
     }
+
+
+async def test_priorite_gardee_quand_la_fin_de_passe_arrive_pendant_un_tour(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """§ 2.4 : la fin de passe de 01 arrive pendant un tour ; 01 garde son créneau.
+
+    Cause de l'instabilité de `test_plafond_total_atteint_…` : le tour lit les budgets
+    pendant que la passe de développement de 01 est en cours (pas de prévision pour 01),
+    puis le signal `session_changee` de fin de passe met 01 `EN_RECETTE` avant la décision.
+    Sans estimation de sa recette, 01 ne peut pas partir dans ce tour ; avant la correction,
+    l'unique créneau allait alors à 02. Ici, la lecture des budgets est ralentie (temps
+    réel) pour rendre cet ordre des événements certain.
+    """
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    reelle = ActivitesBudget(fabrique, GRILLE_GRATUITE).etat_budget
+    ralentie: list[LectureBudget] = []
+
+    @activity.defn(name="etat_budget")
+    async def etat_budget_ralenti(lecture: LectureBudget) -> Any:
+        async def passe_01_close() -> bool:
+            return any(
+                n == "01" and p.etat == "TERMINEE" for n, p in await passes(fabrique, projet_id)
+            )
+
+        session_01 = (await etats_sessions(fabrique, projet_id)).get("01")
+        sans_prevision = "01" not in {p.numero for p in lecture.previsions}
+        if not ralentie and session_01 == "EN_DEVELOPPEMENT" and sans_prevision:
+            # Tour lancé pendant la passe de 01 : la fin de passe arrive pendant la lecture.
+            ralentie.append(lecture)
+            async with asyncio.timeout(DELAI_MAX / 2):
+                while not await passe_01_close():
+                    await asyncio.sleep(0.05)
+            await asyncio.sleep(1)
+        return await reelle(lecture)
+
+    banc = Banc(env.client, fabrique, grille=GRILLE_GRATUITE, remplacements=(etat_budget_ralenti,))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, parallelisme_max=1)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert ralentie, "le tour pendant la passe de 01 n'a pas eu lieu"
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "02": Etat.FUSIONNEE}
+    simulees = banc.adaptateur.passes
+    ordre = [
+        (simulees[i].ordre.session_numero, simulees[i].ordre.type_passe.value)
+        for i in dict.fromkeys(banc.adaptateur.demarrages)
+    ]
+    # Un seul créneau, priorité au numéro : 01 va au bout avant que 02 ne commence.
+    assert ordre == [
+        ("01", "DEVELOPPEMENT"),
+        ("01", "RECETTE"),
+        ("02", "DEVELOPPEMENT"),
+        ("02", "RECETTE"),
+    ]
 
 
 async def test_passe_au_dela_de_son_plafond_arretee_et_en_echec(
