@@ -181,8 +181,10 @@ def memoire_depassee(etat: Mapping[str, object], delai_depasse: bool) -> bool:
     """
     if etat.get("OOMKilled") is True:
         return True
-    return etat.get("ExitCode") == CODE_SORTIE_SIGKILL and not delai_depasse and not bool(
-        etat.get("Running", False)
+    return (
+        etat.get("ExitCode") == CODE_SORTIE_SIGKILL
+        and not delai_depasse
+        and not bool(etat.get("Running", False))
     )
 
 
