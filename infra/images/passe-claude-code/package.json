@@ -1,0 +1,8 @@
+{
+  "name": "cadence-passe-claude-code",
+  "private": true,
+  "description": "Claude Code CLI officielle, non modifiée, pour les passes de Cadence (session 20).",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.346"
+  }
+}

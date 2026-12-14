@@ -12,6 +12,7 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -33,6 +34,7 @@ from cadence.domaine.budgets import (
     GrilleTarifaire,
     LimiteQuota,
     PlafondsProjet,
+    SignalementQuota,
     TexteEscaladeBudget,
     TypeAcces,
     acces_du_modele,
@@ -53,6 +55,20 @@ from cadence.pilotage.types import AlerteBudget, EtatBudget, LectureBudget
 
 EVENEMENT_SEUIL_FRANCHI = "budget.seuil_franchi"
 EVENEMENT_SEUIL_RETABLI = "budget.seuil_retabli"
+EVENEMENT_QUOTA_EPUISE = "acces.quota_epuise"
+"""Quota d'un abonnement épuisé, signalé par la CLI d'une passe (session 20)."""
+
+
+FENETRE_SIGNALEMENTS = timedelta(days=45)
+"""Signalements de quota épuisé relus : une reprise annoncée dépasse rarement un mois
+(allocation mensuelle) ; au-delà, ils sont échus."""
+
+
+def _date(valeur: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(valeur)) if valeur else None
+    except ValueError:
+        return None
 
 
 class BudgetIncoherent(ApplicationError):
@@ -157,6 +173,25 @@ class ActivitesBudget:
                     )
                 )
             ]
+            signalements = [
+                SignalementQuota(
+                    acces=self._masquer(str(donnees["acces"])),
+                    instant=_date(donnees.get("horodatage")) or cree_le,
+                    reprise=_date(donnees.get("reprise")),
+                    message=str(donnees.get("message") or ""),
+                )
+                for cree_le, donnees in await bd.execute(
+                    select(Evenement.cree_le, Evenement.donnees)
+                    .where(
+                        Evenement.organisation_id == org,
+                        Evenement.projet_id == projet_id,
+                        Evenement.type == EVENEMENT_QUOTA_EPUISE,
+                        Evenement.cree_le > lecture.maintenant - FENETRE_SIGNALEMENTS,
+                    )
+                    .order_by(Evenement.id)
+                )
+                if donnees.get("acces")
+            ]
             signales: set[str] = set()
             for type_, donnees in await bd.execute(
                 select(Evenement.type, Evenement.donnees)
@@ -174,7 +209,7 @@ class ActivitesBudget:
                     signales.discard(cle)
 
         fuseau = ZoneInfo(lecture.fuseau)
-        liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau)
+        liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau, signalements)
         estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
         for prevision in lecture.previsions:

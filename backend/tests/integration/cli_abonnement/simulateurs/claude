@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// Claude Code simulé (tests de la session 20) : mêmes options et même sortie que 2.1.346.
+//
+// N'accepte que les options vérifiées que lance `cadence-passe-claude-code` (toute autre :
+// code 1). L'ordre arrive sur l'entrée standard ; scénario `SCENARIO: …`, dernier message
+// après `RÉPONSE:`.
+//  - succes : un appel à l'API (vrai jeton posé par le proxy), un commit poussé ;
+//  - echec : error_during_execution, code 1 ;
+//  - quota : l'API répond 429 ; « You've hit your session limit … », code 1 ;
+//  - delai : un appel réussi puis attente sans fin (arrêt par `timeout` du point d'entrée).
+"use strict";
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+
+const ATTENDUES = { "-p": 0, "--output-format": 1, "--permission-mode": 1, "--max-turns": 1, "--model": 1 };
+const args = process.argv.slice(2);
+const options = {};
+while (args.length) {
+  const nom = args.shift();
+  if (!(nom in ATTENDUES)) {
+    process.stderr.write(`error: unknown option '${nom}'\n`);
+    process.exit(1);
+  }
+  options[nom] = ATTENDUES[nom] ? args.shift() : true;
+}
+if (!options["-p"] || options["--output-format"] !== "json" || options["--permission-mode"] !== "bypassPermissions") {
+  process.exit(1);
+}
+const ordre = fs.readFileSync(0, "utf8");
+const scenario = ordre.includes("SCENARIO:") ? ordre.split("SCENARIO:")[1].trim().split(/\s/)[0] : "succes";
+const reponse = ordre.includes("RÉPONSE:") ? ordre.split("RÉPONSE:")[1].trim() : "Fini.";
+const jeton = process.env.CLAUDE_CODE_OAUTH_TOKEN || "";
+process.stderr.write(`simulateur claude : jeton ${jeton.startsWith("cadence-factice-") ? "factice" : "NON FACTICE"}, ` +
+  `clé d'API ${process.env.ANTHROPIC_API_KEY === undefined ? "absente" : "PRÉSENTE"}\n`);
+
+function resultat(code, champs) {
+  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false,
+    num_turns: 3, total_cost_usd: 0.42, api_error_status: null, terminal_reason: "completed",
+    session_id: "s", ...champs }));
+  process.exit(code);
+}
+
+async function appeler(chemin) {
+  const reponseHttp = await fetch("https://api.anthropic.com" + chemin, {
+    method: "POST", body: "{}", headers: { Authorization: `Bearer ${jeton}` } });
+  return reponseHttp.status;
+}
+
+(async () => {
+  if (scenario === "echec") {
+    resultat(1, { subtype: "error_during_execution", is_error: true, result: undefined, errors: ["plantage simulé"] });
+  }
+  if (scenario === "quota") {
+    const statut = await appeler("/v1/messages/quota");
+    resultat(1, { is_error: true, api_error_status: statut, terminal_reason: "api_error",
+      result: "You've hit your session limit · resets 2am (UTC)" });
+  }
+  const statut = await appeler("/v1/messages");
+  if (statut !== 200) {
+    resultat(1, { is_error: true, api_error_status: statut, result: `API Error: ${statut}` });
+  }
+  if (scenario === "delai") {
+    await new Promise(() => setTimeout(() => {}, 1e9));
+  }
+  execFileSync("git", ["commit", "--quiet", "--allow-empty", "-m", "Passe simulée"]);
+  execFileSync("git", ["push", "--quiet", "origin", "HEAD"]);
+  resultat(0, { result: reponse });
+})();

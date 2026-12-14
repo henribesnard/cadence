@@ -1,0 +1,34 @@
+#!/bin/sh
+# Point d'entrée d'une passe `vibe` (session 20, docs/adr/0017-cli-abonnement.md).
+#
+# Lance Mistral Vibe CLI 3.2.3, non modifiée, en mode programmatique (options documentées,
+# `docs/programmatic-mode.md` du dépôt mistralai/mistral-vibe) :
+#   vibe --prompt-file … --auto-approve --trust --time-limit … --output json --output-dir …
+#        [--max-turns …] [--model …]
+# MISTRAL_API_KEY ne contient qu'une valeur factice : le proxy pose la vraie clé.
+#
+# Variables propres : CADENCE_DUREE_MAX_S (filet du conteneur), CADENCE_DUREE_CLI_S
+# (--time-limit), CADENCE_TOURS_MAX et CADENCE_MODELE (facultatives).
+#
+# Sortie relue par l'adaptateur : `cadence:debut-agent`, la sortie d'erreur de Vibe,
+# `cadence:fin-agent <code>`, puis `cadence:sortie <base64>` (textes de l'assistant) et
+# `cadence:export <base64>` (export.json).
+set -eu
+. /usr/local/lib/cadence/cadence-preparer-depot
+
+set -- --prompt-file /tmp/cadence/tache.md --auto-approve --trust \
+    --time-limit "${CADENCE_DUREE_CLI_S:-10500}" \
+    --output json --output-dir /tmp/cadence/sortie
+if [ -n "${CADENCE_TOURS_MAX:-}" ]; then set -- "$@" --max-turns "$CADENCE_TOURS_MAX"; fi
+if [ -n "${CADENCE_MODELE:-}" ]; then set -- "$@" --model "$CADENCE_MODELE"; fi
+
+echo "cadence:debut-agent"
+code=0
+timeout --kill-after=30 "${CADENCE_DUREE_MAX_S:-10800}" vibe "$@" \
+    > /tmp/cadence/messages.json || code=$?
+echo "cadence:fin-agent $code"
+/opt/vibe/bin/python /usr/local/lib/cadence/textes-assistant.py \
+    /tmp/cadence/messages.json > /tmp/cadence/textes.json || true
+cadence_recopier "cadence:sortie" /tmp/cadence/textes.json
+cadence_recopier "cadence:export" /tmp/cadence/sortie/export.json
+exit "$code"

@@ -121,6 +121,8 @@ jobs:
       - run: uv run coverage report --include='src/cadence/passerelle/*,src/cadence/pilotage/activites_passerelle.py' --fail-under=90
       # Session 19 : couverture de l'adaptateur du moteur neutre (OpenHands) d'au moins 90 %.
       - run: uv run coverage report --include='src/cadence/adaptateurs/moteur_neutre.py' --fail-under=90
+      # Session 20 : couverture des adaptateurs de CLI d'abonnement (Vibe, Claude Code) ≥ 90 %.
+      - run: uv run coverage report --include='src/cadence/adaptateurs/conteneur.py,src/cadence/adaptateurs/cli_abonnement.py,src/cadence/adaptateurs/vibe.py,src/cadence/adaptateurs/claude_code.py' --fail-under=90
       - name: Publier le rapport JUnit (artefact `junit`)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

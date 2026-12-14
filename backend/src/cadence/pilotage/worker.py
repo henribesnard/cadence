@@ -17,6 +17,9 @@ from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
+from cadence.adaptateurs.claude_code import AdaptateurClaudeCode
+from cadence.adaptateurs.cli_abonnement import JetonAbonnement, ParametresCli
+from cadence.adaptateurs.conteneur import FournisseurAccesDepot
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.moteur_neutre import (
     AdaptateurMoteurNeutre,
@@ -24,6 +27,7 @@ from cadence.adaptateurs.moteur_neutre import (
     acces_github,
 )
 from cadence.adaptateurs.simule import AdaptateurSimule
+from cadence.adaptateurs.vibe import AdaptateurVibe
 from cadence.bac_a_sable.configuration import charger_configuration_bac_a_sable
 from cadence.bac_a_sable.runner import Runner
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
@@ -140,11 +144,9 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
     return depots
 
 
-def adaptateur_moteur_neutre(configuration: Configuration) -> AdaptateurMoteurNeutre:
-    """Moteur neutre OpenHands (session 19) : runner du bac à sable, passerelle LLM et
-    jetons de l'App « Agents » limités au dépôt de la passe."""
-    assert configuration.moteur_neutre_actif  # noqa: S101 (vérifié par l'appelant)
-    assert configuration.passerelle_sel_cles is not None  # noqa: S101
+def acces_agents(configuration: Configuration) -> FournisseurAccesDepot:
+    """Accès des passes au dépôt : jeton d'installation de l'App « Agents », limité au dépôt
+    de la passe (session 14), posé par le proxy de sortie."""
     assert configuration.github_agents_private_key is not None  # noqa: S101
     identite = IdentiteApp(
         app_id=configuration.github_agents_app_id or 0,
@@ -156,6 +158,14 @@ def adaptateur_moteur_neutre(configuration: Configuration) -> AdaptateurMoteurNe
     async def jeton(depot: str) -> tuple[str, object]:
         return await jeton_installation(identite, depot, base_url=configuration.github_api_url)
 
+    return acces_github(jeton)
+
+
+def adaptateur_moteur_neutre(configuration: Configuration) -> AdaptateurMoteurNeutre:
+    """Moteur neutre OpenHands (session 19) : runner du bac à sable, passerelle LLM et
+    jetons de l'App « Agents » limités au dépôt de la passe."""
+    assert configuration.moteur_neutre_actif  # noqa: S101 (vérifié par l'appelant)
+    assert configuration.passerelle_sel_cles is not None  # noqa: S101
     return AdaptateurMoteurNeutre(
         Runner(charger_configuration_bac_a_sable()),
         ParametresMoteurNeutre(
@@ -164,8 +174,42 @@ def adaptateur_moteur_neutre(configuration: Configuration) -> AdaptateurMoteurNe
             sel_cles=configuration.passerelle_sel_cles,
             auteur_git=configuration.moteur_neutre_auteur_git,
         ),
-        acces_github(jeton),
+        acces_agents(configuration),
     )
+
+
+def adaptateurs_abonnement(configuration: Configuration) -> list[AdaptateurAgent]:
+    """Adaptateurs de CLI d'abonnement configurés (session 20).
+
+    C'est le seul endroit où un jeton d'abonnement quitte la configuration : il est remis,
+    lié à son nom, au seul adaptateur de sa CLI officielle (`JetonAbonnement`).
+    """
+    adaptateurs: list[AdaptateurAgent] = []
+    if configuration.vibe_actif and configuration.vibe_cle is not None:
+        adaptateurs.append(
+            AdaptateurVibe(
+                Runner(charger_configuration_bac_a_sable()),
+                ParametresCli(
+                    image=configuration.vibe_image or "",
+                    auteur_git=configuration.moteur_neutre_auteur_git,
+                ),
+                JetonAbonnement(AdaptateurVibe.nom, configuration.vibe_cle),
+                acces_agents(configuration),
+            )
+        )
+    if configuration.claude_code_actif and configuration.claude_code_jeton is not None:
+        adaptateurs.append(
+            AdaptateurClaudeCode(
+                Runner(charger_configuration_bac_a_sable()),
+                ParametresCli(
+                    image=configuration.claude_code_image or "",
+                    auteur_git=configuration.moteur_neutre_auteur_git,
+                ),
+                JetonAbonnement(AdaptateurClaudeCode.nom, configuration.claude_code_jeton),
+                acces_agents(configuration),
+            )
+        )
+    return adaptateurs
 
 
 def parametres_controles(configuration: Configuration) -> ParametresControles:
@@ -207,7 +251,8 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
     # L'adaptateur `simule` pousse dans un faux dépôt en mémoire du processus ; le moteur
-    # neutre OpenHands (session 19) s'ajoute quand il est configuré. Avec une App
+    # neutre OpenHands (session 19) et les CLI d'abonnement Vibe et Claude Code (session 20)
+    # s'ajoutent quand ils sont configurés. Avec une App
     # « Orchestrateur » configurée, les activités de dépôt, la réception des webhooks et la
     # réconciliation passent par GitHub (session 14).
     fabrique = fabrique_de_sessions(moteur)
@@ -244,6 +289,8 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     adaptateurs: dict[str, AdaptateurAgent] = {AdaptateurSimule.nom: AdaptateurSimule(depot)}
     if configuration.moteur_neutre_actif:
         adaptateurs[AdaptateurMoteurNeutre.nom] = adaptateur_moteur_neutre(configuration)
+    for adaptateur in adaptateurs_abonnement(configuration):
+        adaptateurs[adaptateur.nom] = adaptateur
     activites = activites_du_pilotage(
         fabrique,
         depots,

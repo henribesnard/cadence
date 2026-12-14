@@ -9,6 +9,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from cadence.domaine.budgets import (
+    DELAI_REPRISE_QUOTA,
+    SEUILS_DEFAUT,
+    UNITE_QUOTA_EPUISE,
     Acces,
     BudgetInvalide,
     CoutPasse,
@@ -20,10 +23,12 @@ from cadence.domaine.budgets import (
     LimiteQuota,
     Perimetre,
     PlafondsProjet,
+    SignalementQuota,
     SourceEstimation,
     TarifModele,
     TypeAcces,
     acces_du_modele,
+    acces_epuises,
     cout_jetons,
     debut_fenetre,
     enveloppe_bloquante,
@@ -485,3 +490,63 @@ def test_ordonnancement_sans_estimation_aucun_lancement() -> None:
     assert decision.lancements == ("3",)
     assert decision.a_estimer == ("1",)
     assert decision.budget_insuffisant == ("2",)
+
+
+# --- Quota épuisé signalé par une CLI d'abonnement (session 20) ------------------------
+
+
+def test_quota_epuise_bloque_l_acces_jusqu_a_la_reprise() -> None:
+    plafonds = PlafondsProjet(acces=(CLE, VIBE))
+    reprise = MAINTENANT + timedelta(hours=3)
+    signal = SignalementQuota("vibe", MAINTENANT - timedelta(minutes=5), reprise, "limite")
+    liste = enveloppes(plafonds, [], MAINTENANT, PARIS, [signal])
+    [epuise] = [e for e in liste if e.perimetre is Perimetre.QUOTA_EPUISE]
+    assert epuise.atteinte and epuise.acces == "vibe"
+    assert epuise.periode == "jusqu'au 2026-12-15T15:00Z"
+    assert epuise.unite == UNITE_QUOTA_EPUISE
+    assert enveloppe_bloquante(liste, "vibe", D(0)) is epuise
+    assert enveloppe_bloquante(liste, "mistral-studio", D(0)) is None
+    assert acces_epuises(liste) == frozenset({"vibe"})
+    # Échu : plus d'enveloppe.
+    apres = enveloppes(plafonds, [], reprise + timedelta(seconds=1), PARIS, [signal])
+    assert acces_epuises(apres) == frozenset()
+
+
+def test_quota_epuise_sans_reprise_delai_par_defaut() -> None:
+    signal = SignalementQuota("vibe", MAINTENANT)
+    assert signal.fin == MAINTENANT + DELAI_REPRISE_QUOTA
+    # Une reprise antérieure au signalement est ignorée.
+    assert SignalementQuota("vibe", MAINTENANT, MAINTENANT - timedelta(hours=1)).fin == (
+        MAINTENANT + DELAI_REPRISE_QUOTA
+    )
+    plafonds = PlafondsProjet(acces=(CLE, VIBE))
+    pendant = enveloppes(plafonds, [], MAINTENANT + timedelta(minutes=59), PARIS, [signal])
+    assert acces_epuises(pendant) == frozenset({"vibe"})
+    # Un signalement d'un accès inconnu du projet est sans effet.
+    autre = SignalementQuota("inconnu", MAINTENANT)
+    assert acces_epuises(enveloppes(plafonds, [], MAINTENANT, PARIS, [autre])) == frozenset()
+
+
+def test_quota_epuise_une_seule_escalade_par_signalement() -> None:
+    plafonds = PlafondsProjet(acces=(CLE, VIBE))
+    signal = SignalementQuota("vibe", MAINTENANT)
+    liste = enveloppes(plafonds, [], MAINTENANT, PARIS, [signal])
+    franchis = [f for f in seuils_franchis(liste, SEUILS_DEFAUT) if f.enveloppe.acces == "vibe"]
+    [franchi] = franchis
+    assert franchi.seuil == D(100)
+    texte = texte_escalade(franchi, liste, plafonds.acces, MAINTENANT, PARIS)
+    assert texte.question == "Quota de l'abonnement « vibe » épuisé : que faire ?"
+    assert "signalé un quota épuisé" in texte.contexte
+    assert texte.options == (
+        "Attendre la reprise de l'abonnement (jusqu'au 2026-12-15T13:00Z, heure UTC)",
+        "Basculer sur un autre accès (mistral-studio)",
+        "Ne rien changer : les lancements restent suspendus sur ce périmètre",
+    )
+    assert texte.recommandation == texte.options[1]
+    assert texte.bloque.startswith("Aucune nouvelle passe ne démarre sur l'accès « vibe »")
+    # Un nouveau signalement (autre reprise) a une nouvelle clé : une nouvelle escalade.
+    plus_tard = SignalementQuota("vibe", MAINTENANT + timedelta(hours=2))
+    autre = enveloppes(plafonds, [], MAINTENANT + timedelta(hours=2), PARIS, [plus_tard])
+    assert {e.cle for e in autre if e.acces == "vibe"} != {
+        e.cle for e in liste if e.acces == "vibe"
+    }

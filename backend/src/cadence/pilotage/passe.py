@@ -452,6 +452,11 @@ class PasseWorkflow:
                 adaptateur=entree.adaptateur,
                 cout_eur=cout,
                 mesure=mesure,
+                quota_evenement_id=(
+                    self._nouvel_id()
+                    if resultat is not None and resultat.quota_epuise is not None
+                    else None
+                ),
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
