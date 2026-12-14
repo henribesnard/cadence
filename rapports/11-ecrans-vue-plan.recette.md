@@ -124,3 +124,79 @@ Non fusionnable en l'état. Le temps réel, l'accessibilité et la fidélité au
 ## Prochaine étape
 
 Session de correction sur la même branche (`docs/PROCESSUS.md` §6) pour D1, et R1 si possible, puis recette n° 2 par un autre agent.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/11-ecrans-vue-plan.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1) |
+| Date | 2026-12-14 |
+| Agent | Claude Code, session distincte du développement et de la correction |
+| Environnement | `CLOUD` (Docker lancé à la main : `dockerd` en arrière-plan) |
+| Secrets utilisés | aucun |
+| Branche | `session/11-ecrans-vue-plan` |
+| PR | #20 |
+| Commit recetté | `edfa614` (dernier commit de code de la PR) |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la session
+
+D1 est corrigé et vérifié en coupant puis en relançant réellement l'API, page ouverte et au rechargement. R1, R3 et R4 sont traitées. Il n'y a aucune régression. R2, R5 et R6 sont acceptées comme suites.
+
+### Commandes rejouées
+
+```bash
+cd backend && uv sync --frozen && make infra-up && make migrer
+uv run ruff check . && uv run ruff format --check .   # propre
+uv run mypy && uv run lint-imports                     # propre, 1 contrat tenu
+uv run pytest --ignore=tests/integration               # 1031 réussis
+uv run pytest tests/integration/api tests/integration/test_demo.py tests/integration/test_migrations.py   # 54 réussis
+cd ../web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck   # propres
+pnpm test                                              # Vitest 84/84
+pnpm build                                             # OK
+pnpm test:e2e --trace off                              # maquettes 59/59
+pnpm test:e2e:api --trace off                          # API réelle 26/26, dont 3-coupure.spec.ts (2 tests)
+```
+
+La correction ne touche côté backend qu'à l'utilitaire de test `tests/aides/serveur_e2e.py` (nouvelle commande `escalade`, qui passe par l'activité `creer_escalade`). Les tests d'intégration du pilotage, des contrôles et du bac à sable ne sont pas rejouables ici (voir la recette n° 1) ; ils sont verts dans le job CI `integration` sur `edfa614`. CI 7/7 verte.
+
+### Vérification de D1 par la recette
+
+L'essai est fait avec le script Playwright de la recette, hors dépôt. Le backend de test est arrêté puis relancé réellement (arrêt du processus), derrière le build `VITE_API_URL=/api` servi par `vite preview`.
+
+| Essai | Résultat |
+| --- | --- |
+| Page ouverte, API arrêtée | ✅ Bandeau « **Connexion au serveur perdue.** Reconnexion en cours… Les informations affichées peuvent ne plus être à jour. » après 8,3 s (sonde `/sante` toutes les 10 s). Il est annoncé par `role="status"` et reste affiché pendant la navigation interne (Plan) |
+| API relancée | ✅ « **Connexion rétablie.** Les informations sont à jour. » 2,8 s après la relance, puis le bandeau s'efface (vide 5 s plus tard). La page n'a pas été rechargée (marque `window` conservée). Le flux SSE est rouvert : une transition faite ensuite côté serveur apparaît en direct |
+| Rechargement avec l'API arrêtée | ✅ Écran « **Cadence ne répond pas** » en français, dans le cadre de l'application, avec un bouton « Réessayer ». Aucun texte anglais (« Something went wrong » absent du DOM). « Réessayer » sans API reste proprement sur cet écran |
+| API relancée après le rechargement | ✅ Reprise automatique en 6,3 s sur la vue d'ensemble, sans action |
+| 390 px | ✅ Bandeau lisible, aucun débordement horizontal, « rétablie » affiché au retour |
+| axe-core (WCAG A et AA) | ✅ 0 violation : bandeau en clair et en sombre, écran d'erreur en clair et en sombre |
+| Non-régression du mode maquettes (`?erreur=1`) | ✅ Écran d'erreur de la maquette (« Impossible de charger ces données… Réessayer »), sans bandeau hors ligne. La suite maquettes passe à 59/59 |
+
+Mécanismes employés : l'`onlineManager` de TanStack Query, l'`errorComponent` de TanStack Router et la reconnexion native d'`EventSource`. Ce sont les briques déjà retenues : rien de maison (règle « Ne pas réinventer »).
+
+### Réserves de la recette n° 1
+
+| Réserve | Suite donnée | Jugement |
+| --- | --- | --- |
+| R1 test d'escalade sans escalade | Traitée : le test crée une escalade par l'activité du pilotage et vérifie « Ce qui vous attend » et « 2 en attente » | ✅ Levée |
+| R2 « Répondre » mène à l'écran « à venir » | Reportée à S-12 | Acceptée : l'écran de réponse relève de S-12 |
+| R3 « session 12 » dans le texte | Traitée : « Il sera disponible dans une prochaine version de Cadence » | ✅ Levée |
+| R4 fournisseur affiché comme agent | Traitée : libellé tiré de l'adaptateur (« Agent simulé », « Moteur neutre », « CLI sur abonnement ») | ✅ Levée |
+| R5 une requête par session | Reportée (évolution de l'API) | Acceptée en suite |
+| R6 Temporal et GitHub remplacés dans le backend de test | Reportée (S-24, S-26) | Acceptée |
+
+### Checklist commune
+
+Inchangée par rapport à la recette n° 1 (tout ✅), à un point près : les écrans respectent maintenant aussi `docs/DESIGN.md` pour l'état d'erreur. Aucun test désactivé. Aucun secret : gitleaks est vert. La PR ne touche ni `ROADMAP.md` ni le bloc d'état du `README.md`.
+
+### Nouvelles réserves (mineures)
+
+- **R7** : le bandeau apparaît jusqu'à environ 10 s après la coupure, selon l'intervalle de la sonde. C'est acceptable pour un tableau de bord ; à raccourcir si besoin.
+- **R8** : le bandeau, fixé en bas de l'écran, recouvre un peu de contenu à 390 px tant que dure la coupure. C'est acceptable pour un message temporaire.
+
+### Conclusion
+
+Fusionnable : tous les critères bloquants passent, D1 est corrigé et vérifié, et la CI est verte. Il reste des réserves mineures (R2, R5 à R8) en suites.
