@@ -39,7 +39,7 @@ Terminé et prêt pour la recette ; essai réel non fait (jalon H03 non levé), 
 | Les deux adaptateurs passent les tests sur CLI simulées (succès, échec, quota épuisé, délai) | ✅ | `uv run pytest tests/integration/cli_abonnement` : 8 réussis (2 CLI × 4 scénarios), vrai runner et vrai proxy ; plus `tests/unitaires/adaptateurs/test_cli_abonnement.py` |
 | Le conteneur ne contient jamais la vraie valeur du jeton (test) | ✅ | `test_delai_et_conteneur_sans_le_vrai_jeton` lit l'environnement du conteneur pendant la passe (valeur factice seulement, pas d'`ANTHROPIC_API_KEY`) ; `test_succes_et_jeton_pose_par_le_proxy` : le faux fournisseur reçoit le vrai jeton, le simulateur ne voit qu'une valeur factice ; aucun journal ni motif ne contient le jeton (tous les scénarios) |
 | Si H03 : une session de référence réussie avec Vibe, consignée avec l'enveloppe consommée | ❌ non applicable | H03 non levé : non vérifié |
-| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | voir la PR | CI de la PR ; valeurs d'essai sans forme de vrai jeton |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure | ✅ | #23 : 7 jobs verts (1342 tests, couverture totale 98 %, nouveaux adaptateurs 98 %, gitleaks sans fuite) ; valeurs d'essai de faible entropie, sans forme de vrai jeton |
 
 ## Écarts par rapport au prompt de session
 
@@ -59,7 +59,7 @@ Terminé et prêt pour la recette ; essai réel non fait (jalon H03 non levé), 
 ## Problèmes rencontrés
 
 - Docker Hub a répondu 429 (limite de téléchargement) pendant une partie de la session ; les images ont été construites quand il a de nouveau répondu. Dans l'environnement cloud, construction depuis une copie temporaire qui fait confiance à l'autorité de l'environnement (`docs/DEVELOPPEMENT.md`), Dockerfiles inchangés.
-- `test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil` (S-08) échoue en local par délai, **à l'identique sur `main` sans les changements de cette session** : à suivre par la CI.
+- `test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil` (S-08) échoue en local par délai, **à l'identique sur `main` sans les changements de cette session** ; il passe en CI (#23) : propre à l'environnement local.
 - **Faux positif `gitleaks`** sur #22 : deux valeurs d'essai de jetons (`essai-abonnement-…-0001`) dans `tests/aides/cli_abonnement.py`, règle `generic-api-key`, commit intermédiaire `dda22db`. Valeurs remplacées par des valeurs de faible entropie (`ac4b49d`) ; `gitleaks` analysant tout l'historique du commit testé, le contenu est repris en un seul commit sur `session/20-adaptateurs-abonnement-v2` (#23), #22 fermée, sans exception ni réécriture d'historique (comme S-07 et S-09). Vérifié avec gitleaks 8.30.1 : aucune fuite sur l'arbre ni sur l'historique de la nouvelle branche.
 - Redémarrage du worker de la session en cours de route : travail déjà sur disque, poussé aussitôt.
 
