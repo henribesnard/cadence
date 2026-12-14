@@ -307,6 +307,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 10:30 | Développement | Claude Code / CLOUD | 34ee4f4, f92f133, 1eae6b0, #23 (remplace #22) | terminée | Adaptateurs `vibe` (Vibe 3.2.3) et `claude_code` (Claude Code 2.1.346), CLI officielles non modifiées dans le bac à sable : jeton lié à son adaptateur, posé par le proxy vers le seul domaine officiel (valeur factice dans le conteneur) ; socle commun extrait du moteur neutre ; quota épuisé → journal `acces.quota_epuise` → accès bloqué jusqu'à la reprise avec escalade (bascule), `acces_epuises()` pour S-21 ; images `passe-vibe`, `passe-claude-code` ; ADR 0017. Options vérifiées à la source, erreurs de quota constatées avec les vraies CLI. 8 tests d'intégration sur CLI simulées (succès, échec, quota, délai), CI 7/7 (1342 tests, couverture 98 %). #22 fermée : faux positif gitleaks sur un commit intermédiaire, repris en un commit sans exception ni réécriture. H03 non levé : essai réel non vérifié. | [rapport](rapports/20-adaptateurs-abonnement.md) |
+| 1 | 2026-12-14 13:59 | Recette n° 1 | Claude Code / CLOUD | #23 | en cours | Recette de la PR #23 en cours. | [rapport](rapports/20-adaptateurs-abonnement.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
