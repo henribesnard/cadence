@@ -86,6 +86,19 @@ class EntreeProjet:
 
 
 @dataclass(frozen=True)
+class ContexteChoix:
+    """Entrées de la sélection du modèle tenues par `SessionWorkflow` (session 21)."""
+
+    developpeurs: tuple[str, ...] = ()
+    """Modèles qui ont développé ou corrigé la session, triés (RG-02)."""
+    precedent: str | None = None
+    changer: bool = False
+    """RG-06 : deux échecs techniques consécutifs, changer de modèle."""
+    echecs_consecutifs: int = 0
+    recettes_refusees: int = 0
+
+
+@dataclass(frozen=True)
 class VueSession:
     """Ce qu'une session rapporte au projet après chaque événement traité."""
 
@@ -96,8 +109,9 @@ class VueSession:
     cout_eur: Decimal = Decimal(0)
     prochaine_passe: TypePasse | None = None
     """Type de la passe qu'un créneau lancerait (estimation avant lancement, § 3.9)."""
-    agent_prevu: str | None = None
-    """Agent (modèle) qu'elle utiliserait : il détermine l'accès consommé et l'estimation."""
+    contexte_choix: ContexteChoix | None = None
+    """Ce que la sélection du modèle de cette passe doit savoir de la session (session 21) :
+    le projet en tire le modèle prévu, donc l'accès consommé et l'estimation."""
 
 
 @dataclass(frozen=True)
@@ -527,7 +541,8 @@ class Prevision:
 
     numero: str
     type_passe: TypePasse
-    agent: str | None
+    contexte: ContexteChoix = field(default_factory=ContexteChoix)
+    """Entrées de la sélection : le modèle prévu en découle (`choisir_modele`, session 21)."""
 
 
 @dataclass(frozen=True)
@@ -537,6 +552,8 @@ class LectureBudget:
     maintenant: datetime
     fuseau: str
     previsions: tuple[Prevision, ...] = ()
+    adaptateur_projet: str = "simule"
+    """Catalogue de la sélection : agents simulés (`simule`) ou catalogue de l'organisation."""
 
 
 @dataclass(frozen=True)
@@ -560,6 +577,8 @@ class EtatBudget:
     (type, modèle) pour laquelle il a été calculé."""
     acces_des_sessions: dict[str, str] = field(default_factory=dict)
     """Accès consommé par la prochaine passe, par numéro de session (absent : aucun)."""
+    modeles_prevus: dict[str, str | None] = field(default_factory=dict)
+    """Modèle prévu pour la prochaine passe, par numéro de session (`None` : aucun candidat)."""
     alertes: tuple[AlerteBudget, ...] = ()
     retablis: tuple[str, ...] = ()
 
@@ -683,11 +702,7 @@ class DemandeSelection:
     adaptateur_projet: str = "simule"
     """`simule` : catalogue des agents simulés (tests, démonstration) ; sinon le catalogue
     de l'organisation (table `agent`)."""
-    developpeurs: tuple[str, ...] = ()
-    precedent: str | None = None
-    changer: bool = False
-    echecs_consecutifs: int = 0
-    recettes_refusees: int = 0
+    contexte: ContexteChoix = field(default_factory=ContexteChoix)
 
 
 @dataclass(frozen=True)

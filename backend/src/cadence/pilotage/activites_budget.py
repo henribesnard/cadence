@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -51,7 +51,14 @@ from cadence.domaine.etats.modele import TypePasse
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
-from cadence.pilotage.types import AlerteBudget, EtatBudget, LectureBudget
+from cadence.pilotage.types import (
+    AlerteBudget,
+    ChoixModele,
+    DemandeSelection,
+    EtatBudget,
+    LectureBudget,
+    Prevision,
+)
 
 EVENEMENT_SEUIL_FRANCHI = "budget.seuil_franchi"
 EVENEMENT_SEUIL_RETABLI = "budget.seuil_retabli"
@@ -133,6 +140,14 @@ class DonneesBudget:
     signales: frozenset[str]
 
 
+class Selection(Protocol):
+    """Sélection du modèle prévu d'une session (`ActivitesSelection`, session 21)."""
+
+    async def prevoir(
+        self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
+    ) -> ChoixModele: ...
+
+
 class ActivitesBudget:
     def __init__(
         self,
@@ -143,6 +158,8 @@ class ActivitesBudget:
         self.fabrique = fabrique
         self.grille = grille
         self.secrets = tuple(secrets)
+        self.selection: Selection | None = None
+        """Posée par `ActivitesSelection` ; sans elle, aucune passe n'a de modèle prévu."""
 
     def _masquer(self, texte: str) -> str:
         return masquer(texte, self.secrets)
@@ -235,15 +252,18 @@ class ActivitesBudget:
         liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau, signalements)
         estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
+        modeles_prevus: dict[str, str | None] = {}
         for prevision in lecture.previsions:
+            modele = await self._modele_prevu(lecture, prevision, donnees, liste)
+            modeles_prevus[prevision.numero] = modele
             estimations[prevision.numero] = estimer(
                 prevision.type_passe,
-                prevision.agent,
+                modele,
                 historique,
-                self.grille.defaut_du_modele(prevision.agent),
+                self.grille.defaut_du_modele(modele),
                 self.grille.cout_defaut_passe_eur,
             )
-            acces = acces_du_modele(prevision.agent, plafonds.acces)
+            acces = acces_du_modele(modele, plafonds.acces)
             if acces is not None:
                 acces_des_sessions[prevision.numero] = acces.nom
         franchis = seuils_franchis(liste, plafonds.seuils)
@@ -284,9 +304,37 @@ class ActivitesBudget:
             plafond_passe_eur=plafonds.passe_eur,
             estimations=estimations,
             acces_des_sessions=acces_des_sessions,
+            modeles_prevus=modeles_prevus,
             alertes=alertes,
             retablis=tuple(sorted(signales - courants)),
         )
+
+    async def _modele_prevu(
+        self,
+        lecture: LectureBudget,
+        prevision: Prevision,
+        donnees: DonneesBudget,
+        liste: Sequence[Enveloppe],
+    ) -> str | None:
+        """Modèle que la sélection prendrait pour la prochaine passe (même règle qu'au
+        lancement) : il fixe l'accès consommé et l'estimation (§ 3.9)."""
+        if self.selection is None:
+            return None
+        choix = await self.selection.prevoir(
+            DemandeSelection(
+                projet_id=lecture.projet_id,
+                organisation_id=lecture.organisation_id,
+                session_numero=prevision.numero,
+                type_passe=prevision.type_passe,
+                instant=lecture.maintenant,
+                fuseau=lecture.fuseau,
+                adaptateur_projet=lecture.adaptateur_projet,
+                contexte=prevision.contexte,
+            ),
+            donnees,
+            liste,
+        )
+        return choix.modele
 
     def _alerte(
         self,

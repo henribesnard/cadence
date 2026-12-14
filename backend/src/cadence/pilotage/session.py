@@ -18,6 +18,7 @@ non prévue crée une escalade technique : jamais de passage silencieux (`spec` 
 
 import asyncio
 import contextlib
+import dataclasses
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -83,6 +84,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
         ChoixModele,
+        ContexteChoix,
         DecisionConsignee,
         DemandeFusion,
         DemandeSelection,
@@ -150,8 +152,6 @@ class SessionWorkflow:
         """Plafond de la prochaine passe, reçu avec le créneau (`spec` § 4.4)."""
         self._marge: Decimal | None = None
         """Marge de l'enveloppe la plus serrée au dernier créneau (budget de la clé, S-17)."""
-        self._prevu: ChoixModele | None = None
-        """Modèle que prendrait la prochaine passe (estimation et accès côté projet)."""
         self._choix: ChoixModele | None = None
         """Choix fait pour le créneau en cours de traitement (lancement ou escalade)."""
 
@@ -199,9 +199,18 @@ class SessionWorkflow:
             nb_passes=self._nb_passes,
             cout_eur=self._cout,
             prochaine_passe=prochaine,
-            agent_prevu=(
-                self._prevu.modele if prochaine is not None and self._prevu is not None else None
-            ),
+            contexte_choix=self._contexte_choix() if prochaine is not None else None,
+        )
+
+    def _contexte_choix(self) -> ContexteChoix:
+        """Ce que la sélection du modèle doit savoir de la session (RG-02, RG-06)."""
+        echecs = self._session.echecs_consecutifs
+        return ContexteChoix(
+            developpeurs=tuple(sorted(self._agents_ayant_touche)),
+            precedent=self._passe_precedente_agent,
+            changer=echecs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
+            echecs_consecutifs=echecs,
+            recettes_refusees=self._session.nb_recettes_refusees,
         )
 
     @workflow.query(name="historique")
@@ -314,7 +323,6 @@ class SessionWorkflow:
             await self._activite("actualiser_niveaux", self._entree.organisation_id)
         if resultat.transition.endswith("/en-attente"):
             self._rappels.append(asyncio.create_task(self._rappel_fusion()))
-        await self._actualiser_prevu()
         await self._notifier()
 
     # --- Sélection du modèle (session 21) ----------------------------------------------
@@ -332,11 +340,7 @@ class SessionWorkflow:
                 instant=workflow.now(),
                 fuseau=entree.reglages.fuseau,
                 adaptateur_projet=entree.adaptateur,
-                developpeurs=tuple(sorted(self._agents_ayant_touche)),
-                precedent=self._passe_precedente_agent,
-                changer=changer,
-                echecs_consecutifs=self._session.echecs_consecutifs,
-                recettes_refusees=self._session.nb_recettes_refusees,
+                contexte=dataclasses.replace(self._contexte_choix(), changer=changer),
             ),
             result_type=ChoixModele,
         )
@@ -369,15 +373,6 @@ class SessionWorkflow:
                 return AucunModele(self._choix.justification)
             return evenement
         return evenement
-
-    async def _actualiser_prevu(self) -> None:
-        """Modèle de la prochaine passe, pour l'estimation et l'accès côté projet (§ 3.9)."""
-        prochaine = type_prochaine_passe(self._session)
-        if prochaine is None or self._session.passe_en_cours is not None:
-            self._prevu = None
-            return
-        changer = self._session.echecs_consecutifs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
-        self._prevu = await self._choisir(prochaine, changer)
 
     async def _escalader_aucun_modele(self) -> None:
         choix = self._choix

@@ -13,6 +13,7 @@ budget. On évite ainsi deux escalades pour la même cause, et la reprise reste 
 """
 
 import uuid
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
 from cadence.catalogue.niveaux import actualiser_niveaux
-from cadence.domaine.budgets import GrilleTarifaire, enveloppes
+from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, enveloppes
 from cadence.domaine.selection import (
     AucunCandidat,
     Choix,
@@ -35,7 +36,7 @@ from cadence.domaine.selection import (
     texte_aucun_candidat,
 )
 from cadence.persistance.modeles import Agent, Session
-from cadence.pilotage.activites_budget import ActivitesBudget
+from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import ChoixModele, DemandeSelection, EcartModele
 
@@ -112,6 +113,7 @@ class ActivitesSelection:
         self.fabrique = fabrique
         self.grille = grille
         self.budget = budget
+        budget.selection = self
 
     async def _catalogue_et_session(
         self, demande: DemandeSelection
@@ -143,7 +145,7 @@ class ActivitesSelection:
 
     @activity.defn(name="choisir_modele")
     async def choisir_modele(self, demande: DemandeSelection) -> ChoixModele:
-        catalogue, complexite, impose = await self._catalogue_et_session(demande)
+        """Choix au lancement d'une passe : budget relu à l'instant du choix."""
         donnees = await self.budget.lire(
             demande.organisation_id, demande.projet_id, demande.instant
         )
@@ -154,20 +156,29 @@ class ActivitesSelection:
             ZoneInfo(demande.fuseau),
             donnees.signalements,
         )
+        return await self.prevoir(demande, donnees, liste)
+
+    async def prevoir(
+        self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
+    ) -> ChoixModele:
+        """Choix d'après un état du budget déjà lu (aussi utilisé par `etat_budget` pour le
+        modèle prévu de chaque session, sans seconde lecture du budget)."""
+        catalogue, complexite, impose = await self._catalogue_et_session(demande)
+        contexte_session = demande.contexte
         demande_choix = DemandeChoix(
             role=role_de(demande.type_passe),
             complexite=complexite,
             type_passe=demande.type_passe,
-            recettes_refusees=demande.recettes_refusees,
-            echecs_consecutifs=demande.echecs_consecutifs,
+            recettes_refusees=contexte_session.recettes_refusees,
+            echecs_consecutifs=contexte_session.echecs_consecutifs,
             impose=impose,
-            developpeurs=frozenset(demande.developpeurs),
-            precedent=demande.precedent,
-            changer=demande.changer,
+            developpeurs=frozenset(contexte_session.developpeurs),
+            precedent=contexte_session.precedent,
+            changer=contexte_session.changer,
         )
         contexte = ContexteBudget(
             acces=donnees.plafonds.acces,
-            enveloppes=liste,
+            enveloppes=tuple(liste),
             historique=tuple(donnees.historique),
             grille=self.grille,
         )

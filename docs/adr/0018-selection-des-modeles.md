@@ -112,4 +112,8 @@ L'écart réel ne pourra être chiffré qu'avec de vrais appels (H03) : **non v�
 
 - `pilotage.regles.choisir_agent` est conservé comme raccourci du catalogue simulé : il délègue à la règle de sélection, et ses tests sont inchangés.
 - `EntreeProjet.adaptateur` garde la valeur `simule` pour les tests et la démonstration, avec le catalogue des agents simulés. Toute autre valeur fait lire le catalogue de l'organisation, et l'adaptateur de chaque passe devient celui du modèle choisi.
-- `SessionWorkflow` appelle `choisir_modele` après chaque événement traité, pour tenir à jour le modèle prévu dont le projet tire l'estimation et l'accès. Il l'appelle aussi avant chaque lancement.
+- **Modèle prévu.** `SessionWorkflow` n'appelle `choisir_modele` qu'avant un lancement. Le modèle prévu de chaque session, dont le projet tire l'estimation et l'accès (RG-07), est calculé par l'activité `etat_budget` du tour d'ordonnancement, avec la même règle et le budget qu'elle vient de lire.
+
+  La session n'envoie au projet que les entrées de la sélection (`ContexteChoix` : développeurs, modèle précédent, changement, échecs, refus). Aucune activité ne s'intercale donc entre un événement et la notification au projet, et l'ordre d'arrivée des sessions dans un tour reste celui d'avant la session 21. Un premier essai qui appelait `choisir_modele` avant chaque notification avait fait échouer en CI `test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement`, qui dépend de cet ordre.
+
+  Une estimation n'est valable que si la prévision (type et entrées de la sélection) n'a pas changé depuis la lecture du budget.
