@@ -74,3 +74,59 @@ Terminé et prêt pour la recette.
 Lancer la recette dans une nouvelle session :
 
 > Récupère la branche de la PR #20 (`git fetch origin && git checkout session/11-ecrans-vue-plan && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/11-ecrans-vue-plan.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/11-ecrans-vue-plan.recette.md`, et fusionne la PR si tu la valides.
+
+---
+
+# Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (recette n° 1 REFUSÉE, `rapports/11-ecrans-vue-plan.recette.md`) |
+| Date | 2026-12-14 |
+| Agent | Claude Code (Opus 5.5) |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| Secrets utilisés | aucun |
+| Commit de départ | `33b514c` (rapport de recette n° 1) |
+| PR | #20 |
+
+## État à la fin de la passe
+
+Terminé et prêt pour la recette n° 2 : D1 corrigé et couvert par des tests Playwright qui arrêtent puis relancent réellement l'API ; R1, R3 et R4 traitées ; R2, R5 et R6 justifiées en suites.
+
+## D1 — API injoignable (bloquant)
+
+Tout repose sur les mécanismes existants de TanStack Query et de TanStack Router, sans boucle de relance écrite à la main :
+
+- **`onlineManager` de TanStack Query** (`web/src/donnees/serveur.ts`) : une requête, une action ou le flux SSE qui échoue faute de réponse (`estInjoignable` : coupure réseau, ou 502, 503, 504 d'un relais) passe l'application hors ligne. TanStack Query suspend alors les lectures ; au retour, il relit les requêtes affichées (`refetchOnReconnect`).
+- **Sonde `GET /sante`**, une requête TanStack Query (`refetchInterval` : 10 s en ligne, 3 s hors ligne). Elle détecte l'arrêt de l'API même quand le relais garde ouvert un flux SSE devenu muet (constaté avec Vite), et elle remet l'application en ligne au retour de l'API.
+- **Bandeau** (`web/src/coquille/etat-serveur.tsx`) : « Connexion au serveur perdue. Reconnexion en cours… Les informations affichées peuvent ne plus être à jour. », puis « Connexion rétablie » pendant 4 s. Il est discret (en bas de l'écran, jetons `etat-alerte` et `etat-succes`), annoncé par `role="status"`, ne prend pas le focus et ne repose pas sur la couleur seule (icône et texte).
+- **Flux SSE** : il est rouvert à chaque retour en ligne. Le navigateur l'abandonne quand le relais répond 502, et un relais peut aussi le garder ouvert sans API derrière. La réouverture invalide tout le projet : rien n'est perdu entre-temps.
+- **TanStack Router** : `errorComponent` à la racine et `defaultErrorComponent` pour chaque route (`web/src/ecrans/erreur-route.tsx`), en français. L'écran s'intitule « Cadence ne répond pas » (ou « Une erreur est survenue ») et propose un bouton « Réessayer » (`router.invalidate`). Il se rétablit seul quand la sonde retrouve l'API. `defaultPendingComponent` affiche « Chargement de Cadence… ». La garde (`exigerConnexion`) signale l'injoignabilité. Sa requête n'est jamais suspendue hors ligne (`networkMode: "always"`, sans relance) : sinon la garde attendrait sans fin.
+- **Tests** : `web/e2e-api/3-coupure.spec.ts`, avec une vraie coupure de l'API par `pkill`, puis sa relance sur la même base :
+  - page ouverte : bandeau, axe-core en clair et en sombre, retour, « Connexion rétablie », puis une transition côté serveur reçue en direct, sans rechargement ;
+  - rechargement avec l'API arrêtée : écran en français, sans « Something went wrong », axe-core ; « Réessayer » sans plantage ; reprise d'elle-même au retour de l'API.
+  
+  Tests unitaires pour `estInjoignable`, l'`onlineManager` et le bandeau.
+
+## Réserves
+
+| Réserve | Suite donnée |
+| --- | --- |
+| R1 : le test « escalade créée côté serveur » ne crée pas d'escalade | **Traitée** : nouvelle commande `serveur_e2e escalade`, qui passe par l'activité `creer_escalade` du pilotage. Le test vérifie « Ce qui vous attend » et le badge « 2 en attente » |
+| R2 : « Répondre » mène à l'écran à venir | **Suite** : l'écran de réponse est le périmètre de S-12. Masquer le bouton retirerait l'action principale validée à H05 |
+| R3 : « session 12 » à l'écran | **Traitée** : « Il sera disponible dans une prochaine version de Cadence. » |
+| R4 : l'agent affiché est le fournisseur (`fictif-a`) | **Traitée** : libellé tiré de l'adaptateur, celui que nomme `passe.lancee` (« Agent simulé », « Moteur neutre », « CLI sur abonnement ») |
+| R5 : une requête par session | **Suite** : modification de l'API (sessions avec dépendances en un appel), hors périmètre |
+| R6 : Temporal et GitHub remplacés dans la pile de test | **Suite** : accepté par la recette ; parcours réel en S-24 |
+
+## Tests
+
+- Vitest : 84/84.
+- Playwright maquettes : 59/59.
+- Playwright API réelle : 26/26, dont les 2 nouveaux tests de coupure, rejoués trois fois sans échec.
+- lint, typage, ruff et mypy propres.
+
+## Non vérifié / hypothèses
+
+- Le comportement de Caddy (S-27) quand l'API est arrêtée est supposé être une réponse 502, comme Vite. La sonde couvre aussi le cas d'un flux laissé ouvert.
+- La sonde ajoute une requête `GET /sante` toutes les 10 s par onglet ouvert : charge négligeable.

@@ -47,6 +47,10 @@ export function etatConnexion(options: { frais?: boolean } = {}): Promise<EtatCo
     queryKey: CLE_ETAT_CONNEXION,
     queryFn: lireEtatConnexion,
     staleTime: options.frais ? 0 : 60_000,
+    // Garde des routes : jamais suspendue hors ligne (elle attendrait sans fin) ; l'échec va à
+    // l'écran d'erreur de la route, qui se rétablit au retour du serveur.
+    networkMode: "always",
+    retry: false,
   });
 }
 

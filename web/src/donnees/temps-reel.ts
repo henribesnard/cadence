@@ -105,9 +105,10 @@ const DELAI_REGROUPEMENT_MS = 150;
 /**
  * Ouvre le flux du projet courant (mode API seulement) et le ferme au changement de projet.
  *
- * Une coupure du flux marque le serveur injoignable (bandeau, sonde : `serveur.ts`). Le
- * navigateur se reconnecte seul tant que la coupure est réseau ; s'il abandonne (le relais a
- * répondu 502 pendant l'arrêt de l'API), le flux est rouvert dès que la sonde retrouve l'API.
+ * Une coupure du flux marque le serveur injoignable (bandeau, sonde : `serveur.ts`). Au retour
+ * en ligne, le flux est rouvert : le navigateur a pu l'abandonner (le relais a répondu 502
+ * pendant l'arrêt de l'API) ou le relais le garder ouvert sans API derrière. La réouverture
+ * invalide tout le projet (`surOuverture`) : rien de ce qui s'est passé entre-temps n'est perdu.
  */
 export function useTempsReel(projetId: string | null): void {
   const client = useQueryClient();
@@ -126,7 +127,6 @@ export function useTempsReel(projetId: string | null): void {
       for (const i of invalidations) enAttente.set(JSON.stringify(i), i);
       minuterie ??= setTimeout(vider, DELAI_REGROUPEMENT_MS);
     };
-    let abandonne = false;
     const fermer = ouvrirFlux(
       URL_API,
       projetId,
@@ -140,16 +140,15 @@ export function useTempsReel(projetId: string | null): void {
           signalerJoignable();
           planifier([{ queryKey: ["projets", projetId] }]);
         },
-        surErreur: (ferme) => {
+        surErreur: () => {
           signalerInjoignable();
-          abandonne = ferme;
         },
       },
     );
+    let horsLigne = !onlineManager.isOnline();
     const desabonner = onlineManager.subscribe((enLigne) => {
-      if (enLigne && abandonne) {
-        setGeneration((g) => g + 1);
-      }
+      if (enLigne && horsLigne) setGeneration((g) => g + 1);
+      horsLigne = !enLigne;
     });
     return () => {
       desabonner();

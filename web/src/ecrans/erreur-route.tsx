@@ -58,12 +58,6 @@ export function EcranErreurRoute({ error, reset }: ErrorComponentProps) {
             />
           )}
         </div>
-        {injoignable ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-            Nouvelle tentative toutes les quelques secondes…
-          </p>
-        ) : null}
         <Button className="w-full" onClick={reessayer} disabled={enCours}>
           <RefreshCw aria-hidden="true" className={enCours ? "animate-spin" : undefined} />
           Réessayer

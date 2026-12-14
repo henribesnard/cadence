@@ -64,6 +64,11 @@ export async function couperApi(): Promise<void> {
   await expect.poll(apiRepond, { timeout: 15_000 }).toBe(false);
 }
 
+/** Avant un test : l'API répond (relancée si un test précédent l'a laissée arrêtée). */
+export async function assurerApi(): Promise<void> {
+  if (!(await apiRepond())) await relancerApi();
+}
+
 /** Relance l'API de test sur le même port et la même base, puis attend qu'elle réponde. */
 export async function relancerApi(): Promise<void> {
   const processus = spawn(

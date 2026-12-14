@@ -3,8 +3,9 @@
  *
  * - Une requête ou le flux SSE qui échoue faute de réponse marque l'application hors ligne :
  *   TanStack Query suspend alors les lectures au lieu de les faire échouer en série.
- * - Tant qu'elle est hors ligne, une sonde (requête TanStack Query sur `GET /sante`, relancée
- *   toutes les 3 s) attend le retour de l'API ; le retour remet l'application en ligne, et
+ * - Une sonde (requête TanStack Query sur `GET /sante`) vérifie l'API toutes les 10 s : un
+ *   relais peut garder ouvert un flux SSE dont l'API s'est arrêtée, sans erreur visible.
+ *   Hors ligne, elle passe à 3 s ; le retour de l'API remet l'application en ligne, et
  *   TanStack Query relit d'elle-même les requêtes affichées (`refetchOnReconnect`).
  * - L'écouteur par défaut de l'`onlineManager` (événements `online`/`offline` du navigateur)
  *   reste actif : une coupure du réseau local produit le même affichage.
@@ -19,7 +20,8 @@ import { MODE_API, URL_API } from "./mode";
 
 const client = creerClientApi(URL_API ?? "/api");
 
-export const INTERVALLE_SONDE_MS = 3_000;
+export const INTERVALLE_SONDE_MS = 10_000;
+export const INTERVALLE_SONDE_HORS_LIGNE_MS = 3_000;
 
 export function signalerInjoignable(): void {
   onlineManager.setOnline(false);
@@ -49,16 +51,18 @@ async function sonder(): Promise<true> {
   return true;
 }
 
-/** Sonde active seulement hors ligne (mode API) ; à monter une fois, à la racine. */
+/** Sonde du serveur (mode API) ; à monter une fois, à la racine. Un échec « injoignable »
+ * passe hors ligne par le gestionnaire d'erreurs du cache (`client-requetes.ts`). */
 export function useSondeServeur(): void {
   const enLigne = useEnLigne();
   useQuery({
     queryKey: ["serveur", "sante"],
     queryFn: sonder,
-    enabled: MODE_API && !enLigne,
+    enabled: MODE_API,
     // La sonde doit justement tourner quand l'application se croit hors ligne.
     networkMode: "always",
-    refetchInterval: INTERVALLE_SONDE_MS,
+    refetchInterval: enLigne ? INTERVALLE_SONDE_MS : INTERVALLE_SONDE_HORS_LIGNE_MS,
+    refetchIntervalInBackground: true,
     retry: false,
     gcTime: 0,
     staleTime: 0,

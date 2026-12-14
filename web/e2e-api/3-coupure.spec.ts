@@ -7,6 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   analyserAccessibilite,
+  assurerApi,
   attendreEcran,
   cote_serveur,
   couperApi,
@@ -17,6 +18,10 @@ import {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
+
+test.beforeEach(async () => {
+  await assurerApi();
+});
 
 // L'API relancée par ces tests n'appartient pas à Playwright : elle est arrêtée à la fin.
 test.afterAll(async () => {
@@ -45,7 +50,7 @@ test("page ouverte : bandeau de connexion perdue, puis reprise et temps réel r�
   await expect(bandeau).toHaveCount(0);
 
   await couperApi();
-  await expect(bandeau).toBeVisible({ timeout: 15_000 });
+  await expect(bandeau).toBeVisible({ timeout: 20_000 });
   await expect(bandeau).toContainText("Les informations affichées peuvent ne plus être à jour");
   // La page reste lisible : aucune page d'erreur ne remplace les données déjà affichées.
   await expect(page.getByRole("heading", { level: 1, name: PROJET })).toBeVisible();
