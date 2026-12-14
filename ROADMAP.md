@@ -52,7 +52,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | --- | --- | --- | --- | --- | --- | --- |
 | 09 | [API REST, authentification et flux temps réel](sessions/09-api-authentification.md) | 06, 07, 08 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #18 |
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
-| 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -224,6 +224,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-07 10:28 | Mise à jour (correction n° 1) | Claude Code / CLOUD | d9297a7, 4213a2d, 5f77f6f, #5 | terminée | `main` intégrée deux fois (S-02 puis S-03) : jobs `integration` et `web` gardés, ADR web renuméroté 0005. Réserves D6 et typographie levées (données fictives cohérentes, liens de retour, espaces insécables). CI verte (6 jobs), PR fusionnable ; D1 à D5 et choix H05 laissés au porteur. | [rapport](rapports/10-design-maquettes.md) |
 | 2 | 2026-12-07 10:40 | Recette n° 2 | Claude Code / CLOUD | #5 (f5ade00), 6408dee | VALIDÉE AVEC RÉSERVES | Conflit résolu sans régression (job `integration` intact, ADR web en 0005) ; clone propre : lint, typage, 64 Vitest, build, 59 Playwright verts ; CI 6/6 verte. D6 et typographie levées ; D1 à D5 restent des suites. | [rapport](rapports/10-design-maquettes.recette.md) |
 | — | 2026-12-07 10:46 | Fusion | Claude Code / CLOUD (agent de recette) | #5 → 0a0aef9 (squash) | fusionnée | PR #5 fusionnée. H05 déjà levé ; S-11 attend encore S-09. Suites : D1 à D5 ; supprimer la branche `captures/10-design-maquettes` (H05 levé). | [rapport](rapports/10-design-maquettes.recette.md) |
+
+### S-11 — Écrans branchés : vue d'ensemble et plan
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-14 03:28 | Développement | Claude Code / CLOUD | | en cours | | [rapport](rapports/11-ecrans-vue-plan.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
