@@ -49,6 +49,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
+from cadence.adaptateurs.verification_acces import (
+    ResultatVerification,
+    VerificateurHttp,
+    Verification,
+)
 from cadence.config import Configuration
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
 from cadence.notifications.courriel import NotifieurSmtp
@@ -122,12 +127,33 @@ def preparer() -> None:
     asyncio.run(_charger(_configuration()))
 
 
+class VerificateurE2E:
+    """Test de validité des clés sans fournisseur réel (session 13), selon le préfixe de la
+    clé fictive saisie : `sk-valide…` acceptée, `sk-refusee…` refusée, sinon injoignable ;
+    un abonnement n'a pas de test (comme `VerificateurHttp`)."""
+
+    async def verifier(self, fournisseur: str, type_acces: str, valeur: str) -> Verification:
+        if type_acces != "cle_api":
+            return await VerificateurHttp().verifier(fournisseur, type_acces, valeur)
+        if valeur.startswith("sk-valide"):
+            return Verification(ResultatVerification.VALIDE, "Clé acceptée par le fournisseur.")
+        if valeur.startswith("sk-refusee"):
+            return Verification(
+                ResultatVerification.INVALIDE,
+                "Clé refusée par le fournisseur (code 401) : remplacez-la.",
+            )
+        return Verification(
+            ResultatVerification.INJOIGNABLE,
+            f"Le fournisseur « {fournisseur} » ne répond pas : réessayez plus tard.",
+        )
+
+
 def servir(port: int, tableau: str) -> None:
     configuration = _configuration(tableau)
     moteur = creer_moteur(configuration)
     fabrique = fabrique_de_sessions(moteur)
     pilote = PiloteE2E(fabrique=fabrique, organisation_id=ORGANISATION_DEMO)
-    application = application_de_test(configuration, fabrique, pilote)
+    application = application_de_test(configuration, fabrique, pilote, VerificateurE2E())
     serveur = uvicorn.Server(
         uvicorn.Config(
             application, host="127.0.0.1", port=port, root_path=RACINE_API, log_level="warning"
