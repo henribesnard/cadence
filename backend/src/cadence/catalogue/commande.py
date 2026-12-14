@@ -1,6 +1,6 @@
 """`cadence-catalogue` : construit le catalogue des modèles (table `agent`, session 21).
 
-    uv run cadence-catalogue construire [--liste fournisseur=fichier.json]
+    uv run cadence-catalogue construire [--organisation <uuid>] [--liste fournisseur=fichier.json]
     uv run cadence-catalogue evaluer --organisation <uuid> --modele <modèle>
     uv run cadence-catalogue niveaux --organisation <uuid>
 
@@ -138,6 +138,7 @@ async def _principal(arguments: Sequence[str] | None = None) -> int:
     commandes = analyseur.add_subparsers(dest="commande", required=True)
     construire_ = commandes.add_parser("construire", help="met à jour le catalogue des modèles")
     construire_.add_argument("--liste", type=lire_fichier, action="append", default=[])
+    construire_.add_argument("--organisation", type=uuid.UUID, help="une seule organisation")
     evaluer_ = commandes.add_parser("evaluer", help="évalue un modèle (sessions de référence)")
     evaluer_.add_argument("--organisation", type=uuid.UUID, required=True)
     evaluer_.add_argument("--modele", required=True)
@@ -162,6 +163,8 @@ async def _principal(arguments: Sequence[str] | None = None) -> int:
     try:
         async with fabrique_de_sessions(moteur)() as bd, httpx.AsyncClient() as client:
             for organisation_id, acces in sorted((await lire_acces(bd)).items()):
+                if options.organisation not in (None, organisation_id):
+                    continue
                 decouverts, erreurs = await listes(acces, dict(options.liste), os.environ, client)
                 plan = construire(acces, decouverts)
                 nombre = await enregistrer(bd, organisation_id, plan)
