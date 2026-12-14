@@ -9,8 +9,13 @@
  *   reprend sans perte), tout le projet est invalidé une fois : rien de ce qui s'est passé
  *   entre le premier chargement et l'ouverture du flux n'est manqué.
  */
-import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useEffect } from "react";
+import {
+  onlineManager,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import { ouvrirFlux, type EvenementLu } from "@/api/client";
 
@@ -18,6 +23,7 @@ import { EVENEMENTS_RECENTS } from "./api-reelle";
 import { versEvenement } from "./conversion";
 import { MODE_API, URL_API } from "./mode";
 import { cles } from "./requetes";
+import { signalerInjoignable, signalerJoignable } from "./serveur";
 import type { Evenement, Session } from "./types";
 
 /** Types d'événement du journal écoutés (le flux SSE les nomme ; `docs/adr/0014`). */
@@ -96,9 +102,16 @@ export function ajouterEvenement(client: QueryClient, projetId: string, brut: Ev
 
 const DELAI_REGROUPEMENT_MS = 150;
 
-/** Ouvre le flux du projet courant (mode API seulement) et le ferme au changement de projet. */
+/**
+ * Ouvre le flux du projet courant (mode API seulement) et le ferme au changement de projet.
+ *
+ * Une coupure du flux marque le serveur injoignable (bandeau, sonde : `serveur.ts`). Le
+ * navigateur se reconnecte seul tant que la coupure est réseau ; s'il abandonne (le relais a
+ * répondu 502 pendant l'arrêt de l'API), le flux est rouvert dès que la sonde retrouve l'API.
+ */
 export function useTempsReel(projetId: string | null): void {
   const client = useQueryClient();
+  const [generation, setGeneration] = useState(0);
   useEffect(() => {
     if (!MODE_API || URL_API === null || projetId === null) return;
     const enAttente = new Map<string, Invalidation>();
@@ -113,6 +126,7 @@ export function useTempsReel(projetId: string | null): void {
       for (const i of invalidations) enAttente.set(JSON.stringify(i), i);
       minuterie ??= setTimeout(vider, DELAI_REGROUPEMENT_MS);
     };
+    let abandonne = false;
     const fermer = ouvrirFlux(
       URL_API,
       projetId,
@@ -123,13 +137,24 @@ export function useTempsReel(projetId: string | null): void {
       },
       {
         surOuverture: () => {
+          signalerJoignable();
           planifier([{ queryKey: ["projets", projetId] }]);
+        },
+        surErreur: (ferme) => {
+          signalerInjoignable();
+          abandonne = ferme;
         },
       },
     );
+    const desabonner = onlineManager.subscribe((enLigne) => {
+      if (enLigne && abandonne) {
+        setGeneration((g) => g + 1);
+      }
+    });
     return () => {
+      desabonner();
       fermer();
       if (minuterie !== null) clearTimeout(minuterie);
     };
-  }, [client, projetId]);
+  }, [client, projetId, generation]);
 }

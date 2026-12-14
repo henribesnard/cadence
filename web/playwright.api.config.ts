@@ -14,8 +14,8 @@ import { defineConfig, devices } from "@playwright/test";
  * Les tests modifient la base (transitions) : ils s'exécutent dans l'ordre, un à la fois.
  */
 const PORT = 4174;
-const PORT_API = 8011;
-const BASE = `http://localhost:${PORT}`;
+export const PORT_API = 8011;
+export const BASE = `http://localhost:${PORT}`;
 const UV = process.env.UV ?? "uv";
 
 export const ETAT_CONNEXION = "e2e-api/.auth/etat.json";

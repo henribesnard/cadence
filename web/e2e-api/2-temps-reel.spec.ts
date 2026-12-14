@@ -92,6 +92,12 @@ test("l'escalade créée côté serveur et la pause suivent le flux", async ({ p
   await attendreFlux(page, () => page.goto("/"));
   await attendreEcran(page, PROJET);
   await marquer(page);
+  // Une escalade ouverte par le pilotage apparaît dans « Ce qui vous attend » et le badge.
+  cote_serveur("escalade", "06", "Faut-il proposer une liste de courses partagée ?");
+  const attente = page.getByRole("region", { name: /Ce qui vous attend/ });
+  await expect(attente).toContainText("Faut-il proposer une liste de courses partagée ?");
+  await expect(attente).toContainText("Session 06");
+  await expect(page.getByText("2 en attente").first()).toBeAttached();
   // Une action humaine (pause) consigne un événement : l'état global suit sans relecture manuelle.
   await page.getByRole("switch", { name: "Mettre le projet en pause" }).click();
   await expect(page.getByText("Projet en pause")).toBeVisible();

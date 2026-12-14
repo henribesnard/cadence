@@ -42,12 +42,21 @@ export function creerClientApi(
  * seul en renvoyant `Last-Event-ID` : l'API reprend juste après le dernier événement reçu,
  * sans perte. Rend une fonction qui ferme le flux.
  */
+/** `EventSource.CLOSED` : connexion abandonnée par le navigateur, sans nouvelle tentative. */
+const FERME = 2;
+
 export function ouvrirFlux(
   baseUrl: string,
   projetId: string,
   types: readonly string[],
   surEvenement: (evenement: EvenementLu) => void,
-  options: { depuis?: string; source?: typeof EventSource; surOuverture?: () => void } = {},
+  options: {
+    depuis?: string;
+    source?: typeof EventSource;
+    surOuverture?: () => void;
+    /** Coupure du flux ; `ferme` : le navigateur ne se reconnectera pas seul (réponse 5xx…). */
+    surErreur?: (ferme: boolean) => void;
+  } = {},
 ): () => void {
   // `baseUrl` peut porter un chemin (« /api », derrière le proxy du tableau de bord) : il est
   // conservé, contrairement à une résolution `new URL("/projets/…", baseUrl)`.
@@ -65,11 +74,17 @@ export function ouvrirFlux(
     }
   };
   for (const type of types) source.addEventListener(type, ecouter);
-  const { surOuverture } = options;
-  if (surOuverture)
+  const { surOuverture, surErreur } = options;
+  if (surOuverture) {
     source.addEventListener("open", () => {
       surOuverture();
     });
+  }
+  if (surErreur) {
+    source.addEventListener("error", () => {
+      surErreur(source.readyState === FERME);
+    });
+  }
   return () => {
     source.close();
   };

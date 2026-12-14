@@ -139,6 +139,6 @@ test.describe("données réelles", () => {
     await page.goto("/journal");
     await attendreEcran(page, "Journal");
     await expect(page.getByText("Cet écran arrive bientôt")).toBeVisible();
-    await expect(page.getByText(/session 12/)).toBeVisible();
+    await expect(page.getByText(/prochaine version de Cadence/)).toBeVisible();
   });
 });

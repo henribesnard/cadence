@@ -189,7 +189,7 @@ async function lireSession(projetId: string, numero: string) {
 }
 
 function nonBranche(session: string): never {
-  throw new ErreurApi(`Cet écran sera branché sur l'API à la session ${session}.`);
+  throw new ErreurApi(`Cet écran sera branché sur l'API à la session ${session}.`, 501);
 }
 
 export const apiReelle: SourceDonnees = {

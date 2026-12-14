@@ -1,10 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 
 import { expect, type Page } from "@playwright/test";
 import * as OTPAuth from "otpauth";
 
+import { BASE, PORT_API } from "../playwright.api.config";
+
 export { analyserAccessibilite } from "../e2e/outils";
+
+const RACINE_BACKEND = path.resolve(import.meta.dirname, "../../backend");
 
 /** Compte autorisé par le backend de test (`serveur_e2e.py`), entièrement fictif. */
 export const LOGIN = "porteur-demo";
@@ -34,12 +38,56 @@ export function cote_serveur(...argumentsCommande: string[]): string {
     process.env.UV ?? "uv",
     ["run", "python", "-m", "aides.serveur_e2e", ...argumentsCommande],
     {
-      cwd: path.resolve(import.meta.dirname, "../../backend"),
+      cwd: RACINE_BACKEND,
       env: { ...process.env, PYTHONPATH: "tests" },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+}
+
+async function apiRepond(): Promise<boolean> {
+  try {
+    return (await fetch(`http://127.0.0.1:${PORT_API}/sante`)).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Arrête le processus de l'API de test (la base et les données restent en place). */
+export async function couperApi(): Promise<void> {
+  try {
+    execFileSync("pkill", ["-f", `serveur_e2e servir --port ${PORT_API}`]);
+  } catch {
+    // Déjà arrêtée.
+  }
+  await expect.poll(apiRepond, { timeout: 15_000 }).toBe(false);
+}
+
+/** Relance l'API de test sur le même port et la même base, puis attend qu'elle réponde. */
+export async function relancerApi(): Promise<void> {
+  const processus = spawn(
+    process.env.UV ?? "uv",
+    [
+      "run",
+      "python",
+      "-m",
+      "aides.serveur_e2e",
+      "servir",
+      "--port",
+      String(PORT_API),
+      "--tableau",
+      BASE,
+    ],
+    {
+      cwd: RACINE_BACKEND,
+      env: { ...process.env, PYTHONPATH: "tests" },
+      detached: true,
+      stdio: "ignore",
+    },
+  );
+  processus.unref();
+  await expect.poll(apiRepond, { timeout: 60_000 }).toBe(true);
 }
 
 /** Attend l'écran chargé : titre visible et plus aucun squelette. */

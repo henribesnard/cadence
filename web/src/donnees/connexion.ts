@@ -26,8 +26,17 @@ function erreur(reponse: Response, corps: unknown, defaut: string): ErreurApi {
   return new ErreurApi(typeof detail === "string" ? detail : defaut, reponse.status);
 }
 
+/** Appel du client généré ; une coupure réseau devient une `ErreurApi` sans code (injoignable). */
+async function appeler<T>(appel: () => Promise<T>): Promise<T> {
+  try {
+    return await appel();
+  } catch {
+    throw new ErreurApi("Le serveur de Cadence ne répond pas.");
+  }
+}
+
 export async function lireEtatConnexion(): Promise<EtatConnexion> {
-  const { data, error, response } = await client.GET("/auth/etat");
+  const { data, error, response } = await appeler(() => client.GET("/auth/etat"));
   if (!data) throw erreur(response, error, "Le serveur de Cadence ne répond pas.");
   return data;
 }
@@ -42,7 +51,7 @@ export function etatConnexion(options: { frais?: boolean } = {}): Promise<EtatCo
 }
 
 export async function lireMoi(): Promise<Schemas["Moi"]> {
-  const { data, error, response } = await client.GET("/auth/moi");
+  const { data, error, response } = await appeler(() => client.GET("/auth/moi"));
   if (!data) throw erreur(response, error, "Session expirée.");
   return data;
 }

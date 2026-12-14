@@ -14,10 +14,12 @@ python -m aides.serveur_e2e preparer                 # base neuve, migrée, dém
 python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
+python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
 ```
 
-`transition` et `passe` passent par les **activités du pilotage** (`enregistrer_transition`,
-`ouvrir_passe`) : l'écriture en base et l'événement du journal sont ceux de la production.
+`transition`, `passe` et `escalade` passent par les **activités du pilotage**
+(`enregistrer_transition`, `ouvrir_passe`, `creer_escalade`) : l'écriture en base et
+l'événement du journal sont ceux de la production.
 Tout est fictif (jeu `cadence-demo`) ; aucune valeur secrète réelle n'est utilisée.
 """
 
@@ -27,8 +29,9 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn
 
 import uvicorn
 from sqlalchemy import make_url, select, text
@@ -36,13 +39,21 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from aides.api import FauxPilote, application_de_test, configuration_api
 from cadence.config import Configuration
-from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
+from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance
-from cadence.pilotage.types import EcritureEvenement, EcritureTransition, OuverturePasse
+from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
+from cadence.pilotage.types import (
+    EcritureEscalade,
+    EcritureEvenement,
+    EcritureTransition,
+    EntreeEscalade,
+    OuverturePasse,
+)
 
 BASE_E2E = "cadence_e2e"
 LOGIN_E2E = "porteur-demo"
@@ -178,6 +189,46 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
         await moteur.dispose()
 
 
+def _sans_depot(depot: str) -> NoReturn:
+    raise RuntimeError(f"aucun dépôt dans le backend de test ({depot})")
+
+
+async def escalade(numero: str, question: str) -> uuid.UUID:
+    """Ouvre une escalade Décision produit (`escalade.creee`), comme l'activité du pilotage."""
+    configuration = _configuration()
+    moteur = creer_moteur(configuration)
+    try:
+        activites = ActivitesEscalade(
+            fabrique_de_sessions(moteur),
+            _sans_depot,
+            NotifieurSmtp(configuration),
+            ParametresCourriel(lien_tableau_de_bord=configuration.dashboard_url),
+        )
+        escalade_id = uuid7()
+        await activites.creer_escalade(
+            EcritureEscalade(
+                escalade=EntreeEscalade(
+                    escalade_id=escalade_id,
+                    projet_id=PROJET_DEMO,
+                    organisation_id=ORGANISATION_DEMO,
+                    categorie=CategorieEscalade.DECISION_PRODUIT,
+                    question=question,
+                    contexte="Escalade ouverte par les essais de bout en bout.",
+                    bloque=f"la session {numero}",
+                    options=("Oui", "Non"),
+                    session_numero=numero,
+                    echeance=timedelta(days=1),
+                ),
+                evenement_id=uuid7(),
+                cree_le=datetime.now(UTC),
+                envoi="aucun",
+            )
+        )
+        return escalade_id
+    finally:
+        await moteur.dispose()
+
+
 def main(argv: list[str] | None = None) -> None:
     analyseur = argparse.ArgumentParser(prog="serveur_e2e", description=__doc__)
     sous = analyseur.add_subparsers(dest="commande", required=True)
@@ -193,6 +244,9 @@ def main(argv: list[str] | None = None) -> None:
     commande_passe.add_argument("type", choices=[t.value for t in TypePasse])
     commande_passe.add_argument("--agent", default="simule")
     commande_passe.add_argument("--modele", default="modele-demo-dev")
+    commande_escalade = sous.add_parser("escalade")
+    commande_escalade.add_argument("numero")
+    commande_escalade.add_argument("question")
     arguments = analyseur.parse_args(argv)
     if arguments.commande == "preparer":
         preparer()
@@ -200,6 +254,8 @@ def main(argv: list[str] | None = None) -> None:
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":
         asyncio.run(transition(arguments.numero, Etat(arguments.vers)))
+    elif arguments.commande == "escalade":
+        print(asyncio.run(escalade(arguments.numero, arguments.question)))
     else:
         type_passe = TypePasse(arguments.type)
         print(asyncio.run(passe(arguments.numero, type_passe, arguments.agent, arguments.modele)))

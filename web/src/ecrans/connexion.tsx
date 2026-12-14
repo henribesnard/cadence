@@ -29,15 +29,17 @@ const MESSAGES_ERREUR: Record<string, string> = {
     "Ce compte GitHub n'est pas autorisé sur cette instance de Cadence. Demandez à un administrateur de l'ajouter.",
 };
 
-/** Mise en page commune : carte centrée, logo, titre, pied discret. */
-function CadreConnexion({
+/** Mise en page commune : carte centrée, logo, titre, pied discret (aussi pour les erreurs). */
+export function CadreConnexion({
   titre,
   description,
   children,
+  pied = "Accès réservé aux comptes autorisés. Chaque connexion est consignée.",
 }: {
   titre: string;
   description: ReactNode;
   children: ReactNode;
+  pied?: string | null;
 }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10">
@@ -50,9 +52,7 @@ function CadreConnexion({
           <div className="mt-1.5 text-sm text-muted-foreground">{description}</div>
           <div className="mt-6">{children}</div>
         </div>
-        <p className="mt-6 text-center text-xs text-muted-foreground">
-          Accès réservé aux comptes autorisés. Chaque connexion est consignée.
-        </p>
+        {pied ? <p className="mt-6 text-center text-xs text-muted-foreground">{pied}</p> : null}
       </main>
     </div>
   );

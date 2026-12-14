@@ -1,6 +1,7 @@
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { estNonConnecte } from "./erreurs";
+import { estInjoignable, estNonConnecte } from "./erreurs";
+import { signalerInjoignable } from "./serveur";
 
 type SurNonConnecte = () => void;
 let surNonConnecte: SurNonConnecte | null = null;
@@ -14,9 +15,15 @@ export function definirSurNonConnecte(action: SurNonConnecte | null): void {
 export const clientRequetes = new QueryClient({
   queryCache: new QueryCache({
     onError: (erreur) => {
+      if (estInjoignable(erreur)) signalerInjoignable();
       if (!estNonConnecte(erreur)) return;
       clientRequetes.removeQueries({ queryKey: ["auth"] });
       surNonConnecte?.();
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (erreur) => {
+      if (estInjoignable(erreur)) signalerInjoignable();
     },
   }),
   defaultOptions: {

@@ -63,10 +63,17 @@ export function versProjetResume(projet: S["ProjetLu"]): Projet {
   );
 }
 
+/** Libellé d'un agent d'après son adaptateur (celui que nomme l'événement `passe.lancee`). */
+const LIBELLES_ADAPTATEUR: Record<string, string> = {
+  simule: "Agent simulé",
+  moteur_neutre: "Moteur neutre",
+  cli_abonnement: "CLI sur abonnement",
+};
+
 export function versAgent(agent: S["AgentLu"]): Agent {
   return {
     id: agent.id,
-    libelle: agent.fournisseur,
+    libelle: LIBELLES_ADAPTATEUR[agent.adaptateur] ?? agent.adaptateur,
     adaptateur: agent.adaptateur as Agent["adaptateur"],
     fournisseur: agent.fournisseur,
     modele: agent.modele,

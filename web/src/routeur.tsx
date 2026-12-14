@@ -25,6 +25,10 @@ import { EcranSessions } from "@/ecrans/sessions";
 import { EcranVueEnsemble } from "@/ecrans/vue-ensemble";
 import { EcranConnexion, EcranSecondFacteur } from "@/ecrans/connexion";
 import { EcranNonBranche } from "@/ecrans/non-branche";
+import { EcranAttenteRoute, EcranErreurRoute } from "@/ecrans/erreur-route";
+import { SurveillanceServeur } from "@/coquille/etat-serveur";
+import { estInjoignable } from "@/donnees/erreurs";
+import { signalerInjoignable } from "@/donnees/serveur";
 import { definirSurNonConnecte } from "@/donnees/client-requetes";
 import { etatConnexion, validerRechercheConnexion } from "@/donnees/connexion";
 import { MODE_API } from "@/donnees/mode";
@@ -53,17 +57,24 @@ const validerRechercheSession = (s: Record<string, unknown>): RechercheSession =
  * Écran des sessions 12 et 13 : la maquette en mode fictif ; un écran d'attente quand
  * l'interface est branchée sur l'API, tant que la session qui le branche n'est pas livrée.
  */
-function brancheA(Ecran: () => ReactNode, session: "12" | "13", titre: string): () => ReactNode {
+function brancheA(Ecran: () => ReactNode, titre: string): () => ReactNode {
   if (!MODE_API) return Ecran;
   return function EcranEnAttente() {
-    return <EcranNonBranche titre={titre} session={session} />;
+    return <EcranNonBranche titre={titre} />;
   };
 }
 
 /** Garde des routes (mode API) : connexion GitHub puis second facteur exigés. */
 async function exigerConnexion({ location }: { location: ParsedLocation }) {
   if (!MODE_API) return;
-  const etat = await etatConnexion();
+  let etat;
+  try {
+    etat = await etatConnexion();
+  } catch (erreur) {
+    // Serveur injoignable : bandeau, sonde, puis reprise par l'écran d'erreur de la route.
+    if (estInjoignable(erreur)) signalerInjoignable();
+    throw erreur;
+  }
   if (etat.etape === "connecte") return;
   const suite = location.href === "/" ? undefined : location.href;
   redirect({
@@ -73,9 +84,20 @@ async function exigerConnexion({ location }: { location: ParsedLocation }) {
   });
 }
 
+/** Racine : écran courant, et (mode API) sonde du serveur et bandeau de reconnexion. */
+function Racine() {
+  return (
+    <>
+      <Outlet />
+      <SurveillanceServeur />
+    </>
+  );
+}
+
 const racine = createRootRoute({
-  component: Outlet,
+  component: Racine,
   notFoundComponent: EcranNonTrouve,
+  errorComponent: EcranErreurRoute,
 });
 
 const connexion = createRoute({
@@ -125,14 +147,14 @@ const sessions = createRoute({
 const listeSessions = createRoute({
   getParentRoute: () => sessions,
   path: "/",
-  component: brancheA(EcranSessions, "12", "Sessions"),
+  component: brancheA(EcranSessions, "Sessions"),
   validateSearch: validerRechercheSession,
 });
 
 const ficheSession = createRoute({
   getParentRoute: () => sessions,
   path: "$numero",
-  component: brancheA(EcranFicheSession, "12", "Fiche de session"),
+  component: brancheA(EcranFicheSession, "Fiche de session"),
   staticData: { titre: "Fiche de session" },
 });
 
@@ -146,41 +168,41 @@ const escalades = createRoute({
 const listeEscalades = createRoute({
   getParentRoute: () => escalades,
   path: "/",
-  component: brancheA(EcranEscalades, "12", "Escalades"),
+  component: brancheA(EcranEscalades, "Escalades"),
 });
 
 const escalade = createRoute({
   getParentRoute: () => escalades,
   path: "$escaladeId",
-  component: brancheA(EcranEscalade, "12", "Répondre à une escalade"),
+  component: brancheA(EcranEscalade, "Répondre à une escalade"),
   staticData: { titre: "Répondre" },
 });
 
 const agents = createRoute({
   getParentRoute: () => application,
   path: "/agents",
-  component: brancheA(EcranAgents, "13", "Agents et modèles"),
+  component: brancheA(EcranAgents, "Agents et modèles"),
   staticData: { titre: "Agents et modèles" },
 });
 
 const couts = createRoute({
   getParentRoute: () => application,
   path: "/couts",
-  component: brancheA(EcranCouts, "12", "Coûts"),
+  component: brancheA(EcranCouts, "Coûts"),
   staticData: { titre: "Coûts" },
 });
 
 const journal = createRoute({
   getParentRoute: () => application,
   path: "/journal",
-  component: brancheA(EcranJournal, "12", "Journal"),
+  component: brancheA(EcranJournal, "Journal"),
   staticData: { titre: "Journal" },
 });
 
 const reglages = createRoute({
   getParentRoute: () => application,
   path: "/reglages",
-  component: brancheA(EcranReglages, "13", "Réglages"),
+  component: brancheA(EcranReglages, "Réglages"),
   staticData: { titre: "Réglages" },
 });
 
@@ -226,6 +248,8 @@ export const routeur = createRouter({
   routeTree: arbre,
   ...historique(),
   defaultPreload: "intent",
+  defaultErrorComponent: EcranErreurRoute,
+  defaultPendingComponent: EcranAttenteRoute,
   scrollRestoration: true,
 });
 
