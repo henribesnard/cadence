@@ -77,7 +77,7 @@ uv run pytest tests/unitaires/test_notifications.py tests/unitaires/domaine/test
 ```
 
 - Avec `make worker`, les courriels partent vers Mailpit : les lire sur <http://127.0.0.1:8025>.
-- Répondre à une escalade : `cadence.pilotage.escalade.repondre_escalade` (mise à jour Temporal `repondre`), en attendant l'API (session 09) et l'écran (session 12). Une réponse refusée lève `ReponseRefusee` avec un message en français.
+- Répondre à une escalade : `cadence.pilotage.escalade.repondre_escalade` (mise à jour Temporal `repondre`), appelée par l'API (`POST /escalades/{id}/reponse`, session 09) depuis l'écran de réponse (session 12). Une réponse refusée lève `ReponseRefusee` avec un message en français.
 - Les fichiers de décision `decisions/AAAA-MM-JJ-titre.md` sont écrits dans le faux dépôt en mémoire jusqu'à la session 14.
 
 ## Bac à sable : runner de passes et proxy de sortie
@@ -115,15 +115,18 @@ Lancer l'API en local (après `make infra-up` et `make migrer`) :
 3. Autoriser son compte : `uv run cadence-utilisateur ajouter <login-github> --role ADMIN`.
 4. `make api` (port 8000), puis ouvrir <http://127.0.0.1:8000/auth/connexion> ; à la première connexion, `POST /auth/second-facteur/inscription` donne le secret à enregistrer dans une application TOTP. Documentation interactive : <http://127.0.0.1:8000/docs>.
 
-## Interface branchée sur l'API (session 11)
+## Interface branchée sur l'API (sessions 11 et 12)
 
-La vue d'ensemble, le plan et la connexion lisent l'API réelle quand l'interface est construite avec `VITE_API_URL=/api` (voir `web/README.md`). Les essais de bout en bout tournent contre un backend de test (`backend/tests/aides/serveur_e2e.py`) : vraie API et vraie base, identité GitHub et pilotage Temporal remplacés comme dans les tests d'intégration de l'API, base `cadence_e2e` recréée et jeu `cadence-demo` chargé à chaque lancement.
+La vue d'ensemble, le plan, la connexion, les sessions, les escalades et le journal lisent l'API réelle quand l'interface est construite avec `VITE_API_URL=/api` (voir `web/README.md`). Les essais de bout en bout tournent contre un backend de test (`backend/tests/aides/serveur_e2e.py`) : vraie API et vraie base, identité GitHub remplacée comme dans les tests d'intégration de l'API, base `cadence_e2e` recréée et jeu `cadence-demo` chargé à chaque lancement. Le pilotage Temporal est remplacé par `PiloteE2E` (`backend/tests/aides/pilote_e2e.py`) : une réponse à une escalade et un abandon y ont l'effet qu'ils ont en production (décision consignée, puis transition décidée par la machine à états du domaine et écrite par les activités du pilotage).
 
 ```bash
 cd backend && make infra-up             # PostgreSQL suffit
 cd ../web && pnpm test:e2e:api          # lance le backend de test et l'interface, puis Playwright
 # déclencher à la main une transition vue en direct par l'interface :
 cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
+# bloquer une session sur une escalade, à laquelle répondre depuis l'écran :
+cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e escalade 03 "Question ?" \
+  --bloquer --option "Oui" --option "Non" --recommandation "A"
 ```
 
 ## Contrôles après passe

@@ -234,7 +234,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Installer Chromium pour Playwright
         run: pnpm exec playwright install --with-deps chromium
-      - name: Tests de bout en bout sur l'API réelle (connexion, vue d'ensemble, plan, SSE)
+      - name: Tests de bout en bout sur l'API réelle (écrans, escalades, abandon, journal, SSE)
         run: pnpm test:e2e:api
         env:
           CI: "true"
