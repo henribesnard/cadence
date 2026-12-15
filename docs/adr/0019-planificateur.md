@@ -25,6 +25,8 @@ Le gabarit `prompts/planification.md.j2` a deux étapes (`critique`, `plan`). Le
 
 ### 3. Rapport de critique structuré : `sessions/critique.yaml`
 
+Un **besoin humain** déclaré par le planificateur dans son compte rendu suit le même chemin qu'une passe de session : escalade, suspension, puis la décision consignée (RG-11) est remise à chaque passe suivante par `EntreePasse.decisions` et rendue dans la section « Décisions consignées » du prompt (correction n° 1, D1).
+
 Le planificateur écrit sa critique en YAML sur la branche du plan (`plan/vN`) : `manques`, `contradictions`, `hypotheses`, `questions` (`code`, `texte`, `bloquante`, `options` et `recommandation` si bloquante, `hypothese` sinon). Il est validé par un schéma Pydantic strict (`fichiers_plan.lire_critique`). Ce sont les questions **lues dans ce fichier** qui deviennent des escalades (catégorie Décision produit), pas une décision du modèle. Les réponses consignées (RG-11) et les hypothèses sont transmises à la passe de plan dans son prompt.
 
 ### 4. Contrôle déterministe avant proposition et avant approbation
@@ -47,7 +49,9 @@ La mise à jour Temporal `approuver` (validateur : refus tant qu'aucun plan n'es
 - une revue « Approve » sur la PR `plan/vN`, par un auteur de la liste blanche (webhook `pull_request_review`, action `submitted`, `review.state` = `approved`, comparaison insensible à la casse) ;
 - la réponse « Approuver » à l'escalade Validation du plan ouverte à la proposition (elle sert aussi de notification au porteur).
 
-Elle fusionne la PR, importe le plan en base (`import_plan.importer_plan`, sessions `PLANIFIEE`), passe le plan `APPROUVE` et le projet `EXECUTION`, puis démarre `ProjetWorkflow` comme enfant `ParentClosePolicy.ABANDON` (le pilotage survit à la fin de la planification). Un plan importé à la main (sans planification en cours) reste approuvable par l'API, après un contrôle d'acyclicité des dépendances en base.
+Une revue porte la branche de sa PR : seule celle du plan proposé (`plan/vN` courant) est admise, une revue sur la PR d'une version plus ancienne est refusée (D2). Une approbation par l'escalade refusée (plan modifié devenu invalide) rouvre une escalade Validation du plan qui donne le motif (D4).
+
+Elle fusionne la PR, importe le plan en base (`import_plan.importer_plan`, sessions `PLANIFIEE`) lu **au commit de la fusion** (`sha_fusion`) : exactement le contenu vérifié, même si la branche est modifiée ou supprimée ensuite (D3), passe le plan `APPROUVE` et le projet `EXECUTION`, puis démarre `ProjetWorkflow` comme enfant `ParentClosePolicy.ABANDON` (le pilotage survit à la fin de la planification). Un plan importé à la main (sans planification en cours) reste approuvable par l'API, après un contrôle d'acyclicité des dépendances en base.
 
 ### 6. Garde de lancement
 

@@ -66,3 +66,37 @@ Recette par un autre agent :
 > Récupère la branche de la PR #27 (`git fetch origin && git checkout session/22-planificateur && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/22-planificateur.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/22-planificateur.recette.md`, et fusionne la PR si tu la valides.
 
 Suites proposées : contrôles après passe (gitleaks) sur la PR `[PLAN]` ; mode différentiel (session 23) ; passes de planification dans l'écran Coûts ; essai réel du planificateur après H03.
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (après la recette n° 1, REFUSÉE) |
+| Date | 2026-12-15 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Commit de départ | `4b776cd` (rapport de recette n° 1), puis fusion de `main` (`734ff55`, merge sans rebase) |
+| Dernier commit | voir la PR #27 |
+
+### État à la fin de la correction
+
+Terminée et prête pour la recette n° 2.
+
+### Ce qui a été corrigé
+
+| Défaut | Correction | Preuve |
+| --- | --- | --- |
+| D1 (bloquant) : la réponse au besoin humain du planificateur n'arrivait pas à la passe relancée | Même mécanisme que `SessionWorkflow` : la décision consignée est gardée et remise à chaque passe suivante par `EntreePasse.decisions` ; la section « Décisions consignées » du gabarit `planification.md.j2` vaut désormais pour les deux étapes (critique et plan). Commentaire du code rectifié. | `test_planificateur_bloque_escalade_puis_reprise` : réponse « A » avec un commentaire témoin ; le prompt de la passe relancée contient la section, l'option, le commentaire et le fichier `decisions/…` ; les passes antérieures ne la contiennent pas |
+| D2 : une revue sur un ancien `plan/vN` approuvait le plan courant | `DemandeApprobation.branche` (posée par le webhook) ; le validateur et `_approuver` refusent toute autre branche que celle du plan proposé | `test_approbation_par_le_pilote_de_l_api` (revue sur `plan/v9` refusée, sur `plan/v1` acceptée) ; `test_approbation_du_plan_par_revue_github` (branche transmise) |
+| D3 : l'import relisait la tête de branche après la fusion | `enregistrer_approbation` lit le plan au commit de la fusion (`sha_fusion`) ; `Depot.lire_dossier` accepte une référence (branche ou empreinte) ; le faux dépôt porte les fichiers de la branche sur `main` à la fusion (squash) | `test_faux_depot_fusion_porte_les_fichiers_sur_main` ; scénario complet inchangé et vert |
+| D4 : escalade de validation consommée sans retour | Approbation par l'escalade refusée : une nouvelle escalade Validation du plan est ouverte avec le motif du refus | `test_validation_refusee_rouvre_une_escalade_avec_le_motif` |
+| D5 : paramètre `suspensive` mort | Retiré de `_escalader` | Lecture, mypy |
+| R4 : l'écran n'affichait pas la réponse retenue | Les réponses aux questions bloquantes sont reportées sur la critique du plan (`changer_etat_planification`) et affichées « Réponse retenue » à l'écran | `test_question_bloquante_cree_une_escalade_et_suspend` (champ `reponse` de Q1), Vitest `plan.test.ts`, e2e de l'écran 8/8 |
+
+### Migration
+
+La PR #26 (S-13) n'est **pas encore fusionnée** au moment de la correction : `main` a été intégrée par un merge, mais la migration de cette PR reste `0008` (chaînée sur `0007`). Après la fusion de #26, il faudra renuméroter en `0009` chaînée sur la `0008` de S-13 (une seule tête Alembic) et mettre à jour les essais de tête (`test_migrations.py`, `test_base_de_donnees.py`).
+
+### Non vérifié / hypothèses
+
+Inchangé : revue GitHub réelle (H01) et vrai modèle (H03) non essayés.
