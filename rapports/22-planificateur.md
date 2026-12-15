@@ -97,6 +97,11 @@ Terminée et prête pour la recette n° 2.
 
 La PR #26 (S-13) a été fusionnée pendant la correction : `main` à jour (`3adfcf8` et suivants) est intégrée par un merge (ni rebase ni force-push). La migration de la planification est renumérotée **`0009`**, chaînée sur la `0008` de S-13 : une seule tête Alembic (`alembic heads` → `0009`), `alembic check` sans écart, descente vers `0008` puis remontée vérifiées. Essais de tête mis à jour (`test_migrations.py`, `test_base_de_donnees.py`). Conflits de fusion (ajouts des deux côtés) résolus en gardant les deux : imports de `routes/projets.py`, sources de données, conversion et requêtes de l'interface ; OpenAPI et `schema.d.ts` régénérés avec `cadence-openapi` et `pnpm api:generer`.
 
+### Problèmes rencontrés
+
+- Après l'intégration de S-13, la CI a montré 5 échecs (`6def311`) : quatre nouveaux essais de S-13 (`test_api_pilotage.py`) proposent et approuvent leur propre plan v1, alors que le banc pose déjà un plan approuvé (garde de lancement) : ils créent désormais leur projet avec `plan_approuve=False`, comme les autres essais de ce fichier. Le cinquième (`test_escalades_masquage`) venait de ma première version de D3, qui copiait les fichiers fusionnés dans `fichiers_main` du faux dépôt : remplacé par un instantané par empreinte de fusion, sans modifier `main`. Aucun essai désactivé.
+- Redémarrages du conteneur : Docker et l'infrastructure relancés ; base de développement locale réinitialisée après la renumérotation de la migration.
+
 ### Non vérifié / hypothèses
 
 Inchangé : revue GitHub réelle (H01) et vrai modèle (H03) non essayés.
