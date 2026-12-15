@@ -251,3 +251,54 @@ export interface FiltresJournal {
   session: string | null;
   periode: PeriodeJournal;
 }
+
+// --- Plan proposé par le planificateur (session 22) ---------------------------------
+
+export type EtatPlan = "EN_PREPARATION" | "PROPOSE" | "APPROUVE" | "REMPLACE" | "REJETE";
+
+export interface QuestionCritique {
+  code: string;
+  texte: string;
+  /** Bloquante : la planification attend la réponse (escalade). Sinon, hypothèse retenue. */
+  bloquante: boolean;
+  options: string[];
+  recommandation: string | null;
+  hypothese: string | null;
+}
+
+/** Rapport de critique de la spécification (spec § 2.3, phase 2). */
+export interface CritiquePlan {
+  manques: string[];
+  contradictions: string[];
+  hypotheses: string[];
+  questions: QuestionCritique[];
+}
+
+export interface SessionPlanResume {
+  numero: string;
+  titre: string;
+  phase: string;
+  depend_de: string[];
+  jalons: string[];
+  environnement: string;
+  complexite: number;
+  nb_criteres: number;
+}
+
+/** Dernière version du plan, avec sa critique et le résultat de son contrôle. */
+export interface PlanCourant {
+  version: number;
+  etat: EtatPlan;
+  pr_numero: number | null;
+  branche: string | null;
+  specification_version: number | null;
+  approuve_par: string | null;
+  approuve_le: string | null;
+  critique: CritiquePlan | null;
+  sessions: SessionPlanResume[];
+  jalons: string[];
+  /** Sessions sans dépendance ni jalon : les premières prêtes après l'approbation. */
+  premieres: string[];
+  /** Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si le plan est valide. */
+  erreurs: string[];
+}

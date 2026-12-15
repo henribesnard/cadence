@@ -167,7 +167,17 @@ export function EcranPlan() {
     <div className="flex h-full flex-col gap-4">
       <EnTeteEcran
         titre="Plan"
-        description={`${sessions.length} sessions et leurs dépendances. Le chemin critique est surligné ; sélectionnez une session pour ouvrir sa fiche.`}
+        description={
+          <>
+            {`${String(sessions.length)} sessions et leurs dépendances. Le chemin critique est surligné ; sélectionnez une session pour ouvrir sa fiche. `}
+            <Link
+              to="/plan/approbation"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Critique et approbation du plan
+            </Link>
+          </>
+        }
         action={
           <div
             role="group"

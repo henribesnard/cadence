@@ -14,8 +14,11 @@ import type {
   Evenement,
   Jalon,
   Passe,
+  PlanCourant,
   Projet,
+  QuestionCritique,
   Session,
+  SessionPlanResume,
   TypeEvenement,
   TypePasse,
   ValeurVerdict,
@@ -392,5 +395,68 @@ export function versEvenement(
         ? versNombre(donnees.cout_eur)
         : null,
     curseur: evenement.curseur,
+  };
+}
+
+// --- Plan et critique (session 22) -----------------------------------------------------
+
+function textes(valeur: unknown): string[] {
+  return Array.isArray(valeur) ? valeur.filter((v): v is string => typeof v === "string") : [];
+}
+
+function texteOuNul(valeur: unknown): string | null {
+  return typeof valeur === "string" ? valeur : null;
+}
+
+function versQuestion(brute: unknown): QuestionCritique {
+  const q = (brute ?? {}) as Record<string, unknown>;
+  return {
+    code: typeof q.code === "string" ? q.code : "?",
+    texte: typeof q.texte === "string" ? q.texte : "",
+    bloquante: q.bloquante === true,
+    options: textes(q.options),
+    recommandation: texteOuNul(q.recommandation),
+    hypothese: texteOuNul(q.hypothese),
+  };
+}
+
+function versSessionResume(brute: unknown): SessionPlanResume {
+  const s = (brute ?? {}) as Record<string, unknown>;
+  return {
+    numero: typeof s.numero === "string" ? s.numero : "?",
+    titre: typeof s.titre === "string" ? s.titre : "",
+    phase: typeof s.phase === "string" ? s.phase : "",
+    depend_de: textes(s.depend_de),
+    jalons: textes(s.jalons),
+    environnement: typeof s.environnement === "string" ? s.environnement : "",
+    complexite: typeof s.complexite === "number" ? s.complexite : 1,
+    nb_criteres: typeof s.nb_criteres === "number" ? s.nb_criteres : 0,
+  };
+}
+
+/** Plan lu par l'API : critique et résumé sont des documents JSON écrits par Cadence. */
+export function versPlan(plan: S["PlanDetail"]): PlanCourant {
+  const critique = plan.critique;
+  const resume = (plan.resume ?? {}) as Record<string, unknown>;
+  return {
+    version: plan.version,
+    etat: plan.etat as PlanCourant["etat"],
+    pr_numero: plan.pr_numero,
+    branche: plan.branche,
+    specification_version: plan.specification_version ?? null,
+    approuve_par: plan.approuve_par,
+    approuve_le: plan.approuve_le,
+    critique: critique
+      ? {
+          manques: textes(critique.manques),
+          contradictions: textes(critique.contradictions),
+          hypotheses: textes(critique.hypotheses),
+          questions: Array.isArray(critique.questions) ? critique.questions.map(versQuestion) : [],
+        }
+      : null,
+    sessions: Array.isArray(resume.sessions) ? resume.sessions.map(versSessionResume) : [],
+    jalons: textes(resume.jalons),
+    premieres: textes(resume.premieres),
+    erreurs: plan.erreurs ?? [],
   };
 }
