@@ -22,7 +22,7 @@ import {
   versSession,
 } from "./conversion";
 import { cheminInterne, validerRechercheConnexion } from "./connexion";
-import { ErreurApi, estNonConnecte } from "./erreurs";
+import { ErreurApi, estInjoignable, estNonConnecte } from "./erreurs";
 import { cles } from "./requetes";
 import { ajouterEvenement, invalidationsPour, TYPES_TEMPS_REEL } from "./temps-reel";
 import type { Evenement, Session } from "./types";
@@ -513,5 +513,15 @@ describe("réglages (session 13)", () => {
     expect(ev("humain.acces.cle_revoquee", { acces: "vibe" })).toBe(
       "Clé de l'accès « vibe » révoquée.",
     );
+  });
+});
+
+describe("erreurs de l'API (réserve R4 de S-13)", () => {
+  it("ne prend pas un 503 motivé par l'API pour un serveur injoignable", () => {
+    expect(estInjoignable(new ErreurApi("Relais sans réponse", 503))).toBe(true);
+    expect(estInjoignable(new ErreurApi("Réseau coupé"))).toBe(true);
+    expect(
+      estInjoignable(new ErreurApi("Le coffre des secrets n'est pas configuré", 503, true)),
+    ).toBe(false);
   });
 });

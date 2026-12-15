@@ -81,7 +81,8 @@ async function lire<T>(
   }
   const { data, error, response } = resultat;
   if (!response.ok || data === undefined) {
-    throw new ErreurApi(messageErreur(response.status, error), response.status);
+    const motivee = typeof (error as { detail?: unknown } | undefined)?.detail === "string";
+    throw new ErreurApi(messageErreur(response.status, error), response.status, motivee);
   }
   return data;
 }

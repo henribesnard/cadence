@@ -39,6 +39,7 @@ from cadence.api.routes import (
     sessions,
     systeme,
 )
+from cadence.api.validation import erreurs_publiees
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.coffre import Coffre
@@ -124,12 +125,9 @@ def creer_application(
 
     @application.exception_handler(RequestValidationError)
     async def saisie_invalide(_: Request, erreur: RequestValidationError) -> JSONResponse:
-        """Erreurs de validation **sans** la valeur saisie (`input`) : une clé d'API mal
-        formée ne doit jamais revenir dans la réponse ni dans un journal (session 13)."""
-        details = [
-            {k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in erreur.errors()
-        ]
-        return JSONResponse({"detail": details}, status_code=422)
+        """Erreurs de validation **sans** la valeur saisie (`input`), en français : une clé
+        d'API mal formée ne doit jamais revenir dans la réponse ni dans un journal."""
+        return JSONResponse({"detail": erreurs_publiees(erreur.errors())}, status_code=422)
 
     application.add_middleware(
         SessionMiddleware,
