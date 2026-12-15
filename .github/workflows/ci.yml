@@ -24,6 +24,9 @@ env:
   # Session 16 : contrôles après passe (docs/adr/0013-controles-apres-passe.md).
   OSV_SCANNER_VERSION: "2.7.1"
   OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+  # Session 25 : promtool (Prometheus LTS) teste les alertes (docs/adr/0020-observabilite.md).
+  PROMETHEUS_VERSION: "3.13.7"
+  PROMETHEUS_SHA256: "69b8fa6c5edd912da5f5ad1d8a89520c325cd859a0838b30bf98621e593dac89"
 
 defaults:
   run:
@@ -90,7 +93,7 @@ jobs:
       - run: uv sync --frozen
       # Session 16 : les contrôles après passe appellent gitleaks et osv-scanner (binaires
       # officiels, sommes de contrôle vérifiées), mis sur le PATH des tests.
-      - name: Installer gitleaks et osv-scanner
+      - name: Installer gitleaks, osv-scanner et promtool
         run: |
           outils="$RUNNER_TEMP/outils"
           mkdir -p "$outils"
@@ -103,6 +106,12 @@ jobs:
             "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SCANNER_SHA256}  $outils/osv-scanner" | sha256sum --check --strict
           chmod +x "$outils/osv-scanner"
+          archive="prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/${archive}"
+          echo "${PROMETHEUS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$outils" --strip-components=1 \
+            "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
           echo "$outils" >> "$GITHUB_PATH"
       # Mêmes commandes qu'en local (docs/DEVELOPPEMENT.md) : compose de développement,
       # ports liés à 127.0.0.1, attente des contrôles de santé.
