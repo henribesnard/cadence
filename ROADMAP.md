@@ -84,7 +84,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🟡 En recette | #27 |
+| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #27 |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase F — Mise en service (sessions 24 à 28)
@@ -337,7 +337,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | 76e7264, 2e11b65, 9b0f496, de1e9ef, 398d747, 041b33f, c17853b, b71eb2d, 5876840, ec20751, 12ddfba, #27 | terminée | `PlanificationWorkflow` (Temporal, ADR 0019) : passe de critique (`sessions/critique.yaml`), une escalade par question bloquante et suspension, passe de plan, contrôle format + acyclicité + testabilité (plan refusé jamais proposé), approbation (écran, revue GitHub, escalade) qui recontrôle, fusionne la PR `[PLAN]`, importe le plan et démarre le pilotage ; garde de lancement dans `ProjetWorkflow`. Réutilise `PasseWorkflow` (type `PLANIFICATION`, migration 0008), sélection S-21, escalades S-07, import S-05, fusion S-14. Écran « Critique et approbation du plan ». CI 7/7 ; H01/H03 non levés : revue GitHub et vrai modèle non essayés. | [rapport](rapports/22-planificateur.md) |
-| 1 | 2026-12-15 05:10 | Recette n° 1 | Claude Code / CLOUD | #27 (12ddfba) | en cours | Recette en cours. | [rapport](rapports/22-planificateur.recette.md) |
+| 1 | 2026-12-15 05:03 | Recette n° 1 | Claude Code / CLOUD | #27 (12ddfba), 4b776cd | REFUSÉE | Vérifié sur vrai Temporal : garde de lancement (sans plan, plan proposé), plan cyclique jamais proposé, suspension durable sur question bloquante ; backend 1 469, Vitest 96, Playwright 8/8, écran conforme. Bloquant D1 : la réponse au besoin humain du planificateur n'est pas transmise à la passe relancée. Mineurs D2–D5, R4 ; migration 0008 en collision avec #26 (S-13) : intégrer `main` à jour. | [rapport](rapports/22-planificateur.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
