@@ -140,3 +140,52 @@ Comme l'agent de recette ne modifie pas le code, la PR n'est **pas fusionnée** 
 ### Conclusion
 
 Sur le fond, la PR est fusionnable : les trois critères bloquants sont vérifiés par la recette, les écarts annoncés sont conformes à la spécification et au périmètre, et les réserves sont mineures. La fusion attend la passe de mise à jour (conflits avec `main`).
+
+## Recette n° 2 (intégration)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2, d'intégration (passe 2) |
+| PR | #26 |
+| Commit recetté | `f5e7dfe` (merge `bd9183b` de `main` avec S-21, puis `4ecad08` pour les réserves R1 et R4) |
+| Date | 2026-12-15 |
+| Agent | Claude Code, session distincte de celle du développement et de la correction : oui |
+| Environnement | `CLOUD` (Docker lancé à la main) |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+### Vérifications
+
+| # | Point | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | Conflits `pilotage/types.py` et `test_budgets.py` | ✅ | Diff combiné du merge `bd9183b` : simple juxtaposition. `ReglagesModifies` (S-13) et `ContexteChoix` (S-21) sont gardés tous les deux, comme les tests de saisie de S-13 et le test d'accès mixte de S-21. Aucune autre ligne n'est modifiée. |
+| 2 | OpenAPI et `schema.d.ts` régénérés par l'outil du dépôt | ✅ | `uv run cadence-openapi --verifier` : code 0. `pnpm api:generer` relancé : aucun écart avec les fichiers commités. |
+| 3 | Chaîne de migrations | ✅ | 0007 → 0008, `alembic heads` donne la seule tête `0008`, `alembic upgrade head` passe sur une base neuve. `main` n'ajoute aucune migration. |
+| 4 | `modele_impose` lu par la sélection de S-21 | ✅ | `pilotage/activites_selection.py` lit `session.modele_impose`, puis le modèle de l'agent, et le transmet à la sélection. C'est le même champ que celui écrit par `PUT /sessions/{id}/modele-impose`. Tests de sélection verts dans la suite rejouée. |
+| 5 | R1 : messages 422 en français | ✅ | Essai jetable, non poussé : seuil à 120 % → « La valeur doit être inférieure ou égale à 100. » ; montant négatif → « … supérieure ou égale à 0. » ; seuils vides, parallélisme non entier, nom d'accès invalide et clé non textuelle reçoivent aussi un message français. Jamais de champ `input` ni de valeur de clé dans la réponse. |
+| 6 | R4 : un 503 motivé n'est plus « serveur injoignable » | ✅ | `ErreurApi.motiveeParLApi` est vrai quand l'API répond avec un `detail` textuel, et `estInjoignable` l'exclut. Un 503 de relais sans motif reste « injoignable ». Test Vitest dédié. |
+| 7 | Critères de S-13 toujours tenus après l'intégration | ✅ | `test_reglages.py` et `test_api_pilotage.py` (secret jamais rendu, plafonds appliqués par Temporal, arrêt d'urgence en moins de 5 s) rejoués 3 fois : 16/16 à chaque fois. |
+| 8 | CI et conflits | ✅ | CI 7/7 verte sur `f5e7dfe`. `git merge-tree` avec `main` : 0 conflit. La PR ne modifie ni `ROADMAP.md` ni le bloc d'état du README (diff à trois points). |
+| 9 | Secrets | ✅ | `gitleaks` sur `ffe74f6..HEAD` : aucune fuite. |
+
+### Commandes rejouées
+
+```bash
+cd backend && make infra-up && make migrer && uv run alembic heads        # 0008 (head)
+uv run cadence-openapi --verifier                                         # code 0
+uv run pytest --no-cov tests/unitaires tests/integration/api tests/integration/test_*.py \
+  tests/integration/pilotage tests/integration/controles                  # 1 437 réussis
+cd ../web && pnpm api:generer                                             # aucun écart
+pnpm lint && pnpm typecheck && pnpm test                                  # 114 Vitest
+pnpm build && pnpm test:e2e                                               # 59 réussis
+pnpm test:e2e:api                                                         # 69 réussis
+```
+
+### Réserves restantes
+
+- **R2** : `3-coupure.spec.ts` instable (hors S-13). Le test est passé en local et en CI à cette passe.
+- **R3** : la liste « modèle imposé par session » reste longue pour un grand plan (confort).
+- **R5 (mineur)** : `api/validation.py` traduit à la main les types d'erreur de Pydantic, qui ne fournit pas de traduction. Le module est court et testé (`test_validation.py`). Les types non traduits reçoivent un message générique, donc sans risque. Il n'a pas d'ADR. Une bibliothèque tierce (`pydantic-i18n`) aurait pu être évaluée : à noter si d'autres langues arrivent.
+
+### Conclusion
+
+La PR est fusionnable : l'intégration de S-21 est fidèle, les réserves R1 et R4 sont levées, la CI est verte et il n'y a aucun conflit.
