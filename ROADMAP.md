@@ -84,7 +84,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🔵 En cours | #27 |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase F — Mise en service (sessions 24 à 28)
@@ -254,7 +254,10 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | 5cc8062, e8a95a0, 682ba95, e181b84, #26 | terminée | Écran Réglages branché (H05) : budgets, seuils, plafond par passe, parallélisme, heure du récapitulatif ; accès avec clé saisie une fois, chiffrée (coffre `MultiFernet`, `CADENCE_COFFRE_CLE`, table `secret_valeur`, ADR 0018), testée (adaptateur Mistral/OpenRouter), remplacée, révoquée ; modèles exclus ou imposés par session ; notifications par catégorie et canal ; arrêt d'urgence avec confirmation forte. Pilotage par Temporal : signaux `reglages_modifies` et `heure_recapitulatif`, requête `interrupteur`. Tests : clé introuvable en clair (réponses, journaux, toutes les tables), plafonds appliqués par `ProjetWorkflow`, arrêt en moins de 5 s ; Vitest 113, Playwright 59 + 69, backend 1 389 ; CI 7/7. Écarts : modèle imposé par session, arrêt sans interruption des passes en cours, clés du coffre pas encore remises à la passerelle (suites). | [rapport](rapports/13-ecrans-reglages.md) |
-| 1 | 2026-12-15 00:16 | Recette n° 1 | Claude Code / CLOUD | #26 | en cours | Recette en cours. | [rapport](rapports/13-ecrans-reglages.recette.md) |
+| 1 | 2026-12-15 00:16 | Recette n° 1 | Claude Code / CLOUD | #26 (23bebc0), 541bbdb, ffe74f6 | VALIDÉE AVEC RÉSERVES | Critères vérifiés par la recette : clé fictive absente en clair des réponses, des journaux DEBUG (SQL compris), de toutes les tables, de `pg_dumpall` et du journal PostgreSQL ; plafonds appliqués par le `ProjetWorkflow` (10/10) ; arrêt d'urgence en 0,02 à 0,06 s. Écran fidèle à H05, clair et sombre. Écarts (arrêt sans coupure des passes en cours, passerelle hors coffre) acceptés (§ 2.7, S-17). Backend 1 357, Vitest 113, Playwright 59 + 69 ; CI 7/7 après relance de `web-api` (test instable sans lien). Réserves : R1 messages 422 de Pydantic en anglais ; R2 `3-coupure.spec.ts` instable ; R3 liste « modèle imposé » longue ; R4 503 affiché comme serveur injoignable. | [rapport](rapports/13-ecrans-reglages.recette.md) |
+| — | 2026-12-15 00:52 | Fusion | Claude Code / CLOUD (agent de recette) | #26 | bloquée | Non fusionnée : conflit avec `main` après la fusion de S-21 (#25) sur `pilotage/types.py`, `test_budgets.py`, `openapi.json` et `schema.d.ts` (pas de collision de migration). À faire : passe 2 de mise à jour (fusion de `main` dans la branche, OpenAPI régénéré, CI verte), puis recette d'intégration et fusion. | [rapport](rapports/13-ecrans-reglages.recette.md) |
+| 2 | 2026-12-15 04:29 | Mise à jour (correction n° 1) | Claude Code / CLOUD | bd9183b, 4ecad08, f5e7dfe, #26 | terminée | `main` (S-21) intégré par merge : conflits résolus en gardant les deux apports (`pilotage/types.py`, `test_budgets.py`), OpenAPI et `schema.d.ts` régénérés ; migration 0008 sur 0007, tête unique ; S-21 lit déjà `modele_impose`. R1 (erreurs 422 en français, sans la saisie) et R4 (503 motivé par l'API ≠ serveur injoignable) traitées ; R2, R3 en suites. Backend 1 310 ciblés, Vitest 114, Playwright 59 + 69, CI 7/7. Nouvelle recette à lancer. | [rapport](rapports/13-ecrans-reglages.md) |
+| 2 | 2026-12-15 04:52 | Recette n° 2 (intégration) | Claude Code / CLOUD | #26 (f5e7dfe) | en cours | Recette d'intégration en cours. | [rapport](rapports/13-ecrans-reglages.recette.md) |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
@@ -333,7 +336,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | — | en cours | Dépendances 05, 14 et 21 fusionnées, aucun jalon bloquant. | — |
+| 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | 76e7264, 2e11b65, 9b0f496, de1e9ef, 398d747, 041b33f, c17853b, b71eb2d, 5876840, ec20751, 12ddfba, #27 | terminée | `PlanificationWorkflow` (Temporal, ADR 0019) : passe de critique (`sessions/critique.yaml`), une escalade par question bloquante et suspension, passe de plan, contrôle format + acyclicité + testabilité (plan refusé jamais proposé), approbation (écran, revue GitHub, escalade) qui recontrôle, fusionne la PR `[PLAN]`, importe le plan et démarre le pilotage ; garde de lancement dans `ProjetWorkflow`. Réutilise `PasseWorkflow` (type `PLANIFICATION`, migration 0008), sélection S-21, escalades S-07, import S-05, fusion S-14. Écran « Critique et approbation du plan ». CI 7/7 ; H01/H03 non levés : revue GitHub et vrai modèle non essayés. | [rapport](rapports/22-planificateur.md) |
+| 1 | 2026-12-15 05:03 | Recette n° 1 | Claude Code / CLOUD | #27 (12ddfba), 4b776cd | REFUSÉE | Vérifié sur vrai Temporal : garde de lancement (sans plan, plan proposé), plan cyclique jamais proposé, suspension durable sur question bloquante ; backend 1 469, Vitest 96, Playwright 8/8, écran conforme. Bloquant D1 : la réponse au besoin humain du planificateur n'est pas transmise à la passe relancée. Mineurs D2–D5, R4 ; migration 0008 en collision avec #26 (S-13) : intégrer `main` à jour. | [rapport](rapports/22-planificateur.recette.md) |
+| 2 | 2026-12-15 05:22 | Correction n° 1 | Claude Code / CLOUD | #27 | en cours | Correction de D1 (réponse au besoin humain transmise à la passe relancée), D2–D5, R4 ; intégration de `main`. | — |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
