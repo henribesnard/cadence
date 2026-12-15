@@ -282,9 +282,7 @@ class ActivitesPlanification:
         try:
             lu = lire_plan_fichiers(fichiers)
         except PlanInvalide as refus:  # pragma: no cover (contrôlé juste avant la fusion)
-            raise ApplicationError(
-                str(refus), type="PlanInvalide", non_retryable=True
-            ) from None
+            raise ApplicationError(str(refus), type="PlanInvalide", non_retryable=True) from None
         org = demande.organisation_id
         async with self.fabrique() as bd, bd.begin():
             plan = await self._plan(bd, org, demande.plan_id)

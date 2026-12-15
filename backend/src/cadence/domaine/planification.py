@@ -357,11 +357,11 @@ def verifier_lancement(etats_plans: Iterable[str]) -> None:
 __all__ = [
     "CHEMIN_CRITIQUE",
     "MOTIF_BRANCHE_PLAN",
-    "PREFIXE_BRANCHE_PLAN",
-    "Critique",
     "OPTIONS_PASSE_EN_ECHEC",
     "OPTIONS_PLAN_REFUSE",
     "OPTIONS_VALIDATION",
+    "PREFIXE_BRANCHE_PLAN",
+    "Critique",
     "Etape",
     "PlanNonApprouve",
     "Question",

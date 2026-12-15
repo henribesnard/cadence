@@ -20,7 +20,7 @@ from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Escalade, Evenement, Passe, Projet, Session
+from cadence.persistance.modeles import Escalade, Evenement, Passe, Plan, Projet, Session
 from cadence.persistance.repositories import ProjetRepository, SessionRepository
 from cadence.pilotage.activites_escalade import ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
@@ -63,14 +63,24 @@ class SessionJouet:
 
 
 async def creer_projet(
-    fabrique: async_sessionmaker[AsyncSession], sessions: Sequence[SessionJouet]
+    fabrique: async_sessionmaker[AsyncSession],
+    sessions: Sequence[SessionJouet],
+    plan_approuve: bool = True,
 ) -> tuple[uuid.UUID, uuid.UUID]:
-    """Crée en base un projet et ses sessions (état `PLANIFIEE`) ; rend (projet, organisation)."""
+    """Crée en base un projet et ses sessions (état `PLANIFIEE`) ; rend (projet, organisation).
+
+    `plan_approuve` : un plan v1 approuvé est posé (garde de lancement, session 22) ; à
+    `False`, le projet n'a aucun plan (l'essai propose et approuve le sien)."""
     organisation = uuid7()
     async with fabrique() as bd, bd.begin():
         projet = await ProjetRepository(bd, organisation).ajouter(
             Projet(nom="Projet jouet", depot="exemple/projet-jouet", etat="EXECUTION")
         )
+        # Garde de lancement (session 22) : le pilotage n'exécute qu'un plan approuvé.
+        if plan_approuve:
+            await ProjetRepository(bd, organisation).ajouter_plan(
+                Plan(projet_id=projet.id, version=1, etat="APPROUVE", approuve_par="porteur")
+            )
         depot_sessions = SessionRepository(bd, organisation)
         identifiants: dict[str, uuid.UUID] = {}
         for s in sessions:

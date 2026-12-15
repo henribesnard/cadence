@@ -13,6 +13,9 @@ rapporte son nouvel état : elle n'en reçoit pas d'autre entre-temps, un créne
 compte comme occupé et, pour une session `PRETE`, sa zone de fichiers aussi. Le projet se
 termine quand toutes ses sessions sont finales.
 
+Garde de lancement (session 22) : avant tout, l'activité `plan_approuve` vérifie qu'un plan
+du projet est approuvé ; sinon le workflow échoue sans démarrer aucune session.
+
 Budgets (`spec` § 3.9, 4.4, RG-07) : à chaque tour, l'activité `etat_budget` rend les
 enveloppes du projet et de ses accès, le coût estimé de la prochaine passe de chaque
 session et les seuils franchis pour la première fois. Le coût estimé d'une passe accordée
@@ -59,6 +62,7 @@ with workflow.unsafe.imports_passed_through():
         EntreeRecapitulatif,
         EntreeSession,
         EtatBudget,
+        LectureApprobation,
         LectureBudget,
         LecturePlan,
         Prevision,
@@ -125,6 +129,14 @@ class ProjetWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeProjet) -> BilanProjet:
+        # Garde de lancement (`spec` § 2.3, phase 4 ; session 22) : sans plan approuvé, le
+        # projet ne démarre aucune session (erreur non relançable de `plan_approuve`).
+        await workflow.execute_activity(
+            "plan_approuve",
+            LectureApprobation(entree.projet_id, entree.organisation_id),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
         plan: list[SessionPlanifiee] = await workflow.execute_activity(
             "charger_plan",
             LecturePlan(entree.projet_id, entree.organisation_id),

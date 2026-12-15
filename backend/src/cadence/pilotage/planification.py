@@ -27,6 +27,7 @@ disent le domaine (`domaine.planification`) et les faits lus.
 """
 
 import asyncio
+import contextlib
 from collections.abc import Sequence
 from typing import Any
 
@@ -153,9 +154,7 @@ class PlanificationWorkflow:
             ),
             PlanOuvert,
         )
-        await self._activite(
-            "preparer_branche", RefBranche(entree.depot, self._plan.branche), str
-        )
+        await self._activite("preparer_branche", RefBranche(entree.depot, self._plan.branche), str)
         try:
             critique = await self._critique()
             reponses = await self._questions_bloquantes(critique)
@@ -200,12 +199,10 @@ class PlanificationWorkflow:
                 self._decisions.pop(decision.escalade_id)
                 self._validation = None
                 if approbation_demandee(decision.texte):
-                    try:
+                    # Plan modifié et devenu invalide : l'erreur est journalisée, la
+                    # planification attend une approbation sur un plan corrigé.
+                    with contextlib.suppress(ApplicationError):
                         await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
-                    except ApplicationError:
-                        # Plan modifié et devenu invalide : l'erreur est journalisée, la
-                        # planification attend une approbation sur un plan corrigé.
-                        pass
         await self._fermer_escalades()
         return self._approuve
 
@@ -218,9 +215,7 @@ class PlanificationWorkflow:
             issue = await self._passe(Etape.CRITIQUE, erreurs=erreurs)
             if issue is None:
                 continue
-            lue: CritiqueLue = await self._activite(
-                "lire_critique", self._lecture(), CritiqueLue
-            )
+            lue: CritiqueLue = await self._activite("lire_critique", self._lecture(), CritiqueLue)
             if lue.critique is not None:
                 return lue.critique
             erreurs = lue.erreurs
@@ -269,9 +264,7 @@ class PlanificationWorkflow:
         )
         return reponses
 
-    async def _plan_valide(
-        self, critique: Critique, reponses: tuple[Reponse, ...]
-    ) -> IssuePasse:
+    async def _plan_valide(self, critique: Critique, reponses: tuple[Reponse, ...]) -> IssuePasse:
         """Passe de plan jusqu'à un plan valide (ou abandon) ; rend l'issue de la passe."""
         self._phase = PHASE_PLANIFICATION
         await self._etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
@@ -331,7 +324,9 @@ class PlanificationWorkflow:
             {"etape": etape.value, "type_passe": TypePasse.PLANIFICATION.value, **choix.journal()},
         )
         self._nb_passes += 1
-        commit = await self._activite("preparer_branche", RefBranche(entree.depot, plan.branche), str)
+        commit = await self._activite(
+            "preparer_branche", RefBranche(entree.depot, plan.branche), str
+        )
         ordre = OrdreDePasse(
             passe_id=self._nouvel_id(),
             session_numero="",
@@ -388,9 +383,7 @@ class PlanificationWorkflow:
                 )
                 self._phase = PHASE_SUSPENDUE
                 await workflow.wait_condition(lambda: escalade_id in self._decisions)
-                self._phase = (
-                    PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
-                )
+                self._phase = PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
                 return None
         await self._decider_echec(
             f"La passe {etape.value} du planificateur a échoué.",
@@ -429,7 +422,11 @@ class PlanificationWorkflow:
             if not verifie.valide:
                 await self._journaliser(
                     "plan.approbation_refusee",
-                    {"auteur": demande.auteur, "source": demande.source, "erreurs": list(verifie.erreurs)},
+                    {
+                        "auteur": demande.auteur,
+                        "source": demande.source,
+                        "erreurs": list(verifie.erreurs),
+                    },
                     acteur=demande.auteur,
                 )
                 raise ApplicationError(
@@ -579,7 +576,7 @@ class PlanificationWorkflow:
     async def _journaliser(
         self, type_evenement: str, donnees: dict[str, Any], acteur: str = ACTEUR_ORCHESTRATEUR
     ) -> None:
-        from cadence.pilotage.types import EcritureEvenement  # noqa: PLC0415
+        from cadence.pilotage.types import EcritureEvenement
 
         await self._activite(
             "journaliser",

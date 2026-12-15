@@ -100,15 +100,19 @@ def catalogue_simule(
     (session 21) s'applique telle quelle.
     """
     niveaux = {role: 3 for role in Role}
-    return tuple(
-        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.DEVELOPPEMENT}), niveaux)
-        for nom in developpeurs
-    ) + tuple(
-        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.RECETTE}), niveaux)
-        for nom in recetteurs
-    ) + tuple(
-        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.PLANIFICATION}), niveaux)
-        for nom in planificateurs
+    return (
+        tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.DEVELOPPEMENT}), niveaux)
+            for nom in developpeurs
+        )
+        + tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.RECETTE}), niveaux)
+            for nom in recetteurs
+        )
+        + tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.PLANIFICATION}), niveaux)
+            for nom in planificateurs
+        )
     )
 
 

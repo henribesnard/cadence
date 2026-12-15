@@ -96,7 +96,7 @@ def _handle(banc: Banc, projet_id: uuid.UUID) -> WorkflowHandle[ProjetWorkflow, 
 async def test_approbation_pause_puis_reprise(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation, pause=True)
     banc = Banc(env.client, fabrique, Scenario())
     async with banc.worker():
@@ -116,7 +116,7 @@ async def test_approbation_pause_puis_reprise(
 async def test_jalon_leve_par_l_api_debloque_la_session(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     async with fabrique() as bd, bd.begin():
         jalon = Jalon(organisation_id=organisation, projet_id=projet_id, code="H01", libelle="Apps")
@@ -138,7 +138,7 @@ async def test_jalon_leve_par_l_api_debloque_la_session(
 async def test_reponse_a_une_escalade_par_l_api(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     scenario = Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.BLOQUE})
     banc = Banc(env.client, fabrique, scenario)
