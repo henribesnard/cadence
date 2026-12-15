@@ -10,12 +10,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.pilote import ApprobationRefusee
 from cadence.api.schemas import (
     AccesLu,
     AccesModification,
     EtatPilotage,
     JalonLu,
     PlanApprouve,
+    PlanDetail,
+    PlanificationDemarree,
     PlanLu,
     ProjetCreation,
     ProjetDetail,
@@ -26,9 +29,11 @@ from cadence.api.schemas import (
     SpecificationDeclaration,
     SpecificationLue,
 )
+from cadence.domaine.plan import trouver_cycles
 from cadence.persistance.modeles import (
     Acces,
     Cout,
+    Dependance,
     Escalade,
     Jalon,
     Plan,
@@ -38,7 +43,7 @@ from cadence.persistance.modeles import (
     Specification,
 )
 from cadence.persistance.repositories import JournalRepository, ProjetRepository
-from cadence.pilotage.types import EntreeProjet
+from cadence.pilotage.types import DemandeApprobation, EntreePlanification, EntreeProjet
 
 routeur = APIRouter(tags=["projets"])
 
@@ -159,14 +164,104 @@ async def declarer_specification(
     return SpecificationLue.model_validate(specification)
 
 
+async def _dernier_plan(bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID) -> Plan | None:
+    plan: Plan | None = await bd.scalar(
+        select(Plan)
+        .where(Plan.organisation_id == ctx.organisation_id, Plan.projet_id == projet_id)
+        .order_by(Plan.version.desc())
+        .limit(1)
+    )
+    return plan
+
+
+@routeur.post(
+    "/projets/{projet_id}/planification",
+    status_code=202,
+    summary="Lancer la planification (critique puis plan) de la dernière spécification",
+)
+async def lancer_planification(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> PlanificationDemarree:
+    """Démarre l'agent planificateur (`spec` § 2.3, phases 2 à 4 ; session 22)."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if await ProjetRepository(bd, ctx.organisation_id).derniere_specification(projet_id) is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Déclarez d'abord la spécification du projet : la planification part d'elle.",
+        )
+    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
+    await bd.commit()
+    demarree = await ctx.pilote.demarrer_planification(
+        EntreePlanification(
+            projet_id=projet.id,
+            organisation_id=ctx.organisation_id,
+            depot=projet.depot,
+            projet_nom=projet.nom,
+            parallelisme_max=projet.parallelisme_max,
+            recettes_max=projet.recettes_max,
+            plafond_passe_eur=projet.plafond_passe_eur,
+        )
+    )
+    return PlanificationDemarree(demarree=demarree)
+
+
+@routeur.get("/projets/{projet_id}/plan", summary="Plan courant, sa critique et son contrôle")
+async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> PlanDetail:
+    """Dernière version du plan (en préparation, proposée ou approuvée) avec sa critique,
+    son résumé et les erreurs du dernier contrôle (session 22)."""
+    await projet_ou_404(bd, ctx, projet_id)
+    plan = await _dernier_plan(bd, ctx, projet_id)
+    if plan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aucun plan pour ce projet.")
+    specification = (
+        await bd.get(Specification, plan.specification_id) if plan.specification_id else None
+    )
+    return PlanDetail(
+        **PlanLu.model_validate(plan).model_dump(),
+        branche=plan.branche,
+        critique=plan.critique,
+        resume=plan.resume,
+        erreurs=plan.erreurs,
+        specification_version=specification.version if specification else None,
+    )
+
+
+def _cycles_en_base(liens: list[tuple[str, str]], numeros: list[str]) -> list[tuple[str, ...]]:
+    graphe: dict[str, list[str]] = {n: [] for n in numeros}
+    for session, dependance in liens:
+        graphe[session].append(dependance)
+    return trouver_cycles(graphe)
+
+
 @routeur.post("/projets/{projet_id}/plan/approuver", summary="Approuver le plan proposé")
 async def approuver_plan(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> PlanApprouve:
     """Approuve la dernière version proposée du plan (équivalent de l'approbation de la PR
-    `[PLAN]`), puis démarre le pilotage du projet s'il ne tourne pas déjà."""
+    `[PLAN]`), puis démarre le pilotage du projet s'il ne tourne pas déjà.
+
+    Si une planification tourne (session 22), c'est elle qui approuve : elle recontrôle le
+    plan sur la tête de la PR (format, acyclicité, testabilité), fusionne la PR, importe le
+    plan et démarre le pilotage. Sinon (plan importé à la main), l'approbation se fait ici,
+    après le contrôle d'acyclicité des dépendances en base.
+    """
     projet = await projet_ou_404(bd, ctx, projet_id)
     org = ctx.organisation_id
+    try:
+        resultat = await ctx.pilote.approuver_plan(
+            projet_id, DemandeApprobation(admin.login, "interface")
+        )
+    except ApprobationRefusee as refus:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(refus)) from None
+    if resultat is not None:
+        await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": resultat.version})
+        await bd.commit()
+        plan = await _dernier_plan(bd, ctx, projet_id)
+        assert plan is not None  # noqa: S101 (approuvé par la planification)
+        await bd.refresh(plan)
+        return PlanApprouve(
+            plan=PlanLu.model_validate(plan), pilotage_demarre=resultat.pilotage_demarre
+        )
     plan = await bd.scalar(
         select(Plan)
         .where(Plan.organisation_id == org, Plan.projet_id == projet_id, Plan.etat == "PROPOSE")
@@ -176,6 +271,30 @@ async def approuver_plan(
     )
     if plan is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
+    sessions = list(
+        await bd.execute(
+            select(Session.id, Session.numero).where(
+                Session.organisation_id == org, Session.projet_id == projet_id
+            )
+        )
+    )
+    numeros = {identifiant: numero for identifiant, numero in sessions}
+    liens = [
+        (numeros[lien.session_id], numeros[lien.depend_de_session_id])
+        for lien in await bd.scalars(
+            select(Dependance).where(
+                Dependance.organisation_id == org, Dependance.session_id.in_(numeros)
+            )
+        )
+    ]
+    cycles = _cycles_en_base(liens, sorted(numeros.values()))
+    if cycles:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Plan refusé : cycle de dépendances "
+            + " ; ".join(" → ".join(cycle) for cycle in cycles)
+            + ".",
+        )
     for ancien in await bd.scalars(
         select(Plan).where(
             Plan.organisation_id == org, Plan.projet_id == projet_id, Plan.etat == "APPROUVE"

@@ -31,6 +31,7 @@ from aides.pilotage import (
     evenements,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.api.pilote import ApprobationRefusee, approuver_plan
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.persistance.fichiers_plan import verifier_plan_propose
 from cadence.persistance.modeles import Passe, Plan, Projet
@@ -339,3 +340,30 @@ async def test_aucun_lancement_sans_plan_approuve(
             await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert "approbation du plan" in str(getattr(echec.value.cause, "cause", None))
     assert banc.adaptateur.lancements() == []
+
+
+async def test_approbation_par_le_pilote_de_l_api(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """`approuver_plan` (API et revue GitHub) : refus tant que le plan n'est pas proposé,
+    `None` sans planification, puis approbation et démarrage du pilotage."""
+    banc = Banc(env.client, fabrique, _scenario((1, Comportement.QUESTION_BLOQUANTE)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    assert await approuver_plan(env.client, projet_id, DemandeApprobation("porteur")) is None
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        with pytest.raises(ApprobationRefusee, match="Aucun plan proposé"):
+            await approuver_plan(env.client, projet_id, DemandeApprobation("porteur"))
+        [question] = await escalades_ouvertes(fabrique, projet_id)
+        await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        resultat = await approuver_plan(
+            env.client, projet_id, DemandeApprobation("relecteur", "revue_github")
+        )
+        assert resultat is not None and resultat.pilotage_demarre
+        # Idempotente : une seconde approbation rend le même résultat.
+        assert await handle.result() == resultat
+        await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
+    plan = await _plan(fabrique, projet_id)
+    assert plan.etat == "APPROUVE" and plan.approuve_par == "relecteur"

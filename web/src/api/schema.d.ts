@@ -438,6 +438,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/plan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Plan courant, sa critique et son contrôle
+     * @description Dernière version du plan (en préparation, proposée ou approuvée) avec sa critique,
+     *     son résumé et les erreurs du dernier contrôle (session 22).
+     */
+    get: operations["lire_plan_projets__projet_id__plan_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/plan/approuver": {
     parameters: {
       query?: never;
@@ -451,8 +472,33 @@ export interface paths {
      * Approuver le plan proposé
      * @description Approuve la dernière version proposée du plan (équivalent de l'approbation de la PR
      *     `[PLAN]`), puis démarre le pilotage du projet s'il ne tourne pas déjà.
+     *
+     *     Si une planification tourne (session 22), c'est elle qui approuve : elle recontrôle le
+     *     plan sur la tête de la PR (format, acyclicité, testabilité), fusionne la PR, importe le
+     *     plan et démarre le pilotage. Sinon (plan importé à la main), l'approbation se fait ici,
+     *     après le contrôle d'acyclicité des dépendances en base.
      */
     post: operations["approuver_plan_projets__projet_id__plan_approuver_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/planification": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lancer la planification (critique puis plan) de la dernière spécification
+     * @description Démarre l'agent planificateur (`spec` § 2.3, phases 2 à 4 ; session 22).
+     */
+    post: operations["lancer_planification_projets__projet_id__planification_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1065,6 +1111,50 @@ export interface components {
       pilotage_demarre: boolean;
       plan: components["schemas"]["PlanLu"];
     };
+    /**
+     * PlanDetail
+     * @description Plan et sa critique, pour l'écran de critique et d'approbation (session 22).
+     */
+    PlanDetail: {
+      /** Approuve Le */
+      approuve_le: string | null;
+      /** Approuve Par */
+      approuve_par: string | null;
+      /** Branche */
+      branche: string | null;
+      /**
+       * Critique
+       * @description Rapport de critique : manques, contradictions, hypothèses, questions.
+       */
+      critique: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Erreurs
+       * @description Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si valide.
+       */
+      erreurs: string[] | null;
+      /** Etat */
+      etat: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pr Numero */
+      pr_numero: number | null;
+      /**
+       * Resume
+       * @description Plan contrôlé : sessions, dépendances, jalons, premières sessions prêtes.
+       */
+      resume: {
+        [key: string]: unknown;
+      } | null;
+      /** Specification Version */
+      specification_version?: number | null;
+      /** Version */
+      version: number;
+    };
     /** PlanLu */
     PlanLu: {
       /** Approuve Le */
@@ -1082,6 +1172,14 @@ export interface components {
       pr_numero: number | null;
       /** Version */
       version: number;
+    };
+    /** PlanificationDemarree */
+    PlanificationDemarree: {
+      /**
+       * Demarree
+       * @description Faux si une planification tourne déjà pour ce projet.
+       */
+      demarree: boolean;
     };
     /** ProjetCreation */
     ProjetCreation: {
@@ -2232,6 +2330,37 @@ export interface operations {
       };
     };
   };
+  lire_plan_projets__projet_id__plan_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   approuver_plan_projets__projet_id__plan_approuver_post: {
     parameters: {
       query?: never;
@@ -2250,6 +2379,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanApprouve"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lancer_planification_projets__projet_id__planification_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanificationDemarree"];
         };
       };
       /** @description Validation Error */

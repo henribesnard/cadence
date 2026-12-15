@@ -23,10 +23,18 @@ from starlette.responses import RedirectResponse, Response
 
 from cadence.api.application import creer_application
 from cadence.api.identite import Identite, IdentiteRefusee
+from cadence.api.pilote import ApprobationRefusee
 from cadence.config import Configuration, charger_configuration
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
-from cadence.pilotage.types import DecisionConsignee, EntreeProjet, ReponseEscalade
+from cadence.pilotage.types import (
+    DecisionConsignee,
+    DemandeApprobation,
+    EntreePlanification,
+    EntreeProjet,
+    PlanApprouveResultat,
+    ReponseEscalade,
+)
 
 CLE_CHIFFREMENT = Fernet.generate_key().decode()
 CLE_SESSION = "cle-de-session-des-tests-" + "x" * 16
@@ -88,6 +96,22 @@ class FauxPilote:
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         self.appels.append(("livraison", entetes.get("x-github-delivery"), corps))
         return Accuse(202, "livraison prise en charge")
+
+    planification: PlanApprouveResultat | str | None = None
+    """Réponse de la planification à `approuver_plan` : résultat, refus (texte) ou `None`
+    (aucune planification en cours : approbation directe par l'API)."""
+
+    async def demarrer_planification(self, entree: EntreePlanification) -> bool:
+        self.appels.append(("planification", entree))
+        return self.en_cours
+
+    async def approuver_plan(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> PlanApprouveResultat | None:
+        self.appels.append(("approbation", projet_id, demande))
+        if isinstance(self.planification, str):
+            raise ApprobationRefusee(self.planification)
+        return self.planification
 
 
 def identifiant_github(login: str) -> int:
