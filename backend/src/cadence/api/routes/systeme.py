@@ -1,10 +1,19 @@
-"""Routes publiques : santé du service et réception des webhooks GitHub (session 14)."""
+"""Routes publiques : santé, webhooks GitHub (session 14), métriques Prometheus (session 25)."""
+
+import secrets
+from datetime import UTC, datetime
+from functools import cache
+from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST
 
 from cadence.api.contexte import CtxDep
+from cadence.api.metriques import exposition, lire_instantane
 from cadence.api.schemas import Sante
+from cadence.domaine.budgets import GrilleTarifaire
+from cadence.persistance.grille_tarifaire import charger_grille
 
 routeur = APIRouter(tags=["système"])
 
@@ -49,3 +58,37 @@ async def webhook_github(request: Request, ctx: CtxDep) -> JSONResponse:
         return JSONResponse({"message": "livraison trop volumineuse"}, status_code=413)
     accuse = await ctx.pilote.recevoir_livraison(dict(request.headers), corps)
     return JSONResponse({"message": accuse.message}, status_code=accuse.code)
+
+
+@cache
+def _grille(chemin: Path) -> GrilleTarifaire:
+    return charger_grille(chemin)
+
+
+@routeur.get(
+    "/metrics",
+    summary="Métriques Prometheus (jeton `CADENCE_METRIQUES_JETON`)",
+    responses={200: {"content": {"text/plain": {}}}, 401: {"description": "Jeton"}},
+)
+async def metriques(request: Request, ctx: CtxDep) -> Response:
+    """Authentifiée par un jeton porteur, pas par une session : c'est Prometheus qui collecte.
+    Sans jeton configuré, la route n'existe pas (404)."""
+    jeton = ctx.configuration.metriques_jeton
+    if jeton is None:
+        return JSONResponse({"detail": "Métriques non activées."}, status_code=404)
+    attendu = f"Bearer {jeton.get_secret_value()}".encode()
+    recu = request.headers.get("authorization", "").encode()
+    if not secrets.compare_digest(recu, attendu):
+        return JSONResponse(
+            {"detail": "Jeton des métriques absent ou invalide."},
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    instantane = await lire_instantane(
+        ctx.fabrique,
+        ctx.organisation_id,
+        datetime.now(UTC),
+        _grille(ctx.configuration.grille_tarifaire),
+        ctx.valeurs_secretes,
+    )
+    return Response(exposition(instantane), media_type=CONTENT_TYPE_LATEST)

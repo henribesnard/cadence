@@ -14,6 +14,7 @@ L'état durable (passes en cours, durées, coûts, escalades, budgets) est lu en
 l'API à chaque collecte : `api.metriques`.
 """
 
+import contextlib
 import time
 from collections.abc import Callable
 
@@ -53,10 +54,8 @@ def battement(poignee: PoigneePasse) -> None:
 
 def fin_de_suivi(poignee: PoigneePasse) -> None:
     """La passe n'est plus suivie (terminée, annulée) : sa série disparaît."""
-    try:
+    with contextlib.suppress(KeyError):
         BATTEMENTS.remove(poignee.adaptateur, poignee.reference)
-    except KeyError:
-        pass
 
 
 def ci_main(depot: str, verte: bool) -> None:

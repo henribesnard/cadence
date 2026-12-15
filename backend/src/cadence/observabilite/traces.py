@@ -29,9 +29,7 @@ def export_configure() -> bool:
     return any(os.environ.get(nom) for nom in VARIABLES_EXPORT)
 
 
-def configurer_traces(
-    nom_service: str, exportateur: SpanExporter | None = None
-) -> TracerProvider:
+def configurer_traces(nom_service: str, exportateur: SpanExporter | None = None) -> TracerProvider:
     """Installe le fournisseur de traces global du processus (une fois au démarrage)."""
     ressource = Resource.create({SERVICE_NAME: os.environ.get("OTEL_SERVICE_NAME", nom_service)})
     fournisseur = TracerProvider(resource=ressource)

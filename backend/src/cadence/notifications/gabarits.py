@@ -137,6 +137,11 @@ def rendre_recapitulatif(
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
+def rendre_court(sujet: str, lien: str, secrets: Sequence[str] = ()) -> str:
+    """Texte des canaux instantanés (Slack, Teams, ntfy) : le sujet et le lien direct."""
+    return masquer(f"{sujet}\n\nÀ traiter : {lien}", secrets)
+
+
 def rendre_decision(fiche: FicheDecision, secrets: Sequence[str] = ()) -> str:
     """Fichier de décision au format ADR, versionné dans le dépôt du projet."""
     return masquer(_ENVIRONNEMENT.get_template("decision.md.j2").render(d=fiche), secrets)

@@ -22,6 +22,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -41,6 +42,8 @@ from cadence.api.routes import (
 )
 from cadence.api.validation import erreurs_publiees
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
+from cadence.observabilite.journaux import configurer_journaux, correler
+from cadence.observabilite.traces import configurer_traces
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.coffre import Coffre
 from cadence.pilotage.worker import connecter
@@ -51,6 +54,7 @@ NOM_COOKIE = "cadence_session"
 ROUTES_PUBLIQUES = frozenset(
     {
         ("GET", "/sante"),
+        ("GET", "/metrics"),
         ("POST", "/webhooks/github"),
         ("GET", "/auth/connexion"),
         ("GET", "/auth/rappel"),
@@ -60,7 +64,8 @@ ROUTES_PUBLIQUES = frozenset(
         ("POST", "/auth/deconnexion"),
     }
 )
-"""Routes sans session connectée : santé, webhook (signature HMAC) et étapes de connexion
+"""Routes sans session connectée : santé, métriques (jeton porteur), webhook (signature HMAC)
+et étapes de connexion
 (le second facteur exige l'étape GitHub réussie, vérifiée dans la route)."""
 
 METHODES_MODIFIANTES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -156,6 +161,15 @@ def creer_application(
         reponse: Response = await suite(requete)
         return reponse
 
+    @application.middleware("http")
+    async def correlation(requete: Request, suite: Any) -> Response:
+        """Journaux d'une requête corrélés au projet qu'elle vise (`spec` § 3.11)."""
+        morceaux = requete.url.path.split("/")
+        projet_id = morceaux[2] if len(morceaux) > 2 and morceaux[1] == "projets" else None
+        with correler(projet_id=projet_id):
+            reponse: Response = await suite(requete)
+        return reponse
+
     for module in (
         systeme,
         authentification,
@@ -167,6 +181,8 @@ def creer_application(
         administration,
     ):
         application.include_router(module.routeur)
+    # Traces : une span par requête, parente des démarrages et signaux Temporal (session 25).
+    FastAPIInstrumentor.instrument_app(application, excluded_urls="sante,metrics")
     return application
 
 
@@ -258,6 +274,8 @@ def main() -> int:
     arguments = analyseur.parse_args()
     try:
         configuration = charger_configuration()
+        configurer_journaux(configuration.valeurs_secretes(), configuration.journal_niveau)
+        configurer_traces("cadence-api")
         application = _application_du_service(configuration)
     except ConfigurationInvalide as erreur:
         print(erreur, file=sys.stderr)
@@ -269,6 +287,7 @@ def main() -> int:
             port=arguments.port,
             proxy_headers=True,
             log_level="info",
+            log_config=None,  # journaux JSON de `configurer_journaux`
         )
     )
     asyncio.run(serveur.serve())

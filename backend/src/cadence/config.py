@@ -74,6 +74,34 @@ class Configuration(BaseSettings):
         Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
     ] = "http://127.0.0.1:5173"
 
+    # --- Autres canaux de notification (session 25, docs/adr/0020-observabilite.md) -----
+    # Adresses au format Apprise ; elles contiennent un jeton : traitées comme des secrets.
+    notif_webhook_url: Annotated[
+        SecretStr | None,
+        Field(description="Canal « Slack ou Teams » : adresse Apprise du webhook entrant."),
+    ] = None
+    notif_mobile_url: Annotated[
+        SecretStr | None,
+        Field(description="Canal « mobile » : adresse Apprise ntfy (ntfy:// ou ntfys://)."),
+    ] = None
+
+    # --- Observabilité (session 25) ---------------------------------------------------
+    journal_niveau: Annotated[
+        Literal["DEBUG", "INFO", "WARNING", "ERROR"],
+        Field(description="Niveau des journaux JSON."),
+    ] = "INFO"
+    metriques_port: Annotated[
+        int | None,
+        Field(ge=1, le=65535, description="Port des métriques Prometheus du worker."),
+    ] = None
+    metriques_adresse: Annotated[
+        str, Field(min_length=1, description="Adresse d'écoute des métriques du worker.")
+    ] = "127.0.0.1"
+    metriques_jeton: Annotated[
+        SecretStr | None,
+        Field(description="Jeton exigé par GET /metrics de l'API ; absent : route fermée."),
+    ] = None
+
     # --- Budgets et coûts (session 08) -------------------------------------------------
     grille_tarifaire: Annotated[
         Path,
@@ -365,6 +393,9 @@ class Configuration(BaseSettings):
             self.passerelle_sel_cles,
             self.vibe_cle,
             self.claude_code_jeton,
+            self.notif_webhook_url,
+            self.notif_mobile_url,
+            self.metriques_jeton,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())

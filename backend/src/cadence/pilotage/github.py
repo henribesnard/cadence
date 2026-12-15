@@ -21,7 +21,7 @@ sessions dont l'état a changé depuis le passage précédent, au cas où un web
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from temporalio import activity, workflow
@@ -47,6 +47,7 @@ with workflow.unsafe.imports_passed_through():
         numero_de_branche,
         traduire,
     )
+    from cadence.observabilite import metriques
     from cadence.persistance.modeles import Evenement, Projet
     from cadence.pilotage.escalade import ReponseRefusee, repondre_escalade
     from cadence.pilotage.journal import nouvel_id
@@ -269,6 +270,15 @@ class ActivitesGitHub:
 
     @activity.defn(name="traiter_livraison")
     async def traiter_livraison(self, traitement: TraitementLivraison) -> BilanLivraison:
+        """Traite la livraison, puis mesure son retard depuis la réception (`spec` § 2.10)."""
+        bilan = await self._traiter(traitement)
+        recue = traitement.livraison
+        if recue.recue_le is not None:
+            retard = datetime.now(UTC) - recue.recue_le
+            metriques.retard_webhook(recue.evenement, retard.total_seconds())
+        return bilan
+
+    async def _traiter(self, traitement: TraitementLivraison) -> BilanLivraison:
         recue = traitement.livraison
         livraison = Livraison(
             recue.identifiant, recue.evenement, recue.action, recue.depot, recue.charge

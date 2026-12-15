@@ -37,6 +37,8 @@ from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
 from cadence.github.faits import FaitsFusion, FaitsPasse, FusionRefusee
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
+from cadence.observabilite import metriques
+from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
     Acces,
     Cout,
@@ -459,7 +461,9 @@ class ActivitesDepot:
 
     @activity.defn(name="ci_main_verte")
     async def ci_main_verte(self, depot: str) -> bool:
-        return await self.depots(depot).ci_main_verte()
+        verte = await self.depots(depot).ci_main_verte()
+        metriques.ci_main(depot, verte)
+        return verte
 
     @activity.defn(name="consigner_journal_depot")
     async def consigner_journal_depot(self, ecriture: EcritureJournalDepot) -> str | None:
@@ -540,7 +544,10 @@ class ActivitesAgent:
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
         """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
-        return await self._adaptateur(adaptateur).demarrer(ordre)
+        with span_agent("demarrer", adaptateur):
+            poignee = await self._adaptateur(adaptateur).demarrer(ordre)
+        metriques.battement(poignee)
+        return poignee
 
     @activity.defn(name="suivre_passe")
     async def suivre_passe(self, suivi: SuiviPasse) -> EtatPasse:
@@ -553,19 +560,28 @@ class ActivitesAgent:
         boucle = asyncio.get_running_loop()
         fin = boucle.time() + suivi.fenetre.total_seconds()
         while True:
-            etat = await adaptateur.etat(suivi.poignee)
+            with span_agent("etat", suivi.poignee.adaptateur):
+                etat = await adaptateur.etat(suivi.poignee)
             activity.heartbeat(etat.value)
-            if etat is not EtatPasse.EN_COURS or boucle.time() >= fin:
+            metriques.battement(suivi.poignee)
+            if etat is not EtatPasse.EN_COURS:
+                metriques.fin_de_suivi(suivi.poignee)
+                return etat
+            if boucle.time() >= fin:
                 return etat
             await asyncio.sleep(suivi.pas.total_seconds())
 
     @activity.defn(name="resultat_passe")
     async def resultat_passe(self, poignee: PoigneePasse) -> ResultatPasse:
-        return await self._adaptateur(poignee.adaptateur).resultat(poignee)
+        metriques.fin_de_suivi(poignee)
+        with span_agent("resultat", poignee.adaptateur):
+            return await self._adaptateur(poignee.adaptateur).resultat(poignee)
 
     @activity.defn(name="annuler_passe")
     async def annuler_passe(self, poignee: PoigneePasse) -> None:
-        await self._adaptateur(poignee.adaptateur).annuler(poignee)
+        metriques.fin_de_suivi(poignee)
+        with span_agent("annuler", poignee.adaptateur):
+            await self._adaptateur(poignee.adaptateur).annuler(poignee)
 
     @activity.defn(name="cout_courant_passe")
     async def cout_courant_passe(self, poignee: PoigneePasse) -> Decimal | None:

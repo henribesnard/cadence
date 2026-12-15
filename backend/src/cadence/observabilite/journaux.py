@@ -34,14 +34,14 @@ CHAMPS_CORRELATION = ("projet_id", "session", "passe_id", "workflow_id")
 FORMAT = ("timestamp", "levelname", "name", "message")
 RENOMMAGES = {"levelname": "niveau", "name": "journal"}
 
-_correlation: ContextVar[Mapping[str, str]] = ContextVar("cadence_correlation", default={})
+_correlation: ContextVar[Mapping[str, str] | None] = ContextVar("cadence_correlation", default=None)
 
 
 @contextmanager
 def correler(**valeurs: object) -> Iterator[None]:
     """Ajoute des identifiants de corrélation aux journaux émis dans le bloc."""
     ajout = {cle: str(valeur) for cle, valeur in valeurs.items() if valeur is not None}
-    jeton = _correlation.set({**_correlation.get(), **ajout})
+    jeton = _correlation.set({**(_correlation.get() or {}), **ajout})
     try:
         yield
     finally:
@@ -50,7 +50,7 @@ def correler(**valeurs: object) -> Iterator[None]:
 
 def correlation_courante() -> dict[str, str]:
     """Identifiants de corrélation du contexte courant (activité, workflow, trace, bloc)."""
-    valeurs = dict(_correlation.get())
+    valeurs = dict(_correlation.get() or {})
     if activity.in_activity():
         info = activity.info()
         valeurs.setdefault("workflow_id", info.workflow_id or "")
