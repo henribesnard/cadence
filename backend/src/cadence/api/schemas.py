@@ -454,3 +454,23 @@ class AuditLu(Lecture):
 
 class Sante(BaseModel):
     statut: Literal["ok"]
+
+
+# --- Indicateurs (session 25) --------------------------------------------------------------
+
+
+class TauxModeleLu(BaseModel):
+    modele: str
+    premieres_recettes: int
+    validees: int
+    taux: Decimal
+
+
+class IndicateursLus(BaseModel):
+    """Indicateurs du projet (`spec` § 3.9) ; montants en euros, `None` si non calculable."""
+
+    sessions_fusionnees: int
+    cout_total_eur: Decimal
+    cout_par_session_fusionnee_eur: Decimal | None
+    passes_par_session: Decimal | None
+    par_modele: list[TauxModeleLu]

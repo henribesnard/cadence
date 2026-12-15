@@ -15,6 +15,7 @@ from cadence.api.schemas import (
     AccesLu,
     AccesModification,
     EtatPilotage,
+    IndicateursLus,
     JalonLu,
     PlanApprouve,
     PlanLu,
@@ -26,20 +27,24 @@ from cadence.api.schemas import (
     SessionLue,
     SpecificationDeclaration,
     SpecificationLue,
+    TauxModeleLu,
 )
 from cadence.domaine.budgets import Acces as AccesDomaine
 from cadence.domaine.budgets import BudgetInvalide, PlafondsProjet, verifier_saisie
+from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.persistance.modeles import (
     Acces,
     Cout,
     Escalade,
     Jalon,
+    Passe,
     Plan,
     Projet,
     SecretRef,
     SecretValeur,
     Session,
     Specification,
+    Verdict,
 )
 from cadence.persistance.repositories import JournalRepository, ProjetRepository
 from cadence.pilotage.activites_budget import acces_du_domaine
@@ -466,3 +471,45 @@ async def lister_jalons(
         .order_by(Jalon.code)
     )
     return [JalonLu.model_validate(j) for j in lignes]
+
+
+@routeur.get(
+    "/projets/{projet_id}/indicateurs",
+    summary="Indicateurs : coût par session fusionnée, validation en première recette",
+)
+async def indicateurs(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+) -> IndicateursLus:
+    """Calculés par le domaine (`domaine.indicateurs`) sur les passes du projet (session 25)."""
+    await projet_ou_404(bd, ctx, projet_id)
+    lignes = await bd.execute(
+        select(
+            Session.numero, Passe.numero, Passe.type, Passe.modele, Passe.cout_eur, Verdict.valeur
+        )
+        .join(Session, Session.id == Passe.session_id)
+        .outerjoin(Verdict, Verdict.passe_id == Passe.id)
+        .where(Passe.organisation_id == ctx.organisation_id, Session.projet_id == projet_id)
+    )
+    etats = await bd.execute(
+        select(Session.numero, Session.etat).where(
+            Session.organisation_id == ctx.organisation_id, Session.projet_id == projet_id
+        )
+    )
+    resultat = calculer(
+        (PasseVue(*ligne) for ligne in lignes), {numero: etat for numero, etat in etats}
+    )
+    return IndicateursLus(
+        sessions_fusionnees=resultat.sessions_fusionnees,
+        cout_total_eur=resultat.cout_total_eur,
+        cout_par_session_fusionnee_eur=resultat.cout_par_session_fusionnee_eur,
+        passes_par_session=resultat.passes_par_session,
+        par_modele=[
+            TauxModeleLu(
+                modele=t.modele,
+                premieres_recettes=t.premieres_recettes,
+                validees=t.validees,
+                taux=t.taux,
+            )
+            for t in resultat.par_modele
+        ],
+    )
