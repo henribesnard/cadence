@@ -1,0 +1,94 @@
+# Tests unitaires des alertes (`promtool test rules alertes.test.yml`).
+rule_files:
+  - alertes.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: passe sans battement de cœur
+    interval: 1m
+    input_series:
+      # Battement à t = 0, puis plus rien : la série garde la valeur 0.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{adaptateur="simule",passe="p1"}'
+        values: "0x30"
+      # Battement frais à chaque minute : pas d'alerte.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{adaptateur="simule",passe="p2"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CadencePasseSansBattement
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CadencePasseSansBattement
+        exp_alerts:
+          - exp_labels: { severite: critique, adaptateur: simule, passe: p1 }
+            exp_annotations:
+              resume: "Passe sans battement de cœur depuis 15 min"
+              description: "La passe p1 (simule) n'a émis aucun battement de cœur depuis plus de 15 minutes."
+
+  - name: escalade Sécurité ouverte
+    interval: 1m
+    input_series:
+      - series: 'cadence_escalades_ouvertes{categorie="SECURITE"}'
+        values: "0 0 1 1"
+      - series: 'cadence_escalades_ouvertes{categorie="BUDGET"}'
+        values: "3 3 3 3"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CadenceEscaladeSecuriteOuverte
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: CadenceEscaladeSecuriteOuverte
+        exp_alerts:
+          - exp_labels: { severite: critique, categorie: SECURITE }
+            exp_annotations:
+              resume: "Escalade Sécurité ouverte"
+              description: "1 escalade(s) de catégorie Sécurité attend(ent) une décision du porteur."
+
+  - name: budget à 80 %
+    interval: 1m
+    input_series:
+      - series: 'cadence_budget_consomme_ratio{projet="Jouet",perimetre="PROJET_TOTAL",acces="projet"}'
+        values: "0.5 0.79 0.8"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CadenceBudget80
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: CadenceBudget80
+        exp_alerts:
+          - exp_labels: { severite: alerte, projet: Jouet, perimetre: PROJET_TOTAL, acces: projet }
+            exp_annotations:
+              resume: "Budget consommé à 80 % ou plus"
+              description: "Projet Jouet, enveloppe PROJET_TOTAL projet : 80% consommés."
+
+  - name: CI rouge sur main
+    interval: 1m
+    input_series:
+      - series: 'cadence_ci_main_verte{depot="exemple/jouet"}'
+        values: "1 0"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: CadenceCiMainRouge
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: CadenceCiMainRouge
+        exp_alerts:
+          - exp_labels: { severite: alerte, depot: exemple/jouet }
+            exp_annotations:
+              resume: "CI rouge sur main"
+              description: "La CI de main du dépôt exemple/jouet est rouge : seuls les lancements de la session de réparation sont autorisés (RG-12)."
+
+  - name: taux d'échec technique par adaptateur
+    interval: 1m
+    input_series:
+      - series: 'cadence_passes_terminees_total{adaptateur="simule",etat="ECHEC"}'
+        values: "0+1x60"
+      - series: 'cadence_passes_terminees_total{adaptateur="simule",etat="TERMINEE"}'
+        values: "0+3x60"
+    promql_expr_test:
+      - expr: cadence:passes_echec_technique:taux1h
+        eval_time: 60m
+        exp_samples:
+          - labels: 'cadence:passes_echec_technique:taux1h{adaptateur="simule"}'
+            value: 0.25

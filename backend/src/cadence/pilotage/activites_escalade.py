@@ -486,6 +486,13 @@ class ActivitesEscalade:
             numero = await self.depots(envoi.depot).ouvrir_issue_escalade(
                 envoi.projet_id, envoi.escalade_id, envoi.sujet, envoi.corps
             )
+            # Le numéro relie l'issue à l'escalade : une réponse `/choix X` y est reconnue.
+            async with self.fabrique() as bd, bd.begin():
+                await bd.execute(
+                    update(Escalade)
+                    .where(Escalade.id == envoi.escalade_id)
+                    .values(issue_numero=numero)
+                )
             return None, {"issue": numero}
         service = self.canaux.get(canal)
         if service is None or not service.actif:

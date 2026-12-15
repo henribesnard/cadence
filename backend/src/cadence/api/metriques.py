@@ -232,7 +232,9 @@ async def lire_instantane(
             donnees.signalements,
         ):
             instantane.budgets.append(
-                EnveloppeLue(nom, e.perimetre.value, e.acces or "", _ratio(e.limite, e.consomme))
+                EnveloppeLue(
+                    nom, e.perimetre.value, e.acces or "projet", _ratio(e.limite, e.consomme)
+                )
             )
     return instantane
 

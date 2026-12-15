@@ -3200,6 +3200,30 @@
         ]
       }
     },
+    "/metrics": {
+      "get": {
+        "description": "Authentifiée par un jeton porteur, pas par une session : c'est Prometheus qui collecte.\nSans jeton configuré, la route n'existe pas (404).",
+        "operationId": "metriques_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/plain": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Jeton"
+          }
+        },
+        "summary": "Métriques Prometheus (jeton `CADENCE_METRIQUES_JETON`)",
+        "tags": [
+          "système"
+        ]
+      }
+    },
     "/moi/notifications": {
       "get": {
         "operationId": "lire_notifications_moi_notifications_get",

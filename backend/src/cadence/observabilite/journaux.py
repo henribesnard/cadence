@@ -88,7 +88,9 @@ class FormateurJson(JsonFormatter):
     """Une ligne JSON par enregistrement, toutes valeurs textuelles masquées."""
 
     def __init__(self, secrets: Sequence[str] = ()) -> None:
-        super().__init__(list(FORMAT), rename_fields=RENOMMAGES, timestamp=True)
+        super().__init__(
+            list(FORMAT), rename_fields=RENOMMAGES, timestamp=True, json_ensure_ascii=False
+        )
         self.secrets = tuple(secrets)
 
     def process_log_record(self, log_data: dict[str, Any]) -> dict[str, Any]:
