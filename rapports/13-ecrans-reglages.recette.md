@@ -125,6 +125,18 @@ Aucun défaut bloquant.
 - `uv` 0.11 dans l'image, alors que le projet exige `>=0.13.13,<0.14`. La recette a installé uv 0.13.15 dans `/usr/local/bin`.
 - Images du bac à sable non construites ici : ces tests n'ont pas été rejoués (voir plus haut).
 
+### Fusion : bloquée
+
+Juste avant la fusion, la PR est en conflit avec `main` (`mergeable_state: dirty`). S-21 (#25, `52357b6`) a été fusionnée pendant la recette. Quatre fichiers sont en conflit :
+
+- `backend/src/cadence/pilotage/types.py` ;
+- `backend/tests/unitaires/domaine/test_budgets.py` ;
+- `web/src/api/openapi.json` et `web/src/api/schema.d.ts` (générés).
+
+Il n'y a pas de collision de migration : `main` s'arrête à 0007, la PR ajoute 0008.
+
+Comme l'agent de recette ne modifie pas le code, la PR n'est **pas fusionnée** (`docs/PROCESSUS.md` §7). La suite est une passe de mise à jour, qui intègre `main` dans la branche, résout les conflits en gardant S-13 et S-21, régénère l'OpenAPI et le client, et remet la CI au vert. Une recette d'intégration courte suivra, sur le diff combiné, puis la fusion.
+
 ### Conclusion
 
-La PR est fusionnable : les trois critères bloquants sont vérifiés par la recette, les écarts annoncés sont conformes à la spécification et au périmètre, et les réserves sont mineures.
+Sur le fond, la PR est fusionnable : les trois critères bloquants sont vérifiés par la recette, les écarts annoncés sont conformes à la spécification et au périmètre, et les réserves sont mineures. La fusion attend la passe de mise à jour (conflits avec `main`).
