@@ -337,6 +337,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | 76e7264, 2e11b65, 9b0f496, de1e9ef, 398d747, 041b33f, c17853b, b71eb2d, 5876840, ec20751, 12ddfba, #27 | terminée | `PlanificationWorkflow` (Temporal, ADR 0019) : passe de critique (`sessions/critique.yaml`), une escalade par question bloquante et suspension, passe de plan, contrôle format + acyclicité + testabilité (plan refusé jamais proposé), approbation (écran, revue GitHub, escalade) qui recontrôle, fusionne la PR `[PLAN]`, importe le plan et démarre le pilotage ; garde de lancement dans `ProjetWorkflow`. Réutilise `PasseWorkflow` (type `PLANIFICATION`, migration 0008), sélection S-21, escalades S-07, import S-05, fusion S-14. Écran « Critique et approbation du plan ». CI 7/7 ; H01/H03 non levés : revue GitHub et vrai modèle non essayés. | [rapport](rapports/22-planificateur.md) |
+| 1 | 2026-12-15 05:10 | Recette n° 1 | Claude Code / CLOUD | #27 (12ddfba) | en cours | Recette en cours. | [rapport](rapports/22-planificateur.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
