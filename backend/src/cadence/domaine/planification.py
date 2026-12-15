@@ -108,6 +108,48 @@ def hypotheses_retenues(critique: Critique) -> tuple[str, ...]:
     )
 
 
+# --- Escalades de la planification ------------------------------------------------------
+
+OPTIONS_PASSE_EN_ECHEC = (
+    "Relancer la passe du planificateur",
+    "Abandonner cette planification (aucun plan n'est proposé)",
+)
+"""Escalade technique : passe du planificateur en échec ou rapport illisible."""
+
+OPTIONS_PLAN_REFUSE = (
+    "Relancer le planificateur avec la liste des erreurs à corriger",
+    "Abandonner cette version du plan (aucun plan n'est proposé)",
+)
+"""Escalade technique : plan refusé au contrôle, jamais proposé au porteur."""
+
+OPTIONS_VALIDATION = (
+    "Approuver le plan tel qu'il est dans la PR [PLAN]",
+    "Je modifie la PR [PLAN] moi-même, puis je l'approuve (écran ou revue GitHub)",
+)
+"""Escalade de validation du plan (`spec` § 2.6, catégorie Validation du plan)."""
+
+_OPTION = re.compile(r"^Option (?P<lettre>[A-D]) :")
+
+
+def option_choisie(texte_decision: str) -> int | None:
+    """Rang (0 pour A) de l'option retenue dans une décision consignée, `None` sans option.
+
+    Le texte vient de `domaine.escalades.texte_decision` : « Option B : … — commentaire ».
+    """
+    correspondance = _OPTION.match(texte_decision)
+    return "ABCD".index(correspondance.group("lettre")) if correspondance else None
+
+
+def abandon_demande(texte_decision: str) -> bool:
+    """La décision retient la seconde option (abandon) d'une escalade de planification."""
+    return option_choisie(texte_decision) == 1
+
+
+def approbation_demandee(texte_decision: str) -> bool:
+    """La décision de l'escalade de validation retient « Approuver le plan »."""
+    return option_choisie(texte_decision) == 0
+
+
 # --- Testabilité des critères ---------------------------------------------------------
 
 MOTS_MIN_CRITERE = 3
@@ -317,16 +359,22 @@ __all__ = [
     "MOTIF_BRANCHE_PLAN",
     "PREFIXE_BRANCHE_PLAN",
     "Critique",
+    "OPTIONS_PASSE_EN_ECHEC",
+    "OPTIONS_PLAN_REFUSE",
+    "OPTIONS_VALIDATION",
     "Etape",
     "PlanNonApprouve",
     "Question",
     "Reponse",
     "ResumePlan",
     "ResumeSession",
+    "abandon_demande",
+    "approbation_demandee",
     "branche_plan",
     "controler_testabilite",
     "critere_testable",
     "hypotheses_retenues",
+    "option_choisie",
     "recette_verifiable",
     "resumer",
     "titre_pr_plan",

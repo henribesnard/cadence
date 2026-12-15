@@ -1,0 +1,611 @@
+"""`PlanificationWorkflow` : de la spécification à la PR `[PLAN]` approuvée (session 22).
+
+Phases 2 à 4 du § 2.3 de la spécification, orchestrées par Temporal (ADR 0019) :
+
+1. **Ouverture** (`ouvrir_planification`) : plan `EN_PREPARATION` (version suivante), projet
+   en `ANALYSE`, branche `plan/vN`.
+2. **Critique** : une passe du planificateur (`PasseWorkflow`, étape `critique`) écrit
+   `sessions/critique.yaml`, lu et validé par `lire_critique`. Chaque question **bloquante**
+   devient une escalade (catégorie Décision produit) ; la planification est **suspendue**
+   jusqu'à ce que toutes soient répondues (signal `escalade_resolue`, minuterie durable de
+   Temporal, aucune boucle d'attente écrite à la main).
+3. **Plan** : une seconde passe (étape `plan`) reçoit les réponses et les hypothèses, écrit
+   le plan et ouvre la PR `[PLAN]`. `verifier_plan` contrôle format, acyclicité et
+   testabilité : un plan refusé n'est **jamais proposé** ; une escalade technique propose
+   de relancer le planificateur avec la liste des erreurs, ou d'abandonner.
+4. **Proposition** : plan `PROPOSE`, PR prête pour revue, escalade « Validation du plan »
+   (notification du porteur). La planification attend l'approbation.
+5. **Approbation** (mise à jour `approuver`, depuis l'écran ou une revue GitHub, ou réponse
+   « Approuver » à l'escalade) : le plan est **recontrôlé** sur la tête de la PR (le porteur
+   a pu la modifier), la PR est fusionnée avec cette tête vérifiée, le plan est importé en
+   base (sessions `PLANIFIEE`), puis `ProjetWorkflow` démarre. Avant cela, aucune session
+   ne peut démarrer : `ProjetWorkflow` refuse de tourner sans plan approuvé.
+
+Le modèle du planificateur est choisi par la sélection de la session 21 (rôle
+Planification : meilleur niveau disponible). Le workflow ne décide rien d'autre que ce que
+disent le domaine (`domaine.planification`) et les faits lus.
+"""
+
+import asyncio
+from collections.abc import Sequence
+from typing import Any
+
+from temporalio import workflow
+from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.workflow import ParentClosePolicy
+
+with workflow.unsafe.imports_passed_through():
+    from cadence.adaptateurs.interface import OrdreDePasse
+    from cadence.domaine.escalades import normaliser_options
+    from cadence.domaine.etats.modele import CategorieEscalade, EtatCompteRendu, TypePasse
+    from cadence.domaine.planification import (
+        OPTIONS_PASSE_EN_ECHEC,
+        OPTIONS_PLAN_REFUSE,
+        OPTIONS_VALIDATION,
+        Critique,
+        Etape,
+        Question,
+        Reponse,
+        abandon_demande,
+        approbation_demandee,
+        hypotheses_retenues,
+        titre_pr_plan,
+    )
+    from cadence.pilotage.escalade import EscaladeWorkflow
+    from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
+    from cadence.pilotage.projet import ProjetWorkflow
+    from cadence.pilotage.regles import (
+        id_escalade,
+        id_passe_planification,
+        id_projet,
+    )
+    from cadence.pilotage.types import (
+        ACTEUR_ORCHESTRATEUR,
+        ChoixModele,
+        ConsignePlanification,
+        CritiqueLue,
+        DecisionConsignee,
+        DemandeApprobation,
+        DemandeFusion,
+        DemandeSelection,
+        EnregistrementApprobation,
+        EntreeEscalade,
+        EntreePasse,
+        EntreePlanification,
+        EntreeProjet,
+        EtatPlanification,
+        Issue,
+        IssuePasse,
+        LecturePlanBranche,
+        OuverturePlanification,
+        PlanApprouveResultat,
+        PlanOuvert,
+        PlanVerifie,
+        RefBranche,
+    )
+
+PHASE_ANALYSE = "ANALYSE"
+PHASE_SUSPENDUE = "SUSPENDUE"
+PHASE_PLANIFICATION = "PLANIFICATION"
+PHASE_PROPOSEE = "PROPOSEE"
+PHASE_APPROUVEE = "APPROUVEE"
+PHASE_ABANDONNEE = "ABANDONNEE"
+
+
+class Abandon(Exception):
+    """Le porteur a choisi d'abandonner cette planification (escalade technique)."""
+
+
+@workflow.defn(name="PlanificationWorkflow")
+class PlanificationWorkflow:
+    @workflow.init
+    def __init__(self, entree: EntreePlanification) -> None:
+        self._entree = entree
+        self._sequence = 0
+        self._phase = PHASE_ANALYSE
+        self._plan: PlanOuvert | None = None
+        self._verifie: PlanVerifie | None = None
+        self._pr: int | None = None
+        self._decisions: dict[Any, DecisionConsignee] = {}
+        self._escalades: list[Any] = []
+        self._validation: Any = None
+        self._nb_passes = 0
+        self._approuve: PlanApprouveResultat | None = None
+        self._verrou = asyncio.Lock()
+
+    # --- Signaux, requêtes, mises à jour ------------------------------------------------
+
+    @workflow.signal(name="escalade_resolue")
+    def escalade_resolue(self, decision: DecisionConsignee) -> None:
+        self._decisions[decision.escalade_id] = decision
+
+    @workflow.query(name="phase")
+    def phase(self) -> str:
+        return self._phase
+
+    @workflow.update(name="approuver")
+    async def approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
+        """Approbation du plan proposé (écran ou revue GitHub) ; idempotente."""
+        return await self._approuver(demande)
+
+    @approuver.validator
+    def _valider_approbation(self, demande: DemandeApprobation) -> None:
+        if self._approuve is None and self._phase != PHASE_PROPOSEE:
+            raise ApplicationError(
+                "Aucun plan proposé à approuver : la planification est en cours "
+                f"(phase {self._phase.lower()}).",
+                type="PlanNonPropose",
+            )
+
+    # --- Déroulé ------------------------------------------------------------------------
+
+    @workflow.run
+    async def run(self, entree: EntreePlanification) -> PlanApprouveResultat | None:
+        self._plan = await self._activite(
+            "ouvrir_planification",
+            OuverturePlanification(
+                plan_id=self._nouvel_id(),
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                evenement_id=self._nouvel_id(),
+                horodatage=workflow.now(),
+            ),
+            PlanOuvert,
+        )
+        await self._activite(
+            "preparer_branche", RefBranche(entree.depot, self._plan.branche), str
+        )
+        try:
+            critique = await self._critique()
+            reponses = await self._questions_bloquantes(critique)
+            issue = await self._plan_valide(critique, reponses)
+        except Abandon:
+            self._phase = PHASE_ABANDONNEE
+            await self._etat("REJETE", "CREATION", "planification.abandonnee")
+            await self._fermer_escalades()
+            return None
+        self._pr = issue.faits.pr_numero if issue.faits is not None else None
+        await self._activite("passer_pr_prete", RefBranche(entree.depot, self._plan.branche))
+        await self._etat(
+            "PROPOSE",
+            "PLANIFICATION",
+            "plan.propose",
+            {
+                "pr_numero": self._pr,
+                "titre": titre_pr_plan(entree.projet_nom, self._plan.version),
+                "sessions": len(self._verifie.resume.sessions)
+                if self._verifie and self._verifie.resume
+                else 0,
+            },
+            pr_numero=self._pr,
+        )
+        self._phase = PHASE_PROPOSEE
+        self._validation = await self._escalader(
+            CategorieEscalade.VALIDATION_PLAN,
+            f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
+            "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
+            "Relisez la critique et le plan à l'écran Plan ou dans la PR.",
+            "Aucune session ne démarre avant votre approbation.",
+            OPTIONS_VALIDATION,
+            OPTIONS_VALIDATION[0],
+            suspensive=False,
+        )
+        while self._approuve is None:
+            await workflow.wait_condition(
+                lambda: self._approuve is not None or self._validation_repondue() is not None
+            )
+            decision = self._validation_repondue()
+            if self._approuve is None and decision is not None:
+                self._decisions.pop(decision.escalade_id)
+                self._validation = None
+                if approbation_demandee(decision.texte):
+                    try:
+                        await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
+                    except ApplicationError:
+                        # Plan modifié et devenu invalide : l'erreur est journalisée, la
+                        # planification attend une approbation sur un plan corrigé.
+                        pass
+        await self._fermer_escalades()
+        return self._approuve
+
+    # --- Étapes -------------------------------------------------------------------------
+
+    async def _critique(self) -> Critique:
+        """Passe de critique jusqu'à un rapport lisible (ou abandon)."""
+        erreurs: tuple[str, ...] = ()
+        while True:
+            issue = await self._passe(Etape.CRITIQUE, erreurs=erreurs)
+            if issue is None:
+                continue
+            lue: CritiqueLue = await self._activite(
+                "lire_critique", self._lecture(), CritiqueLue
+            )
+            if lue.critique is not None:
+                return lue.critique
+            erreurs = lue.erreurs
+            await self._decider_echec(
+                "Le rapport de critique du planificateur est absent ou invalide.",
+                "\n".join(f"- {e}" for e in erreurs),
+                OPTIONS_PASSE_EN_ECHEC,
+            )
+
+    async def _questions_bloquantes(self, critique: Critique) -> tuple[Reponse, ...]:
+        """Une escalade par question bloquante ; suspendue jusqu'à toutes les réponses."""
+        bloquantes = critique.bloquantes
+        if not bloquantes:
+            return ()
+        self._phase = PHASE_SUSPENDUE
+        ouvertes: list[tuple[Question, Any]] = []
+        for question in bloquantes:
+            escalade_id = await self._escalader(
+                CategorieEscalade.DECISION_PRODUIT,
+                f"{question.code} — {question.texte}",
+                "Question bloquante du planificateur sur la spécification.",
+                "La planification est suspendue jusqu'à votre réponse : aucun plan n'est "
+                "écrit avant.",
+                question.options,
+                question.recommandation,
+            )
+            ouvertes.append((question, escalade_id))
+        await self._etat(
+            "EN_PREPARATION",
+            "ANALYSE",
+            "planification.suspendue",
+            {"questions": [q.code for q in bloquantes]},
+        )
+        await workflow.wait_condition(
+            lambda: all(escalade_id in self._decisions for _, escalade_id in ouvertes)
+        )
+        reponses = tuple(
+            Reponse(q.code, q.texte, self._decisions[escalade_id].texte)
+            for q, escalade_id in ouvertes
+        )
+        await self._etat(
+            "EN_PREPARATION",
+            "ANALYSE",
+            "planification.reprise",
+            {"reponses": {r.code: r.reponse for r in reponses}},
+        )
+        return reponses
+
+    async def _plan_valide(
+        self, critique: Critique, reponses: tuple[Reponse, ...]
+    ) -> IssuePasse:
+        """Passe de plan jusqu'à un plan valide (ou abandon) ; rend l'issue de la passe."""
+        self._phase = PHASE_PLANIFICATION
+        await self._etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
+        erreurs: tuple[str, ...] = ()
+        while True:
+            issue = await self._passe(
+                Etape.PLAN,
+                reponses=reponses,
+                hypotheses=hypotheses_retenues(critique),
+                erreurs=erreurs,
+            )
+            if issue is None:
+                continue
+            self._verifie = await self._activite("verifier_plan", self._lecture(), PlanVerifie)
+            if self._verifie.valide:
+                return issue
+            erreurs = self._verifie.erreurs
+            await self._decider_echec(
+                "Le plan généré est refusé par les contrôles ; il n'est pas proposé.",
+                "\n".join(f"- {e}" for e in erreurs),
+                OPTIONS_PLAN_REFUSE,
+            )
+
+    async def _passe(
+        self,
+        etape: Etape,
+        reponses: tuple[Reponse, ...] = (),
+        hypotheses: tuple[str, ...] = (),
+        erreurs: tuple[str, ...] = (),
+    ) -> IssuePasse | None:
+        """Une passe du planificateur ; `None` si elle a échoué et qu'il faut la relancer."""
+        entree, plan = self._entree, self._plan
+        assert plan is not None  # noqa: S101 (ouvert au début de `run`)
+        choix: ChoixModele = await self._activite(
+            "choisir_modele",
+            DemandeSelection(
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                session_numero="",
+                type_passe=TypePasse.PLANIFICATION,
+                instant=workflow.now(),
+                fuseau=entree.reglages.fuseau,
+                adaptateur_projet=entree.adaptateur,
+            ),
+            ChoixModele,
+        )
+        if choix.modele is None:
+            texte = choix.escalade
+            await self._decider_echec(
+                texte.question if texte else "Aucun modèle disponible pour la planification.",
+                choix.justification,
+                OPTIONS_PASSE_EN_ECHEC,
+            )
+            return None
+        await self._journaliser(
+            "modele.choisi",
+            {"etape": etape.value, "type_passe": TypePasse.PLANIFICATION.value, **choix.journal()},
+        )
+        self._nb_passes += 1
+        commit = await self._activite("preparer_branche", RefBranche(entree.depot, plan.branche), str)
+        ordre = OrdreDePasse(
+            passe_id=self._nouvel_id(),
+            session_numero="",
+            type_passe=TypePasse.PLANIFICATION,
+            agent=choix.modele,
+            depot=entree.depot,
+            branche=plan.branche,
+            commit_depart=commit,
+            duree_max=entree.reglages.duree_max_passe,
+            modele=choix.modele,
+            zones=("sessions/", "AGENTS.md", "rapports/MODELE.md"),
+        )
+        issue: IssuePasse = await workflow.execute_child_workflow(
+            PasseWorkflow.run,
+            EntreePasse(
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                numero_passe=self._nb_passes,
+                ordre=ordre,
+                adaptateur=choix.adaptateur or entree.adaptateur,
+                reglages=entree.reglages,
+                plafond_passe_eur=entree.plafond_passe_eur,
+                session_nom=f"Planification v{plan.version}",
+                planification=ConsignePlanification(
+                    etape=etape,
+                    projet_nom=entree.projet_nom,
+                    dossier_specification=plan.dossier_specification,
+                    version_specification=plan.version_specification,
+                    reponses=reponses,
+                    hypotheses=hypotheses,
+                    erreurs=erreurs,
+                ),
+                plan_id=plan.plan_id,
+            ),
+            id=id_passe_planification(entree.projet_id, plan.version, self._nb_passes),
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+        )
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        if issue.issue is Issue.TERMINEE and compte_rendu is not None:
+            if compte_rendu.etat is EtatCompteRendu.TERMINEE:
+                return issue
+            besoins = compte_rendu.besoins_humains
+            if besoins:
+                # Besoin humain déclaré par le planificateur : même traitement qu'une
+                # question bloquante (la réponse est transmise à la passe relancée).
+                besoin = besoins[0]
+                escalade_id = await self._escalader(
+                    CategorieEscalade.DECISION_PRODUIT,
+                    besoin.question,
+                    "Le planificateur s'est déclaré bloqué.",
+                    "La planification est suspendue jusqu'à votre réponse.",
+                    besoin.options,
+                    besoin.recommandation,
+                )
+                self._phase = PHASE_SUSPENDUE
+                await workflow.wait_condition(lambda: escalade_id in self._decisions)
+                self._phase = (
+                    PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
+                )
+                return None
+        await self._decider_echec(
+            f"La passe {etape.value} du planificateur a échoué.",
+            issue.motif or "compte rendu bloqué sans besoin humain",
+            OPTIONS_PASSE_EN_ECHEC,
+        )
+        return None
+
+    async def _decider_echec(self, question: str, details: str, options: Sequence[str]) -> None:
+        """Escalade technique et attente de la décision : relancer, ou lever `Abandon`."""
+        escalade_id = await self._escalader(
+            CategorieEscalade.TECHNIQUE,
+            question,
+            details or question,
+            "La planification est arrêtée jusqu'à votre décision ; aucun plan n'est proposé.",
+            options,
+            options[0],
+        )
+        await workflow.wait_condition(lambda: escalade_id in self._decisions)
+        if abandon_demande(self._decisions[escalade_id].texte):
+            raise Abandon
+
+    # --- Approbation --------------------------------------------------------------------
+
+    async def _approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
+        async with self._verrou:
+            if self._approuve is not None:
+                return self._approuve
+            entree, plan = self._entree, self._plan
+            assert plan is not None  # noqa: S101 (proposé, donc ouvert)
+            # Contrôle d'acyclicité et de testabilité **avant** approbation, sur la tête
+            # actuelle de la PR : le porteur a pu la modifier depuis la proposition.
+            verifie: PlanVerifie = await self._activite(
+                "verifier_plan", self._lecture(), PlanVerifie
+            )
+            if not verifie.valide:
+                await self._journaliser(
+                    "plan.approbation_refusee",
+                    {"auteur": demande.auteur, "source": demande.source, "erreurs": list(verifie.erreurs)},
+                    acteur=demande.auteur,
+                )
+                raise ApplicationError(
+                    "Approbation refusée : le plan ne passe plus les contrôles.\n"
+                    + "\n".join(f"- {e}" for e in verifie.erreurs),
+                    type="PlanInvalide",
+                    non_retryable=True,
+                )
+            self._verifie = verifie
+            sha: str = await self._activite(
+                "fusionner",
+                DemandeFusion(
+                    branche=plan.branche,
+                    sha=verifie.sha_tete,
+                    titre=f"{titre_pr_plan(entree.projet_nom, plan.version)} (#{self._pr})",
+                    depot=entree.depot,
+                ),
+                str,
+            )
+            await self._activite(
+                "enregistrer_approbation",
+                EnregistrementApprobation(
+                    plan_id=plan.plan_id,
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    depot=entree.depot,
+                    branche=plan.branche,
+                    auteur=demande.auteur,
+                    source=demande.source,
+                    sha_fusion=sha,
+                    evenement_id=self._nouvel_id(),
+                    horodatage=workflow.now(),
+                ),
+                int,
+            )
+            demarre = True
+            try:
+                await workflow.start_child_workflow(
+                    ProjetWorkflow.run,
+                    EntreeProjet(
+                        projet_id=entree.projet_id,
+                        organisation_id=entree.organisation_id,
+                        depot=entree.depot,
+                        adaptateur=entree.adaptateur,
+                        parallelisme_max=entree.parallelisme_max,
+                        recettes_max=entree.recettes_max,
+                        reglages=entree.reglages,
+                    ),
+                    id=id_projet(entree.projet_id),
+                    # Le pilotage du projet survit à la fin de la planification.
+                    parent_close_policy=ParentClosePolicy.ABANDON,
+                )
+            except WorkflowAlreadyStartedError:
+                demarre = False
+            self._phase = PHASE_APPROUVEE
+            self._approuve = PlanApprouveResultat(plan.version, self._pr, sha, demarre)
+            return self._approuve
+
+    # --- Outils -------------------------------------------------------------------------
+
+    def _validation_repondue(self) -> DecisionConsignee | None:
+        return self._decisions.get(self._validation) if self._validation is not None else None
+
+    async def _escalader(
+        self,
+        categorie: CategorieEscalade,
+        question: str,
+        contexte: str,
+        bloque: str,
+        options: Sequence[str],
+        recommandation: str | None,
+        suspensive: bool = True,
+    ) -> Any:
+        """Démarre un `EscaladeWorkflow` enfant qui prévient ce workflow à la réponse."""
+        entree = self._entree
+        escalade_id = self._nouvel_id()
+        handle = await workflow.start_child_workflow(
+            EscaladeWorkflow.run,
+            EntreeEscalade(
+                escalade_id=escalade_id,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                categorie=categorie,
+                question=question,
+                contexte=contexte,
+                bloque=bloque,
+                options=normaliser_options(options),
+                recommandation=recommandation,
+                workflow_a_prevenir=workflow.info().workflow_id,
+                signal_reponse="escalade_resolue",
+                reglages=entree.reglages,
+            ),
+            id=id_escalade(entree.projet_id, escalade_id),
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+        )
+        self._escalades.append(handle)
+        if not suspensive:
+            return escalade_id
+        return escalade_id
+
+    async def _fermer_escalades(self) -> None:
+        """Escalades encore ouvertes (validation du plan) : sans objet, annulées."""
+        for handle in self._escalades:
+            if not handle.done():
+                handle.cancel()
+        await asyncio.gather(*self._escalades, return_exceptions=True)
+
+    def _lecture(self) -> LecturePlanBranche:
+        plan = self._plan
+        assert plan is not None  # noqa: S101 (ouvert au début de `run`)
+        return LecturePlanBranche(
+            plan_id=plan.plan_id,
+            projet_id=self._entree.projet_id,
+            organisation_id=self._entree.organisation_id,
+            depot=self._entree.depot,
+            branche=plan.branche,
+            evenement_id=self._nouvel_id(),
+            horodatage=workflow.now(),
+        )
+
+    async def _etat(
+        self,
+        etat_plan: str,
+        etat_projet: str,
+        type_evenement: str,
+        donnees: dict[str, Any] | None = None,
+        pr_numero: int | None = None,
+    ) -> None:
+        plan = self._plan
+        assert plan is not None  # noqa: S101 (ouvert au début de `run`)
+        await self._activite(
+            "changer_etat_planification",
+            EtatPlanification(
+                plan_id=plan.plan_id,
+                projet_id=self._entree.projet_id,
+                organisation_id=self._entree.organisation_id,
+                etat_plan=etat_plan,
+                etat_projet=etat_projet,
+                evenement_id=self._nouvel_id(),
+                type_evenement=type_evenement,
+                horodatage=workflow.now(),
+                donnees=donnees or {},
+                pr_numero=pr_numero,
+            ),
+        )
+
+    async def _journaliser(
+        self, type_evenement: str, donnees: dict[str, Any], acteur: str = ACTEUR_ORCHESTRATEUR
+    ) -> None:
+        from cadence.pilotage.types import EcritureEvenement  # noqa: PLC0415
+
+        await self._activite(
+            "journaliser",
+            EcritureEvenement(
+                id=self._nouvel_id(),
+                projet_id=self._entree.projet_id,
+                organisation_id=self._entree.organisation_id,
+                type=type_evenement,
+                acteur=acteur,
+                horodatage=workflow.now(),
+                donnees=donnees,
+            ),
+        )
+
+    def _nouvel_id(self) -> Any:
+        self._sequence += 1
+        return nouvel_id(self._sequence)
+
+    async def _activite(self, nom: str, argument: Any, result_type: type | None = None) -> Any:
+        return await workflow.execute_activity(
+            nom,
+            argument,
+            result_type=result_type,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+
+
+__all__ = ["PlanificationWorkflow"]
