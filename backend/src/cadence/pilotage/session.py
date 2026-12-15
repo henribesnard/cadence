@@ -18,6 +18,7 @@ non prévue crée une escalade technique : jamais de passage silencieux (`spec` 
 
 import asyncio
 import contextlib
+import dataclasses
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -44,6 +45,7 @@ with workflow.unsafe.imports_passed_through():
         CreerEscalade,
         EnregistrerSuitesProposees,
         EscaladerAlerteSecurite,
+        EscaladerAucunModele,
         EscaladerDemandeAgent,
         Fusionner,
         InvaliderRecette,
@@ -56,12 +58,14 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.etats.evenements import (
         EVENEMENTS_FIN_DE_PASSE,
         Abandon,
+        AucunModele,
         BlocageDemande,
         ConditionsFusionEvaluees,
         CreneauLibre,
         DependancesEvaluees,
         Evenement,
         ReponseHumaine,
+        VerdictRendu,
     )
     from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
     from cadence.domaine.etats.table import type_prochaine_passe
@@ -71,7 +75,6 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.regles import (
         branche_de_session,
-        choisir_agent,
         en_json,
         est_rapport_de_recette,
         evenement_de_fin,
@@ -80,8 +83,11 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
+        ChoixModele,
+        ContexteChoix,
         DecisionConsignee,
         DemandeFusion,
+        DemandeSelection,
         EcritureEvenement,
         EcritureTransition,
         EntreeEscalade,
@@ -146,6 +152,8 @@ class SessionWorkflow:
         """Plafond de la prochaine passe, reçu avec le créneau (`spec` § 4.4)."""
         self._marge: Decimal | None = None
         """Marge de l'enveloppe la plus serrée au dernier créneau (budget de la clé, S-17)."""
+        self._choix: ChoixModele | None = None
+        """Choix fait pour le créneau en cours de traitement (lancement ou escalade)."""
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -191,14 +199,18 @@ class SessionWorkflow:
             nb_passes=self._nb_passes,
             cout_eur=self._cout,
             prochaine_passe=prochaine,
-            agent_prevu=self._agent_pour(prochaine) if prochaine is not None else None,
+            contexte_choix=self._contexte_choix() if prochaine is not None else None,
         )
 
-    def _agent_pour(self, type_passe: TypePasse) -> str | None:
-        """Agent que choisirait la prochaine passe de ce type (même règle que `_lancer`)."""
-        changer = self._session.echecs_consecutifs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
-        return choisir_agent(
-            type_passe, self._agents_ayant_touche, self._passe_precedente_agent, changer
+    def _contexte_choix(self) -> ContexteChoix:
+        """Ce que la sélection du modèle doit savoir de la session (RG-02, RG-06)."""
+        echecs = self._session.echecs_consecutifs
+        return ContexteChoix(
+            developpeurs=tuple(sorted(self._agents_ayant_touche)),
+            precedent=self._passe_precedente_agent,
+            changer=echecs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
+            echecs_consecutifs=echecs,
+            recettes_refusees=self._session.nb_recettes_refusees,
         )
 
     @workflow.query(name="historique")
@@ -249,6 +261,19 @@ class SessionWorkflow:
                 if evenement.budget_eur is not None
                 else None
             )
+        if isinstance(evenement, CreneauLibre):
+            selection = await self._selection_avant_lancement(avant, evenement)
+            if selection is None:
+                choix = self._choix
+                self._choix = None
+                await self._journaliser(
+                    "modele.lancement_differe",
+                    ACTEUR_ORCHESTRATEUR,
+                    choix.journal() if choix is not None else {},
+                )
+                await self._notifier()
+                return
+            evenement = selection
         try:
             resultat = appliquer(avant, evenement)
         except TransitionInterdite as erreur:
@@ -304,9 +329,84 @@ class SessionWorkflow:
         )
         for action in resultat.actions:
             await self._executer(action)
+        if isinstance(evenement, VerdictRendu):
+            # Mise à jour continue du niveau des modèles par les résultats réels (§ 3.5).
+            await self._activite("actualiser_niveaux", self._entree.organisation_id)
         if resultat.transition.endswith("/en-attente"):
             self._rappels.append(asyncio.create_task(self._rappel_fusion()))
         await self._notifier()
+
+    # --- Sélection du modèle (session 21) ----------------------------------------------
+
+    async def _choisir(self, type_passe: TypePasse, changer: bool) -> ChoixModele:
+        """Choix du modèle par la règle pure `domaine.selection` (activité `choisir_modele`)."""
+        entree = self._entree
+        choix: ChoixModele = await self._activite(
+            "choisir_modele",
+            DemandeSelection(
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                session_numero=entree.numero,
+                type_passe=type_passe,
+                instant=workflow.now(),
+                fuseau=entree.reglages.fuseau,
+                adaptateur_projet=entree.adaptateur,
+                contexte=dataclasses.replace(self._contexte_choix(), changer=changer),
+            ),
+            result_type=ChoixModele,
+        )
+        return choix
+
+    async def _selection_avant_lancement(
+        self, avant: Session, evenement: CreneauLibre
+    ) -> Evenement | None:
+        """Si le créneau lance une passe, son modèle est choisi avant la transition.
+
+        Aucun candidat : l'événement devient `AucunModele` (session bloquée, escalade) ;
+        rien n'est lancé. Candidats tous retenus par le budget : `None`, le créneau est
+        rendu sans transition (la session attend le retour du budget). La table est
+        appliquée à blanc (code pur) pour savoir si le créneau lancerait une passe, et de
+        quel type.
+        """
+        self._choix = None
+        try:
+            prevu = appliquer(avant, evenement)
+        except TransitionInterdite:
+            return evenement
+        for action in prevu.actions:
+            match action:
+                case LancerPasse(type_passe=type_passe):
+                    changer = False
+                case RelancerPasse(changer_agent=changer):
+                    type_passe = prevu.session.passe_en_cours or TypePasse.DEVELOPPEMENT
+                case _:
+                    continue
+            self._choix = await self._choisir(type_passe, changer)
+            if self._choix.modele is None:
+                return AucunModele(self._choix.justification)
+            if self._choix.en_attente_budget:
+                # Budget ou quota épuisé depuis la lecture du projet (réserve R-1 de la
+                # recette n° 1) : pas de lancement ; le créneau est rendu au projet, dont la
+                # garde RG-07 et l'escalade Budget (S-08) retiennent la passe.
+                return None
+            return evenement
+        return evenement
+
+    async def _escalader_aucun_modele(self) -> None:
+        choix = self._choix
+        texte = choix.escalade if choix is not None else None
+        if choix is not None:
+            await self._journaliser("modele.aucun_candidat", ACTEUR_ORCHESTRATEUR, choix.journal())
+        if texte is None:  # pragma: no cover (l'événement vient toujours d'un choix)
+            await self._escalader(CategorieEscalade.TECHNIQUE, "aucun modèle disponible")
+            return
+        await self._escalader(
+            texte.categorie,
+            texte.question,
+            texte.options,
+            texte.recommandation,
+            details=texte.contexte,
+        )
 
     # --- Actions -----------------------------------------------------------------------
 
@@ -352,19 +452,33 @@ class SessionWorkflow:
                 await self._escalader_demande_agent()
             case EscaladerAlerteSecurite():
                 await self._escalader_alerte_securite()
+            case EscaladerAucunModele():
+                await self._escalader_aucun_modele()
             case ConsignerDecision():  # pragma: no cover (réponses déjà consignées)
                 # Les réponses arrivent consignées par `EscaladeWorkflow` (RG-11) : cette
                 # action de la table ne se produit pas ici.
                 pass
 
     async def _lancer(self, type_passe: TypePasse, changer: bool) -> None:
-        precedent = self._passe_precedente_agent
-        agent = choisir_agent(type_passe, self._agents_ayant_touche, precedent, changer)
-        if agent is None:
+        choix = self._choix
+        self._choix = None
+        if choix is None or choix.modele is None:  # pragma: no cover (choisi avant)
+            choix = await self._choisir(type_passe, changer)
+        agent = choix.modele
+        if agent is None:  # pragma: no cover (la transition aurait été `AucunModele`)
             await self._escalader(
-                CategorieEscalade.TECHNIQUE, f"aucun agent disponible pour la passe {type_passe}"
+                CategorieEscalade.TECHNIQUE, f"aucun modèle disponible pour la passe {type_passe}"
             )
             return
+        await self._journaliser(
+            "modele.choisi",
+            ACTEUR_ORCHESTRATEUR,
+            {
+                "numero_passe": self._nb_passes + 1,
+                "type_passe": type_passe.value,
+                **choix.journal(),
+            },
+        )
         if type_passe is not TypePasse.RECETTE:
             self._agents_ayant_touche.add(agent)
         if self._commit_depart is None:
@@ -385,7 +499,6 @@ class SessionWorkflow:
             fichiers_prioritaires=tuple(d.fichier for d in self._decisions),
             duree_max=entree.reglages.duree_max_passe,
             budget_max_eur=self._plafond_passe or Decimal(0),
-            # Provisoire : l'agent simulé tient lieu de modèle jusqu'au catalogue (session 21).
             modele=agent,
             zones=entree.zones,
         )
@@ -396,7 +509,7 @@ class SessionWorkflow:
                 organisation_id=entree.organisation_id,
                 numero_passe=self._nb_passes,
                 ordre=ordre,
-                adaptateur=entree.adaptateur,
+                adaptateur=choix.adaptateur or entree.adaptateur,
                 reglages=entree.reglages,
                 plafond_passe_eur=self._plafond_passe,
                 marge_eur=self._marge,
@@ -539,6 +652,7 @@ class SessionWorkflow:
         question: str,
         options: tuple[str, ...] = (),
         recommandation: str | None = None,
+        details: str | None = None,
     ) -> None:
         """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4).
 
@@ -554,6 +668,8 @@ class SessionWorkflow:
             f"{self._nb_passes} passe(s) lancée(s), état {etat_avant.value}.\n"
             f"Motif : {question}"
         )
+        if details:
+            contexte += f"\n{details}"
         bloque = (
             f"La session {entree.numero} est bloquée jusqu'à votre réponse ; "
             "les autres sessions continuent."

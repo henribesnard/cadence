@@ -205,3 +205,20 @@ uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM r
 - `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
 - Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
 - Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées.
+
+## Catalogue et sélection des modèles (session 21)
+
+Le modèle de chaque passe est choisi par la règle pure `domaine.selection.choisir_modele` (activité `choisir_modele`), d'après le catalogue de l'organisation (table `agent`), la complexité de la session, le modèle imposé, les exclusions et l'état du budget ; la justification est journalisée (`modele.choisi`) et exposée par `GET /sessions/{id}` (`choix_modele`). Aucun candidat : session `BLOQUEE` et escalade avec options. Choix et limites : [`adr/0018-selection-des-modeles.md`](adr/0018-selection-des-modeles.md).
+
+```bash
+cd backend
+uv run cadence-catalogue construire                       # depuis les accès déclarés et les listes Mistral / OpenRouter
+uv run cadence-catalogue construire --liste mistral=liste.json   # réponse enregistrée (sans clé ni réseau)
+uv run cadence-catalogue evaluer --organisation <uuid> --modele <modèle>   # sessions de référence (agent simulé)
+uv run cadence-catalogue niveaux --organisation <uuid>    # niveaux recalculés d'après les résultats réels
+uv run pytest tests/unitaires/domaine/test_selection.py tests/unitaires/catalogue --no-cov
+uv run pytest tests/integration/pilotage/test_selection.py --no-cov
+```
+
+- `construire` lit la clé d'un accès dans la variable de la passerelle (`CADENCE_PASSERELLE_CLE_<ACCÈS>`) : à lancer là où ces variables existent ; la clé n'est jamais affichée.
+- Les tests d'intégration du pilotage exigent `gitleaks` et `osv-scanner` sur le `PATH` (contrôles après passe) : sans eux, le contrôle « secrets » échoue et les passes simulées sont comptées en échec.

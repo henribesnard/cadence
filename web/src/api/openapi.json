@@ -404,6 +404,112 @@
         "title": "CategorieNotification",
         "type": "object"
       },
+      "ChoixModeleLu": {
+        "description": "Dernier choix de modèle de la session et sa justification (session 21).",
+        "properties": {
+          "acces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acces"
+          },
+          "adaptateur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adaptateur"
+          },
+          "candidats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidats",
+            "type": "array"
+          },
+          "complexite": {
+            "title": "Complexite",
+            "type": "integer"
+          },
+          "ecartes": {
+            "items": {
+              "$ref": "#/components/schemas/EcartModeleLu"
+            },
+            "title": "Ecartes",
+            "type": "array"
+          },
+          "en_attente_budget": {
+            "title": "En Attente Budget",
+            "type": "boolean"
+          },
+          "horodatage": {
+            "format": "date-time",
+            "title": "Horodatage",
+            "type": "string"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_passe": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Passe"
+          },
+          "type_passe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Passe"
+          }
+        },
+        "required": [
+          "horodatage",
+          "numero_passe",
+          "type_passe",
+          "modele",
+          "adaptateur",
+          "acces",
+          "complexite",
+          "justification",
+          "candidats",
+          "ecartes",
+          "en_attente_budget"
+        ],
+        "title": "ChoixModeleLu",
+        "type": "object"
+      },
       "CleSaisie": {
         "properties": {
           "valeur": {
@@ -465,6 +571,29 @@
           "auteur"
         ],
         "title": "DecisionLue",
+        "type": "object"
+      },
+      "EcartModeleLu": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "motif": {
+            "title": "Motif",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modele",
+          "motif",
+          "detail"
+        ],
+        "title": "EcartModeleLu",
         "type": "object"
       },
       "EscaladeLue": {
@@ -1944,6 +2073,16 @@
               }
             ],
             "title": "Branche"
+          },
+          "choix_modele": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChoixModeleLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "complexite": {
             "title": "Complexite",

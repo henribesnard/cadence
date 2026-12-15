@@ -11,6 +11,7 @@ from cadence.api.journal import masquer_modele
 from cadence.api.routes.projets import consigner
 from cadence.api.schemas import (
     ActionTransmise,
+    ChoixModeleLu,
     JalonLu,
     PasseDetail,
     PasseLue,
@@ -18,10 +19,36 @@ from cadence.api.schemas import (
     SessionLue,
     VerdictLu,
 )
-from cadence.persistance.modeles import Jalon, Passe, Session, Verdict
+from cadence.persistance.modeles import Evenement, Jalon, Passe, Session, Verdict
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 
 routeur = APIRouter(tags=["sessions"])
+
+EVENEMENTS_CHOIX = ("modele.choisi", "modele.aucun_candidat")
+
+
+def choix_lu(evenement: Evenement) -> ChoixModeleLu | None:
+    """Choix journalisé par `SessionWorkflow` ; `None` si ses données sont illisibles."""
+    donnees = dict(evenement.donnees or {})
+    try:
+        return ChoixModeleLu.model_validate(
+            {
+                "horodatage": evenement.cree_le,
+                "numero_passe": donnees.get("numero_passe"),
+                "type_passe": donnees.get("type_passe"),
+                "modele": donnees.get("modele"),
+                "adaptateur": donnees.get("adaptateur"),
+                "acces": donnees.get("acces"),
+                "complexite": donnees.get("complexite", 1),
+                "justification": donnees.get("justification", ""),
+                "candidats": donnees.get("candidats", []),
+                "ecartes": donnees.get("ecartes", []),
+                "en_attente_budget": donnees.get("en_attente_budget", False),
+            }
+        )
+    except ValueError:
+        return None
+
 
 ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
 
@@ -48,7 +75,19 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
         if p.id in verdicts:
             lue.verdict = VerdictLu.model_validate(verdicts[p.id])
         lues.append(masquer_modele(lue, ctx.valeurs_secretes))
+    dernier_choix = await bd.scalar(
+        select(Evenement)
+        .where(
+            Evenement.organisation_id == org,
+            Evenement.session_id == session_id,
+            Evenement.type.in_(EVENEMENTS_CHOIX),
+        )
+        .order_by(Evenement.xact.desc(), Evenement.rang.desc())
+        .limit(1)
+    )
+    choix = choix_lu(dernier_choix) if dernier_choix is not None else None
     return SessionDetail(
+        choix_modele=masquer_modele(choix, ctx.valeurs_secretes) if choix is not None else None,
         **SessionLue.model_validate(session).model_dump(),
         projet_id=session.projet_id,
         fichiers_declares=list(session.fichiers_declares),

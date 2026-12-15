@@ -30,6 +30,7 @@ cadence-utilisateur = "cadence.api.comptes:main"
 cadence-demo = "cadence.persistance.demo:main"
 cadence-plan = "cadence.persistance.fichiers_plan:main"
 cadence-passerelle = "cadence.passerelle.configurer:main"
+cadence-catalogue = "cadence.catalogue.commande:main"
 
 [dependency-groups]
 dev = [

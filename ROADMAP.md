@@ -54,7 +54,7 @@ Objectif : l'API et le tableau de bord professionnel (vue du plan, sessions, esc
 | 10 | [Système de design et maquettes interactives](sessions/10-design-maquettes.md) | 01 | CLOUD | aucun | ✅ Fusionnée | #5 |
 | 11 | [Écrans branchés : vue d'ensemble et plan](sessions/11-ecrans-vue-plan.md) | 09, 10, H05 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #20 |
 | 12 | [Écrans branchés : sessions, escalades et journal](sessions/12-ecrans-sessions-escalades.md) | 11 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #24 |
-| 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 13 | [Écran Réglages : budgets, accès, modèles et notifications](sessions/13-ecrans-reglages.md) | 12 | CLOUD (Docker requis) | aucun | 🔵 En cours | #26 |
 
 ## Phase C — GitHub et bac à sable (sessions 14 à 16)
 
@@ -76,7 +76,7 @@ Objectif : la passerelle LLM, les prompts, le moteur neutre, les adaptateurs d'a
 | 18 | [Prompts des passes, AGENTS.md et compte rendu structuré](sessions/18-prompts-compte-rendu.md) | 06 | CLOUD | aucun | ✅ Fusionnée | #9 |
 | 19 | [Adaptateur moteur neutre (OpenHands)](sessions/19-moteur-neutre.md) | 15, 17, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_STUDIO_KEY` ou `CADENCE_TEST_OPENROUTER_KEY`) | ✅ Fusionnée | #19 |
 | 20 | [Adaptateurs CLI d'abonnement : Vibe et Claude Code](sessions/20-adaptateurs-abonnement.md) | 15, 18 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN`) | ✅ Fusionnée | #23 |
-| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | 🔵 En cours | |
+| 21 | [Catalogue des modèles et sélection automatique](sessions/21-selection-modeles.md) | 19, 20 | CLOUD (essai réel en CLOUD-SECRETS si H03 est levé) | aucun (essai réel : `CADENCE_TEST_*` de H03) | ✅ Fusionnée | #25 |
 
 ## Phase E — Planification (sessions 22 à 23)
 
@@ -84,7 +84,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Phase F — Mise en service (sessions 24 à 28)
@@ -253,7 +253,10 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | — |
+| 1 | 2026-12-14 18:57 | Développement | Claude Code / CLOUD | 5cc8062, e8a95a0, 682ba95, e181b84, #26 | terminée | Écran Réglages branché (H05) : budgets, seuils, plafond par passe, parallélisme, heure du récapitulatif ; accès avec clé saisie une fois, chiffrée (coffre `MultiFernet`, `CADENCE_COFFRE_CLE`, table `secret_valeur`, ADR 0018), testée (adaptateur Mistral/OpenRouter), remplacée, révoquée ; modèles exclus ou imposés par session ; notifications par catégorie et canal ; arrêt d'urgence avec confirmation forte. Pilotage par Temporal : signaux `reglages_modifies` et `heure_recapitulatif`, requête `interrupteur`. Tests : clé introuvable en clair (réponses, journaux, toutes les tables), plafonds appliqués par `ProjetWorkflow`, arrêt en moins de 5 s ; Vitest 113, Playwright 59 + 69, backend 1 389 ; CI 7/7. Écarts : modèle imposé par session, arrêt sans interruption des passes en cours, clés du coffre pas encore remises à la passerelle (suites). | [rapport](rapports/13-ecrans-reglages.md) |
+| 1 | 2026-12-15 00:16 | Recette n° 1 | Claude Code / CLOUD | #26 (23bebc0), 541bbdb, ffe74f6 | VALIDÉE AVEC RÉSERVES | Critères vérifiés par la recette : clé fictive absente en clair des réponses, des journaux DEBUG (SQL compris), de toutes les tables, de `pg_dumpall` et du journal PostgreSQL ; plafonds appliqués par le `ProjetWorkflow` (10/10) ; arrêt d'urgence en 0,02 à 0,06 s. Écran fidèle à H05, clair et sombre. Écarts (arrêt sans coupure des passes en cours, passerelle hors coffre) acceptés (§ 2.7, S-17). Backend 1 357, Vitest 113, Playwright 59 + 69 ; CI 7/7 après relance de `web-api` (test instable sans lien). Réserves : R1 messages 422 de Pydantic en anglais ; R2 `3-coupure.spec.ts` instable ; R3 liste « modèle imposé » longue ; R4 503 affiché comme serveur injoignable. | [rapport](rapports/13-ecrans-reglages.recette.md) |
+| — | 2026-12-15 00:52 | Fusion | Claude Code / CLOUD (agent de recette) | #26 | bloquée | Non fusionnée : conflit avec `main` après la fusion de S-21 (#25) sur `pilotage/types.py`, `test_budgets.py`, `openapi.json` et `schema.d.ts` (pas de collision de migration). À faire : passe 2 de mise à jour (fusion de `main` dans la branche, OpenAPI régénéré, CI verte), puis recette d'intégration et fusion. | [rapport](rapports/13-ecrans-reglages.recette.md) |
+| 2 | 2026-12-15 04:29 | Mise à jour (correction n° 1) | Claude Code / CLOUD | #26 | en cours | Intégration de `main` (S-21) dans la branche, conflits à résoudre. | — |
 
 ### S-14 — Intégration GitHub : Apps, webhooks, réconciliation et fusion
 
@@ -322,7 +325,17 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-14 14:36 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. H03 non levé : pas d'essai réel (non vérifié). | [rapport](rapports/21-selection-modeles.md) |
+| 1 | 2026-12-14 14:36 | Développement | Claude Code / CLOUD | 39d04a3, d446759, 76ac849, 47e4727, fa27a07, 337964d, #25 | terminée | Règle de choix pure (`domaine.selection`) : candidats (exclusion, rôle, niveau ≥ complexité, contexte, outils, accès déclaré, quota et enveloppes S-08/S-20, RG-02), coût attendu par session validée, montée en gamme ; événement `AucunModele` → `BLOQUEE` avec escalade et options ; choix avant lancement, modèle prévu calculé par `etat_budget` ; justification journalisée et exposée (`GET /sessions/{id}`) ; catalogue depuis les accès et les listes Mistral/OpenRouter (`cadence-catalogue`), évaluation sur les références et mise à jour par les résultats réels ; ADR 0018. R2 de S-20 traitée (modèle hors accès écarté), impact de R1 de S-17 documenté. CI 7/7 (1404 tests). H03 non levé : évaluation réelle non vérifiée ; tarifs en euros non relevés ; références limitées à la complexité 2 (suite). | [rapport](rapports/21-selection-modeles.md) |
+| 1 | 2026-12-14 21:05 | Recette n° 1 | Claude Code / CLOUD | #25 (337964d), 9e72e14 | REFUSÉE | Rejoué : 1172 unitaires, 195 d'intégration sans échec (30 erreurs d'environnement : images de passe non construites, vertes en CI), CI 7/7 ; règle, justifications, essai négatif et champs des listes (OpenRouter par vrai appel, Mistral par la documentation, appel refusé) conformes. **Bloquant D1** : l'accès d'un modèle est déduit de son seul nom (sélection, coût, `acces.quota_epuise`). Un même modèle déclaré par un abonnement Vibe et une clé Studio relance Vibe sur un quota épuisé, ou empêche la bascule. R2 de S-20 n'est donc traitée qu'en partie. Mineurs : R-1 lancement malgré `en_attente_budget`, R-2 texte, R-3 docstring OpenRouter. | [rapport](rapports/21-selection-modeles.recette.md) |
+| 2 | 2026-12-14 23:35 | Correction n° 1 | Claude Code / CLOUD | 5ca02b5, #25 | terminée | D1 corrigé : un candidat est un couple (accès, modèle) ; un modèle peut être servi par une clé d'API et un abonnement (invariant S-08 affiné : un accès par type), l'accès se déduit du modèle et du type d'accès de l'adaptateur dans la sélection, l'estimation et l'imputation du coût et de `acces.quota_epuise` ; tests même modèle sur deux accès dont un épuisé, dans les deux ordres. R-1 : pas de lancement en attente de budget (`modele.lancement_differe`, créneau rendu). R-2 texte, R-3 docstring. CI 7/7 (1417 tests, couverture 97,86 %). | [rapport](rapports/21-selection-modeles.md) |
+| 2 | 2026-12-14 23:59 | Recette n° 2 | Claude Code / CLOUD | #25 (5ca02b5), d1ec69d | VALIDÉE AVEC RÉSERVES | D1 corrigé de bout en bout : essai de la recette n° 1 rejoué, même modèle sur une clé Studio et un abonnement Vibe épuisé, dans les deux ordres : passe par le moteur neutre sur `studio`, Vibe écarté ; coût et `acces.quota_epuise` imputés au couple (modèle, type d'accès). Invariant S-08 par type (tests S-08 inchangés), R-1 (lancement différé, engagement libéré), R-2, R-3 et ADR 0018 § 5 bis/5 ter conformes. Rejoué : 1180 unitaires, pilotage 83/83, gitleaks propre, CI 7/7. Réserve R-4 (cosmétique) : docstring de `ADAPTATEURS_AVEC_OUTILS` isolée. | [rapport](rapports/21-selection-modeles.recette.md) |
+| — | 2026-12-15 00:20 | Fusion | Claude Code / CLOUD (agent de recette) | #25 → 52357b6 (squash) | fusionnée | PR #25 fusionnée ; phase D terminée. Session 22 débloquée (05, 14, 21 fusionnées). Suites : R-4 ; suites de la PR (références de complexité 2 et 3, évaluateur réel après H03, affichage de `choix_modele` en 12/13, tarifs en euros, R1 de S-17, `contexte_requis` en 22). | [rapport](rapports/21-selection-modeles.recette.md) |
+
+### S-22 — Agent planificateur et PR [PLAN]
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-15 00:21 | Développement | Claude Code / CLOUD | — | en cours | Dépendances 05, 14 et 21 fusionnées, aucun jalon bloquant. | — |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 

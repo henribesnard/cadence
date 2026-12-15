@@ -11,10 +11,10 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -37,7 +37,6 @@ from cadence.domaine.budgets import (
     SignalementQuota,
     TexteEscaladeBudget,
     TypeAcces,
-    acces_du_modele,
     enveloppes,
     estimer,
     marges_insuffisantes,
@@ -51,7 +50,14 @@ from cadence.domaine.etats.modele import TypePasse
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
-from cadence.pilotage.types import AlerteBudget, EtatBudget, LectureBudget
+from cadence.pilotage.types import (
+    AlerteBudget,
+    ChoixModele,
+    DemandeSelection,
+    EtatBudget,
+    LectureBudget,
+    Prevision,
+)
 
 EVENEMENT_SEUIL_FRANCHI = "budget.seuil_franchi"
 EVENEMENT_SEUIL_RETABLI = "budget.seuil_retabli"
@@ -122,6 +128,25 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
     return plafonds
 
 
+@dataclass(frozen=True)
+class DonneesBudget:
+    """Ce que le budget d'un projet lit en base (noms d'accès masqués)."""
+
+    plafonds: PlafondsProjet
+    depenses: list[Depense]
+    historique: list[CoutPasse]
+    signalements: list[SignalementQuota]
+    signales: frozenset[str]
+
+
+class Selection(Protocol):
+    """Sélection du modèle prévu d'une session (`ActivitesSelection`, session 21)."""
+
+    async def prevoir(
+        self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
+    ) -> ChoixModele: ...
+
+
 class ActivitesBudget:
     def __init__(
         self,
@@ -132,13 +157,20 @@ class ActivitesBudget:
         self.fabrique = fabrique
         self.grille = grille
         self.secrets = tuple(secrets)
+        self.selection: Selection | None = None
+        """Posée par `ActivitesSelection` ; sans elle, aucune passe n'a de modèle prévu."""
 
     def _masquer(self, texte: str) -> str:
         return masquer(texte, self.secrets)
 
-    @activity.defn(name="etat_budget")
-    async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
-        org, projet_id = lecture.organisation_id, lecture.projet_id
+    async def lire(
+        self, organisation_id: Any, projet_id: Any, maintenant: datetime
+    ) -> DonneesBudget:
+        """Plafonds, dépenses, coûts des passes, signalements de quota et seuils signalés.
+
+        Partagé par `etat_budget` et la sélection des modèles (`choisir_modele`, session 21).
+        """
+        org = organisation_id
         async with self.fabrique() as bd:
             plafonds = await lire_plafonds(bd, org, projet_id)
             # Noms d'accès masqués dès l'entrée (défense en profondeur, comme les escalades) :
@@ -186,7 +218,7 @@ class ActivitesBudget:
                         Evenement.organisation_id == org,
                         Evenement.projet_id == projet_id,
                         Evenement.type == EVENEMENT_QUOTA_EPUISE,
-                        Evenement.cree_le > lecture.maintenant - FENETRE_SIGNALEMENTS,
+                        Evenement.cree_le > maintenant - FENETRE_SIGNALEMENTS,
                     )
                     .order_by(Evenement.id)
                 )
@@ -208,21 +240,33 @@ class ActivitesBudget:
                 else:
                     signales.discard(cle)
 
+        return DonneesBudget(plafonds, depenses, historique, signalements, frozenset(signales))
+
+    @activity.defn(name="etat_budget")
+    async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
+        donnees = await self.lire(lecture.organisation_id, lecture.projet_id, lecture.maintenant)
+        plafonds, depenses, historique = donnees.plafonds, donnees.depenses, donnees.historique
+        signalements, signales = donnees.signalements, set(donnees.signales)
         fuseau = ZoneInfo(lecture.fuseau)
         liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau, signalements)
         estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
+        modeles_prevus: dict[str, str | None] = {}
         for prevision in lecture.previsions:
+            choix = await self._modele_prevu(lecture, prevision, donnees, liste)
+            modele = choix.modele if choix is not None else None
+            modeles_prevus[prevision.numero] = modele
             estimations[prevision.numero] = estimer(
                 prevision.type_passe,
-                prevision.agent,
+                modele,
                 historique,
-                self.grille.defaut_du_modele(prevision.agent),
+                self.grille.defaut_du_modele(modele),
                 self.grille.cout_defaut_passe_eur,
             )
-            acces = acces_du_modele(prevision.agent, plafonds.acces)
-            if acces is not None:
-                acces_des_sessions[prevision.numero] = acces.nom
+            # L'accès est celui du couple (accès, modèle) retenu par la sélection : un même
+            # modèle peut être servi par deux accès de types différents (session 21).
+            if choix is not None and choix.acces is not None:
+                acces_des_sessions[prevision.numero] = choix.acces
         franchis = seuils_franchis(liste, plafonds.seuils)
         marges = marges_insuffisantes(
             liste,
@@ -261,9 +305,37 @@ class ActivitesBudget:
             plafond_passe_eur=plafonds.passe_eur,
             estimations=estimations,
             acces_des_sessions=acces_des_sessions,
+            modeles_prevus=modeles_prevus,
             alertes=alertes,
             retablis=tuple(sorted(signales - courants)),
         )
+
+    async def _modele_prevu(
+        self,
+        lecture: LectureBudget,
+        prevision: Prevision,
+        donnees: DonneesBudget,
+        liste: Sequence[Enveloppe],
+    ) -> ChoixModele | None:
+        """Choix que la sélection ferait pour la prochaine passe (même règle qu'au
+        lancement) : il fixe l'accès consommé et l'estimation (§ 3.9)."""
+        if self.selection is None:
+            return None
+        choix = await self.selection.prevoir(
+            DemandeSelection(
+                projet_id=lecture.projet_id,
+                organisation_id=lecture.organisation_id,
+                session_numero=prevision.numero,
+                type_passe=prevision.type_passe,
+                instant=lecture.maintenant,
+                fuseau=lecture.fuseau,
+                adaptateur_projet=lecture.adaptateur_projet,
+                contexte=prevision.contexte,
+            ),
+            donnees,
+            liste,
+        )
+        return choix
 
     def _alerte(
         self,

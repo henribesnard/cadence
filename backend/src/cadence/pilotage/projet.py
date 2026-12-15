@@ -50,6 +50,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
         BilanProjet,
+        ContexteChoix,
         DecisionConsignee,
         DemandeEscalade,
         EcritureEvenement,
@@ -88,6 +89,8 @@ class ProjetWorkflow:
         self._engagements: dict[str, tuple[str | None, Decimal]] = {}
         """Passes accordées et pas encore terminées : (accès, coût estimé engagé)."""
         self._jalons_a_relire = False
+        self._previsions: dict[str, Prevision] = {}
+        """Prévisions envoyées au dernier `etat_budget` (validité des estimations)."""
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -325,10 +328,9 @@ class ProjetWorkflow:
     async def _lire_budget(self) -> EtatBudget:
         entree = self._entree
         previsions = tuple(
-            Prevision(n, v.prochaine_passe, v.agent_prevu)
-            for n, v in sorted(self._vues.items())
-            if v.prochaine_passe is not None
+            p for n, v in sorted(self._vues.items()) if (p := self._prevision(n, v)) is not None
         )
+        self._previsions = {p.numero: p for p in previsions}
         etat: EtatBudget = await workflow.execute_activity(
             "etat_budget",
             LectureBudget(
@@ -337,6 +339,7 @@ class ProjetWorkflow:
                 workflow.now(),
                 entree.reglages.fuseau,
                 previsions,
+                entree.adaptateur,
             ),
             result_type=EtatBudget,
             start_to_close_timeout=COURTE,
@@ -366,18 +369,26 @@ class ProjetWorkflow:
     def _estimation(self, numero: str, budget: EtatBudget) -> Estimation | None:
         """Estimation de la prochaine passe, si elle a été calculée pour cette passe-là.
 
-        Une session dont la prévision (type, agent) a changé pendant le tour n'a pas encore
-        d'estimation valable : `None`, et elle attend le tour suivant (RG-07).
+        Une session dont la prévision (type, entrées de la sélection du modèle) a changé
+        pendant le tour n'a pas encore d'estimation valable : `None`, et elle attend le tour
+        suivant (RG-07).
         """
         estimation = budget.estimations.get(numero)
-        vue = self._vues[numero]
+        prevision = self._prevision(numero, self._vues[numero])
         if (
             estimation is None
-            or estimation.type_passe is not vue.prochaine_passe
-            or estimation.modele != vue.agent_prevu
+            or prevision is None
+            or self._previsions.get(numero) != prevision
+            or estimation.type_passe is not prevision.type_passe
         ):
             return None
         return estimation
+
+    @staticmethod
+    def _prevision(numero: str, vue: VueSession) -> Prevision | None:
+        if vue.prochaine_passe is None:
+            return None
+        return Prevision(numero, vue.prochaine_passe, vue.contexte_choix or ContexteChoix())
 
     @staticmethod
     def _decrire(estimation: Estimation) -> dict[str, str]:

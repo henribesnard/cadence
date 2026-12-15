@@ -582,3 +582,20 @@ def test_saisie_incoherente_refusee(plafonds: PlafondsProjet, message: str) -> N
 )
 def test_saisie_coherente_acceptee(plafonds: PlafondsProjet) -> None:
     verifier_saisie(plafonds)
+
+
+def test_meme_modele_cle_api_et_abonnement_accepte() -> None:
+    """Session 21 : un modèle peut être servi par une clé d'API et par un abonnement ; deux
+    accès du même type restent refusés."""
+    cle = Acces("studio", TypeAcces.CLE_API, modeles=frozenset({"m"}))
+    abonnement = Acces("vibe", TypeAcces.ABONNEMENT, modeles=frozenset({"m"}))
+    verifier_plafonds(PlafondsProjet(acces=(cle, abonnement)))
+    assert acces_du_modele("m", (cle, abonnement), TypeAcces.ABONNEMENT) is abonnement
+    assert acces_du_modele("m", (abonnement, cle), TypeAcces.CLE_API) is cle
+    assert acces_du_modele("m", (cle,), TypeAcces.ABONNEMENT) is None
+    with pytest.raises(BudgetInvalide, match="deux accès de type abonnement"):
+        verifier_plafonds(
+            PlafondsProjet(
+                acces=(abonnement, Acces("bis", TypeAcces.ABONNEMENT, modeles=frozenset({"m"})))
+            )
+        )
