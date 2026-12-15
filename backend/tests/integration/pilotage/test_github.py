@@ -22,7 +22,7 @@ from temporalio.worker import Worker
 
 from aides.faux_github import FauxGitHub
 from aides.pilotage import Banc, SessionJouet, creer_projet, etats_sessions, evenements
-from aides.temoins_github import TemoinEscalade, TemoinSession
+from aides.temoins_github import TemoinEscalade, TemoinPlanification, TemoinSession
 from cadence.github.client import DepotGitHub, creer_client
 from cadence.github.commandes import marque_escalade
 from cadence.github.faits import FaitsFusion
@@ -45,8 +45,8 @@ from cadence.pilotage.github import (
     id_reconciliation,
     recevoir_livraison,
 )
-from cadence.pilotage.regles import id_escalade, id_session
-from cadence.pilotage.types import EcritureJournalDepot, ReponseEscalade
+from cadence.pilotage.regles import id_escalade, id_planification, id_session
+from cadence.pilotage.types import DemandeApprobation, EcritureJournalDepot, ReponseEscalade
 
 SECRET = "secret-webhook-de-test"  # noqa: S105 (valeur factice)
 B = "session/03-module"
@@ -94,6 +94,7 @@ class BancGitHub:
                 ReconciliationWorkflow,
                 TemoinSession,
                 TemoinEscalade,
+                TemoinPlanification,
             ],
             activities=[*github.toutes(), *activites],
         )
@@ -263,6 +264,43 @@ async def test_reponse_par_issue_refusee(banc: BancGitHub) -> None:
     async with banc.worker():
         await banc.livrer("issue_comment", charge, "c-4")
         assert (await banc.bilan("c-4")).motif == "issue d'un autre projet"
+
+
+def revue_de_plan(auteur: str, etat: str = "approved") -> dict[str, Any]:
+    return {
+        "action": "submitted",
+        "review": {"state": etat, "user": {"login": auteur}},
+        "pull_request": {"number": 7, "head": {"ref": "plan/v1"}},
+    }
+
+
+async def test_approbation_du_plan_par_revue_github(banc: BancGitHub) -> None:
+    """Revue « Approve » sur la PR `[PLAN]` : approbation transmise à la planification si
+    l'auteur est sur la liste blanche ; refus signalé en commentaire de la PR (session 22)."""
+    banc.serveur.commenter(7, banc.orch.login, "PR [PLAN]")
+    async with banc.worker():
+        # Sans planification en cours : rien à approuver.
+        await banc.livrer("pull_request_review", revue_de_plan("porteur"), "r-0")
+        assert await banc.bilan("r-0") == BilanLivraison("ignoree", "aucune planification en cours")
+        temoin = await banc.client.start_workflow(
+            TemoinPlanification.run, id=id_planification(banc.projet_id), task_queue=banc.file
+        )
+        await banc.livrer("pull_request_review", revue_de_plan("intrus"), "r-1")
+        assert await banc.bilan("r-1") == BilanLivraison("ignoree", "auteur hors liste blanche")
+        await banc.livrer("pull_request_review", revue_de_plan("porteur", "commented"), "r-2")
+        assert (await banc.bilan("r-2")).motif == "revue de plan sans approbation"
+        await banc.livrer("pull_request_review", revue_de_plan("Porteur"), "r-3")
+        assert await banc.bilan("r-3") == BilanLivraison("approbation", "plan v1 approuvé")
+        await banc.livrer("pull_request_review", revue_de_plan("porteur"), "r-4")
+        refus = await banc.bilan("r-4")
+        demandes = await temoin.query("demandes", result_type=list[DemandeApprobation])
+    assert refus.effet == "refusee" and "cycle de dépendances" in refus.motif
+    assert demandes[0] == DemandeApprobation("github:Porteur", "revue_github")
+    assert "Approbation non prise en compte" in banc.serveur.issues[7].commentaires[-1]["body"]
+    assert await types_evenements(banc) == [
+        "github.approbation_ignoree",
+        "github.approbation_refusee",
+    ]
 
 
 # --- Réconciliation ---------------------------------------------------------------------------

@@ -9,14 +9,18 @@ des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 import uuid
 from typing import Any, Protocol
 
-from temporalio.client import Client, WorkflowUpdateFailedError
+from temporalio.client import Client
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.github import Accuse, recevoir_livraison
-from cadence.pilotage.planification import PlanificationWorkflow
+from cadence.pilotage.planification import (
+    ApprobationRefusee,
+    PlanificationWorkflow,
+    approuver_plan,
+)
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_planification, id_projet, id_session
 from cadence.pilotage.types import (
@@ -27,11 +31,6 @@ from cadence.pilotage.types import (
     PlanApprouveResultat,
     ReponseEscalade,
 )
-
-
-class ApprobationRefusee(Exception):
-    """La planification refuse l'approbation (plan non proposé ou qui ne passe plus les
-    contrôles) ; le message, en français, est montré au porteur."""
 
 
 class Pilote(Protocol):
@@ -141,24 +140,4 @@ class PiloteTemporal:
         )
 
 
-async def approuver_plan(
-    client: Client, projet_id: uuid.UUID, demande: DemandeApprobation
-) -> PlanApprouveResultat | None:
-    """Mise à jour `approuver` de `PlanificationWorkflow` (API et revue GitHub).
-
-    `None` si aucune planification ne tourne pour ce projet ; `ApprobationRefusee` avec le
-    message du workflow si elle refuse.
-    """
-    handle = client.get_workflow_handle(id_planification(projet_id))
-    try:
-        resultat: PlanApprouveResultat = await handle.execute_update(
-            "approuver", demande, result_type=PlanApprouveResultat
-        )
-    except WorkflowUpdateFailedError as echec:
-        cause = echec.cause
-        raise ApprobationRefusee(getattr(cause, "message", None) or str(cause)) from None
-    except RPCError as erreur:
-        if erreur.status is RPCStatusCode.NOT_FOUND:
-            return None
-        raise
-    return resultat
+__all__ = ["ApprobationRefusee", "Pilote", "PiloteTemporal", "approuver_plan"]

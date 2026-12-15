@@ -28,11 +28,14 @@ disent le domaine (`domaine.planification`) et les faits lus.
 
 import asyncio
 import contextlib
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
 from temporalio import workflow
+from temporalio.client import Client, WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -59,6 +62,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.regles import (
         id_escalade,
         id_passe_planification,
+        id_planification,
         id_projet,
     )
     from cadence.pilotage.types import (
@@ -92,6 +96,11 @@ PHASE_PLANIFICATION = "PLANIFICATION"
 PHASE_PROPOSEE = "PROPOSEE"
 PHASE_APPROUVEE = "APPROUVEE"
 PHASE_ABANDONNEE = "ABANDONNEE"
+
+
+class ApprobationRefusee(Exception):
+    """La planification refuse l'approbation (plan non proposé ou qui ne passe plus les
+    contrôles) ; le message, en français, est montré au porteur."""
 
 
 class Abandon(Exception):
@@ -605,4 +614,27 @@ class PlanificationWorkflow:
         )
 
 
-__all__ = ["PlanificationWorkflow"]
+async def approuver_plan(
+    client: Client, projet_id: uuid.UUID, demande: DemandeApprobation
+) -> PlanApprouveResultat | None:
+    """Mise à jour `approuver` de `PlanificationWorkflow` (API et revue GitHub).
+
+    `None` si aucune planification ne tourne pour ce projet ; `ApprobationRefusee` avec le
+    message du workflow si elle refuse.
+    """
+    handle = client.get_workflow_handle(id_planification(projet_id))
+    try:
+        resultat: PlanApprouveResultat = await handle.execute_update(
+            "approuver", demande, result_type=PlanApprouveResultat
+        )
+    except WorkflowUpdateFailedError as echec:
+        cause = echec.cause
+        raise ApprobationRefusee(getattr(cause, "message", None) or str(cause)) from None
+    except RPCError as erreur:
+        if erreur.status is RPCStatusCode.NOT_FOUND:
+            return None
+        raise
+    return resultat
+
+
+__all__ = ["ApprobationRefusee", "PlanificationWorkflow", "approuver_plan"]
