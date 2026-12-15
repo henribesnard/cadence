@@ -1,0 +1,341 @@
+"""Planificateur (session 22) en temps simulé, agent simulé scripté et base réelle.
+
+- scénario complet : spécification d'exemple → critique → plan → PR `[PLAN]` proposée →
+  approbation → plan importé et premières sessions prêtes ;
+- le plan produit passe la validation du format (session 05) et de testabilité ;
+- une question bloquante crée une escalade et suspend la planification ; la réponse est
+  transmise au planificateur ;
+- un plan avec un cycle (ou un critère non testable) est refusé avant d'être proposé ;
+- avant l'approbation, aucun lancement possible (garde de `ProjetWorkflow`, mise à jour
+  `approuver` refusée tant qu'aucun plan n'est proposé, contrôle refait à l'approbation).
+"""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.client import WorkflowFailureError, WorkflowUpdateFailedError
+from temporalio.service import RPCError
+from temporalio.testing import WorkflowEnvironment
+
+from aides.pilotage import (
+    Banc,
+    creer_projet_a_planifier,
+    escalades_ouvertes,
+    etats_sessions,
+    evenements,
+)
+from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
+from cadence.persistance.fichiers_plan import verifier_plan_propose
+from cadence.persistance.modeles import Passe, Plan, Projet
+from cadence.pilotage.escalade import repondre_escalade
+from cadence.pilotage.planification import PlanificationWorkflow
+from cadence.pilotage.projet import ProjetWorkflow
+from cadence.pilotage.regles import id_projet
+from cadence.pilotage.types import (
+    DemandeApprobation,
+    EntreeProjet,
+    PlanApprouveResultat,
+    ReponseEscalade,
+)
+
+DELAI_MAX = 60.0
+PLAN = ("", TypePasse.PLANIFICATION)
+
+
+async def attendre(
+    condition: Callable[[], Awaitable[bool] | bool], delai: float = DELAI_MAX
+) -> None:
+    async with asyncio.timeout(delai):
+        while True:
+            resultat = condition()
+            if not isinstance(resultat, bool):
+                resultat = await resultat
+            if resultat:
+                return
+            await asyncio.sleep(0.02)
+
+
+async def _plan(fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID) -> Plan:
+    async with fabrique() as bd:
+        plan = await bd.scalar(
+            select(Plan).where(Plan.projet_id == projet_id).order_by(Plan.version.desc())
+        )
+        assert plan is not None
+        return plan
+
+
+async def _etat_plan(fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID) -> str:
+    return (await _plan(fabrique, projet_id)).etat
+
+
+async def _passes_planification(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> list[Passe]:
+    async with fabrique() as bd:
+        plan_ids = select(Plan.id).where(Plan.projet_id == projet_id)
+        return list(
+            await bd.scalars(select(Passe).where(Passe.plan_id.in_(plan_ids)).order_by(Passe.id))
+        )
+
+
+def _scenario(*comportements: tuple[int, Comportement]) -> Scenario:
+    return Scenario({(*PLAN, rang): c for rang, c in comportements})
+
+
+async def _types(fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID) -> list[str]:
+    return [e.type for _, e in await evenements(fabrique, projet_id)]
+
+
+async def test_scenario_complet_specification_critique_plan_approbation(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        assert await handle.query(PlanificationWorkflow.phase) == "PROPOSEE"
+
+        # Avant l'approbation : aucune session en base, aucun pilotage.
+        assert await etats_sessions(fabrique, projet_id) == {}
+        with pytest.raises(RPCError):
+            await env.client.get_workflow_handle(id_projet(projet_id)).describe()
+
+        # Le plan proposé, lu sur la branche de la PR, passe la validation du format.
+        fichiers = banc.depot.lire_dossier("plan/v1", "sessions")
+        plan_lu = verifier_plan_propose(fichiers)
+        assert [s.numero for s in plan_lu.sessions] == ["01", "02", "03", "04"]
+        troisieme = plan_lu.session("03")
+        assert troisieme is not None and troisieme.depend_de == ("02",)
+        assert "sessions/critique.yaml" in fichiers
+        assert banc.depot.branche("plan/v1").pr_numero is not None
+        assert banc.depot.branche("plan/v1").pr_prete
+
+        plan = await _plan(fabrique, projet_id)
+        assert plan.critique is not None and plan.resume is not None
+        assert any("E4" in m for m in plan.critique["manques"])
+        assert plan.resume["premieres"] == ["01"]
+        [validation] = await escalades_ouvertes(fabrique, projet_id)
+        assert validation.categorie == CategorieEscalade.VALIDATION_PLAN.value
+
+        resultat = await handle.execute_update(
+            "approuver", DemandeApprobation("porteur"), result_type=PlanApprouveResultat
+        )
+        assert isinstance(resultat, PlanApprouveResultat) and resultat.pilotage_demarre
+        assert await handle.result() == resultat
+        # Après l'approbation : PR fusionnée, plan importé, premières sessions lancées.
+        assert banc.depot.branche("plan/v1").fusionnee
+        await attendre(lambda: _session_partie(fabrique, projet_id, "01"))
+        etats = await etats_sessions(fabrique, projet_id)
+        assert set(etats) == {"01", "02", "03", "04"}
+        assert etats["02"] == "PLANIFIEE"
+        await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
+
+    plan = await _plan(fabrique, projet_id)
+    assert plan.etat == "APPROUVE" and plan.approuve_par == "porteur"
+    async with fabrique() as bd:
+        projet = await bd.get(Projet, projet_id)
+        assert projet is not None and projet.etat == "EXECUTION"
+    passes = await _passes_planification(fabrique, projet_id)
+    assert [p.etat for p in passes] == ["TERMINEE", "TERMINEE"]
+    assert all(p.session_id is None and p.gabarit == "planification" for p in passes)
+    assert passes[0].prompt is not None and "critique de la spécification" in passes[0].prompt
+    assert passes[0].modele == "simule-planificateur"
+    types = await _types(fabrique, projet_id)
+    for attendu in ("planification.demarree", "planification.critique", "plan.controle"):
+        assert attendu in types
+    assert types.index("plan.propose") < types.index("plan.approuve")
+
+
+async def _a_l_etat(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID, etat: str
+) -> bool:
+    async with fabrique() as bd:
+        return (
+            await bd.scalar(select(Plan.id).where(Plan.projet_id == projet_id, Plan.etat == etat))
+        ) is not None
+
+
+async def _session_partie(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID, numero: str
+) -> bool:
+    etat = (await etats_sessions(fabrique, projet_id)).get(numero)
+    return etat not in (None, "PLANIFIEE")
+
+
+async def test_question_bloquante_cree_une_escalade_et_suspend(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    banc = Banc(env.client, fabrique, _scenario((1, Comportement.QUESTION_BLOQUANTE)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [question] = await escalades_ouvertes(fabrique, projet_id)
+        assert question.categorie == CategorieEscalade.DECISION_PRODUIT.value
+        assert question.question.startswith("Q1 — ")
+        # Suspendue : même des jours plus tard, aucune passe de plan n'est lancée.
+        await env.sleep(timedelta(days=3))
+        assert await handle.query(PlanificationWorkflow.phase) == "SUSPENDUE"
+        assert len(await _passes_planification(fabrique, projet_id)) == 1
+        assert await _etat_plan(fabrique, projet_id) == "EN_PREPARATION"
+        with pytest.raises(WorkflowUpdateFailedError):
+            await handle.execute_update("approuver", DemandeApprobation("porteur"))
+
+        await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("B"))
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await handle.cancel()
+
+    passes = await _passes_planification(fabrique, projet_id)
+    assert len(passes) == 2
+    # La réponse du porteur est transmise au planificateur, qui l'applique.
+    assert passes[1].prompt is not None and "## Réponses du porteur" in passes[1].prompt
+    assert "Q1 — " in passes[1].prompt and "Option B" in passes[1].prompt
+    assert (
+        "Réponse appliquée Q1"
+        in banc.depot.lire_dossier("plan/v1", "sessions")["sessions/plan.yaml"]
+    )
+    types = await _types(fabrique, projet_id)
+    assert types.index("planification.suspendue") < types.index("planification.reprise")
+
+
+async def _non_vide(valeur: Awaitable[list[Any]]) -> bool:
+    return bool(await valeur)
+
+
+@pytest.mark.parametrize(
+    ("comportement", "attendu"),
+    [
+        (Comportement.PLAN_CYCLIQUE, "cycle de dépendances : 01 → 04 → 02 → 01"),
+        (Comportement.PLAN_NON_TESTABLE, "critère 1 non testable"),
+    ],
+)
+async def test_plan_invalide_refuse_avant_proposition(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    comportement: Comportement,
+    attendu: str,
+) -> None:
+    banc = Banc(env.client, fabrique, _scenario((2, comportement)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [technique] = await escalades_ouvertes(fabrique, projet_id)
+        assert technique.categorie == CategorieEscalade.TECHNIQUE.value
+        plan = await _plan(fabrique, projet_id)
+        # Refusé avant d'être proposé au porteur : jamais `PROPOSE`, PR pas prête.
+        assert plan.etat == "EN_PREPARATION"
+        assert plan.erreurs is not None and any(attendu in e for e in plan.erreurs)
+        assert not banc.depot.branche("plan/v1").pr_prete
+        with pytest.raises(WorkflowUpdateFailedError):
+            await handle.execute_update("approuver", DemandeApprobation("porteur"))
+        # Relancer : les erreurs sont transmises au planificateur, qui rend un plan valide.
+        await repondre_escalade(env.client, projet_id, technique.id, ReponseEscalade("A"))
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await handle.cancel()
+    passes = await _passes_planification(fabrique, projet_id)
+    assert len(passes) == 3
+    assert (
+        passes[2].prompt is not None and "## Plan refusé au contrôle précédent" in passes[2].prompt
+    )
+    assert attendu in passes[2].prompt
+
+
+async def test_abandon_apres_plan_invalide(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    banc = Banc(env.client, fabrique, _scenario((2, Comportement.PLAN_CYCLIQUE)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [technique] = await escalades_ouvertes(fabrique, projet_id)
+        await repondre_escalade(env.client, projet_id, technique.id, ReponseEscalade("B"))
+        assert await asyncio.wait_for(handle.result(), DELAI_MAX) is None
+    assert await _etat_plan(fabrique, projet_id) == "REJETE"
+    assert await etats_sessions(fabrique, projet_id) == {}
+
+
+async def test_echec_technique_du_planificateur_puis_relance(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    banc = Banc(env.client, fabrique, _scenario((1, Comportement.ECHEC_TECHNIQUE)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [technique] = await escalades_ouvertes(fabrique, projet_id)
+        assert "a échoué" in technique.question
+        await repondre_escalade(env.client, projet_id, technique.id, ReponseEscalade("A"))
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await handle.cancel()
+    passes = await _passes_planification(fabrique, projet_id)
+    assert [p.etat for p in passes] == ["ECHEC", "TERMINEE", "TERMINEE"]
+
+
+async def test_approbation_par_l_escalade_de_validation(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [validation] = await escalades_ouvertes(fabrique, projet_id)
+        await repondre_escalade(env.client, projet_id, validation.id, ReponseEscalade("A"))
+        resultat = await asyncio.wait_for(handle.result(), DELAI_MAX)
+        assert resultat is not None and resultat.pilotage_demarre
+        await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
+    assert await _etat_plan(fabrique, projet_id) == "APPROUVE"
+
+
+async def test_plan_modifie_et_devenu_invalide_refuse_a_l_approbation(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Le porteur modifie la PR après la proposition : le contrôle est refait avant
+    d'approuver, et un cycle introduit à la main bloque l'approbation."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        fichiers = banc.depot.lire_dossier("plan/v1", "sessions")
+        chemin = next(c for c in fichiers if c.startswith("sessions/01-") and ".recette" not in c)
+        modifie = fichiers[chemin].replace("depend_de: []", "depend_de:\n- '03'")
+        banc.depot.pousser("plan/v1", "porteur", (chemin,), contenus={chemin: modifie})
+        with pytest.raises(WorkflowUpdateFailedError) as refus:
+            await handle.execute_update("approuver", DemandeApprobation("porteur"))
+        assert "cycle de dépendances" in str(refus.value.cause)
+        assert not banc.depot.branche("plan/v1").fusionnee
+        assert "plan.approbation_refusee" in await _types(fabrique, projet_id)
+        assert await etats_sessions(fabrique, projet_id) == {}
+        await handle.cancel()
+
+
+async def test_aucun_lancement_sans_plan_approuve(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """`ProjetWorkflow` démarré à la main sur un projet sans plan approuvé : il échoue sans
+    lancer la moindre passe."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.client.start_workflow(
+            ProjetWorkflow.run,
+            EntreeProjet(projet_id, organisation, banc.depot.nom),
+            id=id_projet(projet_id),
+            task_queue=banc.file,
+        )
+        with pytest.raises(WorkflowFailureError) as echec:
+            await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert "approbation du plan" in str(getattr(echec.value.cause, "cause", None))
+    assert banc.adaptateur.lancements() == []

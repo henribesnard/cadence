@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -20,17 +21,28 @@ from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Escalade, Evenement, Passe, Plan, Projet, Session
+from cadence.persistance.modeles import (
+    Escalade,
+    Evenement,
+    Passe,
+    Plan,
+    Projet,
+    Session,
+    Specification,
+)
 from cadence.persistance.repositories import ProjetRepository, SessionRepository
 from cadence.pilotage.activites_escalade import ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.escalade import repondre_escalade
+from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
-from cadence.pilotage.regles import id_projet
+from cadence.pilotage.regles import id_planification, id_projet
 from cadence.pilotage.types import (
     BilanProjet,
     DecisionConsignee,
+    EntreePlanification,
     EntreeProjet,
+    PlanApprouveResultat,
     Reglages,
     ReponseEscalade,
 )
@@ -99,6 +111,31 @@ async def creer_projet(
     return projet.id, organisation
 
 
+RACINE_TESTS = Path(__file__).resolve().parents[1]
+SPECIFICATION_EXEMPLE = RACINE_TESTS / "donnees" / "specification_exemple" / "SPECIFICATION.md"
+
+
+async def creer_projet_a_planifier(
+    fabrique: async_sessionmaker[AsyncSession], depot: FauxDepot | None = None
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Projet sans plan (état `CREATION`) dont la spécification d'exemple est déclarée ;
+    si `depot` est donné, la spécification y est posée sur `main` (`spec/`)."""
+    organisation = uuid7()
+    async with fabrique() as bd, bd.begin():
+        depot_projets = ProjetRepository(bd, organisation)
+        projet = await depot_projets.ajouter(
+            Projet(nom="Carnet de notes", depot="exemple/projet-jouet", etat="CREATION")
+        )
+        await depot_projets.ajouter_specification(
+            Specification(projet_id=projet.id, version=1, commit_sha="a" * 40, chemin="spec/")
+        )
+    if depot is not None:
+        depot.ecrire_sur_main(
+            "spec/SPECIFICATION.md", SPECIFICATION_EXEMPLE.read_text(encoding="utf-8")
+        )
+    return projet.id, organisation
+
+
 def _nom_activite(activite: Callable[..., Any]) -> str:
     definition = activity._Definition.from_callable(activite)
     assert definition is not None and definition.name is not None
@@ -159,6 +196,28 @@ class Banc:
         noms = {_nom_activite(a) for a in self.remplacements}
         activites = [a for a in activites if _nom_activite(a) not in noms]
         return creer_worker(self.client, self.file, [*activites, *self.remplacements])
+
+    async def planifier(
+        self,
+        projet_id: uuid.UUID,
+        organisation_id: uuid.UUID,
+        reglages: Reglages = REGLAGES_ESSAI,
+        **options: Any,
+    ) -> WorkflowHandle[PlanificationWorkflow, PlanApprouveResultat | None]:
+        """Démarre la planification du projet (session 22) sur le faux dépôt du banc."""
+        return await self.client.start_workflow(
+            PlanificationWorkflow.run,
+            EntreePlanification(
+                projet_id=projet_id,
+                organisation_id=organisation_id,
+                depot=self.depot.nom,
+                projet_nom="Carnet de notes",
+                reglages=reglages,
+                **options,
+            ),
+            id=id_planification(projet_id),
+            task_queue=self.file,
+        )
 
     async def demarrer(
         self,
