@@ -1,0 +1,380 @@
+"""Réglages (session 13) : accès et leurs clés, modèle imposé, notifications.
+
+Une clé d'API ou un jeton d'abonnement est **transmis une seule fois** par le navigateur
+(HTTPS), chiffré aussitôt par le coffre (`persistance.coffre`, clé maître hors base) et
+plus jamais rendu : les réponses ne disent que « enregistrée » et le résultat du dernier
+test. Ni l'audit ni le journal ne portent la valeur ; les erreurs de validation ne la
+renvoient pas (`application.saisie_invalide`).
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.routes.projets import (
+    acces_lu,
+    avec_acces,
+    consigner,
+    controler_saisie,
+    plafonds_du_projet,
+    projet_ou_404,
+)
+from cadence.api.schemas import (
+    AbonnementLu,
+    AccesCreation,
+    AccesLu,
+    CategorieNotification,
+    CleSaisie,
+    ModeleImpose,
+    NotificationsLues,
+    NotificationsSaisie,
+    SessionLue,
+    VerificationLue,
+)
+from cadence.domaine.escalades import REGLES, ModeEnvoi
+from cadence.persistance.coffre import Coffre, CoffreIndisponible
+from cadence.persistance.identifiants import uuid7
+from cadence.persistance.modeles import AbonnementNotif, Acces, Agent, SecretRef, Session
+from cadence.pilotage.activites_budget import acces_du_domaine
+
+routeur = APIRouter(tags=["réglages"])
+
+ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
+CANAL_COURRIEL = "COURRIEL"
+
+
+def _coffre(ctx: Contexte) -> Coffre:
+    if ctx.coffre_secrets is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Le coffre des secrets n'est pas configuré sur ce serveur (CADENCE_COFFRE_CLE) : "
+            "aucune clé ne peut être enregistrée.",
+        )
+    return ctx.coffre_secrets
+
+
+async def _acces_ou_404(
+    bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID, acces_id: uuid.UUID
+) -> Acces:
+    acces = await bd.scalar(
+        select(Acces).where(
+            Acces.organisation_id == ctx.organisation_id,
+            Acces.projet_id == projet_id,
+            Acces.id == acces_id,
+        )
+    )
+    if acces is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Accès introuvable.")
+    return acces
+
+
+async def _reference(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef:
+    """Référence de la clé de l'accès, créée au premier enregistrement."""
+    if acces.secret_ref_id is not None:
+        ref = await bd.scalar(
+            select(SecretRef).where(
+                SecretRef.organisation_id == ctx.organisation_id,
+                SecretRef.id == acces.secret_ref_id,
+            )
+        )
+        if ref is not None:
+            return ref
+    identifiant = uuid7()
+    ref = SecretRef(
+        id=identifiant,
+        organisation_id=ctx.organisation_id,
+        projet_id=acces.projet_id,
+        nom=f"acces/{acces.nom}",
+        coffre_chemin=f"secret_valeur/{identifiant}",
+    )
+    bd.add(ref)
+    await bd.flush()
+    acces.secret_ref_id = ref.id
+    await bd.flush()
+    return ref
+
+
+@routeur.post(
+    "/projets/{projet_id}/acces",
+    status_code=201,
+    summary="Déclarer un accès (clé d'API ou abonnement) et enregistrer sa clé",
+)
+async def creer_acces(
+    projet_id: uuid.UUID, corps: AccesCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> AccesLu:
+    coffre = _coffre(ctx)
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if corps.type_acces == "abonnement" and corps.plafond_mensuel_eur is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Un abonnement se règle en quotas, pas en euros."
+        )
+    if corps.type_acces == "cle_api" and corps.quotas:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Une clé d'API se règle en euros, pas en quotas.",
+        )
+    acces = Acces(
+        organisation_id=ctx.organisation_id,
+        projet_id=projet_id,
+        nom=corps.nom,
+        fournisseur=corps.fournisseur,
+        type_acces=corps.type_acces,
+        modeles=sorted(set(corps.modeles)),
+        plafond_mensuel_eur=corps.plafond_mensuel_eur,
+        quotas=[q.model_dump(mode="json") for q in corps.quotas],
+    )
+    controler_saisie(avec_acces(await plafonds_du_projet(bd, ctx, projet), acces_du_domaine(acces)))
+    bd.add(acces)
+    try:
+        await bd.flush()
+    except IntegrityError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Un accès « {corps.nom} » existe déjà."
+        ) from None
+    ref = await _reference(bd, ctx, acces)
+    await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "acces.cree",
+        projet_id,
+        {"acces": acces.nom, "fournisseur": acces.fournisseur, "type_acces": acces.type_acces},
+        cible=str(acces.id),
+    )
+    return await acces_lu(bd, ctx, acces)
+
+
+@routeur.put(
+    "/projets/{projet_id}/acces/{acces_id}/cle",
+    summary="Enregistrer ou remplacer la clé d'un accès (jamais rendue ensuite)",
+)
+async def enregistrer_cle(
+    projet_id: uuid.UUID,
+    acces_id: uuid.UUID,
+    corps: CleSaisie,
+    bd: BdDep,
+    ctx: CtxDep,
+    admin: AdminDep,
+) -> AccesLu:
+    coffre = _coffre(ctx)
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    ref = await _reference(bd, ctx, acces)
+    await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
+    acces.verification = None
+    acces.verifie_le = None
+    await bd.flush()
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "acces.cle_enregistree",
+        projet_id,
+        {"acces": acces.nom},
+        cible=str(acces.id),
+    )
+    return await acces_lu(bd, ctx, acces)
+
+
+@routeur.post(
+    "/projets/{projet_id}/acces/{acces_id}/cle/tester",
+    summary="Tester la validité de la clé d'un accès auprès de son fournisseur",
+)
+async def tester_cle(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> VerificationLue:
+    coffre = _coffre(ctx)
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    valeur = None
+    if acces.secret_ref_id is not None:
+        try:
+            valeur = await coffre.lire(bd, ctx.organisation_id, acces.secret_ref_id)
+        except CoffreIndisponible as erreur:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(erreur)) from None
+    if valeur is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Aucune clé enregistrée pour cet accès : ajoutez-la."
+        )
+    verification = await ctx.verificateur.verifier(acces.fournisseur, acces.type_acces, valeur)
+    del valeur
+    maintenant = datetime.now(UTC)
+    acces.verification = verification.resultat.value
+    acces.verifie_le = maintenant
+    await bd.flush()
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "acces.cle_testee",
+        projet_id,
+        {"acces": acces.nom, "resultat": verification.resultat.value},
+        cible=str(acces.id),
+    )
+    return VerificationLue(
+        resultat=verification.resultat.value,
+        message=verification.message,
+        verifie_le=maintenant,
+    )
+
+
+@routeur.delete(
+    "/projets/{projet_id}/acces/{acces_id}/cle",
+    summary="Révoquer la clé d'un accès (valeur effacée du coffre)",
+)
+async def revoquer_cle(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> AccesLu:
+    """La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».
+    Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle)."""
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    if acces.secret_ref_id is None or not await Coffre.detruire(
+        bd, ctx.organisation_id, acces.secret_ref_id
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Aucune clé enregistrée pour cet accès.")
+    acces.verification = None
+    acces.verifie_le = None
+    await bd.flush()
+    await consigner(
+        bd, ctx, admin, "acces.cle_revoquee", projet_id, {"acces": acces.nom}, cible=str(acces.id)
+    )
+    return await acces_lu(bd, ctx, acces)
+
+
+# --- Modèle imposé ---------------------------------------------------------------------------
+
+
+@routeur.put("/sessions/{session_id}/modele-impose", summary="Imposer un modèle à une session")
+async def imposer_modele(
+    session_id: uuid.UUID, corps: ModeleImpose, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> SessionLue:
+    """Le modèle imposé remplace la sélection automatique pour les prochaines passes de la
+    session (`spec` § 3.3, `session.modele_impose`) ; `null` la rétablit. Un modèle exclu
+    ne peut pas être imposé."""
+    org = ctx.organisation_id
+    session = await bd.scalar(
+        select(Session).where(Session.organisation_id == org, Session.id == session_id)
+    )
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable.")
+    if session.etat in ETATS_FINAUX:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Session terminée : son modèle ne se change plus."
+        )
+    modele: str | None = None
+    if corps.agent_id is not None:
+        agent = await bd.scalar(
+            select(Agent).where(Agent.organisation_id == org, Agent.id == corps.agent_id)
+        )
+        if agent is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Modèle introuvable.")
+        if agent.exclu:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le modèle « {agent.modele} » est exclu : réintégrez-le avant de l'imposer.",
+            )
+        modele = agent.modele
+    session.modele_impose = corps.agent_id
+    await bd.flush()
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "session.modele_impose",
+        session.projet_id,
+        {"session": session.numero, "modele": modele},
+        cible=str(session.id),
+        session_id=session.id,
+    )
+    return SessionLue.model_validate(session)
+
+
+# --- Notifications ---------------------------------------------------------------------------
+
+
+def _categories() -> list[CategorieNotification]:
+    return [
+        CategorieNotification(
+            categorie=categorie.value,
+            libelle=regle.libelle,
+            immediat=regle.envoi is ModeEnvoi.IMMEDIAT,
+        )
+        for categorie, regle in REGLES.items()
+    ]
+
+
+async def _notifications(
+    bd: AsyncSession, ctx: Contexte, utilisateur_id: uuid.UUID
+) -> NotificationsLues:
+    lignes = list(
+        await bd.scalars(
+            select(AbonnementNotif)
+            .where(
+                AbonnementNotif.organisation_id == ctx.organisation_id,
+                AbonnementNotif.utilisateur_id == utilisateur_id,
+            )
+            .order_by(AbonnementNotif.categorie, AbonnementNotif.canal)
+        )
+    )
+    courriel = next((a.cible for a in lignes if a.canal == CANAL_COURRIEL and a.cible), None)
+    return NotificationsLues(
+        courriel=courriel,
+        abonnements=[
+            AbonnementLu(categorie=a.categorie, canal=a.canal)  # type: ignore[arg-type]
+            for a in lignes
+        ],
+        categories=_categories(),
+    )
+
+
+@routeur.get("/moi/notifications", summary="Mes notifications : canaux par catégorie")
+async def lire_notifications(bd: BdDep, ctx: CtxDep, connecte: ConnecteDep) -> NotificationsLues:
+    return await _notifications(bd, ctx, connecte.id)
+
+
+@routeur.put("/moi/notifications", summary="Choisir mes canaux de notification par catégorie")
+async def modifier_notifications(
+    corps: NotificationsSaisie, bd: BdDep, ctx: CtxDep, connecte: ConnecteDep
+) -> NotificationsLues:
+    """Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres
+    canaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement
+    (session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,
+    les autres sont regroupées dans le récapitulatif quotidien."""
+    paires = sorted({(a.categorie, a.canal) for a in corps.abonnements})
+    if any(canal == CANAL_COURRIEL for _, canal in paires) and not corps.courriel:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Indiquez une adresse de courriel pour recevoir des notifications par courriel.",
+        )
+    await bd.execute(
+        delete(AbonnementNotif).where(
+            AbonnementNotif.organisation_id == ctx.organisation_id,
+            AbonnementNotif.utilisateur_id == connecte.id,
+        )
+    )
+    for categorie, canal in paires:
+        bd.add(
+            AbonnementNotif(
+                organisation_id=ctx.organisation_id,
+                utilisateur_id=connecte.id,
+                categorie=categorie,
+                canal=canal,
+                cible=(corps.courriel or "") if canal == CANAL_COURRIEL else "",
+            )
+        )
+    await bd.flush()
+    await auditer(
+        bd,
+        ctx.organisation_id,
+        connecte.login,
+        "notifications.modifiees",
+        donnees={"abonnements": [f"{c}:{k}" for c, k in paires]},
+    )
+    return await _notifications(bd, ctx, connecte.id)

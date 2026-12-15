@@ -1,8 +1,124 @@
 {
   "components": {
     "schemas": {
-      "AccesLu": {
+      "AbonnementLu": {
         "properties": {
+          "canal": {
+            "enum": [
+              "COURRIEL",
+              "MOBILE",
+              "WEBHOOK",
+              "ISSUE_GITHUB"
+            ],
+            "title": "Canal",
+            "type": "string"
+          },
+          "categorie": {
+            "enum": [
+              "DECISION_PRODUIT",
+              "SECRET_OU_ACCES",
+              "JALON_HUMAIN",
+              "VALIDATION_PLAN",
+              "PLAFOND_PASSES",
+              "BUDGET",
+              "SECURITE",
+              "CHOIX_TECHNIQUE",
+              "LIVRAISON",
+              "TECHNIQUE"
+            ],
+            "title": "Categorie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "categorie",
+          "canal"
+        ],
+        "title": "AbonnementLu",
+        "type": "object"
+      },
+      "AccesCreation": {
+        "properties": {
+          "fournisseur": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "modeles": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modeles",
+            "type": "array"
+          },
+          "nom": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,99}$",
+            "title": "Nom",
+            "type": "string"
+          },
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Mensuel Eur"
+          },
+          "quotas": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/QuotaSaisi"
+            },
+            "maxItems": 10,
+            "title": "Quotas",
+            "type": "array"
+          },
+          "type_acces": {
+            "enum": [
+              "cle_api",
+              "abonnement"
+            ],
+            "title": "Type Acces",
+            "type": "string"
+          },
+          "valeur": {
+            "description": "Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 8,
+            "title": "Valeur",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "nom",
+          "fournisseur",
+          "type_acces",
+          "valeur"
+        ],
+        "title": "AccesCreation",
+        "type": "object"
+      },
+      "AccesLu": {
+        "description": "Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée\net le résultat de son dernier test.",
+        "properties": {
+          "cle_enregistree": {
+            "default": false,
+            "title": "Cle Enregistree",
+            "type": "boolean"
+          },
           "fournisseur": {
             "title": "Fournisseur",
             "type": "string"
@@ -42,6 +158,35 @@
           "type_acces": {
             "title": "Type Acces",
             "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VALIDE",
+                  "INVALIDE",
+                  "NON_TESTABLE",
+                  "INJOIGNABLE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          },
+          "verifie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifie Le"
           }
         },
         "required": [
@@ -223,6 +368,42 @@
         "title": "AuditLu",
         "type": "object"
       },
+      "CategorieNotification": {
+        "properties": {
+          "categorie": {
+            "enum": [
+              "DECISION_PRODUIT",
+              "SECRET_OU_ACCES",
+              "JALON_HUMAIN",
+              "VALIDATION_PLAN",
+              "PLAFOND_PASSES",
+              "BUDGET",
+              "SECURITE",
+              "CHOIX_TECHNIQUE",
+              "LIVRAISON",
+              "TECHNIQUE"
+            ],
+            "title": "Categorie",
+            "type": "string"
+          },
+          "immediat": {
+            "description": "Envoyée aussitôt ; sinon regroupée au récapitulatif.",
+            "title": "Immediat",
+            "type": "boolean"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "categorie",
+          "libelle",
+          "immediat"
+        ],
+        "title": "CategorieNotification",
+        "type": "object"
+      },
       "ChoixModeleLu": {
         "description": "Dernier choix de modèle de la session et sa justification (session 21).",
         "properties": {
@@ -327,6 +508,24 @@
           "en_attente_budget"
         ],
         "title": "ChoixModeleLu",
+        "type": "object"
+      },
+      "CleSaisie": {
+        "properties": {
+          "valeur": {
+            "description": "Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 8,
+            "title": "Valeur",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "valeur"
+        ],
+        "title": "CleSaisie",
         "type": "object"
       },
       "Code2FA": {
@@ -812,6 +1011,28 @@
         "title": "JalonLu",
         "type": "object"
       },
+      "ModeleImpose": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Agent (modèle) imposé à la session ; `null` rend la sélection automatique.",
+            "title": "Agent Id"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "title": "ModeleImpose",
+        "type": "object"
+      },
       "Moi": {
         "properties": {
           "categories": {
@@ -836,6 +1057,73 @@
           "categories"
         ],
         "title": "Moi",
+        "type": "object"
+      },
+      "NotificationsLues": {
+        "properties": {
+          "abonnements": {
+            "items": {
+              "$ref": "#/components/schemas/AbonnementLu"
+            },
+            "title": "Abonnements",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategorieNotification"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "courriel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adresse des envois par courriel du compte.",
+            "title": "Courriel"
+          }
+        },
+        "required": [
+          "courriel",
+          "abonnements",
+          "categories"
+        ],
+        "title": "NotificationsLues",
+        "type": "object"
+      },
+      "NotificationsSaisie": {
+        "properties": {
+          "abonnements": {
+            "items": {
+              "$ref": "#/components/schemas/AbonnementLu"
+            },
+            "maxItems": 100,
+            "title": "Abonnements",
+            "type": "array"
+          },
+          "courriel": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courriel"
+          }
+        },
+        "required": [
+          "abonnements"
+        ],
+        "title": "NotificationsSaisie",
         "type": "object"
       },
       "PageJournal": {
@@ -1341,6 +1629,10 @@
       },
       "ProjetDetail": {
         "properties": {
+          "arret_urgence": {
+            "title": "Arret Urgence",
+            "type": "boolean"
+          },
           "cout_total_eur": {
             "title": "Cout Total Eur",
             "type": "string"
@@ -1399,6 +1691,7 @@
           "depot",
           "etat",
           "pause",
+          "arret_urgence",
           "cree_le",
           "sessions_par_etat",
           "escalades_ouvertes",
@@ -1409,6 +1702,10 @@
       },
       "ProjetLu": {
         "properties": {
+          "arret_urgence": {
+            "title": "Arret Urgence",
+            "type": "boolean"
+          },
           "cree_le": {
             "format": "date-time",
             "title": "Cree Le",
@@ -1452,9 +1749,55 @@
           "depot",
           "etat",
           "pause",
+          "arret_urgence",
           "cree_le"
         ],
         "title": "ProjetLu",
+        "type": "object"
+      },
+      "QuotaSaisi": {
+        "properties": {
+          "fenetre": {
+            "default": "MOIS",
+            "enum": [
+              "HEURE",
+              "SEMAINE",
+              "MOIS"
+            ],
+            "title": "Fenetre",
+            "type": "string"
+          },
+          "limite": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Limite"
+          },
+          "nb": {
+            "default": 1,
+            "maximum": 52.0,
+            "minimum": 1.0,
+            "title": "Nb",
+            "type": "integer"
+          },
+          "unite": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Unite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unite",
+          "limite"
+        ],
+        "title": "QuotaSaisi",
         "type": "object"
       },
       "Reglages-Input": {
@@ -1489,6 +1832,12 @@
               }
             ],
             "title": "Budget Total Eur"
+          },
+          "heure_recapitulatif": {
+            "description": "Heure locale (fuseau du porteur) du récapitulatif quotidien.",
+            "format": "time",
+            "title": "Heure Recapitulatif",
+            "type": "string"
           },
           "parallelisme_max": {
             "maximum": 10.0,
@@ -1542,7 +1891,8 @@
           "plafond_passe_eur",
           "seuils_alerte",
           "parallelisme_max",
-          "recettes_max"
+          "recettes_max",
+          "heure_recapitulatif"
         ],
         "title": "Reglages",
         "type": "object"
@@ -1571,6 +1921,12 @@
               }
             ],
             "title": "Budget Total Eur"
+          },
+          "heure_recapitulatif": {
+            "description": "Heure locale (fuseau du porteur) du récapitulatif quotidien.",
+            "format": "time",
+            "title": "Heure Recapitulatif",
+            "type": "string"
           },
           "parallelisme_max": {
             "maximum": 10.0,
@@ -1611,7 +1967,8 @@
           "plafond_passe_eur",
           "seuils_alerte",
           "parallelisme_max",
-          "recettes_max"
+          "recettes_max",
+          "heure_recapitulatif"
         ],
         "title": "Reglages",
         "type": "object"
@@ -1776,6 +2133,18 @@
             "title": "Jalons",
             "type": "array"
           },
+          "modele_impose": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele Impose"
+          },
           "nb_recettes_refusees": {
             "title": "Nb Recettes Refusees",
             "type": "integer"
@@ -1872,6 +2241,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "modele_impose": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele Impose"
           },
           "nb_recettes_refusees": {
             "title": "Nb Recettes Refusees",
@@ -2205,6 +2586,36 @@
           "commit_recette"
         ],
         "title": "VerdictLu",
+        "type": "object"
+      },
+      "VerificationLue": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resultat": {
+            "enum": [
+              "VALIDE",
+              "INVALIDE",
+              "NON_TESTABLE",
+              "INJOIGNABLE"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "verifie_le": {
+            "format": "date-time",
+            "title": "Verifie Le",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resultat",
+          "message",
+          "verifie_le"
+        ],
+        "title": "VerificationLue",
         "type": "object"
       }
     }
@@ -2789,6 +3200,67 @@
         ]
       }
     },
+    "/moi/notifications": {
+      "get": {
+        "operationId": "lire_notifications_moi_notifications_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsLues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mes notifications : canaux par catégorie",
+        "tags": [
+          "réglages"
+        ]
+      },
+      "put": {
+        "description": "Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres\ncanaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement\n(session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,\nles autres sont regroupées dans le récapitulatif quotidien.",
+        "operationId": "modifier_notifications_moi_notifications_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsSaisie"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsLues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choisir mes canaux de notification par catégorie",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
     "/passes/{passe_id}": {
       "get": {
         "operationId": "obtenir_passe_passes__passe_id__get",
@@ -2984,6 +3456,57 @@
         "tags": [
           "projets"
         ]
+      },
+      "post": {
+        "operationId": "creer_acces_projets__projet_id__acces_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccesCreation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Déclarer un accès (clé d'API ou abonnement) et enregistrer sa clé",
+        "tags": [
+          "réglages"
+        ]
       }
     },
     "/projets/{projet_id}/acces/{acces_id}": {
@@ -3049,9 +3572,177 @@
         ]
       }
     },
+    "/projets/{projet_id}/acces/{acces_id}/cle": {
+      "delete": {
+        "description": "La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».\nRévoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).",
+        "operationId": "revoquer_cle_projets__projet_id__acces__acces_id__cle_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Révoquer la clé d'un accès (valeur effacée du coffre)",
+        "tags": [
+          "réglages"
+        ]
+      },
+      "put": {
+        "operationId": "enregistrer_cle_projets__projet_id__acces__acces_id__cle_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleSaisie"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enregistrer ou remplacer la clé d'un accès (jamais rendue ensuite)",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}/cle/tester": {
+      "post": {
+        "operationId": "tester_cle_projets__projet_id__acces__acces_id__cle_tester_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tester la validité de la clé d'un accès auprès de son fournisseur",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
     "/projets/{projet_id}/arret-urgence": {
       "post": {
-        "description": "Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.\n\nL'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,\nsuite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).",
+        "description": "Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.\nL'arrêt d'urgence met aussi le projet en pause ; seule la reprise lève les deux.\n\nL'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,\nsuite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).",
         "operationId": "arret_urgence_projets__projet_id__arret_urgence_post",
         "parameters": [
           {
@@ -3686,6 +4377,7 @@
         ]
       },
       "put": {
+        "description": "Budgets et seuils relus par l'ordonnancement dès le tour suivant, provoqué aussitôt\n(signal `reglages_modifies`) ; parallélisme et heure du récapitulatif transmis au\npilotage. Les recettes maximales s'appliquent au prochain démarrage du pilotage.",
         "operationId": "modifier_reglages_projets__projet_id__reglages_put",
         "parameters": [
           {
@@ -3739,6 +4431,7 @@
     },
     "/projets/{projet_id}/reprendre": {
       "post": {
+        "description": "Lève la pause **et** l'arrêt d'urgence : les lancements reprennent au tour suivant.",
         "operationId": "reprendre_projets__projet_id__reprendre_post",
         "parameters": [
           {
@@ -4048,6 +4741,60 @@
         "summary": "Abandonner une session",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/sessions/{session_id}/modele-impose": {
+      "put": {
+        "description": "Le modèle imposé remplace la sélection automatique pour les prochaines passes de la\nsession (`spec` § 3.3, `session.modele_impose`) ; `null` la rétablit. Un modèle exclu\nne peut pas être imposé.",
+        "operationId": "imposer_modele_sessions__session_id__modele_impose_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeleImpose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Imposer un modèle à une session",
+        "tags": [
+          "réglages"
         ]
       }
     },

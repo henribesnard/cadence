@@ -13,11 +13,15 @@ import type {
   Jalon,
   Passe,
   Projet,
+  CategorieNotification,
   Reglages,
   Session,
 } from "./types";
 
 export type Scenario = "nominal" | "extreme" | "vide";
+
+/** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
+export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
 
 export interface JeuDeDonnees {
   projets: Projet[];
@@ -28,7 +32,7 @@ export interface JeuDeDonnees {
   escalades: Escalade[];
   evenements: Evenement[];
   couts: CoutJournalier[];
-  reglages: Reglages;
+  reglages: ReglagesFictifs;
 }
 
 /** Générateur pseudo-aléatoire déterministe (mulberry32) : mêmes données à chaque rendu. */
@@ -866,33 +870,82 @@ function coutsNominaux(jours: number, echelle: number): CoutJournalier[] {
   return liste;
 }
 
-const REGLAGES: Reglages = {
-  secrets: [
-    { nom: "MISTRAL_API_KEY", type: "CLE_API", fournisseur: "Mistral", configure: true },
-    { nom: "OPENROUTER_API_KEY", type: "CLE_API", fournisseur: "OpenRouter", configure: true },
+/** Catégories d'escalade et leur mode d'envoi (`domaine.escalades.REGLES`). */
+export const CATEGORIES_NOTIFICATION: CategorieNotification[] = [
+  { categorie: "DECISION_PRODUIT", libelle: "Décision produit", immediat: false },
+  { categorie: "SECRET_ACCES", libelle: "Secret ou accès", immediat: false },
+  { categorie: "JALON_HUMAIN", libelle: "Jalon humain", immediat: false },
+  { categorie: "VALIDATION_PLAN", libelle: "Validation du plan", immediat: false },
+  { categorie: "PLAFOND_PASSES", libelle: "Plafond de passes", immediat: false },
+  { categorie: "BUDGET", libelle: "Budget", immediat: true },
+  { categorie: "SECURITE", libelle: "Sécurité", immediat: true },
+  { categorie: "CHOIX_TECHNIQUE", libelle: "Choix technique structurant", immediat: false },
+  { categorie: "LIVRAISON", libelle: "Livraison", immediat: false },
+];
+
+const REGLAGES: ReglagesFictifs = {
+  acces: [
     {
-      nom: "CLAUDE_CODE_OAUTH_TOKEN",
-      type: "ABONNEMENT",
-      fournisseur: "Anthropic",
-      configure: true,
-    },
-    { nom: "MISTRAL_VIBE_KEY", type: "ABONNEMENT", fournisseur: "Mistral", configure: true },
-    {
-      nom: "PAIEMENT_TEST_KEY",
+      id: "ac-mistral",
+      nom: "mistral",
+      fournisseur: "mistral",
       type: "CLE_API",
-      fournisseur: "Prestataire de paiement",
-      configure: false,
+      modeles: ["devstral-medium", "mistral-large"],
+      plafond_mensuel_eur: 120,
+      cle_enregistree: true,
+      verification: "VALIDE",
+      verifie_le: "2026-12-12T09:12:00Z",
+    },
+    {
+      id: "ac-openrouter",
+      nom: "openrouter",
+      fournisseur: "openrouter",
+      type: "CLE_API",
+      modeles: ["qwen3-coder", "deepseek-v3"],
+      plafond_mensuel_eur: 60,
+      cle_enregistree: true,
+      verification: null,
+      verifie_le: null,
+    },
+    {
+      id: "ac-claude",
+      nom: "claude-code",
+      fournisseur: "anthropic",
+      type: "ABONNEMENT",
+      modeles: ["claude-sonnet"],
+      plafond_mensuel_eur: null,
+      cle_enregistree: true,
+      verification: "NON_TESTABLE",
+      verifie_le: "2026-12-10T17:40:00Z",
+    },
+    {
+      id: "ac-vibe",
+      nom: "vibe",
+      fournisseur: "mistral",
+      type: "ABONNEMENT",
+      modeles: ["devstral-vibe"],
+      plafond_mensuel_eur: null,
+      cle_enregistree: false,
+      verification: null,
+      verifie_le: null,
     },
   ],
-  notifications: [
-    { categorie: "SECURITE", canaux: ["COURRIEL", "MOBILE"], immediat: true },
-    { categorie: "BUDGET", canaux: ["COURRIEL", "MOBILE"], immediat: true },
-    { categorie: "DECISION_PRODUIT", canaux: ["COURRIEL"], immediat: false },
-    { categorie: "SECRET_ACCES", canaux: ["COURRIEL", "ISSUE"], immediat: false },
-    { categorie: "PLAFOND_PASSES", canaux: ["COURRIEL"], immediat: false },
-    { categorie: "LIVRAISON", canaux: ["COURRIEL", "MOBILE"], immediat: false },
-  ],
-  arret_urgence: false,
+  notifications: {
+    courriel: "porteur@exemple.test",
+    abonnements: [
+      { categorie: "SECURITE", canal: "COURRIEL" },
+      { categorie: "SECURITE", canal: "MOBILE" },
+      { categorie: "BUDGET", canal: "COURRIEL" },
+      { categorie: "BUDGET", canal: "MOBILE" },
+      { categorie: "DECISION_PRODUIT", canal: "COURRIEL" },
+      { categorie: "SECRET_ACCES", canal: "COURRIEL" },
+      { categorie: "SECRET_ACCES", canal: "ISSUE" },
+      { categorie: "PLAFOND_PASSES", canal: "COURRIEL" },
+      { categorie: "LIVRAISON", canal: "COURRIEL" },
+      { categorie: "LIVRAISON", canal: "MOBILE" },
+    ],
+    categories: CATEGORIES_NOTIFICATION,
+  },
 };
 
 function coutsParSession(sessions: Session[], passes: Passe[]): Session[] {
@@ -1024,7 +1077,10 @@ function jeuVide(): JeuDeDonnees {
     escalades: [],
     evenements: [],
     couts: [],
-    reglages: { secrets: [], notifications: [], arret_urgence: false },
+    reglages: {
+      acces: [],
+      notifications: { courriel: null, abonnements: [], categories: CATEGORIES_NOTIFICATION },
+    },
   };
 }
 

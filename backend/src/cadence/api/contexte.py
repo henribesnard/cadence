@@ -20,9 +20,11 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
 from cadence.api.identite import Coffre2FA, FournisseurIdentite
 from cadence.api.pilote import Pilote
 from cadence.config import Configuration
+from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import Audit, Utilisateur
 
 ETAPE_SECOND_FACTEUR = "second_facteur"
@@ -39,6 +41,10 @@ class Contexte:
     pilote: Pilote
     identite: FournisseurIdentite
     coffre: Coffre2FA
+    coffre_secrets: Coffre | None = None
+    """Coffre des clés et jetons saisis (`CADENCE_COFFRE_CLE`) ; absent : saisie refusée."""
+    verificateur: VerificateurAcces = field(default_factory=VerificateurHttp)
+    """Test de validité des accès (adaptateur, seul à connaître les fournisseurs)."""
     flux_ouverts: dict[uuid.UUID, int] = field(default_factory=dict)
     """Flux SSE ouverts par compte dans ce processus (plafond, `routes.journal`)."""
 

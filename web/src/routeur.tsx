@@ -212,7 +212,7 @@ const journal = createRoute({
 const reglages = createRoute({
   getParentRoute: () => application,
   path: "/reglages",
-  component: brancheA(EcranReglages, "Réglages"),
+  component: EcranReglages,
   staticData: { titre: "Réglages" },
 });
 

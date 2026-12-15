@@ -22,8 +22,9 @@ historique grandit d'une dizaine d'événements par jour, sans `continue_as_new`
 """
 
 import asyncio
+import contextlib
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -248,11 +249,24 @@ class RecapitulatifWorkflow:
     def __init__(self, entree: EntreeRecapitulatif) -> None:
         self._nouvelles: list[uuid.UUID] = []
         self._sequence = 0
+        self._heure = entree.reglages.heure_recapitulatif
+        self._heure_changee = False
+
+    @workflow.signal(name="heure_recapitulatif")
+    def heure_recapitulatif(self, heure: time) -> None:
+        """Heure choisie dans les Réglages (session 13) : le prochain envoi est recalculé."""
+        self._heure = heure
+        self._heure_changee = True
 
     @workflow.signal(name="a_recapituler")
     def a_recapituler(self, escalade_id: uuid.UUID) -> None:
         if escalade_id not in self._nouvelles:
             self._nouvelles.append(escalade_id)
+
+    @workflow.query(name="heure")
+    def heure(self) -> time:
+        """Heure locale du prochain récapitulatif (réglée par le porteur)."""
+        return self._heure
 
     @workflow.query(name="en_attente")
     def en_attente(self) -> list[uuid.UUID]:
@@ -267,14 +281,18 @@ class RecapitulatifWorkflow:
             # workflows : une activité calcule l'instant, consigné dans l'historique.
             prochain: datetime = await workflow.execute_activity(
                 "instant_recapitulatif",
-                DemandeInstantRecapitulatif(
-                    maintenant, reglages.heure_recapitulatif, reglages.fuseau
-                ),
+                DemandeInstantRecapitulatif(maintenant, self._heure, reglages.fuseau),
                 result_type=datetime,
                 start_to_close_timeout=COURTE,
                 retry_policy=RELANCES,
             )
-            await workflow.sleep(prochain - maintenant)
+            self._heure_changee = False
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(
+                    lambda: self._heure_changee, timeout=prochain - maintenant
+                )
+            if self._heure_changee:
+                continue
             if not self._nouvelles:
                 continue
             lot, self._nouvelles = tuple(self._nouvelles), []

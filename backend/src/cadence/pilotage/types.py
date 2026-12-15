@@ -86,6 +86,15 @@ class EntreeProjet:
 
 
 @dataclass(frozen=True)
+class ReglagesModifies:
+    """Signal `reglages_modifies` (écran Réglages, session 13) : appliqué au tour suivant,
+    lancé aussitôt. Les budgets, eux, sont relus en base à chaque tour."""
+
+    parallelisme_max: int
+    heure_recapitulatif: time
+
+
+@dataclass(frozen=True)
 class ContexteChoix:
     """Entrées de la sélection du modèle tenues par `SessionWorkflow` (session 21)."""
 

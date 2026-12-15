@@ -14,7 +14,7 @@ from cadence.api.schemas import (
     UtilisateurLu,
     UtilisateurModification,
 )
-from cadence.persistance.modeles import Agent, Utilisateur
+from cadence.persistance.modeles import Agent, Session, Utilisateur
 from cadence.persistance.repositories import AgentRepository
 
 routeur = APIRouter(tags=["administration"])
@@ -45,6 +45,22 @@ async def modifier_agent(
     agent: Agent | None = await AgentRepository(bd, ctx.organisation_id).obtenir(agent_id)
     if agent is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent introuvable.")
+    if corps.exclu:
+        imposee = await bd.scalar(
+            select(Session.numero)
+            .where(
+                Session.organisation_id == ctx.organisation_id,
+                Session.modele_impose == agent_id,
+                Session.etat.not_in(("FUSIONNEE", "ABANDONNEE")),
+            )
+            .order_by(Session.numero)
+            .limit(1)
+        )
+        if imposee is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Ce modèle est imposé à la session {imposee} : retirez-le d'abord.",
+            )
     agent.exclu = corps.exclu
     await bd.flush()
     await auditer(
