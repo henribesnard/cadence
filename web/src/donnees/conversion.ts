@@ -6,6 +6,7 @@
 import type { components } from "@/api/schema";
 
 import type {
+  Indicateurs,
   AccesModeles,
   Agent,
   CanalNotification,
@@ -536,6 +537,21 @@ export function depuisNotifications(
     abonnements: n.abonnements.map((a) => ({
       categorie: CATEGORIES_API[a.categorie],
       canal: CANAUX_API[a.canal],
+    })),
+  };
+}
+
+export function versIndicateurs(lus: S["IndicateursLus"]): Indicateurs {
+  return {
+    sessions_fusionnees: lus.sessions_fusionnees,
+    cout_total_eur: versNombre(lus.cout_total_eur) ?? 0,
+    cout_par_session_fusionnee_eur: versNombre(lus.cout_par_session_fusionnee_eur),
+    passes_par_session: versNombre(lus.passes_par_session),
+    par_modele: lus.par_modele.map((t) => ({
+      modele: t.modele,
+      premieres_recettes: t.premieres_recettes,
+      validees: t.validees,
+      taux: versNombre(t.taux) ?? 0,
     })),
   };
 }

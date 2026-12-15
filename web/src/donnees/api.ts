@@ -23,6 +23,7 @@ import type {
   AccesModeles,
   Agent,
   CoutJournalier,
+  Indicateurs,
   Escalade,
   EtatEscalade,
   Evenement,
@@ -210,6 +211,10 @@ const apiFictive = {
 
   listerCouts: (projetId: string) =>
     repondre<CoutJournalier[]>(() => (projetId === jeu.projets[0]?.id ? jeu.couts : [])),
+  lireIndicateurs: (projetId: string) =>
+    repondre<Indicateurs>(() =>
+      projetId === jeu.projets[0]?.id ? INDICATEURS_FICTIFS : INDICATEURS_VIDES,
+    ),
 
   lireReglages: (projetId: string) =>
     repondre<Reglages>(() => {
@@ -337,6 +342,27 @@ const apiFictive = {
 
 /** Plafond par passe des maquettes (absent du type `Projet`). */
 const plafondsPasse = new Map<string, number | null>();
+
+/** Indicateurs fictifs du projet de démonstration (maquettes, session 25). */
+const INDICATEURS_FICTIFS: Indicateurs = {
+  sessions_fusionnees: 9,
+  cout_total_eur: 41.7,
+  cout_par_session_fusionnee_eur: 4.63,
+  passes_par_session: 2.4,
+  par_modele: [
+    { modele: "devstral-medium", premieres_recettes: 6, validees: 5, taux: 5 / 6 },
+    { modele: "mistral-large", premieres_recettes: 3, validees: 3, taux: 1 },
+    { modele: "qwen3-coder", premieres_recettes: 4, validees: 2, taux: 0.5 },
+  ],
+};
+
+const INDICATEURS_VIDES: Indicateurs = {
+  sessions_fusionnees: 0,
+  cout_total_eur: 0,
+  cout_par_session_fusionnee_eur: null,
+  passes_par_session: null,
+  par_modele: [],
+};
 
 function budgetDuProjet(projet: Projet): ReglagesBudget {
   return {
