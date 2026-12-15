@@ -205,6 +205,12 @@ async def test_question_bloquante_cree_une_escalade_et_suspend(
     )
     types = await _types(fabrique, projet_id)
     assert types.index("planification.suspendue") < types.index("planification.reprise")
+    # La réponse retenue est reportée sur la critique du plan (écran d'approbation, R4).
+    critique = (await _plan(fabrique, projet_id)).critique
+    assert critique is not None
+    q1 = next(q for q in critique["questions"] if q["code"] == "Q1")
+    assert q1["reponse"].startswith("Option B")
+    assert all("reponse" not in q for q in critique["questions"] if q["code"] != "Q1")
 
 
 async def _non_vide(valeur: Awaitable[list[Any]]) -> bool:
@@ -358,8 +364,15 @@ async def test_approbation_par_le_pilote_de_l_api(
         [question] = await escalades_ouvertes(fabrique, projet_id)
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        # Revue sur la PR d'un autre plan : refusée, seul `plan/v1` est proposé (D2).
+        with pytest.raises(ApprobationRefusee, match="seul le plan proposé"):
+            await approuver_plan(
+                env.client,
+                projet_id,
+                DemandeApprobation("relecteur", "revue_github", "plan/v9"),
+            )
         resultat = await approuver_plan(
-            env.client, projet_id, DemandeApprobation("relecteur", "revue_github")
+            env.client, projet_id, DemandeApprobation("relecteur", "revue_github", "plan/v1")
         )
         assert resultat is not None and resultat.pilotage_demarre
         # Idempotente : une seconde approbation rend le même résultat.
@@ -382,8 +395,50 @@ async def test_planificateur_bloque_escalade_puis_reprise(
         [besoin] = await escalades_ouvertes(fabrique, projet_id)
         assert besoin.categorie == CategorieEscalade.DECISION_PRODUIT.value
         assert await handle.query(PlanificationWorkflow.phase) == "SUSPENDUE"
-        await repondre_escalade(env.client, projet_id, besoin.id, ReponseEscalade("A"))
+        await repondre_escalade(
+            env.client, projet_id, besoin.id, ReponseEscalade("A", "Témoin-D1 : retenir A")
+        )
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
         await handle.cancel()
     passes = await _passes_planification(fabrique, projet_id)
     assert [p.etat for p in passes] == ["TERMINEE", "BLOQUEE", "TERMINEE"]
+    # La décision consignée (option et commentaire) est remise à la passe relancée, comme
+    # pour une session (`EntreePasse.decisions`) ; elle ne l'était pas avant (D1).
+    for avant in passes[:2]:
+        assert avant.prompt is not None and "## Décisions consignées" not in avant.prompt
+    relancee = passes[2].prompt
+    assert relancee is not None and "## Décisions consignées" in relancee
+    assert "Option A" in relancee and "Témoin-D1 : retenir A" in relancee
+    assert "decisions/" in relancee
+
+
+async def test_validation_refusee_rouvre_une_escalade_avec_le_motif(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """« Approuver » répondu à l'escalade de validation alors que la PR modifiée ne passe
+    plus les contrôles : une nouvelle escalade de validation donne le motif (D4)."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [validation] = await escalades_ouvertes(fabrique, projet_id)
+        fichiers = banc.depot.lire_dossier("plan/v1", "sessions")
+        chemin = next(c for c in fichiers if c.startswith("sessions/01-") and ".recette" not in c)
+        modifie = fichiers[chemin].replace("depend_de: []", "depend_de:\n- '03'")
+        banc.depot.pousser("plan/v1", "porteur", (chemin,), contenus={chemin: modifie})
+        await repondre_escalade(env.client, projet_id, validation.id, ReponseEscalade("A"))
+        await attendre(lambda: _escalade_autre_que(fabrique, projet_id, validation.id), DELAI_MAX)
+        [nouvelle] = await escalades_ouvertes(fabrique, projet_id)
+        assert nouvelle.categorie == CategorieEscalade.VALIDATION_PLAN.value
+        assert nouvelle.contexte is not None and "cycle de dépendances" in nouvelle.contexte
+        assert await _etat_plan(fabrique, projet_id) == "PROPOSE"
+        assert not banc.depot.branche("plan/v1").fusionnee
+        await handle.cancel()
+
+
+async def _escalade_autre_que(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID, ancienne: uuid.UUID
+) -> bool:
+    return any(e.id != ancienne for e in await escalades_ouvertes(fabrique, projet_id))

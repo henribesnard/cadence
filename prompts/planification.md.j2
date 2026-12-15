@@ -14,6 +14,16 @@ Tu es l'agent planificateur. {% if etape == "critique" %}Tu relis la spécificat
 
 {% include "_regles.md.j2" %}
 
+{% if decisions %}
+## Décisions consignées
+
+Le porteur a répondu à un besoin que tu avais déclaré. Applique ces décisions telles quelles ; elles priment sur tes hypothèses.
+
+{% for d in decisions %}
+- `{{ d.fichier }}` : {{ d.texte }}
+{% endfor %}
+
+{% endif %}
 {% if etape == "critique" %}
 ## Ce que tu fais
 
@@ -45,14 +55,6 @@ Applique ces réponses telles quelles ; elles priment sur tes hypothèses.
 
 {% for h in hypotheses %}
 - {{ h }}
-{% endfor %}
-
-{% endif %}
-{% if decisions %}
-## Décisions consignées
-
-{% for d in decisions %}
-- `{{ d.fichier }}` : {{ d.texte }}
 {% endfor %}
 
 {% endif %}

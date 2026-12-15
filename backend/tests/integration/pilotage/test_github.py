@@ -295,7 +295,7 @@ async def test_approbation_du_plan_par_revue_github(banc: BancGitHub) -> None:
         refus = await banc.bilan("r-4")
         demandes = await temoin.query("demandes", result_type=list[DemandeApprobation])
     assert refus.effet == "refusee" and "cycle de dépendances" in refus.motif
-    assert demandes[0] == DemandeApprobation("github:Porteur", "revue_github")
+    assert demandes[0] == DemandeApprobation("github:Porteur", "revue_github", "plan/v1")
     assert "Approbation non prise en compte" in banc.serveur.issues[7].commentaires[-1]["body"]
     assert await types_evenements(banc) == [
         "github.approbation_ignoree",

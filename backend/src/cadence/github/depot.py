@@ -45,9 +45,10 @@ class Depot(Protocol):
         """Fichiers d'un dossier de `main` (chemin → contenu), non récursif."""
         ...
 
-    async def lire_dossier(self, branche: str, dossier: str) -> dict[str, str]:
-        """Fichiers d'un dossier d'une branche (chemin → contenu), non récursif ; vide si la
-        branche ou le dossier n'existe pas (planificateur, session 22)."""
+    async def lire_dossier(self, ref: str, dossier: str) -> dict[str, str]:
+        """Fichiers d'un dossier à une référence (branche ou empreinte de commit), chemin →
+        contenu, non récursif ; vide si la référence ou le dossier n'existe pas
+        (planificateur, session 22)."""
         ...
 
     async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:

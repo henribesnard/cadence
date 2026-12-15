@@ -185,3 +185,18 @@ async def test_adaptateur_simule_planifie() -> None:
     assert depot.branche("plan/v1").pr_numero is not None
     # Le dossier lu sur une branche inconnue est celui de `main`.
     assert depot.lire_dossier("inconnue", "spec") == {"spec/S.md": SPECIFICATION.read_text()}
+
+
+def test_faux_depot_fusion_porte_les_fichiers_sur_main() -> None:
+    """La fusion (squash) porte les fichiers de la branche sur `main` : le plan approuvé se
+    relit à l'empreinte de la fusion, même si la branche change ou disparaît (D3)."""
+    depot = FauxDepot("exemple/carnet")
+    depot.pousser(
+        "plan/v1", "agent", ("sessions/plan.yaml",), contenus={"sessions/plan.yaml": "v1"}
+    )
+    sha = depot.fusionner("plan/v1")
+    depot.pousser(
+        "plan/v1", "agent", ("sessions/plan.yaml",), contenus={"sessions/plan.yaml": "v2"}
+    )
+    assert depot.lire_dossier(sha, "sessions") == {"sessions/plan.yaml": "v1"}
+    assert depot.lire_dossier("plan/v1", "sessions") == {"sessions/plan.yaml": "v2"}

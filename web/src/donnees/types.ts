@@ -264,6 +264,8 @@ export interface QuestionCritique {
   options: string[];
   recommandation: string | null;
   hypothese: string | null;
+  /** Réponse retenue par le porteur (question bloquante déjà répondue). */
+  reponse: string | null;
 }
 
 /** Rapport de critique de la spécification (spec § 2.3, phase 2). */

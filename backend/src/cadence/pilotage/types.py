@@ -752,6 +752,9 @@ class EtatPlanification:
     donnees: dict[str, Any] = field(default_factory=dict)
     pr_numero: int | None = None
     acteur: str = ACTEUR_ORCHESTRATEUR
+    reponses: dict[str, str] = field(default_factory=dict)
+    """Réponses du porteur aux questions bloquantes (code → réponse), reportées sur la
+    critique du plan pour l'écran d'approbation."""
 
 
 @dataclass(frozen=True)
@@ -761,6 +764,8 @@ class DemandeApprobation:
     auteur: str
     source: str = "interface"
     """`interface` (écran d'approbation) ou `revue_github` (revue « Approve » sur la PR)."""
+    branche: str | None = None
+    """Branche de la PR approuvée (revue GitHub) : seule celle du plan proposé est admise."""
 
 
 @dataclass(frozen=True)

@@ -329,7 +329,7 @@ class ActivitesGitHub:
             resultat = await approuver_plan(
                 self.client,
                 projet.id,
-                DemandeApprobation(f"github:{intention.auteur}", "revue_github"),
+                DemandeApprobation(f"github:{intention.auteur}", "revue_github", intention.branche),
             )
         except ApprobationRefusee as refus:
             await self.depots(projet.depot).commenter(

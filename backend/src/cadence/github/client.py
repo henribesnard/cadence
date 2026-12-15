@@ -493,10 +493,10 @@ class DepotGitHub:
     async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
         return await self.lire_dossier(self.principale, dossier)
 
-    async def lire_dossier(self, branche: str, dossier: str) -> dict[str, str]:
+    async def lire_dossier(self, ref: str, dossier: str) -> dict[str, str]:
         try:
             entrees = await self._requete(
-                "GET", f"/contents/{dossier.rstrip('/')}", params={"ref": branche}
+                "GET", f"/contents/{dossier.rstrip('/')}", params={"ref": ref}
             )
         except RequestFailed as erreur:
             if self._absent(erreur):
@@ -505,7 +505,7 @@ class DepotGitHub:
         fichiers: dict[str, str] = {}
         for entree in cast(list[Json], entrees):
             if entree.get("type") == "file":
-                lu = await self._lire(str(entree["path"]), branche)
+                lu = await self._lire(str(entree["path"]), ref)
                 if lu is not None:
                     fichiers[str(entree["path"])] = lu[0]
         return fichiers

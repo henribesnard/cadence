@@ -34,6 +34,7 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
           ],
           recommandation: "Oui, 10 ans : une session d'archivage est ajoutée",
           hypothese: null,
+          reponse: "Option A : Oui, 10 ans : une session d'archivage est ajoutée",
         },
         {
           code: "Q2",
@@ -42,6 +43,7 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
           options: [],
           recommandation: null,
           hypothese: "L'euro, seul cité par la spécification.",
+          reponse: null,
         },
       ],
     },

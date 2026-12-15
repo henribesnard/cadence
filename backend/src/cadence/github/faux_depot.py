@@ -187,6 +187,8 @@ class FauxDepot:
             branche.fusionnee = True
             branche.sha_fusion = self._sha("main", sequence, nom)
             self.sha_main = branche.sha_fusion
+            # Squash : les fichiers poussés avec leur texte arrivent sur `main`.
+            self.fichiers_main.update(branche.contenus)
             self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
         return branche.sha_fusion
 
@@ -217,8 +219,9 @@ class FauxDepot:
     # --- Lectures (faits) ---------------------------------------------------------------
 
     def lire_dossier(self, nom: str, dossier: str) -> dict[str, str]:
-        """Fichiers d'un dossier tels qu'on les voit sur la branche : ceux de `main`, puis
-        ceux poussés avec leur texte sur la branche ; non récursif."""
+        """Fichiers d'un dossier tels qu'on les voit sur la branche `nom` : ceux de `main`,
+        puis ceux poussés avec leur texte sur la branche ; non récursif. Toute autre
+        référence (`main`, empreinte d'une fusion) donne les fichiers de `main`."""
         prefixe = dossier.rstrip("/") + "/"
         branche = self.branches.get(nom)
         vus = {**self.fichiers_main, **(branche.contenus if branche is not None else {})}

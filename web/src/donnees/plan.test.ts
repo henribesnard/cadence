@@ -15,6 +15,7 @@ describe("plan proposé (session 22)", () => {
     const plan = await api.lirePlan("pr-facturation");
     expect(plan?.etat).toBe("PROPOSE");
     expect(plan?.critique?.questions.filter((q) => q.bloquante)).toHaveLength(1);
+    expect(plan?.critique?.questions[0]?.reponse).toMatch(/^Option A/);
     expect(plan?.premieres).toEqual(["01"]);
     const approuve = await api.approuverPlan("pr-facturation");
     expect(approuve.etat).toBe("APPROUVE");
@@ -39,7 +40,15 @@ describe("plan proposé (session 22)", () => {
       branche: "plan/v2",
       critique: {
         manques: ["E4", 3],
-        questions: [{ code: "Q1", texte: "Conservation ?", bloquante: true, options: ["A", "B"] }],
+        questions: [
+          {
+            code: "Q1",
+            texte: "Conservation ?",
+            bloquante: true,
+            options: ["A", "B"],
+            reponse: "Option B : B",
+          },
+        ],
       },
       resume: { sessions: [{ numero: "01", titre: "Socle", depend_de: [] }], premieres: ["01"] },
       erreurs: ["sessions/01-x.md : cycle de dépendances : 01 → 02 → 01"],
@@ -47,6 +56,7 @@ describe("plan proposé (session 22)", () => {
     };
     const plan = versPlan(brut);
     expect(plan.critique?.manques).toEqual(["E4"]);
+    expect(plan.critique?.questions[0]?.reponse).toBe("Option B : B");
     expect(plan.critique?.contradictions).toEqual([]);
     expect(plan.critique?.questions[0]).toMatchObject({
       code: "Q1",

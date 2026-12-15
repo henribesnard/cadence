@@ -115,7 +115,18 @@ function Question({ question }: { question: QuestionCritique }) {
         )}
       </div>
       <p className="mt-1.5 text-sm font-medium break-words">{question.texte}</p>
-      {question.bloquante ? (
+      {question.bloquante && question.reponse ? (
+        <p className="mt-1 flex items-start gap-1.5 text-sm">
+          <CircleCheck
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-etat-succes-texte"
+          />
+          <span>
+            <span className="font-medium">Réponse retenue : </span>
+            {question.reponse}
+          </span>
+        </p>
+      ) : question.bloquante ? (
         <p className="mt-1 text-sm text-muted-foreground">
           Posée au porteur en escalade : le plan n&apos;est écrit qu&apos;après sa réponse.
           {question.recommandation ? ` Recommandation : ${question.recommandation}.` : ""}

@@ -27,7 +27,6 @@ disent le domaine (`domaine.planification`) et les faits lus.
 """
 
 import asyncio
-import contextlib
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -118,6 +117,9 @@ class PlanificationWorkflow:
         self._verifie: PlanVerifie | None = None
         self._pr: int | None = None
         self._decisions: dict[Any, DecisionConsignee] = {}
+        self._consignees: list[DecisionConsignee] = []
+        """Décisions du porteur sur les besoins humains du planificateur (RG-11), remises à
+        chaque passe suivante par `EntreePasse.decisions`, comme le fait `SessionWorkflow`."""
         self._escalades: list[Any] = []
         self._validation: Any = None
         self._nb_passes = 0
@@ -145,6 +147,18 @@ class PlanificationWorkflow:
             raise ApplicationError(
                 "Aucun plan proposé à approuver : la planification est en cours "
                 f"(phase {self._phase.lower()}).",
+                type="PlanNonPropose",
+            )
+        self._verifier_branche(demande)
+
+    def _verifier_branche(self, demande: DemandeApprobation) -> None:
+        """Une revue sur la PR d'un autre plan (`plan/v1` alors que `plan/v2` est proposé)
+        n'approuve pas le plan courant."""
+        plan = self._plan
+        if demande.branche is not None and plan is not None and demande.branche != plan.branche:
+            raise ApplicationError(
+                f"Cette revue porte sur `{demande.branche}` : seul le plan proposé "
+                f"(`{plan.branche}`) peut être approuvé.",
                 type="PlanNonPropose",
             )
 
@@ -189,16 +203,7 @@ class PlanificationWorkflow:
             pr_numero=self._pr,
         )
         self._phase = PHASE_PROPOSEE
-        self._validation = await self._escalader(
-            CategorieEscalade.VALIDATION_PLAN,
-            f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
-            "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
-            "Relisez la critique et le plan à l'écran Plan ou dans la PR.",
-            "Aucune session ne démarre avant votre approbation.",
-            OPTIONS_VALIDATION,
-            OPTIONS_VALIDATION[0],
-            suspensive=False,
-        )
+        self._validation = await self._escalader_validation()
         while self._approuve is None:
             await workflow.wait_condition(
                 lambda: self._approuve is not None or self._validation_repondue() is not None
@@ -208,10 +213,12 @@ class PlanificationWorkflow:
                 self._decisions.pop(decision.escalade_id)
                 self._validation = None
                 if approbation_demandee(decision.texte):
-                    # Plan modifié et devenu invalide : l'erreur est journalisée, la
-                    # planification attend une approbation sur un plan corrigé.
-                    with contextlib.suppress(ApplicationError):
+                    try:
                         await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
+                    except ApplicationError as refus:
+                        # Plan modifié et devenu invalide : le porteur en est prévenu par une
+                        # nouvelle escalade de validation qui donne le motif du refus.
+                        self._validation = await self._escalader_validation(refus.message)
         await self._fermer_escalades()
         return self._approuve
 
@@ -270,6 +277,7 @@ class PlanificationWorkflow:
             "ANALYSE",
             "planification.reprise",
             {"reponses": {r.code: r.reponse for r in reponses}},
+            reponses={r.code: r.reponse for r in reponses},
         )
         return reponses
 
@@ -369,6 +377,7 @@ class PlanificationWorkflow:
                     erreurs=erreurs,
                 ),
                 plan_id=plan.plan_id,
+                decisions=tuple(self._consignees),
             ),
             id=id_passe_planification(entree.projet_id, plan.version, self._nb_passes),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
@@ -379,8 +388,8 @@ class PlanificationWorkflow:
                 return issue
             besoins = compte_rendu.besoins_humains
             if besoins:
-                # Besoin humain déclaré par le planificateur : même traitement qu'une
-                # question bloquante (la réponse est transmise à la passe relancée).
+                # Besoin humain déclaré par le planificateur : escalade et suspension ; la
+                # décision consignée est remise à la passe relancée (`EntreePasse.decisions`).
                 besoin = besoins[0]
                 escalade_id = await self._escalader(
                     CategorieEscalade.DECISION_PRODUIT,
@@ -392,6 +401,7 @@ class PlanificationWorkflow:
                 )
                 self._phase = PHASE_SUSPENDUE
                 await workflow.wait_condition(lambda: escalade_id in self._decisions)
+                self._consignees.append(self._decisions[escalade_id])
                 self._phase = PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
                 return None
         await self._decider_echec(
@@ -417,12 +427,31 @@ class PlanificationWorkflow:
 
     # --- Approbation --------------------------------------------------------------------
 
+    async def _escalader_validation(self, refus: str | None = None) -> Any:
+        """Escalade « Validation du plan » : notification du porteur et troisième porte
+        d'approbation. Rouverte avec le motif quand une approbation est refusée."""
+        contexte = (
+            "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
+            "Relisez la critique et le plan à l'écran Plan ou dans la PR."
+        )
+        if refus is not None:
+            contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+        return await self._escalader(
+            CategorieEscalade.VALIDATION_PLAN,
+            f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
+            contexte,
+            "Aucune session ne démarre avant votre approbation.",
+            OPTIONS_VALIDATION,
+            OPTIONS_VALIDATION[0],
+        )
+
     async def _approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
         async with self._verrou:
             if self._approuve is not None:
                 return self._approuve
             entree, plan = self._entree, self._plan
             assert plan is not None  # noqa: S101 (proposé, donc ouvert)
+            self._verifier_branche(demande)
             # Contrôle d'acyclicité et de testabilité **avant** approbation, sur la tête
             # actuelle de la PR : le porteur a pu la modifier depuis la proposition.
             verifie: PlanVerifie = await self._activite(
@@ -507,7 +536,6 @@ class PlanificationWorkflow:
         bloque: str,
         options: Sequence[str],
         recommandation: str | None,
-        suspensive: bool = True,
     ) -> Any:
         """Démarre un `EscaladeWorkflow` enfant qui prévient ce workflow à la réponse."""
         entree = self._entree
@@ -532,8 +560,6 @@ class PlanificationWorkflow:
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
         self._escalades.append(handle)
-        if not suspensive:
-            return escalade_id
         return escalade_id
 
     async def _fermer_escalades(self) -> None:
@@ -563,6 +589,7 @@ class PlanificationWorkflow:
         type_evenement: str,
         donnees: dict[str, Any] | None = None,
         pr_numero: int | None = None,
+        reponses: dict[str, str] | None = None,
     ) -> None:
         plan = self._plan
         assert plan is not None  # noqa: S101 (ouvert au début de `run`)
@@ -579,6 +606,7 @@ class PlanificationWorkflow:
                 horodatage=workflow.now(),
                 donnees=donnees or {},
                 pr_numero=pr_numero,
+                reponses=reponses or {},
             ),
         )
 

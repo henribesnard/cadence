@@ -417,6 +417,7 @@ function versQuestion(brute: unknown): QuestionCritique {
     options: textes(q.options),
     recommandation: texteOuNul(q.recommandation),
     hypothese: texteOuNul(q.hypothese),
+    reponse: texteOuNul(q.reponse),
   };
 }
 

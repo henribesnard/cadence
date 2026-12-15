@@ -254,6 +254,17 @@ class ActivitesPlanification:
                 plan.etat = etat.etat_plan
             if etat.pr_numero is not None:
                 plan.pr_numero = etat.pr_numero
+            if etat.reponses and plan.critique is not None:
+                # Réponse retenue par le porteur, affichée avec sa question (écran du plan).
+                plan.critique = {
+                    **plan.critique,
+                    "questions": [
+                        {**q, "reponse": etat.reponses[q["code"]]}
+                        if q.get("code") in etat.reponses
+                        else q
+                        for q in plan.critique.get("questions", [])
+                    ],
+                }
             await bd.execute(
                 update(Projet)
                 .where(Projet.organisation_id == etat.organisation_id, Projet.id == etat.projet_id)
@@ -277,8 +288,12 @@ class ActivitesPlanification:
     async def enregistrer_approbation(self, demande: EnregistrementApprobation) -> int:
         """Importe le plan approuvé en base (sessions `PLANIFIEE`), plan `APPROUVE`, projet
         `EXECUTION`. Idempotente : un plan déjà approuvé n'est pas réimporté. Rend le nombre
-        de sessions du plan."""
-        fichiers = await self.depots(demande.depot).lire_dossier(demande.branche, DOSSIER_PLAN)
+        de sessions du plan.
+
+        Le plan est lu au commit de la fusion (`sha_fusion`), c'est-à-dire exactement le
+        contenu vérifié puis fusionné : ni une poussée arrivée depuis sur la branche, ni la
+        suppression de la branche après fusion n'ont d'effet."""
+        fichiers = await self.depots(demande.depot).lire_dossier(demande.sha_fusion, DOSSIER_PLAN)
         try:
             lu = lire_plan_fichiers(fichiers)
         except PlanInvalide as refus:  # pragma: no cover (contrôlé juste avant la fusion)
