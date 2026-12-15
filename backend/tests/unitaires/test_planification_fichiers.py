@@ -188,8 +188,8 @@ async def test_adaptateur_simule_planifie() -> None:
 
 
 def test_faux_depot_fusion_porte_les_fichiers_sur_main() -> None:
-    """La fusion (squash) porte les fichiers de la branche sur `main` : le plan approuvé se
-    relit à l'empreinte de la fusion, même si la branche change ou disparaît (D3)."""
+    """Le plan approuvé se relit à l'empreinte de la fusion (squash), même si la branche
+    change ou disparaît ensuite (D3) ; `main` du faux dépôt n'en est pas modifié."""
     depot = FauxDepot("exemple/carnet")
     depot.pousser(
         "plan/v1", "agent", ("sessions/plan.yaml",), contenus={"sessions/plan.yaml": "v1"}
@@ -200,3 +200,6 @@ def test_faux_depot_fusion_porte_les_fichiers_sur_main() -> None:
     )
     assert depot.lire_dossier(sha, "sessions") == {"sessions/plan.yaml": "v1"}
     assert depot.lire_dossier("plan/v1", "sessions") == {"sessions/plan.yaml": "v2"}
+    del depot.branches["plan/v1"]
+    assert depot.lire_dossier(sha, "sessions") == {"sessions/plan.yaml": "v1"}
+    assert depot.fichiers_main == {}
