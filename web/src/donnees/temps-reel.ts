@@ -55,6 +55,12 @@ export const TYPES_TEMPS_REEL = [
   "humain.projet.arret_urgence",
   "humain.plan.approuve",
   "humain.reglages.modifies",
+  "humain.acces.cree",
+  "humain.acces.modifie",
+  "humain.acces.cle_enregistree",
+  "humain.acces.cle_testee",
+  "humain.acces.cle_revoquee",
+  "humain.session.modele_impose",
   "humain.jalon.leve",
   "humain.escalade.reponse",
   "humain.session.abandon_demande",
@@ -80,7 +86,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     { queryKey: cles.passes(projetId) },
     projet,
   ];
+  const reglages: Invalidation = { queryKey: cles.reglages(projetId) };
+  if (sujet === "session.modele_impose") return [...plan, reglages];
   if (sujet.startsWith("session.") || sujet.startsWith("passe.")) return plan;
+  if (sujet.startsWith("acces.")) return [reglages];
   if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
     return [
       { queryKey: ["projets", projetId, "escalades"] },
@@ -94,7 +103,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   }
   if (sujet === "plan.approuve") return [...plan, { queryKey: cles.jalons(projetId) }];
   if (sujet.startsWith("budget.") || sujet.startsWith("projet.") || sujet.startsWith("reglages.")) {
-    return [projet, { queryKey: cles.projets, exact: true }];
+    return [projet, { queryKey: cles.projets, exact: true }, reglages];
   }
   return [projet];
 }

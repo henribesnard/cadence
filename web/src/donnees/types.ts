@@ -210,24 +210,77 @@ export interface CoutJournalier {
   par_fournisseur: Record<string, number>;
 }
 
-export interface SecretRef {
+export type TypeAcces = "CLE_API" | "ABONNEMENT";
+
+/** Résultat du dernier test de validité d'une clé ou d'un jeton. */
+export type ResultatVerification = "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE";
+
+/** Un accès aux modèles. La valeur de la clé n'est jamais lue : seulement si elle est rangée. */
+export interface AccesModeles {
+  id: string;
   nom: string;
-  type: "CLE_API" | "ABONNEMENT";
   fournisseur: string;
-  configure: boolean;
+  type: TypeAcces;
+  modeles: string[];
+  /** Clé d'API seulement : plafond mensuel en euros. */
+  plafond_mensuel_eur: number | null;
+  cle_enregistree: boolean;
+  verification: ResultatVerification | null;
+  verifie_le: string | null;
+}
+
+export interface VerificationCle {
+  resultat: ResultatVerification;
+  message: string;
+  verifie_le: string;
+}
+
+/** Saisie d'un nouvel accès : la valeur part une seule fois vers l'API, puis est oubliée. */
+export interface SaisieAcces {
+  nom: string;
+  fournisseur: string;
+  type: TypeAcces;
+  modeles: string[];
+  plafond_mensuel_eur: number | null;
+  valeur: string;
+}
+
+export interface ReglagesBudget {
+  budget_total_eur: number | null;
+  budget_mensuel_eur: number | null;
+  plafond_passe_eur: number | null;
+  seuils_alerte_pct: number[];
+  parallelisme_max: number;
+  recettes_max: number;
+  /** « HH:MM », heure locale du récapitulatif quotidien. */
+  heure_recapitulatif: string;
 }
 
 export type CanalNotification = "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE";
 
-export interface ReglageNotification {
+export interface CategorieNotification {
   categorie: CategorieEscalade;
-  canaux: CanalNotification[];
+  libelle: string;
+  /** Envoyée aussitôt ; sinon regroupée dans le récapitulatif quotidien. */
   immediat: boolean;
 }
 
+export interface AbonnementNotification {
+  categorie: CategorieEscalade;
+  canal: CanalNotification;
+}
+
+export interface Notifications {
+  courriel: string | null;
+  abonnements: AbonnementNotification[];
+  categories: CategorieNotification[];
+}
+
 export interface Reglages {
-  secrets: SecretRef[];
-  notifications: ReglageNotification[];
+  budget: ReglagesBudget;
+  acces: AccesModeles[];
+  notifications: Notifications;
+  pause: boolean;
   arret_urgence: boolean;
 }
 

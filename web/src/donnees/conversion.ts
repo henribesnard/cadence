@@ -6,17 +6,21 @@
 import type { components } from "@/api/schema";
 
 import type {
+  AccesModeles,
   Agent,
+  CanalNotification,
   CategorieEscalade,
   Defaut,
   Escalade,
   EtatSession,
   Evenement,
   Jalon,
+  Notifications,
   Passe,
   PlanCourant,
   Projet,
   QuestionCritique,
+  ReglagesBudget,
   Session,
   SessionPlanResume,
   TypeEvenement,
@@ -44,7 +48,7 @@ export function versProjet(
     nom: detail.nom,
     depot: detail.depot,
     etat: detail.etat,
-    marche: detail.pause ? "EN_PAUSE" : "EN_COURS",
+    marche: detail.arret_urgence ? "ARRETE" : detail.pause ? "EN_PAUSE" : "EN_COURS",
     budget_total_eur: versNombre(reglages?.budget_total_eur) ?? 0,
     budget_mensuel_eur: versNombre(reglages?.budget_mensuel_eur) ?? 0,
     cout_engage_eur: versNombre(detail.cout_total_eur) ?? 0,
@@ -55,7 +59,7 @@ export function versProjet(
       .filter((s) => s > 0),
     parallelisme_max: reglages?.parallelisme_max ?? 1,
     recettes_max: reglages?.recettes_max ?? 3,
-    heure_recapitulatif: "",
+    heure_recapitulatif: versHeure(reglages?.heure_recapitulatif),
   };
 }
 
@@ -167,7 +171,7 @@ export function versSession(
     fichiers_declares: detail?.fichiers_declares ?? [],
     nb_recettes_refusees: lue.nb_recettes_refusees,
     modele_choisi: null,
-    modele_impose: null,
+    modele_impose: lue.modele_impose ?? null,
     chemin_critique: false,
     cout_eur: cout,
     maj_le: "",
@@ -367,11 +371,40 @@ export function resumerEvenement(
       return "Plan approuvé.";
     case "reglages.modifies":
       return "Réglages du projet modifiés.";
+    case "acces.cree":
+      return `Accès ${nomAcces(donnees)}déclaré, clé enregistrée.`;
+    case "acces.modifie":
+      return `Plafond de l'accès ${nomAcces(donnees)}modifié.`;
+    case "acces.cle_enregistree":
+      return `Clé de l'accès ${nomAcces(donnees)}remplacée.`;
+    case "acces.cle_testee":
+      return `Clé de l'accès ${nomAcces(donnees)}testée : ${resultatTest(donnees.resultat)}.`;
+    case "acces.cle_revoquee":
+      return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
+    case "session.modele_impose":
+      return typeof donnees.modele === "string"
+        ? `Modèle ${donnees.modele} imposé${dans}.`
+        : `Sélection automatique du modèle rétablie${dans}.`;
     case "specification.declaree":
       return "Nouvelle version de la spécification déclarée.";
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+function nomAcces(donnees: Record<string, unknown>): string {
+  return typeof donnees.acces === "string" ? `« ${donnees.acces} » ` : "";
+}
+
+const RESULTATS_TEST: Record<string, string> = {
+  VALIDE: "valide",
+  INVALIDE: "refusée par le fournisseur",
+  NON_TESTABLE: "sans test possible",
+  INJOIGNABLE: "fournisseur injoignable",
+};
+
+function resultatTest(valeur: unknown): string {
+  return typeof valeur === "string" ? (RESULTATS_TEST[valeur] ?? valeur) : "résultat inconnu";
 }
 
 export function versEvenement(
@@ -459,5 +492,117 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     jalons: textes(resume.jalons),
     premieres: textes(resume.premieres),
     erreurs: plan.erreurs ?? [],
+  };
+}
+
+// --- Réglages (session 13) ------------------------------------------------------------------
+
+/** « 08:00:00 » (API) en « 08:00 » (champ `type=time`). */
+export function versHeure(valeur: string | null | undefined): string {
+  return valeur ? valeur.slice(0, 5) : "";
+}
+
+/** Montant saisi vers l'API : deux décimales, `null` pour « sans plafond ». */
+export function versMontant(valeur: number | null): string | null {
+  return valeur === null ? null : valeur.toFixed(2);
+}
+
+export function versBudget(r: S["Reglages-Output"]): ReglagesBudget {
+  return {
+    budget_total_eur: versNombre(r.budget_total_eur),
+    budget_mensuel_eur: versNombre(r.budget_mensuel_eur),
+    plafond_passe_eur: versNombre(r.plafond_passe_eur),
+    seuils_alerte_pct: r.seuils_alerte
+      .map((v) => versNombre(v) ?? 0)
+      .filter((v) => v > 0)
+      .sort((a, b) => a - b),
+    parallelisme_max: r.parallelisme_max,
+    recettes_max: r.recettes_max,
+    heure_recapitulatif: versHeure(r.heure_recapitulatif),
+  };
+}
+
+export function depuisBudget(b: ReglagesBudget): S["Reglages-Input"] {
+  return {
+    budget_total_eur: versMontant(b.budget_total_eur),
+    budget_mensuel_eur: versMontant(b.budget_mensuel_eur),
+    plafond_passe_eur: versMontant(b.plafond_passe_eur),
+    seuils_alerte: [...b.seuils_alerte_pct].sort((x, y) => x - y).map((v) => String(v)),
+    parallelisme_max: b.parallelisme_max,
+    recettes_max: b.recettes_max,
+    heure_recapitulatif: b.heure_recapitulatif,
+  };
+}
+
+export function versAcces(a: S["AccesLu"]): AccesModeles {
+  return {
+    id: a.id,
+    nom: a.nom,
+    fournisseur: a.fournisseur,
+    type: a.type_acces === "abonnement" ? "ABONNEMENT" : "CLE_API",
+    modeles: a.modeles,
+    plafond_mensuel_eur: versNombre(a.plafond_mensuel_eur),
+    cle_enregistree: a.cle_enregistree,
+    verification: a.verification ?? null,
+    verifie_le: a.verifie_le ?? null,
+  };
+}
+
+const CANAUX_API: Record<CanalNotification, S["AbonnementLu"]["canal"]> = {
+  COURRIEL: "COURRIEL",
+  MOBILE: "MOBILE",
+  WEBHOOK: "WEBHOOK",
+  ISSUE: "ISSUE_GITHUB",
+};
+
+const CANAUX_ECRAN: Record<S["AbonnementLu"]["canal"], CanalNotification> = {
+  COURRIEL: "COURRIEL",
+  MOBILE: "MOBILE",
+  WEBHOOK: "WEBHOOK",
+  ISSUE_GITHUB: "ISSUE",
+};
+
+const CATEGORIES_API: Record<CategorieEscalade, S["AbonnementLu"]["categorie"]> = {
+  DECISION_PRODUIT: "DECISION_PRODUIT",
+  SECRET_ACCES: "SECRET_OU_ACCES",
+  JALON_HUMAIN: "JALON_HUMAIN",
+  VALIDATION_PLAN: "VALIDATION_PLAN",
+  PLAFOND_PASSES: "PLAFOND_PASSES",
+  BUDGET: "BUDGET",
+  SECURITE: "SECURITE",
+  CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
+  LIVRAISON: "LIVRAISON",
+};
+
+/**
+ * Notifications de l'API vers l'écran. La catégorie technique de l'API (`TECHNIQUE`) n'a pas
+ * de libellé propre à l'écran (elle s'affiche comme « Choix technique ») : elle n'est pas
+ * proposée seule, pour ne pas montrer deux lignes « Choix technique ».
+ */
+export function versNotifications(n: S["NotificationsLues"]): Notifications {
+  return {
+    courriel: n.courriel ?? null,
+    abonnements: n.abonnements
+      .filter((a) => a.categorie !== "TECHNIQUE")
+      .map((a) => ({ categorie: CATEGORIES[a.categorie], canal: CANAUX_ECRAN[a.canal] })),
+    categories: n.categories
+      .filter((c) => c.categorie !== "TECHNIQUE")
+      .map((c) => ({
+        categorie: CATEGORIES[c.categorie],
+        libelle: c.libelle,
+        immediat: c.immediat,
+      })),
+  };
+}
+
+export function depuisNotifications(
+  n: Pick<Notifications, "courriel" | "abonnements">,
+): S["NotificationsSaisie"] {
+  return {
+    courriel: n.courriel && n.courriel.trim() !== "" ? n.courriel.trim() : null,
+    abonnements: n.abonnements.map((a) => ({
+      categorie: CATEGORIES_API[a.categorie],
+      canal: CANAUX_API[a.canal],
+    })),
   };
 }

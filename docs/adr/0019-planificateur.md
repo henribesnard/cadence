@@ -19,7 +19,7 @@ Identifiant `planification-{projet}` (une planification à la fois par projet). 
 
 ### 2. Deux passes du planificateur, par `PasseWorkflow`
 
-La passe de planification est une passe ordinaire : même `PasseWorkflow` (prompt rendu et versionné, clé de passerelle, suivi, délai, plafond, coût). Nouveau type de passe `PLANIFICATION`, rattaché au **plan** et non à une session : migration 0008 (`passe.session_id` nullable, `passe.plan_id`, contrainte `ck_passe_rattachement`). Les contrôles après passe de S-16 ne s'appliquent pas à elle : son contrôle propre est celui du plan (décision 4). Le type est exclu de la machine à états des sessions (`TYPES_PASSE_SESSION`).
+La passe de planification est une passe ordinaire : même `PasseWorkflow` (prompt rendu et versionné, clé de passerelle, suivi, délai, plafond, coût). Nouveau type de passe `PLANIFICATION`, rattaché au **plan** et non à une session : migration 0009, chaînée sur la 0008 de S-13 (`passe.session_id` nullable, `passe.plan_id`, contrainte `ck_passe_rattachement`). Les contrôles après passe de S-16 ne s'appliquent pas à elle : son contrôle propre est celui du plan (décision 4). Le type est exclu de la machine à états des sessions (`TYPES_PASSE_SESSION`).
 
 Le gabarit `prompts/planification.md.j2` a deux étapes (`critique`, `plan`). Le modèle est choisi par `domaine.selection` (rôle `PLANIFICATION` : meilleur niveau disponible, S-21) ; le catalogue simulé a un planificateur `simule-planificateur`.
 

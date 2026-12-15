@@ -14,7 +14,7 @@ Règles communes (`docs/ARCHITECTURE.md`, Règles transverses) :
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -29,6 +29,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -87,6 +88,8 @@ SOURCES_COUT = ("MESURE", "ESTIME")
 CANAUX_NOTIFICATION = ("COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB")
 ROLES_UTILISATEUR = ("ADMIN", "RELECTEUR")
 RESULTATS_AUDIT = ("ACCEPTEE", "REFUSEE")
+RESULTATS_VERIFICATION = ("VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE")
+"""Résultat du dernier test de validité d'une clé ou d'un jeton (session 13)."""
 CANAL_EVENEMENTS = "cadence_evenement"
 """Canal `LISTEN/NOTIFY` prévenu à chaque événement inséré (charge : `projet_id`) ; session 09."""
 
@@ -161,6 +164,15 @@ class Projet(Base):
     recettes_max: Mapped[int] = mapped_column(server_default="3")
     langue: Mapped[str] = mapped_column(String(10), server_default="fr")
     pause: Mapped[bool] = mapped_column(server_default=text("false"))
+    arret_urgence: Mapped[bool] = mapped_column(
+        server_default=text("false"),
+        comment="Arrêt d'urgence actif (spec § 2.7) ; levé par la reprise. Session 13.",
+    )
+    heure_recapitulatif: Mapped[time] = mapped_column(
+        Time(),
+        server_default=text("'08:00'"),
+        comment="Heure locale du récapitulatif quotidien (spec § 2.6, 2.7) ; session 13.",
+    )
 
 
 class Specification(Base):
@@ -447,6 +459,7 @@ class Acces(Base):
         CheckConstraint(
             "type_acces = 'abonnement' OR quotas = '[]'::jsonb", name="cle_api_sans_quota"
         ),
+        dans("verification", RESULTATS_VERIFICATION),
     )
 
     projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
@@ -461,6 +474,15 @@ class Acces(Base):
         server_default=text("'[]'::jsonb"),
         comment="Abonnement : [{unite, limite, fenetre (HEURE|SEMAINE|MOIS), nb}].",
     )
+    secret_ref_id: Mapped[uuid.UUID | None] = mapped_column(
+        _fk("secret_ref.id"),
+        unique=True,
+        comment="Clé ou jeton de l'accès (référence, jamais la valeur) ; session 13.",
+    )
+    verification: Mapped[str | None] = mapped_column(
+        String(20), comment="Résultat du dernier test de validité ; session 13."
+    )
+    verifie_le: Mapped[datetime | None] = mapped_column(comment="Date du dernier test.")
 
 
 class Cout(Base):
@@ -493,6 +515,20 @@ class SecretRef(Base):
     domaine: Mapped[str | None] = mapped_column(String(253))
     en_tete: Mapped[str | None] = mapped_column(String(100))
     coffre_chemin: Mapped[str] = mapped_column(String(500))
+
+
+class SecretValeur(Base):
+    """Valeur d'un secret, **chiffrée** par la clé maître `CADENCE_COFFRE_CLE` (session 13).
+
+    La clé maître vit hors de la base (variable d'environnement) : une copie de la base seule
+    ne permet pas de lire un secret. Une ligne par référence ; la révocation la supprime.
+    Aucun schéma de l'API ne lit cette table (ADR 0018).
+    """
+
+    __tablename__ = "secret_valeur"
+
+    secret_ref_id: Mapped[uuid.UUID] = mapped_column(_fk("secret_ref.id"), unique=True)
+    valeur_chiffree: Mapped[str] = mapped_column(Text, comment="Jeton Fernet (base64 URL).")
 
 
 class AbonnementNotif(Base):

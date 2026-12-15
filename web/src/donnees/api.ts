@@ -24,8 +24,10 @@ import type {
 } from "./source";
 import { ETATS } from "@/lib/etats";
 import { filtrerJournal, nomExportJournal, versCsv } from "@/lib/journal";
+import { incoherenceBudget } from "@/lib/reglages";
 import { maintenant } from "./horloge";
 import type {
+  AccesModeles,
   Agent,
   CoutJournalier,
   Escalade,
@@ -33,11 +35,15 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  Notifications,
   Passe,
   PlanCourant,
   Projet,
   Reglages,
+  ReglagesBudget,
+  SaisieAcces,
   Session,
+  VerificationCle,
 } from "./types";
 
 const CLE_SCENARIO = "cadence-scenario";
@@ -215,8 +221,6 @@ const apiFictive = {
   listerCouts: (projetId: string) =>
     repondre<CoutJournalier[]>(() => (projetId === jeu.projets[0]?.id ? jeu.couts : [])),
 
-  lireReglages: () => repondre<Reglages>(() => jeu.reglages),
-
   lirePlan: () => repondre<PlanCourant | null>(() => planFictif),
 
   approuverPlan: () =>
@@ -241,7 +245,149 @@ const apiFictive = {
       };
       return { demarree: true };
     }),
+
+  lireReglages: (projetId: string) =>
+    repondre<Reglages>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      return {
+        budget: budgetDuProjet(projet),
+        acces: jeu.reglages.acces,
+        notifications: jeu.reglages.notifications,
+        pause: projet.marche !== "EN_COURS",
+        arret_urgence: projet.marche === "ARRETE",
+      };
+    }),
+
+  enregistrerBudget: (projetId: string, budget: ReglagesBudget) =>
+    repondre<ReglagesBudget>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      const refus = incoherenceBudget(budget);
+      if (refus !== null) throw new ErreurApi(refus, 422);
+      Object.assign(projet, {
+        budget_total_eur: budget.budget_total_eur ?? 0,
+        budget_mensuel_eur: budget.budget_mensuel_eur ?? 0,
+        seuils_alerte_pct: [...budget.seuils_alerte_pct],
+        parallelisme_max: budget.parallelisme_max,
+        recettes_max: budget.recettes_max,
+        heure_recapitulatif: budget.heure_recapitulatif,
+      });
+      plafondsPasse.set(projetId, budget.plafond_passe_eur);
+      return budgetDuProjet(projet);
+    }),
+
+  ajouterAcces: (_projetId: string, saisie: SaisieAcces) =>
+    repondre<AccesModeles>(() => {
+      if (jeu.reglages.acces.some((a) => a.nom === saisie.nom)) {
+        throw new ErreurApi(`Un accès « ${saisie.nom} » existe déjà.`, 409);
+      }
+      const acces: AccesModeles = {
+        id: `ac-${saisie.nom}`,
+        nom: saisie.nom,
+        fournisseur: saisie.fournisseur,
+        type: saisie.type,
+        modeles: saisie.modeles,
+        plafond_mensuel_eur: saisie.type === "CLE_API" ? saisie.plafond_mensuel_eur : null,
+        cle_enregistree: true,
+        verification: null,
+        verifie_le: null,
+      };
+      jeu.reglages.acces.push(acces);
+      return acces;
+    }),
+
+  remplacerCle: (_projetId: string, accesId: string) =>
+    repondre<AccesModeles>(() =>
+      Object.assign(accesFictif(accesId), {
+        cle_enregistree: true,
+        verification: null,
+        verifie_le: null,
+      }),
+    ),
+
+  testerCle: (_projetId: string, accesId: string) =>
+    repondre<VerificationCle>(() => {
+      const acces = accesFictif(accesId);
+      if (!acces.cle_enregistree) {
+        throw new ErreurApi("Aucune clé enregistrée pour cet accès : ajoutez-la.", 409);
+      }
+      const resultat = acces.type === "ABONNEMENT" ? "NON_TESTABLE" : "VALIDE";
+      const verifie_le = maintenant().toISOString();
+      Object.assign(acces, { verification: resultat, verifie_le });
+      return {
+        resultat,
+        verifie_le,
+        message:
+          resultat === "VALIDE"
+            ? "Clé acceptée par le fournisseur."
+            : "Ce type d'accès n'a pas de test documenté : la clé est enregistrée sans test.",
+      };
+    }),
+
+  revoquerCle: (_projetId: string, accesId: string) =>
+    repondre<AccesModeles>(() =>
+      Object.assign(accesFictif(accesId), {
+        cle_enregistree: false,
+        verification: null,
+        verifie_le: null,
+      }),
+    ),
+
+  modifierPlafondAcces: (_projetId: string, accesId: string, plafond: number | null) =>
+    repondre<AccesModeles>(() =>
+      Object.assign(accesFictif(accesId), { plafond_mensuel_eur: plafond }),
+    ),
+
+  exclureModele: (agentId: string, exclu: boolean) =>
+    repondre<Agent>(() => {
+      const agent = jeu.agents.find((a) => a.id === agentId) ?? introuvable("Modèle");
+      agent.exclu = exclu;
+      return agent;
+    }),
+
+  imposerModele: (projetId: string, numero: string, agentId: string | null) =>
+    repondre<Session>(() => {
+      const session =
+        jeu.sessions.find((s) => s.projet_id === projetId && s.numero === numero) ??
+        introuvable("Session");
+      session.modele_impose = agentId;
+      return session;
+    }),
+
+  enregistrerNotifications: (notifications: Pick<Notifications, "courriel" | "abonnements">) =>
+    repondre<Notifications>(() => {
+      Object.assign(jeu.reglages.notifications, {
+        courriel: notifications.courriel,
+        abonnements: notifications.abonnements,
+      });
+      return jeu.reglages.notifications;
+    }),
+
+  arreterUrgence: (projetId: string) =>
+    repondre<ActionTransmise>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      projet.marche = "ARRETE";
+      return { signal_transmis: true };
+    }),
 };
+
+/** Plafond par passe des maquettes (absent du type `Projet`). */
+const plafondsPasse = new Map<string, number | null>();
+
+function budgetDuProjet(projet: Projet): ReglagesBudget {
+  return {
+    budget_total_eur: projet.budget_total_eur,
+    budget_mensuel_eur: projet.budget_mensuel_eur,
+    plafond_passe_eur: plafondsPasse.get(projet.id) ?? 15,
+    seuils_alerte_pct: [...projet.seuils_alerte_pct],
+    parallelisme_max: projet.parallelisme_max,
+    recettes_max: projet.recettes_max,
+    heure_recapitulatif: projet.heure_recapitulatif,
+  };
+}
+
+function accesFictif(id: string): AccesModeles {
+  return jeu.reglages.acces.find((a) => a.id === id) ?? introuvable("Accès");
+}
 
 /** Source des écrans : l'API réelle si `VITE_API_URL` est défini, sinon les maquettes. */
 export const api: SourceDonnees = MODE_API ? apiReelle : apiFictive;

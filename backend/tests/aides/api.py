@@ -38,6 +38,7 @@ from cadence.pilotage.types import (
 
 CLE_CHIFFREMENT = Fernet.generate_key().decode()
 CLE_SESSION = "cle-de-session-des-tests-" + "x" * 16
+CLE_COFFRE = Fernet.generate_key().decode()
 
 
 def configuration_api(
@@ -49,6 +50,7 @@ def configuration_api(
             "CADENCE_ORGANISATION_ID": str(organisation_id),
             "CADENCE_API_CLE_SESSION": CLE_SESSION,
             "CADENCE_API_CLE_CHIFFREMENT": CLE_CHIFFREMENT,
+            "CADENCE_COFFRE_CLE": CLE_COFFRE,
             "CADENCE_GITHUB_OAUTH_CLIENT_ID": "client-de-test",
             "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": "secret-oauth-de-test-123456",
             "CADENCE_API_COOKIE_SECURISE": "false",
@@ -136,12 +138,14 @@ def application_de_test(
     configuration: Configuration,
     fabrique: async_sessionmaker[AsyncSession],
     pilote: Any | None = None,
+    verificateur: Any | None = None,
 ) -> FastAPI:
     return creer_application(
         configuration,
         pilote=pilote if pilote is not None else FauxPilote(),
         fabrique=fabrique,
         identite=FausseIdentite(),
+        verificateur=verificateur,
     )
 
 

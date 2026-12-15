@@ -235,6 +235,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/moi/notifications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Mes notifications : canaux par catégorie */
+    get: operations["lire_notifications_moi_notifications_get"];
+    /**
+     * Choisir mes canaux de notification par catégorie
+     * @description Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres
+     *     canaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement
+     *     (session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,
+     *     les autres sont regroupées dans le récapitulatif quotidien.
+     */
+    put: operations["modifier_notifications_moi_notifications_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/passes/{passe_id}": {
     parameters: {
       query?: never;
@@ -297,7 +321,8 @@ export interface paths {
     /** Accès aux modèles et leurs plafonds */
     get: operations["lister_acces_projets__projet_id__acces_get"];
     put?: never;
-    post?: never;
+    /** Déclarer un accès (clé d'API ou abonnement) et enregistrer sa clé */
+    post: operations["creer_acces_projets__projet_id__acces_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -321,6 +346,45 @@ export interface paths {
     patch: operations["modifier_acces_projets__projet_id__acces__acces_id__patch"];
     trace?: never;
   };
+  "/projets/{projet_id}/acces/{acces_id}/cle": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Enregistrer ou remplacer la clé d'un accès (jamais rendue ensuite) */
+    put: operations["enregistrer_cle_projets__projet_id__acces__acces_id__cle_put"];
+    post?: never;
+    /**
+     * Révoquer la clé d'un accès (valeur effacée du coffre)
+     * @description La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».
+     *     Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).
+     */
+    delete: operations["revoquer_cle_projets__projet_id__acces__acces_id__cle_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces/{acces_id}/cle/tester": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Tester la validité de la clé d'un accès auprès de son fournisseur */
+    post: operations["tester_cle_projets__projet_id__acces__acces_id__cle_tester_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/arret-urgence": {
     parameters: {
       query?: never;
@@ -333,6 +397,7 @@ export interface paths {
     /**
      * Arrêt d'urgence du projet
      * @description Interrupteur d'arrêt (`spec` § 2.7) : plus aucun lancement jusqu'à la reprise.
+     *     L'arrêt d'urgence met aussi le projet en pause ; seule la reprise lève les deux.
      *
      *     L'interruption des passes déjà en cours n'existe pas encore dans le domaine (ADR 0014,
      *     suite proposée) : elles se terminent ou atteignent leur durée maximale (RG-06).
@@ -514,7 +579,12 @@ export interface paths {
     };
     /** Réglages du projet */
     get: operations["lire_reglages_projets__projet_id__reglages_get"];
-    /** Modifier les réglages du projet */
+    /**
+     * Modifier les réglages du projet
+     * @description Budgets et seuils relus par l'ordonnancement dès le tour suivant, provoqué aussitôt
+     *     (signal `reglages_modifies`) ; parallélisme et heure du récapitulatif transmis au
+     *     pilotage. Les recettes maximales s'appliquent au prochain démarrage du pilotage.
+     */
     put: operations["modifier_reglages_projets__projet_id__reglages_put"];
     post?: never;
     delete?: never;
@@ -532,7 +602,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Reprendre le projet */
+    /**
+     * Reprendre le projet
+     * @description Lève la pause **et** l'arrêt d'urgence : les lancements reprennent au tour suivant.
+     */
     post: operations["reprendre_projets__projet_id__reprendre_post"];
     delete?: never;
     options?: never;
@@ -646,6 +719,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/sessions/{session_id}/modele-impose": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Imposer un modèle à une session
+     * @description Le modèle imposé remplace la sélection automatique pour les prochaines passes de la
+     *     session (`spec` § 3.3, `session.modele_impose`) ; `null` la rétablit. Un modèle exclu
+     *     ne peut pas être imposé.
+     */
+    put: operations["imposer_modele_sessions__session_id__modele_impose_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/utilisateurs": {
     parameters: {
       query?: never;
@@ -706,8 +801,70 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** AccesLu */
+    /** AbonnementLu */
+    AbonnementLu: {
+      /**
+       * Canal
+       * @enum {string}
+       */
+      canal: "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE_GITHUB";
+      /**
+       * Categorie
+       * @enum {string}
+       */
+      categorie:
+        | "DECISION_PRODUIT"
+        | "SECRET_OU_ACCES"
+        | "JALON_HUMAIN"
+        | "VALIDATION_PLAN"
+        | "PLAFOND_PASSES"
+        | "BUDGET"
+        | "SECURITE"
+        | "CHOIX_TECHNIQUE"
+        | "LIVRAISON"
+        | "TECHNIQUE";
+    };
+    /** AccesCreation */
+    AccesCreation: {
+      /** Fournisseur */
+      fournisseur: string;
+      /**
+       * Modeles
+       * @default []
+       */
+      modeles: string[];
+      /** Nom */
+      nom: string;
+      /** Plafond Mensuel Eur */
+      plafond_mensuel_eur?: number | string | null;
+      /**
+       * Quotas
+       * @default []
+       */
+      quotas: components["schemas"]["QuotaSaisi"][];
+      /**
+       * Type Acces
+       * @enum {string}
+       */
+      type_acces: "cle_api" | "abonnement";
+      /**
+       * Valeur
+       * Format: password
+       * @description Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.
+       */
+      valeur: string;
+    };
+    /**
+     * AccesLu
+     * @description Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
+     *     et le résultat de son dernier test.
+     */
     AccesLu: {
+      /**
+       * Cle Enregistree
+       * @default false
+       */
+      cle_enregistree: boolean;
       /** Fournisseur */
       fournisseur: string;
       /**
@@ -725,6 +882,10 @@ export interface components {
       quotas: unknown[];
       /** Type Acces */
       type_acces: string;
+      /** Verification */
+      verification?: ("VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE") | null;
+      /** Verifie Le */
+      verifie_le?: string | null;
     };
     /** AccesModification */
     AccesModification: {
@@ -788,6 +949,31 @@ export interface components {
       /** Resultat */
       resultat: string;
     };
+    /** CategorieNotification */
+    CategorieNotification: {
+      /**
+       * Categorie
+       * @enum {string}
+       */
+      categorie:
+        | "DECISION_PRODUIT"
+        | "SECRET_OU_ACCES"
+        | "JALON_HUMAIN"
+        | "VALIDATION_PLAN"
+        | "PLAFOND_PASSES"
+        | "BUDGET"
+        | "SECURITE"
+        | "CHOIX_TECHNIQUE"
+        | "LIVRAISON"
+        | "TECHNIQUE";
+      /**
+       * Immediat
+       * @description Envoyée aussitôt ; sinon regroupée au récapitulatif.
+       */
+      immediat: boolean;
+      /** Libelle */
+      libelle: string;
+    };
     /**
      * ChoixModeleLu
      * @description Dernier choix de modèle de la session et sa justification (session 21).
@@ -818,6 +1004,15 @@ export interface components {
       numero_passe: number | null;
       /** Type Passe */
       type_passe: string | null;
+    };
+    /** CleSaisie */
+    CleSaisie: {
+      /**
+       * Valeur
+       * Format: password
+       * @description Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.
+       */
+      valeur: string;
     };
     /** Code2FA */
     Code2FA: {
@@ -1010,6 +1205,14 @@ export interface components {
       /** Libelle */
       libelle: string;
     };
+    /** ModeleImpose */
+    ModeleImpose: {
+      /**
+       * Agent Id
+       * @description Agent (modèle) imposé à la session ; `null` rend la sélection automatique.
+       */
+      agent_id: string | null;
+    };
     /** Moi */
     Moi: {
       /** Categories */
@@ -1018,6 +1221,25 @@ export interface components {
       login: string;
       /** Role */
       role: string;
+    };
+    /** NotificationsLues */
+    NotificationsLues: {
+      /** Abonnements */
+      abonnements: components["schemas"]["AbonnementLu"][];
+      /** Categories */
+      categories: components["schemas"]["CategorieNotification"][];
+      /**
+       * Courriel
+       * @description Adresse des envois par courriel du compte.
+       */
+      courriel: string | null;
+    };
+    /** NotificationsSaisie */
+    NotificationsSaisie: {
+      /** Abonnements */
+      abonnements: components["schemas"]["AbonnementLu"][];
+      /** Courriel */
+      courriel?: string | null;
     };
     /** PageJournal */
     PageJournal: {
@@ -1211,6 +1433,8 @@ export interface components {
     };
     /** ProjetDetail */
     ProjetDetail: {
+      /** Arret Urgence */
+      arret_urgence: boolean;
       /** Cout Total Eur */
       cout_total_eur: string;
       /**
@@ -1251,6 +1475,8 @@ export interface components {
     };
     /** ProjetLu */
     ProjetLu: {
+      /** Arret Urgence */
+      arret_urgence: boolean;
       /**
        * Cree Le
        * Format: date-time
@@ -1281,6 +1507,24 @@ export interface components {
       /** Pause */
       pause: boolean;
     };
+    /** QuotaSaisi */
+    QuotaSaisi: {
+      /**
+       * Fenetre
+       * @default MOIS
+       * @enum {string}
+       */
+      fenetre: "HEURE" | "SEMAINE" | "MOIS";
+      /** Limite */
+      limite: number | string;
+      /**
+       * Nb
+       * @default 1
+       */
+      nb: number;
+      /** Unite */
+      unite: string;
+    };
     /**
      * Reglages
      * @description Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant
@@ -1291,6 +1535,12 @@ export interface components {
       budget_mensuel_eur: number | string | null;
       /** Budget Total Eur */
       budget_total_eur: number | string | null;
+      /**
+       * Heure Recapitulatif
+       * Format: time
+       * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
+       */
+      heure_recapitulatif: string;
       /** Parallelisme Max */
       parallelisme_max: number;
       /** Plafond Passe Eur */
@@ -1310,6 +1560,12 @@ export interface components {
       budget_mensuel_eur: string | null;
       /** Budget Total Eur */
       budget_total_eur: string | null;
+      /**
+       * Heure Recapitulatif
+       * Format: time
+       * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
+       */
+      heure_recapitulatif: string;
       /** Parallelisme Max */
       parallelisme_max: number;
       /** Plafond Passe Eur */
@@ -1385,6 +1641,8 @@ export interface components {
       id: string;
       /** Jalons */
       jalons: components["schemas"]["JalonLu"][];
+      /** Modele Impose */
+      modele_impose?: string | null;
       /** Nb Recettes Refusees */
       nb_recettes_refusees: number;
       /** Nom */
@@ -1428,6 +1686,8 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /** Modele Impose */
+      modele_impose?: string | null;
       /** Nb Recettes Refusees */
       nb_recettes_refusees: number;
       /** Nom */
@@ -1565,6 +1825,21 @@ export interface components {
       defauts: unknown[];
       /** Valeur */
       valeur: string;
+    };
+    /** VerificationLue */
+    VerificationLue: {
+      /** Message */
+      message: string;
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE";
+      /**
+       * Verifie Le
+       * Format: date-time
+       */
+      verifie_le: string;
     };
   };
   responses: never;
@@ -1939,6 +2214,59 @@ export interface operations {
       };
     };
   };
+  lire_notifications_moi_notifications_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationsLues"];
+        };
+      };
+    };
+  };
+  modifier_notifications_moi_notifications_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NotificationsSaisie"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationsLues"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   obtenir_passe_passes__passe_id__get: {
     parameters: {
       query?: never;
@@ -2085,6 +2413,41 @@ export interface operations {
       };
     };
   };
+  creer_acces_projets__projet_id__acces_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccesCreation"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   modifier_acces_projets__projet_id__acces__acces_id__patch: {
     parameters: {
       query?: never;
@@ -2108,6 +2471,106 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  enregistrer_cle_projets__projet_id__acces__acces_id__cle_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CleSaisie"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revoquer_cle_projets__projet_id__acces__acces_id__cle_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  tester_cle_projets__projet_id__acces__acces_id__cle_tester_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerificationLue"];
         };
       };
       /** @description Validation Error */
@@ -2688,6 +3151,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ActionTransmise"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  imposer_modele_sessions__session_id__modele_impose_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ModeleImpose"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionLue"];
         };
       };
       /** @description Validation Error */

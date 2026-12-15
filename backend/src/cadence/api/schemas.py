@@ -6,11 +6,11 @@ second facteur est enregistré, sans jamais le rendre.
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 EtatProjet = Literal[
     "CREATION",
@@ -79,6 +79,7 @@ class ProjetLu(Lecture):
     depot: str
     etat: EtatProjet
     pause: bool
+    arret_urgence: bool
     cree_le: datetime
 
 
@@ -162,9 +163,18 @@ class Reglages(BaseModel):
     ]
     parallelisme_max: Annotated[int, Field(ge=1, le=10)]
     recettes_max: Annotated[int, Field(ge=1, le=10)]
+    heure_recapitulatif: time = Field(
+        description="Heure locale (fuseau du porteur) du récapitulatif quotidien."
+    )
+
+
+ResultatVerification = Literal["VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE"]
 
 
 class AccesLu(Lecture):
+    """Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
+    et le résultat de son dernier test."""
+
     id: uuid.UUID
     nom: str
     fournisseur: str
@@ -172,6 +182,50 @@ class AccesLu(Lecture):
     modeles: list[str]
     plafond_mensuel_eur: Decimal | None
     quotas: list[Any]
+    cle_enregistree: bool = False
+    verification: ResultatVerification | None = None
+    verifie_le: datetime | None = None
+
+
+ValeurSecrete = Annotated[
+    SecretStr,
+    Field(
+        min_length=8,
+        max_length=4096,
+        description="Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais "
+        "rendu par l'API.",
+    ),
+]
+NomAcces = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,99}$")]
+
+
+class QuotaSaisi(BaseModel):
+    unite: Annotated[str, Field(min_length=1, max_length=30)]
+    limite: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
+    fenetre: Literal["HEURE", "SEMAINE", "MOIS"] = "MOIS"
+    nb: Annotated[int, Field(ge=1, le=52)] = 1
+
+
+class AccesCreation(BaseModel):
+    nom: NomAcces
+    fournisseur: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]
+    type_acces: Literal["cle_api", "abonnement"]
+    modeles: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
+    ] = []
+    plafond_mensuel_eur: Montant | None = None
+    quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
+    valeur: ValeurSecrete
+
+
+class CleSaisie(BaseModel):
+    valeur: ValeurSecrete
+
+
+class VerificationLue(BaseModel):
+    resultat: ResultatVerification
+    message: str
+    verifie_le: datetime
 
 
 class AccesModification(BaseModel):
@@ -199,6 +253,39 @@ class AgentLu(Lecture):
 
 class AgentModification(BaseModel):
     exclu: bool
+
+
+class ModeleImpose(BaseModel):
+    agent_id: uuid.UUID | None = Field(
+        description="Agent (modèle) imposé à la session ; `null` rend la sélection automatique."
+    )
+
+
+CanalNotification = Literal["COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB"]
+
+
+class AbonnementLu(BaseModel):
+    categorie: CategorieEscalade
+    canal: CanalNotification
+
+
+class CategorieNotification(BaseModel):
+    categorie: CategorieEscalade
+    libelle: str
+    immediat: bool = Field(description="Envoyée aussitôt ; sinon regroupée au récapitulatif.")
+
+
+class NotificationsLues(BaseModel):
+    courriel: str | None = Field(description="Adresse des envois par courriel du compte.")
+    abonnements: list[AbonnementLu]
+    categories: list[CategorieNotification]
+
+
+class NotificationsSaisie(BaseModel):
+    courriel: Annotated[
+        str | None, Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    ] = None
+    abonnements: Annotated[list[AbonnementLu], Field(max_length=100)]
 
 
 class UtilisateurCreation(BaseModel):
@@ -237,6 +324,7 @@ class SessionLue(Lecture):
     branche: str | None
     pr_numero: int | None
     nb_recettes_refusees: int
+    modele_impose: uuid.UUID | None = None
 
 
 class VerdictLu(Lecture):

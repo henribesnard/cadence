@@ -23,7 +23,7 @@ export const cles = {
       ? (["projets", id, "journal", filtres] as const)
       : (["projets", id, "journal"] as const),
   couts: (id: string) => ["projets", id, "couts"] as const,
-  reglages: ["reglages"] as const,
+  reglages: (id: string) => ["projets", id, "reglages"] as const,
   plan: (id: string) => ["projets", id, "plan"] as const,
 };
 
@@ -183,7 +183,33 @@ export function useCouts() {
 }
 
 export function useReglages() {
-  return useQuery({ queryKey: cles.reglages, queryFn: api.lireReglages });
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.reglages(projetId),
+    queryFn: () => api.lireReglages(projetId),
+    enabled: projetId !== "",
+  });
+}
+
+/**
+ * Actions de l'écran Réglages. Après chaque action, l'écran relit ce que le serveur a
+ * enregistré (réglages, projet, agents, sessions) : jamais d'état décidé localement.
+ */
+export function useActionReglages<A = void, R = unknown>(
+  action: (projetId: string, arguments_: A) => Promise<R>,
+) {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (arguments_: A) => action(projetId, arguments_),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["projets", projetId] }),
+        client.invalidateQueries({ queryKey: cles.projets, exact: true }),
+        client.invalidateQueries({ queryKey: cles.agents }),
+      ]);
+    },
+  });
 }
 
 export function useRepondreEscalade() {

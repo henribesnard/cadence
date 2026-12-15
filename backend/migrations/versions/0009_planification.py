@@ -9,8 +9,8 @@
 Générée par `alembic revision --autogenerate`, puis complétée des contraintes `CHECK`
 (qu'Alembic ne compare pas) et relue.
 
-Révision : 0008
-Précédente : 0007 (session 09, API)
+Révision : 0009
+Précédente : 0008 (session 13, réglages)
 Créée le : 2026-12-15
 """
 
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0008"
-down_revision: str | None = "0007"
+revision: str = "0009"
+down_revision: str | None = "0008"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

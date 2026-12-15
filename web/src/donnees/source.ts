@@ -13,8 +13,13 @@ import type {
   Passe,
   PlanCourant,
   Projet,
+  Notifications,
   Reglages,
+  ReglagesBudget,
+  SaisieAcces,
+  AccesModeles,
   Session,
+  VerificationCle,
 } from "./types";
 
 export interface FicheSessionLue {
@@ -73,5 +78,24 @@ export interface SourceDonnees {
   /** Demande d'abandon d'une session (le pilotage décide et applique la transition). */
   abandonnerSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
-  lireReglages: () => Promise<Reglages>;
+  lireReglages: (projetId: string) => Promise<Reglages>;
+  /** Budgets, seuils, parallélisme et heure du récapitulatif ; refus expliqué en français. */
+  enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<ReglagesBudget>;
+  ajouterAcces: (projetId: string, saisie: SaisieAcces) => Promise<AccesModeles>;
+  remplacerCle: (projetId: string, accesId: string, valeur: string) => Promise<AccesModeles>;
+  testerCle: (projetId: string, accesId: string) => Promise<VerificationCle>;
+  revoquerCle: (projetId: string, accesId: string) => Promise<AccesModeles>;
+  modifierPlafondAcces: (
+    projetId: string,
+    accesId: string,
+    plafond: number | null,
+  ) => Promise<AccesModeles>;
+  exclureModele: (agentId: string, exclu: boolean) => Promise<Agent>;
+  /** Modèle imposé à une session (`null` : sélection automatique). */
+  imposerModele: (projetId: string, numero: string, agentId: string | null) => Promise<Session>;
+  enregistrerNotifications: (
+    notifications: Pick<Notifications, "courriel" | "abonnements">,
+  ) => Promise<Notifications>;
+  /** Arrêt d'urgence : plus aucun lancement jusqu'à la reprise (`changerMarche`). */
+  arreterUrgence: (projetId: string) => Promise<ActionTransmise>;
 }
