@@ -97,3 +97,39 @@ Terminé et prêt pour la recette.
 Lancer la recette dans une nouvelle session :
 
 > Récupère la branche de la PR #26 (`git fetch origin && git checkout session/13-ecrans-reglages && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/13-ecrans-reglages.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/13-ecrans-reglages.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1 — mise à jour sur `main` et réserves de la recette n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Date | 2026-12-15 |
+| Agent | Claude Code (Opus 5.5), environnement `CLOUD` |
+| Motif | Recette n° 1 `VALIDÉE AVEC RÉSERVES`, mais fusion bloquée : conflits avec `main` depuis la fusion de S-21 (#25) |
+| Commits | `bd9183b` (intégration de `main`), `4ecad08` (R1, R4) |
+
+### Ce qui a été fait
+
+- **Intégration de `main`** par un merge, sans rebase ni force-push. Les conflits ont été résolus en gardant les deux apports :
+  - `pilotage/types.py` : `ReglagesModifies` (S-13) et `ContexteChoix` (S-21) ;
+  - `tests/unitaires/domaine/test_budgets.py` : les tests de `verifier_saisie` (S-13) et ceux de la session 21 ;
+  - `openapi.json` et `schema.d.ts` : régénérés par `uv run cadence-openapi` puis `pnpm api:generer`, sans édition à la main.
+- **Migration** : S-21 n'en ajoute aucune. La 0008 reste chaînée sur la 0007, et `alembic heads` ne donne qu'une tête, `0008`. S-21 lit déjà `session.modele_impose` dans la sélection automatique (`activites_selection.py`) : le modèle imposé depuis l'écran est donc pris en compte.
+- **R1 traitée** : les erreurs 422 de l'API sont en français (`api/validation.py`) : bornes, longueurs, formats, heure, nombres. Elles gardent `type` et `loc`, et toujours sans la valeur saisie. 9 tests unitaires (`tests/unitaires/api/test_validation.py`).
+- **R4 traitée** : une erreur que l'API motive elle-même (`detail`), comme un 503 « coffre non configuré », n'est plus prise pour un serveur injoignable par l'interface (`ErreurApi.motiveeParLApi`). Test Vitest ajouté.
+- **R2 et R3** : non traitées, mises en suites (voir ci-dessous).
+
+### Vérifications
+
+- Backend :
+  - 1 310 tests ciblés, verts : unitaires, intégration de l'API, migrations, schéma, pilotage de l'API et budgets ;
+  - `lint-imports`, `ruff` et `mypy` propres.
+- Interface :
+  - Vitest : 114 tests ;
+  - Playwright maquettes : 59 tests ;
+  - Playwright sur l'API réelle : 69 tests.
+- La CI de la PR est rapportée dans la PR.
+
+### Suites proposées (réserves non traitées)
+
+- **R2** : `web/e2e-api/3-coupure.spec.ts` est instable, car l'arrêt gracieux de l'API de test dépasse parfois 15 s. Il faudrait arrêter l'API par `SIGKILL` ou régler `timeout_graceful_shutdown`. Ce test relève de S-11 et sort du périmètre de S-13.
+- **R3** : la liste « Modèle imposé par session » s'allonge avec le plan. Pour un grand plan, prévoir un filtre, ou n'afficher que les sessions dont le modèle est imposé, avec un ajout.
