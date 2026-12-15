@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
+import { BlocIndicateurs } from "@/composants/metier/indicateurs";
 import { parUrgence } from "@/lib/escalades";
 import {
   EtatErreur,
@@ -19,6 +20,7 @@ import {
   useAgents,
   useEscalades,
   useEvenements,
+  useIndicateurs,
   usePasses,
   useProjet,
   useSessions,
@@ -84,6 +86,7 @@ export function EcranVueEnsemble() {
   const passes = usePasses();
   const agents = useAgents();
   const evenements = useEvenements();
+  const indicateurs = useIndicateurs();
 
   if (projet.isError || sessions.isError) {
     return (
@@ -327,6 +330,18 @@ export function EcranVueEnsemble() {
                 </li>
               ))}
             </ol>
+          )}
+        </Section>
+
+        <Section titre="Indicateurs" className="lg:col-span-3">
+          {indicateurs.isError ? (
+            <p className="text-sm text-muted-foreground">
+              Les indicateurs n'ont pas pu être chargés.
+            </p>
+          ) : indicateurs.data ? (
+            <BlocIndicateurs indicateurs={indicateurs.data} />
+          ) : (
+            <SqueletteCartes nombre={3} className="sm:grid-cols-3" />
           )}
         </Section>
       </div>

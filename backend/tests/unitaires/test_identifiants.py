@@ -57,3 +57,15 @@ def test_uuid7_depuis_est_deterministe_et_ordonne() -> None:
     # Champs trop larges : tronqués à leur taille, sans déborder sur les bits voisins.
     debordement = uuid7_depuis(1_700_000_000_000, 0x1FFF, (1 << 70) - 1)
     assert debordement.version == 7 and debordement.variant == uuid.RFC_4122
+
+
+def test_uuid7_derive_est_deterministe_et_distinct() -> None:
+    """Session 25 : un identifiant d'événement par canal, stable d'un rejeu à l'autre."""
+    from cadence.persistance.identifiants import horodatage_uuid7, uuid7, uuid7_derive
+
+    base = uuid7()
+    mobile, webhook = uuid7_derive(base, "MOBILE"), uuid7_derive(base, "WEBHOOK")
+    assert mobile == uuid7_derive(base, "MOBILE")
+    assert len({base, mobile, webhook}) == 3
+    assert mobile.version == 7 and webhook.variant == base.variant
+    assert horodatage_uuid7(mobile) == horodatage_uuid7(base)

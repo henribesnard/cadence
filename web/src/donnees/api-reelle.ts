@@ -19,6 +19,7 @@ import {
   versBudget,
   versEscalade,
   versEvenement,
+  versIndicateurs,
   versJalon,
   versNotifications,
   versPasse,
@@ -513,6 +514,14 @@ export const apiReelle: SourceDonnees = {
   exporterJournal,
 
   listerCouts: (): Promise<CoutJournalier[]> => Promise.resolve(nonBranche()),
+  lireIndicateurs: async (projetId: string) =>
+    versIndicateurs(
+      await lire(
+        client.GET("/projets/{projet_id}/indicateurs", {
+          params: { path: { projet_id: projetId } },
+        }),
+      ),
+    ),
 
   lireReglages,
   enregistrerBudget,

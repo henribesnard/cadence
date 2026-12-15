@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import Client
+from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
@@ -33,11 +34,16 @@ from cadence.bac_a_sable.runner import Runner
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.controles.outils import Outils
 from cadence.domaine.budgets import GrilleTarifaire
+from cadence.domaine.notifications import MOBILE, WEBHOOK
 from cadence.github.client import DepotGitHub, IdentiteApp, creer_client, jeton_installation
 from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.github.journal import VerrouProjet
+from cadence.notifications.canaux import AdresseRefusee, Canal, CanalApprise
 from cadence.notifications.courriel import Notifieur, NotifieurSmtp
+from cadence.observabilite import metriques
+from cadence.observabilite.journaux import configurer_journaux
+from cadence.observabilite.traces import configurer_traces
 from cadence.passerelle.client import ClientPasserelle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
@@ -55,6 +61,7 @@ from cadence.pilotage.github import (
     ParametresGitHub,
     ReconciliationWorkflow,
 )
+from cadence.pilotage.intercepteurs import IntercepteurCorrelation
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.session import SessionWorkflow
@@ -74,12 +81,25 @@ CODE_CONFIGURATION_INVALIDE = 2
 
 
 async def connecter(configuration: Configuration) -> Client:
-    """Ouvre un client Temporal sur l'adresse et l'espace de noms configurés."""
+    """Ouvre un client Temporal sur l'adresse et l'espace de noms configurés.
+
+    Le client porte l'intercepteur de traces OpenTelemetry du SDK : démarrages et signaux
+    envoyés par l'API, workflows et activités du worker créé depuis ce client (session 25).
+    """
     return await Client.connect(
         configuration.temporal_address,
         namespace=configuration.temporal_namespace,
         data_converter=pydantic_data_converter,
+        interceptors=[TracingInterceptor()],
     )
+
+
+def canaux_notification(configuration: Configuration) -> dict[str, Canal]:
+    """Canaux Apprise réglés au déploiement (Slack ou Teams, ntfy) ; adresses vérifiées."""
+    return {
+        WEBHOOK: CanalApprise(WEBHOOK, configuration.notif_webhook_url),
+        MOBILE: CanalApprise(MOBILE, configuration.notif_mobile_url),
+    }
 
 
 def activites_du_pilotage(
@@ -92,6 +112,7 @@ def activites_du_pilotage(
     github: ActivitesGitHub | None = None,
     controles: ParametresControles | None = None,
     passerelle: ActivitesPasserelle | None = None,
+    canaux: Mapping[str, Canal] | None = None,
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
     GitHub, contrôles après passe, passerelle LLM.
@@ -113,7 +134,7 @@ def activites_du_pilotage(
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
-        *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou).toutes(),
+        *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
         *(github.toutes() if github is not None else []),
     ]
 
@@ -245,6 +266,7 @@ def creer_worker(client: Client, file_de_taches: str, activites: Sequence[Any] =
         workflows=list(WORKFLOWS),
         activities=list(activites),
         graceful_shutdown_timeout=ARRET_GRACIEUX,
+        interceptors=[IntercepteurCorrelation()],
     )
 
 
@@ -304,6 +326,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         github,
         parametres_controles(configuration),
         passerelle,
+        canaux_notification(configuration),
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:
@@ -326,6 +349,10 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
 
 async def _principal() -> None:
     configuration = charger_configuration()
+    configurer_journaux(configuration.valeurs_secretes(), configuration.journal_niveau)
+    configurer_traces("cadence-worker")
+    if configuration.metriques_port is not None:
+        metriques.servir(configuration.metriques_port, configuration.metriques_adresse)
     arret = asyncio.Event()
     boucle = asyncio.get_running_loop()
     for signal_arret in (signal.SIGINT, signal.SIGTERM):
@@ -337,7 +364,7 @@ def main() -> int:
     """Point d'entrée du worker ; renvoie le code de sortie du processus."""
     try:
         asyncio.run(_principal())
-    except (ConfigurationInvalide, GrilleInvalide) as erreur:
+    except (ConfigurationInvalide, GrilleInvalide, AdresseRefusee) as erreur:
         print(erreur, file=sys.stderr)
         return CODE_CONFIGURATION_INVALIDE
     return 0

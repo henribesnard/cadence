@@ -23,6 +23,7 @@ export const cles = {
       ? (["projets", id, "journal", filtres] as const)
       : (["projets", id, "journal"] as const),
   couts: (id: string) => ["projets", id, "couts"] as const,
+  indicateurs: (id: string) => ["projets", id, "indicateurs"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
 };
 
@@ -140,6 +141,15 @@ export function useCouts() {
   return useQuery({
     queryKey: cles.couts(projetId),
     queryFn: () => api.listerCouts(projetId),
+    enabled: projetId !== "",
+  });
+}
+
+export function useIndicateurs() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.indicateurs(projetId),
+    queryFn: () => api.lireIndicateurs(projetId),
     enabled: projetId !== "",
   });
 }

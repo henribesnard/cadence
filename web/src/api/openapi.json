@@ -933,6 +933,57 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IndicateursLus": {
+        "description": "Indicateurs du projet (`spec` § 3.9) ; montants en euros, `None` si non calculable.",
+        "properties": {
+          "cout_par_session_fusionnee_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cout Par Session Fusionnee Eur"
+          },
+          "cout_total_eur": {
+            "title": "Cout Total Eur",
+            "type": "string"
+          },
+          "par_modele": {
+            "items": {
+              "$ref": "#/components/schemas/TauxModeleLu"
+            },
+            "title": "Par Modele",
+            "type": "array"
+          },
+          "passes_par_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passes Par Session"
+          },
+          "sessions_fusionnees": {
+            "title": "Sessions Fusionnees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions_fusionnees",
+          "cout_total_eur",
+          "cout_par_session_fusionnee_eur",
+          "passes_par_session",
+          "par_modele"
+        ],
+        "title": "IndicateursLus",
+        "type": "object"
+      },
       "Inscription2FA": {
         "properties": {
           "secret": {
@@ -2352,6 +2403,34 @@
         "title": "SpecificationLue",
         "type": "object"
       },
+      "TauxModeleLu": {
+        "properties": {
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "premieres_recettes": {
+            "title": "Premieres Recettes",
+            "type": "integer"
+          },
+          "taux": {
+            "title": "Taux",
+            "type": "string"
+          },
+          "validees": {
+            "title": "Validees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "modele",
+          "premieres_recettes",
+          "validees",
+          "taux"
+        ],
+        "title": "TauxModeleLu",
+        "type": "object"
+      },
       "UtilisateurCreation": {
         "properties": {
           "categories": {
@@ -3200,6 +3279,30 @@
         ]
       }
     },
+    "/metrics": {
+      "get": {
+        "description": "Authentifiée par un jeton porteur, pas par une session : c'est Prometheus qui collecte.\nSans jeton configuré, la route n'existe pas (404).",
+        "operationId": "metriques_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/plain": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Jeton"
+          }
+        },
+        "summary": "Métriques Prometheus (jeton `CADENCE_METRIQUES_JETON`)",
+        "tags": [
+          "système"
+        ]
+      }
+    },
     "/moi/notifications": {
       "get": {
         "operationId": "lire_notifications_moi_notifications_get",
@@ -3912,6 +4015,50 @@
         "summary": "Flux temps réel des événements du projet (SSE)",
         "tags": [
           "journal"
+        ]
+      }
+    },
+    "/projets/{projet_id}/indicateurs": {
+      "get": {
+        "description": "Calculés par le domaine (`domaine.indicateurs`) sur les passes du projet (session 25).",
+        "operationId": "indicateurs_projets__projet_id__indicateurs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicateursLus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Indicateurs : coût par session fusionnée, validation en première recette",
+        "tags": [
+          "projets"
         ]
       }
     },

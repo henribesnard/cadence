@@ -235,6 +235,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/metrics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Métriques Prometheus (jeton `CADENCE_METRIQUES_JETON`)
+     * @description Authentifiée par un jeton porteur, pas par une session : c'est Prometheus qui collecte.
+     *     Sans jeton configuré, la route n'existe pas (404).
+     */
+    get: operations["metriques_metrics_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/moi/notifications": {
     parameters: {
       query?: never;
@@ -424,6 +445,26 @@ export interface paths {
      *     sans perte ni doublon.
      */
     get: operations["flux_projets__projet_id__evenements_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/indicateurs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Indicateurs : coût par session fusionnée, validation en première recette
+     * @description Calculés par le domaine (`domaine.indicateurs`) sur les passes du projet (session 25).
+     */
+    get: operations["indicateurs_projets__projet_id__indicateurs_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1125,6 +1166,22 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /**
+     * IndicateursLus
+     * @description Indicateurs du projet (`spec` § 3.9) ; montants en euros, `None` si non calculable.
+     */
+    IndicateursLus: {
+      /** Cout Par Session Fusionnee Eur */
+      cout_par_session_fusionnee_eur: string | null;
+      /** Cout Total Eur */
+      cout_total_eur: string;
+      /** Par Modele */
+      par_modele: components["schemas"]["TauxModeleLu"][];
+      /** Passes Par Session */
+      passes_par_session: string | null;
+      /** Sessions Fusionnees */
+      sessions_fusionnees: number;
+    };
     /** Inscription2FA */
     Inscription2FA: {
       /**
@@ -1630,6 +1687,17 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** TauxModeleLu */
+    TauxModeleLu: {
+      /** Modele */
+      modele: string;
+      /** Premieres Recettes */
+      premieres_recettes: number;
+      /** Taux */
+      taux: string;
+      /** Validees */
+      validees: number;
+    };
     /** UtilisateurCreation */
     UtilisateurCreation: {
       /**
@@ -2116,6 +2184,34 @@ export interface operations {
       };
     };
   };
+  metriques_metrics_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+          "text/plain": unknown;
+        };
+      };
+      /** @description Jeton */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   lire_notifications_moi_notifications_get: {
     parameters: {
       query?: never;
@@ -2543,6 +2639,37 @@ export interface operations {
         };
         content: {
           "text/event-stream": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  indicateurs_projets__projet_id__indicateurs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicateursLus"];
         };
       };
       /** @description Validation Error */
