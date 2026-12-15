@@ -367,3 +367,23 @@ async def test_approbation_par_le_pilote_de_l_api(
         await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
     plan = await _plan(fabrique, projet_id)
     assert plan.etat == "APPROUVE" and plan.approuve_par == "relecteur"
+
+
+async def test_planificateur_bloque_escalade_puis_reprise(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Le planificateur se déclare bloqué (besoin humain) : escalade, suspension, puis la
+    passe est relancée après la réponse."""
+    banc = Banc(env.client, fabrique, _scenario((2, Comportement.BLOQUE)))
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
+        [besoin] = await escalades_ouvertes(fabrique, projet_id)
+        assert besoin.categorie == CategorieEscalade.DECISION_PRODUIT.value
+        assert await handle.query(PlanificationWorkflow.phase) == "SUSPENDUE"
+        await repondre_escalade(env.client, projet_id, besoin.id, ReponseEscalade("A"))
+        await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await handle.cancel()
+    passes = await _passes_planification(fabrique, projet_id)
+    assert [p.etat for p in passes] == ["TERMINEE", "BLOQUEE", "TERMINEE"]
