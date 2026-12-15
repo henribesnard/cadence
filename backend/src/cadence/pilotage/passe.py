@@ -10,8 +10,12 @@ Déroulé :
 3. au délai dépassé, ou si le workflow est annulé (abandon, blocage, fermeture de la
    session : `parent_close_policy=REQUEST_CANCEL`), annule l'agent ;
 4. lit le résultat de l'agent et les faits du dépôt, fait les contrôles après passe
-   (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16), puis clôt la
-   passe en base (`clore_passe`, avec l'événement `passe.terminee` et la ligne `cout`).
+   (`controler_passe`, sauf pour une recette : `spec` § 3.5, session 16, et pour une
+   planification, contrôlée par `PlanificationWorkflow` : session 22), puis clôt la passe
+   en base (`clore_passe`, avec l'événement `passe.terminee` et la ligne `cout`).
+
+La même passe sert au planificateur (session 22) : `EntreePasse.plan_id` la rattache au
+plan qu'elle écrit au lieu d'une session.
 
 Passerelle LLM (session 17, ADR 0015) : avant le lancement, `ouvrir_cle_passe` crée la clé
 virtuelle de la passe, plafonnée, si son modèle relève d'un accès `cle_api`. La clé est
@@ -144,6 +148,7 @@ class PasseWorkflow:
                 domaines_reseau=entree.ordre.domaines_reseau,
                 fichiers_prioritaires=entree.ordre.fichiers_prioritaires,
                 decisions=entree.decisions,
+                planification=entree.planification,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,
@@ -185,6 +190,7 @@ class PasseWorkflow:
                 gabarit_version=rendu.version,
                 prompt=rendu.texte,
                 modele=ordre.modele or ordre.agent,
+                plan_id=entree.plan_id,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
@@ -303,7 +309,10 @@ class PasseWorkflow:
             retry_policy=RELANCES,
         )
         controles: BilanControles | None = None
-        if ordre.type_passe is not TypePasse.RECETTE:
+        # Recette : pas de contrôles après passe (`spec` § 3.5). Planification (session 22) :
+        # son contrôle propre est celui du plan (format, acyclicité, testabilité), fait par
+        # `PlanificationWorkflow` avant toute proposition au porteur.
+        if ordre.type_passe not in (TypePasse.RECETTE, TypePasse.PLANIFICATION):
             controles = await workflow.execute_activity(
                 "controler_passe",
                 DemandeControles(

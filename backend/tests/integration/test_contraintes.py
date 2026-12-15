@@ -164,6 +164,31 @@ async def test_un_seul_plan_approuve(bd: AsyncSession, organisation: uuid.UUID) 
     await _refuse(bd, second, "uq_plan_projet_id_approuve")
 
 
+async def test_rattachement_d_une_passe(bd: AsyncSession, organisation: uuid.UUID) -> None:
+    """Passe de session : sa session, pas de plan ; passe de planification (session 22) :
+    son plan, pas de session."""
+    projet = await _projet(bd, organisation)
+    session = await SessionRepository(bd, organisation).ajouter(
+        Session(projet_id=projet.id, numero="01", nom="S")
+    )
+    plan = await ProjetRepository(bd, organisation).ajouter_plan(
+        Plan(projet_id=projet.id, version=1, etat="EN_PREPARATION")
+    )
+    passes = PasseRepository(bd, organisation)
+    await passes.ajouter(Passe(plan_id=plan.id, numero=1, type="PLANIFICATION"))
+    await passes.ajouter(Passe(session_id=session.id, numero=1, type="DEVELOPPEMENT"))
+    for invalide in (
+        Passe(session_id=session.id, numero=2, type="PLANIFICATION"),
+        Passe(plan_id=plan.id, numero=2, type="DEVELOPPEMENT"),
+        Passe(numero=3, type="RECETTE"),
+    ):
+
+        async def ajouter(passe: Passe = invalide) -> object:
+            return await passes.ajouter(passe)
+
+        await _refuse(bd, ajouter, "ck_passe_rattachement")
+
+
 async def test_un_seul_verdict_par_passe(bd: AsyncSession, organisation: uuid.UUID) -> None:
     projet = await _projet(bd, organisation)
     session = await SessionRepository(bd, organisation).ajouter(

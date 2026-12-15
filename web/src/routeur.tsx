@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { Coquille } from "@/coquille/coquille";
 import { EcranAgents } from "@/ecrans/agents";
+import { EcranApprobationPlan } from "@/ecrans/approbation-plan";
 import { EcranCatalogue } from "@/ecrans/catalogue";
 import { EcranCouts } from "@/ecrans/couts";
 import { EcranEscalade } from "@/ecrans/escalade";
@@ -145,6 +146,13 @@ const plan = createRoute({
   staticData: { titre: "Plan" },
 });
 
+const approbationPlan = createRoute({
+  getParentRoute: () => application,
+  path: "/plan/approbation",
+  component: EcranApprobationPlan,
+  staticData: { titre: "Critique et approbation du plan" },
+});
+
 const sessions = createRoute({
   getParentRoute: () => application,
   path: "/sessions",
@@ -229,6 +237,7 @@ const arbre = racine.addChildren([
   application.addChildren([
     vueEnsemble,
     plan,
+    approbationPlan,
     sessions.addChildren([listeSessions, ficheSession]),
     escalades.addChildren([listeEscalades, escalade]),
     agents,

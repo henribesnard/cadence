@@ -24,6 +24,7 @@ from temporalio import activity
 
 from cadence.catalogue.niveaux import actualiser_niveaux
 from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, TypeAcces, enveloppes
+from cadence.domaine.etats.modele import TypePasse
 from cadence.domaine.selection import (
     AucunCandidat,
     Choix,
@@ -169,7 +170,10 @@ class ActivitesSelection:
         demande_choix = DemandeChoix(
             role=role_de(demande.type_passe),
             complexite=complexite,
-            type_passe=demande.type_passe,
+            # La planification n'est pas une passe de session (`DemandeChoix.type_passe`).
+            type_passe=(
+                None if demande.type_passe is TypePasse.PLANIFICATION else demande.type_passe
+            ),
             recettes_refusees=contexte_session.recettes_refusees,
             echecs_consecutifs=contexte_session.echecs_consecutifs,
             impose=impose,

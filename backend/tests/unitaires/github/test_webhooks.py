@@ -15,6 +15,7 @@ from cadence.github.commandes import (
     marque_escalade,
 )
 from cadence.github.webhooks import (
+    ApprobationParRevue,
     EtatDepotChange,
     Ignoree,
     Livraison,
@@ -209,3 +210,22 @@ def test_liste_blanche() -> None:
     assert not auteur_autorise("intrus", ["porteur"])
     assert not auteur_autorise("", ["", "porteur"])
     assert not auteur_autorise("porteur", [])
+
+
+def test_revue_de_plan() -> None:
+    def revue(etat: str, action: str = "submitted", branche: str = "plan/v2") -> Livraison:
+        charge = {
+            "review": {"state": etat, "user": {"login": "porteur"}},
+            "pull_request": {"number": 12, "head": {"ref": branche}},
+        }
+        return livraison("pull_request_review", charge, action)
+
+    assert traduire(revue("APPROVED"), "orch") == ApprobationParRevue(
+        "exemple/jouet", "plan/v2", 12, "porteur"
+    )
+    assert traduire(revue("changes_requested"), "orch") == Ignoree("revue de plan sans approbation")
+    assert traduire(revue("approved", "dismissed"), "orch") == Ignoree(
+        "revue de plan sans approbation"
+    )
+    # Une autre branche n'est pas une PR de plan : règle des sessions (ici ignorée).
+    assert isinstance(traduire(revue("approved", branche="plan/x"), "orch"), Ignoree)
