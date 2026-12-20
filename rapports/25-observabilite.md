@@ -66,3 +66,47 @@ Lancer la recette dans une nouvelle session `CLOUD` (Docker requis) :
 > Récupère la branche de la PR #28 (`git fetch origin && git checkout session/25-observabilite && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/25-observabilite.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/25-observabilite.recette.md`, et fusionne la PR si tu la valides.
 
 Suites proposées : collecte Prometheus, Alertmanager et cible `up` du worker (S-27) ; métriques natives du SDK Temporal (`PrometheusConfig` du runtime) ; essais réels des canaux (S-26) ; affichage des indicateurs par modèle sur l'écran Agents une fois branché ; `tornado` à mettre à jour avec `mitmproxy`.
+
+---
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (recette n° 1 : REFUSÉE, `rapports/25-observabilite.recette.md`) |
+| Date | 2026-12-21 |
+| Agent | Claude Code (cloud) |
+| Environnement | `CLOUD` (Docker requis) |
+| Secrets utilisés | aucun |
+| Commit de départ | `922ee81` (rapport de recette) |
+| PR | #28 |
+
+### État à la fin de la passe
+
+Terminé et prêt pour une nouvelle recette.
+
+### Ce qui a été corrigé
+
+| Défaut | Correction | Preuve |
+| --- | --- | --- |
+| **D1** (bloquant) : jeton d'un webhook Slack ou Teams en clair en `DEBUG` (ligne `urllib3` découpée) | Deux protections indépendantes. (1) `config.parties_secretes` : les valeurs masquées comprennent aussi chemin, chemin et requête, requête, valeurs de paramètres (`sig`), identifiant et mot de passe des adresses des canaux. (2) `urllib3`, `requests`, `apprise`, `httpx`, `httpcore` ne descendent jamais sous `INFO`. | `tests/unitaires/observabilite/test_journaux_debug.py` : vraie requête HTTP vers un serveur local avec le chemin Slack et le chemin Teams (`…&sig=`) ; en `DEBUG`, aucune ligne par défaut ; avec `urllib3` forcé en `DEBUG`, la ligne `"POST …"` est écrite et le jeton est masqué. |
+| D2 : issue GitHub en double après reprise | `ouvrir_issue_escalade` cherche d'abord une issue portant la marque de l'escalade (`GET /issues?labels=…&state=all`) ; même idempotence dans le faux dépôt. | `unitaires/github/test_client.py`, `integration/pilotage/test_notifications_canaux.py::test_une_issue_deja_ouverte_avant_une_reprise_n_est_pas_dupliquee` |
+| D3 : série de battement orpheline | Étiquette `passe_id` (passée par `demarrer_passe` et `SuiviPasse`) ; l'API expose `cadence_passe_en_cours{passe_id}` ; l'alerte prend le `max` tous workers confondus et ne vaut que pour une passe encore en cours ; série retirée après un jour sans battement. | `infra/prometheus/alertes.test.yml` (passe reprise par un autre worker, série orpheline : pas d'alerte), `unitaires/observabilite/test_metriques.py`, `integration/api/test_metriques.py` (les 4 alertes toujours déclenchées depuis l'état réel) |
+| D4 : références fausses | `alertes.yml` → `backend/tests/integration/api/test_metriques.py` ; règle `cadence:passes_echec_technique:taux1h` ; commentaire de `test_routes_protegees.py`. | Lecture |
+| D5 : corrélation partielle des échecs ; jeton de métriques court | L'intercepteur écrit « Activité en échec » avec session, passe et trace (exception masquée) ; `CADENCE_METRIQUES_JETON` exige 32 caractères. | `test_journaux.py::test_un_echec_d_activite_est_journalise_avec_toute_sa_correlation`, `test_config.py::test_un_jeton_de_metriques_trop_court_est_refuse` |
+
+`main` intégrée (S-22 fusionnée, migration 0009) : deux conflits d'imports (`api/routes/projets.py`, `web/src/donnees/source.ts`), les deux côtés gardés ; aucune migration dans cette session. ADR 0020 complétée.
+
+### Résultats
+
+RESULTATS_CORRECTION
+
+### Non vérifié / hypothèses
+
+Inchangé : envois réels Slack, Teams et ntfy, issue réelle par l'App « Orchestrateur » (H01, S-26), export OTLP réel. La ligne du SDK « Completing activity as failed » garde sa corrélation partielle : elle est écrite par le SDK hors de tout contexte de l'application ; la ligne corrélée de l'intercepteur la précède.
+
+### Prochaine étape
+
+Nouvelle recette par un agent distinct :
+
+> Récupère la branche de la PR #28 (`git fetch origin && git checkout session/25-observabilite && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/25-observabilite.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/25-observabilite.recette.md`, et fusionne la PR si tu la valides.
