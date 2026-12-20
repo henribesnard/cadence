@@ -1,0 +1,26 @@
+# Plan attendu du projet jouet (session 24) : ce que le planificateur simulé doit tirer de
+# `SPECIFICATION.md`, puis ce que l'approbation importe en base. Les scénarios le comparent
+# au plan proposé (PR `[PLAN]`) et aux sessions publiées par l'API.
+projet: Carnet de notes
+sessions:
+  - numero: "01"
+    titre: Socle du carnet
+    depend_de: []
+    fichiers_declares: [src/socle_du_carnet/]
+  - numero: "02"
+    titre: Saisie des notes
+    depend_de: ["01"]
+    fichiers_declares: [src/saisie_des_notes/]
+  - numero: "03"
+    titre: Recherche des notes
+    depend_de: ["01"]
+    fichiers_declares: [src/recherche_des_notes/]
+  - numero: "04"
+    titre: Export des notes
+    depend_de: ["02", "03"]
+    fichiers_declares: [src/export_des_notes/]
+  - numero: "05"
+    titre: Guide utilisateur
+    depend_de: ["01"]
+    fichiers_declares: [src/guide_utilisateur/]
+premieres: ["01"]
