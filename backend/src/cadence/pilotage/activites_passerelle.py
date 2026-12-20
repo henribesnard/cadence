@@ -93,8 +93,13 @@ class ActivitesPasserelle:
         bd: AsyncSession,
         ecriture: EcritureEvenement,
     ) -> None:
-        session_id = await ActivitesPersistance._session_id(
-            bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero or ""
+        # Passe de planification (session 22) : pas de session, l'événement est de projet.
+        session_id = (
+            await ActivitesPersistance._session_id(
+                bd, ecriture.organisation_id, ecriture.projet_id, ecriture.session_numero
+            )
+            if ecriture.session_numero
+            else None
         )
         await ActivitesPersistance._inserer_evenement(bd, ecriture, session_id)
 

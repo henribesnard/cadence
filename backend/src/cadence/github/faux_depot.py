@@ -90,6 +90,8 @@ class FauxDepot:
         self.fichiers_main: dict[str, str] = {}
         """Fichiers commités directement sur `main` par l'Orchestrateur (décisions, journal)."""
         self.journal: list[tuple[int, str, str]] = []
+        self.instantanes: dict[str, dict[str, str]] = {}
+        """Contenu de `main` à chaque fusion (empreinte → fichiers), pour relire un commit."""
         self._sequence = 0
         self._prochaine_pr = 1
         self._commits_fichiers: dict[str, str] = {}
@@ -187,6 +189,8 @@ class FauxDepot:
             branche.fusionnee = True
             branche.sha_fusion = self._sha("main", sequence, nom)
             self.sha_main = branche.sha_fusion
+            # Squash : instantané du contenu fusionné, relisible à l'empreinte de la fusion.
+            self.instantanes[branche.sha_fusion] = {**self.fichiers_main, **branche.contenus}
             self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
         return branche.sha_fusion
 
@@ -215,6 +219,22 @@ class FauxDepot:
         return self.sha_main
 
     # --- Lectures (faits) ---------------------------------------------------------------
+
+    def lire_dossier(self, nom: str, dossier: str) -> dict[str, str]:
+        """Fichiers d'un dossier tels qu'on les voit sur la branche `nom` : ceux de `main`,
+        puis ceux poussés avec leur texte sur la branche ; non récursif. L'empreinte d'une
+        fusion donne le contenu fusionné ; toute autre référence, les fichiers de `main`."""
+        prefixe = dossier.rstrip("/") + "/"
+        branche = self.branches.get(nom)
+        if nom in self.instantanes:
+            vus = self.instantanes[nom]
+        else:
+            vus = {**self.fichiers_main, **(branche.contenus if branche is not None else {})}
+        return {
+            chemin: texte
+            for chemin, texte in sorted(vus.items())
+            if chemin.startswith(prefixe) and "/" not in chemin[len(prefixe) :]
+        }
 
     def faits_passe(self, nom: str, numero: str, passe_id: uuid.UUID) -> FaitsPasse:
         branche = self.creer_branche(nom)
@@ -307,6 +327,9 @@ class DepotSimule:
     async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
         prefixe = dossier.rstrip("/") + "/"
         return {c: t for c, t in self.depot.fichiers_main.items() if c.startswith(prefixe)}
+
+    async def lire_dossier(self, branche: str, dossier: str) -> dict[str, str]:
+        return self.depot.lire_dossier(branche, dossier)
 
     async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:
         return self.depot.ecrire_sur_main(chemin, contenu)

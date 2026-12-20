@@ -5,9 +5,15 @@ escalade et enregistrent ce qu'ils reçoivent (signaux `ci_changee`, mises à jo
 import uuid
 
 from temporalio import workflow
+from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    from cadence.pilotage.types import DecisionConsignee, ReponseEscalade
+    from cadence.pilotage.types import (
+        DecisionConsignee,
+        DemandeApprobation,
+        PlanApprouveResultat,
+        ReponseEscalade,
+    )
 
 
 @workflow.defn(name="TemoinSession")
@@ -52,6 +58,29 @@ class TemoinEscalade:
     @workflow.query(name="reponses")
     def lues(self) -> list[ReponseEscalade]:
         return self.reponses
+
+    @workflow.run
+    async def run(self) -> None:
+        await workflow.wait_condition(lambda: False)
+
+
+@workflow.defn(name="TemoinPlanification")
+class TemoinPlanification:
+    """Tient l'identifiant d'une planification ; `approuver` accepte puis refuse."""
+
+    def __init__(self) -> None:
+        self.demandes: list[DemandeApprobation] = []
+
+    @workflow.update(name="approuver")
+    async def approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
+        self.demandes.append(demande)
+        if len(self.demandes) > 1:
+            raise ApplicationError("Approbation refusée : cycle de dépendances 01 → 02 → 01")
+        return PlanApprouveResultat(1, 9, "f" * 40, True)
+
+    @workflow.query(name="demandes")
+    def lues(self) -> list[DemandeApprobation]:
+        return self.demandes
 
     @workflow.run
     async def run(self) -> None:

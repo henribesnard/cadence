@@ -22,6 +22,7 @@ import {
   versJalon,
   versNotifications,
   versPasse,
+  versPlan,
   versProjet,
   versProjetResume,
   versSession,
@@ -29,7 +30,13 @@ import {
 import { ErreurApi } from "./erreurs";
 import { maintenant } from "./horloge";
 import { URL_API } from "./mode";
-import type { ActionTransmise, ExportJournal, JournalLu, SourceDonnees } from "./source";
+import type {
+  ActionTransmise,
+  ExportJournal,
+  JournalLu,
+  PlanificationLancee,
+  SourceDonnees,
+} from "./source";
 import { debutPeriode, nomExportJournal, typesApi } from "@/lib/journal";
 import type {
   AccesModeles,
@@ -42,6 +49,7 @@ import type {
   Jalon,
   Notifications,
   Passe,
+  PlanCourant,
   Projet,
   Reglages,
   ReglagesBudget,
@@ -525,4 +533,37 @@ export const apiReelle: SourceDonnees = {
   imposerModele,
   enregistrerNotifications,
   arreterUrgence,
+
+  lirePlan: async (projetId: string): Promise<PlanCourant | null> => {
+    try {
+      return versPlan(
+        await lire(
+          client.GET("/projets/{projet_id}/plan", { params: { path: { projet_id: projetId } } }),
+        ),
+      );
+    } catch (erreur) {
+      if (erreur instanceof ErreurApi && erreur.statut === 404) return null;
+      throw erreur;
+    }
+  },
+
+  approuverPlan: async (projetId: string): Promise<PlanCourant> => {
+    await lire(
+      client.POST("/projets/{projet_id}/plan/approuver", {
+        params: { path: { projet_id: projetId } },
+      }),
+    );
+    return versPlan(
+      await lire(
+        client.GET("/projets/{projet_id}/plan", { params: { path: { projet_id: projetId } } }),
+      ),
+    );
+  },
+
+  lancerPlanification: async (projetId: string): Promise<PlanificationLancee> =>
+    lire(
+      client.POST("/projets/{projet_id}/planification", {
+        params: { path: { projet_id: projetId } },
+      }),
+    ),
 };

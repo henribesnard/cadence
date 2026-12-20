@@ -11,6 +11,7 @@ Code : `backend/src/cadence/domaine/plan/` (règles entre fichiers, `ROADMAP.md`
 | `sessions/plan.yaml` | Projet, phases, jalons humains, suites proposées | Planificateur, porteur |
 | `sessions/NN-nom.md` | Une session : **en-tête YAML** structuré, puis le corps libre en Markdown (objectif, entrées, livrables, hors périmètre…) | Planificateur, porteur |
 | `sessions/NN-nom.recette.md` | Recette de la session (checklist, commandes) ; format libre | Planificateur |
+| `sessions/critique.yaml` | Rapport de critique de la spécification (session 22) | Planificateur |
 | `ROADMAP.md` | Tableau des sessions, jalons, journal des passes : **généré** | Cadence (et les agents pour le journal) |
 
 Tout fichier `sessions/*.md` qui ne se termine pas par `.recette.md` est un fichier de session et doit porter un en-tête.
@@ -136,6 +137,42 @@ Vérifier un plan à la main :
 cd backend
 uv run cadence-plan valider <racine-du-depot>      # code 0 si valide, 1 et la liste des erreurs sinon
 ```
+
+### Contrôle d'un plan proposé par le planificateur (session 22)
+
+Avant d'être proposé au porteur, puis de nouveau juste avant son approbation, un plan écrit par l'agent planificateur passe `cadence.persistance.fichiers_plan.verifier_plan_propose` : les deux temps ci-dessus (graphe acyclique compris), plus la **testabilité** (`cadence.domaine.planification`, ADR 0019) :
+
+- chaque critère d'acceptation compte au moins trois mots ;
+- un qualificatif vague (« rapide », « intuitif », « robuste », « propre »…) n'est admis qu'avec un nombre, une commande ou un nom entre accents graves, ou un verbe de résultat observable (« renvoie », « refuse », « affiche »…) ;
+- chaque fichier de recette porte au moins une vérification : une ligne de checklist `- [ ] …` ou une ligne de tableau numérotée `| 1 | … |`.
+
+Un plan refusé n'est jamais proposé : ses erreurs sont affichées à l'écran « Critique et approbation du plan » et transmises au planificateur s'il est relancé.
+
+## `sessions/critique.yaml`
+
+Écrit par le planificateur à sa première passe, sur la branche du plan (`plan/vN`), avant tout fichier de session. Les questions **bloquantes** deviennent des escalades et suspendent la planification jusqu'aux réponses.
+
+```yaml
+manques:
+  - E4 « Export des notes » n'a aucun critère vérifiable
+contradictions: []
+hypotheses:
+  - Le dépôt produit utilise Python 3.12 et pytest.
+questions:
+  - code: Q1
+    texte: Les données sont-elles conservées après la clôture d'un compte ?
+    bloquante: true
+    options:
+      - "Oui, 5 ans : une session d'archivage est ajoutée"
+      - "Non : suppression immédiate, aucune archive"
+    recommandation: "Non : suppression immédiate, aucune archive"
+  - code: Q2
+    texte: Quelle langue pour les messages visibles ?
+    bloquante: false
+    hypothese: Le français, comme la spécification.
+```
+
+Règles (`fichiers_plan.lire_critique`, schéma Pydantic strict) : toutes les clés sont facultatives, aucune autre n'est admise ; codes de question uniques ; une question bloquante a 2 à 4 `options` et une `recommandation` ; une question à défaut a son `hypothese`.
 
 ## `ROADMAP.md` généré
 

@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from cadence.domaine.planification import version_de_branche
 from cadence.github.commandes import MARQUEUR_ESCALADE, CommandeChoix, lire_commande_choix
 
 EVENEMENTS_SUIVIS = frozenset(
@@ -133,11 +134,21 @@ class ReponseParIssue:
 
 
 @dataclass(frozen=True)
+class ApprobationParRevue:
+    """Revue « Approve » déposée sur la PR `[PLAN]` (branche `plan/vN`) : session 22."""
+
+    depot: str
+    branche: str
+    pr_numero: int
+    auteur: str
+
+
+@dataclass(frozen=True)
 class Ignoree:
     motif: str
 
 
-Intention = EtatDepotChange | ReponseParIssue | Ignoree
+Intention = EtatDepotChange | ReponseParIssue | ApprobationParRevue | Ignoree
 
 
 def numero_de_branche(branche: str | None) -> str | None:
@@ -175,6 +186,7 @@ def traduire(livraison: Livraison, login_orchestrateur: str) -> Intention:
 
     - PR, revue, poussée et CI d'une branche `session/*` : `EtatDepotChange` (la session
       revérifie ses faits ; le webhook ne transporte aucune décision) ;
+    - revue « Approve » d'une PR `[PLAN]` (branche `plan/vN`) : `ApprobationParRevue` ;
     - commentaire `/choix X` sur une issue d'escalade **ouverte par l'App Orchestrateur** :
       `ReponseParIssue` (la liste blanche des auteurs est appliquée au traitement) ;
     - tout le reste : `Ignoree`, avec le motif.
@@ -187,11 +199,38 @@ def traduire(livraison: Livraison, login_orchestrateur: str) -> Intention:
         return _commentaire(livraison, login_orchestrateur)
     if livraison.evenement == "issues":
         return Ignoree("issue : sans effet (les réponses arrivent par commentaire)")
+    if livraison.evenement == "pull_request_review":
+        revue = _revue_de_plan(livraison)
+        if revue is not None:
+            return revue
     for branche in _branches(livraison):
         numero = numero_de_branche(branche)
         if numero is not None:
             return EtatDepotChange(livraison.depot, numero, branche)
     return Ignoree("aucune branche de session concernée")
+
+
+def _revue_de_plan(livraison: Livraison) -> Intention | None:
+    """Revue d'une PR `[PLAN]` (branche `plan/vN`) ; `None` pour une autre branche.
+
+    Seule une revue soumise à l'état « approved » vaut approbation ; la liste blanche des
+    auteurs est appliquée au traitement, comme pour `/choix`.
+    """
+    c = livraison.charge
+    pr = c.get("pull_request", {})
+    branche = str(pr.get("head", {}).get("ref", ""))
+    if version_de_branche(branche) is None:
+        return None
+    revue = c.get("review", {})
+    if livraison.action != "submitted" or str(revue.get("state", "")).lower() != "approved":
+        return Ignoree("revue de plan sans approbation")
+    assert livraison.depot is not None  # noqa: S101 (vérifié par `traduire`)
+    return ApprobationParRevue(
+        depot=livraison.depot,
+        branche=branche,
+        pr_numero=int(pr.get("number", 0)),
+        auteur=str(revue.get("user", {}).get("login", "")),
+    )
 
 
 def _commentaire(livraison: Livraison, login_orchestrateur: str) -> Intention:

@@ -24,7 +24,45 @@ export const cles = {
       : (["projets", id, "journal"] as const),
   couts: (id: string) => ["projets", id, "couts"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
+  plan: (id: string) => ["projets", id, "plan"] as const,
 };
+
+/** Plan courant et sa critique (session 22) ; `null` si le projet n'a encore aucun plan. */
+export function usePlanCourant() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.plan(projetId),
+    queryFn: () => api.lirePlan(projetId),
+    enabled: projetId !== "",
+  });
+}
+
+/**
+ * Approbation du plan : Cadence recontrôle le plan (format, acyclicité, testabilité) avant de
+ * fusionner la PR [PLAN] ; un refus revient avec son motif, l'écran relit l'état réel.
+ */
+export function useApprouverPlan() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: () => api.approuverPlan(projetId),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: ["projets", projetId] });
+      await client.invalidateQueries({ queryKey: ["escalades"] });
+    },
+  });
+}
+
+export function useLancerPlanification() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: () => api.lancerPlanification(projetId),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: cles.plan(projetId) });
+    },
+  });
+}
 
 export function useProjets() {
   return useQuery({ queryKey: cles.projets, queryFn: api.listerProjets });

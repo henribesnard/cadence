@@ -11,6 +11,7 @@ import type {
   FiltresJournal,
   Jalon,
   Passe,
+  PlanCourant,
   Projet,
   Notifications,
   Reglages,
@@ -43,7 +44,18 @@ export interface ActionTransmise {
   signal_transmis: boolean;
 }
 
+export interface PlanificationLancee {
+  /** Faux si une planification tourne déjà pour ce projet. */
+  demarree: boolean;
+}
+
 export interface SourceDonnees {
+  /** Dernière version du plan et sa critique ; `null` si le projet n'a encore aucun plan. */
+  lirePlan: (projetId: string) => Promise<PlanCourant | null>;
+  /** Approuve le plan proposé (contrôlé à nouveau par Cadence avant la fusion de la PR). */
+  approuverPlan: (projetId: string) => Promise<PlanCourant>;
+  /** Lance l'agent planificateur sur la dernière spécification déclarée. */
+  lancerPlanification: (projetId: string) => Promise<PlanificationLancee>;
   listerProjets: () => Promise<Projet[]>;
   lireProjet: (id: string) => Promise<Projet>;
   listerSessions: (projetId: string) => Promise<Session[]>;

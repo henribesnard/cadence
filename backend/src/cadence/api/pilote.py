@@ -16,9 +16,21 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.github import Accuse, recevoir_livraison
+from cadence.pilotage.planification import (
+    ApprobationRefusee,
+    PlanificationWorkflow,
+    approuver_plan,
+)
 from cadence.pilotage.projet import ProjetWorkflow
-from cadence.pilotage.regles import id_projet, id_session
-from cadence.pilotage.types import DecisionConsignee, EntreeProjet, ReponseEscalade
+from cadence.pilotage.regles import id_planification, id_projet, id_session
+from cadence.pilotage.types import (
+    DecisionConsignee,
+    DemandeApprobation,
+    EntreePlanification,
+    EntreeProjet,
+    PlanApprouveResultat,
+    ReponseEscalade,
+)
 
 
 class Pilote(Protocol):
@@ -44,6 +56,17 @@ class Pilote(Protocol):
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         """Webhook GitHub (session 14) : vérification et prise en charge durable."""
+        ...
+
+    async def demarrer_planification(self, entree: EntreePlanification) -> bool:
+        """Démarre `PlanificationWorkflow` (session 22) ; `False` s'il tourne déjà."""
+        ...
+
+    async def approuver_plan(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> PlanApprouveResultat | None:
+        """Mise à jour `approuver` de la planification en cours ; `None` si aucune ne tourne
+        (plan importé à la main). Lève `ApprobationRefusee` si elle refuse."""
         ...
 
 
@@ -91,9 +114,30 @@ class PiloteTemporal:
             return False
         return True
 
+    async def demarrer_planification(self, entree: EntreePlanification) -> bool:
+        try:
+            await self.client.start_workflow(
+                PlanificationWorkflow.run,
+                entree,
+                id=id_planification(entree.projet_id),
+                task_queue=self.file_de_taches,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            )
+        except WorkflowAlreadyStartedError:
+            return False
+        return True
+
+    async def approuver_plan(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> PlanApprouveResultat | None:
+        return await approuver_plan(self.client, projet_id, demande)
+
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         if not self.secret_webhook:
             return Accuse(503, "webhooks non configurés")
         return await recevoir_livraison(
             self.client, self.file_de_taches, self.secret_webhook, entetes, corps
         )
+
+
+__all__ = ["ApprobationRefusee", "Pilote", "PiloteTemporal", "approuver_plan"]

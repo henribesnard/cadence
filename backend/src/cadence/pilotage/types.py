@@ -24,6 +24,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
 )
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
+from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
 from cadence.github.faits import FaitsFusion, FaitsPasse
 
@@ -308,6 +309,22 @@ class Issue(StrEnum):
 
 
 @dataclass(frozen=True)
+class ConsignePlanification:
+    """Ce que la passe de planification doit savoir de plus qu'une passe de session."""
+
+    etape: Etape
+    projet_nom: str
+    dossier_specification: str = "spec/"
+    version_specification: str | None = None
+    reponses: tuple[Reponse, ...] = ()
+    """Réponses du porteur aux questions bloquantes de la critique."""
+    hypotheses: tuple[str, ...] = ()
+    """Hypothèses retenues (critique et questions à défaut) que le plan applique."""
+    erreurs: tuple[str, ...] = ()
+    """Erreurs du contrôle du plan précédent, à corriger (plan refusé avant proposition)."""
+
+
+@dataclass(frozen=True)
 class EntreePasse:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
@@ -321,6 +338,10 @@ class EntreePasse:
     """Nom de la session, pour le prompt rendu (`spec` § 3.8)."""
     decisions: tuple[DecisionConsignee, ...] = ()
     """Décisions du porteur consignées (RG-11), réinjectées dans le prompt rendu."""
+    planification: ConsignePlanification | None = None
+    """Passe de planification (session 22) : consigne du planificateur."""
+    plan_id: uuid.UUID | None = None
+    """Passe de planification : le plan qu'elle écrit (consigné avec la passe)."""
     marge_eur: Decimal | None = None
     """Marge de l'enveloppe en euros la plus serrée au lancement (plafond moins consommé) ;
     `None` si aucune ne s'applique. Borne le budget de la clé virtuelle (session 17)."""
@@ -396,7 +417,11 @@ class MesurePasserelle:
 
 @dataclass(frozen=True)
 class DemandePrompt:
-    """Entrée de l'activité `rendre_prompt` : de quoi rendre l'ordre d'une passe."""
+    """Entrée de l'activité `rendre_prompt` : de quoi rendre l'ordre d'une passe.
+
+    Passe de planification (session 22) : `planification` porte l'étape, les réponses du
+    porteur et les erreurs du contrôle précédent ; `session_numero` est vide.
+    """
 
     type_passe: TypePasse
     depot: str
@@ -410,6 +435,7 @@ class DemandePrompt:
     domaines_reseau: tuple[str, ...] = ()
     fichiers_prioritaires: tuple[str, ...] = ()
     decisions: tuple[DecisionConsignee, ...] = ()
+    planification: ConsignePlanification | None = None
 
 
 @dataclass(frozen=True)
@@ -495,6 +521,8 @@ class OuverturePasse:
     gabarit_version: str | None = None
     prompt: str | None = None
     modele: str | None = None
+    plan_id: uuid.UUID | None = None
+    """Passe de planification (session 22) : le plan qu'elle écrit, à la place d'une session."""
 
 
 @dataclass(frozen=True)
@@ -648,6 +676,141 @@ class EcritureJournalDepot:
     depot: str = ""
 
 
+# --- Planification (session 22) -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreePlanification:
+    """Démarrage de `PlanificationWorkflow` : une version du plan d'un projet."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    projet_nom: str
+    adaptateur: str = "simule"
+    reglages: Reglages = field(default_factory=Reglages)
+    parallelisme_max: int = PARALLELISME_MAX_DEFAUT
+    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
+    plafond_passe_eur: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class OuverturePlanification:
+    """Activité `ouvrir_planification` : plan `EN_PREPARATION` (idempotent par `plan_id`)."""
+
+    plan_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class PlanOuvert:
+    plan_id: uuid.UUID
+    version: int
+    branche: str
+    dossier_specification: str
+    version_specification: str | None
+
+
+@dataclass(frozen=True)
+class LecturePlanBranche:
+    """Lecture des fichiers du plan sur sa branche (`sessions/`), et consignation du résultat."""
+
+    plan_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    branche: str
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class CritiqueLue:
+    """Rapport de critique validé, ou les erreurs qui l'empêchent d'être lu."""
+
+    critique: Critique | None
+    erreurs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PlanVerifie:
+    """Contrôle du plan (format, acyclicité, testabilité) lu sur sa branche."""
+
+    valide: bool
+    erreurs: tuple[str, ...] = ()
+    resume: ResumePlan | None = None
+    sha_tete: str | None = None
+    """Tête de la branche contrôlée : la fusion de la PR `[PLAN]` exige cette tête-là."""
+
+
+@dataclass(frozen=True)
+class EtatPlanification:
+    """Mise à jour de l'état du plan et du projet, avec son événement."""
+
+    plan_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    etat_plan: str
+    etat_projet: str
+    evenement_id: uuid.UUID
+    type_evenement: str
+    horodatage: datetime
+    donnees: dict[str, Any] = field(default_factory=dict)
+    pr_numero: int | None = None
+    acteur: str = ACTEUR_ORCHESTRATEUR
+    reponses: dict[str, str] = field(default_factory=dict)
+    """Réponses du porteur aux questions bloquantes (code → réponse), reportées sur la
+    critique du plan pour l'écran d'approbation."""
+
+
+@dataclass(frozen=True)
+class DemandeApprobation:
+    """Mise à jour `approuver` de `PlanificationWorkflow` : l'interface ou une revue GitHub."""
+
+    auteur: str
+    source: str = "interface"
+    """`interface` (écran d'approbation) ou `revue_github` (revue « Approve » sur la PR)."""
+    branche: str | None = None
+    """Branche de la PR approuvée (revue GitHub) : seule celle du plan proposé est admise."""
+
+
+@dataclass(frozen=True)
+class EnregistrementApprobation:
+    """Activité `enregistrer_approbation` : import du plan en base et plan `APPROUVE`."""
+
+    plan_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    branche: str
+    auteur: str
+    source: str
+    sha_fusion: str
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class PlanApprouveResultat:
+    """Résultat de la mise à jour `approuver` (rendu à l'API)."""
+
+    version: int
+    pr_numero: int | None
+    sha_fusion: str
+    pilotage_demarre: bool
+
+
+@dataclass(frozen=True)
+class LectureApprobation:
+    """Activité `plan_approuve` : garde de lancement du projet (`spec` § 2.3, phase 4)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+
+
 __all__ = [
     "ACTEUR_ORCHESTRATEUR",
     "ACTEUR_PORTEUR",
@@ -655,7 +818,10 @@ __all__ = [
     "AnnulationEscalade",
     "BilanProjet",
     "CloturePasse",
+    "ConsignePlanification",
+    "CritiqueLue",
     "DecisionConsignee",
+    "DemandeApprobation",
     "DemandeEscalade",
     "DemandeFusion",
     "DemandeInstantRecapitulatif",
@@ -666,23 +832,32 @@ __all__ = [
     "EcritureFichierDecision",
     "EcritureJournalDepot",
     "EcritureTransition",
+    "EnregistrementApprobation",
     "EntreeEscalade",
     "EntreePasse",
+    "EntreePlanification",
     "EntreeProjet",
     "EntreeRecapitulatif",
     "EntreeSession",
     "EtatBudget",
+    "EtatPlanification",
     "FaitsFusion",
     "FaitsPasse",
     "FichierDecision",
     "Issue",
     "IssuePasse",
+    "LectureApprobation",
     "LectureBudget",
     "LectureFaitsFusion",
     "LectureFaitsPasse",
     "LecturePlan",
+    "LecturePlanBranche",
     "NotificationEscalade",
     "OuverturePasse",
+    "OuverturePlanification",
+    "PlanApprouveResultat",
+    "PlanOuvert",
+    "PlanVerifie",
     "Prevision",
     "RefBranche",
     "Reglages",

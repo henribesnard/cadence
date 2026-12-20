@@ -22,6 +22,11 @@ export const ECRANS = [
   { id: "10-journal", chemin: "/journal", titre: "Journal" },
   { id: "11-reglages", chemin: "/reglages", titre: "Réglages" },
   { id: "12-catalogue", chemin: "/catalogue", titre: "Catalogue des composants" },
+  {
+    id: "13-approbation-plan",
+    chemin: "/plan/approbation",
+    titre: "Critique et approbation du plan",
+  },
 ] as const;
 
 export function url(chemin: string, parametres = "latence=0"): string {
