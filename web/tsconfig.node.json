@@ -21,8 +21,10 @@
     "vitest.config.ts",
     "playwright.config.ts",
     "playwright.api.config.ts",
+    "playwright.bout-en-bout.config.ts",
     "e2e",
     "e2e-api",
+    "e2e-bout-en-bout",
     "eslint.config.js"
   ]
 }

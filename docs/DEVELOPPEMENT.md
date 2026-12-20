@@ -129,6 +129,19 @@ cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e escalade 03
   --bloquer --option "Oui" --option "Non" --recommandation "A"
 ```
 
+## Scénarios de bout en bout simulés (session 24)
+
+Le projet jouet « Carnet de notes » (`backend/tests/bout_en_bout/projet_jouet/` : spécification de cinq exigences et plan attendu) est mené de bout en bout sur la pile réelle : PostgreSQL et Temporal de développement, worker de pilotage composé comme en production (`activites_du_pilotage`, contrôles après passe avec gitleaks et osv-scanner), API HTTP réelle branchée par `PiloteTemporal`, courriels vers Mailpit. Seuls les agents (agent `simule`) et GitHub (faux dépôt `FauxDepot`, celui du worker en simulation) sont remplacés ; les durées du pilotage sont raccourcies pour le temps réel (`REGLAGES_BOUT_EN_BOUT`). Les actions du porteur passent par l'API : création du projet, spécification, planification, approbation du plan, réponse aux escalades, réglages.
+
+Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe. Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface.
+
+```bash
+cd backend && make infra-up
+docker build -t cadence-passe-python:test ../infra/images/passe-python   # sinon construite au premier lancement
+uv run pytest tests/bout_en_bout --no-cov             # les sept scénarios (≈ 3 min)
+cd ../web && pnpm test:e2e:bout-en-bout               # la pile (`bout_en_bout.serveur`) et l'interface, puis Playwright
+```
+
 ## Contrôles après passe
 
 Après chaque passe de développement, de correction ou de mise à jour, l'activité `controler_passe` relit la PR et rend un résultat par contrôle (réussi ou échec, motif) : zones déclarées, plan et journal (RG-09), nombre de tests de l'artefact JUnit `junit` de la CI (RG-08), secrets (gitleaks), nouvelles dépendances (osv-scanner), taille du diff, rapport conforme à `rapports/MODELE.md`. Le bilan est enregistré dans le journal (`passe.controles`) ; un secret ou une vulnérabilité critique bloque la session et ouvre une escalade Sécurité. Choix et limites : [`adr/0013-controles-apres-passe.md`](adr/0013-controles-apres-passe.md).
@@ -165,7 +178,8 @@ uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en b
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
-| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage) |
+| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
+| `bout-en-bout` | Scénarios de bout en bout sur la pile complète (pytest), puis parcours de l'interface pendant un scénario (Playwright) ; durée mesurée dans le résumé du job (objectif : moins de 15 minutes) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 | `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
 

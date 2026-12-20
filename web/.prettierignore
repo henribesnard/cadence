@@ -6,3 +6,4 @@ captures
 pnpm-lock.yaml
 src/api/openapi.json
 dist-api
+dist-bout-en-bout

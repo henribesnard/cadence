@@ -17,7 +17,8 @@
     "api:generer": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts && prettier --write src/api/schema.d.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:api": "playwright test -c playwright.api.config.ts"
+    "test:e2e:api": "playwright test -c playwright.api.config.ts",
+    "test:e2e:bout-en-bout": "playwright test -c playwright.bout-en-bout.config.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.4",

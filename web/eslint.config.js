@@ -42,7 +42,7 @@ export default tseslint.config(
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
-    files: ["**/*.test.{ts,tsx}", "e2e/**", "e2e-api/**"],
+    files: ["**/*.test.{ts,tsx}", "e2e/**", "e2e-api/**", "e2e-bout-en-bout/**"],
     rules: { "@typescript-eslint/no-non-null-assertion": "off" },
   },
 );
