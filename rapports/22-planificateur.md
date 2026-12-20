@@ -101,6 +101,7 @@ La PR #26 (S-13) a été fusionnée pendant la correction : `main` à jour (`3ad
 
 - Après l'intégration de S-13, la CI a montré 5 échecs (`6def311`) : quatre nouveaux essais de S-13 (`test_api_pilotage.py`) proposent et approuvent leur propre plan v1, alors que le banc pose déjà un plan approuvé (garde de lancement) : ils créent désormais leur projet avec `plan_approuve=False`, comme les autres essais de ce fichier. Le cinquième (`test_escalades_masquage`) venait de ma première version de D3, qui copiait les fichiers fusionnés dans `fichiers_main` du faux dépôt : remplacé par un instantané par empreinte de fusion, sans modifier `main`. Aucun essai désactivé.
 - Redémarrages du conteneur : Docker et l'infrastructure relancés ; base de développement locale réinitialisée après la renumérotation de la migration.
+- CI de `f6fc505` : un échec isolé de `test_controles.py::test_secret_factice_declenche_l_escalade_securite` (S-16, « escalade Sécurité envoyée immédiatement »). L'essai termine le projet dès que la session est `BLOQUEE`, parfois avant que `EscaladeWorkflow` n'ait envoyé son courriel : course préexistante, hors du code de cette PR (l'essai passe 3 fois sur 3 en local). Job relancé une fois, sans modifier l'essai. Suite proposée : attendre le courriel (ou l'escalade créée) avant de terminer le workflow dans cet essai.
 
 ### Non vérifié / hypothèses
 
