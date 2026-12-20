@@ -231,6 +231,11 @@ async def test_ci_rouge_sur_main_suspend_les_lancements(url_base: str) -> None:
         await asyncio.sleep(TOURS)
         journal = await pile.journal()
         assert [e for e in journal if e["type"] == "passe.lancee" and e["session_id"]] == []
+        # L'ordonnancement suspend les lancements (RG-12) : aucun créneau n'est même accordé,
+        # la session 01 n'a fait que passer `PRETE`.
+        assert noms_transitions(journal, await pile.sessions(), "01") == [
+            "PLANIFIEE/DependancesEvaluees/satisfaites"
+        ]
         assert await pile.etats() == {
             "01": "PRETE",
             "02": "PLANIFIEE",
