@@ -111,3 +111,81 @@ Essai négatif « plan généré avec un cycle : refusé avant d'être proposé 
 ### Conclusion
 
 Non fusionnable : le cœur du planificateur est solide et conforme (Temporal, réutilisations, garde de lancement, plan refusé jamais proposé, suspension durable, écran de qualité), mais la réponse humaine à un planificateur bloqué est perdue (D1, bloquant), et la migration 0008 doit être réconciliée avec S-13. Une passe de correction courte suffit.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/22-planificateur.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1) |
+| PR | #27 |
+| Commit recetté | `7c7027b` (dernier commit de code de la PR) |
+| Date | 2026-12-20 |
+| Agent | Claude Code (n'a ni développé ni corrigé la session) |
+| Environnement | `CLOUD` (démon Docker, vrai Temporal du compose) |
+| Secrets utilisés | aucun |
+| Branche | `session/22-planificateur` |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la recette
+
+`VALIDÉE AVEC RÉSERVES` : D1 est corrigé et vérifié sur le vrai Temporal. D2, D3, D4, D5 et R4 sont corrigés. `main` est intégrée (S-13) et la migration est renumérotée `0009`, avec une seule tête. Restent trois réserves mineures : R5, R6 et R3, reprise de la recette n° 1.
+
+### Commandes rejouées
+
+```bash
+# Base remise à zéro (docker compose down -v) : la base locale portait l'ancienne 0008 de la
+# recette n° 1 ; puis make infra-up && make migrer → alembic heads : 0009 (une seule tête,
+# 0008_reglages → 0009_planification).
+uv run ruff check && uv run ruff format --check   # OK
+uv run mypy                                       # Success: no issues found in 236 source files
+uv run lint-imports --no-cache                    # 1 kept, 0 broken
+uv run pytest                                     # 1 523 passed, couverture 97,66 % (images de passe, gitleaks et osv-scanner aux sommes de la CI)
+pnpm test / lint / typecheck                      # Vitest 117/117 ; OK ; OK
+playwright e2e/ecrans.spec.ts -g "13-approbation|02-plan"   # 8 passed
+gitleaks git (origin/main..HEAD) ; gitleaks dir . # no leaks found
+```
+
+CI 7/7 sur `7c7027b` ; PR `mergeable_state: clean` (aucun conflit avec `main`).
+
+### Vérification des corrections (vrai serveur Temporal, essais temporaires non commités)
+
+| Défaut | Résultat | Preuve |
+| --- | --- | --- |
+| D1 (bloquant) | ✅ | Planificateur `BLOQUE` à la 2e passe, réponse « A » + commentaire témoin : passes `TERMINEE, BLOQUEE, TERMINEE`. Le prompt de la 3e passe contient « ## Décisions consignées … Option A : A — REPONSE-TEMOIN-RECETTE-2 », absent de la 2e. Même mécanisme que `SessionWorkflow` (`EntreePasse.decisions`) |
+| D2 | ✅ | `approuver_plan(…, branche="plan/v7")` est refusé : « Cette revue porte sur `plan/v7` : seul le plan proposé (`plan/v1`) peut être approuvé ». PR non fusionnée. Avec `plan/v1`, l'approbation passe et le pilotage démarre |
+| D3 | ✅ | Import lu à `sha_fusion`. Après la suppression de la branche du faux dépôt, le contenu fusionné reste lisible à l'empreinte. Les sessions 01 à 04 sont importées |
+| D4 | ✅ | Cycle introduit à la main dans la PR, puis réponse « Approuver » à l'escalade de validation : une nouvelle escalade Validation du plan s'ouvre avec le motif (« Approbation refusée : … cycle de dépendances : 01 → 03 → 02 → 01 … Corrigez la PR [PLAN], puis approuvez à nouveau. »). PR non fusionnée |
+| D5 | ✅ | Paramètre `suspensive` retiré |
+| R4 | ✅ | Capture 13-approbation-plan : « Réponse retenue : Option A : Oui, 10 ans… » sous la question bloquante |
+
+Essais de la recette n° 1 rejoués sur le vrai Temporal, tous verts : garde de lancement (sans plan, et avec un plan `PROPOSE`), plan cyclique jamais proposé, suspension durable après redémarrage du worker.
+
+### Points demandés par le pilote
+
+- **Adaptation des essais de S-13** (`test_api_pilotage.py`, `plan_approuve=False`) : **légitime**. Ces essais posent eux-mêmes un plan v1 `PROPOSE` (`_preparer`) puis l'approuvent par l'API. Un plan v1 `APPROUVE` posé d'avance ferait double emploi avec ce plan. L'approbation passe alors par la vraie route, et la garde de lancement s'exerce. C'est le même schéma que les essais S-11 du même fichier. Aucune assertion de S-13 n'est retirée ni affaiblie.
+- **`test_controles.py::test_secret_factice_declenche_l_escalade_securite` (S-16)** : instabilité **préexistante**, confirmée sur `main` seul (1 échec sur 10 exécutions ; 1 sur 5 sur la branche). La PR ne touche ni l'essai ni le code qu'il exerce. Elle ne bloque pas la fusion et devient une suite (réserve R6).
+- **Règle « Ne pas réinventer »** : respectée. La correction de D1 réutilise `EntreePasse.decisions` et le rendu « Décisions consignées » des gabarits existants. D3 passe par l'interface `Depot` (lecture à une référence). D4 rouvre l'escalade par `EscaladeWorkflow`.
+
+### Checklist commune
+
+Identique à la recette n° 1, tous les points ✅. La PR ne touche pas `ROADMAP.md` ni le bloc d'état du `README.md`. Aucune nouvelle table : la migration 0009 ajoute des colonnes. Le journal de `main` contient les passes 1 et 2.
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat |
+| --- | --- | --- | --- |
+| 1 | Scénario complet avec agent simulé | oui | ✅ |
+| 2 | Écran d'approbation relu | oui | ✅ (clair et sombre, 390 et 1440 px ; R4 corrigée) |
+| 3 | Critères d'acceptation vérifiés par la recette | oui | ✅ (D1 levé) |
+
+### Réserves et suites proposées
+
+- **R5** (mineur, préexistant à la correction) : entre l'écriture de l'état `PROPOSE` en base et le passage du workflow en phase `PROPOSEE`, une approbation est refusée (« Aucun plan proposé à approuver… »). Mon essai l'a rencontré 2 fois sur 4 en approuvant juste après l'apparition de `PROPOSE` en base. À l'écran, le porteur verrait un 409 et n'aurait qu'à réessayer. Suite : passer en phase `PROPOSEE` avant l'activité d'écriture, ou faire attendre la phase par le validateur.
+- **R6** : instabilité préexistante de l'essai S-16 ci-dessus. Suite : attendre l'escalade ou le courriel avant de terminer le workflow dans l'essai.
+- R3 (recette n° 1) : l'heuristique de testabilité reste à observer lors de l'essai réel (S-26).
+- Suites de la PR : contrôles après passe sur la PR `[PLAN]`, mode différentiel (S-23), passes de planification dans l'écran Coûts, essai réel après H01 et H03.
+
+### Conclusion
+
+Fusionnable : le défaut bloquant est corrigé et vérifié sur le vrai Temporal. La CI est verte, il n'y a aucun conflit, et les réserves restantes sont mineures ou préexistantes.
