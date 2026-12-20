@@ -33,6 +33,7 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.persistance.repositories import JournalRepository, SessionRepository
+from cadence.pilotage.types import PlanApprouveResultat
 from integration.api.conftest import Connexion
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
@@ -239,6 +240,81 @@ async def test_approuver_le_plan_demarre_le_pilotage(
     # Plus de plan proposé : une seconde approbation est refusée.
     assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 409
     assert "humain.plan.approuve" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_lancer_la_planification_exige_une_specification(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    refus = await admin.post(f"/projets/{jeu.projet}/planification")
+    assert refus.status_code == 409 and "spécification" in refus.json()["detail"]
+    await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "b" * 40})
+    reponse = await admin.post(f"/projets/{jeu.projet}/planification")
+    assert reponse.status_code == 202 and reponse.json() == {"demarree": True}
+    [(_, entree)] = [a for a in pilote.appels if a[0] == "planification"]
+    assert entree.projet_id == jeu.projet and entree.projet_nom == "Projet jouet"
+    assert "humain.planification.lancee" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_lire_le_plan_et_sa_critique(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        plan.branche = "plan/v1"
+        plan.critique = {"manques": ["E4 sans critère"], "questions": []}
+        plan.resume = {"projet": "Projet jouet", "sessions": [], "premieres": ["01"]}
+        plan.erreurs = None
+    reponse = await admin.get(f"/projets/{jeu.projet}/plan")
+    assert reponse.status_code == 200, reponse.text
+    corps = reponse.json()
+    assert corps["etat"] == "PROPOSE" and corps["branche"] == "plan/v1"
+    assert corps["critique"]["manques"] == ["E4 sans critère"]
+    assert corps["resume"]["premieres"] == ["01"] and corps["erreurs"] is None
+    absent = await admin.get(f"/projets/{uuid.uuid4()}/plan")
+    assert absent.status_code == 404
+
+
+async def test_approuver_passe_par_la_planification_en_cours(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    pilote.planification = "Approbation refusée : le plan ne passe plus les contrôles."
+    refus = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert refus.status_code == 409 and "ne passe plus" in refus.json()["detail"]
+    assert not [a for a in pilote.appels if a[0] == "demarrage"]
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None and plan.etat == "PROPOSE"
+        plan.etat, plan.approuve_par = "APPROUVE", "porteur"
+    pilote.planification = PlanApprouveResultat(1, 4, "f" * 40, True)
+    reponse = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["pilotage_demarre"] is True
+    [approbation] = [a for a in pilote.appels if a[0] == "approbation"][-1:]
+    assert approbation[2].auteur == "porteur" and approbation[2].source == "interface"
+    # C'est la planification qui démarre le pilotage, pas l'API.
+    assert not [a for a in pilote.appels if a[0] == "demarrage"]
+
+
+async def test_approbation_directe_refusee_si_cycle_en_base(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        await SessionRepository(bd, organisation).ajouter_dependance(jeu.s01, jeu.s02)
+    refus = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert refus.status_code == 409
+    assert "cycle de dépendances 01 → 02 → 01" in refus.json()["detail"]
+    assert not [a for a in pilote.appels if a[0] == "demarrage"]
 
 
 async def test_pause_reprise_et_arret_d_urgence(

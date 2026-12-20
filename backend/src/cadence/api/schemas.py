@@ -111,6 +111,26 @@ class PlanLu(Lecture):
     approuve_le: datetime | None
 
 
+class PlanDetail(PlanLu):
+    """Plan et sa critique, pour l'écran de critique et d'approbation (session 22)."""
+
+    branche: str | None
+    critique: dict[str, Any] | None = Field(
+        description="Rapport de critique : manques, contradictions, hypothèses, questions."
+    )
+    resume: dict[str, Any] | None = Field(
+        description="Plan contrôlé : sessions, dépendances, jalons, premières sessions prêtes."
+    )
+    erreurs: list[str] | None = Field(
+        description="Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si valide."
+    )
+    specification_version: int | None = None
+
+
+class PlanificationDemarree(BaseModel):
+    demarree: bool = Field(description="Faux si une planification tourne déjà pour ce projet.")
+
+
 class PlanApprouve(BaseModel):
     plan: PlanLu
     pilotage_demarre: bool = Field(

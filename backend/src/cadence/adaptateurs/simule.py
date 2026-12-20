@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import StrEnum
 
+from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import (
     BesoinHumain,
     Capacites,
@@ -68,6 +69,12 @@ class Comportement(StrEnum):
     """Le développement supprime un test ; la CI reste verte (RG-08)."""
     QUOTA_EPUISE = "QUOTA_EPUISE"
     """La CLI d'abonnement signale un quota épuisé : passe en échec (session 20)."""
+    QUESTION_BLOQUANTE = "QUESTION_BLOQUANTE"
+    """Planification (session 22) : la critique pose une question bloquante."""
+    PLAN_CYCLIQUE = "PLAN_CYCLIQUE"
+    """Planification : le plan écrit contient un cycle de dépendances."""
+    PLAN_NON_TESTABLE = "PLAN_NON_TESTABLE"
+    """Planification : un critère d'acceptation n'est pas vérifiable."""
 
 
 CleScenario = tuple[str, TypePasse, int]
@@ -239,6 +246,8 @@ class AdaptateurSimule:
                 motif_echec="quota de l'abonnement épuisé (simulé)",
                 quota_epuise=QuotaEpuise("You've hit your session limit (simulé)"),
             )
+        elif passe.ordre.type_passe is TypePasse.PLANIFICATION:
+            passe.resultat = self._planification(passe)
         elif passe.ordre.type_passe is TypePasse.RECETTE:
             passe.resultat = self._recette(passe)
         else:
@@ -319,6 +328,43 @@ class AdaptateurSimule:
                 ordre.type_passe,
                 EtatCompteRendu.TERMINEE,
                 criteres_atteints=("C1",),
+            ),
+            (commit.sha,),
+        )
+
+    def _planification(self, passe: PasseSimulee) -> ResultatPasse:
+        """Planificateur scripté (session 22) : critique ou plan tirés de `spec/` sur `main`."""
+        ordre, depot = passe.ordre, self.depot
+        if passe.comportement is Comportement.BLOQUE:
+            return self._bloque(passe)
+        specification = {
+            c: t
+            for c, t in depot.fichiers_main.items()
+            if c.startswith("spec/") and c.endswith(".md")
+        }
+        exigences = planificateur.lire_exigences(specification)
+        if planificateur.etape_du_prompt(ordre.prompt) == "critique":
+            contenus = {
+                "sessions/critique.yaml": planificateur.critique(
+                    exigences, passe.comportement is Comportement.QUESTION_BLOQUANTE
+                )
+            }
+        else:
+            contenus = planificateur.plan(
+                depot.nom.rsplit("/", 1)[-1],
+                exigences,
+                planificateur.reponses_du_prompt(ordre.prompt),
+                cycle=passe.comportement is Comportement.PLAN_CYCLIQUE,
+                non_testable=passe.comportement is Comportement.PLAN_NON_TESTABLE,
+            )
+        commit = depot.pousser(
+            ordre.branche, ordre.agent, tuple(sorted(contenus)), ordre.passe_id, contenus=contenus
+        )
+        depot.ouvrir_pr(ordre.branche)
+        return self._resultat(
+            passe,
+            CompteRendu(
+                ordre.type_passe, EtatCompteRendu.TERMINEE, criteres_atteints=("P1", "P2", "P3")
             ),
             (commit.sha,),
         )

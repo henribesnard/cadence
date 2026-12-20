@@ -52,6 +52,7 @@ from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
+from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
@@ -63,6 +64,7 @@ from cadence.pilotage.github import (
 )
 from cadence.pilotage.intercepteurs import IntercepteurCorrelation
 from cadence.pilotage.passe import PasseWorkflow
+from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.session import SessionWorkflow
 
@@ -71,6 +73,7 @@ WORKFLOWS: Sequence[type] = (
     ProjetWorkflow,
     SessionWorkflow,
     PasseWorkflow,
+    PlanificationWorkflow,
     EscaladeWorkflow,
     RecapitulatifWorkflow,
     LivraisonGitHubWorkflow,
@@ -131,6 +134,7 @@ def activites_du_pilotage(
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
+        *ActivitesPlanification(fabrique, depots).toutes(),
         *ActivitesAgent(adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),

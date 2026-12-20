@@ -109,7 +109,7 @@ def _handle(banc: Banc, projet_id: uuid.UUID) -> WorkflowHandle[ProjetWorkflow, 
 async def test_approbation_pause_puis_reprise(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation, pause=True)
     banc = Banc(env.client, fabrique, Scenario())
     async with banc.worker():
@@ -129,7 +129,7 @@ async def test_approbation_pause_puis_reprise(
 async def test_jalon_leve_par_l_api_debloque_la_session(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     async with fabrique() as bd, bd.begin():
         jalon = Jalon(organisation_id=organisation, projet_id=projet_id, code="H01", libelle="Apps")
@@ -151,7 +151,7 @@ async def test_jalon_leve_par_l_api_debloque_la_session(
 async def test_reponse_a_une_escalade_par_l_api(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     scenario = Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.BLOQUE})
     banc = Banc(env.client, fabrique, scenario)
@@ -207,7 +207,7 @@ async def test_plafonds_saisis_dans_les_reglages_appliques_par_l_ordonnancement(
 ) -> None:
     """Critère de S-13 : un plafond saisi par l'API est appliqué par la boucle
     d'ordonnancement (`ProjetWorkflow`, activité `etat_budget`), dans les deux sens."""
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     banc = Banc(env.client, fabrique, Scenario())  # toute passe estimée à 0,10 €
     async with banc.worker():
@@ -241,7 +241,7 @@ async def test_parallelisme_saisi_transmis_au_pilotage(
         SessionJouet("01", "Socle", fichiers=("src/a/**",)),
         SessionJouet("02", "Écrans", fichiers=("src/b/**",)),
     ]
-    projet_id, organisation = await creer_projet(fabrique, deux)
+    projet_id, organisation = await creer_projet(fabrique, deux, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation, pause=True)
     banc = Banc(env.client, fabrique, Scenario())
     async with banc.worker():
@@ -270,7 +270,7 @@ async def test_arret_d_urgence_suspend_tout_lancement_en_moins_de_5_secondes(
     """Critère de S-13 : l'arrêt d'urgence demandé par l'API est appliqué par le
     `ProjetWorkflow` en moins de 5 secondes (horloge réelle), puis plus rien ne démarre,
     même quand une session devient lançable ; la reprise relance le projet."""
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation)
     async with fabrique() as bd, bd.begin():
         jalon = Jalon(organisation_id=organisation, projet_id=projet_id, code="H01", libelle="Apps")
@@ -316,7 +316,7 @@ async def test_heure_du_recapitulatif_transmise_au_workflow(
 ) -> None:
     """L'heure saisie est enregistrée et parvient au `RecapitulatifWorkflow` (au démarrage
     ou par signal, selon le moment)."""
-    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION, plan_approuve=False)
     await _preparer(fabrique, projet_id, organisation, pause=True)
     banc = Banc(env.client, fabrique, Scenario())
     async with banc.worker():

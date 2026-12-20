@@ -7,6 +7,9 @@ depuis GitHub, double envoi) se heurte à l'identifiant déjà pris et n'a **auc
 supplémentaire. Le workflow confie le traitement à l'activité `traiter_livraison`, relancée
 par Temporal en cas d'échec : la livraison n'est pas perdue si le worker tombe.
 
+**Approbation du plan** (session 22) : une revue « Approve » sur une PR `plan/vN`, par un
+auteur de la liste blanche, devient la mise à jour `approuver` de `PlanificationWorkflow`.
+
 **Effet** : une PR, un commit ou une CI qui change sur `session/*` → signal `ci_changee` à
 `session-{projet}-{numero}` (la session relit elle-même ses faits ; le webhook ne transporte
 aucune décision) ; un `/choix X` sur une issue d'escalade → mise à jour `repondre` de
@@ -38,6 +41,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.github.client import DepotGitHub
     from cadence.github.commandes import auteur_autorise
     from cadence.github.webhooks import (
+        ApprobationParRevue,
         EtatDepotChange,
         Ignoree,
         Livraison,
@@ -52,8 +56,9 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.escalade import ReponseRefusee, repondre_escalade
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
+    from cadence.pilotage.planification import ApprobationRefusee, approuver_plan
     from cadence.pilotage.regles import en_json, id_session
-    from cadence.pilotage.types import ReponseEscalade
+    from cadence.pilotage.types import DemandeApprobation, ReponseEscalade
 
 INTERVALLE_RECONCILIATION = timedelta(minutes=10)
 TOURS_AVANT_CONTINUE_AS_NEW = 144
@@ -86,7 +91,7 @@ class TraitementLivraison:
 
 @dataclass(frozen=True)
 class BilanLivraison:
-    """Ce que la livraison a produit ; `effet` : signal, reponse, refusee, ignoree."""
+    """Ce que la livraison a produit ; `effet` : signal, reponse, approbation, refusee, ignoree."""
 
     effet: str
     motif: str = ""
@@ -302,7 +307,55 @@ class ActivitesGitHub:
                 {**base, "branche": intention.branche, "signal": "ci_changee"},
             )
             return BilanLivraison("signal", "ci_changee", cible)
+        if isinstance(intention, ApprobationParRevue):
+            return await self._approuver(traitement, projet, intention, base)
         return await self._repondre(traitement, projet, intention, base)
+
+    async def _approuver(
+        self,
+        traitement: TraitementLivraison,
+        projet: Projet,
+        intention: ApprobationParRevue,
+        base: dict[str, Any],
+    ) -> BilanLivraison:
+        """Revue « Approve » sur la PR `[PLAN]` : mise à jour `approuver` de la planification
+        si l'auteur est sur la liste blanche (session 22)."""
+        donnees = {
+            **base,
+            "branche": intention.branche,
+            "pr": intention.pr_numero,
+            "auteur": intention.auteur,
+        }
+        if not auteur_autorise(intention.auteur, self.parametres.auteurs_autorises):
+            await self._journaliser(
+                traitement.evenement_id,
+                projet,
+                "github.approbation_ignoree",
+                "github",
+                {**donnees, "motif": "auteur hors liste blanche"},
+            )
+            return BilanLivraison("ignoree", "auteur hors liste blanche")
+        try:
+            resultat = await approuver_plan(
+                self.client,
+                projet.id,
+                DemandeApprobation(f"github:{intention.auteur}", "revue_github", intention.branche),
+            )
+        except ApprobationRefusee as refus:
+            await self.depots(projet.depot).commenter(
+                intention.pr_numero, f"Approbation non prise en compte : {refus}"
+            )
+            await self._journaliser(
+                traitement.evenement_id,
+                projet,
+                "github.approbation_refusee",
+                "github",
+                {**donnees, "motif": str(refus)},
+            )
+            return BilanLivraison("refusee", str(refus))
+        if resultat is None:
+            return BilanLivraison("ignoree", "aucune planification en cours")
+        return BilanLivraison("approbation", f"plan v{resultat.version} approuvé")
 
     async def _repondre(
         self,

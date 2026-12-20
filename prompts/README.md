@@ -4,7 +4,7 @@ Gabarits Jinja2 des ordres de passe (`spec/SPECIFICATION.md` § 3.8), rendus par
 
 | Fichier | Rôle |
 | --- | --- |
-| `planification.md.j2` | Découpage de la spécification en sessions, PR `[PLAN]` |
+| `planification.md.j2` | Planificateur (session 22) : étape `critique` (rapport `sessions/critique.yaml`), puis étape `plan` (sessions, recettes, PR `[PLAN]`) avec les réponses du porteur et les erreurs du contrôle précédent |
 | `developpement.md.j2` | Passe de développement d'une session |
 | `recette.md.j2` | Passe de recette (agent distinct, ne pousse que son rapport) |
 | `correction.md.j2` | Passe de correction après une recette |

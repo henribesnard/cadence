@@ -23,12 +23,23 @@ ETATS_NON_FINAUX: tuple[Etat, ...] = tuple(e for e in Etat if e not in ETATS_FIN
 
 
 class TypePasse(StrEnum):
-    """Types de passe (`spec` § 3.3, table `passe`)."""
+    """Types de passe (`spec` § 3.3, table `passe`).
 
+    `PLANIFICATION` (session 22) est une passe de projet, sans session : elle n'apparaît
+    jamais dans la machine à états d'une session (`TYPES_PASSE_SESSION`).
+    """
+
+    PLANIFICATION = "PLANIFICATION"
     DEVELOPPEMENT = "DEVELOPPEMENT"
     RECETTE = "RECETTE"
     CORRECTION = "CORRECTION"
     MISE_A_JOUR = "MISE_A_JOUR"
+
+
+TYPES_PASSE_SESSION: tuple[TypePasse, ...] = tuple(
+    t for t in TypePasse if t is not TypePasse.PLANIFICATION
+)
+"""Types de passe d'une session (machine à états, `spec` § 2.2)."""
 
 
 class Verdict(StrEnum):

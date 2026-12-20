@@ -42,6 +42,9 @@ RECETTEURS_SIMULES: tuple[str, ...] = (
 )
 """Agents simulés de recette (catalogue simulé)."""
 
+PLANIFICATEURS_SIMULES: tuple[str, ...] = ("simule-planificateur",)
+"""Agent simulé de planification (catalogue simulé, session 22)."""
+
 
 # --- Identifiants de workflow (`spec` § 3.4) ------------------------------------------
 
@@ -62,6 +65,15 @@ def id_escalade(projet_id: uuid.UUID, escalade_id: uuid.UUID) -> str:
     return f"escalade-{projet_id}-{escalade_id}"
 
 
+def id_planification(projet_id: uuid.UUID) -> str:
+    """Planification du projet (session 22) : une seule à la fois par projet."""
+    return f"planification-{projet_id}"
+
+
+def id_passe_planification(projet_id: uuid.UUID, version: int, numero_passe: int) -> str:
+    return f"passe-{projet_id}-plan-v{version}-{numero_passe}"
+
+
 def id_recapitulatif(projet_id: uuid.UUID) -> str:
     return f"recapitulatif-{projet_id}"
 
@@ -79,19 +91,28 @@ def branche_de_session(numero: str, nom: str) -> str:
 def catalogue_simule(
     developpeurs: Sequence[str] = DEVELOPPEURS_SIMULES,
     recetteurs: Sequence[str] = RECETTEURS_SIMULES,
+    planificateurs: Sequence[str] = PLANIFICATEURS_SIMULES,
 ) -> tuple[ModeleCatalogue, ...]:
     """Catalogue des agents simulés (adaptateur `simule`) : tests et démonstrations.
 
-    Les développeurs ne font que développer, les recetteurs que recetter ; tous au niveau 3,
-    sans accès (aucun coût réel). La sélection réelle (session 21) s'applique telle quelle.
+    Les développeurs ne font que développer, les recetteurs que recetter, le planificateur
+    que planifier ; tous au niveau 3, sans accès (aucun coût réel). La sélection réelle
+    (session 21) s'applique telle quelle.
     """
     niveaux = {role: 3 for role in Role}
-    return tuple(
-        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.DEVELOPPEMENT}), niveaux)
-        for nom in developpeurs
-    ) + tuple(
-        ModeleCatalogue(nom, "simule", "simule", frozenset({Role.RECETTE}), niveaux)
-        for nom in recetteurs
+    return (
+        tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.DEVELOPPEMENT}), niveaux)
+            for nom in developpeurs
+        )
+        + tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.RECETTE}), niveaux)
+            for nom in recetteurs
+        )
+        + tuple(
+            ModeleCatalogue(nom, "simule", "simule", frozenset({Role.PLANIFICATION}), niveaux)
+            for nom in planificateurs
+        )
     )
 
 

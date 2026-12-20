@@ -1,0 +1,457 @@
+/**
+ * Écran « Critique et approbation du plan » (session 22, spec § 2.3 phases 2 à 4).
+ *
+ * Montre ce que le planificateur a rendu : la critique de la spécification (manques,
+ * contradictions, hypothèses, questions), le résultat du contrôle du plan (format,
+ * acyclicité, testabilité) et le plan lui-même, puis permet d'approuver la PR [PLAN].
+ * Aucune décision locale : l'approbation part à l'API, qui la confie à la planification ;
+ * Cadence recontrôle le plan avant de fusionner la PR, et l'écran relit l'état réel.
+ */
+import { Link } from "@tanstack/react-router";
+import {
+  CircleCheck,
+  CircleHelp,
+  ClipboardCheck,
+  FileSearch,
+  GitPullRequest,
+  Lightbulb,
+  Play,
+  ShieldCheck,
+  TriangleExclamationPoint,
+} from "lucide-react";
+import { useState } from "react";
+
+import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
+import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/composants/ui/alert-dialog";
+import { Badge } from "@/composants/ui/badge";
+import { Button } from "@/composants/ui/button";
+import { useApprouverPlan, useLancerPlanification, usePlanCourant } from "@/donnees/requetes";
+import type { CritiquePlan, EtatPlan, PlanCourant, QuestionCritique } from "@/donnees/types";
+import { cn } from "@/lib/utils";
+
+const LIBELLES_ETAT: Record<EtatPlan, { libelle: string; classe: string }> = {
+  EN_PREPARATION: {
+    libelle: "En préparation",
+    classe: "bg-etat-info-fond text-etat-info-texte",
+  },
+  PROPOSE: {
+    libelle: "Proposé, à approuver",
+    classe: "bg-etat-alerte-fond text-etat-alerte-texte",
+  },
+  APPROUVE: { libelle: "Approuvé", classe: "bg-etat-succes-fond text-etat-succes-texte" },
+  REMPLACE: { libelle: "Remplacé", classe: "bg-etat-neutre-fond text-etat-neutre-texte" },
+  REJETE: { libelle: "Abandonné", classe: "bg-etat-neutre-fond text-etat-neutre-texte" },
+};
+
+function BadgeEtatPlan({ etat }: { etat: EtatPlan }) {
+  const { libelle, classe } = LIBELLES_ETAT[etat];
+  return <Badge className={cn("border-transparent", classe)}>{libelle}</Badge>;
+}
+
+function Message({ etat, texte }: { etat: "succes" | "erreur"; texte: string }) {
+  return (
+    <p
+      role={etat === "erreur" ? "alert" : "status"}
+      className={cn(
+        "flex items-start gap-1.5 text-sm whitespace-pre-line",
+        etat === "erreur" ? "text-destructive" : "text-etat-succes-texte",
+      )}
+    >
+      {etat === "erreur" ? (
+        <TriangleExclamationPoint aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      ) : (
+        <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      )}
+      <span>{texte}</span>
+    </p>
+  );
+}
+
+function ListeCritique({ titre, elements }: { titre: string; elements: string[] }) {
+  return (
+    <div>
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {titre} <span className="chiffres">({elements.length})</span>
+      </h3>
+      {elements.length === 0 ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">Aucun.</p>
+      ) : (
+        <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
+          {elements.map((e) => (
+            <li key={e} className="break-words">
+              {e}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Question({ question }: { question: QuestionCritique }) {
+  return (
+    <li className="rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="chiffres text-sm font-semibold text-muted-foreground">
+          {question.code}
+        </span>
+        {question.bloquante ? (
+          <Badge className="border-transparent bg-etat-critique-fond text-etat-critique-texte">
+            Bloquante
+          </Badge>
+        ) : (
+          <Badge variant="outline">À défaut, hypothèse retenue</Badge>
+        )}
+      </div>
+      <p className="mt-1.5 text-sm font-medium break-words">{question.texte}</p>
+      {question.bloquante && question.reponse ? (
+        <p className="mt-1 flex items-start gap-1.5 text-sm">
+          <CircleCheck
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-etat-succes-texte"
+          />
+          <span>
+            <span className="font-medium">Réponse retenue : </span>
+            {question.reponse}
+          </span>
+        </p>
+      ) : question.bloquante ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Posée au porteur en escalade : le plan n&apos;est écrit qu&apos;après sa réponse.
+          {question.recommandation ? ` Recommandation : ${question.recommandation}.` : ""}
+        </p>
+      ) : (
+        <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+          <Lightbulb aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>Hypothèse : {question.hypothese}</span>
+        </p>
+      )}
+    </li>
+  );
+}
+
+function SectionCritique({ critique }: { critique: CritiquePlan | null }) {
+  if (critique === null) {
+    return (
+      <Section titre="Critique de la spécification">
+        <p className="text-sm text-muted-foreground">
+          Le planificateur relit la spécification ; sa critique s&apos;affichera ici.
+        </p>
+      </Section>
+    );
+  }
+  return (
+    <Section titre="Critique de la spécification">
+      <div className="grid gap-5 md:grid-cols-3">
+        <ListeCritique titre="Manques" elements={critique.manques} />
+        <ListeCritique titre="Contradictions" elements={critique.contradictions} />
+        <ListeCritique titre="Hypothèses" elements={critique.hypotheses} />
+      </div>
+      <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Questions <span className="chiffres">({critique.questions.length})</span>
+      </h3>
+      {critique.questions.length === 0 ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">Aucune question.</p>
+      ) : (
+        <ul className="mt-2 grid gap-2 md:grid-cols-2">
+          {critique.questions.map((q) => (
+            <Question key={q.code} question={q} />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function SectionControle({ plan }: { plan: PlanCourant }) {
+  if (plan.erreurs.length > 0) {
+    return (
+      <Section titre="Contrôle du plan">
+        <div
+          role="alert"
+          className="rounded-lg border border-etat-critique/40 bg-etat-critique-fond p-3"
+        >
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-etat-critique-texte">
+            <TriangleExclamationPoint aria-hidden="true" className="size-4" />
+            Plan refusé : il n&apos;est pas proposé tant que ces erreurs ne sont pas corrigées.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            {plan.erreurs.map((e) => (
+              <li key={e} className="break-words">
+                {e}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Section>
+    );
+  }
+  if (plan.sessions.length === 0) {
+    return null;
+  }
+  return (
+    <Section titre="Contrôle du plan">
+      <ul className="grid gap-2 text-sm sm:grid-cols-3">
+        {[
+          "Format des fichiers conforme",
+          "Dépendances sans cycle",
+          "Critères et recettes vérifiables",
+        ].map((texte) => (
+          <li key={texte} className="flex items-center gap-1.5 text-etat-succes-texte">
+            <ShieldCheck aria-hidden="true" className="size-4 shrink-0" />
+            {texte}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function SectionSessions({ plan }: { plan: PlanCourant }) {
+  if (plan.sessions.length === 0) return null;
+  return (
+    <Section titre={`Sessions du plan (${String(plan.sessions.length)})`}>
+      {/* Défilement horizontal au clavier sur petit écran (axe : scrollable-region-focusable). */}
+      <div
+        className="overflow-x-auto"
+        tabIndex={0}
+        role="region"
+        aria-label="Tableau des sessions du plan"
+      >
+        <table className="w-full min-w-[36rem] text-sm">
+          <caption className="sr-only">Sessions proposées par le planificateur</caption>
+          <thead>
+            <tr className="border-b text-left text-xs text-muted-foreground">
+              <th scope="col" className="py-2 pr-3 font-medium">
+                N°
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium">
+                Session
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium">
+                Dépend de
+              </th>
+              <th scope="col" className="py-2 pr-3 font-medium">
+                Environnement
+              </th>
+              <th scope="col" className="py-2 pr-3 text-right font-medium">
+                Complexité
+              </th>
+              <th scope="col" className="py-2 text-right font-medium">
+                Critères
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.sessions.map((s) => (
+              <tr key={s.numero} className="border-b last:border-b-0">
+                <td className="chiffres py-2 pr-3 font-semibold text-muted-foreground">
+                  {s.numero}
+                </td>
+                <td className="py-2 pr-3 font-medium break-words">
+                  {s.titre}
+                  {plan.premieres.includes(s.numero) ? (
+                    <Badge variant="outline" className="ml-2">
+                      Prête dès l&apos;approbation
+                    </Badge>
+                  ) : null}
+                </td>
+                <td className="chiffres py-2 pr-3">
+                  {[...s.depend_de, ...s.jalons].join(", ") || "—"}
+                </td>
+                <td className="py-2 pr-3">{s.environnement}</td>
+                <td className="chiffres py-2 pr-3 text-right">{s.complexite}</td>
+                <td className="chiffres py-2 text-right">{s.nb_criteres}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {plan.jalons.length > 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Jalons humains : {plan.jalons.join(" ; ")}.
+        </p>
+      ) : null}
+    </Section>
+  );
+}
+
+type Approbation = ReturnType<typeof useApprouverPlan>;
+
+function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
+  const [ouvert, setOuvert] = useState(false);
+  if (plan.etat !== "PROPOSE") return null;
+  return (
+    <AlertDialog open={ouvert} onOpenChange={setOuvert}>
+      <AlertDialogTrigger asChild>
+        <Button disabled={approuver.isPending}>
+          <ClipboardCheck aria-hidden="true" />
+          {approuver.isPending ? "Approbation en cours…" : "Approuver le plan"}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Approuver le plan version {plan.version} ?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Cadence contrôle une dernière fois la PR [PLAN]
+            {plan.pr_numero ? ` n° ${String(plan.pr_numero)}` : ""} (format, dépendances sans cycle,
+            critères vérifiables), la fusionne, puis lance les premières sessions (
+            {plan.premieres.join(", ") || "aucune"}). Les modifications faites dans la PR depuis sa
+            proposition sont prises en compte. Cette action est consignée dans le journal.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Relire encore</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              approuver.mutate();
+            }}
+          >
+            Approuver et lancer
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function RetourApprobation({ approuver }: { approuver: Approbation }) {
+  if (approuver.isSuccess) {
+    return (
+      <Message
+        etat="succes"
+        texte="Plan approuvé : la PR [PLAN] est fusionnée et les premières sessions démarrent."
+      />
+    );
+  }
+  if (approuver.isError) {
+    return <Message etat="erreur" texte={`Approbation refusée : ${approuver.error.message}`} />;
+  }
+  return null;
+}
+
+function AucunPlan() {
+  const lancer = useLancerPlanification();
+  return (
+    <EtatVide
+      icone={FileSearch}
+      titre="Aucun plan pour ce projet"
+      description="Déposez la spécification dans le dépôt et déclarez-la, puis lancez le planificateur : il critique la spécification, pose ses questions et propose une PR [PLAN]."
+      action={
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            onClick={() => {
+              lancer.mutate();
+            }}
+            disabled={lancer.isPending}
+          >
+            <Play aria-hidden="true" />
+            {lancer.isPending ? "Lancement…" : "Lancer la planification"}
+          </Button>
+          {lancer.isError ? (
+            <Message etat="erreur" texte={`Lancement refusé : ${lancer.error.message}`} />
+          ) : null}
+        </div>
+      }
+    />
+  );
+}
+
+function description(plan: PlanCourant): string {
+  switch (plan.etat) {
+    case "EN_PREPARATION":
+      return "Le planificateur travaille. Aucune session ne démarre avant votre approbation du plan.";
+    case "PROPOSE":
+      return "Relisez la critique et le plan, puis approuvez la PR [PLAN]. Aucune session ne démarre avant.";
+    case "APPROUVE":
+      return `Approuvé${plan.approuve_par ? ` par ${plan.approuve_par}` : ""} : les sessions suivent le plan.`;
+    default:
+      return "Cette version du plan n'est plus en vigueur.";
+  }
+}
+
+export function EcranApprobationPlan() {
+  const requete = usePlanCourant();
+  const approuver = useApprouverPlan();
+  if (requete.isPending) return <SqueletteEcran />;
+  if (requete.isError) {
+    return (
+      <EtatErreur
+        description={requete.error.message}
+        onReessayer={() => {
+          void requete.refetch();
+        }}
+      />
+    );
+  }
+  const plan = requete.data;
+  return (
+    <div className="space-y-5">
+      <EnTeteEcran
+        titre="Critique et approbation du plan"
+        description={plan ? description(plan) : "Le plan est proposé par l'agent planificateur."}
+        action={plan ? <ActionApprouver plan={plan} approuver={approuver} /> : null}
+      />
+      <RetourApprobation approuver={approuver} />
+      <BandeauEscalades filtre={(e) => e.session_numero === null && e.categorie !== "BUDGET"} />
+      {plan === null ? (
+        <AucunPlan />
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 shadow-1 sm:grid-cols-4">
+            <div>
+              <dt className="text-xs text-muted-foreground">État</dt>
+              <dd className="mt-1">
+                <BadgeEtatPlan etat={plan.etat} />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Version du plan</dt>
+              <dd className="chiffres mt-1 text-sm font-semibold">{plan.version}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Pull request</dt>
+              <dd className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
+                <GitPullRequest aria-hidden="true" className="size-4 text-muted-foreground" />
+                {plan.pr_numero ? `[PLAN] n° ${String(plan.pr_numero)}` : "Pas encore ouverte"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Spécification</dt>
+              <dd className="chiffres mt-1 text-sm font-semibold">
+                {plan.specification_version ? `Version ${String(plan.specification_version)}` : "—"}
+              </dd>
+            </div>
+          </dl>
+          <SectionCritique critique={plan.critique} />
+          <SectionControle plan={plan} />
+          <SectionSessions plan={plan} />
+          {plan.etat === "APPROUVE" ? (
+            <p className="flex items-center gap-1.5 text-sm">
+              <CircleHelp aria-hidden="true" className="size-4 text-muted-foreground" />
+              Suivez l&apos;avancement dans l&apos;écran{" "}
+              <Link
+                to="/plan"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Plan
+              </Link>
+              .
+            </p>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}

@@ -14,7 +14,14 @@ import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
 import { MODE_API } from "./mode";
-import type { ActionTransmise, ExportJournal, JournalLu, SourceDonnees } from "./source";
+import { creerPlanFictif } from "./plan-fictif";
+import type {
+  ActionTransmise,
+  ExportJournal,
+  JournalLu,
+  PlanificationLancee,
+  SourceDonnees,
+} from "./source";
 import { ETATS } from "@/lib/etats";
 import { filtrerJournal, nomExportJournal, versCsv } from "@/lib/journal";
 import { incoherenceBudget } from "@/lib/reglages";
@@ -31,6 +38,7 @@ import type {
   Jalon,
   Notifications,
   Passe,
+  PlanCourant,
   Projet,
   Reglages,
   ReglagesBudget,
@@ -71,10 +79,12 @@ export function changerScenario(scenario: Scenario): void {
 }
 
 let jeu: JeuDeDonnees = creerJeu(scenarioCourant());
+let planFictif: PlanCourant | null = creerPlanFictif(scenarioCourant());
 
 /** Réinitialise les données (tests). */
 export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
+  planFictif = creerPlanFictif(scenario);
 }
 
 export { ErreurApi };
@@ -215,6 +225,31 @@ const apiFictive = {
     repondre<Indicateurs>(() =>
       projetId === jeu.projets[0]?.id ? INDICATEURS_FICTIFS : INDICATEURS_VIDES,
     ),
+
+  lirePlan: () => repondre<PlanCourant | null>(() => planFictif),
+
+  approuverPlan: () =>
+    repondre<PlanCourant>(() => {
+      if (planFictif?.etat !== "PROPOSE") throw new ErreurApi("Aucun plan proposé à approuver.");
+      planFictif.etat = "APPROUVE";
+      planFictif.approuve_par = "Porteur";
+      planFictif.approuve_le = maintenant().toISOString();
+      return planFictif;
+    }),
+
+  lancerPlanification: () =>
+    repondre<PlanificationLancee>(() => {
+      planFictif ??= {
+        ...(creerPlanFictif("nominal") as PlanCourant),
+        version: 1,
+        etat: "EN_PREPARATION",
+        pr_numero: null,
+        critique: null,
+        sessions: [],
+        premieres: [],
+      };
+      return { demarree: true };
+    }),
 
   lireReglages: (projetId: string) =>
     repondre<Reglages>(() => {
