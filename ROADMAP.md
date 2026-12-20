@@ -93,7 +93,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | 🟡 En recette | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
@@ -348,6 +348,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-14 04:15 | Correction transverse | Claude Code / CLOUD | afdb009, 88f7da2, d24a528, 1b7200d, 3002261, 8006aeb, 37f3780, #21 | terminée | (1) S-08 : une session prioritaire en attente d'estimation cédait son créneau (§ 2.4) ; elle le garde désormais, course reproduite de façon déterministe. (2) S-15 : `OOMKilled` complété par le code 137 hors délai (sources moby, containerd, noyau, tini ; ADR 0009 § 8). (3) R1 S-19 : passes en `REQUEST_CANCEL` et nettoyage sur toute annulation (ADR 0007 § 10). Rejeux 20 à 40/40, suite locale 1293 réussis, CI 6/6. Recette distincte à lancer. | [rapport](rapports/correction-stabilite-pilotage.md) |
+
+### S-24 — Scénarios de bout en bout simulés en CI
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-20 23:16 | Développement | Claude Code / CLOUD | — | en cours | Développement de la session 24. | — |
 
 ### S-25 — Observabilité et notifications multi-canaux
 
