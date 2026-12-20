@@ -354,6 +354,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-20 23:16 | Développement | Claude Code / CLOUD | 43539e8, d6a1a61, 12d6edb, 48276f0, #29 | terminée | Projet jouet de 5 sessions (spécification, plan attendu) mené sur la pile réelle (Temporal et PostgreSQL, worker de production, API HTTP avec `PiloteTemporal`, faux dépôt ; runner et proxy de sortie dans le scénario nominal) : 7 scénarios pytest (succès, recette refusée puis corrigée, blocage et réponse, conflit, budget épuisé, CI rouge sur `main`, redémarrage du worker) vérifiant état final et journal, parcours Playwright pendant le scénario ; job CI `bout-en-bout` vert en ≈ 5 min. Suites : course à l'approbation du plan (S-22), session de réparation RG-12 non créée, jauge de budget sans plafond, faux GitHub HTTP. | [rapport](rapports/24-bout-en-bout-simule.md) |
+| 1 | 2026-12-21 00:15 | Recette n° 1 | Claude Code / CLOUD | #29 | en cours | Recette lancée. | [rapport](rapports/24-bout-en-bout-simule.recette.md) |
 
 ### S-25 — Observabilité et notifications multi-canaux
 
