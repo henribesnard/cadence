@@ -94,7 +94,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | 🟡 En recette | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : reprise de Preuve NIS2](sessions/28-reprise-preuve-nis2.md) | 27, H04 | HÔTE | accès de production du porteur | ⬜ À faire | |
@@ -351,4 +351,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-15 05:23 | Développement | Claude Code / CLOUD | — | en cours | Journaux JSON masqués, traces OpenTelemetry, métriques Prometheus et alertes, canaux Slack/Teams/ntfy/issue GitHub, indicateurs. | — |
+| 1 | 2026-12-20 22:28 | Développement | Claude Code / CLOUD | 18d7e7f…c443aa5, #28 | terminée | Journaux JSON masqués et corrélés (python-json-logger, intercepteur Temporal), traces OpenTelemetry (TracingInterceptor du SDK, FastAPI, spans agent), métriques Prometheus (worker + `/metrics` lu en base), 4 alertes déclenchées par test via promtool, canaux Slack/Teams/ntfy par Apprise et issue GitHub par catégorie, indicateurs (coût par session fusionnée, validation en 1re recette par modèle). CI 7/7 ; envois réels non vérifiés (H01, S-26). Ouverte le 15/12, interrompue par la limite d'usage. | [rapport](rapports/25-observabilite.md) |
