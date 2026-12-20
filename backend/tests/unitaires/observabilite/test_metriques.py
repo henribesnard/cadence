@@ -1,5 +1,7 @@
 """Métriques du worker et exposition de l'état (session 25)."""
 
+import uuid
+
 import pytest
 from prometheus_client import REGISTRY
 from prometheus_client.parser import text_string_to_metric_families
@@ -19,12 +21,31 @@ def valeur(nom: str, **etiquettes: str) -> float | None:
 def test_battement_puis_fin_de_suivi(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metriques, "horloge", lambda: 1234.0)
     poignee = PoigneePasse("simule", "passe-essai-metriques")
+    passe_id = uuid.uuid4()
     nom = "cadence_passe_dernier_battement_horodatage_secondes"
+    etiquettes = {"adaptateur": "simule", "passe": "passe-essai-metriques"}
+    metriques.battement(poignee, passe_id)
+    assert valeur(nom, **etiquettes, passe_id=str(passe_id)) == 1234.0
+    # Un battement sans identifiant (ancienne entrée d'activité) garde l'identifiant connu.
+    monkeypatch.setattr(metriques, "horloge", lambda: 1300.0)
     metriques.battement(poignee)
-    assert valeur(nom, adaptateur="simule", passe="passe-essai-metriques") == 1234.0
+    assert valeur(nom, **etiquettes, passe_id=str(passe_id)) == 1300.0
     metriques.fin_de_suivi(poignee)
     metriques.fin_de_suivi(poignee)  # déjà retirée : sans effet
-    assert valeur(nom, adaptateur="simule", passe="passe-essai-metriques") is None
+    assert valeur(nom, **etiquettes, passe_id=str(passe_id)) is None
+
+
+def test_une_serie_oubliee_depuis_un_jour_est_retiree(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D3 : une passe terminée de force (sans `annuler_passe`) ne garde pas sa série."""
+    nom = "cadence_passe_dernier_battement_horodatage_secondes"
+    orpheline, active = PoigneePasse("simule", "orpheline"), PoigneePasse("simule", "active")
+    monkeypatch.setattr(metriques, "horloge", lambda: 0.0)
+    metriques.battement(orpheline, uuid.uuid4())
+    monkeypatch.setattr(metriques, "horloge", lambda: metriques.OUBLI_SERIE_SECONDES + 1.0)
+    metriques.battement(active, uuid.uuid4())
+    restantes = {s.labels["passe"] for m in REGISTRY.collect() for s in m.samples if s.name == nom}
+    assert "orpheline" not in restantes and "active" in restantes
+    metriques.fin_de_suivi(active)
 
 
 def test_ci_retard_et_notifications() -> None:

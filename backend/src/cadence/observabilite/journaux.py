@@ -33,6 +33,11 @@ CHAMPS_CORRELATION = ("projet_id", "session", "passe_id", "workflow_id")
 
 FORMAT = ("timestamp", "levelname", "name", "message")
 RENOMMAGES = {"levelname": "niveau", "name": "journal"}
+JOURNAUX_TIERS_BORNES = ("urllib3", "requests", "apprise", "httpx", "httpcore")
+"""Bibliothèques HTTP qui écrivent l'adresse appelée en `DEBUG` : jamais sous `INFO` (D1).
+
+Défense en profondeur : leurs lignes passent de toute façon par le masquage, qui connaît
+aussi les morceaux secrets des adresses (`config.parties_secretes`)."""
 
 _correlation: ContextVar[Mapping[str, str] | None] = ContextVar("cadence_correlation", default=None)
 
@@ -118,4 +123,7 @@ def configurer_journaux(
         journal = logging.getLogger(nom)
         journal.handlers.clear()
         journal.propagate = True
+    plancher = max(logging.getLevelNamesMapping()[niveau], logging.INFO)
+    for nom in JOURNAUX_TIERS_BORNES:
+        logging.getLogger(nom).setLevel(plancher)
     return gestionnaire

@@ -14,8 +14,8 @@ L'état durable (passes en cours, durées, coûts, escalades, budgets) est lu en
 l'API à chaque collecte : `api.metriques`.
 """
 
-import contextlib
 import time
+import uuid
 from collections.abc import Callable
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
@@ -28,8 +28,14 @@ horloge: Callable[[], float] = time.time
 BATTEMENTS = Gauge(
     "cadence_passe_dernier_battement_horodatage_secondes",
     "Horodatage Unix du dernier battement de cœur observé d'une passe en cours.",
-    ["adaptateur", "passe"],
+    ["adaptateur", "passe", "passe_id"],
 )
+OUBLI_SERIE_SECONDES = 24 * 3600
+"""Une série sans battement depuis un jour est retirée (passe terminée de force, suivie par
+un autre worker) : la mémoire reste bornée. L'alerte, elle, ne vaut que pour une passe
+encore en cours en base (`cadence_passe_en_cours`, D3)."""
+_series: dict[tuple[str, str], tuple[str, float]] = {}
+"""(adaptateur, référence) → (passe_id, dernier battement) : de quoi retirer la série."""
 CI_MAIN = Gauge(
     "cadence_ci_main_verte",
     "1 si la CI de la branche main du dépôt est verte à la dernière lecture, 0 sinon.",
@@ -48,14 +54,28 @@ NOTIFICATIONS = Counter(
 )
 
 
-def battement(poignee: PoigneePasse) -> None:
-    BATTEMENTS.labels(poignee.adaptateur, poignee.reference).set(horloge())
+def _retirer(cle: tuple[str, str]) -> None:
+    passe_id, _ = _series.pop(cle)
+    BATTEMENTS.remove(*cle, passe_id)
+
+
+def battement(poignee: PoigneePasse, passe_id: uuid.UUID | None = None) -> None:
+    instant = horloge()
+    cle = (poignee.adaptateur, poignee.reference)
+    identifiant = str(passe_id) if passe_id is not None else _series.get(cle, ("", 0.0))[0]
+    if cle in _series and _series[cle][0] != identifiant:
+        _retirer(cle)
+    BATTEMENTS.labels(*cle, identifiant).set(instant)
+    _series[cle] = (identifiant, instant)
+    for ancienne in [c for c, (_, t) in _series.items() if instant - t > OUBLI_SERIE_SECONDES]:
+        _retirer(ancienne)
 
 
 def fin_de_suivi(poignee: PoigneePasse) -> None:
     """La passe n'est plus suivie (terminée, annulée) : sa série disparaît."""
-    with contextlib.suppress(KeyError):
-        BATTEMENTS.remove(poignee.adaptateur, poignee.reference)
+    cle = (poignee.adaptateur, poignee.reference)
+    if cle in _series:
+        _retirer(cle)
 
 
 def ci_main(depot: str, verte: bool) -> None:

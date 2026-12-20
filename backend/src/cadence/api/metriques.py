@@ -3,10 +3,11 @@
 `GET /metrics` (protégée par le jeton `CADENCE_METRIQUES_JETON`) rend, au format texte de
 Prometheus (bibliothèque officielle `prometheus_client`, collecteur personnalisé) :
 
-- `cadence_passes_en_cours{adaptateur}` : passes en cours ;
+- `cadence_passes_en_cours{adaptateur}` : passes en cours ; `cadence_passe_en_cours{passe_id}`
+  vaut 1 pour chacune (l'alerte de battement ne vaut que pour une passe encore en cours) ;
 - `cadence_passes_terminees_total{adaptateur,etat}` : passes closes par état ; le taux
   d'échec technique par adaptateur est `etat="ECHEC"` rapporté au total (règle
-  d'enregistrement `cadence:passes_echec_technique:taux`) ;
+  d'enregistrement `cadence:passes_echec_technique:taux1h`) ;
 - `cadence_passe_duree_secondes{adaptateur,type}` et `cadence_passe_cout_eur{adaptateur,type}` :
   histogrammes des passes closes ;
 - `cadence_escalades_ouvertes{categorie}` et
@@ -71,6 +72,8 @@ class Instantane:
     """Ce que la base dit de l'état de Cadence à l'instant de la collecte."""
 
     en_cours: dict[str, int] = field(default_factory=dict)
+    passes_en_cours: dict[str, str] = field(default_factory=dict)
+    """Identifiant de chaque passe en cours → adaptateur (jointure de l'alerte de battement)."""
     closes: list[PasseClose] = field(default_factory=list)
     escalades: dict[str, tuple[int, float]] = field(default_factory=dict)
     """Catégorie → (nombre d'escalades ouvertes, âge de la plus ancienne en secondes)."""
@@ -96,6 +99,15 @@ def familles(instantane: Instantane) -> Iterator[Metric]:
     for adaptateur, nombre in sorted(instantane.en_cours.items()):
         en_cours.add_metric([adaptateur], nombre)
     yield en_cours
+
+    une_passe = GaugeMetricFamily(
+        "cadence_passe_en_cours",
+        "1 pour chaque passe en cours en base (l'alerte de battement ne vaut que pour elles).",
+        labels=["passe_id", "adaptateur"],
+    )
+    for passe_id, adaptateur in sorted(instantane.passes_en_cours.items()):
+        une_passe.add_metric([passe_id, adaptateur], 1)
+    yield une_passe
 
     terminees = CounterMetricFamily(
         "cadence_passes_terminees",
@@ -181,15 +193,24 @@ async def lire_instantane(
     instantane = Instantane()
     async with fabrique() as bd:
         lignes = await bd.execute(
-            select(Agent.adaptateur, Passe.type, Passe.etat, Passe.debut, Passe.fin, Passe.cout_eur)
+            select(
+                Passe.id,
+                Agent.adaptateur,
+                Passe.type,
+                Passe.etat,
+                Passe.debut,
+                Passe.fin,
+                Passe.cout_eur,
+            )
             .outerjoin(Agent, Agent.id == Passe.agent_id)
             .where(Passe.organisation_id == organisation_id)
         )
         en_cours: dict[str, int] = defaultdict(int)
-        for adaptateur, type_, etat, debut, fin, cout in lignes:
+        for passe_id, adaptateur, type_, etat, debut, fin, cout in lignes:
             nom = adaptateur or SANS_ADAPTATEUR
             if etat == "EN_COURS":
                 en_cours[nom] += 1
+                instantane.passes_en_cours[str(passe_id)] = nom
             else:
                 instantane.closes.append(
                     PasseClose(

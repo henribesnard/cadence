@@ -50,8 +50,9 @@ def app_metriques(
     return application_de_test(config_metriques, fabrique)
 
 
-async def peupler(fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID) -> None:
-    """Un projet au budget consommé à 85 %, une escalade Sécurité ouverte, trois passes."""
+async def peupler(fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID) -> uuid.UUID:
+    """Un projet au budget consommé à 85 %, une escalade Sécurité ouverte, trois passes ;
+    rend l'identifiant de la passe en cours."""
     maintenant = datetime.now(UTC)
     async with fabrique() as bd, bd.begin():
         projet = Projet(
@@ -78,19 +79,21 @@ async def peupler(fabrique: async_sessionmaker[AsyncSession], organisation: uuid
             (2, "TERMINEE", "1.20"),
             (3, "EN_COURS", None),
         ):
-            bd.add(
-                Passe(
-                    organisation_id=organisation,
-                    session_id=session.id,
-                    numero=numero,
-                    type="DEVELOPPEMENT",
-                    agent_id=agent.id,
-                    etat=etat,
-                    debut=maintenant - timedelta(minutes=40),
-                    fin=None if etat == "EN_COURS" else maintenant - timedelta(minutes=20),
-                    cout_eur=None if cout is None else Decimal(cout),
-                )
+            passe = Passe(
+                organisation_id=organisation,
+                session_id=session.id,
+                numero=numero,
+                type="DEVELOPPEMENT",
+                agent_id=agent.id,
+                etat=etat,
+                debut=maintenant - timedelta(minutes=40),
+                fin=None if etat == "EN_COURS" else maintenant - timedelta(minutes=20),
+                cout_eur=None if cout is None else Decimal(cout),
             )
+            bd.add(passe)
+            await bd.flush()
+            if etat == "EN_COURS":
+                en_cours = passe.id
         bd.add_all(
             [
                 Cout(
@@ -115,6 +118,7 @@ async def peupler(fabrique: async_sessionmaker[AsyncSession], organisation: uuid
                 ),
             ]
         )
+    return en_cours
 
 
 async def collecter(application: FastAPI) -> str:
@@ -138,6 +142,8 @@ async def test_l_etat_de_la_base_est_expose(
     await peupler(fabrique, organisation)
     valeurs = echantillons(await collecter(app_metriques))
     assert valeurs["cadence_passes_en_cours"] == [({"adaptateur": "simule"}, 1.0)]
+    [(etiquettes_passe, un)] = valeurs["cadence_passe_en_cours"]
+    assert etiquettes_passe["adaptateur"] == "simule" and un == 1.0
     assert sorted(valeurs["cadence_passes_terminees_total"], key=str) == sorted(
         [
             ({"adaptateur": "simule", "etat": "ECHEC"}, 1.0),
@@ -187,11 +193,11 @@ async def test_chaque_alerte_de_la_specification_se_declenche(
 ) -> None:
     promtool = shutil.which("promtool")
     assert promtool is not None, "promtool absent du PATH (installé par la CI)"
-    await peupler(fabrique, organisation)
+    en_cours = await peupler(fabrique, organisation)
     # Worker : battement à t = 0 (origine du temps de promtool) puis plus rien ; CI rouge.
     monkeypatch.setattr(metriques, "horloge", lambda: 0.0)
     poignee = PoigneePasse("simule", f"passe-{uuid.uuid4()}")
-    metriques.battement(poignee)
+    metriques.battement(poignee, en_cours)
     metriques.ci_main("exemple/jouet", False)
     worker = generate_latest(REGISTRY).decode()
     metriques.fin_de_suivi(poignee)

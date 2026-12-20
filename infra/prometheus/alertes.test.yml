@@ -8,12 +8,26 @@ tests:
   - name: passe sans battement de cœur
     interval: 1m
     input_series:
-      # Battement à t = 0, puis plus rien : la série garde la valeur 0.
-      - series: 'cadence_passe_dernier_battement_horodatage_secondes{adaptateur="simule",passe="p1"}'
+      # p1 : battement à t = 0, puis plus rien ; toujours en cours en base → alerte.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{instance="w1",adaptateur="simule",passe="ref1",passe_id="p1"}'
         values: "0x30"
-      # Battement frais à chaque minute : pas d'alerte.
-      - series: 'cadence_passe_dernier_battement_horodatage_secondes{adaptateur="simule",passe="p2"}'
+      - series: 'cadence_passe_en_cours{passe_id="p1",adaptateur="simule"}'
+        values: "1x30"
+      # p2 : battement frais à chaque minute → pas d'alerte.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{instance="w1",adaptateur="simule",passe="ref2",passe_id="p2"}'
         values: "0+60x30"
+      - series: 'cadence_passe_en_cours{passe_id="p2",adaptateur="simule"}'
+        values: "1x30"
+      # p3 : reprise par un autre worker (w3) ; la série de w2 est restée figée → pas d'alerte.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{instance="w2",adaptateur="simule",passe="ref3",passe_id="p3"}'
+        values: "0x30"
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{instance="w3",adaptateur="simule",passe="ref3",passe_id="p3"}'
+        values: "0+60x30"
+      - series: 'cadence_passe_en_cours{passe_id="p3",adaptateur="simule"}'
+        values: "1x30"
+      # p4 : série orpheline d'une passe qui n'est plus en cours en base → pas d'alerte.
+      - series: 'cadence_passe_dernier_battement_horodatage_secondes{instance="w1",adaptateur="simule",passe="ref4",passe_id="p4"}'
+        values: "0x30"
     alert_rule_test:
       - eval_time: 14m
         alertname: CadencePasseSansBattement
@@ -21,7 +35,7 @@ tests:
       - eval_time: 16m
         alertname: CadencePasseSansBattement
         exp_alerts:
-          - exp_labels: { severite: critique, adaptateur: simule, passe: p1 }
+          - exp_labels: { severite: critique, adaptateur: simule, passe_id: p1 }
             exp_annotations:
               resume: "Passe sans battement de cœur depuis 15 min"
               description: "La passe p1 (simule) n'a émis aucun battement de cœur depuis plus de 15 minutes."

@@ -594,8 +594,16 @@ class DepotGitHub:
     async def ouvrir_issue_escalade(
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, titre: str, corps: str
     ) -> int:
-        """Issue liée à une escalade ; le porteur y répond par `/choix X` (`spec` § 2.6)."""
+        """Issue liée à une escalade ; le porteur y répond par `/choix X` (`spec` § 2.6).
+
+        Idempotent (D2, recette n° 1 de S-25) : une issue déjà ouverte pour cette escalade
+        (reconnue à sa marque) est rendue au lieu d'en créer une seconde, par exemple après
+        une reprise de l'activité entre la création et l'écriture de son événement.
+        """
         marque = marque_escalade(projet_id, escalade_id)
+        for existante in await self._pages("/issues", {"labels": LABEL_ESCALADE, "state": "all"}):
+            if marque in str(existante.get("body") or ""):
+                return int(existante["number"])
         issue = await self._requete(
             "POST",
             "/issues",

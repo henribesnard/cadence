@@ -1,6 +1,6 @@
 # Alertes de Cadence (spec § 3.11) — session 25, docs/adr/0020-observabilite.md.
 # Vérifiées par `promtool check rules` et `promtool test rules alertes.test.yml` (CI), et par
-# tests/integration/test_alertes_prometheus.py, qui déclenche chaque alerte à partir des
+# backend/tests/integration/api/test_metriques.py, qui déclenche chaque alerte à partir des
 # métriques réellement exposées par Cadence.
 groups:
   - name: cadence
@@ -12,15 +12,24 @@ groups:
           /
           sum by (adaptateur) (increase(cadence_passes_terminees_total[1h]))
 
+      # Le plus récent battement de chaque passe, tous workers confondus (une passe reprise par
+      # un autre worker n'alerte pas), et seulement pour une passe encore en cours en base
+      # (une série orpheline n'alerte pas) : D3, recette n° 1 de S-25.
       - alert: CadencePasseSansBattement
-        expr: time() - cadence_passe_dernier_battement_horodatage_secondes > 900
+        expr: |
+          (
+            time()
+            - max by (passe_id, adaptateur) (cadence_passe_dernier_battement_horodatage_secondes)
+            > 900
+          )
+          and on (passe_id) (cadence_passe_en_cours == 1)
         labels:
           severite: critique
         annotations:
           resume: "Passe sans battement de cœur depuis 15 min"
           description: >-
-            La passe {{ $labels.passe }} ({{ $labels.adaptateur }}) n'a émis aucun battement
-            de cœur depuis plus de 15 minutes.
+            La passe {{ $labels.passe_id }} ({{ $labels.adaptateur }}) n'a émis aucun
+            battement de cœur depuis plus de 15 minutes.
 
       - alert: CadenceEscaladeSecuriteOuverte
         expr: cadence_escalades_ouvertes{categorie="SECURITE"} > 0

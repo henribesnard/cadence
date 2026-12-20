@@ -9,6 +9,7 @@
 """
 
 import dataclasses
+import logging
 from typing import Any
 
 from temporalio.worker import (
@@ -18,6 +19,8 @@ from temporalio.worker import (
 )
 
 from cadence.observabilite.journaux import correler
+
+journal = logging.getLogger(__name__)
 
 ATTRIBUTS = {"projet_id": "projet_id", "session_numero": "session", "passe_id": "passe_id"}
 """Attribut de l'entrée d'activité → champ de corrélation du journal."""
@@ -50,7 +53,14 @@ def identifiants(arguments: Any) -> dict[str, object]:
 class _CorrelationActivite(ActivityInboundInterceptor):
     async def execute_activity(self, input: ExecuteActivityInput) -> Any:
         with correler(**identifiants(input.args)):
-            return await self.next.execute_activity(input)
+            try:
+                return await self.next.execute_activity(input)
+            except Exception:
+                # La ligne « Completing activity as failed » du SDK est écrite hors de ce
+                # contexte (sans session, passe ni trace) : celle-ci porte la corrélation
+                # complète (D5, recette n° 1 de S-25). Le masquage s'applique à l'exception.
+                journal.warning("Activité en échec", exc_info=True)
+                raise
 
 
 class IntercepteurCorrelation(Interceptor):

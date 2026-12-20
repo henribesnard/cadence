@@ -340,6 +340,7 @@ class FauxGitHub:
             (r"/contents/(.+)", "PUT", self._put_contents),
             (r"/labels", "GET", self._get_labels),
             (r"/labels", "POST", self._post_label),
+            (r"/issues", "GET", self._list_issues),
             (r"/issues", "POST", self._post_issue),
             (r"/issues/(\d+)/labels", "GET", self._issue_labels),
             (r"/issues/(\d+)/labels", "POST", self._add_labels),
@@ -612,6 +613,16 @@ class FauxGitHub:
                 n, self.prs[n].titre, self.prs[n].corps, self.prs[n].auteur
             )
         return self.issues[n]
+
+    async def _list_issues(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
+        """Issues (toutes, `state=all`), filtrées par label ; numéro, corps et labels."""
+        label = params.get("labels")
+        issues = [
+            {"number": i.numero, "body": i.corps, "labels": [{"name": n} for n in i.labels]}
+            for i in self.issues.values()
+            if label is None or label in i.labels
+        ]
+        return 200, self._page(issues, params)
 
     async def _post_issue(self, compte: str, corps: Json, _p: Any) -> tuple[int, Any]:
         numero = next(self._numeros)

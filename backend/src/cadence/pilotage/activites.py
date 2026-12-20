@@ -606,7 +606,7 @@ class ActivitesAgent:
         """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
         with span_agent("demarrer", adaptateur):
             poignee = await self._adaptateur(adaptateur).demarrer(ordre)
-        metriques.battement(poignee)
+        metriques.battement(poignee, ordre.passe_id)
         return poignee
 
     @activity.defn(name="suivre_passe")
@@ -623,7 +623,7 @@ class ActivitesAgent:
             with span_agent("etat", suivi.poignee.adaptateur):
                 etat = await adaptateur.etat(suivi.poignee)
             activity.heartbeat(etat.value)
-            metriques.battement(suivi.poignee)
+            metriques.battement(suivi.poignee, suivi.passe_id)
             if etat is not EtatPasse.EN_COURS:
                 metriques.fin_de_suivi(suivi.poignee)
                 return etat

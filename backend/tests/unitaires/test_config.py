@@ -155,7 +155,7 @@ def test_adresses_des_canaux_et_jeton_des_metriques_sont_des_secrets() -> None:
     valeurs = {
         "CADENCE_NOTIF_WEBHOOK_URL": "https://hooks.slack.com/services/T0/B0/jetonfactice00",
         "CADENCE_NOTIF_MOBILE_URL": "ntfys://jeton-ntfy-factice@ntfy.exemple.test/sujet",
-        "CADENCE_METRIQUES_JETON": "jeton-metriques-factice-0000",
+        "CADENCE_METRIQUES_JETON": "jeton-metriques-factice-0000-0000",
     }
     configuration = charger_configuration({**COMPLET, **valeurs})
     secretes = configuration.valeurs_secretes()
@@ -164,3 +164,11 @@ def test_adresses_des_canaux_et_jeton_des_metriques_sont_des_secrets() -> None:
         assert valeur not in repr(configuration)
     assert configuration.metriques_port is None
     assert configuration.journal_niveau == "INFO"
+
+
+def test_un_jeton_de_metriques_trop_court_est_refuse() -> None:
+    """D5 (recette n° 1 de S-25) : sous 8 caractères, une valeur n'est pas masquée telle
+    quelle ; le jeton de /metrics doit donc être long (32 caractères au moins)."""
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_METRIQUES_JETON") as erreur:
+        charger_configuration({**COMPLET, "CADENCE_METRIQUES_JETON": "court"})
+    assert "court" not in str(erreur.value).replace("CADENCE", "")

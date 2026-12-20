@@ -105,3 +105,42 @@ async def test_une_activite_journalise_son_workflow(sortie: io.StringIO) -> None
     [ligne] = [li for li in lignes(sortie) if li["journal"] == "cadence.activite"]
     assert ligne["activite"] == "essai_journal"
     assert ligne["workflow_id"] == "session-p-07"
+
+
+async def test_un_echec_d_activite_est_journalise_avec_toute_sa_correlation(
+    sortie: io.StringIO,
+) -> None:
+    """D5 : la ligne d'échec porte session, passe et trace, et l'exception est masquée."""
+    from opentelemetry import trace as api_trace
+    from temporalio.worker import ActivityInboundInterceptor, ExecuteActivityInput
+
+    from cadence.pilotage.intercepteurs import IntercepteurCorrelation
+
+    class Echoue(ActivityInboundInterceptor):
+        def __init__(self) -> None:
+            pass
+
+        async def execute_activity(self, input: ExecuteActivityInput) -> object:
+            raise RuntimeError(f"refus avec {SECRET_CONFIGURE}")
+
+    projet, passe = uuid.uuid4(), uuid.uuid4()
+    intercepteur = IntercepteurCorrelation().intercept_activity(Echoue())
+    entree = ExecuteActivityInput(
+        fn=lambda: None,
+        args=[EntreeActivite(projet, Ordre("12", passe))],
+        executor=None,
+        headers={},
+    )
+    traceur = TracerProvider().get_tracer("essai")
+    with (
+        traceur.start_as_current_span("RunActivity:essai"),
+        pytest.raises(RuntimeError),
+    ):
+        assert api_trace.get_current_span().get_span_context().is_valid
+        await intercepteur.execute_activity(entree)
+    [ligne] = [li for li in lignes(sortie) if li["message"] == "Activité en échec"]
+    assert ligne["session"] == "12" and ligne["passe_id"] == str(passe)
+    assert ligne["projet_id"] == str(projet) and len(str(ligne["trace_id"])) == 32
+    assert SECRET_CONFIGURE not in json.dumps(ligne) and "[valeur masquée]" in json.dumps(
+        ligne, ensure_ascii=False
+    )

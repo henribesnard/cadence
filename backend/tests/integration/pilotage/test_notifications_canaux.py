@@ -205,3 +205,17 @@ async def test_aucun_canal_ne_recoit_de_secret(banc: Banc) -> None:
     textes += [titre + corps for _, _, titre, corps in banc.depot.issues]
     assert len(textes) == 3
     assert all(SECRET not in t and "[valeur masquée]" in t for t in textes)
+
+
+async def test_une_issue_deja_ouverte_avant_une_reprise_n_est_pas_dupliquee(banc: Banc) -> None:
+    """D2 : le worker est tombé après la création de l'issue, avant l'écriture de son
+    événement ; l'activité relancée retrouve l'issue au lieu d'en ouvrir une seconde."""
+    await banc.abonner(("SECURITE", "ISSUE_GITHUB", ""))
+    notification = banc.notification(C.SECURITE)
+    deja = await depots_simules(banc.depot)("exemple/projet-jouet").ouvrir_issue_escalade(
+        banc.projet_id, notification.escalade.escalade_id, "Question", "Corps"
+    )
+    assert await banc.activites().notifier_escalade(notification)
+    assert len(banc.depot.issues) == 1
+    [evenement] = await banc.evenements()
+    assert evenement.donnees["issue"] == deja
