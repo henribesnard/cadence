@@ -99,7 +99,9 @@ Terminé et prêt pour une nouvelle recette.
 
 ### Résultats
 
-RESULTATS_CORRECTION
+- Suite locale complète : 1 540 tests réussis, aucun échec ; 30 en erreur d'environnement, comme avant (images de passe non constructibles dans ce conteneur : Docker Hub et `apt-get` hors d'atteinte). Couverture 97 %. Vitest : 120/120. `promtool test rules` : succès.
+- Une première suite complète a montré `test_controles.py::test_secret_factice_declenche_l_escalade_securite` en échec, et il passe toujours seul. Cause : l'essai arrêtait le workflow et le worker dès que l'escalade était écrite, alors que le courriel immédiat part juste après. Les écritures par canal ont un peu allongé cet écart. L'essai attend désormais le courriel avant l'arrêt ; l'assertion est inchangée.
+- CI : `web-api` a échoué une fois sur `598c8fc`, dans `3-coupure.spec.ts` (l'API de test répondait encore 15 s après son arrêt). Il est vert sur le commit suivant (`18a4870`), alors que seul un essai backend a changé entre les deux : échec intermittent, à surveiller. Résultat final de la CI : voir la PR.
 
 ### Non vérifié / hypothèses
 
