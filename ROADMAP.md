@@ -85,7 +85,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
-| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | 🟡 En recette | #30 |
 
 ## Phase F — Mise en service (sessions 24 à 28)
 
@@ -347,7 +347,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | — |
+| 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | 09dcf7f, bde6676, 22a6688, 1993616, #30 | terminée | Poussée sur `main` touchant `spec/` détectée (webhook `push`, repli par comparaison du dossier), spécification enregistrée et planification relancée par signal-with-start ; passe différentielle dans `PlanificationWorkflow` (une seule proposition à jour si la spécification change encore, `continue_as_new`). Différentiel déterministe (ajoutées, modifiées, abandonnées) : session fusionnée intouchable (plan invalide, import qui l'ignore). Sessions en cours concernées `BLOQUEE` jusqu'à la validation via `ProjetWorkflow`, puis reprises, abandonnées ou démarrées ; option de rejet du plan. Migration 0010, ADR 0021, section « Changements par rapport au plan en vigueur ». CI 7/7 ; H01/H03 non levés. | [rapport](rapports/23-changement-specification.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
