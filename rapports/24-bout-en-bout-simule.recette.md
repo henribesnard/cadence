@@ -124,3 +124,109 @@ Note : le même message `assert 5 == 4` apparaît dans l'essai négatif « seuil
 ### Conclusion
 
 Non fusionnable en l'état : la construction (pile réelle, aucun simulateur maison, essais négatifs probants) est conforme, mais le scénario « budget épuisé » est instable en CI (D1, bloquant) et la tête de la PR est rouge. Une correction de la condition d'attente suffit ; R1 reste à traiter avant S-26.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session recettée | `sessions/24-bout-en-bout-simule.md` (correction n° 1) |
+| Type | Recette |
+| PR | #29 |
+| Commit recetté | `d4b458e` (dernier commit de code : `721a03d`) |
+| Date | 2026-12-21 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker lancé à la main : `dockerd` en arrière-plan) |
+| Secrets utilisés | aucun |
+| Agent de recette | Distinct du développement et de la correction : oui (même agent que la recette n° 1) |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+### État à la fin de la recette
+
+D1 corrigé : le scénario « budget épuisé » attend un point fixe constaté et exige exactement 5 passes et 0,50 €. Il est stable (16/16 en local, dont 8 sous charge CPU) et détecte toujours un seuil de 100 % trop strict comme trop laxiste. R1 à R4 restent des suites hors périmètre.
+
+### Commandes rejouées
+
+```bash
+cd backend && uv sync --frozen && make infra-up       # uv 0.13.13, gitleaks 8.30.1 et osv-scanner 2.7.1 (sommes de la CI : OK)
+# Stabilité : 16 exécutions, une sur deux sous charge CPU (une boucle active par cœur)
+uv run pytest tests/bout_en_bout/test_scenarios.py -k budget --no-cov   # → 16/16 réussis (≈ 20 s, ≈ 27-29 s sous charge)
+uv run pytest tests/bout_en_bout --no-cov                               # → 7 passed in 187.15s (0:03:07)
+cd ../web && pnpm test:e2e:bout-en-bout                                 # → 2 passed (52.3s)
+gitleaks git --log-opts="43b12ed..d4b458e"                              # → no leaks found
+```
+
+CI 8/8 verte sur `d4b458e` ; job `bout-en-bout` vert sur `721a03d` (5 min 20 s, horodatages GitHub).
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | Inchangé (12, 16, 22) |
+| Périmètre respecté | ✅ | La correction ne modifie que `backend/tests/bout_en_bout/test_scenarios.py` et le rapport de la session |
+| CI verte, tests rejoués | ✅ | 8/8 ; rejoué en local (ci-dessus) |
+| Aucun test désactivé | ✅ | Aucun `skip`, `xfail` ou `.only` ; l'ancien `asyncio.sleep(TOURS)` de ce scénario est remplacé par l'attente d'un événement (tour suivant journalisé) |
+| Aucun secret | ✅ | gitleaks sur les commits de la correction |
+| Aucune donnée réelle | ✅ | |
+| Éléments « non vérifié » listés | ✅ | Ordre du journal par transaction, dans le rapport de correction |
+| Journal de `ROADMAP.md` sur `main` | ✅ | Passes 1 (développement, recette n° 1) et 2 (correction n° 1) présentes et fidèles ; la PR ne touche pas `ROADMAP.md` |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| `organisation_id` / `docs/DESIGN.md` | sans objet | |
+
+### Règle « Ne pas réinventer »
+
+Conforme. La correction n'ajoute aucun mécanisme : elle lit l'état publié par l'API et le journal, réutilise `attendre()` (déjà présent dans les tests) et la constante du domaine `ETATS_EN_ATTENTE_DE_PASSE` au lieu de recopier la liste des états. Aucune requête Temporal maison, aucun délai fixe.
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Rejouer le job localement | oui | ✅ | pytest 7/7 (3 min 07 s), Playwright 2/2 (52 s) |
+| 2 | Défaut volontaire dans une règle : au moins un scénario échoue | oui | ✅ | Voir « Essais négatifs » (4 défauts, 4 échecs) |
+| 3a | Tous les scénarios passent en CI | oui | ✅ | CI 8/8 sur `d4b458e` ; D1 corrigé et stable (16/16 en local, 8 sous charge) |
+| 3b | Chaque scénario vérifie l'état final et le journal | oui | ✅ | Inchangé ; le scénario budget vérifie en plus le point fixe (5 passes, 0,50 €) puis le tour suivant |
+| 3c | Durée du job mesurée et indiquée | oui | ✅ | Étape « Durée du job » ; ≈ 5 min 20 s |
+| 3d | CI verte ; rapport poussé ; aucun secret | oui | ✅ | Rapport de correction poussé (`d4b458e`) |
+
+### Vérification de D1
+
+- **Lecture de `_budget_a_l_arret`** : la condition ne devient vraie que si trois faits sont réunis :
+  - aucune passe n'est ouverte (chaque `passe.lancee` a son `passe.terminee`) ;
+  - le dernier `budget.lancements_refuses` est postérieur à la dernière fin de passe ;
+  - ce refus couvre exactement les sessions en attente de passe (états lus avant le journal).
+
+  Une passe décidée mais pas encore journalisée laisse sa session en dehors du refus : la condition reste fausse. Il n'y a plus de photographie prise avant un lancement en vol.
+- **Stabilité** : 16/16 réussis, dont 8 sous charge CPU (une boucle active par cœur).
+- **Sonde « fenêtre élargie »** : un délai de 2 s ajouté localement avant la journalisation de `passe.lancee` (`ouvrir_passe`, restauré ensuite) laisse le nouveau test vert (3/3). L'ancien test reste vert lui aussi (3/3) : la sonde ne reproduit pas la course observée en CI et ne départage donc pas les deux versions. La preuve d'absence de course repose sur la lecture de la condition et sur la série sous charge.
+- **Le point fixe ne masque pas un défaut au seuil de 100 %** : il exige `== 5` passes et un coût de `0,50 €` (ni plus, ni moins), et une 6ᵉ passe fait échouer l'attente aussitôt.
+
+### Essais négatifs
+
+Sources modifiées localement puis restaurées (`git checkout src/`, `git status` propre) ; rien n'a été commité.
+
+| Défaut introduit | Scénario | Résultat |
+| --- | --- | --- |
+| Seuil trop strict dans les enveloppes (`consomme + estime > limite` → `>=`) | budget | ❌ échoue : `assert 4 == 5` (15 s) |
+| RG-07 : `enveloppe_bloquante` → toujours `None` | budget | ❌ échoue : `délai dépassé (120 s) : toutes les sessions refusées pour budget` (2 min 07 s) |
+| `enveloppe_bloquante` → `None` **et** garde `budget_suffisant` laxiste | budget | ❌ échoue aussitôt : `6 passes lancées pour 0,50 €` (12 s) |
+| RG-12 retirée de `motif_suspension` | CI rouge | ❌ échoue : `PRETE/CreneauLibre/lancement-refuse` apparaît (17 s) |
+
+**L'échec par délai dépassé est acceptable.** Avec l'enveloppe seule neutralisée, la garde `budget_suffisant` de la machine à états refuse encore la 6ᵉ passe : RG-07 n'est pas violée, mais l'ordonnancement ne journalise plus aucun refus. Le point fixe n'est donc jamais atteint, et le scénario échoue de façon déterministe, avec un message qui nomme le fait manquant. Les deux seules contreparties sont la durée (120 s au lieu de quelques secondes) et un message moins direct qu'une assertion. Elles sont mineures (R5) : il n'y a ni faux vert ni instabilité.
+
+### Défauts
+
+| # | Gravité | Description | Reproduction | Attendu | Obtenu |
+| --- | --- | --- | --- | --- | --- |
+| — | — | Aucun défaut bloquant ; D1 corrigé | — | — | — |
+
+### Réserves et suites proposées
+
+- **R1 (prioritaire, avant S-26)** : `ProjetWorkflow` ne crée jamais la session de réparation RG-12 (§ 2.4, étape 5). Défaut préexistant : il faut une correction dédiée, puis étendre le scénario « CI rouge ».
+- **R2** : la jauge de budget d'un projet sans plafond affiche « Budget atteint : lancements suspendus » (interface, préexistant).
+- **R3** : aucun scénario où `main` devient rouge en cours de projet.
+- **R4** : les gardes seules (`ci_main_autorise`, `budget_suffisant`) ne sont pas exercées par le bout en bout ; elles sont couvertes en unitaire.
+- **R5 (mineure)** : quand l'ordonnancement cesse de refuser pour budget, le scénario échoue par délai dépassé (120 s) et non par une assertion explicite ; il pourrait détecter `lancement-refuse` de la garde pour échouer plus tôt.
+- Suites de la PR, inchangées : course à l'approbation du plan (S-22), faux GitHub HTTP, `identifiant_github`.
+
+### Conclusion
+
+Fusionnable : D1 est corrigé sans course, le scénario « budget épuisé » est stable et détecte un seuil trop strict comme trop laxiste, les sept scénarios et le parcours Playwright passent en local et en CI, et les réserves R1 à R5 sont hors périmètre ou mineures (R1 à traiter avant S-26).
