@@ -400,6 +400,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | 2026-12-21 11:17 | Jalon | Claude Code / CLOUD-SECRETS (sur indication du porteur) | commit direct sur `main` | terminée | H01 et H03 levés par le porteur le 2026-12-21 : GitHub Apps, dépôt bac à sable, clé Mistral Studio et jeton Claude disponibles dans CLOUD-SECRETS. OpenRouter et Vibe absents (Vibe exclu tant que H04 n'est pas levé). S-26 débloquée. | [jalons](docs/JALONS-HUMAINS.md) |
 
+### Correction transverse — adaptateur transmis par l'API (S-22, S-26)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-21 18:30 | Correction transverse | Claude Code / CLOUD | branche `session/correction-adaptateur-api` | en cours | Défaut bloquant du pilote S-26 (passe 2) : les routes de planification et d'approbation ne transmettent pas l'adaptateur (défaut `simule`), donc agents simulés par l'API. | [rapport](rapports/correction-adaptateur-api.md) |
+
 ### S-26 — Pilote réel sur le projet jouet
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
