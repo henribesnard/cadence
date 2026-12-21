@@ -357,3 +357,18 @@ async def test_notifications_par_categorie_et_canal(
     assert (await autre.get("/moi/notifications")).json()["abonnements"] == []
     vide = (await admin.put("/moi/notifications", json={"abonnements": []})).json()
     assert vide["abonnements"] == []
+
+
+async def test_sans_plafond_les_budgets_sont_rendus_nuls(
+    admin: httpx.AsyncClient, monde: Monde, pilote: FauxPilote
+) -> None:
+    """Réserve R2 de la recette S-24 : « aucun plafond » est `null`, jamais 0 €, à l'écriture
+    comme à la relecture ; c'est ce que l'interface doit afficher comme tel."""
+    url = f"/projets/{monde.projet}/reglages"
+    lus = (await admin.get(url)).json()
+    sans = {**lus, "budget_total_eur": None, "budget_mensuel_eur": None}
+    reponse = await admin.put(url, json=sans)
+    assert reponse.status_code == 200, reponse.text
+    relus = (await admin.get(url)).json()
+    assert relus["budget_total_eur"] is None
+    assert relus["budget_mensuel_eur"] is None

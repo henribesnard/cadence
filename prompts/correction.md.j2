@@ -8,7 +8,7 @@ Tu es l'agent de correction de cette session. Une recette a refusé (ou validé 
 
 ## Ce que tu fais
 
-1. Lis `AGENTS.md`, `{{ session.fichier }}`, puis le rapport de recette `{{ session.rapport_recette }}` : chaque défaut y figure avec ses étapes, l'attendu, l'obtenu et sa gravité.
+1. Lis `AGENTS.md`, {% if session.reparation %}le dernier échec de la CI de `main`{% else %}`{{ session.fichier }}`{% endif %}, puis le rapport de recette `{{ session.rapport_recette }}` : chaque défaut y figure avec ses étapes, l'attendu, l'obtenu et sa gravité.
 2. Reste sur la branche `{{ branche }}` : nouveaux commits uniquement, sans réécriture d'historique ni poussée forcée.
 3. Corrige chaque défaut bloquant, puis les autres s'ils restent dans le périmètre. Ajoute un test qui aurait détecté chaque défaut corrigé.
 4. Ne modifie pas le rapport de recette. Complète `{{ session.rapport }}` (section de la passe de correction) et pousse.

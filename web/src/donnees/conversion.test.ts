@@ -116,7 +116,8 @@ describe("conversion des réponses de l'API", () => {
       heure_recapitulatif: "07:30",
       cout_engage_eur: 6.2,
       budget_total_eur: 300,
-      budget_mensuel_eur: 0,
+      // Aucun plafond mensuel : `null`, jamais un plafond de 0 € (réserve R2 de la recette S-24).
+      budget_mensuel_eur: null,
       cout_mois_eur: null,
       seuils_alerte_pct: [80, 100],
       recettes_max: 3,

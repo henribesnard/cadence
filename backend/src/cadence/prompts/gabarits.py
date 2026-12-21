@@ -80,14 +80,20 @@ class SessionPrompt(_Contexte):
     fichier_recette: str
     rapport: str
     rapport_recette: str
+    reparation: bool = False
+    """Session de réparation de `main` (RG-12) : pas de fichier de session ni de checklist,
+    le périmètre est de rendre la CI de `main` verte (`spec` § 2.4, étape 5)."""
 
     @classmethod
-    def depuis_branche(cls, numero: str, nom: str, branche: str) -> "SessionPrompt":
+    def depuis_branche(
+        cls, numero: str, nom: str, branche: str, reparation: bool = False
+    ) -> "SessionPrompt":
         """Chemins conventionnels déduits de la branche `session/NN-nom` (`spec` § 2.5)."""
         base = branche.removeprefix("session/")
         return cls(
             numero=numero,
             nom=nom,
+            reparation=reparation,
             fichier=f"sessions/{base}.md",
             fichier_recette=f"sessions/{base}.recette.md",
             rapport=f"rapports/{base}.md",

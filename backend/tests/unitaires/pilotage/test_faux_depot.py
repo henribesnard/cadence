@@ -154,3 +154,15 @@ def test_donnees_controles_du_faux_depot() -> None:
     assert donnees.rapport == ("rapports/01-socle.md", "## Seule section\n")
     assert donnees.modele_rapport == "## Seule section\n"
     assert depot.donnees_controles("session/02-vide", "02").rapport is None
+
+
+def test_fusion_porte_la_ci_de_la_branche_sur_main() -> None:
+    """RG-12 : `main` rouge ne redevient verte qu'à la fusion d'un correctif à CI verte."""
+    depot = FauxDepot()
+    depot.ci_main_verte = False
+    depot.pousser("session/02-autre", "agent", ("src/b.py",), P2, ci_verte=True)
+    depot.fusionner("session/02-autre")
+    assert depot.ci_main_verte is False, "une fusion ordinaire ne répare pas `main`"
+    depot.pousser(B, "agent", ("src/a.py",), P1, ci_verte=True, repare_main=True)
+    depot.fusionner(B)
+    assert depot.ci_main_verte is True

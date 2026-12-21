@@ -67,6 +67,8 @@ class Branche:
     non_verifies_pr: tuple[str, ...] = ()
     contenus: dict[str, str] = field(default_factory=dict)
     """Dernier contenu connu des fichiers poussés avec leur texte (contrôles après passe)."""
+    repare_main: bool = False
+    """La branche porte le correctif d'une CI rouge sur `main` (session de réparation)."""
 
     @property
     def fichiers(self) -> tuple[str, ...]:
@@ -135,12 +137,15 @@ class FauxDepot:
         nb_tests: int | None = None,
         ci_verte: bool = True,
         contenus: Mapping[str, str] | None = None,
+        repare_main: bool = False,
     ) -> Commit:
         """Ajoute un commit sur la branche ; la CI de la tête prend la valeur donnée.
 
         `contenus` : texte de certains des fichiers poussés (lu par les contrôles après passe).
+        `repare_main` : le commit corrige la panne de la CI de `main` (RG-12).
         """
         branche = self.creer_branche(nom)
+        branche.repare_main = branche.repare_main or repare_main
         branche.contenus.update(contenus or {})
         sequence = self._suivant("commit", nom)
         commit = Commit(
@@ -194,6 +199,10 @@ class FauxDepot:
             # Squash : instantané du contenu fusionné, relisible à l'empreinte de la fusion.
             self.instantanes[branche.sha_fusion] = {**self.fichiers_main, **branche.contenus}
             self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
+            # RG-12 : seule la fusion d'un correctif à CI verte rend `main` verte ; une autre
+            # fusion (PR `[PLAN]`, session ordinaire) laisse la panne en place.
+            if branche.repare_main and branche.ci_verte:
+                self.ci_main_verte = True
         return branche.sha_fusion
 
     def ecrire_sur_main(self, chemin: str, contenu: str) -> str:

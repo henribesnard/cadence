@@ -69,6 +69,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
     from cadence.domaine.etats.table import type_prochaine_passe
+    from cadence.domaine.ordonnancement import est_reparation
     from cadence.github.faits import FaitsFusion
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
@@ -127,7 +128,13 @@ class SessionWorkflow:
     @workflow.init
     def __init__(self, entree: EntreeSession) -> None:
         self._entree = entree
-        self._session = Session(entree.numero, etat=entree.etat, recettes_max=entree.recettes_max)
+        self._session = Session(
+            entree.numero,
+            etat=entree.etat,
+            recettes_max=entree.recettes_max,
+            # RG-12 : une session de réparation de `main` reste lançable pendant la suspension.
+            reparation=est_reparation(entree.numero),
+        )
         self._file: list[_Arrivee] = []
         self._reverifier_fusion = False
         self._sha_verifie: str | None = None

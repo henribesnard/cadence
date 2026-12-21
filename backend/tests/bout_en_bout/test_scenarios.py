@@ -17,6 +17,7 @@ from bout_en_bout.pile import REGLAGES_BOUT_EN_BOUT, Pile, attendre, pile_demarr
 from bout_en_bout.verifications import (
     Evenement,
     noms_transitions,
+    numeros_par_id,
     passes_lancees,
     types,
     verifier_fusions,
@@ -264,40 +265,93 @@ def _indice(journal: list[Evenement], type_evenement: str) -> int:
 # --- CI rouge sur main ----------------------------------------------------------------------
 
 
-async def test_ci_rouge_sur_main_suspend_les_lancements(url_base: str) -> None:
+async def test_ci_rouge_sur_main_session_de_reparation(url_base: str) -> None:
+    """RG-12 (`spec` § 2.4, étape 5) : `main` rouge suspend tout lancement, sauf la session
+    de réparation que crée l'Orchestrateur ; sa fusion rend `main` verte, le projet reprend."""
     async with pile_demarree(url_base) as pile:
-        # RG-12 : `main` est rouge avant même l'approbation du plan.
+        # RG-12 : `main` est rouge avant même l'approbation du plan. Le test ne la répare
+        # pas lui-même : c'est la fusion de la session de réparation qui la rend verte.
         pile.depot.ci_main_verte = False
         await pile.creer_projet_jouet()
-        await attendre(lambda: _etat_est(pile, "01", "PRETE"), message="session 01 prête (RG-01)")
-        await asyncio.sleep(TOURS)
-        journal = await pile.journal()
-        assert [e for e in journal if e["type"] == "passe.lancee" and e["session_id"]] == []
-        # L'ordonnancement suspend les lancements (RG-12) : aucun créneau n'est même accordé,
-        # la session 01 n'a fait que passer `PRETE`.
-        assert noms_transitions(journal, await pile.sessions(), "01") == [
-            "PLANIFIEE/DependancesEvaluees/satisfaites"
-        ]
-        assert await pile.etats() == {
-            "01": "PRETE",
-            "02": "PLANIFIEE",
-            "03": "PLANIFIEE",
-            "04": "PLANIFIEE",
-            "05": "PLANIFIEE",
-        }
-
-        # `main` est réparée : le tour de garde suivant relance l'ordonnancement.
-        reparation = datetime.now(UTC)
-        pile.depot.ci_main_verte = True
         journal, sessions = await fin_verifiee(pile)
 
-        assert passes_lancees(journal, sessions) == nominales()
-        premiere = min(
-            datetime.fromisoformat(e["cree_le"])
-            for e in journal
-            if e["type"] == "passe.lancee" and e["session_id"]
+        assert pile.depot.ci_main_verte is True
+        assert passes_lancees(journal, sessions) == {**nominales(), "R1": NOMINAL}
+        [creation] = [e for e in journal if e["type"] == "reparation.creee"]
+        assert creation["donnees"]["session"] == "R1"
+        assert sessions["R1"]["nom"] == "Réparation de la CI de main"
+        assert pile.depot.branche("session/R1-reparation-de-la-ci-de-main").fusionnee
+
+        # Pendant la suspension, seule R1 reçoit des créneaux : aucune passe d'une session
+        # du plan, aucun créneau refusé ni accordé à 01, qui ne fait que passer `PRETE`.
+        par_id = numeros_par_id(sessions)
+        fusion_r1 = next(
+            i
+            for i, e in enumerate(journal)
+            if e["type"] == "session.fusionnee" and par_id[e["session_id"]] == "R1"
         )
-        assert premiere >= reparation
+        assert _indice(journal, "reparation.creee") < fusion_r1
+        avant = journal[:fusion_r1]
+        lancees_avant = {
+            par_id[e["session_id"]]
+            for e in avant
+            if e["type"] == "passe.lancee" and e["session_id"]
+        }
+        assert lancees_avant == {"R1"}
+        assert [
+            e["donnees"]["transition"]
+            for e in avant
+            if e["type"] == "session.transition" and par_id[e["session_id"]] == "01"
+        ] == ["PLANIFIEE/DependancesEvaluees/satisfaites"]
+        assert "lancement-refuse" not in " ".join(noms_transitions(journal, sessions, "01"))
+
+
+async def test_main_devient_rouge_pendant_une_passe(url_base: str) -> None:
+    """R3 de la recette S-24 : `main` devient rouge en cours de projet. La passe déjà en
+    cours se termine normalement ; ensuite, seule la session de réparation part, jusqu'à ce
+    que sa fusion rende `main` verte ; le projet se termine."""
+    scenario = Scenario(etats_en_cours=5)  # chaque passe dure quelques observations
+    async with pile_demarree(url_base, scenario=scenario) as pile:
+        await pile.creer_projet_jouet()
+
+        async def passe_01_en_cours() -> str | None:
+            journal = await pile.journal()
+            terminees = {e["passe_id"] for e in journal if e["type"] == "passe.terminee"}
+            sessions = await pile.sessions()
+            id_01 = sessions["01"]["id"]
+            for e in journal:
+                if e["type"] == "passe.lancee" and e["session_id"] == id_01:
+                    return None if e["passe_id"] in terminees else str(e["passe_id"])
+            return None
+
+        en_cours = await attendre(passe_01_en_cours, message="passe de la session 01 en cours")
+        pile.depot.ci_main_verte = False
+        journal = await pile.journal()
+        assert en_cours not in {e["passe_id"] for e in journal if e["type"] == "passe.terminee"}, (
+            "précondition : `main` doit devenir rouge pendant la passe"
+        )
+
+        journal, sessions = await fin_verifiee(pile)
+
+        assert pile.depot.ci_main_verte is True
+        assert passes_lancees(journal, sessions) == {**nominales(), "R1": NOMINAL}
+        [fin] = [e for e in journal if e["type"] == "passe.terminee" and e["passe_id"] == en_cours]
+        assert fin["donnees"]["etat"] == "TERMINEE"
+        # De la création de R1 à sa fusion, aucune passe d'une session du plan ne part.
+        par_id = numeros_par_id(sessions)
+        creation = _indice(journal, "reparation.creee")
+        fusion_r1 = next(
+            i
+            for i, e in enumerate(journal)
+            if e["type"] == "session.fusionnee" and par_id[e["session_id"]] == "R1"
+        )
+        assert creation < fusion_r1
+        lancees = {
+            par_id[e["session_id"]]
+            for e in journal[creation:fusion_r1]
+            if e["type"] == "passe.lancee" and e["session_id"]
+        }
+        assert lancees == {"R1"}
 
 
 # --- Redémarrage du worker en cours de projet -----------------------------------------------

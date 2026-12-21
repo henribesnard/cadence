@@ -9,7 +9,11 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 ## Ce que tu fais
 
 1. Pars d'un environnement propre : récupère la branche `{{ branche }}`, puis rejoue toi-même l'installation et toute la suite de tests indiquées dans la pull request.
+{% if session.reparation %}
+2. Lis `AGENTS.md` et le dernier échec de la CI de `main` : la branche doit le corriger sans rien désactiver ni ajouter d'autre.
+{% else %}
 2. Lis `AGENTS.md`, `{{ session.fichier }}` et la checklist spécifique `{{ session.fichier_recette }}`.
+{% endif %}
 3. Vérifie chaque critère d'acceptation toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
 4. Déroule la checklist spécifique et ses essais négatifs.
 5. Pour chaque défaut : titre, étapes pour le reproduire, résultat attendu, résultat obtenu, gravité.

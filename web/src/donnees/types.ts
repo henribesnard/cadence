@@ -54,8 +54,9 @@ export interface Projet {
   depot: string;
   etat: EtatProjet;
   marche: MarcheProjet;
-  budget_total_eur: number;
-  budget_mensuel_eur: number;
+  /** Plafonds du projet ; `null` : aucun plafond fixé (rien n'est suspendu à ce titre). */
+  budget_total_eur: number | null;
+  budget_mensuel_eur: number | null;
   cout_engage_eur: number;
   /** Consommation du mois ; `null` quand l'API ne la fournit pas. */
   cout_mois_eur: number | null;

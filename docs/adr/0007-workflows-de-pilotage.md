@@ -91,6 +91,19 @@ Réserve R1 de la recette S-19 : `SessionWorkflow` démarrait `PasseWorkflow` sa
 
 Déterminisme : la suite des commandes d'une passe sans annulation est inchangée ; une passe annulée émet ses activités de nettoyage dans un ordre fixe. Aucune version en production à rejouer (aucun déploiement à ce jour).
 
+### 11. Session de réparation de `main` (RG-12, correction transverse « réparation RG-12 »)
+
+Réserve R1 de la recette S-24 : le domaine calculait `Decision.reparation_requise`, mais `ProjetWorkflow` ne l'exploitait pas ; un `main` rouge suspendait tout, indéfiniment (`spec` § 2.4, étape 5 : « il crée une session de réparation prioritaire »). Décisions :
+
+- **Création par `ProjetWorkflow`, dans un tour d'ordonnancement.** Quand le domaine rend `reparation_requise` (CI de `main` rouge et aucune réparation non finale), le workflow appelle l'activité idempotente `creer_session_reparation` (ligne `session` `PLANIFIEE` et événement `reparation.creee`, dans une transaction, identifiants fixés par le workflow), démarre le `SessionWorkflow` de la nouvelle session exactement comme les autres, puis refait un tour aussitôt. Aucune file ni boucle écrite à la main : la session suit le cycle normal (RG-01, créneau, développement, recette, fusion) sous Temporal.
+- **Numéro `R<n>`** (`domaine.ordonnancement.numero_reparation_suivant`) : les numéros du plan sont « deux chiffres et une lettre facultative » (`MOTIF_NUMERO`), il n'y a donc aucune collision, et le numéro suffit à reconnaître une réparation (`est_reparation`) au redémarrage du projet ou d'une session, sans colonne ni migration. Le drapeau `reparation` de la `Session` du domaine et de `SessionPlan` en découle ; les gardes RG-12 existantes s'appliquent telles quelles.
+- **Zone `**` pour le contrôle du périmètre seulement** (`ZONES_REPARATION`) : la panne peut être n'importe où ; les fichiers interdits restent refusés par leur propre contrôle. L'ordonnancement ne lui prête aucune zone, pour qu'elle ne soit jamais retenue par le recouvrement d'une session active.
+- **Pas de fichier de session** : le plan (`sessions/`) n'est pas modifié. Les gabarits de développement, de recette et de correction donnent, pour une réparation, le périmètre « rendre la CI de `main` verte » au lieu du fichier de session (`SessionPrompt.reparation`).
+- **`main` encore rouge après la fusion** : la réparation est finale, le tour suivant en crée une nouvelle (`R2`…).
+- **Simulation** : la fusion d'une branche du faux dépôt ne rend `main` verte que si elle porte un correctif (`repare_main`, poussé par l'agent simulé d'une session de réparation) et que sa CI est verte.
+
+Déterminisme : un projet dont `main` reste verte émet la même suite de commandes qu'avant. Aucune version en production à rejouer.
+
 ## Conséquences
 
 - `uv run pytest` exige l'infrastructure locale (PostgreSQL, Temporal) et l'accès à `temporal.download` au premier lancement.

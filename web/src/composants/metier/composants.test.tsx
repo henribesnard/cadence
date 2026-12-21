@@ -140,6 +140,29 @@ describe("JaugeBudget", () => {
     const jauge = screen.getByRole("meter", { name: "Ce mois-ci" });
     expect(jauge.getAttribute("aria-valuetext")).toMatch(/Budget atteint\s: lancements suspendus/);
   });
+
+  it("sans plafond : consommation seule, jamais « budget atteint »", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <JaugeBudget libelle="Total du projet" consomme={0.7} plafond={null} />
+      </div>,
+    );
+    expect(screen.queryByRole("meter")).toBeNull();
+    expect(screen.queryByText(/Budget atteint/)).toBeNull();
+    expect(screen.getByText(/aucun plafond/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Aucun plafond fixé : ce budget ne suspend aucun lancement."),
+    ).toBeInTheDocument();
+  });
+
+  it("plafond de 0 € fixé : reste un plafond (budget atteint dès la première dépense)", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <JaugeBudget libelle="Total du projet" consomme={0.7} plafond={0} />
+      </div>,
+    );
+    expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toMatch(/Budget atteint/);
+  });
 });
 
 describe("BarreAvancement", () => {

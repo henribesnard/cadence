@@ -291,3 +291,41 @@ async def test_fusion_en_attente_reverifiee_par_minuterie(
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
     assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+async def test_ci_rouge_sur_main_session_de_reparation(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RG-12 (`spec` § 2.4, étape 5) : `main` rouge → `ProjetWorkflow` crée la session de
+    réparation `R1`, seule lancée ; sa fusion rend `main` verte et le projet reprend."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario())
+    banc.depot.ci_main_verte = False
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "R1": Etat.FUSIONNEE}
+    assert banc.depot.ci_main_verte is True
+    journal = await evenements(fabrique, projet_id)
+    creations = [(n, e.donnees["motif"]) for n, e in journal if e.type == "reparation.creee"]
+    assert creations == [("R1", "RG-12 : CI rouge sur main")]
+    # Seule la réparation part tant que `main` est rouge : la première passe de 01 suit la
+    # fusion de R1, et 01 ne reçoit aucun créneau avant.
+    fusion_r1 = max(
+        i
+        for i, (n, e) in enumerate(journal)
+        if n == "R1" and e.type == "session.transition" and e.donnees["vers"] == "FUSIONNEE"
+    )
+    premiere_01 = min(
+        i for i, (n, e) in enumerate(journal) if n == "01" and e.type == "passe.lancee"
+    )
+    assert fusion_r1 < premiere_01
+    assert "PRETE/CreneauLibre/lancement-refuse" not in transitions(journal)
+    assert transitions(journal, "R1")[:2] == [
+        "PLANIFIEE/DependancesEvaluees/satisfaites",
+        "PRETE/CreneauLibre/lancement",
+    ]
+    branches = [b for b in banc.depot.branches if b.startswith("session/R1-")]
+    assert branches == ["session/R1-reparation-de-la-ci-de-main"]

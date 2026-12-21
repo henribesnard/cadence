@@ -54,8 +54,9 @@ export function versProjet(
     depot: detail.depot,
     etat: detail.etat,
     marche: detail.arret_urgence ? "ARRETE" : detail.pause ? "EN_PAUSE" : "EN_COURS",
-    budget_total_eur: versNombre(reglages?.budget_total_eur) ?? 0,
-    budget_mensuel_eur: versNombre(reglages?.budget_mensuel_eur) ?? 0,
+    // Sans plafond, l'API rend `null` : ne surtout pas le lire comme un plafond de 0 €.
+    budget_total_eur: versNombre(reglages?.budget_total_eur),
+    budget_mensuel_eur: versNombre(reglages?.budget_mensuel_eur),
     cout_engage_eur: versNombre(detail.cout_total_eur) ?? 0,
     // L'API ne publie pas encore la consommation du mois (suite proposée).
     cout_mois_eur: null,

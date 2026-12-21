@@ -8,7 +8,11 @@ Tu es l'agent de développement de cette session. Tu travailles seul, sans perso
 
 ## Ce que tu fais
 
+{% if session.reparation %}
+1. Lis `AGENTS.md`, puis le dernier échec de la CI de `main` (journal des jobs), puis les fichiers à lire en priorité.
+{% else %}
 1. Lis `AGENTS.md`, puis `{{ session.fichier }}` en entier, puis les fichiers à lire en priorité.
+{% endif %}
 2. Travaille sur la branche `{{ branche }}`. Commits petits et explicites ; pas de réécriture d'historique.
 3. Réalise les livrables du fichier de session, avec leurs tests automatisés. Lance toute la suite de tests et les contrôles du dépôt avant de pousser.
 4. Vérifie toi-même chaque critère d'acceptation et note la preuve (commande, test, observation).

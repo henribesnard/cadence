@@ -26,6 +26,19 @@ ETATS_ACTIFS: frozenset[Etat] = frozenset(
 
 _JOKERS = re.compile(r"[*?\[]")
 
+PREFIXE_REPARATION = "R"
+"""Numéro des sessions de réparation de `main` (RG-12) : `R1`, `R2`… Les numéros du plan
+sont « deux chiffres et une lettre minuscule facultative » (`domaine.plan.MOTIF_NUMERO`) :
+aucune collision possible, et le numéro suffit à reconnaître une réparation après reprise."""
+
+ZONES_REPARATION: tuple[str, ...] = ("**",)
+"""Zone déclarée d'une session de réparation, pour le contrôle du périmètre (session 16) :
+la panne de `main` peut être n'importe où. Les fichiers interdits (journal, plan, rapports
+des autres sessions) restent refusés par leur propre contrôle. L'ordonnancement, lui, ne
+lui prête aucune zone : elle passe avant tout le monde (`spec` § 2.4, étape 5)."""
+
+_MOTIF_REPARATION = re.compile(rf"^{PREFIXE_REPARATION}([1-9]\d*)$")
+
 
 @dataclass(frozen=True)
 class SessionPlan:
@@ -182,6 +195,20 @@ def motif_suspension(contexte: ContexteProjet) -> Suspension | None:
     if not contexte.ci_main_verte:
         return Suspension.CI_MAIN_ROUGE
     return None
+
+
+# --- Session de réparation (RG-12) -------------------------------------------------
+
+
+def est_reparation(numero: str) -> bool:
+    """Vrai pour le numéro d'une session de réparation de `main` (`R1`, `R2`…)."""
+    return _MOTIF_REPARATION.match(numero) is not None
+
+
+def numero_reparation_suivant(numeros: Iterable[str]) -> str:
+    """Numéro de la prochaine session de réparation : un de plus que la plus haute existante."""
+    rangs = [int(m.group(1)) for n in numeros if (m := _MOTIF_REPARATION.match(n)) is not None]
+    return f"{PREFIXE_REPARATION}{max(rangs, default=0) + 1}"
 
 
 # --- Boucle complète ----------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { CircleCheck, OctagonX, TriangleExclamationPoint } from "lucide-react";
+import { CircleCheck, CircleSlash, OctagonX, TriangleExclamationPoint } from "lucide-react";
 
 import type { Session } from "@/donnees/types";
 import { niveauBudget, type NiveauBudget } from "@/lib/budget";
@@ -31,7 +31,11 @@ const NIVEAUX: Record<
   },
 };
 
-/** Jauge de budget avec repères de seuils ; dépassement visible au-delà de 100 %. */
+/** Jauge de budget avec repères de seuils ; dépassement visible au-delà de 100 %.
+ *
+ * `plafond` à `null` : aucun plafond fixé. Rien n'est suspendu à ce titre, la jauge n'affiche
+ * que la consommation (ni barre, ni seuils, ni « budget atteint »).
+ */
 export function JaugeBudget({
   libelle,
   consomme,
@@ -41,10 +45,27 @@ export function JaugeBudget({
 }: {
   libelle: string;
   consomme: number;
-  plafond: number;
+  plafond: number | null;
   seuils?: number[];
   className?: string;
 }) {
+  if (plafond === null) {
+    return (
+      <div className={cn("space-y-2", className)}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <p className="text-sm font-medium">{libelle}</p>
+          <p className="chiffres text-sm">
+            <span className="font-semibold">{formaterEuros(consomme)}</span>
+            <span className="text-muted-foreground"> · aucun plafond</span>
+          </p>
+        </div>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <CircleSlash aria-hidden="true" className="size-3.5" />
+          Aucun plafond fixé : ce budget ne suspend aucun lancement.
+        </p>
+      </div>
+    );
+  }
   const niveau = niveauBudget(consomme, plafond, seuils);
   const n = NIVEAUX[niveau];
   const Icone = n.icone;

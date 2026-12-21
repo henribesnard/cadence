@@ -52,7 +52,7 @@ describe("scénarios de données", () => {
     expect(jeu.sessions).toHaveLength(200);
     expect(() => cheminCritique(jeu.sessions)).not.toThrow();
     const p = jeu.projets[0]!;
-    expect(p.cout_engage_eur).toBeGreaterThan(p.budget_total_eur);
+    expect(p.cout_engage_eur).toBeGreaterThan(p.budget_total_eur ?? Infinity);
     const actives = jeu.sessions.filter(
       (s) => s.etat === "EN_DEVELOPPEMENT" || s.etat === "EN_RECETTE",
     );

@@ -29,6 +29,14 @@ session et les seuils franchis pour la première fois. Le coût estimé d'une pa
 reste engagé jusqu'à sa fin (son coût réel est alors en base). Chaque seuil nouvellement
 franchi est journalisé (`budget.seuil_franchi`) puis escaladé une seule fois (catégorie
 Budget, envoi immédiat) ; la suspension à 100 % découle des enveloppes, pas de l'escalade.
+
+Réparation de `main` (RG-12, `spec` § 2.4 étape 5) : quand la CI de `main` est rouge et
+qu'aucune session de réparation n'est en cours (`Decision.reparation_requise`, calculé par
+le domaine), le workflow crée en base une session `R<n>` (activité idempotente
+`creer_session_reparation`, événement `reparation.creee`) et démarre son `SessionWorkflow`
+comme celui de toute autre session. Seule lançable pendant la suspension, elle suit le
+cycle normal (développement, recette, fusion) ; si `main` reste rouge après sa fusion, le
+tour suivant en crée une autre (ADR 0007 § 11).
 """
 
 import asyncio
@@ -52,7 +60,16 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
     from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
     from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
-    from cadence.domaine.ordonnancement import ContexteProjet, SessionPlan, ordonnancer
+    from cadence.domaine.ordonnancement import (
+        ZONES_REPARATION,
+        ContexteProjet,
+        Decision,
+        SessionPlan,
+        Suspension,
+        est_reparation,
+        numero_reparation_suivant,
+        ordonnancer,
+    )
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
@@ -62,6 +79,7 @@ with workflow.unsafe.imports_passed_through():
         ACTEUR_ORCHESTRATEUR,
         BilanProjet,
         ContexteChoix,
+        CreationReparation,
         DecisionConsignee,
         DemandeEscalade,
         EcritureEvenement,
@@ -79,6 +97,10 @@ with workflow.unsafe.imports_passed_through():
         SessionPlanifiee,
         VueSession,
     )
+
+
+NOM_REPARATION = "Réparation de la CI de main"
+"""Nom des sessions de réparation (RG-12) ; la branche devient `session/R<n>-reparation-…`."""
 
 
 @workflow.defn(name="ProjetWorkflow")
@@ -222,7 +244,7 @@ class ProjetWorkflow:
                 await self._relire_jalons()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
             # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
-            self._change = await self._tour(self._handles)
+            self._change = await self._tour()
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
             with contextlib.suppress(TimeoutError):
                 await workflow.wait_condition(
@@ -246,10 +268,51 @@ class ProjetWorkflow:
         )
         return bilan
 
-    async def _tour(self, handles: dict[str, Any]) -> bool:
+    async def _creer_reparation(self, decision: Decision) -> None:
+        """RG-12 : crée la session de réparation de `main` et démarre son workflow.
+
+        Elle n'a ni dépendance ni zone déclarée : le tour suivant la rend `PRETE` puis lui
+        accorde un créneau, seule lançable tant que `main` est rouge.
+        """
+        entree = self._entree
+        session = SessionPlanifiee(numero=numero_reparation_suivant(self._plan), nom=NOM_REPARATION)
+        self._sequence += 1
+        session_id = nouvel_id(self._sequence)
+        self._sequence += 1
+        await workflow.execute_activity(
+            "creer_session_reparation",
+            CreationReparation(
+                session_id=session_id,
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                numero=session.numero,
+                nom=session.nom,
+                evenement=EcritureEvenement(
+                    id=nouvel_id(self._sequence),
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    type="reparation.creee",
+                    acteur=ACTEUR_ORCHESTRATEUR,
+                    horodatage=workflow.now(),
+                    donnees={
+                        "session": session.numero,
+                        "motif": (decision.suspension or Suspension.CI_MAIN_ROUGE).value,
+                    },
+                    session_numero=session.numero,
+                ),
+            ),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        self._plan[session.numero] = session
+        self._vues[session.numero] = VueSession(session.numero, session.etat, False)
+        await self._demarrer_session(session)
+
+    async def _tour(self) -> bool:
         """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale.
 
-        Rend `True` s'il faut refaire un tour aussitôt (session à estimer).
+        Rend `True` s'il faut refaire un tour aussitôt (session à estimer, session de
+        réparation tout juste créée).
         """
         entree = self._entree
         ci_main_verte: bool = await workflow.execute_activity(
@@ -276,6 +339,9 @@ class ProjetWorkflow:
         decision = ordonnancer(
             [self._session_plan(n, budget) for n in sorted(self._plan)], contexte
         )
+        if decision.reparation_requise:
+            await self._creer_reparation(decision)
+            return True
         if decision.budget_insuffisant:
             await self._journaliser(
                 "budget.lancements_refuses",
@@ -297,7 +363,7 @@ class ProjetWorkflow:
                 jalons_leves=(plan.jalons_leves,),
             )
             self._en_attente.add(numero)
-            await handles[numero].signal("dependances_evaluees", faits)
+            await self._handles[numero].signal("dependances_evaluees", faits)
         for numero in decision.lancements:
             if numero in self._en_attente:
                 continue
@@ -323,7 +389,7 @@ class ProjetWorkflow:
             enveloppes = reserver(enveloppes, acces, estime)
             self._engagements[numero] = (acces, estime)
             self._en_attente.add(numero)
-            await handles[numero].signal("creneau_libre", creneau)
+            await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
 
     async def _demarrer_session(self, session: SessionPlanifiee) -> None:
@@ -346,7 +412,7 @@ class ProjetWorkflow:
                 projet_workflow_id=workflow.info().workflow_id,
                 etat=session.etat,
                 recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
-                zones=session.fichiers,
+                zones=ZONES_REPARATION if est_reparation(session.numero) else session.fichiers,
             ),
             id=id_session(entree.projet_id, session.numero),
         )
@@ -552,6 +618,7 @@ class ProjetWorkflow:
             jalons_leves=plan.jalons_leves,
             fichiers=plan.fichiers,
             passe_en_cours=vue.passe_en_cours or creneau_accorde,
+            reparation=est_reparation(numero),
             cout_estime_passe_eur=estimation.montant_eur if estimation is not None else None,
             acces=budget.acces_des_sessions.get(numero),
         )
