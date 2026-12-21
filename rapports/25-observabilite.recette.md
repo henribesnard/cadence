@@ -125,3 +125,89 @@ Session de correction sur la même branche :
 ### Conclusion
 
 Non fusionnable : la session est solide et respecte « Ne pas réinventer », mais le livrable « masquage des secrets » laisse fuir le jeton du webhook Slack ou Teams dans les journaux au niveau `DEBUG` (D1).
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/25-observabilite.recette.md` |
+| Type | Recette n° 2 (de la correction n° 1) |
+| Date | 2026-12-21 |
+| Agent | Claude Code (cloud), qui n'a ni développé ni corrigé la session |
+| Environnement | `CLOUD` (Docker requis) |
+| Secrets utilisés | aucun (valeurs factices) |
+| Branche | `session/25-observabilite` |
+| PR | #28 |
+| Commit recetté | `fcdb81d` (dernier commit de la PR ; correction `c0ce999`, `598c8fc`, `18a4870`, intégration de `main` `1d9fc7c`) |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la session
+
+Recette VALIDÉE AVEC RÉSERVES : D1 à D5 sont corrigés et vérifiés ; il reste deux réserves mineures.
+
+### Commandes rejouées
+
+```bash
+git fetch origin && git checkout session/25-observabilite && git pull        # fcdb81d
+cd backend && uv sync --frozen && make infra-up && make migrer
+promtool check rules infra/prometheus/alertes.yml                            # SUCCESS: 5 rules
+promtool test rules infra/prometheus/alertes.test.yml                        # SUCCESS
+uv run pytest tests/unitaires --no-cov                                       # 1 289 réussis
+uv run pytest tests/integration/api/test_metriques.py tests/integration/api/test_indicateurs.py \
+  tests/integration/pilotage/test_traces.py tests/integration/pilotage/test_notifications_canaux.py --no-cov
+                                                                             # tous réussis
+uv run python -I <essai D1 de la recette>   # vrais envois HTTP, niveau DEBUG (voir ci-dessous)
+```
+
+CI sur `fcdb81d` : 7/7 verts. La limite d'environnement de la recette n° 1 demeure : les essais qui utilisent le serveur Temporal à temps simulé échouent dans ce conteneur. Ainsi, `test_controles.py` donne 3 échecs sur 3 sur `main` contre 2 sur 3 sur la branche. La référence est donc le job `integration` de la CI, vert.
+
+### Vérification des corrections
+
+| Défaut | Résultat | Preuve |
+| --- | --- | --- |
+| D1 (bloquant) : jeton de webhook en clair en `DEBUG` | ✅ corrigé | **Vrais envois HTTP** par `CanalApprise` vers `hooks.slack.com`, un flux Teams Workflows (`…logic.azure.com…&sig=`) et `ntfy.sh` (réponses 404 et 401 avec des jetons factices). Configuration chargée par `charger_configuration`, `configurer_journaux(configuration.valeurs_secretes(), "DEBUG")`. (a) Réglage par défaut : `urllib3`, `requests`, `apprise`, `httpx` et `httpcore` restent au niveau `INFO`, et aucune ligne d'adresse n'est écrite. (b) Ces journaux forcés en `DEBUG` : `"POST [valeur masquée] HTTP/1.1"`, `Slack POST URL: [valeur masquée]`. Aucune fuite sur les 6 cas, ni dans les exceptions. Test ajouté : `test_journaux_debug.py` (vrai serveur HTTP local), rejoué. Réalisé sans code maison : `parties_secretes` découpe l'adresse avec `urllib.parse`, puis le masquage existant de S-07 s'applique. |
+| D2 : issue GitHub en double | ✅ | `DepotGitHub.ouvrir_issue_escalade` cherche d'abord une issue (étiquette d'escalade, tous états) qui porte la marque et la rend si elle existe ; faux dépôt aligné. Tests `test_client.py` et `test_notifications_canaux.py` rejoués. |
+| D3 : série de battement orpheline | ✅ | Série étiquetée `passe_id` ; l'alerte ne vaut que si `cadence_passe_en_cours{passe_id}` (lu en base par l'API) vaut 1, avec `max by (passe_id)` sur l'ensemble des workers ; séries oubliées après 24 h. `alertes.test.yml` couvre une passe orpheline (p4) sans alerte ; test d'intégration rejoué. |
+| D4 : références fausses | ✅ | `alertes.yml` cite `backend/tests/integration/api/test_metriques.py` ; la règle `…:taux1h` est bien nommée ; le commentaire de `test_routes_protegees.py` est corrigé. |
+| D5 : corrélation des échecs et secrets courts | ✅ | L'intercepteur écrit « Activité en échec » dans le contexte de corrélation (session, passe, trace) avec l'exception masquée (test `test_journaux.py`) ; `CADENCE_METRIQUES_JETON` exige 32 caractères (`test_config.py`). |
+
+**Modification de l'essai S-16 `test_controles.py` (18a4870)** : le test attend désormais, au plus `DELAI_MAX`, qu'un courriel ait été envoyé avant d'arrêter le workflow. Les assertions restent toutes en place, dont `assert banc.notifieur.courriels` et l'absence du secret dans les courriels. Si aucun courriel ne part, l'attente échoue (`TimeoutError`). L'essai n'est donc pas affaibli : la modification supprime une course entre l'arrêt du workflow et l'envoi immédiat.
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | 07 et 09. |
+| Périmètre respecté | ✅ | Correction limitée à D1 à D5 et à l'essai S-16 ci-dessus ; `main` intégrée (S-22). |
+| CI verte, tests rejoués | ✅ | CI 7/7 ; voir les commandes ci-dessus et la limite d'environnement. |
+| Aucun test désactivé | ✅ | Aucun test supprimé ni ignoré. |
+| Aucun secret | ✅ | gitleaks vert ; valeurs factices seulement. |
+| Aucune donnée réelle, aucun document de licence non confirmée | ✅ | |
+| Éléments « non vérifié » listés | ✅ | Inchangés (remise réelle sur des webhooks valides, issue réelle, export OTLP). |
+| Journal de `ROADMAP.md` complet ; la PR ne modifie ni `ROADMAP.md` ni le bloc d'état du `README.md` | ✅ | Passes 1 et 2 consignées. |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| `organisation_id` / `docs/DESIGN.md` | ✅ | Aucune nouvelle table ; aucun écran modifié par la correction. |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Déclencher chaque alerte | oui | ✅ | promtool (déclenchement, non-déclenchement, passe orpheline) et test d'intégration depuis l'état réel, rejoués. |
+| 2 | Journaux d'une exécution : corrélation et absence de secret | oui | ✅ | Essai sur vrai Temporal de la recette n° 1 (corrélation) ; D1 rejoué avec de vrais envois en `DEBUG` : aucune fuite. |
+| 3 | Critères d'acceptation de la session | oui | ✅ | Les quatre critères tiennent (voir la recette n° 1) ; CI verte sur `fcdb81d`. |
+
+Règle « Ne pas réinventer » : toujours respectée. La correction n'ajoute que de la configuration (`logging` standard, `urllib.parse`) et une expression PromQL.
+
+### Réserves et suites proposées
+
+- **R1** (mineur) : `parties_secretes` déclare secrète chaque valeur de paramètre de l'adresse, y compris des valeurs publiques d'au moins 8 caractères. Avec Teams, `api-version=2016-06-01` et `/triggers/manual/run` seraient masqués partout où ils apparaissent (journaux, courriels, fichiers de décision). C'est sans risque, mais le masquage peut prendre de l'ampleur : ne retenir que `sig` et les valeurs longues.
+- **R2** (mineur) : l'intercepteur écrit un `WARNING` pour toute activité en échec, y compris les refus métier attendus et les reprises ordinaires. Envisager le niveau `INFO` pour les erreurs `non_retryable` attendues.
+- Suites de la PR maintenues : Prometheus, Alertmanager, cible `up` et OTLP (S-27) ; essais réels des canaux (S-26) ; métriques natives du SDK Temporal ; `tornado`.
+
+### Prochaine étape
+
+Fusion de la PR #28 par l'agent de recette (squash), puis mise à jour de `ROADMAP.md` et du `README.md` sur `main`.
+
+### Conclusion
+
+Fusionnable : le défaut bloquant D1 est corrigé et vérifié par de vrais envois en `DEBUG`, D2 à D5 sont corrigés, la CI est verte, et seules deux réserves mineures subsistent.
