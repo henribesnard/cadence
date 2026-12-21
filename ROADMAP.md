@@ -85,7 +85,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
-| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | 🟡 En recette | #30 |
+| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #30 |
 
 ## Phase F — Mise en service (sessions 24 à 28)
 
@@ -348,7 +348,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | 09dcf7f, bde6676, 22a6688, 1993616, #30 | terminée | Poussée sur `main` touchant `spec/` détectée (webhook `push`, repli par comparaison du dossier), spécification enregistrée et planification relancée par signal-with-start ; passe différentielle dans `PlanificationWorkflow` (une seule proposition à jour si la spécification change encore, `continue_as_new`). Différentiel déterministe (ajoutées, modifiées, abandonnées) : session fusionnée intouchable (plan invalide, import qui l'ignore). Sessions en cours concernées `BLOQUEE` jusqu'à la validation via `ProjetWorkflow`, puis reprises, abandonnées ou démarrées ; option de rejet du plan. Migration 0010, ADR 0021, section « Changements par rapport au plan en vigueur ». CI 7/7 ; H01/H03 non levés. | [rapport](rapports/23-changement-specification.md) |
-| 1 | 2026-12-21 05:09 | Recette n° 1 | Claude Code / CLOUD | #30 | en cours | Recette ouverte. | [rapport](rapports/23-changement-specification.recette.md) |
+| 1 | 2026-12-21 05:09 | Recette n° 1 | Claude Code / CLOUD | #30 (1993616), 88d9df6 | VALIDÉE AVEC RÉSERVES | Rejoué sur un vrai Temporal (compose), 5/5 : scénario mi-parcours (03 modifiée et 04 abandonnée → `BLOQUEE`, puis reprise, abandon et 05 ajoutée ; 01 fusionnée intouchée), plan modifiant une session fusionnée refusé, une seule proposition à jour si la spécification change deux fois (dont v2 + v3 avant toute proposition, essai de la recette), rejet du plan. Briques Temporal, S-05, S-14 et S-22 réutilisées ; Alembic 0009 → 0010, tête unique. Backend 1556 (30 essais Docker non constructibles en local, verts en CI), Vitest 122, Playwright 67 ; CI 8/8. Réserves : R1 la déclaration par l'API ne relance pas la planification ; R2 mise en attente aussi des sessions non commencées ; R3 course `plan_modifie` en fin de projet. | [rapport](rapports/23-changement-specification.recette.md) |
+| — | 2026-12-21 08:28 | Fusion | Claude Code / CLOUD (agent de recette) | #30 → bec40f5 (squash) | fusionnée | PR #30 fusionnée ; phase E terminée. Aucune session ne dépend directement de 23 ; 26 attend H01 et H03. Suites : R1 à R3 ; suites de la PR (réconciliation périodique de la spécification, fermeture de la PR `[PLAN]` remplacée, reprise d'une session en attente par sa propre escalade). | [rapport](rapports/23-changement-specification.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
