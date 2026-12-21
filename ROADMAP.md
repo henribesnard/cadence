@@ -93,7 +93,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | 🟠 En correction | #29 |
+| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | 🔵 En cours | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | 🟡 En recette | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
