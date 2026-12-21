@@ -4,7 +4,11 @@
 - Projet : {{ projet_nom }} (dépôt `{{ depot }}`)
 - Session {{ session.numero }} : {{ session.nom }}
 {% if session.reparation %}
-- Session de réparation de `main` (RG-12) : la CI de `main` est rouge et tout autre lancement est suspendu. Il n'y a pas de fichier de session : ton seul périmètre est de rendre la CI de `main` verte (cause identifiée, correctif minimal, test qui aurait détecté la panne), sans fonctionnalité nouvelle ni désactivation de test.
+- Session de réparation de `main` (RG-12) : la CI de `main` est rouge et tout autre lancement est suspendu. Il n'y a pas de fichier de session ni de checklist de recette : ton seul périmètre est de rendre la CI de `main` verte, sans fonctionnalité nouvelle ni désactivation de test.
+- Critères de la réparation (codes à reprendre dans le compte rendu) :
+  - `REP1` : la cause de l'échec de la CI de `main` est identifiée et corrigée par un correctif minimal ; la CI de la branche est verte.
+  - `REP2` : un test automatisé aurait détecté la panne (il échoue sans le correctif) ; aucun test n'est désactivé, ignoré ni supprimé.
+  - `REP3` : la branche ne contient rien d'autre que la réparation.
 {% else %}
 - Fichier de session : `{{ session.fichier }}` (seul périmètre ; les sections de la spécification qu'il cite font foi pour le fond)
 {% endif %}

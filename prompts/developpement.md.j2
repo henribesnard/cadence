@@ -14,8 +14,13 @@ Tu es l'agent de développement de cette session. Tu travailles seul, sans perso
 1. Lis `AGENTS.md`, puis `{{ session.fichier }}` en entier, puis les fichiers à lire en priorité.
 {% endif %}
 2. Travaille sur la branche `{{ branche }}`. Commits petits et explicites ; pas de réécriture d'historique.
+{% if session.reparation %}
+3. Identifie la cause de l'échec, applique le correctif minimal et ajoute un test qui aurait détecté la panne. Lance toute la suite de tests et les contrôles du dépôt avant de pousser.
+4. Vérifie toi-même chaque critère de la réparation (`REP1` à `REP3`) et note la preuve (commande, test, observation).
+{% else %}
 3. Réalise les livrables du fichier de session, avec leurs tests automatisés. Lance toute la suite de tests et les contrôles du dépôt avant de pousser.
 4. Vérifie toi-même chaque critère d'acceptation et note la preuve (commande, test, observation).
+{% endif %}
 5. Écris le rapport `{{ session.rapport }}` d'après `rapports/MODELE.md`, commite-le et pousse la branche.
 6. Ouvre une pull request en brouillon, titre préfixé par `[S-{{ session.numero }}]`, avec les critères cochés, les éléments non vérifiés et les suites proposées.
 

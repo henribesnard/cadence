@@ -2,7 +2,7 @@
 ## Règles communes
 
 1. Lis d'abord `AGENTS.md` à la racine du dépôt : il fait foi pour tout ce qui suit.
-2. Périmètre : ne fais que ce que décrit {{ "le fichier de session" if session is defined else "cette demande" }}. Ce qui dépasse va dans « Suites proposées » de la PR.
+2. Périmètre : ne fais que ce que décrit {{ ("la réparation de la CI de `main`" if session.reparation else "le fichier de session") if session is defined else "cette demande" }}. Ce qui dépasse va dans « Suites proposées » de la PR.
 3. Langue : documentation, messages de commit, PR et textes visibles en {{ langue }}. Identifiants de code en anglais, sauf les termes métier du projet.
 4. Secrets : n'écris jamais la valeur d'un secret dans le dépôt, les journaux, la PR ou un commentaire. Seuls les noms de variables apparaissent.{% if secrets %} Noms disponibles pour cette passe : {{ secrets | join(", ") }}.{% else %} Aucun secret n'est disponible pour cette passe.{% endif %}
 

@@ -26,7 +26,7 @@ Règles du bloc :
 
 - `type_passe` vaut `"{{ type_passe }}"`.
 - `etat` vaut `"terminée"` ou `"bloquée"`. Une passe `bloquée` déclare au moins un besoin humain.
-- `criteres` : un objet par critère d'acceptation, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).
+- `criteres` : un objet par {{ "critère de la réparation (`REP1` à `REP3`)" if session is defined and session.reparation else "critère d'acceptation" }}, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).
 - `non_verifie` : liste de textes, ce qui n'a pas pu être vérifié à la source ou par un test.
 - `besoins_humains` : objets avec `categorie` (`"DECISION_PRODUIT"`, `"SECRET_OU_ACCES"`, `"CHOIX_TECHNIQUE"`, `"SECURITE"` ou `"TECHNIQUE"`), `question`, `options` (2 à 4 textes, chacun avec sa conséquence) et `recommandation`.
 {% if type_passe == "recette" %}
