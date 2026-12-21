@@ -7,3 +7,5 @@ captures
 *.tsbuildinfo
 dist-api
 e2e-api/.auth
+dist-bout-en-bout
+e2e-bout-en-bout/.auth

@@ -119,7 +119,8 @@ jobs:
       - run: make migrer
       # Rapport JUnit publié en artefact `junit` : la convention que lisent les contrôles
       # après passe (RG-08) dans les dépôts pilotés par Cadence.
-      - run: uv run pytest --junitxml=junit/backend.xml
+      # Les scénarios de bout en bout (session 24) ont leur propre job, `bout-en-bout`.
+      - run: uv run pytest --ignore=tests/bout_en_bout --junitxml=junit/backend.xml
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
       # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
@@ -139,6 +140,91 @@ jobs:
           name: junit
           path: backend/junit/
           retention-days: 90
+      - name: Journaux des services (en cas d'échec)
+        if: failure()
+        run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
+      - run: make infra-down
+        if: always()
+
+  bout-en-bout:
+    # Session 24 : projet jouet de 5 sessions sur toute la pile réelle (API, workflows Temporal,
+    # worker de production, faux dépôt, runner et proxy de sortie, interface), agents simulés.
+    # Objectif de durée : moins de 15 minutes ; la durée mesurée est écrite dans le résumé.
+    name: bout-en-bout (scénarios simulés sur la pile complète, parcours de l'interface)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Démarrer le chronomètre
+        working-directory: .
+        run: echo "DEBUT_BOUT_EN_BOUT=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          working-directory: backend
+      - run: uv sync --frozen
+      # Contrôles après passe du worker de production (session 16) : mêmes binaires et mêmes
+      # sommes de contrôle que le job `integration`.
+      - name: Installer gitleaks et osv-scanner
+        run: |
+          outils="$RUNNER_TEMP/outils"
+          mkdir -p "$outils"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$outils" gitleaks
+          curl -sSfL -o "$outils/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $outils/osv-scanner" | sha256sum --check --strict
+          chmod +x "$outils/osv-scanner"
+          echo "$outils" >> "$GITHUB_PATH"
+      - run: make infra-up
+      # Image de passe du runner (scénario nominal) et image du proxy de sortie.
+      - name: Construire l'image de passe et tirer celle du proxy
+        run: |
+          docker build --quiet --tag cadence-passe-python:test ../infra/images/passe-python
+          docker pull --quiet "$(uv run python -c 'from cadence.bac_a_sable.configuration import IMAGE_PROXY; print(IMAGE_PROXY)')"
+      - name: Scénarios de bout en bout (pytest)
+        run: uv run pytest tests/bout_en_bout --no-cov --junitxml=junit/bout-en-bout.xml
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - name: Installer Chromium pour Playwright
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: web
+      - name: Parcours de l'interface pendant le scénario (Playwright)
+        run: pnpm test:e2e:bout-en-bout
+        working-directory: web
+        env:
+          CI: "true"
+      - name: Durée du job
+        if: always()
+        working-directory: .
+        run: |
+          duree=$(( $(date +%s) - DEBUT_BOUT_EN_BOUT ))
+          message="Durée du job bout-en-bout : $((duree / 60)) min $((duree % 60)) s (objectif : moins de 15 min)."
+          echo "$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+      - name: Joindre les captures, le rapport Playwright et le rapport JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bout-en-bout
+          path: |
+            backend/junit/bout-en-bout.xml
+            web/captures/bout-en-bout/
+            web/playwright-report/
+          retention-days: 14
       - name: Journaux des services (en cas d'échec)
         if: failure()
         run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
