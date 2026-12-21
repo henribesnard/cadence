@@ -405,6 +405,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-21 18:30 | Correction transverse | Claude Code / CLOUD | c2a47df, 21a8233, b90624b, bf289b4, 7013182, #34 | terminée | Source des agents : catalogue de l'organisation (spec § 3.5, ADR 0018 § 9), transmis par les routes de planification et d'approbation et par le webhook de la spécification (même défaut) ; plus aucun défaut `simule` dans les entrées des workflows, essais en `simule` explicite. Contre-épreuve API → Temporal avec catalogue réel : aucun `simule-*` ; 11 essais en échec avec l'ancien code. Inventaire : worker, `cadence-demo`, `reglages` en suites. CI 8/8. Recette à lancer sur #34. Clôturée à 19:26. | [rapport](rapports/correction-adaptateur-api.md) |
+| 1 | 2026-12-21 19:40 | Recette n° 1 | Claude Code / CLOUD | #34 | en cours | Recette de la PR #34 ouverte. | [rapport](rapports/correction-adaptateur-api.recette.md) |
 
 ### S-26 — Pilote réel sur le projet jouet
 
