@@ -190,9 +190,9 @@ Le journal du projet montre `modele.choisi` avec `adaptateur: simule`. Le seul c
 
 Les indicateurs (coût par session, taux de validation en première recette, durées, escalades, incidents) et les recommandations de réglage par défaut ne sont pas mesurables : aucun agent réel n'a tourné.
 
-## Livrable de configuration de cette passe
+## Tarifs Mistral relevés (grille du pilote, hors dépôt)
 
-- `config/grille-tarifaire.yaml` : tarifs Mistral relevés à la source, avec date et sources en commentaire. Le chargeur refuse les champs inconnus (`extra="forbid"`), d'où les commentaires.
+Les tarifs sont inscrits dans une grille **hors dépôt**, désignée par `CADENCE_GRILLE_TARIFAIRE`, avec date et sources en commentaire : le chargeur refuse les champs inconnus (`extra="forbid"`). Ils ne sont pas dans `config/grille-tarifaire.yaml`, car le test `tests/unitaires/test_grille_tarifaire.py::test_grille_du_depot_valide_et_sans_tarif_invente` exige que la grille du dépôt ne contienne que des agents simulés. Un premier essai dans le dépôt l'a fait échouer. Le modifier serait un changement de code, hors périmètre ; voir la suite n° 6.
 
 | Modèle (identifiant de l'API) | Entrée $/M | Sortie $/M | Entrée €/M | Sortie €/M |
 | --- | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 1
 3. **Les agents ne peuvent pas créer la CI** : les Apps n'ont pas la permission `workflows` (`docs/GITHUB-APPS.md`), et GitHub refuse à une App toute écriture sous `.github/workflows/`. Choisir entre une CI posée par le porteur avant la planification (à documenter) et la permission `workflows` pour l'App « Agents » (à évaluer pour la sécurité).
 4. **Modèle simulé en production** : quand le dépôt réel est actif, l'adaptateur `simule` écrit dans `FauxDepot`, alors que les activités lisent GitHub. Il faudrait refuser `simule` dès que `github_actif` est vrai.
 5. **Passe simulée facturée** : la passe simulée (0,10 €) est imputée au budget réel du projet.
-6. **Grille tarifaire** : sans champ de source ni de taux de change, ces informations ne vivent qu'en commentaires. Prévoir des champs `source` et `taux` si le porteur veut les voir dans l'interface.
+6. **Grille tarifaire** : (a) décider où vit la grille réelle (dans le dépôt, avec un test qui admet les tarifs relevés à la source, ou hors dépôt seulement) ; (b) sans champ de source ni de taux de change, ces informations ne vivent qu'en commentaires. Prévoir des champs `source` et `taux`.
 7. **Port PostgreSQL de développement** : changer `CADENCE_DEV_POSTGRES_PORT` impose de réécrire `CADENCE_DATABASE_URL` à la main (déjà noté dans `.env.example`, mais facile à oublier).
 
 ## Prochaine étape
