@@ -95,7 +95,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | --- | --- | --- | --- | --- | --- | --- |
 | 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #28 |
-| 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | 🔵 En cours | |
+| 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⏸ Bloquée (routes `/app/*` de l'API GitHub refusées par le proxy de l'environnement cloud ; reprise en `POSTE` ou `HÔTE`) | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 
@@ -404,4 +404,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-21 11:17 | Développement (exploitation) | Claude Code / CLOUD-SECRETS | — | en cours | Pilote réel du projet jouet de S-24 sur le dépôt bac à sable, Mistral (Studio) et Claude (abonnement), plafond de dépense 15 €. | rapports/26-pilote-reel.md |
+| 1 | 2026-12-21 11:17 | Développement (exploitation) | Claude Code / CLOUD-SECRETS | f90112f (branche `session/26-pilote-reel`, sans PR) | bloquée | Pile prête et vérifiée (Docker, PostgreSQL, Temporal, migrations, gitleaks et osv-scanner aux sommes de la CI ; jeton Claude valide). Bloquée : le proxy de l'environnement cloud refuse les routes `/app/*` de l'API GitHub, donc aucun jeton pour les deux Apps ; un secret réseau masque la clé Mistral Studio (le porteur le supprime). Décisions du porteur : aucun contournement, reprise en `POSTE` ou `HÔTE`, `mistral-small-4` et `mistral-large-4` au taux BCE (tarifs convertis dans le rapport). Aucune dépense hors un essai Claude. Clôturée le 21/12 à 13:30. | [rapport](rapports/26-pilote-reel.md) |
