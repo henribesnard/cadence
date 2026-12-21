@@ -56,6 +56,7 @@ from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     AnnulationEscalade,
     CloturePasse,
     DecisionConsignee,
@@ -258,6 +259,8 @@ class PiloteE2E(FauxPilote):
                     etat="ECHEC",
                     fin=maintenant,
                     motif_echec="passe arrêtée : session abandonnée",
+                    # Données de démonstration : passes menées par l'agent simulé.
+                    adaptateur=ADAPTATEUR_SIMULE,
                 )
             )
         await persistance.enregistrer_transition(

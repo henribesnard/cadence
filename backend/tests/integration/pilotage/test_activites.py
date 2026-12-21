@@ -23,6 +23,7 @@ from cadence.pilotage.activites import (
     DonneeIntrouvable,
 )
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     CloturePasse,
     DemandeFusion,
     DemandePrompt,
@@ -90,7 +91,16 @@ async def test_erreurs_non_relancables(fabrique: async_sessionmaker[AsyncSession
         )
     with pytest.raises(DonneeIntrouvable):
         await activites.clore_passe(
-            CloturePasse(uuid7(), projet, org, "01", uuid7(), "TERMINEE", MAINTENANT)
+            CloturePasse(
+                uuid7(),
+                projet,
+                org,
+                "01",
+                uuid7(),
+                "TERMINEE",
+                MAINTENANT,
+                adaptateur=ADAPTATEUR_SIMULE,
+            )
         )
     with pytest.raises(DonneeIntrouvable):
         await ActivitesAgent({}).demarrer_passe(

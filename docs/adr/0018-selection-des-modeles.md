@@ -112,6 +112,15 @@ Chaque lancement journalise un événement `modele.choisi` : modèle, adaptateur
 
 Faire passer une référence à un agent réel demande un dépôt bac à sable où il pousse (H01) et des identifiants de test (H03). Ce n'est donc pas livré ici ; c'est une suite.
 
+### 9. Source des agents transmise par l'API — correction transverse « adaptateur de l'API »
+
+Défaut trouvé par le pilote réel S-26 (passe 2) : les routes `POST /projets/{id}/planification` et `POST /projets/{id}/plan/approuver` ne renseignaient pas l'adaptateur. La valeur par défaut `simule` des entrées des workflows s'appliquait donc : tout projet mené par l'API choisissait ses agents dans le catalogue simulé (`simule-planificateur`, etc.), même avec un catalogue réel déclaré.
+
+- **Source retenue** : le **catalogue de l'organisation** (table `agent`), seule source que la spécification prévoit en production (§ 3.5 : `simule` est réservé aux tests). Il n'y a pas de choix par projet : les accès déclarés du projet filtrent déjà ce catalogue (§ 5, 5 bis : un modèle sans accès est écarté), et un champ « adaptateur » sur le projet serait une seconde source de vérité. La valeur transmise est la constante `CATALOGUE_ORGANISATION` (`"catalogue"`), déjà employée par les essais de la session 21.
+- **Chemins concernés** : les deux routes ci-dessus et la poussée de la spécification sur `main` (webhook, `ActivitesGitHub`, signal-with-start de la planification), qui construisait la même entrée. La planification transmet ensuite sa valeur au `ProjetWorkflow`, qui la transmet aux sessions, à la sélection et au budget (inchangé).
+- **Aucune valeur par défaut** : `adaptateur` (`EntreePlanification`, `EntreeProjet`, `EntreeSession`, `EntreePasse`, `CloturePasse`) et `adaptateur_projet` (`DemandeSelection`, `LectureBudget`) sont obligatoires. Un appelant qui l'oublie est refusé par mypy et à l'exécution, au lieu de basculer silencieusement sur les agents simulés.
+- **Simulation explicite** : les bancs d'essai (`Banc`, `PiloteBoutEnBout`, pilotes d'essai de l'API) choisissent `ADAPTATEUR_SIMULE` en toutes lettres. La démonstration (`cadence-demo`) déclare ses agents simulés dans le catalogue de l'organisation : elle passe donc par la même source que la production.
+
 ## Impact de la réserve R1 de S-17 sur l'estimation des coûts
 
 Une passe interrompue (annulation, délai, plafond) peut laisser **au plus un appel** au modèle non mesuré : l'agent est séquentiel, et l'appel en vol n'est pas encore dans le compteur de LiteLLM au moment de la mesure (ADR 0015, 0016).
@@ -125,7 +134,7 @@ L'écart réel ne pourra être chiffré qu'avec de vrais appels (H03) : **non v�
 ## Conséquences
 
 - `pilotage.regles.choisir_agent` est conservé comme raccourci du catalogue simulé : il délègue à la règle de sélection, et ses tests sont inchangés.
-- `EntreeProjet.adaptateur` garde la valeur `simule` pour les tests et la démonstration, avec le catalogue des agents simulés. Toute autre valeur fait lire le catalogue de l'organisation, et l'adaptateur de chaque passe devient celui du modèle choisi.
+- `EntreeProjet.adaptateur` vaut `simule` (`ADAPTATEUR_SIMULE`) pour les tests et la démonstration, avec le catalogue des agents simulés. Toute autre valeur fait lire le catalogue de l'organisation, et l'adaptateur de chaque passe devient celui du modèle choisi. Depuis la correction transverse « adaptateur de l'API » (§ 9), ce champ n'a plus de valeur par défaut.
 - **Modèle prévu.** `SessionWorkflow` n'appelle `choisir_modele` qu'avant un lancement. Le modèle prévu de chaque session, dont le projet tire l'estimation et l'accès (RG-07), est calculé par l'activité `etat_budget` du tour d'ordonnancement, avec la même règle et le budget qu'elle vient de lire.
 
   La session n'envoie au projet que les entrées de la sélection (`ContexteChoix` : développeurs, modèle précédent, changement, échecs, refus). Aucune activité ne s'intercale donc entre un événement et la notification au projet, et l'ordre d'arrivée des sessions dans un tour reste celui d'avant la session 21. Un premier essai qui appelait `choisir_modele` avant chaque notification avait fait échouer en CI `test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement`, qui dépend de cet ordre.
