@@ -40,6 +40,7 @@ from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_projet
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     DemandeApprobation,
     EntreeProjet,
     PlanApprouveResultat,
@@ -338,7 +339,7 @@ async def test_aucun_lancement_sans_plan_approuve(
     async with banc.worker():
         handle = await banc.client.start_workflow(
             ProjetWorkflow.run,
-            EntreeProjet(projet_id, organisation, banc.depot.nom),
+            EntreeProjet(projet_id, organisation, banc.depot.nom, ADAPTATEUR_SIMULE),
             id=id_projet(projet_id),
             task_queue=banc.file,
         )

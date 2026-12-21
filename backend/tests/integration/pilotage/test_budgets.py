@@ -34,7 +34,7 @@ from cadence.pilotage.activites_budget import (
     BudgetIncoherent,
 )
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import LectureBudget
+from cadence.pilotage.types import ADAPTATEUR_SIMULE, LectureBudget
 
 D = Decimal
 DELAI_MAX = 60.0
@@ -331,7 +331,13 @@ async def test_reglages_incoherents_refuses_sans_relance(
         fabrique, projet_id, organisation, acces=({"nom": "a", **commun}, {"nom": "b", **commun})
     )
     activites = ActivitesBudget(fabrique, GRILLE_GRATUITE)
-    lecture = LectureBudget(projet_id, organisation, datetime.now(UTC), "Europe/Paris")
+    lecture = LectureBudget(
+        projet_id,
+        organisation,
+        datetime.now(UTC),
+        "Europe/Paris",
+        adaptateur_projet=ADAPTATEUR_SIMULE,
+    )
     with pytest.raises(BudgetIncoherent, match="rattaché à deux accès") as erreur:
         await activites.etat_budget(lecture)
     assert erreur.value.non_retryable

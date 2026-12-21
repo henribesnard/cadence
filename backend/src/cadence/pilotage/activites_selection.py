@@ -39,7 +39,12 @@ from cadence.domaine.selection import (
 from cadence.persistance.modeles import Agent, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.regles import catalogue_simule
-from cadence.pilotage.types import ChoixModele, DemandeSelection, EcartModele
+from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
+    ChoixModele,
+    DemandeSelection,
+    EcartModele,
+)
 
 ROLES_ADAPTATEUR: dict[str, frozenset[Role]] = {
     "moteur_neutre": frozenset(Role),
@@ -138,7 +143,7 @@ class ActivitesSelection:
                     )
                 )
                 impose = agent.modele if agent is not None else None
-            if demande.adaptateur_projet == "simule":
+            if demande.adaptateur_projet == ADAPTATEUR_SIMULE:
                 return catalogue_simule(), complexite, impose
             agents = await bd.scalars(
                 select(Agent).where(Agent.organisation_id == org).order_by(Agent.modele)

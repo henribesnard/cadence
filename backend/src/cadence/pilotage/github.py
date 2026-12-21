@@ -72,7 +72,12 @@ with workflow.unsafe.imports_passed_through():
         signaler_specification,
     )
     from cadence.pilotage.regles import en_json, id_planification, id_session
-    from cadence.pilotage.types import DemandeApprobation, EntreePlanification, ReponseEscalade
+    from cadence.pilotage.types import (
+        CATALOGUE_ORGANISATION,
+        DemandeApprobation,
+        EntreePlanification,
+        ReponseEscalade,
+    )
 
 INTERVALLE_RECONCILIATION = timedelta(minutes=10)
 TOURS_AVANT_CONTINUE_AS_NEW = 144
@@ -454,6 +459,8 @@ class ActivitesGitHub:
                 organisation_id=projet.organisation_id,
                 depot=projet.depot,
                 projet_nom=projet.nom,
+                # Comme l'API : catalogue de l'organisation, jamais les agents simulés.
+                adaptateur=CATALOGUE_ORGANISATION,
                 parallelisme_max=projet.parallelisme_max,
                 recettes_max=projet.recettes_max,
                 plafond_passe_eur=projet.plafond_passe_eur,

@@ -54,6 +54,7 @@ from cadence.persistance.modeles import (
 from cadence.persistance.repositories import JournalRepository, ProjetRepository
 from cadence.pilotage.activites_budget import acces_du_domaine
 from cadence.pilotage.types import (
+    CATALOGUE_ORGANISATION,
     DemandeApprobation,
     EntreePlanification,
     EntreeProjet,
@@ -213,6 +214,8 @@ async def lancer_planification(
             organisation_id=ctx.organisation_id,
             depot=projet.depot,
             projet_nom=projet.nom,
+            # Agents du catalogue de l'organisation (ADR 0018), jamais les agents simulés.
+            adaptateur=CATALOGUE_ORGANISATION,
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,
@@ -330,6 +333,7 @@ async def approuver_plan(
             projet_id=projet.id,
             organisation_id=org,
             depot=projet.depot,
+            adaptateur=CATALOGUE_ORGANISATION,
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
