@@ -13,11 +13,11 @@
 | Environnement | `CLOUD` (Docker lancé à la main : `dockerd` en arrière-plan) |
 | Secrets utilisés | aucun |
 | Agent de recette | Session distincte de celle du développement : oui |
-| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+| **Verdict** | `REFUSÉE` (verdict provisoire `VALIDÉE AVEC RÉSERVES` retiré avant fusion, voir « Défauts ») |
 
 ### État à la fin de la recette
 
-Recette terminée. Tous les critères bloquants passent ; les défauts signalés par la dev (session de réparation RG-12, jauge de budget) sont préexistants, hors du code de la PR et hors périmètre de la session 24 : ils deviennent des réserves et des suites.
+Recette terminée, **refusée**. Tous les critères passaient en local et sur `48276f0`, mais, au moment de fusionner, la CI du commit du rapport (`133063e`, Markdown seul) a échoué : le scénario « budget épuisé » est **instable** (D1). Le critère « Tous les scénarios passent en CI » n'est donc pas tenu de façon fiable, et la CI de la tête de la PR est rouge : pas de fusion (`docs/PROCESSUS.md` §4, §7). Les défauts signalés par la dev (session de réparation RG-12, jauge de budget) sont préexistants et hors périmètre : réserves et suites.
 
 ### Commandes rejouées
 
@@ -74,7 +74,7 @@ CI de la PR sur `48276f0` : 8/8 verte (`ruff`, `mypy`, `pytest`, `gitleaks`, `we
 | --- | --- | --- | --- | --- |
 | 1 | Rejouer le job localement | oui | ✅ | Mêmes étapes que le job : `uv run pytest tests/bout_en_bout --no-cov` → 7 passed (3 min 01 s) ; `pnpm test:e2e:bout-en-bout` → 2 passed (49 s) |
 | 2 | Défaut volontaire dans une règle : au moins un scénario échoue | oui | ✅ | Voir « Essais négatifs » : RG-12 dans l'ordonnancement → « CI rouge » échoue ; RG-07 (`enveloppe_bloquante`, seule ou avec `budget_suffisant`) → « budget » échoue ; seuil 100 % mal codé (`<` → `<=`) → « budget » échoue |
-| 3a | Critère « Tous les scénarios passent en CI » | oui | ✅ | Job `bout-en-bout` vert sur `48276f0` ; 7 scénarios = les 7 du livrable 2 (succès, recette refusée puis corrigée, blocage et réponse, conflit, budget épuisé, CI rouge sur `main`, redémarrage) ; livrable 3 : parcours Playwright vue d'ensemble + réponse à l'escalade par l'interface pendant le pilotage |
+| 3a | Critère « Tous les scénarios passent en CI » | oui | ❌ (D1) | Vert sur `48276f0`, mais `test_budget_epuise_puis_releve` échoue sur `133063e` (même code) : scénario instable. Hors D1 : Job `bout-en-bout` vert sur `48276f0` ; 7 scénarios = les 7 du livrable 2 (succès, recette refusée puis corrigée, blocage et réponse, conflit, budget épuisé, CI rouge sur `main`, redémarrage) ; livrable 3 : parcours Playwright vue d'ensemble + réponse à l'escalade par l'interface pendant le pilotage |
 | 3b | Critère « Chaque scénario vérifie l'état final et le journal » | oui | ✅ | Lecture de `test_scenarios.py` / `test_succes.py` : chaque scénario appelle `fin_verifiee` (→ `verifier_fusions` + `verifier_journal` : chaîne des transitions de `PLANIFIEE` à l'état publié, chaque passe lancée terminée une fois, `projet.demarre` / `projet.termine` cohérents) ou les appelle directement (succès), plus des assertions propres |
 | 3c | Critère « Durée du job mesurée et indiquée » | oui | ✅ | Étape « Durée du job » écrite dans le résumé ; 4 min 56 s annoncées, 5 min 12 s mesurées sur les horodatages du check run |
 | 3d | Critère « CI verte ; rapport poussé ; aucun secret ni détail sensible » | oui | ✅ | CI 8/8 ; `rapports/24-bout-en-bout-simule.md` présent et fidèle ; gitleaks sans fuite |
@@ -108,7 +108,9 @@ Cas limite non couvert (documenté, non bloquant) : `main` qui **devient** rouge
 
 | # | Gravité | Description | Reproduction | Attendu | Obtenu |
 | --- | --- | --- | --- | --- | --- |
-| — | — | Aucun défaut dans le code de la PR | — | — | — |
+| D1 | **bloquant** | Scénario `test_budget_epuise_puis_releve` instable : la photographie `avant` du nombre de passes lancées est prise dès que `budget.lancements_refuses` et deux escalades sont visibles, alors qu'une passe déjà décidée par le même tour d'ordonnancement (réservation qui porte l'enveloppe à 100 %, d'où l'escalade 100 % et le refus de la suivante) peut ne pas encore être journalisée (`passe.lancee`). Le compte « avant » vaut alors 4, puis 5 trois tours plus tard. Le produit respecte RG-07 : 5 passes × 0,10 € = 0,50 € ≤ plafond ; la cause est la condition d'attente du test | Job CI `bout-en-bout` sur `133063e` (code identique à `48276f0`) : `tests/bout_en_bout/test_scenarios.py:187` → `AssertionError: assert 5 == 4`, « 1 failed, 6 passed ». En local : 8/8 réussis, puis 6/6 avec une sonde (hors dépôt) sous charge CPU, toujours 5 passes lancées et 0,50 € de coût avant le relèvement | Un scénario déterministe : « plus aucune passe ne démarre » vérifié sans course (par ex. attendre que toutes les passes réservées soient journalisées ou terminées et que l'escalade 100 % soit ouverte avant de compter, ou vérifier le total borné par le plafond : 5 passes, 0,50 €) | Échec intermittent ; le job `bout-en-bout` peut rougir sur n'importe quelle PR |
+
+Note : le même message `assert 5 == 4` apparaît dans l'essai négatif « seuil 100 % mal codé ». En CI le code n'était pas modifié, et la sonde montre que 5 passes forment le comportement correct à 0,50 € ; le scénario ne distingue donc ce défaut volontaire que par chance de calendrier. La correction de D1 doit garder une détection fiable de ce défaut (6 passes ou coût > 0,50 €).
 
 ### Réserves et suites proposées
 
@@ -121,4 +123,4 @@ Cas limite non couvert (documenté, non bloquant) : `main` qui **devient** rouge
 
 ### Conclusion
 
-Fusionnable : les sept scénarios et le parcours Playwright passent en local et en CI sur la pile réelle, sans simulateur maison, les règles neutralisées font échouer les scénarios concernés, et les défauts signalés sont préexistants et hors périmètre (R1 à traiter avant S-26).
+Non fusionnable en l'état : la construction (pile réelle, aucun simulateur maison, essais négatifs probants) est conforme, mais le scénario « budget épuisé » est instable en CI (D1, bloquant) et la tête de la PR est rouge. Une correction de la condition d'attente suffit ; R1 reste à traiter avant S-26.
