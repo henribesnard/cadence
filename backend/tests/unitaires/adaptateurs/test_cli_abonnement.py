@@ -63,6 +63,11 @@ from cadence.config import charger_configuration
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
 from cadence.pilotage import worker
 
+# Forme PEM factice (sans valeur réelle) : la configuration exige « -----BEGIN ».
+CLE_FACTICE_AGENTS = (
+    "-----BEGIN RSA PRIVATE KEY-----\ncle-privee-factice-agents\n-----END RSA PRIVATE KEY-----\n"
+)
+
 JETON_VIBE = JetonAbonnement("vibe", SecretStr("valeur-de-test-vibe"))
 JETON_CLAUDE = JetonAbonnement("claude_code", SecretStr("valeur-de-test-claude"))
 PARAMETRES = ParametresCli(image="cadence-passe-vibe:essai")
@@ -544,7 +549,7 @@ BASE = {
 }
 APP_AGENTS = {
     "CADENCE_GITHUB_AGENTS_APP_ID": "12",
-    "CADENCE_GITHUB_AGENTS_PRIVATE_KEY": "cle-privee-factice-agents",
+    "CADENCE_GITHUB_AGENTS_PRIVATE_KEY": CLE_FACTICE_AGENTS,
     "CADENCE_GITHUB_AGENTS_INSTALLATION_ID": "34",
 }
 ABONNEMENTS = {

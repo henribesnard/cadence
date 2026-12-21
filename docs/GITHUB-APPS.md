@@ -90,6 +90,24 @@ Dans les paramètres de l'environnement `CLOUD-SECRETS` (jamais dans le dépôt,
 
 En production (session 27), les mêmes valeurs vont dans `/opt/cadence/.env` sous les noms `CADENCE_GITHUB_ORCH_APP_ID`, `CADENCE_GITHUB_ORCH_PRIVATE_KEY`, `CADENCE_GITHUB_ORCH_INSTALLATION_ID`, `CADENCE_GITHUB_ORCH_LOGIN`, `CADENCE_GITHUB_AGENTS_LOGIN`, `CADENCE_GITHUB_WEBHOOK_SECRET` et `CADENCE_GITHUB_AUTEURS_AUTORISES` (vos comptes GitHub autorisés à répondre par `/choix X`, séparés par des virgules). Liste commentée : `.env.example`.
 
+### Format des clés privées : PEM brut ou base64 sur une ligne
+
+Le fichier `.pem` téléchargé à la création d'une App tient sur plusieurs lignes. L'interface des environnements cloud refuse les valeurs multilignes : saisissez alors la clé **encodée en base64 sur une seule ligne**. Cadence accepte les deux formes pour `CADENCE_GITHUB_ORCH_PRIVATE_KEY` et `CADENCE_GITHUB_AGENTS_PRIVATE_KEY` : une valeur qui contient `-----BEGIN` est lue telle quelle ; sinon elle est décodée depuis le base64 et doit alors donner une clé PEM. Une valeur qui n'est ni l'une ni l'autre arrête le démarrage avec un message qui nomme la variable, sans jamais afficher la valeur. Les variables `CADENCE_TEST_GH_ORCH_APP_PRIVATE_KEY` et `CADENCE_TEST_GH_APP_PRIVATE_KEY` de `CLOUD-SECRETS` sont saisies **en base64**.
+
+Encodage, résultat copié dans le presse-papiers (Windows, PowerShell) :
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\chemin\vers\cle.pem")) | Set-Clipboard
+```
+
+Équivalent sous Linux (GNU coreutils ; `-w0` supprime les retours à la ligne) :
+
+```sh
+base64 -w0 chemin/vers/cle.pem
+```
+
+Collez le résultat directement dans le champ de la variable, sans le coller dans un message ni dans un fichier du dépôt. Dans `/opt/cadence/.env`, le PEM brut sur plusieurs lignes reste possible, mais la forme base64 évite les soucis de guillemets.
+
 Puis, dans `ROADMAP.md`, passez le jalon H01 à « ✅ Levé » (ou signalez-le à la prochaine session).
 
 ## 6. Fonctionnement, pour mémoire

@@ -44,6 +44,11 @@ from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
 from cadence.passerelle.regles import cle_de_passe
 from cadence.pilotage import worker
 
+# Forme PEM factice (sans valeur réelle) : la configuration exige « -----BEGIN ».
+CLE_FACTICE_AGENTS = (
+    "-----BEGIN RSA PRIVATE KEY-----\ncle-privee-factice-agents\n-----END RSA PRIVATE KEY-----\n"
+)
+
 SEL = "sel-factice-des-essais"
 PARAMETRES = ParametresMoteurNeutre(
     image="cadence-passe-openhands:essai",
@@ -391,7 +396,7 @@ MOTEUR = {
     "CADENCE_PASSERELLE_CLE_MAITRE": "maitre-factice-0000",
     "CADENCE_PASSERELLE_SEL_CLES": SEL,
     "CADENCE_GITHUB_AGENTS_APP_ID": "12",
-    "CADENCE_GITHUB_AGENTS_PRIVATE_KEY": "cle-privee-factice-agents",
+    "CADENCE_GITHUB_AGENTS_PRIVATE_KEY": CLE_FACTICE_AGENTS,
     "CADENCE_GITHUB_AGENTS_INSTALLATION_ID": "34",
     "CADENCE_MOTEUR_NEUTRE_IMAGE": "cadence-passe-openhands:essai",
     "CADENCE_MOTEUR_NEUTRE_URL_PASSERELLE": "https://passerelle.exemple.test",
@@ -418,7 +423,7 @@ def test_worker_construit_le_moteur_neutre(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(worker, "Runner", lambda configuration: ("runner", configuration))
     configuration = charger_configuration({**BASE, **MOTEUR})
     assert configuration.moteur_neutre_actif
-    assert "cle-privee-factice-agents" in configuration.valeurs_secretes()
+    assert CLE_FACTICE_AGENTS in configuration.valeurs_secretes()
     a = worker.adaptateur_moteur_neutre(configuration)
     assert a.nom == "moteur_neutre"
     assert a.parametres.image == "cadence-passe-openhands:essai"
