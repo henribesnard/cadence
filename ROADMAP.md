@@ -93,7 +93,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #29 |
+| 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | 🟠 En correction | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | 🟡 En recette | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
@@ -355,6 +355,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-20 23:16 | Développement | Claude Code / CLOUD | 43539e8, d6a1a61, 12d6edb, 48276f0, #29 | terminée | Projet jouet de 5 sessions (spécification, plan attendu) mené sur la pile réelle (Temporal et PostgreSQL, worker de production, API HTTP avec `PiloteTemporal`, faux dépôt ; runner et proxy de sortie dans le scénario nominal) : 7 scénarios pytest (succès, recette refusée puis corrigée, blocage et réponse, conflit, budget épuisé, CI rouge sur `main`, redémarrage du worker) vérifiant état final et journal, parcours Playwright pendant le scénario ; job CI `bout-en-bout` vert en ≈ 5 min. Suites : course à l'approbation du plan (S-22), session de réparation RG-12 non créée, jauge de budget sans plafond, faux GitHub HTTP. | [rapport](rapports/24-bout-en-bout-simule.md) |
 | 1 | 2026-12-21 00:15 | Recette n° 1 | Claude Code / CLOUD | #29 (48276f0), 133063e, 43b12ed | REFUSÉE | **D1 bloquant** : scénario « budget épuisé » instable, rouge en CI sur 133063e (code identique) : `assert 5 == 4`, la 5e passe déjà décidée n'est pas encore journalisée quand le test compte ; RG-07 respectée (5 × 0,10 € = 0,50 €), condition d'attente à rendre déterministe. Conformes : pytest 7/7 et Playwright 2/2 rejoués, pile réelle sans simulateur maison, essais négatifs RG-12 (ordonnancement) et RG-07 (enveloppes, seuil 100 %) font échouer les scénarios, gitleaks propre. Réserves : R1 session de réparation RG-12 jamais créée par `ProjetWorkflow` (préexistant, à corriger avant S-26), R2 jauge de budget sans plafond, R3 `main` rouge en cours de projet non couvert, R4 gardes seules non exercées (couvertes en unitaire). | [rapport](rapports/24-bout-en-bout-simule.recette.md) |
+| 2 | 2026-12-21 02:59 | Correction n° 1 | Claude Code / CLOUD | #29 | en cours | Correction de D1 : condition d'attente déterministe du scénario « budget épuisé ». | — |
 
 ### S-25 — Observabilité et notifications multi-canaux
 
