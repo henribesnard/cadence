@@ -163,6 +163,25 @@ def test_planification_peut_ecrire_le_plan() -> None:
     assert "`[PLAN] Jouet`" in texte
 
 
+def test_planification_differentielle() -> None:
+    """Session 23 : le prompt nomme les sessions intouchables et celles qu'on peut modifier."""
+    initial = rendre(Gabarit.PLANIFICATION, CONTEXTES[Gabarit.PLANIFICATION]).texte
+    assert "planification différentielle" not in initial
+    contexte = ContextePlanification(
+        projet_nom="Jouet",
+        depot="exemple/jouet",
+        branche="plan/v2",
+        differentiel=True,
+        sessions_finales=("01", "02"),
+        sessions_en_cours=("03", "04"),
+    )
+    rendu = rendre(Gabarit.PLANIFICATION, contexte)
+    assert "planification différentielle" in rendu.texte
+    assert "à garder **identiques**" in rendu.texte and ": 01, 02." in rendu.texte
+    assert ": 03, 04." in rendu.texte
+    assert "\n\n\n" not in rendu.texte
+
+
 def test_agents_md() -> None:
     texte = rendre(Gabarit.AGENTS, CONTEXTES[Gabarit.AGENTS]).texte
     assert texte.startswith("# Règles pour tout agent travaillant sur Jouet")
