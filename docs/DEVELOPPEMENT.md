@@ -6,6 +6,7 @@
 - [`uv`](https://docs.astral.sh/uv/) **0.13.13 ou plus récent dans la série 0.13** (version exigée par `backend/pyproject.toml`, `tool.uv.required-version`). `uv` installe lui-même Python 3.12 s'il est absent.
 - Docker (moteur et Compose v2) et `make`, pour l'infrastructure locale et les tests d'intégration. Dans l'environnement cloud, le démon Docker est à lancer à la main (`dockerd` en arrière-plan) s'il ne répond pas à `docker info`.
 - [`gitleaks`](https://github.com/gitleaks/gitleaks) **8.30.1** et [`osv-scanner`](https://github.com/google/osv-scanner) **2.7.1** sur le `PATH` (ou désignés par `CADENCE_CONTROLES_GITLEAKS` et `CADENCE_CONTROLES_OSV_SCANNER`), pour les tests d'intégration et le worker : les contrôles après passe les appellent (session 16, ADR 0013). Binaires officiels des pages de publication, sommes SHA-256 dans `.github/workflows/ci.yml`. osv-scanner interroge `api.osv.dev`.
+- `promtool` (Prometheus **3.13.7** LTS) sur le `PATH`, pour les tests des alertes (session 25, ADR 0020) : binaire de l'archive officielle, somme SHA-256 dans `.github/workflows/ci.yml`. Vérification seule : `promtool test rules infra/prometheus/alertes.test.yml`.
 
 ## Démarrer (4 commandes)
 
@@ -222,3 +223,13 @@ uv run pytest tests/integration/pilotage/test_selection.py --no-cov
 
 - `construire` lit la clé d'un accès dans la variable de la passerelle (`CADENCE_PASSERELLE_CLE_<ACCÈS>`) : à lancer là où ces variables existent ; la clé n'est jamais affichée.
 - Les tests d'intégration du pilotage exigent `gitleaks` et `osv-scanner` sur le `PATH` (contrôles après passe) : sans eux, le contrôle « secrets » échoue et les passes simulées sont comptées en échec.
+
+## Observabilité (session 25)
+
+Journaux JSON masqués et corrélés (`projet_id`, `session`, `passe_id`, `workflow_id`, `trace_id`), traces OpenTelemetry (export OTLP si `OTEL_EXPORTER_OTLP_ENDPOINT`), métriques Prometheus (`GET /metrics` de l'API avec `CADENCE_METRIQUES_JETON`, worker sur `CADENCE_METRIQUES_PORT`) et alertes `infra/prometheus/alertes.yml`. Canaux de notification Slack ou Teams, ntfy et issue GitHub : `CADENCE_NOTIF_*` dans `.env.example`. Choix et limites : [`adr/0020-observabilite.md`](adr/0020-observabilite.md).
+
+```bash
+uv run pytest tests/integration/api/test_metriques.py tests/integration/pilotage/test_traces.py \
+  tests/integration/pilotage/test_notifications_canaux.py --no-cov
+```
+

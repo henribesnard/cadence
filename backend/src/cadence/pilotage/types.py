@@ -473,6 +473,8 @@ class SuiviPasse:
     poignee: PoigneePasse
     fenetre: timedelta
     pas: timedelta = timedelta(seconds=1)
+    passe_id: uuid.UUID | None = None
+    """Passe suivie : étiquette de sa série de battement (D3, recette n° 1 de S-25)."""
 
 
 # --- Activités de persistance ---------------------------------------------------------

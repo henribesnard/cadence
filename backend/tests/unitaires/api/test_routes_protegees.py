@@ -55,8 +55,9 @@ def test_routes_publiques_existent_et_sont_peu_nombreuses() -> None:
     assert set(ROUTES) >= ROUTES_PUBLIQUES
     assert len(METIER) >= 30
     # Aucune route de projet, de session, d'escalade ou de journal n'est publique.
+    # `/metrics` exige son propre jeton porteur (session 25, integration/api/test_metriques.py).
     for _, chemin in ROUTES_PUBLIQUES:
-        assert chemin.startswith(("/auth/", "/sante", "/webhooks/"))
+        assert chemin.startswith(("/auth/", "/sante", "/webhooks/", "/metrics"))
 
 
 def _concret(chemin: str) -> str:

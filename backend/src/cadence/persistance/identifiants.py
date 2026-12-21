@@ -10,6 +10,7 @@ identifiants créés dans la même milliseconde restent croissants, `rand_a` ser
 milliseconde et s'incrémente sinon.
 """
 
+import hashlib
 import secrets
 import threading
 import time
@@ -63,3 +64,13 @@ def uuid7_depuis(ms: int, rand_a: int, rand_b: int) -> uuid.UUID:
     valeur |= 0b10 << 62
     valeur |= rand_b & ((1 << 62) - 1)
     return uuid.UUID(int=valeur)
+
+
+def uuid7_derive(base: uuid.UUID, sel: str) -> uuid.UUID:
+    """UUID v7 déterministe dérivé d'un autre (même milliseconde, aléa tiré de `sel`).
+
+    Sert aux écritures multiples d'une même activité (une notification par canal) : un
+    rejeu redonne les mêmes identifiants, l'écriture reste idempotente.
+    """
+    empreinte = int.from_bytes(hashlib.sha256(base.bytes + sel.encode()).digest()[:10])
+    return uuid7_depuis(horodatage_uuid7(base), empreinte >> 62, empreinte)

@@ -95,6 +95,8 @@ class FauxDepot:
         self._sequence = 0
         self._prochaine_pr = 1
         self._commits_fichiers: dict[str, str] = {}
+        self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
+        """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
 
     # --- Outils ---------------------------------------------------------------------
 
@@ -342,6 +344,15 @@ class DepotSimule:
         if apres == avant:
             return None
         return self.depot.remplacer_sur_main(chemin, apres)
+
+    async def ouvrir_issue_escalade(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, titre: str, corps: str
+    ) -> int:
+        for rang, (projet, escalade, _, _) in enumerate(self.depot.issues, start=1):
+            if (projet, escalade) == (projet_id, escalade_id):
+                return rang  # idempotent, comme `DepotGitHub` (une issue par escalade)
+        self.depot.issues.append((projet_id, escalade_id, titre, corps))
+        return len(self.depot.issues)
 
 
 def depots_simules(depot: FauxDepot) -> Callable[[str], DepotSimule]:

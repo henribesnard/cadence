@@ -60,3 +60,9 @@ class Depot(Protocol):
     ) -> str | None:
         """Lit, transforme et réécrit un fichier de `main` ; `None` s'il est inchangé."""
         ...
+
+    async def ouvrir_issue_escalade(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, titre: str, corps: str
+    ) -> int:
+        """Issue liée à une escalade (canal « issue GitHub », session 25) ; son numéro."""
+        ...

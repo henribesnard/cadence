@@ -9,8 +9,9 @@ après l'envoi, le courriel peut partir deux fois, avec le même `Message-ID` (d
 reconnaissable). L'événement `notification.envoyee` n'est, lui, écrit qu'une fois.
 """
 
+import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -25,25 +26,38 @@ from cadence.config import Configuration
 from cadence.domaine.escalades import (
     RELANCES,
     EtatEscalade,
+    ModeEnvoi,
     chemin_decision,
     options_lettrees,
     prochain_recapitulatif,
     regle,
 )
 from cadence.domaine.etats.modele import CategorieEscalade
+from cadence.domaine.notifications import (
+    COURRIEL,
+    ISSUE_GITHUB,
+    MOBILE,
+    WEBHOOK,
+    Abonnement,
+    canaux_retenus,
+)
 from cadence.github.depot import Depot
 from cadence.github.journal import Verrou
+from cadence.notifications.canaux import Canal, Message
 from cadence.notifications.courriel import Courriel, Notifieur
 from cadence.notifications.gabarits import (
     FicheDecision,
     FicheEscalade,
     formater_instant,
+    rendre_court,
     rendre_decision,
     rendre_escalade,
     rendre_recapitulatif,
     rendre_relance,
 )
 from cadence.notifications.masquage import masquer
+from cadence.observabilite import metriques
+from cadence.persistance.identifiants import uuid7_derive
 from cadence.persistance.modeles import (
     AbonnementNotif,
     Decision,
@@ -67,8 +81,34 @@ from cadence.pilotage.types import (
     NotificationEscalade,
 )
 
-CANAL_COURRIEL = "COURRIEL"
 SANS_SESSION = "Aucune session en particulier : la question porte sur le projet."
+
+
+VARIABLES_CANAUX = {
+    MOBILE: "CADENCE_NOTIF_MOBILE_URL",
+    WEBHOOK: "CADENCE_NOTIF_WEBHOOK_URL",
+}
+journal = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Envoi:
+    """Une notification prête à partir sur ses canaux (textes déjà masqués)."""
+
+    evenement_id: uuid.UUID
+    organisation_id: uuid.UUID
+    projet_id: uuid.UUID
+    session_id: Any
+    horodatage: datetime
+    sujet: str
+    corps: str
+    court: str
+    """Texte court des canaux instantanés (Slack, Teams, ntfy) : sujet et lien direct."""
+    donnees: dict[str, Any]
+    urgent: bool = False
+    escalade_id: uuid.UUID | None = None
+    """Ouverture d'une escalade : seule notification qui ouvre une issue GitHub."""
+    depot: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,7 +194,10 @@ class ActivitesEscalade:
         notifieur: Notifieur,
         parametres: ParametresCourriel,
         verrou: Verrou | None = None,
+        canaux: Mapping[str, Canal] | None = None,
     ) -> None:
+        self.canaux = dict(canaux or {})
+        """Canaux Apprise (Slack ou Teams, ntfy) réglés au déploiement (session 25)."""
         self.fabrique = fabrique
         self.depots = depots
         """Le dépôt d'un projet, d'après son nom `owner/repo`."""
@@ -351,22 +394,21 @@ class ActivitesEscalade:
             raise DonneeIntrouvable(f"projet {projet_id} introuvable")
         return nom
 
-    async def _destinataires(
+    async def _canaux(
         self, bd: AsyncSession, organisation_id: uuid.UUID, categories: Sequence[str]
-    ) -> tuple[str, ...]:
-        """Abonnements courriel des catégories (`spec` § 2.8), sinon le porteur par défaut."""
-        cibles = set(
-            await bd.scalars(
-                select(AbonnementNotif.cible).where(
-                    AbonnementNotif.organisation_id == organisation_id,
-                    AbonnementNotif.canal == CANAL_COURRIEL,
-                    AbonnementNotif.categorie.in_(list(categories)),
-                )
+    ) -> dict[str, tuple[str, ...]]:
+        """Canaux choisis pour ces catégories (`spec` § 2.8), sinon le courriel par défaut."""
+        lignes = await bd.execute(
+            select(AbonnementNotif.categorie, AbonnementNotif.canal, AbonnementNotif.cible).where(
+                AbonnementNotif.organisation_id == organisation_id,
+                AbonnementNotif.categorie.in_(list(categories)),
             )
         )
-        if not cibles and self.parametres.destinataire_defaut:
-            cibles.add(self.parametres.destinataire_defaut)
-        return tuple(sorted(cibles))
+        return canaux_retenus(
+            (Abonnement(c, k, cible) for c, k, cible in lignes),
+            categories,
+            self.parametres.destinataire_defaut,
+        )
 
     def _fiche(
         self,
@@ -397,47 +439,116 @@ class ActivitesEscalade:
             recommandation=recommandation,
         )
 
-    async def _envoyer(
-        self,
-        bd: AsyncSession,
-        evenement_id: uuid.UUID,
-        organisation_id: uuid.UUID,
-        projet_id: uuid.UUID,
-        session_id: Any,
-        horodatage: datetime,
-        destinataires: tuple[str, ...],
-        sujet: str,
-        corps: str,
-        donnees: dict[str, Any],
-    ) -> bool:
-        """Envoie (si possible) puis journalise l'envoi ou la raison du non-envoi."""
-        motif = None
-        if not self.notifieur.actif:
-            motif = "aucun serveur SMTP configuré (CADENCE_SMTP_HOST)"
-        elif not destinataires:
-            motif = "aucun destinataire (abonnement courriel ou CADENCE_EMAIL_TO)"
-        else:
-            await self.notifieur.envoyer(
-                Courriel(destinataires, sujet, corps, identifiant=f"cadence-{evenement_id}")
+    async def _deja_traite(self, evenement_id: uuid.UUID) -> bool:
+        async with self.fabrique() as bd:
+            return (
+                await bd.scalar(select(Evenement.id).where(Evenement.id == evenement_id))
+                is not None
             )
-        await _evenement(
-            bd,
-            evenement_id,
-            organisation_id,
-            projet_id,
-            session_id,
-            "notification.envoyee" if motif is None else "notification.non_envoyee",
-            ACTEUR_ORCHESTRATEUR,
-            horodatage,
-            {
-                **donnees,
-                "canal": CANAL_COURRIEL,
-                "sujet": sujet,
-                "destinataires": len(destinataires),
-                "motif": motif,
-            },
+
+    async def _consigner(
+        self,
+        envoi: Envoi,
+        evenement_id: uuid.UUID,
+        canal: str,
+        type_evenement: str,
+        donnees: dict[str, Any],
+    ) -> None:
+        async with self.fabrique() as bd, bd.begin():
+            await _evenement(
+                bd,
+                evenement_id,
+                envoi.organisation_id,
+                envoi.projet_id,
+                envoi.session_id,
+                type_evenement,
+                ACTEUR_ORCHESTRATEUR,
+                envoi.horodatage,
+                {**envoi.donnees, "canal": canal, "sujet": envoi.sujet, **donnees},
+            )
+
+    async def _motif_courriel(self, envoi: Envoi, destinataires: tuple[str, ...]) -> str | None:
+        if not self.notifieur.actif:
+            return "aucun serveur SMTP configuré (CADENCE_SMTP_HOST)"
+        if not destinataires:
+            return "aucun destinataire (abonnement courriel ou CADENCE_EMAIL_TO)"
+        await self.notifieur.envoyer(
+            Courriel(
+                destinataires, envoi.sujet, envoi.corps, identifiant=f"cadence-{envoi.evenement_id}"
+            )
         )
-        return motif is None
+        return None
+
+    async def _motif_autre(self, envoi: Envoi, canal: str) -> tuple[str | None, dict[str, Any]]:
+        if canal == ISSUE_GITHUB:
+            if envoi.escalade_id is None or envoi.depot is None:
+                return "une issue n'est ouverte qu'à la première notification d'une escalade", {}
+            numero = await self.depots(envoi.depot).ouvrir_issue_escalade(
+                envoi.projet_id, envoi.escalade_id, envoi.sujet, envoi.corps
+            )
+            # Le numéro relie l'issue à l'escalade : une réponse `/choix X` y est reconnue.
+            async with self.fabrique() as bd, bd.begin():
+                await bd.execute(
+                    update(Escalade)
+                    .where(Escalade.id == envoi.escalade_id)
+                    .values(issue_numero=numero)
+                )
+            return None, {"issue": numero}
+        service = self.canaux.get(canal)
+        if service is None or not service.actif:
+            variable = VARIABLES_CANAUX.get(canal, canal)
+            return f"canal non configuré au déploiement ({variable})", {}
+        await service.envoyer(Message(envoi.sujet, envoi.court, urgent=envoi.urgent))
+        return None, {}
+
+    async def _diffuser(self, envoi: Envoi, canaux: dict[str, tuple[str, ...]]) -> bool:
+        """Envoie sur chaque canal retenu et consigne un événement par canal.
+
+        Idempotence : chaque canal a son identifiant d'événement (celui de la notification
+        pour le courriel, un identifiant dérivé pour les autres), écrit dès l'envoi fait ;
+        une activité relancée saute les canaux déjà consignés. Un échec SMTP est relancé
+        par Temporal (exception propagée) ; un échec d'un autre canal est consigné
+        (`notification.echouee`) sans relance, pour ne pas bloquer l'escalade sur un
+        webhook révoqué (ADR 0020).
+        """
+        envoyee = False
+        for canal, destinataires in canaux.items():
+            evenement_id = (
+                envoi.evenement_id if canal == COURRIEL else uuid7_derive(envoi.evenement_id, canal)
+            )
+            if await self._deja_traite(evenement_id):
+                envoyee = True
+                continue
+            extra: dict[str, Any] = {}
+            if canal == COURRIEL:
+                motif = await self._motif_courriel(envoi, destinataires)
+                extra["destinataires"] = len(destinataires)
+            else:
+                try:
+                    motif, extra = await self._motif_autre(envoi, canal)
+                except Exception as erreur:  # tout échec du canal est consigné
+                    journal.warning(
+                        "Notification non remise par le canal %s : %s", canal, type(erreur).__name__
+                    )
+                    metriques.notification(canal, "echec")
+                    await self._consigner(
+                        envoi,
+                        evenement_id,
+                        canal,
+                        "notification.echouee",
+                        {"motif": f"échec de l'envoi ({type(erreur).__name__})"},
+                    )
+                    continue
+            metriques.notification(canal, "envoyee" if motif is None else "non_envoyee")
+            await self._consigner(
+                envoi,
+                evenement_id,
+                canal,
+                "notification.envoyee" if motif is None else "notification.non_envoyee",
+                {**extra, "motif": motif},
+            )
+            envoyee = envoyee or motif is None
+        return envoyee
 
     @activity.defn(name="notifier_escalade")
     async def notifier_escalade(self, notification: NotificationEscalade) -> bool:
@@ -476,19 +587,23 @@ class ActivitesEscalade:
                     secrets,
                 )
                 objet = f"relance {notification.rang}"
-            destinataires = await self._destinataires(bd, e.organisation_id, [e.categorie.value])
-            return await self._envoyer(
-                bd,
-                notification.evenement_id,
-                e.organisation_id,
-                e.projet_id,
-                session_id,
-                notification.maintenant,
-                destinataires,
-                sujet,
-                corps,
-                {"objet": objet, "escalades": [e.escalade_id]},
-            )
+            canaux = await self._canaux(bd, e.organisation_id, [e.categorie.value])
+            depot = await bd.scalar(select(Projet.depot).where(Projet.id == e.projet_id))
+        envoi = Envoi(
+            evenement_id=notification.evenement_id,
+            organisation_id=e.organisation_id,
+            projet_id=e.projet_id,
+            session_id=session_id,
+            horodatage=notification.maintenant,
+            sujet=sujet,
+            corps=corps,
+            court=rendre_court(sujet, fiche.lien, secrets),
+            urgent=regle(e.categorie).envoi is ModeEnvoi.IMMEDIAT,
+            donnees={"objet": objet, "escalades": [e.escalade_id]},
+            escalade_id=e.escalade_id if notification.rang == 0 else None,
+            depot=depot,
+        )
+        return await self._diffuser(envoi, canaux)
 
     @activity.defn(name="instant_recapitulatif")
     async def instant_recapitulatif(self, demande: DemandeInstantRecapitulatif) -> datetime:
@@ -548,25 +663,23 @@ class ActivitesEscalade:
                 self.parametres.lien_escalades,
                 self.parametres.secrets,
             )
-            destinataires = await self._destinataires(
-                bd, demande.organisation_id, sorted(categories)
-            )
-            await self._envoyer(
-                bd,
-                demande.evenement_id,
-                demande.organisation_id,
-                demande.projet_id,
-                None,
-                demande.maintenant,
-                destinataires,
-                sujet,
-                corps,
-                {
-                    "objet": "recapitulatif",
-                    "escalades": [e.id for e, _, _ in lignes if e.id in nouvelles_ids],
-                },
-            )
-            return len(nouvelles)
+            canaux = await self._canaux(bd, demande.organisation_id, sorted(categories))
+        envoi = Envoi(
+            evenement_id=demande.evenement_id,
+            organisation_id=demande.organisation_id,
+            projet_id=demande.projet_id,
+            session_id=None,
+            horodatage=demande.maintenant,
+            sujet=sujet,
+            corps=corps,
+            court=rendre_court(sujet, self.parametres.lien_escalades, self.parametres.secrets),
+            donnees={
+                "objet": "recapitulatif",
+                "escalades": [e.id for e, _, _ in lignes if e.id in nouvelles_ids],
+            },
+        )
+        await self._diffuser(envoi, canaux)
+        return len(nouvelles)
 
     def toutes(self) -> list[Any]:
         return [

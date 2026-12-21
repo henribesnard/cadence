@@ -11,6 +11,7 @@ import type {
   FiltresJournal,
   Jalon,
   Passe,
+  Indicateurs,
   PlanCourant,
   Projet,
   Notifications,
@@ -78,6 +79,8 @@ export interface SourceDonnees {
   /** Demande d'abandon d'une session (le pilotage décide et applique la transition). */
   abandonnerSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
+  /** Coût par session fusionnée et taux de validation en première recette par modèle. */
+  lireIndicateurs: (projetId: string) => Promise<Indicateurs>;
   lireReglages: (projetId: string) => Promise<Reglages>;
   /** Budgets, seuils, parallélisme et heure du récapitulatif ; refus expliqué en français. */
   enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<ReglagesBudget>;

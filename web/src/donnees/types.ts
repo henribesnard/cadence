@@ -205,6 +205,23 @@ export interface Evenement {
   curseur?: string;
 }
 
+/** Taux de validation en première recette d'un modèle (session 25). */
+export interface TauxModele {
+  modele: string;
+  premieres_recettes: number;
+  validees: number;
+  taux: number;
+}
+
+/** Indicateurs du projet (`spec` § 3.9) ; `null` tant qu'ils ne sont pas calculables. */
+export interface Indicateurs {
+  sessions_fusionnees: number;
+  cout_total_eur: number;
+  cout_par_session_fusionnee_eur: number | null;
+  passes_par_session: number | null;
+  par_modele: TauxModele[];
+}
+
 export interface CoutJournalier {
   jour: string;
   par_fournisseur: Record<string, number>;

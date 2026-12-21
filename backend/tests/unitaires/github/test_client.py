@@ -391,6 +391,12 @@ async def test_issue_d_escalade_et_etats_des_pr(banc: Banc) -> None:
     issue = banc.serveur.issues[numero]
     assert issue.auteur == banc.orch.login and issue.labels == ["orchestrateur:escalade"]
     assert f"escalade={escalade}" in issue.corps
+    # D2 : rappelée (reprise de l'activité), elle rend la même issue sans en créer d'autre.
+    assert (
+        await banc.depot.ouvrir_issue_escalade(projet, escalade, "Question", "Contexte") == numero
+    )
+    autre = await banc.depot.ouvrir_issue_escalade(projet, uuid.uuid4(), "Autre", "Contexte")
+    assert autre != numero and len(banc.serveur.issues) == 2
     banc.session_prete()
     banc.serveur.ouvrir_pr("autre/branche")
     banc.serveur.refs["autre/branche"] = banc.serveur.refs["main"]

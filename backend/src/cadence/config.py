@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -22,6 +22,28 @@ GRILLE_TARIFAIRE_PAR_DEFAUT = (
     Path(__file__).resolve().parents[3] / "config" / "grille-tarifaire.yaml"
 )
 """`config/grille-tarifaire.yaml` à la racine du dépôt (environnement de développement)."""
+
+
+def parties_secretes(adresse: str) -> list[str]:
+    """Une adresse de webhook et les morceaux qui en portent le jeton (session 25, D1).
+
+    Une bibliothèque HTTP journalise souvent l'adresse découpée (hôte d'un côté, chemin et
+    requête de l'autre, ex. `urllib3` : `"POST /services/T…/B…/<jeton> HTTP/1.1"`) : la
+    valeur entière ne s'y retrouve pas. Sont donc aussi masqués le chemin, le chemin suivi
+    de sa requête, la requête, chaque valeur de paramètre, l'identifiant et le mot de passe.
+    """
+    morceaux = urlsplit(adresse)
+    parties = [
+        adresse,
+        morceaux.path,
+        morceaux.query,
+        morceaux.username or "",
+        morceaux.password or "",
+    ]
+    if morceaux.query:
+        parties.append(f"{morceaux.path}?{morceaux.query}")
+        parties.extend(valeur for _, valeur in parse_qsl(morceaux.query))
+    return [p for p in parties if p and p != "/"]
 
 
 class ConfigurationInvalide(Exception):
@@ -73,6 +95,38 @@ class Configuration(BaseSettings):
         str,
         Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
     ] = "http://127.0.0.1:5173"
+
+    # --- Autres canaux de notification (session 25, docs/adr/0020-observabilite.md) -----
+    # Adresses au format Apprise ; elles contiennent un jeton : traitées comme des secrets.
+    notif_webhook_url: Annotated[
+        SecretStr | None,
+        Field(description="Canal « Slack ou Teams » : adresse Apprise du webhook entrant."),
+    ] = None
+    notif_mobile_url: Annotated[
+        SecretStr | None,
+        Field(description="Canal « mobile » : adresse Apprise ntfy (ntfy:// ou ntfys://)."),
+    ] = None
+
+    # --- Observabilité (session 25) ---------------------------------------------------
+    journal_niveau: Annotated[
+        Literal["DEBUG", "INFO", "WARNING", "ERROR"],
+        Field(description="Niveau des journaux JSON."),
+    ] = "INFO"
+    metriques_port: Annotated[
+        int | None,
+        Field(ge=1, le=65535, description="Port des métriques Prometheus du worker."),
+    ] = None
+    metriques_adresse: Annotated[
+        str, Field(min_length=1, description="Adresse d'écoute des métriques du worker.")
+    ] = "127.0.0.1"
+    metriques_jeton: Annotated[
+        SecretStr | None,
+        Field(
+            min_length=32,
+            description="Jeton exigé par GET /metrics de l'API (32 caractères au moins) ; "
+            "absent : route fermée.",
+        ),
+    ] = None
 
     # --- Budgets et coûts (session 08) -------------------------------------------------
     grille_tarifaire: Annotated[
@@ -365,9 +419,13 @@ class Configuration(BaseSettings):
             self.passerelle_sel_cles,
             self.vibe_cle,
             self.claude_code_jeton,
+            self.metriques_jeton,
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())
+        for adresse in (self.notif_webhook_url, self.notif_mobile_url):
+            if adresse is not None:
+                valeurs.extend(parties_secretes(adresse.get_secret_value()))
         return tuple(v for v in valeurs if v)
 
 

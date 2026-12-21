@@ -1,0 +1,61 @@
+# Alertes de Cadence (spec § 3.11) — session 25, docs/adr/0020-observabilite.md.
+# Vérifiées par `promtool check rules` et `promtool test rules alertes.test.yml` (CI), et par
+# backend/tests/integration/api/test_metriques.py, qui déclenche chaque alerte à partir des
+# métriques réellement exposées par Cadence.
+groups:
+  - name: cadence
+    rules:
+      # Taux d'échec technique par adaptateur sur une heure (spec § 3.11, métriques).
+      - record: cadence:passes_echec_technique:taux1h
+        expr: |
+          sum by (adaptateur) (increase(cadence_passes_terminees_total{etat="ECHEC"}[1h]))
+          /
+          sum by (adaptateur) (increase(cadence_passes_terminees_total[1h]))
+
+      # Le plus récent battement de chaque passe, tous workers confondus (une passe reprise par
+      # un autre worker n'alerte pas), et seulement pour une passe encore en cours en base
+      # (une série orpheline n'alerte pas) : D3, recette n° 1 de S-25.
+      - alert: CadencePasseSansBattement
+        expr: |
+          (
+            time()
+            - max by (passe_id, adaptateur) (cadence_passe_dernier_battement_horodatage_secondes)
+            > 900
+          )
+          and on (passe_id) (cadence_passe_en_cours == 1)
+        labels:
+          severite: critique
+        annotations:
+          resume: "Passe sans battement de cœur depuis 15 min"
+          description: >-
+            La passe {{ $labels.passe_id }} ({{ $labels.adaptateur }}) n'a émis aucun
+            battement de cœur depuis plus de 15 minutes.
+
+      - alert: CadenceEscaladeSecuriteOuverte
+        expr: cadence_escalades_ouvertes{categorie="SECURITE"} > 0
+        labels:
+          severite: critique
+        annotations:
+          resume: "Escalade Sécurité ouverte"
+          description: >-
+            {{ $value }} escalade(s) de catégorie Sécurité attend(ent) une décision du porteur.
+
+      - alert: CadenceBudget80
+        expr: cadence_budget_consomme_ratio >= 0.8
+        labels:
+          severite: alerte
+        annotations:
+          resume: "Budget consommé à 80 % ou plus"
+          description: >-
+            Projet {{ $labels.projet }}, enveloppe {{ $labels.perimetre }}
+            {{ $labels.acces }} : {{ $value | humanizePercentage }} consommés.
+
+      - alert: CadenceCiMainRouge
+        expr: cadence_ci_main_verte == 0
+        labels:
+          severite: alerte
+        annotations:
+          resume: "CI rouge sur main"
+          description: >-
+            La CI de main du dépôt {{ $labels.depot }} est rouge : seuls les lancements de la
+            session de réparation sont autorisés (RG-12).

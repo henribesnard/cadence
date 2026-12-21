@@ -345,7 +345,7 @@ class PasseWorkflow:
             etat: EtatPasse = await self._abriter(
                 workflow.execute_activity(
                     "suivre_passe",
-                    SuiviPasse(poignee, reglages.fenetre_suivi),
+                    SuiviPasse(poignee, reglages.fenetre_suivi, passe_id=entree.ordre.passe_id),
                     result_type=EtatPasse,
                     start_to_close_timeout=reglages.fenetre_suivi + COURTE,
                     heartbeat_timeout=reglages.battement_max,
