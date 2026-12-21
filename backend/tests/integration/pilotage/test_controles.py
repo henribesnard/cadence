@@ -54,6 +54,11 @@ async def test_secret_factice_declenche_l_escalade_securite(
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
         await attendre_bloquee(fabrique, projet_id)
+        # Le courriel immédiat part juste après l'écriture de l'escalade : on l'attend avant
+        # d'arrêter le workflow et le worker (sinon course, vue en suite complète, S-25).
+        async with asyncio.timeout(DELAI_MAX):
+            while not banc.notifieur.courriels:
+                await asyncio.sleep(0.05)
         await handle.terminate()
 
     assert await etats_sessions(fabrique, projet_id) == {"01": Etat.BLOQUEE.value}
