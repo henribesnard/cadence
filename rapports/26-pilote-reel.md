@@ -229,6 +229,7 @@ Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 1
 5. **Passe simulée facturée** : la passe simulée (0,10 €) est imputée au budget réel du projet.
 6. **Grille tarifaire** : (a) décider où vit la grille réelle (dans le dépôt, avec un test qui admet les tarifs relevés à la source, ou hors dépôt seulement) ; (b) sans champ de source ni de taux de change, ces informations ne vivent qu'en commentaires. Prévoir des champs `source` et `taux`.
 7. **Port PostgreSQL de développement** : changer `CADENCE_DEV_POSTGRES_PORT` impose de réécrire `CADENCE_DATABASE_URL` à la main (déjà noté dans `.env.example`, mais facile à oublier).
+8. **Racine `/api` impossible à régler sur `cadence-api`** (constaté en préparant la passe 3). `web/README.md` et `web/vite.config.ts` disent que l'API est « servie avec la racine `/api` (uvicorn `root_path`) » derrière le relais de Vite, qui retire le préfixe. Pourtant, `cadence-api` (`backend/src/cadence/api/application.py`, `main`) n'accepte que `--hote` et `--port`, et construit `uvicorn.Config` sans `root_path`. Conséquence : l'adresse de retour OAuth, calculée par `request.url_for("rappel")`, devient `http://localhost:5173/auth/rappel`, que Vite ne relaie pas vers l'API. La connexion par l'interface échoue donc avec la commande de production. Seuls les tests (`bout_en_bout.serveur`, `root_path="/api"`) règlent cette racine. Contournement du pilote, hors dépôt : le script de service force `root_path="/api"` sur `uvicorn.Config`. Correction proposée : une option `--racine` ou une variable `CADENCE_API_RACINE`, avec un test.
 
 ## Prochaine étape
 
@@ -237,3 +238,17 @@ Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 1
    - Avant de lancer : supprimer la branche `plan/v1` du dépôt bac à sable, et repartir d'une base neuve ou d'un nouveau projet. Le projet de la passe 2 est en `ANALYSE`, avec une escalade TECHNIQUE ouverte.
    - Relire le taux BCE du jour de la passe 3 et réécrire la grille.
    - Point d'attention inchangé (ADR 0018 § 2) : un modèle jamais évalué a le niveau 1. Imposer le modèle (`PUT /sessions/{id}/modele-impose`) si le plan contient une complexité 2.
+
+## Préparation de la passe 3 (interface web, 2026-12-21)
+
+À la demande du porteur, les actions de porteur de la passe 3 se feront dans l'interface web, en mode API (`VITE_API_URL=/api`, `pnpm dev`, <http://localhost:5173>), avec la vraie connexion OAuth GitHub. Préparé le 21/12 au soir, **sans démarrer aucun projet** : le lancement attend la fusion de la PR #34 (adaptateur transmis par l'API).
+
+- **Outils** : Node.js 24.23.0 installé dans WSL, depuis nodejs.org, somme `SHASUMS256.txt` vérifiée. C'est la version `NODE_VERSION` de la CI. Le seul `pnpm` présent était celui de Windows. pnpm 12.26.0 activé par corepack (version de `packageManager`), puis `pnpm install --frozen-lockfile`.
+- **Base et file neuves** : base `cadence_pilote3` migrée, file de tâches Temporal `pilote-s26-p3`. Le projet simulé de la passe 2, avec sa planification en attente sur l'ancienne file, ne peut pas reprendre.
+- **Compte du porteur** autorisé en `ADMIN` (`cadence-utilisateur ajouter`).
+- **API** : `cadence-api` de production, avec les variables OAuth lues dans le fichier des secrets hors dépôt (noms seulement : `CADENCE_GITHUB_OAUTH_CLIENT_ID`, `CADENCE_GITHUB_OAUTH_CLIENT_SECRET`) et la racine `/api` forcée (suite n° 8).
+- **Vérifié** :
+  - `GET /api/sante` par le relais de Vite : 200 ;
+  - `GET /api/auth/connexion` : 302 vers GitHub, avec `redirect_uri=http://localhost:5173/api/auth/rappel`, l'URL déclarée dans l'OAuth App.
+
+Défauts de l'interface constatés pendant la passe 3 : à consigner dans la section de la passe 3.
