@@ -366,6 +366,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-21 04:50 | Recette n° 2 | Claude Code / CLOUD | #29 (721a03d, d4b458e), 8334748 | VALIDÉE AVEC RÉSERVES | D1 corrigé : point fixe constaté (aucune passe ouverte, dernier refus après la dernière fin, refus = sessions en attente), exactement 5 passes et 0,50 € ; scénario budget 16/16 dont 8 sous charge CPU, suite 7/7, Playwright 2/2, CI 8/8. Essais négatifs : seuil trop strict → `4 == 5`, passe de trop → `6 passes lancées`, RG-12 → « CI rouge » échoue, enveloppe seule → délai dépassé (acceptable : garde intacte, échec déterministe). Réserves R1 (session de réparation RG-12, avant S-26) à R5. | [rapport](rapports/24-bout-en-bout-simule.recette.md) |
 | — | 2026-12-21 05:27 | Fusion | Claude Code / CLOUD (agent de recette) | #29 → e1d4e37 (squash) | fusionnée | PR #29 fusionnée. Aucune session débloquée seule : 26 attend encore H01 et H03. Suites : R1 `ProjetWorkflow` ne crée pas la session de réparation RG-12 (§ 2.4, à corriger avant S-26), R2 jauge de budget sans plafond, R3 `main` rouge en cours de projet, R4 gardes seules couvertes en unitaire, R5 échec lent par délai dépassé ; course à l'approbation du plan (S-22), faux GitHub HTTP, `identifiant_github`. | [rapport](rapports/24-bout-en-bout-simule.recette.md) |
 
+### Correction transverse — réparation RG-12 et budget (S-06, S-11, S-24)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-21 05:29 | Correction transverse | Claude Code / CLOUD | — | en cours | Réserves R1 (session de réparation RG-12 jamais créée par `ProjetWorkflow`), R2 (jauge de budget sans plafond) et, si simple, R3 (`main` rouge en cours de projet) de la recette S-24. Branche `session/correction-reparation-rg12`. | [rapport](rapports/correction-reparation-rg12.md) |
+
 ### S-25 — Observabilité et notifications multi-canaux
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
