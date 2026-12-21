@@ -251,4 +251,24 @@ Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 1
   - `GET /api/sante` par le relais de Vite : 200 ;
   - `GET /api/auth/connexion` : 302 vers GitHub, avec `redirect_uri=http://localhost:5173/api/auth/rappel`, l'URL déclarée dans l'OAuth App.
 
-Défauts de l'interface constatés pendant la passe 3 : à consigner dans la section de la passe 3.
+### Première connexion du porteur par l'interface (2026-12-21, 19 h 10 à 19 h 25)
+
+Échec de la connexion. Diagnostic d'après le journal d'accès de l'API et la table `audit` :
+
+1. **1er essai** : `GET /api/auth/rappel` reçu **sans aucun paramètre** (ni `code` ni `state`). L'audit consigne `auth.connexion` `REFUSEE` (« mismatching_state »), et l'écran affiche « GitHub n'a pas confirmé votre identité » (`/connexion?erreur=github`). La cause de ce rappel vide n'est pas établie (rechargement ou retour arrière sur l'adresse de rappel probables). Ce n'est pas un problème de configuration : le même navigateur réussit l'essai suivant.
+2. **2e essai** : rappel GitHub accepté (`auth.connexion` `ACCEPTEE`), `GET /auth/etat` 200, `POST /auth/second-facteur/inscription` 200. **La session a donc bien survécu au rappel.** Trois codes sont ensuite refusés comme faux (`auth.second_facteur` `REFUSEE`, sans rejeu). Une 4e tentative arrive après l'expiration de l'étape du second facteur (5 minutes, `DUREE_ETAPE_SECOND_FACTEUR`) : elle reçoit « Connexion GitHub requise avant le second facteur » (401), sans audit.
+3. **Configuration vérifiée et inchangée** :
+   - cookie `cadence_session` en `SameSite=Lax`, chemin `/`, sans exigence HTTPS (`CADENCE_API_COOKIE_SECURISE=false`) ;
+   - même hôte `localhost:5173` de bout en bout, `CADENCE_DASHBOARD_URL=http://localhost:5173` (contrôle d'origine) ;
+   - horloge de WSL à 5 s de celle de GitHub, alors que la vérification tolère un pas de 30 s de part et d'autre (`FENETRE_TOTP`) ;
+   - TOTP standard (pyotp : SHA-1, 6 chiffres, 30 s).
+
+   Les codes refusés viennent donc, selon toute vraisemblance, d'un secret mal enregistré à la main dans l'application d'authentification.
+4. **Secret régénéré** : l'ancien secret a été partiellement exposé dans une capture. Il n'avait jamais été activé (`utilisateur.totp_chiffre` vide) et ne vivait que dans le cookie de session. La clé de signature des sessions (`CADENCE_API_CLE_SESSION`, hors dépôt) a été remplacée et l'API redémarrée : tout cookie existant est invalide, et l'ancien secret ne peut plus être activé. La prochaine connexion crée un nouveau secret.
+
+**Défauts de l'interface** (suites proposées) :
+
+- **I1 — Pas de QR code** : l'écran « Activer le second facteur » (`web/src/ecrans/connexion.tsx`, `SecretAEnregistrer`) n'affiche que le secret en texte, par groupes de quatre, et un lien `otpauth://`. Ce lien n'ouvre rien sur un poste sans application associée, et la saisie à la main favorise les erreurs. L'API fournit pourtant l'adresse `otpauth` complète : un QR code est attendu (`docs/DESIGN.md`, accessibilité : garder aussi le texte).
+- **I2 — Message trompeur au rappel** : un refus pour état OAuth incohérent (`mismatching_state`) est présenté comme « GitHub n'a pas confirmé votre identité », sans dire de recommencer depuis le bouton de connexion.
+- **I3 — Expiration silencieuse de l'étape du second facteur** : après 5 minutes, l'écran reste sur la saisie du code et ne répond que « Connexion GitHub requise avant le second facteur ». Il n'affiche ni compte à rebours ni bouton pour recommencer la connexion.
+- **I4 — Codes refusés sans aide** : « Code incorrect ou expiré » ne rappelle ni de vérifier le secret saisi ni le réglage « basé sur le temps ». Il n'indique pas non plus le nombre d'essais restants (cinq par quinze minutes).
