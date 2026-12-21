@@ -12,8 +12,8 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | F — Mise en service (phase E terminée ; 24 et 25 fusionnées) |
-| Dernière session fusionnée | Correction transverse — réparation RG-12, gabarits et clés PEM (#32) |
-| Prochaine session à lancer | 26 (pilote réel) attend H01 et H03 |
+| Dernière session fusionnée | Correction transverse — adaptateur transmis par l'API (#34) |
+| Prochaine session à lancer | 26 (pilote réel), passe 3 sur le poste du porteur |
 | Jalons humains ouverts | H01, H02, H03, H04 |
 | Mise à jour | 2026-12-21 |
 <!-- ETAT:FIN -->
