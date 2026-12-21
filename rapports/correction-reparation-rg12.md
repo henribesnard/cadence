@@ -69,7 +69,12 @@ Nouveau scénario de bout en bout `test_main_devient_rouge_pendant_une_passe` : 
 | Aucun test désactivé | ✅ | aucun `skip`, aucun test supprimé ; un attendu fautif corrigé (R2) |
 | Temporal et briques existantes | ✅ | activité et workflow enfant ; aucun mécanisme générique ajouté |
 
-Résultats locaux : RESULTATS_LOCAUX
+Résultats :
+
+- **CI de la PR : 8/8 verte** sur la tête après intégration de `main` (mypy, ruff, pytest, gitleaks, web, web-api, integration, bout-en-bout).
+- Local : unitaires 1 312 ; suite backend hors bout en bout 1 571 réussis et 30 erreurs, toutes à la construction des images de passe (`cadence-passe-openhands`, `cadence-passe-python`…) derrière le proxy du conteneur cloud, limite déjà relevée par la recette S-24 et sans lien avec ce diff (ces essais passent dans le job `integration` de la CI) ; couverture `cadence.pilotage` 96 %, `domaine.etats` 99 %.
+- Bout en bout local : 7 scénarios sur 8 (le 8ᵉ, `test_succes`, exige la même image) ; les deux scénarios « rouge » répétés 6 fois de suite : 12/12.
+- Vitest 125 ; Playwright API 70/70 ; lint, typage ; gitleaks sans fuite sur les commits de la branche.
 
 ## Écarts par rapport au prompt de session
 
@@ -87,7 +92,7 @@ Résultats locaux : RESULTATS_LOCAUX
 - Le démon Docker s'est arrêté pendant l'interruption de la session : relancé.
 - `test_metriques.py` exige `promtool` : installé avec la somme de contrôle de la CI.
 - Un serveur d'API de test resté actif d'une exécution Playwright précédente occupait le port 8011 : arrêté.
-- Conflits prévisibles avec la PR #30 (S-23) sur `pilotage/projet.py` et `pilotage/session.py` : la seconde PR fusionnée devra intégrer `main`.
+- La PR #30 (S-23) a été fusionnée pendant la passe : `main` intégrée par fusion (pas de réécriture). Conflit dans `pilotage/projet.py` résolu en gardant `_demarrer_session` et `self._handles` de S-23 (qui démarrent aussi les sessions ajoutées par un changement de plan) et en y ajoutant la zone des réparations. Vérifié : le différentiel de S-23 (`calculer_differentiel`) ignore une session présente en base mais absente des deux plans ; une réparation n'est donc jamais abandonnée par un changement de spécification.
 
 ## Suites proposées
 
