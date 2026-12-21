@@ -119,3 +119,121 @@ Aucun des indicateurs demandés n'est mesuré : coût par session, taux de valid
 7. Rapport : ajouter une section « Passe 2 » à ce fichier, avec coût par session, taux de validation en première recette par modèle, durées, escalades, incidents et recommandations. Puis ouvrir la PR.
 
 Point d'attention pour la reprise : d'après l'ADR 0018 § 2, un modèle jamais évalué a le niveau 1. Il n'obtient donc que des sessions de complexité 1. Si le plan du projet jouet comporte une complexité 2, il faudra imposer le modèle ou faire passer `cadence-catalogue evaluer` avant le pilote.
+
+---
+
+# Passe 2 — reprise en `POSTE` (2026-12-21)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Développement (exploitation), passe 2 |
+| Date | 2026-12-21, de 14 h 22 à 15 h 30 environ (heure de Paris) |
+| Agent | Claude Code (poste du porteur, WSL2 + Docker Desktop) |
+| Environnement | `POSTE` |
+| Secrets utilisés | noms seulement, lus dans un fichier hors dépôt (`chmod 600`) : `CADENCE_TEST_DEPOT`, `CADENCE_TEST_GH_ORCH_APP_ID`, `CADENCE_TEST_GH_ORCH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_ORCH_INSTALLATION_ID`, `CADENCE_TEST_GH_APP_ID`, `CADENCE_TEST_GH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_INSTALLATION_ID`, `CADENCE_TEST_GH_WEBHOOK_SECRET`, `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` |
+| Branche | `session/26-pilote-reel` |
+| Commit de départ | `1e01c58` (main après l'ouverture de la passe 2) ; branche à `f90112f` |
+| PR | voir le journal de `ROADMAP.md` (PR brouillon ouverte par cette passe) |
+
+## État à la fin de la passe
+
+**Bloquée** sur un défaut de Cadence (décision du porteur : arrêt, pas de contournement). Les routes de l'API qui lancent la planification et le projet ne transmettent jamais l'adaptateur du projet. Un projet créé par l'API est donc **toujours piloté par les agents simulés**, même avec un vrai catalogue (détail en « Défaut bloquant »). La pile réelle a été montée et vérifiée de bout en bout jusqu'au lancement de la planification. Aucun agent réel n'a tourné.
+
+## Ce qui a été fait (étapes 1 à 6 de la procédure de reprise)
+
+1. **Passe ouverte** sur `main` (`1e01c58`). La poussée a attendu la connexion `gh` du porteur, voir « Problèmes rencontrés ».
+2. **Variables** : présence vérifiée par le nom seulement, avec valeur non vide pour chacune. Les dix variables `CADENCE_TEST_*` ci-dessus sont présentes ; `CADENCE_TEST_OPENROUTER_KEY` et `CADENCE_TEST_MISTRAL_VIBE_KEY` sont absentes. Elles sont reportées vers les noms de production dans un fichier hors dépôt :
+   - `CADENCE_GITHUB_ORCH_*` et `CADENCE_GITHUB_AGENTS_*`, clés privées en base64 transmises telles quelles ;
+   - `CADENCE_CLAUDE_CODE_JETON` ;
+   - `CADENCE_PASSERELLE_CLE_MISTRAL_STUDIO`, dans le fichier des clés de la passerelle ;
+   - les comptes bot, lus par `GET /app` : `CADENCE_GITHUB_ORCH_LOGIN` = `cadence-orchestrateur-henribesnard[bot]`, `CADENCE_GITHUB_AGENTS_LOGIN` = `cadence-agents-henribesnard[bot]` ;
+   - les secrets propres au pilote, générés localement : clé de session, clés Fernet de l'API et du coffre, clé maîtresse et sel de la passerelle.
+3. **Accès vérifiés**, codes HTTP seulement :
+   - App « Orchestrateur » : `GET /app` 200, jeton d'installation 201, lecture du dépôt bac à sable 200. Permissions : actions `read`, administration `write`, checks `read`, contents `write`, issues `write`, metadata `read`, pull_requests `write`, statuses `read`.
+   - App « Agents » : 200, 201, 200. Permissions : actions `read`, checks `read`, contents `write`, issues `write`, metadata `read`, pull_requests `write`.
+   - Mistral `GET /v1/models` : 200.
+4. **Pile démarrée et vérifiée** :
+   - `make infra-up` et `make migrer`. PostgreSQL est sur le port 55432 (`CADENCE_DEV_POSTGRES_PORT`), car le 5432 est pris côté Windows.
+   - gitleaks 8.30.1 et osv-scanner 2.7.1 aux sommes SHA-256 de `.github/workflows/ci.yml` (`OK`).
+   - Images construites telles quelles depuis `infra/images/` : `passe-openhands`, `passe-claude-code` et `passe-python`.
+   - Passerelle LiteLLM : configuration générée par `cadence-passerelle configurer`, puis `make passerelle-up`. Un appel réel par la passerelle répond 200 pour chacun des deux modèles Mistral (≈ 0,00003 € en tout, hors projet).
+   - **TLS de la passerelle** : le moteur neutre exige une passerelle en HTTPS sur le port 443 (ADR 0016 § 56, prévu en S-27). Elle a été montée hors dépôt, en configuration seulement, sans toucher au code : image officielle Caddy 2.11.9 épinglée par empreinte, autorité locale, nom `passerelle.cadence.test` sur le réseau de sortie du bac à sable. L'autorité est ajoutée au paquet `certifi` et fournie au proxy par `CADENCE_BAC_A_SABLE_CA_AMONT`. Résultat : `GET https://passerelle.cadence.test/health/readiness` répond 200 depuis le réseau de sortie.
+   - Worker de production (`python -m cadence.pilotage.worker`) : GitHub, App « Agents », passerelle, moteur neutre et Claude Code tous actifs.
+   - API de production servie par un script hors dépôt, sur 127.0.0.1 seulement. Seul écart : `FausseIdentite` des tests remplace l'OAuth GitHub, car aucune application OAuth n'existe (décision du porteur). Le second facteur TOTP est le vrai.
+5. **Projet jouet déclaré par l'API**, comme le porteur :
+   - Projet « Carnet de notes » : budget total 15 €, mensuel 15 €, 3 € par passe, deux passes en parallèle, trois recettes au plus.
+   - Accès `mistral-studio` (`cle_api`, plafond mensuel 15 €) pour `mistral-small-2603` et `mistral-large-4`.
+   - Accès `claude-abonnement` (`abonnement`, quota de 100 `usd_cli` par semaine) pour `claude-sonnet-5-5` et `claude-opus-5-5`.
+   - `cadence-catalogue construire` : 4 modèles au catalogue de l'organisation.
+6. **Dépôt bac à sable préparé** par le compte du porteur (`gh`, après son accord) : `spec/SPECIFICATION.md` et `.github/workflows/ci.yml` (commit `e171eca`). La CI de `main` est verte et publie l'artefact `junit`. La spécification est déclarée (version 1), puis la planification est lancée par `POST /projets/{id}/planification`.
+
+### Constat qui a bloqué
+
+Le journal du projet montre `modele.choisi` avec `adaptateur: simule`. Le seul candidat était `simule-planificateur`, et les quatre modèles réels n'ont même pas été examinés. La passe simulée s'est terminée (coût simulé 0,10 €, imputé au projet). Elle a écrit dans le faux dépôt en mémoire du worker, alors que le worker lit le vrai dépôt GitHub : la planification s'arrête donc sur `planification.critique_invalide` (« sessions/critique.yaml : fichier absent ») et ouvre une escalade TECHNIQUE. Cadence a aussi créé la branche `plan/v1` sur le dépôt bac à sable.
+
+## Défaut bloquant (à corriger avant la passe 3)
+
+- **Où** : `backend/src/cadence/api/routes/projets.py`. `EntreePlanification(...)` (vers la ligne 211) et `EntreeProjet(...)` (vers la ligne 329) ne renseignent pas `adaptateur`. Ce champ vaut `"simule"` par défaut dans `backend/src/cadence/pilotage/types.py` (`EntreePlanification`, `EntreeProjet`). `ActivitesSelection` lit alors `catalogue_simule()` au lieu de la table `agent` (`backend/src/cadence/pilotage/activites_selection.py`, `if demande.adaptateur_projet == "simule"`). Même chose dans `backend/src/cadence/pilotage/github.py` (`EntreePlanification` d'une livraison de spécification, vers la ligne 452).
+- **Reproduction** : worker et API configurés avec GitHub, passerelle et Claude Code actifs ; un accès déclaré ; `cadence-catalogue construire` ; puis `POST /projets/{id}/specification` et `POST /projets/{id}/planification`. Journal : `modele.choisi` avec `adaptateur: simule` et `candidats: ["simule-planificateur"]`.
+- **Attendu** : le planificateur, puis les sessions, choisis dans le catalogue de l'organisation (`spec` § 3.5) dès qu'un catalogue réel existe, ou selon un réglage explicite du projet.
+- **Obtenu** : agents simulés, écriture dans un faux dépôt en mémoire alors que le dépôt réel est lu, critique « absente », escalade TECHNIQUE.
+- **Gravité** : bloquante pour tout usage réel, S-26 comme S-27 et S-28. Aucun test de bout en bout ne la voyait, car S-24 remplace les agents et GitHub.
+
+## Critères d'acceptation (passe 2)
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| Au moins 4 des 5 sessions fusionnées sans intervention humaine hors escalades prévues | ❌ | Planification arrêtée par le défaut bloquant ; aucune session créée |
+| Au moins une session développée par un modèle et recettée par un modèle d'un autre fournisseur | ❌ | Idem |
+| Coût total et coût par session indiqués | ❌ | Aucune session. Seule dépense réelle : ≈ 0,00003 € d'essai de la passerelle. Coût simulé imputé au projet : 0,10 € |
+| CI verte ; rapport poussé ; aucun secret ni détail sensible d'infrastructure dans la PR | partiel | Rapport poussé. Aucune valeur de secret : 15 valeurs cherchées dans les journaux du pilote, 0 occurrence. CI de la PR : voir la PR |
+
+Les indicateurs (coût par session, taux de validation en première recette, durées, escalades, incidents) et les recommandations de réglage par défaut ne sont pas mesurables : aucun agent réel n'a tourné.
+
+## Livrable de configuration de cette passe
+
+- `config/grille-tarifaire.yaml` : tarifs Mistral relevés à la source, avec date et sources en commentaire. Le chargeur refuse les champs inconnus (`extra="forbid"`), d'où les commentaires.
+
+| Modèle (identifiant de l'API) | Entrée $/M | Sortie $/M | Entrée €/M | Sortie €/M |
+| --- | --- | --- | --- | --- |
+| Mistral Small 4 (`mistral-small-2603`) | 0,15 | 0,6 | 0,1401 | 0,5605 |
+| Mistral Large 4 (`mistral-large-4`) | 0,7 | 2,1 | 0,6540 | 1,9619 |
+
+Taux : 1 EUR = 1,0704 USD, référence BCE du 2026-12-18. C'est la dernière publiée lors du relevé du 21/12 à 14 h 24 ; la BCE publie celle du jour vers 16 h. **Identifiant** : l'API n'expose aucun `mistral-small-4`. Small 4 y figure sous `mistral-small-2603` (alias `mistral-small-latest`, `mistral-vibe-cli-fast`) ; Large 4 sous `mistral-large-4` (alias `mistral-large-4-0`, `mistral-large-latest`). La décision du porteur (« mistral-small-4 ») est appliquée à ce modèle.
+
+## Écarts par rapport au prompt de session
+
+- Pilote non mené, à cause du défaut bloquant (décision du porteur : arrêt).
+- **Spécification du projet jouet** : les cinq exigences de S-24 sont reprises mot pour mot. L'introduction, qui parlait du planificateur simulé, est remplacée. Une section « Contraintes techniques » est ajoutée : Python 3.12, pytest, CI publiant l'artefact `junit`. Raisons : voir défauts n° 2 et 3.
+- **CI du dépôt produit** posée par le porteur. Actions officielles épinglées aux mêmes empreintes que la CI de Cadence (`checkout` v7.0.1, `setup-python` v7.1.0, `upload-artifact` v7.0.2, vérifiées sur l'API GitHub).
+- API servie avec `FausseIdentite` (décision du porteur), TLS de la passerelle monté localement : tout cela hors dépôt, sans modification du code.
+
+## Non vérifié / hypothèses
+
+- Noms de modèles Claude acceptés par Claude Code 2.1.346 avec l'abonnement (`claude-sonnet-5-5`, `claude-opus-5-5`) : **non vérifiés**, aucune passe Claude n'a tourné.
+- Onglet « Standard » de la page des prix Mistral : toujours supposé (la page propose Standard, Batch et Priority, ainsi qu'un affichage en euros qui n'a pas été capturé).
+- Comportement du proxy de sortie avec `CADENCE_BAC_A_SABLE_CA_AMONT` hors tests (variable documentée « Tests uniquement ») : **non vérifié** en passe réelle.
+- Le dépôt bac à sable est **public** : tout ce que les agents y pousseront sera visible.
+
+## Problèmes rencontrés
+
+- Le poste n'avait aucune authentification GitHub : `gh` 2.108.0 a été installé dans `~/.local/bin` depuis la publication officielle (somme SHA-256 vérifiée), puis le porteur s'est connecté.
+- Port 5432 occupé côté Windows : PostgreSQL de développement déplacé sur 55432.
+
+## Suites proposées (défauts de Cadence trouvés)
+
+1. **Bloquant** : transmettre l'adaptateur ou le catalogue réel aux workflows depuis l'API et depuis la livraison de spécification (voir « Défaut bloquant »). Ajouter un test qui échoue quand un projet créé par l'API choisit `simule` alors qu'un catalogue réel existe.
+2. **Contrat de l'artefact JUnit non transmis** : RG-08 exige un artefact `junit` dans la CI du dépôt produit (ADR 0013 : artefact absent, contrôle en échec). Pourtant, ni `AGENTS.md`, ni les gabarits, ni la documentation du porteur ne le disent. Il faut l'écrire dans `prompts/modeles/AGENTS.md.j2` et dans un guide de préparation du dépôt produit.
+3. **Les agents ne peuvent pas créer la CI** : les Apps n'ont pas la permission `workflows` (`docs/GITHUB-APPS.md`), et GitHub refuse à une App toute écriture sous `.github/workflows/`. Choisir entre une CI posée par le porteur avant la planification (à documenter) et la permission `workflows` pour l'App « Agents » (à évaluer pour la sécurité).
+4. **Modèle simulé en production** : quand le dépôt réel est actif, l'adaptateur `simule` écrit dans `FauxDepot`, alors que les activités lisent GitHub. Il faudrait refuser `simule` dès que `github_actif` est vrai.
+5. **Passe simulée facturée** : la passe simulée (0,10 €) est imputée au budget réel du projet.
+6. **Grille tarifaire** : sans champ de source ni de taux de change, ces informations ne vivent qu'en commentaires. Prévoir des champs `source` et `taux` si le porteur veut les voir dans l'interface.
+7. **Port PostgreSQL de développement** : changer `CADENCE_DEV_POSTGRES_PORT` impose de réécrire `CADENCE_DATABASE_URL` à la main (déjà noté dans `.env.example`, mais facile à oublier).
+
+## Prochaine étape
+
+1. Session de correction transverse pour la suite n° 1, au minimum ; idéalement aussi n° 2 à 4.
+2. **Passe 3 de S-26** en `POSTE`, en reprenant tel quel ce qui est monté hors dépôt dans `~/cadence-pilote/` et `~/cadence-secrets/` : scripts de l'API et du porteur, Caddyfile, configuration de la passerelle, fichier `pilote.env`.
+   - Avant de lancer : supprimer la branche `plan/v1` du dépôt bac à sable, et repartir d'une base neuve ou d'un nouveau projet. Le projet de la passe 2 est en `ANALYSE`, avec une escalade TECHNIQUE ouverte.
+   - Relire le taux BCE du jour et réécrire la grille si besoin.
+   - Point d'attention inchangé (ADR 0018 § 2) : un modèle jamais évalué a le niveau 1. Imposer le modèle (`PUT /sessions/{id}/modele-impose`) si le plan contient une complexité 2.
