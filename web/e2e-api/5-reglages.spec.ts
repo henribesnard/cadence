@@ -168,6 +168,41 @@ test("budgets : saisie incohérente refusée, puis enregistrée et relue", async
   await expect(page.getByText("Réglages du projet modifiés.").first()).toBeVisible();
 });
 
+test("budgets sans plafond : la vue d'ensemble n'annonce aucune suspension", async ({ page }) => {
+  // Réserve R2 de la recette S-24 : sans plafond, la jauge affichait « 0 € » et « Budget
+  // atteint : lancements suspendus ». L'API rend `null` ; l'interface doit le respecter.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirReglages(page);
+  await page.getByLabel("Budget total du projet").fill("");
+  await page.getByLabel("Budget mensuel").fill("");
+  const enregistrement = page.waitForResponse(
+    (r) => r.url().includes("/reglages") && r.request().method() === "PUT",
+  );
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  const reponse = await enregistrement;
+  expect(reponse.ok()).toBe(true);
+  expect(await reponse.json()).toMatchObject({ budget_total_eur: null, budget_mensuel_eur: null });
+  await expect(page.getByRole("status").filter({ hasText: "Réglages enregistrés" })).toBeVisible();
+
+  await page.goto("/");
+  await attendreEcran(page, PROJET);
+  const budget = page.getByRole("region", { name: "Budget" });
+  await expect(budget).toContainText("Total du projet");
+  await expect(budget).toContainText("aucun plafond");
+  await expect(budget).toContainText("Aucun plafond fixé : ce budget ne suspend aucun lancement.");
+  await expect(budget).not.toContainText("Budget atteint");
+  await expect(budget).not.toContainText("sur 0");
+  await expect(budget.getByRole("meter")).toHaveCount(0);
+  await sansDebordement(page);
+  await capturer(page, "vue-ensemble-sans-plafond");
+
+  // Plafond rétabli pour les essais suivants.
+  await ouvrirReglages(page);
+  await page.getByLabel("Budget total du projet").fill("500");
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Réglages enregistrés" })).toBeVisible();
+});
+
 test("modèles : exclusion et modèle imposé à une session", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ouvrirReglages(page);

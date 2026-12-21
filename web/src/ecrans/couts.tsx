@@ -9,6 +9,7 @@ import { Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useCouts, useProjet, useSessions } from "@/donnees/requetes";
 import { formaterEuros, formaterJour } from "@/lib/format";
+import { libellePlafond } from "@/lib/budget";
 
 const SERIES = [
   { cle: "Mistral", couleur: "var(--graphique-1)" },
@@ -87,12 +88,12 @@ export function EcranCouts() {
         <Indicateur
           libelle="Ce mois-ci"
           valeur={formaterEuros(p.cout_mois_eur ?? 0)}
-          detail={`sur ${formaterEuros(p.budget_mensuel_eur, { arrondi: true })}`}
+          detail={libellePlafond(p.budget_mensuel_eur)}
         />
         <Indicateur
           libelle="Total du projet"
           valeur={formaterEuros(p.cout_engage_eur)}
-          detail={`sur ${formaterEuros(p.budget_total_eur, { arrondi: true })}`}
+          detail={libellePlafond(p.budget_total_eur)}
         />
         <Indicateur libelle="30 derniers jours" valeur={formaterEuros(total30)} />
         <Indicateur

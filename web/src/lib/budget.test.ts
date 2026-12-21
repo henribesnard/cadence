@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { niveauBudget } from "./budget";
+import { libellePlafond, niveauBudget } from "./budget";
 
 describe("niveauBudget", () => {
   it.each([
@@ -16,5 +16,13 @@ describe("niveauBudget", () => {
   it("suit des seuils personnalisés", () => {
     expect(niveauBudget(60, 100, [50, 90])).toBe("alerte");
     expect(niveauBudget(95, 100, [50, 90])).toBe("depasse");
+  });
+});
+
+describe("libellePlafond", () => {
+  it("nomme l'absence de plafond au lieu d'afficher 0 €", () => {
+    expect(libellePlafond(null)).toBe("sans plafond");
+    expect(libellePlafond(300)).toMatch(/^sur 300\s€$/);
+    expect(libellePlafond(0)).toMatch(/^sur 0\s€$/);
   });
 });

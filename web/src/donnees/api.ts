@@ -269,8 +269,8 @@ const apiFictive = {
       const refus = incoherenceBudget(budget);
       if (refus !== null) throw new ErreurApi(refus, 422);
       Object.assign(projet, {
-        budget_total_eur: budget.budget_total_eur ?? 0,
-        budget_mensuel_eur: budget.budget_mensuel_eur ?? 0,
+        budget_total_eur: budget.budget_total_eur,
+        budget_mensuel_eur: budget.budget_mensuel_eur,
         seuils_alerte_pct: [...budget.seuils_alerte_pct],
         parallelisme_max: budget.parallelisme_max,
         recettes_max: budget.recettes_max,
