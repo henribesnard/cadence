@@ -111,6 +111,7 @@ Recherche : `grep -rn simule backend/src web/src config .env.example`, et lectur
 
 Résultats :
 
+- **CI de la PR : 8/8 verte** sur `bf289b4` (ruff, mypy, pytest, gitleaks, web, web-api, integration, bout-en-bout). Au premier passage, le job `bout-en-bout` a échoué dans `test_succes` : le projet était mené à ses cinq fusions, puis la vérification du bac à sable a échoué. Le script du conteneur a levé une exception réseau en joignant le faux domaine autorisé par le proxy (réponse sans `statut`, délai de 10 s), ce qui est sans lien avec ce diff. Le job est vert sur `main` et a été relancé une fois (« re-run failed jobs ») : vert.
 - `ruff check`, `ruff format --check`, `mypy` (259 fichiers) : sans erreur.
 - Unitaires : 1 326 réussis.
 - Suite backend hors bout en bout : 1 580 réussis et couverture totale de 97 %. Les 7 échecs de `test_api_pilotage.py` venaient de la première exécution, avant le commit `b90624b` : 8/8 après. Les 30 erreurs sont toutes la construction des images de passe (`cadence-passe-python`, `-vibe`, `-openhands` : `apt-get` échoue dans `docker build` derrière le proxy du conteneur cloud). C'est la limite déjà relevée par la recette S-24 et la correction RG-12, sans lien avec ce diff : ces essais tournent dans le job `integration` de la CI.
