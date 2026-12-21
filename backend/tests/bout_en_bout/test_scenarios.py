@@ -306,6 +306,54 @@ async def test_ci_rouge_sur_main_session_de_reparation(url_base: str) -> None:
         assert "lancement-refuse" not in " ".join(noms_transitions(journal, sessions, "01"))
 
 
+async def test_main_devient_rouge_pendant_une_passe(url_base: str) -> None:
+    """R3 de la recette S-24 : `main` devient rouge en cours de projet. La passe déjà en
+    cours se termine normalement ; ensuite, seule la session de réparation part, jusqu'à ce
+    que sa fusion rende `main` verte ; le projet se termine."""
+    scenario = Scenario(etats_en_cours=5)  # chaque passe dure quelques observations
+    async with pile_demarree(url_base, scenario=scenario) as pile:
+        await pile.creer_projet_jouet()
+
+        async def passe_01_en_cours() -> str | None:
+            journal = await pile.journal()
+            terminees = {e["passe_id"] for e in journal if e["type"] == "passe.terminee"}
+            sessions = await pile.sessions()
+            id_01 = sessions["01"]["id"]
+            for e in journal:
+                if e["type"] == "passe.lancee" and e["session_id"] == id_01:
+                    return None if e["passe_id"] in terminees else str(e["passe_id"])
+            return None
+
+        en_cours = await attendre(passe_01_en_cours, message="passe de la session 01 en cours")
+        pile.depot.ci_main_verte = False
+        journal = await pile.journal()
+        assert en_cours not in {e["passe_id"] for e in journal if e["type"] == "passe.terminee"}, (
+            "précondition : `main` doit devenir rouge pendant la passe"
+        )
+
+        journal, sessions = await fin_verifiee(pile)
+
+        assert pile.depot.ci_main_verte is True
+        assert passes_lancees(journal, sessions) == {**nominales(), "R1": NOMINAL}
+        [fin] = [e for e in journal if e["type"] == "passe.terminee" and e["passe_id"] == en_cours]
+        assert fin["donnees"]["etat"] == "TERMINEE"
+        # De la création de R1 à sa fusion, aucune passe d'une session du plan ne part.
+        par_id = numeros_par_id(sessions)
+        creation = _indice(journal, "reparation.creee")
+        fusion_r1 = next(
+            i
+            for i, e in enumerate(journal)
+            if e["type"] == "session.fusionnee" and par_id[e["session_id"]] == "R1"
+        )
+        assert creation < fusion_r1
+        lancees = {
+            par_id[e["session_id"]]
+            for e in journal[creation:fusion_r1]
+            if e["type"] == "passe.lancee" and e["session_id"]
+        }
+        assert lancees == {"R1"}
+
+
 # --- Redémarrage du worker en cours de projet -----------------------------------------------
 
 
