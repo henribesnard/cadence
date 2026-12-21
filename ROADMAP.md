@@ -85,7 +85,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
-| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Phase F — Mise en service (sessions 24 à 28)
 
@@ -342,6 +342,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-15 05:22 | Correction n° 1 | Claude Code / CLOUD | ea50280, 09e8500, 6def311 (merge de `main`), 5c9eb45, f6fc505, 7c7027b, #27 | terminée | D1 corrigé : la décision sur un besoin humain du planificateur est remise à la passe relancée par `EntreePasse.decisions` (mécanisme de `SessionWorkflow`), essai sur le prompt relancé. D2 seule la PR du plan courant approuvable ; D3 import au commit fusionné ; D4 validation rouverte avec le motif ; D5 ; R4 réponse retenue affichée. `main` intégrée par merge (S-13) ; migration renumérotée 0009 sur la 0008 de S-13, tête unique. CI 7/7 sur 7c7027b (une instabilité préexistante d'un essai S-16 notée en suite). | [rapport](rapports/22-planificateur.md) |
 | 2 | 2026-12-20 22:47 | Recette n° 2 | Claude Code / CLOUD | #27 (7c7027b), 0a15a7a | VALIDÉE AVEC RÉSERVES | Corrections vérifiées sur vrai Temporal : D1 (décision du porteur dans la passe relancée), D2 (revue sur un autre `plan/vN` refusée), D3 (import au `sha` fusionné), D4 (validation rouverte avec le motif), D5, R4 ; essais de la recette n° 1 rejoués. Adaptation des essais S-13 légitime ; migration 0009 sur la 0008 de S-13, tête unique. Backend 1 523, Vitest 117, Playwright 8/8 ; CI 7/7. Réserves : R5 approbation refusée dans la fenêtre entre `PROPOSE` en base et la phase du workflow ; R6 essai S-16 `test_secret_factice_…` instable, préexistant (1/10 sur `main`) ; R3 heuristique de testabilité. | [rapport](rapports/22-planificateur.recette.md) |
 | — | 2026-12-20 23:16 | Fusion | Claude Code / CLOUD (agent de recette) | #27 → 39e3103 (squash) | fusionnée | PR #27 fusionnée. Sessions 23 (22) et 24 (12, 16, 22) débloquées ; 26 attend encore 24, H01 et H03. Suites : R5, R6, R3 ; suites de la PR (contrôles après passe sur la PR `[PLAN]`, mode différentiel en 23, passes de planification dans l'écran Coûts, essai réel après H01/H03). | [rapport](rapports/22-planificateur.recette.md) |
+
+### S-23 — Changement de spécification en cours de projet
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | — | en cours | Passe ouverte. | — |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
