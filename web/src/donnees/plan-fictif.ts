@@ -4,7 +4,7 @@
  * encore aucun plan.
  */
 import type { Scenario } from "./fictives";
-import type { PlanCourant } from "./types";
+import type { DifferentielPlan, PlanCourant } from "./types";
 
 export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
   if (scenario === "vide") return null;
@@ -54,18 +54,62 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
       ["04", "Paiement en ligne", ["02"], 3, 4],
       ["05", "Export comptable FEC", ["03"], 2, 3],
       ["06", "Archivage sur 10 ans", ["03"], 2, 3],
-    ].map(([numero, titre, depend_de, complexite, nb_criteres]) => ({
-      numero: numero as string,
-      titre: titre as string,
-      phase: "A",
-      depend_de: depend_de as string[],
-      jalons: numero === "04" ? ["H01"] : [],
-      environnement: numero === "04" ? "CLOUD-SECRETS (essai réel si H01 est levé)" : "CLOUD",
-      complexite: complexite as number,
-      nb_criteres: nb_criteres as number,
-    })),
+    ]
+      .filter(([numero]) => scenario !== "extreme" || numero !== "04")
+      .map(([numero, titre, depend_de, complexite, nb_criteres]) => ({
+        numero: numero as string,
+        titre: titre as string,
+        phase: "A",
+        depend_de: depend_de as string[],
+        jalons: numero === "04" ? ["H01"] : [],
+        environnement: numero === "04" ? "CLOUD-SECRETS (essai réel si H01 est levé)" : "CLOUD",
+        complexite: complexite as number,
+        nb_criteres: nb_criteres as number,
+      })),
     jalons: ["H01 : Compte de test du prestataire de paiement"],
-    premieres: ["01"],
+    premieres: scenario === "extreme" ? [] : ["01"],
     erreurs: [],
+    differentiel: scenario === "extreme" ? DIFFERENTIEL_EXTREME : null,
   };
 }
+
+/**
+ * Scénario « extrême » : la spécification a changé à mi-parcours. Le plan proposé modifie une
+ * session en cours (mise en attente), en abandonne une autre et en ajoute une ; les sessions
+ * fusionnées restent telles quelles.
+ */
+const DIFFERENTIEL_EXTREME: DifferentielPlan = {
+  changements: [
+    {
+      numero: "06",
+      titre: "Archivage sur 10 ans",
+      nature: "AJOUTEE",
+      etat: null,
+      details: [],
+      mise_en_attente: false,
+    },
+    {
+      numero: "03",
+      titre: "Numérotation légale",
+      nature: "MODIFIEE",
+      etat: "EN_DEVELOPPEMENT",
+      details: [
+        "critères d'acceptation",
+        "texte de la session",
+        "fichiers déclarés : src/numerotation/ajoutée, src/numerotation/compteurs-par-exercice-fiscal-et-par-etablissement/",
+      ],
+      mise_en_attente: true,
+    },
+    {
+      numero: "04",
+      titre: "Paiement en ligne",
+      nature: "ABANDONNEE",
+      etat: "PRETE",
+      details: [],
+      mise_en_attente: true,
+    },
+  ],
+  inchangees: ["05"],
+  fusionnees: ["01", "02"],
+  erreurs: [],
+};
