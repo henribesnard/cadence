@@ -24,9 +24,11 @@ from bout_en_bout.verifications import (
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
 
 D, R = TypePasse.DEVELOPPEMENT, TypePasse.RECETTE
 NOMINAL = ["DEVELOPPEMENT", "RECETTE"]
+EN_ATTENTE_DE_PASSE = {e.value for e in ETATS_EN_ATTENTE_DE_PASSE}
 TOURS = 3 * REGLAGES_BOUT_EN_BOUT.intervalle_ordonnancement.total_seconds()
 """Durée de trois tours de garde de l'ordonnancement (aucun signal entre-temps)."""
 
@@ -172,20 +174,23 @@ async def test_budget_epuise_puis_releve(url_base: str) -> None:
     async with pile_demarree(url_base) as pile:
         projet_id = await pile.creer_projet_jouet(budget_total_eur="0.50")
 
-        async def suspendu() -> bool:
-            journal = await pile.journal()
-            return (
-                "budget.lancements_refuses" in types(journal)
-                and len(await pile.escalades("OUVERTE")) >= 2
-            )
-
-        await attendre(suspendu, message="lancements refusés pour budget épuisé")
-        avant = compter(await pile.journal(), "passe.lancee")
-        await asyncio.sleep(TOURS)
-        journal = await pile.journal()
-        # À 100 % du plafond, plus aucune passe ne démarre et le projet n'est pas terminé.
-        assert compter(journal, "passe.lancee") == avant
-        assert "projet.termine" not in types(journal)
+        # Point fixe attendu sur des faits, jamais sur un délai (`_budget_a_l_arret`) ; puis
+        # un tour de plus, constaté par son refus journalisé, ne change rien.
+        journal = await attendre(
+            lambda: _budget_a_l_arret(pile), message="toutes les sessions refusées pour budget"
+        )
+        refus = compter(journal, "budget.lancements_refuses")
+        suite = await attendre(
+            lambda: _apres_refus(pile, refus), message="tour d'ordonnancement suivant"
+        )
+        # RG-07 : 0,50 € de plafond, 0,10 € par passe (`GRILLE`) : exactement cinq passes,
+        # la cinquième portant l'enveloppe à 100 % ; ni une de moins (seuil trop strict) ni une
+        # de plus (seuil dépassé). Plus rien ne démarre et le projet n'est pas terminé.
+        assert compter(journal, "passe.lancee") == PASSES_DANS_LE_PLAFOND
+        assert sum(_couts(journal), Decimal(0)) == Decimal("0.50")
+        assert compter(suite, "passe.lancee") == PASSES_DANS_LE_PLAFOND
+        assert "projet.termine" not in types(suite)
+        journal = suite
         budget = [e for e in await pile.escalades("OUVERTE") if e["categorie"] == "BUDGET"]
         assert sorted(e["question"] for e in budget) == [
             "100\u202f% du plafond total du projet atteint : que faire ?",
@@ -205,14 +210,51 @@ async def test_budget_epuise_puis_releve(url_base: str) -> None:
         assert compter(journal, "budget.seuil_retabli") == 2
         assert "humain.reglages.modifies" in types(journal)
         # Coût engagé : jamais au-delà du plafond tant qu'il valait 0,50 €.
-        couts = [
-            Decimal(e["donnees"]["cout_eur"])
-            for e in journal[: _indice(journal, "humain.reglages.modifies")]
-            if e["type"] == "passe.terminee"
-        ]
+        couts = _couts(journal[: _indice(journal, "humain.reglages.modifies")])
         assert sum(couts, Decimal(0)) <= Decimal("0.50")
         escalades = await pile.escalades()
         assert {e["etat"] for e in escalades if e["categorie"] == "BUDGET"} == {"ANNULEE"}
+
+
+PASSES_DANS_LE_PLAFOND = 5
+"""0,50 € de plafond à 0,10 € la passe (`GRILLE`) : la cinquième porte l'enveloppe à 100 %."""
+
+
+async def _budget_a_l_arret(pile: Pile) -> list[Evenement] | None:
+    """Journal, si le pilotage est à l'arrêt pour budget épuisé ; `None` sinon.
+
+    Arrêt constaté sans délai, sur des faits publiés : aucune passe ouverte (chaque
+    `passe.lancee` a son `passe.terminee`), et le dernier tour d'ordonnancement, journalisé
+    après la dernière passe terminée, a refusé pour budget (`budget.lancements_refuses`)
+    **toutes** les sessions qui attendent une passe. Une passe décidée mais pas encore
+    journalisée laisse sa session hors de ce refus : la condition reste fausse. Les états
+    sont lus avant le journal, pour qu'un lancement entre les deux lectures se voie.
+    """
+    sessions = await pile.sessions()
+    journal = await pile.journal()
+    lancees = sorted(e["passe_id"] for e in journal if e["type"] == "passe.lancee")
+    terminees = sorted(e["passe_id"] for e in journal if e["type"] == "passe.terminee")
+    refus = [i for i, e in enumerate(journal) if e["type"] == "budget.lancements_refuses"]
+    # RG-07 : un lancement de trop se signale aussitôt, sans attendre la fin du délai.
+    assert len(lancees) <= PASSES_DANS_LE_PLAFOND, f"{len(lancees)} passes lancées pour 0,50 €"
+    if not refus or lancees != terminees:
+        return None
+    fins = [i for i, e in enumerate(journal) if e["type"] == "passe.terminee"]
+    if fins and refus[-1] < fins[-1]:
+        return None
+    en_attente = {n for n, s in sessions.items() if s["etat"] in EN_ATTENTE_DE_PASSE}
+    refusees = set(journal[refus[-1]]["donnees"]["sessions"])
+    return journal if en_attente and refusees == en_attente else None
+
+
+async def _apres_refus(pile: Pile, refus: int) -> list[Evenement] | None:
+    """Journal dès qu'un nouveau refus pour budget y figure (tour suivant constaté)."""
+    journal = await pile.journal()
+    return journal if compter(journal, "budget.lancements_refuses") > refus else None
+
+
+def _couts(journal: list[Evenement]) -> list[Decimal]:
+    return [Decimal(e["donnees"]["cout_eur"]) for e in journal if e["type"] == "passe.terminee"]
 
 
 def _indice(journal: list[Evenement], type_evenement: str) -> int:
