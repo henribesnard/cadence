@@ -570,6 +570,9 @@ def rendre_planification(demande: DemandePrompt) -> PromptRendu:
         ),
         hypotheses=consigne.hypotheses,
         erreurs=consigne.erreurs,
+        differentiel=consigne.differentiel,
+        sessions_finales=consigne.sessions_finales,
+        sessions_en_cours=consigne.sessions_en_cours,
         decisions=tuple(
             DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
         ),

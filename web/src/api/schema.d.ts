@@ -1409,6 +1409,13 @@ export interface components {
         [key: string]: unknown;
       } | null;
       /**
+       * Differentiel
+       * @description Changement de spécification (session 23) : sessions ajoutées, modifiées, abandonnées et mises en attente par rapport au plan en vigueur ; nul pour un premier plan.
+       */
+      differentiel?: {
+        [key: string]: unknown;
+      } | null;
+      /**
        * Erreurs
        * @description Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si valide.
        */

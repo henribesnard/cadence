@@ -268,12 +268,14 @@ async def test_lire_le_plan_et_sa_critique(
         plan.critique = {"manques": ["E4 sans critère"], "questions": []}
         plan.resume = {"projet": "Projet jouet", "sessions": [], "premieres": ["01"]}
         plan.erreurs = None
+        plan.differentiel = {"changements": [{"numero": "02", "nature": "AJOUTEE"}]}
     reponse = await admin.get(f"/projets/{jeu.projet}/plan")
     assert reponse.status_code == 200, reponse.text
     corps = reponse.json()
     assert corps["etat"] == "PROPOSE" and corps["branche"] == "plan/v1"
     assert corps["critique"]["manques"] == ["E4 sans critère"]
     assert corps["resume"]["premieres"] == ["01"] and corps["erreurs"] is None
+    assert corps["differentiel"]["changements"][0]["nature"] == "AJOUTEE"
     absent = await admin.get(f"/projets/{uuid.uuid4()}/plan")
     assert absent.status_code == 404
 

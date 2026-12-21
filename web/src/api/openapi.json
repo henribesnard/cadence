@@ -1579,6 +1579,19 @@
             "description": "Rapport de critique : manques, contradictions, hypothèses, questions.",
             "title": "Critique"
           },
+          "differentiel": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changement de spécification (session 23) : sessions ajoutées, modifiées, abandonnées et mises en attente par rapport au plan en vigueur ; nul pour un premier plan.",
+            "title": "Differentiel"
+          },
           "erreurs": {
             "anyOf": [
               {

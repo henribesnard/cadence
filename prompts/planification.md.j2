@@ -14,6 +14,18 @@ Tu es l'agent planificateur. {% if etape == "critique" %}Tu relis la spécificat
 
 {% include "_regles.md.j2" %}
 
+{% if differentiel %}
+## Changement de spécification : planification différentielle
+
+Un plan est déjà approuvé et en cours d'exécution : `sessions/` sur `main` le décrit. La spécification a changé depuis. Tu ne repars pas de zéro : tu proposes **la nouvelle version complète du plan**, qui ajoute, modifie ou abandonne des sessions **non fusionnées** pour suivre la nouvelle spécification.
+
+- Sessions fusionnées ou abandonnées, à garder **identiques** (fichier de session et de recette inchangés, jamais retirés) : {{ sessions_finales | join(", ") if sessions_finales else "aucune" }}. Si la nouvelle spécification change ce qu'elles ont livré, ajoute une **nouvelle** session (nouveau numéro) qui fait l'évolution.
+- Sessions non finales, que tu peux modifier, ou abandonner en supprimant leurs deux fichiers : {{ sessions_en_cours | join(", ") if sessions_en_cours else "aucune" }}. Ne modifie une session que si la nouvelle spécification change son périmètre : chaque session modifiée en cours de travail est mise en attente jusqu'à la validation du plan.
+- Une session ajoutée prend un numéro libre ; ne réutilise jamais le numéro d'une session existante pour autre chose.
+{% if etape == "critique" %}- Ta critique porte sur ce qui change dans la spécification et sur ses conséquences pour le plan en vigueur.
+{% endif %}
+
+{% endif %}
 {% if decisions %}
 ## Décisions consignées
 

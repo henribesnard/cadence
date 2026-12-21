@@ -357,6 +357,28 @@ export interface SessionPlanResume {
   nb_criteres: number;
 }
 
+export type NatureChangementPlan = "AJOUTEE" | "MODIFIEE" | "ABANDONNEE";
+
+/** Une session que le plan proposé ajoute, modifie ou abandonne (session 23). */
+export interface ChangementSessionPlan {
+  numero: string;
+  titre: string;
+  nature: NatureChangementPlan;
+  /** État de la session au moment du contrôle ; `null` pour une session ajoutée. */
+  etat: EtatSession | null;
+  details: string[];
+  /** Session en cours mise en attente (BLOQUEE) jusqu'à la validation du plan. */
+  mise_en_attente: boolean;
+}
+
+/** Écart entre le plan en vigueur et le plan proposé après un changement de spécification. */
+export interface DifferentielPlan {
+  changements: ChangementSessionPlan[];
+  inchangees: string[];
+  fusionnees: string[];
+  erreurs: string[];
+}
+
 /** Dernière version du plan, avec sa critique et le résultat de son contrôle. */
 export interface PlanCourant {
   version: number;
@@ -373,4 +395,6 @@ export interface PlanCourant {
   premieres: string[];
   /** Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si le plan est valide. */
   erreurs: string[];
+  /** Différentiel avec le plan en vigueur ; `null` pour un premier plan (session 23). */
+  differentiel: DifferentielPlan | null;
 }

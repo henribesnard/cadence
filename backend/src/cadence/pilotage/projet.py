@@ -16,6 +16,13 @@ termine quand toutes ses sessions sont finales.
 Garde de lancement (session 22) : avant tout, l'activité `plan_approuve` vérifie qu'un plan
 du projet est approuvé ; sinon le workflow échoue sans démarrer aucune session.
 
+Changement de spécification (session 23) : `mettre_en_attente` fait passer `BLOQUEE` les
+sessions dont un plan différentiel proposé change le périmètre (signal `blocage` de la
+session, événement `BlocageDemande`) ; `plan_modifie` (ou `EntreeProjet.modification` si le
+pilotage démarre avec le plan approuvé) relit le plan en base, démarre les sessions
+ajoutées, abandonne celles que le plan retire et fait reprendre celles mises en attente
+(signal `reprise_plan`, avec la décision du porteur). Le domaine décide de chaque transition.
+
 Budgets (`spec` § 3.9, 4.4, RG-07) : à chaque tour, l'activité `etat_budget` rend les
 enveloppes du projet et de ses accès, le coût estimé de la prochaine passe de chaque
 session et les seuils franchis pour la première fois. Le coût estimé d'une passe accordée
@@ -40,6 +47,7 @@ with workflow.unsafe.imports_passed_through():
         enveloppe_la_plus_serree,
         reserver,
     )
+    from cadence.domaine.changement_specification import MOTIF_BLOCAGE
     from cadence.domaine.escalades import normaliser_options, suspend_les_lancements
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
     from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
@@ -65,6 +73,7 @@ with workflow.unsafe.imports_passed_through():
         LectureApprobation,
         LectureBudget,
         LecturePlan,
+        PlanModifie,
         Prevision,
         ReglagesModifies,
         SessionPlanifiee,
@@ -95,6 +104,10 @@ class ProjetWorkflow:
         self._jalons_a_relire = False
         self._previsions: dict[str, Prevision] = {}
         """Prévisions envoyées au dernier `etat_budget` (validité des estimations)."""
+        self._handles: dict[str, Any] = {}
+        """`SessionWorkflow` enfants, par numéro de session."""
+        self._a_mettre_en_attente: list[str] = []
+        self._modifications: list[PlanModifie] = []
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -145,6 +158,18 @@ class ProjetWorkflow:
         self._suspensives.discard(decision.escalade_id)
         self._change = True
 
+    @workflow.signal(name="mettre_en_attente")
+    def mettre_en_attente(self, numeros: tuple[str, ...]) -> None:
+        """Plan différentiel proposé (session 23) : sessions dont le périmètre change."""
+        self._a_mettre_en_attente.extend(numeros)
+        self._change = True
+
+    @workflow.signal(name="plan_modifie")
+    def plan_modifie(self, modification: PlanModifie) -> None:
+        """Plan différentiel approuvé, ou planification abandonnée (session 23)."""
+        self._modifications.append(modification)
+        self._change = True
+
     @workflow.query(name="vues")
     def vues(self) -> list[VueSession]:
         return [self._vues[n] for n in sorted(self._vues)]
@@ -181,48 +206,30 @@ class ProjetWorkflow:
         )
         if heure_au_depart != self._heure_recapitulatif:  # changée pendant le démarrage
             await recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
-        enfants: list[Any] = []
         for session in plan:
-            self._vues[session.numero] = VueSession(session.numero, session.etat, False)
-            if session.etat in ETATS_FINAUX:
-                continue
-            enfants.append(
-                await workflow.start_child_workflow(
-                    SessionWorkflow.run,
-                    EntreeSession(
-                        projet_id=entree.projet_id,
-                        organisation_id=entree.organisation_id,
-                        numero=session.numero,
-                        nom=session.nom,
-                        depot=entree.depot,
-                        adaptateur=entree.adaptateur,
-                        recettes_max=entree.recettes_max,
-                        reglages=entree.reglages,
-                        projet_workflow_id=workflow.info().workflow_id,
-                        etat=session.etat,
-                        recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
-                        zones=session.fichiers,
-                    ),
-                    id=id_session(entree.projet_id, session.numero),
-                )
-            )
-        handles = {h.id: h for h in enfants}
+            await self._demarrer_session(session)
+        if entree.modification is not None:
+            self._modifications.append(entree.modification)
 
-        while not all(v.etat in ETATS_FINAUX for v in self._vues.values()):
+        while not all(v.etat in ETATS_FINAUX for v in self._vues.values()) or (self._modifications):
             while self._demandes:
                 await self._ouvrir_escalade(self._demandes.pop(0))
+            if self._a_mettre_en_attente:
+                await self._bloquer_sessions()
+            while self._modifications:
+                await self._appliquer_modification(self._modifications.pop(0))
             if self._jalons_a_relire:
                 await self._relire_jalons()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
             # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
-            self._change = await self._tour(handles)
+            self._change = await self._tour(self._handles)
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
             with contextlib.suppress(TimeoutError):
                 await workflow.wait_condition(
                     lambda: self._change, timeout=entree.reglages.intervalle_ordonnancement
                 )
 
-        await asyncio.gather(*enfants)
+        await asyncio.gather(*self._handles.values())
         # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
         for enfant in (recapitulatif, *self._escalades):
             if not enfant.done():
@@ -290,8 +297,7 @@ class ProjetWorkflow:
                 jalons_leves=(plan.jalons_leves,),
             )
             self._en_attente.add(numero)
-            handle = handles[id_session(entree.projet_id, numero)]
-            await handle.signal("dependances_evaluees", faits)
+            await handles[numero].signal("dependances_evaluees", faits)
         for numero in decision.lancements:
             if numero in self._en_attente:
                 continue
@@ -317,8 +323,91 @@ class ProjetWorkflow:
             enveloppes = reserver(enveloppes, acces, estime)
             self._engagements[numero] = (acces, estime)
             self._en_attente.add(numero)
-            await handles[id_session(entree.projet_id, numero)].signal("creneau_libre", creneau)
+            await handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
+
+    async def _demarrer_session(self, session: SessionPlanifiee) -> None:
+        """Démarre le `SessionWorkflow` d'une session non finale (sans effet si déjà fait)."""
+        entree = self._entree
+        self._vues.setdefault(session.numero, VueSession(session.numero, session.etat, False))
+        if session.etat in ETATS_FINAUX or session.numero in self._handles:
+            return
+        self._handles[session.numero] = await workflow.start_child_workflow(
+            SessionWorkflow.run,
+            EntreeSession(
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                numero=session.numero,
+                nom=session.nom,
+                depot=entree.depot,
+                adaptateur=entree.adaptateur,
+                recettes_max=entree.recettes_max,
+                reglages=entree.reglages,
+                projet_workflow_id=workflow.info().workflow_id,
+                etat=session.etat,
+                recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
+                zones=session.fichiers,
+            ),
+            id=id_session(entree.projet_id, session.numero),
+        )
+
+    def _en_vie(self, numero: str) -> Any:
+        """Poignée d'une session non finale qui tourne, sinon `None`."""
+        vue, handle = self._vues.get(numero), self._handles.get(numero)
+        if vue is None or handle is None or vue.etat in ETATS_FINAUX or handle.done():
+            return None
+        return handle
+
+    async def _bloquer_sessions(self) -> None:
+        """Signal `blocage` (`BlocageDemande`) aux sessions dont le périmètre change ; une
+        session déjà `BLOQUEE` attend déjà une décision et n'est pas re-bloquée."""
+        numeros, self._a_mettre_en_attente = self._a_mettre_en_attente, []
+        bloquees: list[str] = []
+        for numero in dict.fromkeys(numeros):
+            handle = self._en_vie(numero)
+            if handle is None or self._vues[numero].etat is Etat.BLOQUEE:
+                continue
+            self._en_attente.add(numero)
+            await handle.signal("blocage", MOTIF_BLOCAGE)
+            bloquees.append(numero)
+        await self._journaliser("projet.sessions_en_attente", {"sessions": bloquees})
+
+    async def _appliquer_modification(self, modification: PlanModifie) -> None:
+        """Relit le plan en base, démarre les sessions ajoutées, abandonne les sessions
+        retirées et fait reprendre celles mises en attente (session 23)."""
+        relu: list[SessionPlanifiee] = await workflow.execute_activity(
+            "charger_plan",
+            LecturePlan(self._entree.projet_id, self._entree.organisation_id),
+            result_type=list[SessionPlanifiee],
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        ajoutees: list[str] = []
+        for session in relu:
+            if session.numero not in self._plan:
+                ajoutees.append(session.numero)
+            actuelle = self._vues.get(session.numero)
+            etat = actuelle.etat if actuelle is not None else session.etat
+            self._plan[session.numero] = dataclasses.replace(session, etat=etat)
+            await self._demarrer_session(session)
+        abandonnees, reprises = [], []
+        for numero in modification.abandonnees:
+            handle = self._en_vie(numero)
+            if handle is not None:
+                self._en_attente.add(numero)
+                await handle.signal("abandon", modification.decision.auteur)
+                abandonnees.append(numero)
+        for numero in modification.a_reprendre:
+            handle = self._en_vie(numero)
+            if handle is not None:
+                # Sans attente d'état : une session bloquée pour un autre motif ignore ce
+                # signal et ne rapporte rien.
+                await handle.signal("reprise_plan", modification.decision)
+                reprises.append(numero)
+        await self._journaliser(
+            "projet.plan_modifie",
+            {"ajoutees": ajoutees, "abandonnees": abandonnees, "reprises": reprises},
+        )
 
     async def _relire_jalons(self) -> None:
         """Met à jour les jalons levés de chaque session ; le reste du plan ne change pas ici."""

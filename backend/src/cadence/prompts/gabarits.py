@@ -139,6 +139,12 @@ class ContextePlanification(_Commun):
     erreurs: tuple[str, ...] = ()
     """Erreurs du contrôle du plan précédent : le plan avait été refusé avant proposition."""
     decisions: tuple[DecisionPrompt, ...] = ()
+    differentiel: bool = False
+    """Un plan est déjà en vigueur : planification différentielle (session 23)."""
+    sessions_finales: tuple[str, ...] = ()
+    """Sessions fusionnées ou abandonnées : leurs fichiers restent identiques."""
+    sessions_en_cours: tuple[str, ...] = ()
+    """Sessions non finales : le plan peut les modifier ou les abandonner."""
 
 
 def _valeurs_secretes(info: ValidationInfo) -> tuple[str, ...]:

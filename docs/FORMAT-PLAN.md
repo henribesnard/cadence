@@ -148,6 +148,16 @@ Avant d'être proposé au porteur, puis de nouveau juste avant son approbation, 
 
 Un plan refusé n'est jamais proposé : ses erreurs sont affichées à l'écran « Critique et approbation du plan » et transmises au planificateur s'il est relancé.
 
+### Plan différentiel après un changement de spécification (session 23)
+
+Quand la spécification change alors qu'un plan est déjà approuvé, le nouveau plan est comparé au plan en vigueur (`cadence.domaine.changement_specification.calculer_differentiel`, ADR 0021) :
+
+- une session **fusionnée** garde exactement son fichier, son titre, ses dépendances, ses critères et sa recette ; la modifier ou la retirer rend le plan invalide (« ajoutez une nouvelle session ») ;
+- une session absente du nouveau plan est **abandonnée** ; une session présente dont un champ ou un texte change est **modifiée** ; un nouveau numéro est une session **ajoutée** ;
+- les sessions en cours modifiées ou abandonnées sont mises en attente (`BLOQUEE`) jusqu'à la validation du plan, et reprennent si le porteur le rejette.
+
+Le différentiel est enregistré avec le plan et affiché à l'écran « Critique et approbation du plan ». À l'import, les sessions fusionnées ou abandonnées ne sont jamais réécrites en base.
+
 ## `sessions/critique.yaml`
 
 Écrit par le planificateur à sa première passe, sur la branche du plan (`plan/vN`), avant tout fichier de session. Les questions **bloquantes** deviennent des escalades et suspendent la planification jusqu'aux réponses.
