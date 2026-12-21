@@ -129,7 +129,9 @@ def plan(
     non_testable: bool = False,
 ) -> dict[str, str]:
     """Fichiers du plan : `sessions/plan.yaml`, une session et une recette par exigence."""
-    numeros = {e.code: f"{i:02d}" for i, e in enumerate(exigences, start=1)}
+    # Numéro tiré du code de l'exigence (`E3` → `03`) : stable quand la spécification change
+    # (session 23), une exigence retirée ne décale pas les suivantes.
+    numeros = {e.code: f"{int(e.code[1:]):02d}" for e in exigences}
     fichiers: dict[str, str] = {
         "sessions/plan.yaml": yaml.safe_dump(
             {

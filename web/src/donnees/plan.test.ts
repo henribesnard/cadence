@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Schemas } from "@/api/client";
 
 import { api, reinitialiserDonnees } from "./api";
-import { versPlan } from "./conversion";
+import { versDifferentiel, versPlan } from "./conversion";
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/?latence=0");
@@ -66,5 +66,53 @@ describe("plan proposé (session 22)", () => {
     expect(plan.sessions[0]).toMatchObject({ numero: "01", complexite: 1, nb_criteres: 0 });
     expect(plan.erreurs).toHaveLength(1);
     expect(versPlan({ ...brut, critique: null, resume: null, erreurs: null }).sessions).toEqual([]);
+  });
+
+  it("convertit le différentiel d'un plan proposé après un changement de spécification", () => {
+    const differentiel = versDifferentiel({
+      changements: [
+        {
+          numero: "03",
+          titre: "Numérotation",
+          nature: "MODIFIEE",
+          etat: "EN_DEVELOPPEMENT",
+          details: ["critères d'acceptation", 4],
+          mise_en_attente: true,
+        },
+        { numero: "05", titre: "Archivage", nature: "AJOUTEE", etat: null, details: [] },
+        { numero: "09", nature: "INCONNUE" },
+        { nature: "AJOUTEE" },
+        { numero: "04", nature: "ABANDONNEE", etat: "ETAT_INVENTE" },
+      ],
+      fusionnees: ["01"],
+      inchangees: ["02"],
+    });
+    expect(differentiel?.changements.map((c) => c.numero)).toEqual(["03", "05", "04"]);
+    expect(differentiel?.changements[0]).toEqual({
+      numero: "03",
+      titre: "Numérotation",
+      nature: "MODIFIEE",
+      etat: "EN_DEVELOPPEMENT",
+      details: ["critères d'acceptation"],
+      mise_en_attente: true,
+    });
+    expect(differentiel?.changements[2]).toMatchObject({
+      titre: "",
+      etat: null,
+      mise_en_attente: false,
+    });
+    expect(differentiel?.fusionnees).toEqual(["01"]);
+    expect(differentiel?.erreurs).toEqual([]);
+    expect(versDifferentiel(null)).toBeNull();
+    expect(versDifferentiel({})?.changements).toEqual([]);
+  });
+
+  it("le scénario extrême propose un plan différentiel, le nominal un premier plan", async () => {
+    expect((await api.lirePlan("pr-facturation"))?.differentiel).toBeNull();
+    reinitialiserDonnees("extreme");
+    const plan = await api.lirePlan("pr-facturation");
+    const enAttente = plan?.differentiel?.changements.filter((c) => c.mise_en_attente);
+    expect(enAttente?.map((c) => c.numero)).toEqual(["03", "04"]);
+    expect(plan?.differentiel?.fusionnees).toEqual(["01", "02"]);
   });
 });

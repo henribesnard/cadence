@@ -18,6 +18,9 @@ import type {
   Jalon,
   Notifications,
   Passe,
+  ChangementSessionPlan,
+  DifferentielPlan,
+  NatureChangementPlan,
   PlanCourant,
   Projet,
   QuestionCritique,
@@ -28,6 +31,7 @@ import type {
   TypePasse,
   ValeurVerdict,
 } from "./types";
+import { ETATS_SESSION } from "./types";
 import { LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { ETATS } from "@/lib/etats";
 
@@ -470,6 +474,36 @@ function versSessionResume(brute: unknown): SessionPlanResume {
   };
 }
 
+const NATURES: readonly NatureChangementPlan[] = ["AJOUTEE", "MODIFIEE", "ABANDONNEE"];
+
+function versChangement(brut: unknown): ChangementSessionPlan | null {
+  const c = (brut ?? {}) as Record<string, unknown>;
+  const nature = NATURES.find((n) => n === c.nature);
+  if (!nature || typeof c.numero !== "string") return null;
+  return {
+    numero: c.numero,
+    titre: typeof c.titre === "string" ? c.titre : "",
+    nature,
+    etat: ETATS_SESSION.find((e) => e === c.etat) ?? null,
+    details: textes(c.details),
+    mise_en_attente: c.mise_en_attente === true,
+  };
+}
+
+/** Différentiel écrit par Cadence (`dataclasses.asdict` du domaine) ; tolère un document partiel. */
+export function versDifferentiel(brut: Record<string, unknown> | null | undefined) {
+  if (!brut) return null;
+  const changements = Array.isArray(brut.changements)
+    ? brut.changements.map(versChangement).filter((c) => c !== null)
+    : [];
+  return {
+    changements,
+    inchangees: textes(brut.inchangees),
+    fusionnees: textes(brut.fusionnees),
+    erreurs: textes(brut.erreurs),
+  } satisfies DifferentielPlan;
+}
+
 /** Plan lu par l'API : critique et résumé sont des documents JSON écrits par Cadence. */
 export function versPlan(plan: S["PlanDetail"]): PlanCourant {
   const critique = plan.critique;
@@ -494,6 +528,7 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     jalons: textes(resume.jalons),
     premieres: textes(resume.premieres),
     erreurs: plan.erreurs ?? [],
+    differentiel: versDifferentiel(plan.differentiel),
   };
 }
 

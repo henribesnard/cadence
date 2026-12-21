@@ -239,6 +239,7 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         resume=plan.resume,
         erreurs=plan.erreurs,
         specification_version=specification.version if specification else None,
+        differentiel=plan.differentiel,
     )
 
 

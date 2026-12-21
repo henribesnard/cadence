@@ -85,11 +85,11 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
-| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | 🟡 En recette | #30 |
+| 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #30 |
 
 ## Phase F — Mise en service (sessions 24 à 28)
 
-Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et la reprise de Preuve NIS2.
+Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et le premier vrai projet (Ma petite école, depuis sa seule spécification).
 
 | N° | Session | Dépend de | Environnement | Secrets | État | PR |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
-| 28 | [Premier vrai projet : reprise de Preuve NIS2](sessions/28-reprise-preuve-nis2.md) | 27, H04 | HÔTE | accès de production du porteur | ⬜ À faire | |
+| 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -108,7 +108,7 @@ Détail et marche à suivre : [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md)
 | H01 | GitHub Apps « Orchestrateur » et « Agents » + dépôt bac à sable | 26 (essai réel de 14) | ⏳ À faire |
 | H02 | Hébergement (au moins 16 Go de RAM, 100 Go de disque, SSH par clé, sous-domaine) | 27 | ⏳ À faire (décision reportée) |
 | H03 | Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`) | 26 (essais réels de 17 et 19 à 21) | ⏳ À faire |
-| H04 | Réponse écrite du support Mistral sur l'usage automatisé de Vibe | 28 | ⏳ À faire |
+| H04 | Réponse écrite du support Mistral sur l'usage automatisé de Vibe | aucune session (non bloquant) : activation de Vibe en production seulement | ⏳ À faire |
 | H05 | Validation des maquettes de la session 10 | 11, 12, 13 | ✅ Levé le 2026-12-07 : maquettes validées telles quelles, les 11 choix de la recette n° 1 de S-10 sont adoptés (voir [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md#décisions-h05)) |
 
 ## Suites proposées (hors plan actuel)
@@ -348,7 +348,8 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | 09dcf7f, bde6676, 22a6688, 1993616, #30 | terminée | Poussée sur `main` touchant `spec/` détectée (webhook `push`, repli par comparaison du dossier), spécification enregistrée et planification relancée par signal-with-start ; passe différentielle dans `PlanificationWorkflow` (une seule proposition à jour si la spécification change encore, `continue_as_new`). Différentiel déterministe (ajoutées, modifiées, abandonnées) : session fusionnée intouchable (plan invalide, import qui l'ignore). Sessions en cours concernées `BLOQUEE` jusqu'à la validation via `ProjetWorkflow`, puis reprises, abandonnées ou démarrées ; option de rejet du plan. Migration 0010, ADR 0021, section « Changements par rapport au plan en vigueur ». CI 7/7 ; H01/H03 non levés. | [rapport](rapports/23-changement-specification.md) |
-| 1 | 2026-12-21 05:09 | Recette n° 1 | Claude Code / CLOUD | #30 | en cours | Recette ouverte. | [rapport](rapports/23-changement-specification.recette.md) |
+| 1 | 2026-12-21 05:09 | Recette n° 1 | Claude Code / CLOUD | #30 (1993616), 88d9df6 | VALIDÉE AVEC RÉSERVES | Rejoué sur un vrai Temporal (compose), 5/5 : scénario mi-parcours (03 modifiée et 04 abandonnée → `BLOQUEE`, puis reprise, abandon et 05 ajoutée ; 01 fusionnée intouchée), plan modifiant une session fusionnée refusé, une seule proposition à jour si la spécification change deux fois (dont v2 + v3 avant toute proposition, essai de la recette), rejet du plan. Briques Temporal, S-05, S-14 et S-22 réutilisées ; Alembic 0009 → 0010, tête unique. Backend 1556 (30 essais Docker non constructibles en local, verts en CI), Vitest 122, Playwright 67 ; CI 8/8. Réserves : R1 la déclaration par l'API ne relance pas la planification ; R2 mise en attente aussi des sessions non commencées ; R3 course `plan_modifie` en fin de projet. | [rapport](rapports/23-changement-specification.recette.md) |
+| — | 2026-12-21 08:28 | Fusion | Claude Code / CLOUD (agent de recette) | #30 → bec40f5 (squash) | fusionnée | PR #30 fusionnée ; phase E terminée. Aucune session ne dépend directement de 23 ; 26 attend H01 et H03. Suites : R1 à R3 ; suites de la PR (réconciliation périodique de la spécification, fermeture de la PR `[PLAN]` remplacée, reprise d'une session en attente par sa propre escalade). | [rapport](rapports/23-changement-specification.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
@@ -381,3 +382,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-21 03:54 | Correction n° 1 | Claude Code / CLOUD | 1d9fc7c…fcdb81d, #28 | terminée | D1 : morceaux secrets des adresses de canaux masqués et journaux urllib3/requests/apprise/httpx bornés à INFO, essai en DEBUG avec vraie requête HTTP (Slack et Teams). D2 issue retrouvée par sa marque ; D3 battements par passe_id, alerte sur le maximum tous workers et seulement pour une passe en cours ; D4 références ; D5 échec d'activité corrélé, jeton de 32 caractères. main intégrée (S-22) ; essai test_controles rendu déterministe. CI 7/7. Ouverte le 21/12 à 00:21. | [rapport](rapports/25-observabilite.md) |
 | 2 | 2026-12-21 03:55 | Recette n° 2 | Claude Code / CLOUD | #28 (fcdb81d), f5c0b95 | VALIDÉE AVEC RÉSERVES | D1 corrigé, rejoué avec de vrais envois HTTP en `DEBUG` (Slack, Teams, ntfy) : journaux HTTP tiers bornés à `INFO`, et forcés en `DEBUG` ils sortent masqués ; D2 (issue unique par marque), D3 (alerte limitée aux passes en cours en base, passe orpheline testée), D4, D5 corrigés ; essai S-16 `test_controles` non affaibli. 1 289 unitaires, promtool et tests de la session rejoués, CI 7/7. Réserves R1 (valeurs publiques des paramètres d'adresse masquées), R2 (`WARNING` pour toute activité en échec). | [rapport](rapports/25-observabilite.recette.md) |
 | — | 2026-12-21 04:21 | Fusion | Claude Code / CLOUD (agent de recette) | #28 → fd99ae8 (squash) | fusionnée | PR #28 fusionnée. Aucune session débloquée : 27 attend encore 26 et H02. Suites : R1, R2 ; collecte Prometheus, Alertmanager, cible `up` et OTLP (S-27) ; essais réels des canaux et de l'issue (S-26) ; métriques natives du SDK Temporal ; `tornado`. | [rapport](rapports/25-observabilite.recette.md) |
+
+### Modification du plan — S-28
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| — | 2026-12-21 08:40 | Modification du plan (décision du porteur) | Claude Code / CLOUD | commit direct sur `main` | terminée | Le premier vrai projet devient le dépôt privé `ma-petite-ecole` (application éducative 6–8 ans), planifié par Cadence depuis sa seule spécification, au lieu de la reprise de Preuve NIS2 ; S-28 ne dépend plus que de 27, H04 devient non bloquant (activation de Vibe en production seulement). | [session](sessions/28-premier-projet.md) |

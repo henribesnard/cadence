@@ -125,6 +125,12 @@ class PlanDetail(PlanLu):
         description="Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si valide."
     )
     specification_version: int | None = None
+    differentiel: dict[str, Any] | None = Field(
+        default=None,
+        description="Changement de spécification (session 23) : sessions ajoutées, modifiées, "
+        "abandonnées et mises en attente par rapport au plan en vigueur ; nul pour un "
+        "premier plan.",
+    )
 
 
 class PlanificationDemarree(BaseModel):

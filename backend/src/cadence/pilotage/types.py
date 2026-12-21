@@ -15,6 +15,7 @@ from typing import Any
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
 from cadence.controles.modele import BilanControles
 from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
+from cadence.domaine.changement_specification import Differentiel
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
@@ -76,6 +77,31 @@ class SessionPlanifiee:
 
 
 @dataclass(frozen=True)
+class DecisionConsignee:
+    """Décision écrite dans le dépôt et en base (RG-11), prête à être réinjectée."""
+
+    escalade_id: uuid.UUID
+    fichier: str
+    commit: str
+    texte: str
+    auteur: str
+
+
+@dataclass(frozen=True)
+class PlanModifie:
+    """Plan différentiel validé ou abandonné (session 23), transmis à `ProjetWorkflow`.
+
+    Le projet relit le plan en base (sessions ajoutées, en-têtes modifiés), démarre les
+    sessions ajoutées, abandonne celles que le plan retire et fait reprendre celles qu'un
+    changement de spécification avait mises en attente, avec la `decision` du porteur.
+    """
+
+    decision: DecisionConsignee
+    abandonnees: tuple[str, ...] = ()
+    a_reprendre: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class EntreeProjet:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
@@ -84,6 +110,8 @@ class EntreeProjet:
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
     reglages: Reglages = field(default_factory=Reglages)
+    modification: PlanModifie | None = None
+    """Plan différentiel approuvé alors que le pilotage ne tournait pas (session 23)."""
 
 
 @dataclass(frozen=True)
@@ -216,17 +244,6 @@ class ReponseEscalade:
 
 
 @dataclass(frozen=True)
-class DecisionConsignee:
-    """Décision écrite dans le dépôt et en base (RG-11), prête à être réinjectée."""
-
-    escalade_id: uuid.UUID
-    fichier: str
-    commit: str
-    texte: str
-    auteur: str
-
-
-@dataclass(frozen=True)
 class VueEscalade:
     escalade_id: uuid.UUID
     etat: EtatEscalade
@@ -322,6 +339,11 @@ class ConsignePlanification:
     """Hypothèses retenues (critique et questions à défaut) que le plan applique."""
     erreurs: tuple[str, ...] = ()
     """Erreurs du contrôle du plan précédent, à corriger (plan refusé avant proposition)."""
+    differentiel: bool = False
+    """Planification différentielle (session 23) : un plan est déjà en vigueur."""
+    sessions_finales: tuple[str, ...] = ()
+    """Sessions fusionnées ou abandonnées, que le plan doit garder identiques."""
+    sessions_en_cours: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -709,6 +731,9 @@ class EntreePlanification:
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
     plafond_passe_eur: Decimal | None = None
+    en_attente: tuple[str, ...] = ()
+    """Sessions déjà mises en attente par une version précédente de cette planification
+    (spécification modifiée de nouveau avant la validation : `continue_as_new`)."""
 
 
 @dataclass(frozen=True)
@@ -729,6 +754,14 @@ class PlanOuvert:
     branche: str
     dossier_specification: str
     version_specification: str | None
+    specification_numero: int = 0
+    """Version de la spécification planifiée (une plus récente relance la planification)."""
+    differentiel: bool = False
+    """Un plan est déjà approuvé : planification différentielle (session 23)."""
+    sessions_finales: tuple[str, ...] = ()
+    """Sessions fusionnées ou abandonnées à l'ouverture : à conserver telles quelles."""
+    sessions_en_cours: tuple[str, ...] = ()
+    """Sessions non finales à l'ouverture (modifiables ou abandonnables)."""
 
 
 @dataclass(frozen=True)
@@ -761,6 +794,8 @@ class PlanVerifie:
     resume: ResumePlan | None = None
     sha_tete: str | None = None
     """Tête de la branche contrôlée : la fusion de la PR `[PLAN]` exige cette tête-là."""
+    differentiel: Differentiel | None = None
+    """Écart avec le plan en vigueur (planification différentielle, session 23)."""
 
 
 @dataclass(frozen=True)

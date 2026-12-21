@@ -16,7 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from cadence.domaine.changement_specification import NatureChangement as Nature
+from cadence.domaine.changement_specification import calculer_differentiel
+from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
 from cadence.domaine.plan import EtatRoadmap, PlanInvalide
+from cadence.domaine.plan import Plan as PlanLu
 from cadence.domaine.planification import CHEMIN_CRITIQUE, branche_plan, resumer
 from cadence.github.depot import Depot
 from cadence.persistance.fichiers_plan import (
@@ -25,7 +29,7 @@ from cadence.persistance.fichiers_plan import (
     verifier_plan_propose,
 )
 from cadence.persistance.import_plan import importer_plan
-from cadence.persistance.modeles import Plan, Projet, Specification
+from cadence.persistance.modeles import Plan, Projet, Session, Specification
 from cadence.pilotage.activites import ActivitesPersistance, DonneeIntrouvable
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
@@ -39,6 +43,10 @@ from cadence.pilotage.types import (
     PlanOuvert,
     PlanVerifie,
 )
+
+ETATS_PROJET_PLANIFICATION = ("CREATION", "ANALYSE", "PLANIFICATION")
+"""États d'un projet sans plan en vigueur : la planification les fait avancer. Un projet en
+exécution le reste pendant une planification différentielle (session 23)."""
 
 DOSSIER_PLAN = "sessions"
 ETATS_REMPLACABLES = ("EN_PREPARATION", "PROPOSE")
@@ -164,6 +172,16 @@ class ActivitesPlanification:
                     },
                 )
             specification = await bd.get(Specification, existant.specification_id)
+            etats = await self._etats_sessions(bd, org, projet.id)
+            differentiel = (
+                await bd.scalar(
+                    select(Plan.id).where(
+                        Plan.organisation_id == org,
+                        Plan.projet_id == projet.id,
+                        Plan.etat == "APPROUVE",
+                    )
+                )
+            ) is not None
             return PlanOuvert(
                 plan_id=existant.id,
                 version=existant.version,
@@ -174,7 +192,50 @@ class ActivitesPlanification:
                     if specification
                     else None
                 ),
+                specification_numero=specification.version if specification else 0,
+                differentiel=differentiel,
+                sessions_finales=tuple(n for n, e in etats.items() if e in ETATS_FINAUX),
+                sessions_en_cours=tuple(n for n, e in etats.items() if e not in ETATS_FINAUX),
             )
+
+    @staticmethod
+    async def _etats_sessions(
+        bd: AsyncSession, organisation_id: Any, projet_id: Any
+    ) -> dict[str, Etat]:
+        lignes = await bd.execute(
+            select(Session.numero, Session.etat)
+            .where(Session.organisation_id == organisation_id, Session.projet_id == projet_id)
+            .order_by(Session.numero)
+        )
+        return {numero: Etat(etat) for numero, etat in lignes.all()}
+
+    async def _plan_en_vigueur(
+        self, depot: Depot, organisation_id: Any, projet_id: Any
+    ) -> tuple[PlanLu | None, dict[str, str], dict[str, Etat]] | None:
+        """Plan approuvé (fichiers relus au commit de sa fusion, à défaut sur `main`) et
+        états des sessions ; `None` s'il n'y a aucun plan approuvé (première planification)."""
+        async with self.fabrique() as bd:
+            approuve = await bd.scalar(
+                select(Plan).where(
+                    Plan.organisation_id == organisation_id,
+                    Plan.projet_id == projet_id,
+                    Plan.etat == "APPROUVE",
+                )
+            )
+            if approuve is None:
+                return None
+            etats = await self._etats_sessions(bd, organisation_id, projet_id)
+        if approuve.sha_fusion:
+            fichiers = await depot.lire_dossier(approuve.sha_fusion, DOSSIER_PLAN)
+        else:
+            fichiers = await depot.lire_dossier_main(DOSSIER_PLAN)
+        try:
+            plan = lire_plan_fichiers(fichiers)
+        except PlanInvalide:
+            # Plan en vigueur illisible (importé à la main, déplacé) : chaque session non
+            # finale est comptée modifiée ; les sessions finales restent protégées à l'import.
+            plan = None
+        return plan, fichiers, etats
 
     @activity.defn(name="lire_critique")
     async def lire_critique(self, lecture: LecturePlanBranche) -> CritiqueLue:
@@ -227,11 +288,30 @@ class ActivitesPlanification:
             verifie = PlanVerifie(False, tuple(str(e) for e in refus.erreurs), sha_tete=sha)
         else:
             verifie = PlanVerifie(True, resume=resumer(plan_lu), sha_tete=sha)
+            en_vigueur = await self._plan_en_vigueur(
+                depot, lecture.organisation_id, lecture.projet_id
+            )
+            if en_vigueur is not None:
+                # Planification différentielle (session 23) : écart avec le plan en vigueur ;
+                # une session finale modifiée ou retirée refuse le plan.
+                actuel, fichiers_actuels, etats = en_vigueur
+                differentiel = calculer_differentiel(
+                    actuel, fichiers_actuels, plan_lu, fichiers, etats
+                )
+                verifie = PlanVerifie(
+                    not differentiel.erreurs,
+                    tuple(str(e) for e in differentiel.erreurs),
+                    resume=verifie.resume,
+                    sha_tete=sha,
+                    differentiel=differentiel,
+                )
         async with self.fabrique() as bd, bd.begin():
             plan = await self._plan(bd, lecture.organisation_id, lecture.plan_id)
             plan.erreurs = list(verifie.erreurs) if not verifie.valide else None
             if verifie.resume is not None:
                 plan.resume = en_json(dataclasses.asdict(verifie.resume))
+            if verifie.differentiel is not None:
+                plan.differentiel = en_json(dataclasses.asdict(verifie.differentiel))
             await self._evenement(
                 bd,
                 lecture,
@@ -241,6 +321,16 @@ class ActivitesPlanification:
                     "valide": verifie.valide,
                     "erreurs": list(verifie.erreurs),
                     "sessions": len(verifie.resume.sessions) if verifie.resume else 0,
+                    **(
+                        {
+                            "ajoutees": list(verifie.differentiel.numeros(Nature.AJOUTEE)),
+                            "modifiees": list(verifie.differentiel.numeros(Nature.MODIFIEE)),
+                            "abandonnees": list(verifie.differentiel.numeros(Nature.ABANDONNEE)),
+                            "en_attente": list(verifie.differentiel.a_mettre_en_attente),
+                        }
+                        if verifie.differentiel is not None
+                        else {}
+                    ),
                 },
             )
         return verifie
@@ -267,7 +357,11 @@ class ActivitesPlanification:
                 }
             await bd.execute(
                 update(Projet)
-                .where(Projet.organisation_id == etat.organisation_id, Projet.id == etat.projet_id)
+                .where(
+                    Projet.organisation_id == etat.organisation_id,
+                    Projet.id == etat.projet_id,
+                    Projet.etat.in_(ETATS_PROJET_PLANIFICATION),
+                )
                 .values(etat=etat.etat_projet)
             )
             await ActivitesPersistance._inserer_evenement(
@@ -315,6 +409,7 @@ class ActivitesPlanification:
             await bd.flush()
             rapport = await importer_plan(bd, org, demande.projet_id, lu, EtatRoadmap())
             plan.etat = "APPROUVE"
+            plan.sha_fusion = demande.sha_fusion
             plan.approuve_par = demande.auteur
             plan.approuve_le = demande.horodatage
             await bd.execute(
@@ -332,6 +427,8 @@ class ActivitesPlanification:
                     "source": demande.source,
                     "sha_fusion": demande.sha_fusion,
                     "sessions_creees": rapport.sessions_creees,
+                    "sessions_modifiees": rapport.sessions_modifiees,
+                    "sessions_absentes_du_plan": rapport.sessions_absentes_du_plan,
                     "premieres": [
                         s.numero for s in lu.sessions if not s.depend_de and not s.jalons
                     ],

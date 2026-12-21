@@ -9,7 +9,10 @@ reconstruite depuis lui. L'import :
   les états ne changent que par la machine à états (principe 3) ;
 - **ajoute au journal** (`evenement` de type `journal.ligne`, en ajout seul) chaque ligne
   du journal de `ROADMAP.md` absente ou complétée depuis le dernier import ;
-- ne supprime jamais une session absente du plan (elle est signalée).
+- ne supprime jamais une session absente du plan (elle est signalée) ;
+- ne modifie jamais une session finale (fusionnée ou abandonnée), ni ses dépendances ou ses
+  jalons : le travail fusionné n'est pas touché par un changement de spécification
+  (session 23 ; le contrôle du plan différentiel refuse déjà un tel plan avant la fusion).
 
 Un second import du même plan ne crée, ne modifie ni n'ajoute rien.
 """
@@ -22,7 +25,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.domaine.etats.modele import Etat
+from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
 from cadence.domaine.plan import (
     EtatJalonRoadmap,
     EtatRoadmap,
@@ -65,6 +68,8 @@ class _Import:
         self.organisation_id = organisation_id
         self.projet_id = projet_id
         self.rapport = RapportImport()
+        self.figees: set[str] = set()
+        """Sessions finales déjà en base avant l'import : jamais modifiées (session 23)."""
 
     async def _lister[M: Session | Jalon](self, modele: type[M]) -> list[M]:
         requete = select(modele).where(
@@ -126,6 +131,9 @@ class _Import:
                 self._ajouter(session)
                 existantes[session.numero] = session
                 self.rapport.sessions_creees += 1
+            elif Etat(session.etat) in ETATS_FINAUX:
+                self.figees.add(session.numero)
+                continue
             elif any(getattr(session, cle) != valeur for cle, valeur in valeurs.items()):
                 for cle, valeur in valeurs.items():
                     setattr(session, cle, valeur)
@@ -233,13 +241,15 @@ async def importer_plan(
     jalons = await travail.jalons(plan, etat)
     sessions = await travail.sessions(plan, etat)
 
-    ids_plan = {sessions[s.numero].id for s in plan.sessions}
+    # Les liens d'une session finale ne sont jamais réalignés (session 23).
+    modifiables = [s for s in plan.sessions if s.numero not in travail.figees]
+    ids_plan = {sessions[s.numero].id for s in modifiables}
     dependances = {
-        (sessions[s.numero].id, sessions[d].id) for s in plan.sessions for d in s.depend_de
+        (sessions[s.numero].id, sessions[d].id) for s in modifiables for d in s.depend_de
     }
     ajoutes, retires = await travail.liens(Dependance, dependances, ids_plan)
     travail.rapport.dependances_ajoutees, travail.rapport.dependances_retirees = ajoutes, retires
-    liens = {(sessions[s.numero].id, jalons[j].id) for s in plan.sessions for j in s.jalons}
+    liens = {(sessions[s.numero].id, jalons[j].id) for s in modifiables for j in s.jalons}
     ajoutes, retires = await travail.liens(SessionJalon, liens, ids_plan)
     travail.rapport.liens_jalons_ajoutes, travail.rapport.liens_jalons_retires = ajoutes, retires
 

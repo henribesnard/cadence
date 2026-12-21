@@ -128,6 +128,12 @@ OPTIONS_VALIDATION = (
 )
 """Escalade de validation du plan (`spec` § 2.6, catégorie Validation du plan)."""
 
+OPTIONS_VALIDATION_DIFFERENTIELLE = (
+    *OPTIONS_VALIDATION,
+    "Rejeter ce plan : le plan en vigueur reste et les sessions mises en attente reprennent",
+)
+"""Validation d'un plan différentiel (session 23) : le porteur peut aussi le rejeter."""
+
 _OPTION = re.compile(r"^Option (?P<lettre>[A-D]) :")
 
 
@@ -143,6 +149,11 @@ def option_choisie(texte_decision: str) -> int | None:
 def abandon_demande(texte_decision: str) -> bool:
     """La décision retient la seconde option (abandon) d'une escalade de planification."""
     return option_choisie(texte_decision) == 1
+
+
+def rejet_demande(texte_decision: str) -> bool:
+    """La décision de validation d'un plan différentiel retient « Rejeter ce plan »."""
+    return option_choisie(texte_decision) == 2
 
 
 def approbation_demandee(texte_decision: str) -> bool:
@@ -360,6 +371,7 @@ __all__ = [
     "OPTIONS_PASSE_EN_ECHEC",
     "OPTIONS_PLAN_REFUSE",
     "OPTIONS_VALIDATION",
+    "OPTIONS_VALIDATION_DIFFERENTIELLE",
     "PREFIXE_BRANCHE_PLAN",
     "Critique",
     "Etape",
@@ -376,6 +388,7 @@ __all__ = [
     "hypotheses_retenues",
     "option_choisie",
     "recette_verifiable",
+    "rejet_demande",
     "resumer",
     "titre_pr_plan",
     "verifier_lancement",

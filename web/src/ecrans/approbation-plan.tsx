@@ -11,16 +11,21 @@ import { Link } from "@tanstack/react-router";
 import {
   CircleCheck,
   CircleHelp,
+  CircleMinus,
+  CirclePlus,
   ClipboardCheck,
   FileSearch,
   GitPullRequest,
+  Hourglass,
   Lightbulb,
+  PencilLine,
   Play,
   ShieldCheck,
   TriangleExclamationPoint,
 } from "lucide-react";
 import { useState } from "react";
 
+import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import {
@@ -37,7 +42,15 @@ import {
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { useApprouverPlan, useLancerPlanification, usePlanCourant } from "@/donnees/requetes";
-import type { CritiquePlan, EtatPlan, PlanCourant, QuestionCritique } from "@/donnees/types";
+import type {
+  ChangementSessionPlan,
+  CritiquePlan,
+  DifferentielPlan,
+  EtatPlan,
+  NatureChangementPlan,
+  PlanCourant,
+  QuestionCritique,
+} from "@/donnees/types";
 import { cn } from "@/lib/utils";
 
 const LIBELLES_ETAT: Record<EtatPlan, { libelle: string; classe: string }> = {
@@ -218,6 +231,111 @@ function SectionControle({ plan }: { plan: PlanCourant }) {
   );
 }
 
+const GROUPES_CHANGEMENT: {
+  nature: NatureChangementPlan;
+  titre: string;
+  icone: typeof CirclePlus;
+  vide: string;
+}[] = [
+  { nature: "AJOUTEE", titre: "Sessions ajoutées", icone: CirclePlus, vide: "Aucune." },
+  { nature: "MODIFIEE", titre: "Sessions modifiées", icone: PencilLine, vide: "Aucune." },
+  { nature: "ABANDONNEE", titre: "Sessions abandonnées", icone: CircleMinus, vide: "Aucune." },
+];
+
+function LigneChangement({ changement }: { changement: ChangementSessionPlan }) {
+  return (
+    <li className="rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="chiffres text-sm font-semibold text-muted-foreground">
+          {changement.numero}
+        </span>
+        <span className="min-w-0 text-sm font-medium break-words">{changement.titre}</span>
+        {changement.etat ? <BadgeEtat etat={changement.etat} taille="sm" /> : null}
+        {changement.mise_en_attente ? (
+          <Badge className="border-transparent bg-etat-alerte-fond text-etat-alerte-texte">
+            <Hourglass aria-hidden="true" />
+            En attente de votre décision
+          </Badge>
+        ) : null}
+      </div>
+      {changement.details.length > 0 ? (
+        <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          {changement.details.map((d) => (
+            <li key={d} className="break-words">
+              {d}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** Ce que le plan proposé change par rapport au plan en vigueur (session 23). */
+function SectionDifferentiel({ differentiel }: { differentiel: DifferentielPlan | null }) {
+  if (differentiel === null) return null;
+  const enAttente = differentiel.changements.filter((c) => c.mise_en_attente);
+  return (
+    <Section titre="Changements par rapport au plan en vigueur">
+      <p className="text-sm text-muted-foreground">
+        La spécification a changé : ce plan remplace le plan approuvé. Les sessions fusionnées ne
+        sont jamais modifiées.
+      </p>
+      {enAttente.length > 0 ? (
+        <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte">
+          <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {enAttente.length === 1
+              ? "1 session déjà lancée est en attente"
+              : `${String(enAttente.length)} sessions déjà lancées sont en attente`}{" "}
+            jusqu&apos;à votre décision ({enAttente.map((c) => c.numero).join(", ")}). Si vous
+            rejetez ce plan, elles reprennent là où elles en étaient.
+          </span>
+        </p>
+      ) : null}
+      {differentiel.erreurs.length > 0 ? (
+        <div className="mt-3 space-y-1.5">
+          {differentiel.erreurs.map((e) => (
+            <Message key={e} etat="erreur" texte={e} />
+          ))}
+        </div>
+      ) : null}
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        {GROUPES_CHANGEMENT.map(({ nature, titre, icone: Icone, vide }) => {
+          const changements = differentiel.changements.filter((c) => c.nature === nature);
+          return (
+            <div key={nature}>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <Icone aria-hidden="true" className="size-3.5" />
+                {titre} <span className="chiffres">({changements.length})</span>
+              </h3>
+              {changements.length === 0 ? (
+                <p className="mt-1.5 text-sm text-muted-foreground">{vide}</p>
+              ) : (
+                <ul className="mt-1.5 space-y-2">
+                  {changements.map((c) => (
+                    <LigneChangement key={c.numero} changement={c} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted-foreground">Fusionnées, conservées telles quelles</dt>
+          <dd className="chiffres mt-0.5">{differentiel.fusionnees.join(", ") || "Aucune"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Inchangées</dt>
+          <dd className="chiffres mt-0.5">{differentiel.inchangees.join(", ") || "Aucune"}</dd>
+        </div>
+      </dl>
+    </Section>
+  );
+}
+
 function SectionSessions({ plan }: { plan: PlanCourant }) {
   if (plan.sessions.length === 0) return null;
   return (
@@ -373,7 +491,9 @@ function description(plan: PlanCourant): string {
     case "EN_PREPARATION":
       return "Le planificateur travaille. Aucune session ne démarre avant votre approbation du plan.";
     case "PROPOSE":
-      return "Relisez la critique et le plan, puis approuvez la PR [PLAN]. Aucune session ne démarre avant.";
+      return plan.differentiel
+        ? "La spécification a changé. Relisez les changements du plan, puis approuvez la PR [PLAN] ou rejetez-la depuis l'escalade."
+        : "Relisez la critique et le plan, puis approuvez la PR [PLAN]. Aucune session ne démarre avant.";
     case "APPROUVE":
       return `Approuvé${plan.approuve_par ? ` par ${plan.approuve_par}` : ""} : les sessions suivent le plan.`;
     default:
@@ -434,6 +554,7 @@ export function EcranApprobationPlan() {
               </dd>
             </div>
           </dl>
+          <SectionDifferentiel differentiel={plan.differentiel} />
           <SectionCritique critique={plan.critique} />
           <SectionControle plan={plan} />
           <SectionSessions plan={plan} />

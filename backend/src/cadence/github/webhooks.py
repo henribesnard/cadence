@@ -144,11 +144,32 @@ class ApprobationParRevue:
 
 
 @dataclass(frozen=True)
+class PousseeBrancheParDefaut:
+    """Poussée sur la branche par défaut (session 23) : la spécification a peut-être changé.
+
+    `chemins` : fichiers ajoutés, modifiés ou supprimés par les commits de la poussée ;
+    `chemins_connus` est faux si la charge ne les donne pas (le traitement compare alors le
+    dossier de la spécification avant et après la poussée)."""
+
+    depot: str
+    branche: str
+    avant: str
+    apres: str
+    chemins: tuple[str, ...] = ()
+    chemins_connus: bool = True
+
+
+@dataclass(frozen=True)
 class Ignoree:
     motif: str
 
 
-Intention = EtatDepotChange | ReponseParIssue | ApprobationParRevue | Ignoree
+Intention = (
+    EtatDepotChange | ReponseParIssue | ApprobationParRevue | PousseeBrancheParDefaut | Ignoree
+)
+
+BRANCHE_PAR_DEFAUT = "main"
+"""Branche par défaut si la charge ne donne pas `repository.default_branch`."""
 
 
 def numero_de_branche(branche: str | None) -> str | None:
@@ -187,6 +208,8 @@ def traduire(livraison: Livraison, login_orchestrateur: str) -> Intention:
     - PR, revue, poussée et CI d'une branche `session/*` : `EtatDepotChange` (la session
       revérifie ses faits ; le webhook ne transporte aucune décision) ;
     - revue « Approve » d'une PR `[PLAN]` (branche `plan/vN`) : `ApprobationParRevue` ;
+    - poussée sur la branche par défaut : `PousseeBrancheParDefaut` (le traitement regarde si
+      la spécification a changé, session 23) ;
     - commentaire `/choix X` sur une issue d'escalade **ouverte par l'App Orchestrateur** :
       `ReponseParIssue` (la liste blanche des auteurs est appliquée au traitement) ;
     - tout le reste : `Ignoree`, avec le motif.
@@ -203,6 +226,10 @@ def traduire(livraison: Livraison, login_orchestrateur: str) -> Intention:
         revue = _revue_de_plan(livraison)
         if revue is not None:
             return revue
+    if livraison.evenement == "push":
+        poussee = _poussee_branche_par_defaut(livraison)
+        if poussee is not None:
+            return poussee
     for branche in _branches(livraison):
         numero = numero_de_branche(branche)
         if numero is not None:
@@ -230,6 +257,48 @@ def _revue_de_plan(livraison: Livraison) -> Intention | None:
         branche=branche,
         pr_numero=int(pr.get("number", 0)),
         auteur=str(revue.get("user", {}).get("login", "")),
+    )
+
+
+def _poussee_branche_par_defaut(livraison: Livraison) -> Intention | None:
+    """Poussée sur la branche par défaut (session 23) ; `None` pour une autre branche.
+
+    Champs lus (documentation GitHub, événement `push`) : `ref`, `before`, `after`,
+    `deleted`, `commits`. Les listes `added`, `modified`, `removed` de chaque commit et
+    `repository.default_branch` ne figurent pas dans la description de l'événement `push` :
+    lues si présentes, sinon les chemins sont déclarés inconnus et la branche par défaut est
+    `main` (non vérifié contre GitHub réel, H01).
+    """
+    c = livraison.charge
+    depot = c.get("repository", {}) if isinstance(c.get("repository"), dict) else {}
+    defaut = str(depot.get("default_branch") or BRANCHE_PAR_DEFAUT)
+    if str(c.get("ref", "")) != f"refs/heads/{defaut}":
+        return None
+    if c.get("deleted") is True:
+        return Ignoree("suppression de la branche par défaut")
+    chemins: set[str] = set()
+    connus = True
+    commits = c.get("commits")
+    if not isinstance(commits, list) or not commits:
+        connus = False
+    else:
+        for commit in commits:
+            listes = [commit.get(cle) for cle in ("added", "modified", "removed")]
+            if not all(isinstance(liste, list) for liste in listes):
+                connus = False
+                break
+            chemins.update(str(chemin) for liste in listes for chemin in liste)
+    avant, apres = str(c.get("before") or ""), str(c.get("after") or "")
+    if not connus and not (avant and apres):
+        return Ignoree("poussée sans liste de fichiers ni commits lisibles")
+    assert livraison.depot is not None  # noqa: S101 (vérifié par `traduire`)
+    return PousseeBrancheParDefaut(
+        depot=livraison.depot,
+        branche=defaut,
+        avant=avant,
+        apres=apres,
+        chemins=tuple(sorted(chemins)) if connus else (),
+        chemins_connus=connus,
     )
 
 

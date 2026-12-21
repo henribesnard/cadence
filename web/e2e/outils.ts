@@ -27,6 +27,11 @@ export const ECRANS = [
     chemin: "/plan/approbation",
     titre: "Critique et approbation du plan",
   },
+  {
+    id: "14-differentiel-plan",
+    chemin: "/plan/approbation?scenario=extreme",
+    titre: "Critique et approbation du plan",
+  },
 ] as const;
 
 export function url(chemin: string, parametres = "latence=0"): string {

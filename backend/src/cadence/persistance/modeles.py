@@ -220,6 +220,14 @@ class Plan(Base):
     erreurs: Mapped[list[Any] | None] = mapped_column(
         JSONB, comment="Erreurs du dernier contrôle du plan (format, cycle, testabilité)."
     )
+    differentiel: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        comment="Différentiel avec le plan en vigueur (sessions ajoutées, modifiées, "
+        "abandonnées) ; session 23.",
+    )
+    sha_fusion: Mapped[str | None] = mapped_column(
+        String(64), comment="Commit de fusion de la PR [PLAN] approuvée ; session 23."
+    )
 
 
 class Agent(Base):

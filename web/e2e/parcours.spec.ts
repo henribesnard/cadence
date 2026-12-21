@@ -152,7 +152,14 @@ test.describe("états dessinés et données extrêmes", () => {
   for (const largeur of [1440, 390]) {
     test(`données extrêmes en ${largeur} px : pas de débordement`, async ({ page }) => {
       await page.setViewportSize({ width: largeur, height: 900 });
-      for (const chemin of ["/", "/plan", "/sessions", "/escalades", "/couts"]) {
+      for (const chemin of [
+        "/",
+        "/plan",
+        "/sessions",
+        "/escalades",
+        "/couts",
+        "/plan/approbation",
+      ]) {
         await page.goto(url(chemin, "latence=0&scenario=extreme"));
         await expect(page.locator("h1")).toBeVisible();
         await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
