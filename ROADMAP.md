@@ -372,6 +372,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-21 05:29 | Correction transverse | Claude Code / CLOUD | 3c6f757, 1e75cf4, 74287b1, 93f4b05 (merge de `main`), 2389f67, #31 | terminée | R1 : `ProjetWorkflow` crée la session de réparation `R<n>` quand la CI de `main` est rouge (activité idempotente, `reparation.creee`, cycle normal sous Temporal, ADR 0007 § 11) ; scénario de bout en bout « CI rouge » : réparation menée, `main` verte par sa fusion. R2 : jauge « aucun plafond » (le front lisait `null` comme 0 €), Vitest et Playwright API. R3 : scénario `main` rouge pendant une passe. CI 8/8. Recette à lancer sur #31. | [rapport](rapports/correction-reparation-rg12.md) |
+| 1 | 2026-12-21 09:40 | Recette n° 1 | Claude Code / CLOUD | #31 | en cours | Recette de la correction transverse (R1 à R3 de la recette S-24, intégration S-23). | [rapport](rapports/correction-reparation-rg12.recette.md) |
 
 ### S-25 — Observabilité et notifications multi-canaux
 
