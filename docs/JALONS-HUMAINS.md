@@ -5,10 +5,14 @@ Ces tâches reviennent au porteur de projet. **Aucun agent ne les exécute** ni 
 | ID | Jalon | Quand | Livrable attendu du porteur | Sessions concernées |
 | --- | --- | --- | --- | --- |
 | H01 | **GitHub Apps et dépôt bac à sable** : créer un dépôt de test public vide (ex. `cadence-bac-a-sable`), deux GitHub Apps de test (« Orchestrateur » et « Agents ») installées sur ce seul dépôt, avec les permissions décrites dans [`GITHUB-APPS.md`](GITHUB-APPS.md) (procédure pas à pas) | Avant 26 (14 se développe avec un faux GitHub) | Variables `CADENCE_TEST_GH_*` et `CADENCE_TEST_DEPOT` dans `CLOUD-SECRETS` | 14 (essai réel), 26 |
-| H02 | **Hébergement de Cadence** : VPS agrandi (au moins 16 Go de mémoire et 100 Go de disque) ou machine dédiée ; accès SSH par clé seulement ; sous-domaine pour l'interface | Avant 27 | Hôte prêt, Claude Code installé, `/opt/cadence/.env` rempli d'après `.env.example` | 27, 28 |
+| H02 | **Hébergement de Cadence** : VPS agrandi (au moins 16 Go de mémoire et 100 Go de disque) ou machine dédiée ; accès SSH par clé seulement ; sous-domaine pour l'interface | Avant 27 | Hôte prêt, Claude Code installé, `/opt/cadence/.env` rempli d'après `.env.example` | 27 (et 28 par sa dépendance à 27) |
 | H03 | **Identifiants de test des fournisseurs** : clé Mistral Studio, clé Mistral Vibe (Vibe > Code > Extensions), clé OpenRouter avec plafond, et facultativement un jeton `claude setup-token` | Avant 26 (19 à 21 se développent avec des simulacres) | Variables `CADENCE_TEST_*` correspondantes dans `CLOUD-SECRETS` | 19, 20, 21 (essais réels), 26 |
-| H04 | **Usage automatisé de Vibe** : réponse écrite du support Mistral sur l'usage de Vibe CLI par un orchestrateur personnel | Avant 28 | Réponse consignée dans `docs/decisions/` | Activation de l'adaptateur Vibe en production (27, 28) |
+| H04 | **Usage automatisé de Vibe** : réponse écrite du support Mistral sur l'usage de Vibe CLI par un orchestrateur personnel | Avant d'activer Vibe en production (**non bloquant**) | Réponse consignée dans `docs/decisions/` | Aucune session bloquée : seule l'activation de l'adaptateur Vibe en production en dépend ; d'ici là, Vibe reste exclu des modèles de production (27, 28) |
 | H05 | **Validation des maquettes** de l'interface (session 10) | Après 10 | Commentaire « maquettes validées » sur la PR de la session 10, ou liste de corrections | 11, 12, 13 |
+
+## Décision du 2026-12-21 : H04 non bloquant
+
+Le porteur a remplacé la reprise de Preuve NIS2 par un nouveau premier projet, `ma-petite-ecole`, planifié par Cadence depuis sa seule spécification (session 28). H04 ne bloque plus la session 28 : il conditionne seulement l'activation de l'adaptateur Vibe en production.
 
 ## Décisions H05
 
