@@ -5,6 +5,8 @@ Une variable obligatoire absente ou invalide empêche le démarrage avec un mess
 la nomme (`ConfigurationInvalide`). Aucune valeur n'est jamais affichée.
 """
 
+import base64
+import binascii
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -140,7 +142,11 @@ class Configuration(BaseSettings):
     ] = "https://api.github.com"
     github_orch_app_id: Annotated[int | None, Field(description="App « Orchestrateur ».")] = None
     github_orch_private_key: Annotated[
-        SecretStr | None, Field(description="Clé privée PEM de l'App « Orchestrateur ».")
+        SecretStr | None,
+        Field(
+            description="Clé privée PEM de l'App « Orchestrateur », brute ou en base64 sur une "
+            "ligne (docs/GITHUB-APPS.md § 5)."
+        ),
     ] = None
     github_orch_installation_id: Annotated[
         int | None, Field(description="Installation de l'App « Orchestrateur ».")
@@ -155,7 +161,11 @@ class Configuration(BaseSettings):
         int | None, Field(description="App « Agents » (jetons des conteneurs de passe).")
     ] = None
     github_agents_private_key: Annotated[
-        SecretStr | None, Field(description="Clé privée PEM de l'App « Agents ».")
+        SecretStr | None,
+        Field(
+            description="Clé privée PEM de l'App « Agents », brute ou en base64 sur une ligne "
+            "(docs/GITHUB-APPS.md § 5)."
+        ),
     ] = None
     github_agents_installation_id: Annotated[
         int | None, Field(description="Installation de l'App « Agents ».")
@@ -229,6 +239,13 @@ class Configuration(BaseSettings):
                 "Configuration invalide, l'API ne démarre pas :\n"
                 + "\n".join(f"- {nom} : variable obligatoire absente" for nom in manquantes)
             )
+
+    @field_validator("github_orch_private_key", "github_agents_private_key")
+    @classmethod
+    def _normaliser_cle_pem(cls, valeur: SecretStr | None) -> SecretStr | None:
+        if valeur is None:
+            return None
+        return SecretStr(cle_pem(valeur.get_secret_value()))
 
     @field_validator("api_cle_session")
     @classmethod
@@ -423,6 +440,10 @@ class Configuration(BaseSettings):
         ):
             if secret is not None:
                 valeurs.append(secret.get_secret_value())
+        for cle in (self.github_orch_private_key, self.github_agents_private_key):
+            if cle is not None:
+                # Forme base64 d'une ligne, telle que saisie (docs/GITHUB-APPS.md § 5).
+                valeurs.append(base64.b64encode(cle.get_secret_value().encode()).decode())
         for adresse in (self.notif_webhook_url, self.notif_mobile_url):
             if adresse is not None:
                 valeurs.extend(parties_secretes(adresse.get_secret_value()))
@@ -446,6 +467,33 @@ class _ConfigurationExplicite(Configuration):
 
 def _nom_variable(localisation: tuple[int | str, ...]) -> str:
     return PREFIXE + str(localisation[0]).upper() if localisation else "configuration"
+
+
+DEBUT_PEM = "-----BEGIN"
+
+
+def cle_pem(texte: str) -> str:
+    """Clé privée PEM d'une GitHub App, saisie brute ou en base64 sur une ligne.
+
+    Décision du porteur (docs/GITHUB-APPS.md § 5) : les interfaces de saisie des variables
+    refusent le multiligne, la clé y est donc souvent encodée en base64. Détection sur
+    `-----BEGIN` : présent, le texte est le PEM ; absent, il doit être du base64 qui décode en
+    PEM. Les messages d'erreur ne citent jamais la valeur.
+    """
+    if DEBUT_PEM in texte:
+        return texte
+    try:
+        decode = base64.b64decode("".join(texte.split()), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        raise ValueError(
+            "ni une clé PEM (« -----BEGIN … ») ni du base64 valide ; voir docs/GITHUB-APPS.md § 5"
+        ) from None
+    if DEBUT_PEM not in decode:
+        raise ValueError(
+            "le base64 ne décode pas en clé PEM (« -----BEGIN … » absent) ; "
+            "voir docs/GITHUB-APPS.md § 5"
+        )
+    return decode
 
 
 def charger_configuration(environnement: Mapping[str, str] | None = None) -> Configuration:

@@ -167,6 +167,18 @@ def test_session_de_reparation_sans_fichier_de_session(type_passe: TypePasse) ->
     assert "dernier échec de la CI de `main`" in texte
     assert "sessions/R1" not in texte
     assert "Fichier de session" not in texte
+    # Aucune consigne d'une session ordinaire (réserve R1 de la recette de la correction).
+    for consigne in (
+        "livrables",
+        "le fichier de session",
+        "critère d'acceptation",
+        "checklist spécifique",
+        "fichier_recette",
+    ):
+        assert consigne not in texte, consigne
+    for code in ("REP1", "REP2", "REP3"):
+        assert f"`{code}`" in texte, code
+    assert "critère de la réparation (`REP1` à `REP3`)" in texte
 
 
 def test_session_ordinaire_inchangee_par_la_reparation() -> None:

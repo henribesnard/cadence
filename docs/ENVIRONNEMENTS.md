@@ -15,7 +15,7 @@ Chaque fichier de session indique **un** environnement et les **noms** des secre
 
 ## `CLOUD-SECRETS`
 
-Variables saisies par le porteur (jalons `H01` et `H03`). Ce sont des **identifiants de test** dédiés, avec plafonds de dépenses et révocables à tout moment.
+Variables saisies par le porteur (jalons `H01` et `H03`). Ce sont des **identifiants de test** dédiés, avec plafonds de dépenses et révocables à tout moment. Les clés privées `CADENCE_TEST_GH_APP_PRIVATE_KEY` et `CADENCE_TEST_GH_ORCH_APP_PRIVATE_KEY` sont saisies **en base64 sur une ligne**, car l'interface refuse le multiligne (`docs/GITHUB-APPS.md` § 5).
 
 | Variable | Contenu | Jalon |
 | --- | --- | --- |

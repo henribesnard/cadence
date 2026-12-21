@@ -91,3 +91,76 @@ Aucun défaut bloquant : les critères R1 à R3 sont atteints et vérifiés ; D1
 ### Conclusion
 
 Fusionnable : la réparation RG-12 est créée une seule fois, menée sous Temporal jusqu'à une `main` verte, la contre-épreuve échoue sans la correction, la jauge sans plafond est juste dans les deux cas, le différentiel de S-23 ne touche jamais une réparation, et les deux défauts relevés sont mineurs (R1 à traiter avant S-26).
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | Correction n° 1 de la correction transverse : réserve R1 de la recette n° 1 (gabarits des réparations) et décision du porteur (clés privées des GitHub Apps en PEM brut ou en base64) |
+| Type | Recette n° 2 |
+| Date | 2026-12-21 |
+| Agent | Claude Code (cloud). Session distincte de celle de la correction ; c'est l'agent de la recette n° 1 |
+| Environnement | `CLOUD` : démon Docker relancé à la main, uv 0.13.13, gitleaks 8.30.1 avec la somme de contrôle de la CI |
+| Secrets utilisés | aucun |
+| Branche | `session/correction-reparation-rg12-suite` |
+| PR | #32 |
+| Commit recetté | `e1bba01` |
+| **Verdict** | `VALIDÉE` |
+
+### État à la fin de la session
+
+Recette `VALIDÉE`. La réserve R1 est levée. La lecture des clés en base64 ne laisse apparaître aucune valeur de clé, ni dans les messages, ni dans les journaux, ni dans les `repr`.
+
+### Commandes rejouées
+
+```bash
+uv run ruff check ; uv run ruff format --check ; uv run mypy ; uv run lint-imports --no-cache   # propres
+uv run pytest tests/unitaires --no-cov                                   # 1 326 réussis
+uv run pytest tests/bout_en_bout tests/integration/pilotage tests/integration/test_demarrage.py \
+  tests/integration/test_reprise_worker.py --no-cov -k "not test_succes"   # 133 réussis (Temporal et PostgreSQL réels)
+gitleaks git --redact --log-opts="origin/main..HEAD" .                   # no leaks found
+```
+
+Le test `test_succes` n'a pas été rejoué ici, faute de pouvoir construire l'image de passe derrière le proxy (même limite qu'à la recette n° 1). Il est vert dans le job `bout-en-bout` de la CI.
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | #31 fusionnée (`d2b6310`). La branche part de `main`. |
+| Périmètre respecté | ✅ | Seulement les gabarits de réparation et la lecture des clés PEM (décision du porteur), avec leur documentation. Les deux essais d'adaptateurs modifiés passent d'une clé factice non PEM à une forme PEM factice ; c'est la conséquence directe de la nouvelle validation, pas un affaiblissement. |
+| CI verte, tests rejoués | ✅ | CI 8/8 sur `e1bba01` ; état `clean`. |
+| Aucun test désactivé | ✅ | Aucun `skip`, aucun test supprimé. |
+| Aucun secret | ✅ | gitleaks propre. Les seuls motifs `PRIVATE KEY` du diff sont des PEM factices (`cle-privee-factice-agents`). Les clés des essais sont générées à l'exécution et ne sont jamais commitées. |
+| Éléments « non vérifié » listés | ✅ | La lecture de `CADENCE_TEST_GH_*_PRIVATE_KEY` est encore à brancher (S-26). La commande PowerShell n'a pas été exécutée. |
+| Journal `ROADMAP.md` complet ; PR sans `ROADMAP.md` | ✅ | Passe 2 consignée sur `main`. |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| `organisation_id` ; `docs/DESIGN.md` | sans objet | Aucune table, aucun écran. |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Plus aucune consigne de session ordinaire dans les gabarits d'une réparation | oui | ✅ | J'ai rendu la passe de recette de `R1`. Contexte : ni fichier de session ni checklist, critères `REP1` à `REP3`. Règles : « la réparation de la CI de `main` ». Étapes 3 et 4 : critères `REP1` à `REP3` et essai négatif (correctif retiré, le test doit échouer). Le compte rendu demande les critères de la réparation. L'essai paramétré sur les trois types de passe interdit « livrables », « le fichier de session », « critère d'acceptation » et « checklist spécifique ». |
+| 2 | Sessions ordinaires inchangées | oui | ✅ | J'ai calculé l'empreinte SHA-256 du rendu des 8 gabarits avec les contextes des essais, d'abord avec les gabarits de `main`, puis avec ceux de la branche : rendus identiques à l'octet près. |
+| 3 | Contre-épreuve sur les gabarits | oui | ✅ | Avec les gabarits de `main`, l'essai `test_session_de_reparation_sans_fichier_de_session` échoue (`AssertionError: livrables`, `le fichier de session`). |
+| 4 | Clés PEM brutes ou en base64 sur une ligne, détection sur « -----BEGIN » | oui | ✅ | Essais de la PR : PEM brut ; base64 sur une ligne ; base64 coupé à 76 colonnes ; clé décodée chargée par `cryptography`. Sonde temporaire : le chemin de production (`Configuration()` lu dans l'environnement du processus) rend le PEM décodé. Avec `config.py` de `main`, 12 essais de configuration échouent. |
+| 5 | Base64 invalide refusé sans afficher la valeur | oui | ✅ | Sonde temporaire avec une vraie clé RSA générée. Entrées : base64 tronqué, base64 d'un PEM sans en-tête, base64 avec un caractère parasite. Pour chacune et pour les deux variables, aucun fragment de la saisie ni du corps de la clé dans `str`, `repr`, `traceback.format_exception` ni toute la chaîne `__context__`. Le message nomme la variable et renvoie à `docs/GITHUB-APPS.md § 5`. Les erreurs sont reconstruites avec `include_input=False` et `from None`, et le validateur reçoit un `SecretStr`. |
+| 6 | Aucune valeur dans les journaux ni les `repr` d'une configuration valide | oui | ✅ | Même sonde : `repr` et `str` de la configuration, `logging` (`%s` et `%r`), `model_dump_json()` et `model_dump()` ne contiennent aucun fragment. |
+| 7 | Masquage des journaux et des escalades | oui | ✅ | `valeurs_secretes()` contient le PEM et sa forme base64. Sonde de `notifications.masquage.masquer` : texte masqué dans les 9 cas testés, soit les saisies en une ligne, coupée à 76 colonnes et d'un PEM en CRLF, chacune seule, dans une ligne de journal, et le PEM décodé. |
+| 8 | Règle « Ne pas réinventer » | oui | ✅ | Module `base64` de la bibliothèque standard (`validate=True`) et `field_validator` de Pydantic. Aucun analyseur PEM maison : la clé est vérifiée par `cryptography` et PyJWT à l'usage. Jinja pour les gabarits. |
+| 9 | Non-régression du pilotage | oui | ✅ | 133 essais : bout en bout (dont les deux scénarios RG-12 et le redémarrage du worker), intégration du pilotage, démarrage, reprise du worker. |
+
+### Défauts
+
+Aucun.
+
+### Réserves et suites proposées
+
+- Un PEM collé sur une ligne avec des `\n` littéraux (forme courante dans un `.env`) contient « -----BEGIN » et est donc accepté tel quel ; il échouera seulement à la signature du jeton. Ce comportement existait déjà. Suite possible : convertir les `\n` littéraux, ou charger la clé avec `cryptography` dès le démarrage pour échouer tôt.
+- Les réserves R2 (fin de projet avec `main` rouge, décision du porteur) et R3 (sessions `R<n>` absentes de la ROADMAP générée) de la recette n° 1 restent ouvertes.
+- S-26 devra lire `CADENCE_TEST_GH_*_PRIVATE_KEY` par `cle_pem` ou par la `Configuration`.
+
+### Conclusion
+
+Fusionnable : la réserve R1 est levée sans changer le rendu des sessions ordinaires, les clés en base64 sont lues et masquées sans jamais être affichées, la CI est verte et les contre-épreuves échouent comme attendu.

@@ -14,8 +14,13 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 {% else %}
 2. Lis `AGENTS.md`, `{{ session.fichier }}` et la checklist spécifique `{{ session.fichier_recette }}`.
 {% endif %}
+{% if session.reparation %}
+3. Vérifie chaque critère de la réparation (`REP1` à `REP3`) toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
+4. Essai négatif : retire le correctif et constate que le test ajouté échoue, puis remets-le (sans rien pousser).
+{% else %}
 3. Vérifie chaque critère d'acceptation toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
 4. Déroule la checklist spécifique et ses essais négatifs.
+{% endif %}
 5. Pour chaque défaut : titre, étapes pour le reproduire, résultat attendu, résultat obtenu, gravité.
 6. Écris `{{ session.rapport_recette }}` d'après `rapports/MODELE.md`, commite-le et pousse-le sur la branche. Aucun autre fichier.
 7. Rends le verdict. Un verdict favorable avec un critère bloquant en échec, ou avec un commit de code de ta part, sera rejeté.

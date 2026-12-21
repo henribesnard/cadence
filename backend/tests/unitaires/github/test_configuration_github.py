@@ -1,7 +1,12 @@
 """Configuration GitHub et choix du dépôt par le worker (faux dépôt ou GitHub)."""
 
+import base64
+
+import pytest
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
 from aides.faux_github import FauxGitHub
-from cadence.config import charger_configuration
+from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.github.client import DepotGitHub
 from cadence.pilotage.worker import depots_github
 
@@ -43,3 +48,66 @@ def test_github_actif_et_secrets_masques() -> None:
     assert depots("exemple/jouet") is depot
     assert depot.login_agents == "cadence-agents[bot]"
     assert depots("exemple/autre") is not depot
+
+
+# --- Clés privées : PEM brut ou base64 sur une ligne (docs/GITHUB-APPS.md § 5) ------------
+
+VARIABLES_CLES = ("CADENCE_GITHUB_ORCH_PRIVATE_KEY", "CADENCE_GITHUB_AGENTS_PRIVATE_KEY")
+
+
+def _cle_privee() -> str:
+    """Clé PEM réelle générée pour l'essai (jamais commitée)."""
+    return FauxGitHub().ajouter_app(1, 2, "x").cle_privee
+
+
+def _cles_lues(configuration: Configuration) -> tuple[str | None, str | None]:
+    return tuple(  # type: ignore[return-value]
+        c.get_secret_value() if c is not None else None
+        for c in (configuration.github_orch_private_key, configuration.github_agents_private_key)
+    )
+
+
+@pytest.mark.parametrize("variable", VARIABLES_CLES)
+def test_cle_pem_brute_acceptee_telle_quelle(variable: str) -> None:
+    cle = _cle_privee()
+    configuration = charger_configuration({**BASE, variable: cle})
+    assert cle in _cles_lues(configuration)
+
+
+@pytest.mark.parametrize("variable", VARIABLES_CLES)
+@pytest.mark.parametrize("enrouler", [False, True], ids=["une-ligne", "lignes-de-76"])
+def test_cle_en_base64_decodee_en_pem(variable: str, enrouler: bool) -> None:
+    cle = _cle_privee()
+    encodee = base64.b64encode(cle.encode()).decode()  # comme `base64 -w0` ou PowerShell
+    if enrouler:  # `base64` sans `-w0` coupe à 76 caractères
+        encodee = "\n".join(encodee[i : i + 76] for i in range(0, len(encodee), 76))
+    configuration = charger_configuration({**BASE, variable: encodee})
+    assert cle in _cles_lues(configuration)
+    load_pem_private_key(cle.encode(), password=None)  # le décodé est une vraie clé
+    secretes = configuration.valeurs_secretes()
+    assert cle in secretes
+    assert base64.b64encode(cle.encode()).decode() in secretes, "forme saisie masquée aussi"
+
+
+@pytest.mark.parametrize("variable", VARIABLES_CLES)
+@pytest.mark.parametrize(
+    ("valeur", "message"),
+    [
+        ("pas du base64 !", "ni une clé PEM"),
+        ("cle-privee-factice", "ni une clé PEM"),
+        (base64.b64encode(b"\xff\xfe\x00binaire").decode(), "ni une clé PEM"),
+        (base64.b64encode(b"un texte sans en-tete").decode(), "ne décode pas en clé PEM"),
+    ],
+    ids=["caracteres-interdits", "texte", "binaire", "texte-non-pem"],
+)
+def test_cle_invalide_refusee_sans_afficher_la_valeur(
+    variable: str, valeur: str, message: str
+) -> None:
+    with pytest.raises(ConfigurationInvalide) as erreur:
+        charger_configuration({**BASE, variable: valeur})
+    texte = str(erreur.value)
+    assert variable in texte
+    assert message in texte
+    assert "docs/GITHUB-APPS.md § 5" in texte
+    assert valeur not in texte
+    assert valeur not in repr(erreur.value)

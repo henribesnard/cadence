@@ -106,3 +106,45 @@ Résultats :
 Lancer la recette dans une nouvelle session :
 
 > Récupère la branche de la PR #31 (`git fetch origin && git checkout session/correction-reparation-rg12 && git pull`), lis `CLAUDE.md`, puis recette la correction transverse « réparation RG-12 et budget » d'après `rapports/correction-reparation-rg12.md` et les réserves R1 à R3 de `rapports/24-bout-en-bout-simule.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-reparation-rg12.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1 (PR de suite, branche `session/correction-reparation-rg12-suite`)
+
+Demandée après la fusion de la PR #31 (d2b6310) avec réserves. Environnement : `CLOUD`. Aucun secret utilisé.
+
+### Ce qui a été fait
+
+1. **R1 de la recette : gabarits des sessions de réparation.** Une session `R<n>` n'a ni fichier de session, ni critères, ni checklist de recette. Les gabarits (`_session.md.j2`, `_regles.md.j2`, `developpement.md.j2`, `recette.md.j2`, `correction.md.j2`, `_compte_rendu.md.j2`) portent maintenant une variante réparation :
+   - le périmètre est de rendre la CI de `main` verte ;
+   - trois critères propres sont à reprendre dans le compte rendu : `REP1` (cause identifiée, correctif minimal, CI verte sur la branche), `REP2` (un essai qui aurait détecté la panne, aucun test désactivé) et `REP3` (la branche ne contient que la réparation) ;
+   - en recette, un contre-essai : retirer le correctif, voir l'essai échouer, puis le remettre sans pousser.
+
+   L'essai `test_session_de_reparation_sans_fichier_de_session`, sur les trois types de passe, vérifie le prompt rendu : aucune mention de « livrables », « le fichier de session », « critère d'acceptation », « checklist spécifique » ni `fichier_recette`, et présence de `REP1` à `REP3`. Le prompt d'une session ordinaire ne change pas (essai existant).
+2. **Décision du porteur : clés privées des GitHub Apps en base64.** `cadence.config.cle_pem` accepte, pour `github_orch_private_key` et `github_agents_private_key` :
+   - une valeur contenant `-----BEGIN`, gardée telle quelle ;
+   - sinon, du base64 (les blancs et retours à la ligne sont ignorés) décodé avec `base64.b64decode(validate=True)` de la bibliothèque standard, et qui doit donner du PEM.
+
+   Une valeur invalide arrête le chargement (`ConfigurationInvalide`, qui nomme la variable). Le message ne contient jamais la valeur, puisque les erreurs pydantic sont lues avec `include_input=False`, comme avant. `valeurs_secretes()` masque aussi la forme base64 de chaque clé. Le format et les commandes d'encodage (PowerShell `[Convert]::ToBase64String(...) | Set-Clipboard`, `base64 -w0`) sont documentés dans `docs/GITHUB-APPS.md` § 5. `docs/ENVIRONNEMENTS.md` et `.env.example` sont à jour.
+
+   Essais ajoutés dans `tests/unitaires/github/test_configuration_github.py`, sur les deux variables, avec une vraie clé générée à l'exécution (aucune clé dans le dépôt) :
+   - PEM brut accepté ;
+   - base64 sur une ligne accepté, ainsi que le base64 coupé à 76 caractères, et décodé en une clé chargeable par `cryptography` ;
+   - forme base64 masquée ;
+   - valeurs refusées : caractères interdits, texte, base64 de binaire, base64 d'un texte sans en-tête PEM. Pour chacune, le message nomme la variable et renvoie au § 5, et la valeur n'apparaît ni dans `str` ni dans `repr`.
+
+   Les fausses clés des essais des adaptateurs (`cle-privee-factice-agents`) sont maintenant enveloppées dans un en-tête PEM factice.
+
+### Vérifications
+
+- `ruff check`, `ruff format`, `mypy` : sans erreur.
+- Essais unitaires backend : 1326 réussis.
+- `gitleaks` sur les commits de la branche : aucune fuite.
+- CI de la PR : voir la PR.
+
+### Non vérifié / hypothèses
+
+- Aucun code ne lit encore `CADENCE_TEST_GH_*_PRIVATE_KEY`. Les essais réels sur le bac à sable devront passer ces valeurs à la `Configuration` (ou à `cle_pem`), qui les décode.
+- La commande PowerShell est celle fournie par le porteur. Elle n'a pas été exécutée ici (pas de Windows dans l'environnement).
+
+### Prochaine étape
+
+Recette de la PR de suite, dans une nouvelle session : vérifier les gabarits rendus d'une session `R1` pour les trois types de passe, ainsi que les essais de configuration des clés.
