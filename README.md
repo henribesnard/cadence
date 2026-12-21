@@ -12,10 +12,10 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | E — Planification (phases A, B, C et D terminées) |
-| Dernière session fusionnée | 22 — Agent planificateur et PR [PLAN] |
-| Prochaine session à lancer | 23 — Changement de spécification en cours de projet ; en parallèle possible : 24 (bout en bout simulé) ; 25 en recette (#28) |
+| Dernière session fusionnée | 25 — Observabilité et notifications multi-canaux |
+| Prochaine session à lancer | 23 — Changement de spécification en cours de projet ; en parallèle possible : 24 (bout en bout simulé) |
 | Jalons humains ouverts | H01, H02, H03, H04 |
-| Mise à jour | 2026-12-20 |
+| Mise à jour | 2026-12-21 |
 <!-- ETAT:FIN -->
 
 ## Documents
