@@ -84,3 +84,87 @@ Environnement : Docker lancé à la main (`dockerd`), uv 0.13.13 installé (0.11
 Lancer la recette dans une nouvelle session, même environnement :
 
 > Récupère la branche de la PR #29 (`git fetch origin && git checkout session/24-bout-en-bout-simule && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/24-bout-en-bout-simule.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/24-bout-en-bout-simule.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1 — passe 2 (D1 : scénario « budget épuisé » instable)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 |
+| Date | 2026-12-21 |
+| Agent | Claude Code (cloud), même agent que la passe 1, à la demande de la session de pilotage |
+| Environnement | `CLOUD` (démon Docker lancé à la main) |
+| Secrets utilisés | aucun |
+| Commit de départ | `43b12ed` (tête de la branche après la recette n° 1) |
+| Commits | voir la PR (correction du scénario, puis ce rapport) |
+| PR | #29 |
+
+### État à la fin de la passe
+
+Terminé et prêt pour la recette n° 2. Seul D1 est traité. R1 et R2 sont hors périmètre et restent en suites.
+
+### Ce qui a été fait
+
+**Cause de D1** (confirmée à la lecture de `pilotage/projet.py`) :
+- Dans un même tour d'ordonnancement, le projet accorde un créneau, réserve son coût estimé (`reserver`) et signale la session.
+- La passe n'est journalisée (`passe.lancee`) qu'ensuite, par l'activité `ouvrir_passe` de la session.
+- La photographie « avant » pouvait donc précéder la cinquième passe, déjà décidée.
+
+**Correction** : `tests/bout_en_bout/test_scenarios.py` est le seul fichier modifié. Aucun code applicatif n'est touché.
+- **Condition déterministe** (`_budget_a_l_arret`). Le test n'attend plus « refus visible puis délai » mais un point fixe constaté sur des faits publiés, qui réunit trois conditions :
+  - aucune passe n'est ouverte : chaque `passe.lancee` a son `passe.terminee` (même `passe_id`) ;
+  - le dernier `budget.lancements_refuses`, événement explicite du `ProjetWorkflow`, est journalisé après la dernière passe terminée (ordre du journal = ordre des transactions, `Evenement.xact, rang`) ;
+  - ce refus porte sur **toutes** les sessions qui attendent une passe d'après l'état en base publié par l'API (`ETATS_EN_ATTENTE_DE_PASSE` du domaine).
+- **Pourquoi c'est sans course** :
+  - Une passe décidée mais pas encore journalisée garde sa session hors du refus (le projet la compte comme démarrée), donc la condition reste fausse.
+  - Les états sont lus avant le journal, donc un lancement survenu entre les deux lectures laisse une passe ouverte.
+- **Confirmation par un événement** : après le point fixe, le test attend le tour suivant (`budget.lancements_refuses` de plus) et revérifie les comptes. L'ancienne `asyncio.sleep(TOURS)` disparaît de ce scénario.
+- **Seuil 100 % toujours détecté** :
+  - Le test exige **exactement** `PASSES_DANS_LE_PLAFOND = 5` passes (0,50 € à 0,10 € la passe) et un coût de 0,50 €. Il n'attend plus seulement « pas de nouvelle passe ».
+  - Une sixième passe lancée fait échouer l'attente aussitôt, avec un message explicite (`6 passes lancées pour 0,50 €`), sans attendre le délai.
+
+### Stabilité (scénario rejoué)
+
+`uv run pytest tests/bout_en_bout/test_scenarios.py -k budget --no-cov`, en boucle, sur la pile locale (PostgreSQL, Temporal, worker de production) :
+
+| Série | Version du test | Exécutions | Résultat |
+| --- | --- | --- | --- |
+| 1 | condition déterministe | 12 normales + 13 sous charge CPU (`yes` sur les 4 cœurs) | 25/25 réussies (≈ 20 s, ≈ 26 s sous charge) |
+| 2 | version finale (avec l'arrêt immédiat à la 6e passe) | 10 normales + 10 sous charge CPU | 20/20 réussies (≈ 20 s, ≈ 26 s sous charge) |
+
+Suite complète `tests/bout_en_bout` rejouée une fois sur la version finale : 7 réussis en 3 min 07 s.
+
+Au total, 45 exécutions du scénario sans échec, dont 23 sous charge CPU.
+
+### Essais négatifs (sources modifiées localement puis restaurées, rien de commité)
+
+| Défaut introduit | Scénario | Résultat |
+| --- | --- | --- |
+| RG-07 : `enveloppe_bloquante` ne bloque jamais | budget | ❌ échoue (aucun point fixe : délai dépassé) |
+| Seuil trop strict : `consomme + estime > limite` → `>=` | budget | ❌ échoue : `assert 4 == 5` |
+| Seuil dépassé dans les enveloppes seules (`atteinte` et dépassement remplacés par `consomme > limite`) | budget | ❌ échoue (délai dépassé) : la garde `budget_suffisant` de la machine à états refuse la 6e passe (`lancement-refuse`), sans refus d'ordonnancement |
+| Seuil dépassé dans les enveloppes **et** la garde (`cout_engage <= budget`) | budget | ❌ échoue aussitôt (9,6 s) : `6 passes lancées pour 0,50 €` |
+| RG-12 retirée de `motif_suspension` | CI rouge | ❌ échoue : `PRETE/CreneauLibre/lancement-refuse` apparaît |
+
+### Critères d'acceptation (revérifiés)
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| Tous les scénarios passent en CI | ✅ | Job `bout-en-bout` vert sur `721a03d` (5 min 20 s, horodatages GitHub) ; scénario budget stable en local (45/45, séries ci-dessus) |
+| Chaque scénario vérifie l'état final et le journal | ✅ | Inchangé ; le scénario budget vérifie en plus le point fixe à 5 passes |
+| Durée du job mesurée et indiquée | ✅ | Étape « Durée du job » inchangée |
+| CI verte, rapport poussé, aucun secret ni détail sensible | ✅ (CI : voir la PR) | Aucun secret ; seuls des ports locaux de l'infrastructure de développement |
+
+### Écarts
+
+Aucun. Le scénario n'utilise pas de requête Temporal : l'état publié en base (API) et les événements du journal suffisent à constater le point fixe sans course, et restent ce que voit le porteur.
+
+### Non vérifié / hypothèses
+
+- L'ordre du journal suit l'ordre des transactions (`order_by(Evenement.xact, Evenement.rang)`, `api/journal.py`). La condition n'en dépend pas seule : le refus doit aussi couvrir toutes les sessions en attente.
+- Les réserves R1 à R4 de la recette n° 1 ne sont pas traitées (hors périmètre de cette correction).
+
+### Prochaine étape
+
+Recette n° 2 dans une nouvelle session `CLOUD` (avec Docker) :
+
+> Récupère la branche de la PR #29 (`git fetch origin && git checkout session/24-bout-en-bout-simule && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/24-bout-en-bout-simule.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/24-bout-en-bout-simule.recette.md`, et fusionne la PR si tu la valides.
