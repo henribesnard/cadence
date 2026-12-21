@@ -31,10 +31,10 @@ modeles:
   # - Prix : https://docs.mistral.ai/inference/pricing, tableau « Prices /M Tokens », relevé
   #   le 2026-12-21 (onglet supposé « Standard » : la page ne nomme pas l'onglet affiché).
   #   Mistral Small 4 : 0,15 $ en entrée, 0,6 $ en sortie ; Mistral Large 4 : 0,7 $ et 2,1 $.
-  # - Taux : 1 EUR = 1,0704 USD, référence BCE du 2026-12-18, la dernière publiée lors du
-  #   relevé du 2026-12-21 (https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml).
+  # - Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21
+  #   (https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml, relue à 18 h 25).
   # - Identifiants de l'API (GET https://api.mistral.ai/v1/models, 2026-12-21) : Small 4 est
   #   exposé sous `mistral-small-2603` (alias `mistral-small-latest`) ; aucun identifiant
   #   `mistral-small-4` n'existe. Large 4 est exposé sous `mistral-large-4`.
-  mistral-small-2603: {fournisseur: mistral, entree_eur_par_million: "0.1401", sortie_eur_par_million: "0.5605"}
-  mistral-large-4: {fournisseur: mistral, entree_eur_par_million: "0.6540", sortie_eur_par_million: "1.9619"}
+  mistral-small-2603: {fournisseur: mistral, entree_eur_par_million: "0.1401", sortie_eur_par_million: "0.5604"}
+  mistral-large-4: {fournisseur: mistral, entree_eur_par_million: "0.6538", sortie_eur_par_million: "1.9613"}

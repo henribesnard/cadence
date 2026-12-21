@@ -127,7 +127,7 @@ Point d'attention pour la reprise : d'après l'ADR 0018 § 2, un modèle jamais 
 | Champ | Valeur |
 | --- | --- |
 | Type | Développement (exploitation), passe 2 |
-| Date | 2026-12-21, de 14 h 22 à 15 h 30 environ (heure de Paris) |
+| Date | 2026-12-21, de 14 h 22 à 18 h 30 environ (heure de Paris) |
 | Agent | Claude Code (poste du porteur, WSL2 + Docker Desktop) |
 | Environnement | `POSTE` |
 | Secrets utilisés | noms seulement, lus dans un fichier hors dépôt (`chmod 600`) : `CADENCE_TEST_DEPOT`, `CADENCE_TEST_GH_ORCH_APP_ID`, `CADENCE_TEST_GH_ORCH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_ORCH_INSTALLATION_ID`, `CADENCE_TEST_GH_APP_ID`, `CADENCE_TEST_GH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_INSTALLATION_ID`, `CADENCE_TEST_GH_WEBHOOK_SECRET`, `CADENCE_TEST_MISTRAL_STUDIO_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` |
@@ -196,10 +196,10 @@ Les indicateurs (coût par session, taux de validation en première recette, dur
 
 | Modèle (identifiant de l'API) | Entrée $/M | Sortie $/M | Entrée €/M | Sortie €/M |
 | --- | --- | --- | --- | --- |
-| Mistral Small 4 (`mistral-small-2603`) | 0,15 | 0,6 | 0,1401 | 0,5605 |
-| Mistral Large 4 (`mistral-large-4`) | 0,7 | 2,1 | 0,6540 | 1,9619 |
+| Mistral Small 4 (`mistral-small-2603`) | 0,15 | 0,6 | 0,1401 | 0,5604 |
+| Mistral Large 4 (`mistral-large-4`) | 0,7 | 2,1 | 0,6538 | 1,9613 |
 
-Taux : 1 EUR = 1,0704 USD, référence BCE du 2026-12-18. C'est la dernière publiée lors du relevé du 21/12 à 14 h 24 ; la BCE publie celle du jour vers 16 h. **Identifiant** : l'API n'expose aucun `mistral-small-4`. Small 4 y figure sous `mistral-small-2603` (alias `mistral-small-latest`, `mistral-vibe-cli-fast`) ; Large 4 sous `mistral-large-4` (alias `mistral-large-4-0`, `mistral-large-latest`). La décision du porteur (« mistral-small-4 ») est appliquée à ce modèle.
+Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 14 h 24, seule celle du 18/12 (1,0704) était publiée. La passerelle de cette passe a été configurée avec ce taux du 18/12 ; l'écart est d'au plus 0,0006 €/M. **Identifiant** : l'API n'expose aucun `mistral-small-4`. Small 4 y figure sous `mistral-small-2603` (alias `mistral-small-latest`, `mistral-vibe-cli-fast`) ; Large 4 sous `mistral-large-4` (alias `mistral-large-4-0`, `mistral-large-latest`). La décision du porteur (« mistral-small-4 ») est appliquée à ce modèle.
 
 ## Écarts par rapport au prompt de session
 
@@ -235,5 +235,5 @@ Taux : 1 EUR = 1,0704 USD, référence BCE du 2026-12-18. C'est la dernière pub
 1. Session de correction transverse pour la suite n° 1, au minimum ; idéalement aussi n° 2 à 4.
 2. **Passe 3 de S-26** en `POSTE`, en reprenant tel quel ce qui est monté hors dépôt dans `~/cadence-pilote/` et `~/cadence-secrets/` : scripts de l'API et du porteur, Caddyfile, configuration de la passerelle, fichier `pilote.env`.
    - Avant de lancer : supprimer la branche `plan/v1` du dépôt bac à sable, et repartir d'une base neuve ou d'un nouveau projet. Le projet de la passe 2 est en `ANALYSE`, avec une escalade TECHNIQUE ouverte.
-   - Relire le taux BCE du jour et réécrire la grille si besoin.
+   - Relire le taux BCE du jour de la passe 3 et réécrire la grille.
    - Point d'attention inchangé (ADR 0018 § 2) : un modèle jamais évalué a le niveau 1. Imposer le modèle (`PUT /sessions/{id}/modele-impose`) si le plan contient une complexité 2.
