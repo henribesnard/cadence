@@ -348,6 +348,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-21 04:22 | Développement | Claude Code / CLOUD | 09dcf7f, bde6676, 22a6688, 1993616, #30 | terminée | Poussée sur `main` touchant `spec/` détectée (webhook `push`, repli par comparaison du dossier), spécification enregistrée et planification relancée par signal-with-start ; passe différentielle dans `PlanificationWorkflow` (une seule proposition à jour si la spécification change encore, `continue_as_new`). Différentiel déterministe (ajoutées, modifiées, abandonnées) : session fusionnée intouchable (plan invalide, import qui l'ignore). Sessions en cours concernées `BLOQUEE` jusqu'à la validation via `ProjetWorkflow`, puis reprises, abandonnées ou démarrées ; option de rejet du plan. Migration 0010, ADR 0021, section « Changements par rapport au plan en vigueur ». CI 7/7 ; H01/H03 non levés. | [rapport](rapports/23-changement-specification.md) |
+| 1 | 2026-12-21 05:09 | Recette n° 1 | Claude Code / CLOUD | #30 | en cours | Recette ouverte. | [rapport](rapports/23-changement-specification.recette.md) |
 
 ### Correction transverse — stabilité du pilotage (S-06, S-08, S-15)
 
