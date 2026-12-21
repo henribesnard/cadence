@@ -43,6 +43,7 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+from cadence.domaine.ordonnancement import est_reparation
 from cadence.github.faux_depot import FauxDepot
 
 NOM = "simule"
@@ -320,6 +321,8 @@ class AdaptateurSimule:
             nb_tests=nb_tests,
             ci_verte=passe.comportement is not Comportement.CI_ROUGE,
             contenus=contenus,
+            # Une session de réparation (RG-12) pousse le correctif de la panne de `main`.
+            repare_main=est_reparation(ordre.session_numero),
         )
         depot.ouvrir_pr(ordre.branche)
         return self._resultat(

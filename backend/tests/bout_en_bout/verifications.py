@@ -108,7 +108,9 @@ async def verifier_journal(pile: Pile, journal: list[Evenement]) -> None:
     assert len(set(lancees)) == len(lancees)
     assert sorted(lancees) == sorted(terminees)
     [demarre] = [e for e in journal if e["type"] == "projet.demarre"]
-    assert demarre["donnees"]["sessions"] == sorted(sessions)
+    # Les sessions de réparation (RG-12) sont créées en cours de projet.
+    reparations = [e["donnees"]["session"] for e in journal if e["type"] == "reparation.creee"]
+    assert sorted(demarre["donnees"]["sessions"] + reparations) == sorted(sessions)
     [termine] = [e for e in journal if e["type"] == "projet.termine"]
     assert termine["donnees"]["etats"] == {n: s["etat"] for n, s in sessions.items()}
 
@@ -135,6 +137,7 @@ __all__ = [
     "Evenement",
     "ids",
     "noms_transitions",
+    "numeros_par_id",
     "passes_lancees",
     "transitions",
     "types",

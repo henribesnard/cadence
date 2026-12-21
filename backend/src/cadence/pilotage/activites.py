@@ -32,6 +32,7 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, verifier_lancement
 from cadence.domaine.selection import type_acces_de
@@ -58,6 +59,7 @@ from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
+    CreationReparation,
     DemandeFusion,
     DemandePrompt,
     EcritureEvenement,
@@ -228,6 +230,31 @@ class ActivitesPersistance:
                 valeurs["pr_numero"] = ecriture.pr_numero
             await bd.execute(update(Session).where(Session.id == session_id).values(**valeurs))
             await self._inserer_evenement(bd, evenement, session_id)
+
+    @activity.defn(name="creer_session_reparation")
+    async def creer_session_reparation(self, creation: CreationReparation) -> None:
+        """Crée la session de réparation de `main` (RG-12, `spec` § 2.4 étape 5), `PLANIFIEE`
+        et sans dépendance, avec l'événement qui la consigne, dans une transaction.
+
+        Idempotente : une session déjà présente sous ce numéro est gardée telle quelle.
+        """
+        async with self.fabrique() as bd, bd.begin():
+            await bd.execute(
+                insert(Session)
+                .values(
+                    id=creation.session_id,
+                    organisation_id=creation.organisation_id,
+                    projet_id=creation.projet_id,
+                    numero=creation.numero,
+                    nom=creation.nom,
+                    etat=Etat.PLANIFIEE.value,
+                )
+                .on_conflict_do_nothing(index_elements=[Session.projet_id, Session.numero])
+            )
+            session_id = await self._session_id(
+                bd, creation.organisation_id, creation.projet_id, creation.numero
+            )
+            await self._inserer_evenement(bd, creation.evenement, session_id)
 
     @activity.defn(name="ouvrir_passe")
     async def ouvrir_passe(self, ouverture: OuverturePasse) -> None:
@@ -436,6 +463,7 @@ class ActivitesPersistance:
             self.plan_approuve,
             self.journaliser,
             self.enregistrer_transition,
+            self.creer_session_reparation,
             self.ouvrir_passe,
             self.clore_passe,
         ]
@@ -536,7 +564,10 @@ def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
         projet_nom=demande.depot.rsplit("/", 1)[-1],
         depot=demande.depot,
         session=SessionPrompt.depuis_branche(
-            demande.session_numero, demande.session_nom or demande.session_numero, demande.branche
+            demande.session_numero,
+            demande.session_nom or demande.session_numero,
+            demande.branche,
+            reparation=est_reparation(demande.session_numero),
         ),
         branche=demande.branche,
         numero_passe=demande.numero_passe,

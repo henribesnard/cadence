@@ -13,7 +13,9 @@ from cadence.domaine.ordonnancement import (
     SessionPlan,
     Suspension,
     cle_numero,
+    est_reparation,
     motif_suspension,
+    numero_reparation_suivant,
     ordonnancer,
     sessions_a_rendre_pretes,
     sessions_debloquees,
@@ -176,6 +178,32 @@ def test_rg12_ci_rouge_sans_session_de_reparation() -> None:
     decision = ordonnancer([SessionPlan("02", Etat.PRETE)], contexte(ci_main_verte=False))
     assert decision.lancements == ()
     assert decision.reparation_requise is True
+
+
+def test_rg12_reparation_requise_jusqu_a_sa_fusion() -> None:
+    """Une réparation non finale suffit ; fusionnée alors que `main` est encore rouge, il en
+    faut une nouvelle (`spec` § 2.4, étape 5)."""
+    rouge = contexte(ci_main_verte=False)
+    en_cours = [SessionPlan("02", Etat.PRETE), SessionPlan("R1", Etat.EN_RECETTE, reparation=True)]
+    assert ordonnancer(en_cours, rouge).reparation_requise is False
+    fusionnee = [SessionPlan("02", Etat.PRETE), SessionPlan("R1", Etat.FUSIONNEE, reparation=True)]
+    assert ordonnancer(fusionnee, rouge).reparation_requise is True
+    assert ordonnancer(fusionnee, contexte()).reparation_requise is False
+
+
+@pytest.mark.parametrize(
+    ("numero", "attendu"),
+    [("R1", True), ("R12", True), ("R0", False), ("r1", False), ("01", False), ("15b", False)],
+)
+def test_est_reparation(numero: str, attendu: bool) -> None:
+    assert est_reparation(numero) is attendu
+
+
+def test_numero_reparation_suivant() -> None:
+    assert numero_reparation_suivant(["01", "02", "15b"]) == "R1"
+    assert numero_reparation_suivant(["01", "R1", "R3", "R2"]) == "R4"
+    # Jamais en collision avec un numéro du plan (deux chiffres et une lettre facultative).
+    assert not est_reparation("10")
 
 
 def test_interrupteur_d_arret() -> None:

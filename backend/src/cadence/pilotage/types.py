@@ -496,6 +496,21 @@ class EcritureEvenement:
 
 
 @dataclass(frozen=True)
+class CreationReparation:
+    """Activité `creer_session_reparation` : session de réparation de `main` (RG-12).
+
+    Idempotente : `session_id` et l'événement sont fixés par `ProjetWorkflow`.
+    """
+
+    session_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    numero: str
+    nom: str
+    evenement: EcritureEvenement
+
+
+@dataclass(frozen=True)
 class EcritureTransition:
     """État de la session après une transition, et l'événement qui la consigne."""
 

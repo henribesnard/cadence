@@ -3,7 +3,11 @@
 
 - Projet : {{ projet_nom }} (dépôt `{{ depot }}`)
 - Session {{ session.numero }} : {{ session.nom }}
+{% if session.reparation %}
+- Session de réparation de `main` (RG-12) : la CI de `main` est rouge et tout autre lancement est suspendu. Il n'y a pas de fichier de session : ton seul périmètre est de rendre la CI de `main` verte (cause identifiée, correctif minimal, test qui aurait détecté la panne), sans fonctionnalité nouvelle ni désactivation de test.
+{% else %}
 - Fichier de session : `{{ session.fichier }}` (seul périmètre ; les sections de la spécification qu'il cite font foi pour le fond)
+{% endif %}
 - Branche : `{{ branche }}`{% if commit_depart %}, partie du commit `{{ commit_depart }}`{% endif %}
 
 {% if pr_numero %}

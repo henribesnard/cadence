@@ -150,6 +150,31 @@ def test_contexte_de_session_dans_le_prompt() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "type_passe", [TypePasse.DEVELOPPEMENT, TypePasse.RECETTE, TypePasse.CORRECTION]
+)
+def test_session_de_reparation_sans_fichier_de_session(type_passe: TypePasse) -> None:
+    """RG-12 : la session de réparation n'a ni fichier de session ni checklist ; son ordre
+    porte le périmètre (rendre la CI de `main` verte)."""
+    session = SessionPrompt.depuis_branche(
+        "R1", "Réparation de la CI de main", "session/R1-reparation-de-la-ci-de-main", True
+    )
+    contexte = CONTEXTE_SESSION.model_copy(
+        update={"session": session, "branche": "session/R1-reparation-de-la-ci-de-main"}
+    )
+    texte = rendre(GABARIT_PAR_TYPE[type_passe], contexte).texte
+    assert "Session de réparation de `main` (RG-12)" in texte
+    assert "dernier échec de la CI de `main`" in texte
+    assert "sessions/R1" not in texte
+    assert "Fichier de session" not in texte
+
+
+def test_session_ordinaire_inchangee_par_la_reparation() -> None:
+    texte = rendre(Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION).texte
+    assert "Fichier de session : `sessions/07-escalades.md`" in texte
+    assert "réparation" not in texte
+
+
 def test_sans_secret_ni_reseau() -> None:
     contexte = CONTEXTE_SESSION.model_copy(update={"secrets": (), "domaines_reseau": ()})
     texte = rendre(Gabarit.DEVELOPPEMENT, contexte).texte
