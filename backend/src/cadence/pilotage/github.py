@@ -10,6 +10,10 @@ par Temporal en cas d'échec : la livraison n'est pas perdue si le worker tombe.
 **Approbation du plan** (session 22) : une revue « Approve » sur une PR `plan/vN`, par un
 auteur de la liste blanche, devient la mise à jour `approuver` de `PlanificationWorkflow`.
 
+**Changement de spécification** (session 23) : une poussée sur la branche par défaut qui
+touche le dossier de la spécification enregistre une nouvelle version de la spécification
+et, si le projet a un plan, signale la planification (`signaler_specification`).
+
 **Effet** : une PR, un commit ou une CI qui change sur `session/*` → signal `ci_changee` à
 `session-{projet}-{numero}` (la session relit elle-même ses faits ; le webhook ne transporte
 aucune décision) ; un `/choix X` sur une issue d'escalade → mise à jour `repondre` de
@@ -38,6 +42,11 @@ with workflow.unsafe.imports_passed_through():
     from sqlalchemy.dialects.postgresql import insert
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from cadence.domaine.changement_specification import (
+        DOSSIER_SPECIFICATION_DEFAUT,
+        doit_replanifier,
+        specification_touchee,
+    )
     from cadence.github.client import DepotGitHub
     from cadence.github.commandes import auteur_autorise
     from cadence.github.webhooks import (
@@ -46,19 +55,24 @@ with workflow.unsafe.imports_passed_through():
         Ignoree,
         Livraison,
         LivraisonRefusee,
+        PousseeBrancheParDefaut,
         ReponseParIssue,
         lire_livraison,
         numero_de_branche,
         traduire,
     )
     from cadence.observabilite import metriques
-    from cadence.persistance.modeles import Evenement, Projet
+    from cadence.persistance.modeles import Evenement, Plan, Projet, Specification
     from cadence.pilotage.escalade import ReponseRefusee, repondre_escalade
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
-    from cadence.pilotage.planification import ApprobationRefusee, approuver_plan
-    from cadence.pilotage.regles import en_json, id_session
-    from cadence.pilotage.types import DemandeApprobation, ReponseEscalade
+    from cadence.pilotage.planification import (
+        ApprobationRefusee,
+        approuver_plan,
+        signaler_specification,
+    )
+    from cadence.pilotage.regles import en_json, id_planification, id_session
+    from cadence.pilotage.types import DemandeApprobation, EntreePlanification, ReponseEscalade
 
 INTERVALLE_RECONCILIATION = timedelta(minutes=10)
 TOURS_AVANT_CONTINUE_AS_NEW = 144
@@ -91,7 +105,8 @@ class TraitementLivraison:
 
 @dataclass(frozen=True)
 class BilanLivraison:
-    """Ce que la livraison a produit ; `effet` : signal, reponse, approbation, refusee, ignoree."""
+    """Ce que la livraison a produit ; `effet` : signal, reponse, approbation,
+    planification, refusee, ignoree."""
 
     effet: str
     motif: str = ""
@@ -309,6 +324,8 @@ class ActivitesGitHub:
             return BilanLivraison("signal", "ci_changee", cible)
         if isinstance(intention, ApprobationParRevue):
             return await self._approuver(traitement, projet, intention, base)
+        if isinstance(intention, PousseeBrancheParDefaut):
+            return await self._specification(traitement, projet, intention, base)
         return await self._repondre(traitement, projet, intention, base)
 
     async def _approuver(
@@ -356,6 +373,96 @@ class ActivitesGitHub:
         if resultat is None:
             return BilanLivraison("ignoree", "aucune planification en cours")
         return BilanLivraison("approbation", f"plan v{resultat.version} approuvé")
+
+    async def _specification(
+        self,
+        traitement: TraitementLivraison,
+        projet: Projet,
+        intention: PousseeBrancheParDefaut,
+        base: dict[str, Any],
+    ) -> BilanLivraison:
+        """Poussée sur la branche par défaut (session 23) : nouvelle version de la
+        spécification si son dossier a changé, puis planification (différentielle)."""
+        async with self.fabrique() as bd:
+            derniere = await bd.scalar(
+                select(Specification)
+                .where(
+                    Specification.organisation_id == projet.organisation_id,
+                    Specification.projet_id == projet.id,
+                )
+                .order_by(Specification.version.desc())
+                .limit(1)
+            )
+        dossier = derniere.chemin if derniere is not None else DOSSIER_SPECIFICATION_DEFAUT
+        if intention.chemins_connus:
+            touchee = specification_touchee(intention.chemins, dossier)
+        else:
+            depot = self.depots(projet.depot)
+            touchee = await depot.lire_dossier(intention.avant, dossier) != (
+                await depot.lire_dossier(intention.apres, dossier)
+            )
+        if not touchee:
+            return BilanLivraison("ignoree", "spécification inchangée")
+        async with self.fabrique() as bd, bd.begin():
+            existante = await bd.scalar(
+                select(Specification).where(
+                    Specification.organisation_id == projet.organisation_id,
+                    Specification.projet_id == projet.id,
+                    Specification.commit_sha == intention.apres,
+                )
+            )
+            if existante is None:
+                existante = Specification(
+                    organisation_id=projet.organisation_id,
+                    projet_id=projet.id,
+                    version=(derniere.version + 1) if derniere is not None else 1,
+                    commit_sha=intention.apres,
+                    chemin=dossier,
+                )
+                bd.add(existante)
+                await bd.flush()
+            version = existante.version
+            etats_plans = list(
+                await bd.scalars(
+                    select(Plan.etat).where(
+                        Plan.organisation_id == projet.organisation_id,
+                        Plan.projet_id == projet.id,
+                    )
+                )
+            )
+        replanifier = doit_replanifier(etats_plans)
+        await self._journaliser(
+            traitement.evenement_id,
+            projet,
+            "specification.detectee",
+            "github",
+            {
+                **base,
+                "version": version,
+                "commit": intention.apres,
+                "dossier": dossier,
+                "planification": replanifier,
+            },
+        )
+        if not replanifier:
+            return BilanLivraison("ignoree", f"spécification v{version} enregistrée, aucun plan")
+        await signaler_specification(
+            self.client,
+            activity.info().task_queue,
+            EntreePlanification(
+                projet_id=projet.id,
+                organisation_id=projet.organisation_id,
+                depot=projet.depot,
+                projet_nom=projet.nom,
+                parallelisme_max=projet.parallelisme_max,
+                recettes_max=projet.recettes_max,
+                plafond_passe_eur=projet.plafond_passe_eur,
+            ),
+            version,
+        )
+        return BilanLivraison(
+            "planification", f"spécification v{version}", id_planification(projet.id)
+        )
 
     async def _repondre(
         self,

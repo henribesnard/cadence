@@ -21,30 +21,50 @@ Phases 2 à 4 du § 2.3 de la spécification, orchestrées par Temporal (ADR 001
    base (sessions `PLANIFIEE`), puis `ProjetWorkflow` démarre. Avant cela, aucune session
    ne peut démarrer : `ProjetWorkflow` refuse de tourner sans plan approuvé.
 
+**Changement de spécification** (session 23, `spec` § 2.3 dernier alinéa) : si un plan est
+déjà approuvé, la planification est **différentielle**. Le prompt donne les sessions finales
+(à garder identiques) et celles en cours ; le contrôle calcule le différentiel avec le plan
+en vigueur (`domaine.changement_specification`) et refuse un plan qui modifie ou retire une
+session finale. À la proposition, les sessions non finales dont le périmètre change sont
+mises en attente (`ProjetWorkflow`, signal `mettre_en_attente` → `BLOQUEE`). À
+l'approbation, le plan est importé, puis `ProjetWorkflow` reçoit `plan_modifie` : sessions
+ajoutées démarrées, sessions retirées abandonnées, sessions en attente reprises avec la
+décision. Une spécification encore plus récente (signal `specification_modifiee`) avant la
+validation relance la planification (`continue_as_new`) : une seule proposition à jour.
+
 Le modèle du planificateur est choisi par la sélection de la session 21 (rôle
 Planification : meilleur niveau disponible). Le workflow ne décide rien d'autre que ce que
 disent le domaine (`domaine.planification`) et les faits lus.
 """
 
 import asyncio
+import contextlib
+import dataclasses
 import uuid
 from collections.abc import Sequence
 from typing import Any
 
 from temporalio import workflow
 from temporalio.client import Client, WorkflowUpdateFailedError
-from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.common import WorkflowIDReusePolicy
+from temporalio.exceptions import ApplicationError, FailureError, WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import OrdreDePasse
+    from cadence.domaine.changement_specification import (
+        NatureChangement,
+        nouvelle_specification,
+        resumer_differentiel,
+    )
     from cadence.domaine.escalades import normaliser_options
     from cadence.domaine.etats.modele import CategorieEscalade, EtatCompteRendu, TypePasse
     from cadence.domaine.planification import (
         OPTIONS_PASSE_EN_ECHEC,
         OPTIONS_PLAN_REFUSE,
         OPTIONS_VALIDATION,
+        OPTIONS_VALIDATION_DIFFERENTIELLE,
         Critique,
         Etape,
         Question,
@@ -52,6 +72,7 @@ with workflow.unsafe.imports_passed_through():
         abandon_demande,
         approbation_demandee,
         hypotheses_retenues,
+        rejet_demande,
         titre_pr_plan,
     )
     from cadence.pilotage.escalade import EscaladeWorkflow
@@ -84,6 +105,7 @@ with workflow.unsafe.imports_passed_through():
         LecturePlanBranche,
         OuverturePlanification,
         PlanApprouveResultat,
+        PlanModifie,
         PlanOuvert,
         PlanVerifie,
         RefBranche,
@@ -105,6 +127,10 @@ class ApprobationRefusee(Exception):
 class Abandon(Exception):
     """Le porteur a choisi d'abandonner cette planification (escalade technique)."""
 
+    def __init__(self, decision: DecisionConsignee) -> None:
+        super().__init__(decision.texte)
+        self.decision = decision
+
 
 @workflow.defn(name="PlanificationWorkflow")
 class PlanificationWorkflow:
@@ -125,12 +151,22 @@ class PlanificationWorkflow:
         self._nb_passes = 0
         self._approuve: PlanApprouveResultat | None = None
         self._verrou = asyncio.Lock()
+        self._specification_recue = 0
+        """Dernière version de la spécification signalée (`specification_modifiee`)."""
+        self._en_attente: set[str] = set(entree.en_attente)
+        """Sessions mises en attente par cette planification (et ses versions relancées)."""
+        self._decision_validation: DecisionConsignee | None = None
 
     # --- Signaux, requêtes, mises à jour ------------------------------------------------
 
     @workflow.signal(name="escalade_resolue")
     def escalade_resolue(self, decision: DecisionConsignee) -> None:
         self._decisions[decision.escalade_id] = decision
+
+    @workflow.signal(name="specification_modifiee")
+    def specification_modifiee(self, version: int) -> None:
+        """Nouvelle version de la spécification (webhook `push` ou API, session 23)."""
+        self._specification_recue = max(self._specification_recue, version)
 
     @workflow.query(name="phase")
     def phase(self) -> str:
@@ -166,6 +202,47 @@ class PlanificationWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreePlanification) -> PlanApprouveResultat | None:
+        corps = asyncio.create_task(self._derouler(entree))
+        await workflow.wait_condition(lambda: corps.done() or self._a_relancer())
+        if not corps.done():
+            # Spécification modifiée de nouveau avant la validation : la proposition en
+            # cours est remplacée par une nouvelle planification de la dernière version.
+            corps.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await corps
+            await self._relancer(entree)
+        resultat = corps.result()
+        if self._a_relancer(apres_validation=True):
+            # Spécification reçue pendant l'approbation : nouvelle planification différentielle.
+            await self._relancer(entree)
+        return resultat
+
+    def _a_relancer(self, apres_validation: bool = False) -> bool:
+        plan = self._plan
+        if plan is None or not nouvelle_specification(
+            plan.specification_numero, self._specification_recue
+        ):
+            return False
+        return apres_validation or (self._approuve is None and not self._verrou.locked())
+
+    async def _relancer(self, entree: EntreePlanification) -> None:
+        await self._fermer_escalades()
+        plan = self._plan
+        assert plan is not None  # noqa: S101 (vérifié par `_a_relancer`)
+        await self._journaliser(
+            "planification.relancee",
+            {
+                "plan_version": plan.version,
+                "specification_planifiee": plan.specification_numero,
+                "specification_recue": self._specification_recue,
+                "en_attente": sorted(self._en_attente),
+            },
+        )
+        workflow.continue_as_new(
+            dataclasses.replace(entree, en_attente=tuple(sorted(self._en_attente)))
+        )
+
+    async def _derouler(self, entree: EntreePlanification) -> PlanApprouveResultat | None:
         self._plan = await self._activite(
             "ouvrir_planification",
             OuverturePlanification(
@@ -182,10 +259,13 @@ class PlanificationWorkflow:
             critique = await self._critique()
             reponses = await self._questions_bloquantes(critique)
             issue = await self._plan_valide(critique, reponses)
-        except Abandon:
+        except Abandon as abandon:
             self._phase = PHASE_ABANDONNEE
             await self._etat("REJETE", "CREATION", "planification.abandonnee")
             await self._fermer_escalades()
+            if self._en_attente:
+                # Le plan en vigueur reste : les sessions mises en attente reprennent.
+                await self._modifier_projet(PlanModifie(abandon.decision, (), self._a_reprendre()))
             return None
         self._pr = issue.faits.pr_numero if issue.faits is not None else None
         await self._activite("passer_pr_prete", RefBranche(entree.depot, self._plan.branche))
@@ -203,6 +283,7 @@ class PlanificationWorkflow:
             pr_numero=self._pr,
         )
         self._phase = PHASE_PROPOSEE
+        await self._mettre_en_attente()
         self._validation = await self._escalader_validation()
         while self._approuve is None:
             await workflow.wait_condition(
@@ -212,7 +293,16 @@ class PlanificationWorkflow:
             if self._approuve is None and decision is not None:
                 self._decisions.pop(decision.escalade_id)
                 self._validation = None
+                if rejet_demande(decision.texte):
+                    # Plan différentiel rejeté : le plan en vigueur reste (session 23).
+                    self._phase = PHASE_ABANDONNEE
+                    await self._etat("REJETE", "CREATION", "plan.rejete")
+                    await self._fermer_escalades()
+                    if self._en_attente:
+                        await self._modifier_projet(PlanModifie(decision, (), self._a_reprendre()))
+                    return None
                 if approbation_demandee(decision.texte):
+                    self._decision_validation = decision
                     try:
                         await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
                     except ApplicationError as refus:
@@ -375,6 +465,9 @@ class PlanificationWorkflow:
                     reponses=reponses,
                     hypotheses=hypotheses,
                     erreurs=erreurs,
+                    differentiel=plan.differentiel,
+                    sessions_finales=plan.sessions_finales,
+                    sessions_en_cours=plan.sessions_en_cours,
                 ),
                 plan_id=plan.plan_id,
                 decisions=tuple(self._consignees),
@@ -422,8 +515,9 @@ class PlanificationWorkflow:
             options[0],
         )
         await workflow.wait_condition(lambda: escalade_id in self._decisions)
-        if abandon_demande(self._decisions[escalade_id].texte):
-            raise Abandon
+        decision = self._decisions[escalade_id]
+        if abandon_demande(decision.texte):
+            raise Abandon(decision)
 
     # --- Approbation --------------------------------------------------------------------
 
@@ -434,6 +528,9 @@ class PlanificationWorkflow:
             "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
             "Relisez la critique et le plan à l'écran Plan ou dans la PR."
         )
+        differentiel = self._verifie.differentiel if self._verifie is not None else None
+        if differentiel is not None:
+            contexte += "\n" + resumer_differentiel(differentiel)
         if refus is not None:
             contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
         return await self._escalader(
@@ -441,7 +538,7 @@ class PlanificationWorkflow:
             f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
             contexte,
             "Aucune session ne démarre avant votre approbation.",
-            OPTIONS_VALIDATION,
+            OPTIONS_VALIDATION_DIFFERENTIELLE if differentiel is not None else OPTIONS_VALIDATION,
             OPTIONS_VALIDATION[0],
         )
 
@@ -500,6 +597,7 @@ class PlanificationWorkflow:
                 ),
                 int,
             )
+            modification = self._modification(demande, verifie, sha) if plan.differentiel else None
             demarre = True
             try:
                 await workflow.start_child_workflow(
@@ -512,6 +610,7 @@ class PlanificationWorkflow:
                         parallelisme_max=entree.parallelisme_max,
                         recettes_max=entree.recettes_max,
                         reglages=entree.reglages,
+                        modification=modification,
                     ),
                     id=id_projet(entree.projet_id),
                     # Le pilotage du projet survit à la fin de la planification.
@@ -519,9 +618,71 @@ class PlanificationWorkflow:
                 )
             except WorkflowAlreadyStartedError:
                 demarre = False
+                if modification is not None:
+                    await self._modifier_projet(modification)
             self._phase = PHASE_APPROUVEE
             self._approuve = PlanApprouveResultat(plan.version, self._pr, sha, demarre)
             return self._approuve
+
+    # --- Changement de spécification (session 23) ----------------------------------------
+
+    async def _mettre_en_attente(self) -> None:
+        """Sessions non finales dont le périmètre change : `BLOQUEE` jusqu'à la validation."""
+        differentiel = self._verifie.differentiel if self._verifie is not None else None
+        if differentiel is None:
+            return
+        nouvelles = tuple(n for n in differentiel.a_mettre_en_attente if n not in self._en_attente)
+        if not nouvelles:
+            return
+        self._en_attente.update(nouvelles)
+        signalees = await self._signaler_projet("mettre_en_attente", nouvelles)
+        await self._journaliser(
+            "plan.sessions_en_attente",
+            {"sessions": list(nouvelles), "pilotage_en_cours": signalees},
+        )
+
+    def _a_reprendre(self, abandonnees: tuple[str, ...] = ()) -> tuple[str, ...]:
+        return tuple(sorted(self._en_attente - set(abandonnees)))
+
+    def _modification(
+        self, demande: DemandeApprobation, verifie: PlanVerifie, sha: str
+    ) -> PlanModifie:
+        """Ce que le pilotage applique au plan différentiel approuvé."""
+        plan = self._plan
+        assert plan is not None  # noqa: S101 (approuvé, donc ouvert)
+        differentiel = verifie.differentiel
+        abandonnees = differentiel.numeros(NatureChangement.ABANDONNEE) if differentiel else ()
+        decision = self._decision_validation or DecisionConsignee(
+            escalade_id=self._nouvel_id(),
+            fichier="sessions/plan.yaml",
+            commit=sha,
+            texte=(
+                f"Plan version {plan.version} approuvé ({demande.source}) : la PR [PLAN] "
+                f"#{self._pr} est fusionnée."
+            ),
+            auteur=demande.auteur,
+        )
+        return PlanModifie(decision, abandonnees, self._a_reprendre(abandonnees))
+
+    async def _modifier_projet(self, modification: PlanModifie) -> None:
+        signale = await self._signaler_projet("plan_modifie", modification)
+        await self._journaliser(
+            "plan.modification_transmise",
+            {
+                "abandonnees": list(modification.abandonnees),
+                "a_reprendre": list(modification.a_reprendre),
+                "pilotage_en_cours": signale,
+            },
+        )
+
+    async def _signaler_projet(self, signal: str, argument: Any) -> bool:
+        """Signal au `ProjetWorkflow` du projet ; faux s'il ne tourne pas (rien à bloquer)."""
+        handle = workflow.get_external_workflow_handle(id_projet(self._entree.projet_id))
+        try:
+            await handle.signal(signal, argument)
+        except FailureError:
+            return False
+        return True
 
     # --- Outils -------------------------------------------------------------------------
 
@@ -665,4 +826,29 @@ async def approuver_plan(
     return resultat
 
 
-__all__ = ["ApprobationRefusee", "PlanificationWorkflow", "approuver_plan"]
+async def signaler_specification(
+    client: Client, file_de_taches: str, entree: EntreePlanification, version: int
+) -> None:
+    """Nouvelle version de la spécification (session 23) : signal-with-start.
+
+    La planification en cours reçoit `specification_modifiee` (elle se relance si la
+    proposition n'est pas encore validée) ; s'il n'y en a pas, une planification démarre
+    (différentielle si un plan est approuvé) et reçoit le même signal, sans effet puisqu'elle
+    ouvre son plan sur la dernière version."""
+    await client.start_workflow(
+        PlanificationWorkflow.run,
+        entree,
+        id=id_planification(entree.projet_id),
+        task_queue=file_de_taches,
+        id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+        start_signal="specification_modifiee",
+        start_signal_args=[version],
+    )
+
+
+__all__ = [
+    "ApprobationRefusee",
+    "PlanificationWorkflow",
+    "approuver_plan",
+    "signaler_specification",
+]

@@ -70,6 +70,15 @@ class TemoinPlanification:
 
     def __init__(self) -> None:
         self.demandes: list[DemandeApprobation] = []
+        self.specifications: list[int] = []
+
+    @workflow.signal(name="specification_modifiee")
+    def specification_modifiee(self, version: int) -> None:
+        self.specifications.append(version)
+
+    @workflow.query(name="specifications")
+    def specifications_recues(self) -> list[int]:
+        return self.specifications
 
     @workflow.update(name="approuver")
     async def approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:

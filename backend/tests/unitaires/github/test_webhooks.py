@@ -20,6 +20,7 @@ from cadence.github.webhooks import (
     Ignoree,
     Livraison,
     LivraisonRefusee,
+    PousseeBrancheParDefaut,
     ReponseParIssue,
     lire_livraison,
     numero_de_branche,
@@ -123,7 +124,7 @@ def test_changements_de_depot_vers_la_session(evenement: str, charge: dict[str, 
     [
         (Livraison("d", "push", None, None, {}), "sans dépôt"),
         (livraison("star", {}), "non suivi"),
-        (livraison("push", {"ref": "refs/heads/main"}), "aucune branche"),
+        (livraison("push", {"ref": "refs/heads/dev"}), "aucune branche"),
         (livraison("push", {"ref": "refs/tags/v1"}), "aucune branche"),
         (livraison("issues", {}, "opened"), "issue"),
         (livraison("workflow_run", {"workflow_run": {"head_branch": "session/x"}}), "aucune"),
@@ -229,3 +230,41 @@ def test_revue_de_plan() -> None:
     )
     # Une autre branche n'est pas une PR de plan : règle des sessions (ici ignorée).
     assert isinstance(traduire(revue("approved", branche="plan/x"), "orch"), Ignoree)
+
+
+def test_poussee_sur_la_branche_par_defaut() -> None:
+    """Session 23 : une poussée sur la branche par défaut porte ses chemins modifiés."""
+    charge = {
+        "ref": "refs/heads/main",
+        "before": "a" * 40,
+        "after": "b" * 40,
+        "commits": [
+            {"added": ["spec/b.md"], "modified": ["README.md"], "removed": []},
+            {"added": [], "modified": ["spec/a.md"], "removed": ["spec/c.md"]},
+        ],
+    }
+    assert traduire(livraison("push", charge), ORCH) == PousseeBrancheParDefaut(
+        "exemple/jouet",
+        "main",
+        "a" * 40,
+        "b" * 40,
+        ("README.md", "spec/a.md", "spec/b.md", "spec/c.md"),
+    )
+    # Branche par défaut lue dans la charge si elle y est.
+    autre = {**charge, "ref": "refs/heads/trunk"}
+    liv = Livraison(
+        "d", "push", None, "exemple/jouet", {**autre, "repository": {"default_branch": "trunk"}}
+    )
+    resultat = traduire(liv, ORCH)
+    assert isinstance(resultat, PousseeBrancheParDefaut) and resultat.branche == "trunk"
+    # Listes de fichiers absentes : chemins inconnus (le traitement compare la spécification).
+    sans_listes = traduire(livraison("push", {**charge, "commits": [{"id": "x"}]}), ORCH)
+    assert sans_listes == PousseeBrancheParDefaut(
+        "exemple/jouet", "main", "a" * 40, "b" * 40, (), chemins_connus=False
+    )
+    vide = traduire(livraison("push", {**charge, "commits": []}), ORCH)
+    assert isinstance(vide, PousseeBrancheParDefaut) and not vide.chemins_connus
+    supprimee = traduire(livraison("push", {**charge, "deleted": True}), ORCH)
+    assert isinstance(supprimee, Ignoree) and "suppression" in supprimee.motif
+    illisible = traduire(livraison("push", {"ref": "refs/heads/main"}), ORCH)
+    assert isinstance(illisible, Ignoree) and "sans liste de fichiers" in illisible.motif

@@ -140,6 +140,8 @@ class SessionWorkflow:
         self._taches: list[asyncio.Task[None]] = []
         self._rappels: list[asyncio.Task[None]] = []
         self._escalades: list[Any] = []
+        self._escalade_plan: Any = None
+        """Escalade « changement de spécification » qui bloque la session (session 23)."""
         self._decisions: list[DecisionConsignee] = []
         """Décisions du porteur consignées pour cette session, réinjectées dans les prompts."""
         self._cout = Decimal(0)
@@ -184,6 +186,19 @@ class SessionWorkflow:
     @workflow.signal(name="blocage")
     def blocage(self, motif: str) -> None:
         self._file.append(_Arrivee(BlocageDemande(motif), ACTEUR_ORCHESTRATEUR))
+
+    @workflow.signal(name="reprise_plan")
+    async def reprise_plan(self, decision: DecisionConsignee) -> None:
+        """Plan différentiel validé ou abandonné (session 23) : la session mise en attente par
+        le changement de spécification reprend avec la décision du porteur. Son escalade
+        « changement de spécification », sans objet, est annulée. Une session bloquée pour un
+        autre motif (ou déjà reprise par une réponse directe) ignore le signal."""
+        escalade = self._escalade_plan
+        if self._session.etat is not Etat.BLOQUEE or escalade is None or escalade.done():
+            return
+        self._escalade_plan = None
+        await escalade.signal("annuler", "sans objet : le plan modifié est validé ou abandonné")
+        self.reponse_humaine(decision)
 
     @workflow.signal(name="ci_changee")
     def ci_changee(self) -> None:
@@ -447,7 +462,9 @@ class SessionWorkflow:
             case InvaliderRecette(motif=motif):
                 await self._journaliser("recette.invalidee", ACTEUR_ORCHESTRATEUR, {"motif": motif})
             case CreerEscalade(categorie=categorie, motif=motif):
-                await self._escalader(categorie, motif)
+                handle = await self._escalader(categorie, motif)
+                if categorie is CategorieEscalade.VALIDATION_PLAN:
+                    self._escalade_plan = handle
             case EscaladerDemandeAgent():
                 await self._escalader_demande_agent()
             case EscaladerAlerteSecurite():
@@ -653,8 +670,8 @@ class SessionWorkflow:
         options: tuple[str, ...] = (),
         recommandation: str | None = None,
         details: str | None = None,
-    ) -> None:
-        """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4).
+    ) -> Any:
+        """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4) ; rend sa poignée.
 
         S'il bloque la session (état `BLOQUEE`), il la prévient quand la décision est
         consignée ; sinon (transition interdite, aucun agent), la session continue.
@@ -699,6 +716,7 @@ class SessionWorkflow:
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
         self._escalades.append(handle)
+        return handle
 
     async def _escalader_demande_agent(self) -> None:
         issue = self._derniere_issue

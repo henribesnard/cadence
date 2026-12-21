@@ -30,7 +30,7 @@ from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.github.journal import VerrouProjet
 from cadence.github.webhooks import signer
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Evenement, Projet
+from cadence.persistance.modeles import Evenement, Plan, Projet, Specification
 from cadence.persistance.repositories import ProjetRepository
 from cadence.pilotage.activites import ActivitesDepot
 from cadence.pilotage.github import (
@@ -301,6 +301,79 @@ async def test_approbation_du_plan_par_revue_github(banc: BancGitHub) -> None:
         "github.approbation_ignoree",
         "github.approbation_refusee",
     ]
+
+
+# --- Changement de spécification (session 23) -------------------------------------------------
+
+
+def poussee_main(apres: str, *chemins: str, avant: str = "0" * 40) -> dict[str, Any]:
+    return {
+        "ref": "refs/heads/main",
+        "before": avant,
+        "after": apres,
+        "commits": [{"added": [], "modified": list(chemins), "removed": []}],
+    }
+
+
+async def specifications(banc: BancGitHub) -> list[tuple[int, str]]:
+    async with banc.fabrique() as bd:
+        lignes = await bd.execute(
+            select(Specification.version, Specification.commit_sha)
+            .where(Specification.projet_id == banc.projet_id)
+            .order_by(Specification.version)
+        )
+        return [(v, c) for v, c in lignes.all()]
+
+
+async def test_poussee_de_la_specification_signale_la_planification(banc: BancGitHub) -> None:
+    """Une poussée sur `main` qui touche `spec/` enregistre une nouvelle version de la
+    spécification ; si le projet a un plan, la planification est signalée (signal-with-start).
+    Une poussée hors `spec/` est sans effet ; une relivraison ne crée pas de doublon."""
+    async with banc.worker():
+        await banc.livrer("push", poussee_main("a" * 40, "src/a.py"), "s-0")
+        assert await banc.bilan("s-0") == BilanLivraison("ignoree", "spécification inchangée")
+        # Sans plan : la version est enregistrée, aucune planification.
+        await banc.livrer("push", poussee_main("b" * 40, "spec/a.md"), "s-1")
+        assert await banc.bilan("s-1") == BilanLivraison(
+            "ignoree", "spécification v1 enregistrée, aucun plan"
+        )
+        async with banc.fabrique() as bd, bd.begin():
+            projet = await bd.get(Projet, banc.projet_id)
+            assert projet is not None
+            await ProjetRepository(bd, projet.organisation_id).ajouter_plan(
+                Plan(projet_id=projet.id, version=1, etat="APPROUVE", approuve_par="porteur")
+            )
+        temoin = await banc.client.start_workflow(
+            TemoinPlanification.run, id=id_planification(banc.projet_id), task_queue=banc.file
+        )
+        await banc.livrer("push", poussee_main("c" * 40, "README.md", "spec/a.md"), "s-2")
+        assert await banc.bilan("s-2") == BilanLivraison(
+            "planification", "spécification v2", id_planification(banc.projet_id)
+        )
+        # Relivraison sous un autre identifiant : même version, signalée de nouveau.
+        await banc.livrer("push", poussee_main("c" * 40, "spec/a.md"), "s-3")
+        assert (await banc.bilan("s-3")).motif == "spécification v2"
+        recues = await temoin.query("specifications", result_type=list[int])
+    assert recues == [2, 2]
+    assert await specifications(banc) == [(1, "b" * 40), (2, "c" * 40)]
+    assert await types_evenements(banc) == ["specification.detectee"] * 3
+
+
+async def test_poussee_sans_liste_de_fichiers_compare_la_specification(
+    banc: BancGitHub,
+) -> None:
+    """Charge sans listes `added`/`modified`/`removed` : le dossier de la spécification est
+    relu avant et après la poussée."""
+    avant = banc.serveur.pousser("main", {"spec/a.md": "version 1"})
+    meme = banc.serveur.pousser("main", {"src/b.py": "code"})
+    apres = banc.serveur.pousser("main", {"spec/a.md": "version 2"})
+    sans_listes = {"ref": "refs/heads/main", "commits": [{"id": "x"}]}
+    async with banc.worker():
+        await banc.livrer("push", {**sans_listes, "before": avant, "after": meme}, "l-0")
+        assert (await banc.bilan("l-0")).motif == "spécification inchangée"
+        await banc.livrer("push", {**sans_listes, "before": meme, "after": apres}, "l-1")
+        assert (await banc.bilan("l-1")).motif == "spécification v1 enregistrée, aucun plan"
+    assert await specifications(banc) == [(1, apres)]
 
 
 # --- Réconciliation ---------------------------------------------------------------------------
