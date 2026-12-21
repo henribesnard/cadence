@@ -95,7 +95,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | --- | --- | --- | --- | --- | --- | --- |
 | 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #28 |
-| 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ⬜ À faire | |
+| 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | 🔵 En cours | |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 
@@ -105,9 +105,9 @@ Détail et marche à suivre : [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md)
 
 | Jalon | Objet | Bloque | État |
 | --- | --- | --- | --- |
-| H01 | GitHub Apps « Orchestrateur » et « Agents » + dépôt bac à sable | 26 (essai réel de 14) | ⏳ À faire |
+| H01 | GitHub Apps « Orchestrateur » et « Agents » + dépôt bac à sable | 26 (essai réel de 14) | ✅ Levé le 2026-12-21 (variables `CADENCE_TEST_GH_*` et `CADENCE_TEST_DEPOT` de l'environnement CLOUD-SECRETS) |
 | H02 | Hébergement (au moins 16 Go de RAM, 100 Go de disque, SSH par clé, sous-domaine) | 27 | ⏳ À faire (décision reportée) |
-| H03 | Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`) | 26 (essais réels de 17 et 19 à 21) | ⏳ À faire |
+| H03 | Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`) | 26 (essais réels de 17 et 19 à 21) | ✅ Levé le 2026-12-21 (Mistral Studio et Claude par abonnement ; OpenRouter et Vibe absents) |
 | H04 | Réponse écrite du support Mistral sur l'usage automatisé de Vibe | aucune session (non bloquant) : activation de Vibe en production seulement | ⏳ À faire |
 | H05 | Validation des maquettes de la session 10 | 11, 12, 13 | ✅ Levé le 2026-12-07 : maquettes validées telles quelles, les 11 choix de la recette n° 1 de S-10 sont adoptés (voir [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md#décisions-h05)) |
 
@@ -393,3 +393,15 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | 2026-12-21 08:40 | Modification du plan (décision du porteur) | Claude Code / CLOUD | commit direct sur `main` | terminée | Le premier vrai projet devient le dépôt privé `ma-petite-ecole` (application éducative 6–8 ans), planifié par Cadence depuis sa seule spécification, au lieu de la reprise de Preuve NIS2 ; S-28 ne dépend plus que de 27, H04 devient non bloquant (activation de Vibe en production seulement). | [session](sessions/28-premier-projet.md) |
+
+### Jalons H01 et H03
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| — | 2026-12-21 11:17 | Jalon | Claude Code / CLOUD-SECRETS (sur indication du porteur) | commit direct sur `main` | terminée | H01 et H03 levés par le porteur le 2026-12-21 : GitHub Apps, dépôt bac à sable, clé Mistral Studio et jeton Claude disponibles dans CLOUD-SECRETS. OpenRouter et Vibe absents (Vibe exclu tant que H04 n'est pas levé). S-26 débloquée. | [jalons](docs/JALONS-HUMAINS.md) |
+
+### S-26 — Pilote réel sur le projet jouet
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-21 11:17 | Développement (exploitation) | Claude Code / CLOUD-SECRETS | — | en cours | Pilote réel du projet jouet de S-24 sur le dépôt bac à sable, Mistral (Studio) et Claude (abonnement), plafond de dépense 15 €. | rapports/26-pilote-reel.md |
