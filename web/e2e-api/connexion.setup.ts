@@ -68,6 +68,28 @@ setup("connexion GitHub puis second facteur, avec garde des routes", async ({ pa
   }
   await page.emulateMedia({ colorScheme: "light" });
 
+  // R2 : au téléphone (390 px), le lien vers l'application reste dans son cadre.
+  const tailleBureau = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lien = page.getByRole("link", { name: /Ouvrir dans l'application/ });
+  await expect(lien).toBeVisible();
+  const cadre = await page.locator("details").filter({ has: lien }).boundingBox();
+  const boite = await lien.boundingBox();
+  expect(cadre).not.toBeNull();
+  expect(boite).not.toBeNull();
+  if (cadre && boite) {
+    expect(boite.x, "lien dans son cadre, à gauche").toBeGreaterThanOrEqual(cadre.x - 0.5);
+    expect(boite.x + boite.width, "lien dans son cadre, à droite").toBeLessThanOrEqual(
+      cadre.x + cadre.width + 0.5,
+    );
+  }
+  await page.screenshot({
+    path: "captures/api/00-second-facteur--clair--390.png",
+    fullPage: true,
+    mask: [champSecret, qr, page.getByRole("timer")],
+  });
+  if (tailleBureau) await page.setViewportSize(tailleBureau);
+
   // I4 : un code faux est refusé avec le nombre d'essais restants et une aide.
   await page.getByLabel("Code à 6 chiffres").fill("000000");
   await page.getByRole("button", { name: "Valider" }).click();

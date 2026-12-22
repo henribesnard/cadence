@@ -232,7 +232,13 @@ export function SecretAEnregistrer({ secret, uri }: { secret: string; uri: strin
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <CopierSecret secret={secret} />
-            <Button asChild variant="ghost" size="sm">
+            {/* Libellé long : il passe à la ligne au téléphone au lieu de sortir du cadre (R2). */}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-auto min-h-8 max-w-full shrink whitespace-normal"
+            >
               <a href={uri}>Ouvrir dans l'application de cet appareil</a>
             </Button>
           </div>

@@ -129,6 +129,9 @@ export interface ChoixModele {
   modele?: string | null;
   adaptateur?: string | null;
   acces?: string | null;
+  /** Aucun modèle disponible (`modele.aucun_candidat`) : la session est bloquée, `raison` dit
+   * pourquoi ; aucun modèle précédent ne doit être affiché à la place. */
+  aucun_candidat?: boolean;
 }
 
 export interface Session {

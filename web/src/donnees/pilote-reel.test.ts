@@ -73,7 +73,24 @@ describe("I10 : adaptateur, modèle et accès", () => {
       adaptateur: "claude_code",
       acces: "claude-abonnement",
     });
-    expect(versChoixModele({ ...choix, modele: null })).toBeNull();
+    // R8 : un dernier choix sans candidat n'est plus ignoré (ce qui laissait l'ancien modèle
+    // s'afficher) ; il est rendu tel quel, avec sa raison.
+    expect(
+      versChoixModele({
+        ...choix,
+        modele: null,
+        adaptateur: null,
+        acces: null,
+        justification: "Aucun modèle disponible : tous les modèles sont exclus ou inadaptés.",
+      }),
+    ).toEqual({
+      agent_id: "",
+      raison: "Aucun modèle disponible : tous les modèles sont exclus ou inadaptés.",
+      modele: null,
+      adaptateur: null,
+      acces: null,
+      aucun_candidat: true,
+    });
     expect(versChoixModele(null)).toBeNull();
     const session = versSession(
       {

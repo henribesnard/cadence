@@ -17,6 +17,7 @@ python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
+python -m aides.serveur_e2e choix 04 --modele m --adaptateur claude_code --acces a --aucun
 python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
 python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
     --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
@@ -61,6 +62,14 @@ from cadence.adaptateurs.verification_acces import (
 )
 from cadence.config import Configuration
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
+from cadence.domaine.selection import (
+    AucunCandidat,
+    ContexteBudget,
+    DemandeChoix,
+    ModeleCatalogue,
+    choisir_modele,
+    role_de,
+)
 from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
@@ -70,6 +79,7 @@ from cadence.persistance.modeles import Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_planification import ActivitesPlanification
+from cadence.pilotage.activites_selection import resultat
 from cadence.pilotage.types import (
     EcritureEscalade,
     EcritureEvenement,
@@ -238,8 +248,50 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
         await moteur.dispose()
 
 
-async def choix(numero: str, modele: str, adaptateur: str, acces: str) -> None:
-    """Journalise un choix de modèle (`modele.choisi`), comme `SessionWorkflow` avant une passe."""
+async def choix(numero: str, modele: str, adaptateur: str, acces: str, aucun: bool = False) -> None:
+    """Journalise un choix de modèle (`modele.choisi`), comme `SessionWorkflow` avant une passe.
+
+    `aucun` : la règle de sélection du domaine (code de production) est appliquée à un catalogue
+    où ce modèle est exclu ; son résultat `AucunCandidat` est journalisé comme le fait
+    `SessionWorkflow` (`modele.aucun_candidat`, session bloquée).
+    """
+    if aucun:
+        catalogue = [
+            ModeleCatalogue(nom=modele, adaptateur=adaptateur, fournisseur="e2e", exclu=True)
+        ]
+        issue = choisir_modele(
+            DemandeChoix(
+                role=role_de(TypePasse.DEVELOPPEMENT),
+                complexite=2,
+                type_passe=TypePasse.DEVELOPPEMENT,
+            ),
+            catalogue,
+            ContexteBudget(),
+        )
+        if not isinstance(issue, AucunCandidat):
+            raise SystemExit("la règle de sélection a trouvé un candidat")
+        await _journaliser(numero, "modele.aucun_candidat", resultat(issue, numero).journal())
+        return
+    await _journaliser(
+        numero,
+        "modele.choisi",
+        {
+            "numero_passe": 1,
+            "type_passe": TypePasse.DEVELOPPEMENT.value,
+            "modele": modele,
+            "adaptateur": adaptateur,
+            "acces": acces,
+            "complexite": 2,
+            "justification": "Meilleur taux de validation mesuré à complexité égale.",
+            "candidats": [modele],
+            "ecartes": [],
+            "en_attente_budget": False,
+        },
+    )
+
+
+async def _journaliser(numero: str, type_evenement: str, donnees: dict[str, object]) -> None:
+    """Journalise un événement de la session par l'activité du pilotage (`journaliser`)."""
     moteur = creer_moteur(_configuration())
     try:
         activites = ActivitesPersistance(fabrique_de_sessions(moteur))
@@ -249,21 +301,10 @@ async def choix(numero: str, modele: str, adaptateur: str, acces: str) -> None:
                 id=uuid7(),
                 projet_id=PROJET_DEMO,
                 organisation_id=ORGANISATION_DEMO,
-                type="modele.choisi",
+                type=type_evenement,
                 acteur="orchestrateur",
                 horodatage=datetime.now(UTC),
-                donnees={
-                    "numero_passe": 1,
-                    "type_passe": TypePasse.DEVELOPPEMENT.value,
-                    "modele": modele,
-                    "adaptateur": adaptateur,
-                    "acces": acces,
-                    "complexite": 2,
-                    "justification": "Meilleur taux de validation mesuré à complexité égale.",
-                    "candidats": [modele],
-                    "ecartes": [],
-                    "en_attente_budget": False,
-                },
+                donnees=donnees,
                 session_numero=numero,
             )
         )
@@ -434,6 +475,7 @@ def main(argv: list[str] | None = None) -> None:
     commande_choix.add_argument("--modele", required=True)
     commande_choix.add_argument("--adaptateur", required=True)
     commande_choix.add_argument("--acces", required=True)
+    commande_choix.add_argument("--aucun", action="store_true")
     commande_planifier = sous.add_parser("planifier")
     commande_planifier.add_argument("projet_id", type=uuid.UUID)
     commande_planifier.add_argument("--pause", type=float, default=1.0)
@@ -453,7 +495,13 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(transition(arguments.numero, Etat(arguments.vers)))
     elif arguments.commande == "choix":
         asyncio.run(
-            choix(arguments.numero, arguments.modele, arguments.adaptateur, arguments.acces)
+            choix(
+                arguments.numero,
+                arguments.modele,
+                arguments.adaptateur,
+                arguments.acces,
+                arguments.aucun,
+            )
         )
     elif arguments.commande == "planifier":
         asyncio.run(planifier(arguments.projet_id, arguments.pause))

@@ -147,7 +147,18 @@ export function versAgent(agent: S["AgentLu"]): Agent {
 export function versChoixModele(
   choix: S["ChoixModeleLu"] | null | undefined,
 ): Session["modele_choisi"] {
-  if (!choix?.modele) return null;
+  if (!choix) return null;
+  if (!choix.modele) {
+    // Dernier choix = aucun candidat (R8) : il remplace tout modèle choisi auparavant.
+    return {
+      agent_id: "",
+      raison: choix.justification,
+      modele: null,
+      adaptateur: null,
+      acces: null,
+      aucun_candidat: true,
+    };
+  }
   return {
     agent_id: "",
     raison: choix.justification,

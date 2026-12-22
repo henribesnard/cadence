@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, CircleSlash, KeyRound, Settings, Ticket } from "lucide-react";
+import { Bot, CircleSlash, FolderPlus, KeyRound, Settings, Ticket } from "lucide-react";
 
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
 import { Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
-import { useAgents } from "@/donnees/requetes";
+import { useAgents, useProjets } from "@/donnees/requetes";
 import type { Agent } from "@/donnees/types";
 import { formaterPourcent } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -102,18 +102,24 @@ function CarteAgent({ agent }: { agent: Agent }) {
 
 export function EcranAgents() {
   const { data: agents, isError, refetch } = useAgents();
+  // Sans projet, les réglages (accès, modèles exclus ou imposés) n'existent pas encore : les
+  // actions mènent à la création du projet au lieu d'une impasse (R4).
+  const { data: projets } = useProjets();
+  const sansProjet = projets?.length === 0;
   return (
     <div className="space-y-5">
       <EnTeteEcran
         titre="Agents et modèles"
         description="Cadence choisit le modèle de chaque passe selon la complexité de la session, le taux de validation mesuré et le budget. Vous pouvez exclure ou imposer un modèle."
         action={
-          <Button asChild>
-            <Link to="/reglages" hash="modeles">
-              <Settings aria-hidden="true" />
-              Exclure ou imposer un modèle
-            </Link>
-          </Button>
+          sansProjet ? null : (
+            <Button asChild>
+              <Link to="/reglages" hash="modeles">
+                <Settings aria-hidden="true" />
+                Exclure ou imposer un modèle
+              </Link>
+            </Button>
+          )
         }
       />
       {isError ? (
@@ -124,16 +130,34 @@ export function EcranAgents() {
       ) : !agents ? (
         <SqueletteTableau lignes={4} />
       ) : agents.length === 0 ? (
-        <EtatVide
-          icone={Bot}
-          titre="Aucun agent disponible"
-          description="Déclarez au moins une clé d'API ou un abonnement dans les réglages : le catalogue des modèles se construit à partir de vos accès."
-          action={
-            <Button asChild variant="outline">
-              <Link to="/reglages">Déclarer un accès</Link>
-            </Button>
-          }
-        />
+        sansProjet ? (
+          <EtatVide
+            icone={Bot}
+            titre="Aucun agent disponible"
+            description="Les accès aux modèles (clé d'API ou abonnement) se déclarent dans les réglages d'un projet. Créez d'abord le projet : le catalogue des modèles se construira à partir de ses accès."
+            action={
+              <Button asChild>
+                <Link to="/projets/nouveau">
+                  <FolderPlus aria-hidden="true" />
+                  Créer un projet
+                </Link>
+              </Button>
+            }
+          />
+        ) : (
+          <EtatVide
+            icone={Bot}
+            titre="Aucun agent disponible"
+            description="Déclarez au moins une clé d'API ou un abonnement dans les réglages : le catalogue des modèles se construit à partir de vos accès."
+            action={
+              <Button asChild variant="outline">
+                <Link to="/reglages" hash="acces">
+                  Déclarer un accès
+                </Link>
+              </Button>
+            }
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {agents.map((a) => (

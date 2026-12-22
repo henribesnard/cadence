@@ -112,5 +112,8 @@ describe("I8 : écrans sans projet", () => {
     expect(explicationSansProjet("/plan")).toMatch(/plan/);
     expect(explicationSansProjet("/sessions/04")).toMatch(/sessions du plan/i);
     expect(explicationSansProjet("/inconnu")).toBe(explicationSansProjet("/"));
+    // R5 : Réglages annonce le formulaire des notifications, qui marche déjà sans projet.
+    expect(explicationSansProjet("/reglages")).toMatch(/valent pour tous vos projets/);
+    expect(explicationSansProjet("/reglages")).not.toMatch(/une fois un projet créé/);
   });
 });

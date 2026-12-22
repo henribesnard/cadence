@@ -11,8 +11,12 @@ import { libelleAdaptateur } from "@/donnees/conversion";
 import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
 import type { Passe, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
+import { cn } from "@/lib/utils";
 
 import { ContenuFicheSession } from "./fiche-session";
+
+/** Dernier choix sans candidat (`modele.aucun_candidat`, R8) : jamais un modèle précédent. */
+const AUCUN_MODELE = "Aucun modèle disponible";
 
 export function EcranSessions() {
   const { data: sessions, isError, refetch } = useSessions();
@@ -31,13 +35,14 @@ export function EcranSessions() {
   // Modèle retenu (dernier `modele.choisi` publié par la fiche) ; à défaut, celui de la
   // dernière passe.
   const nomAgent = (s: Session) =>
+    (s.modele_choisi?.aucun_candidat ? AUCUN_MODELE : null) ??
     s.modele_choisi?.modele ??
     agents.find((a) => a.id === s.modele_choisi?.agent_id)?.libelle ??
     dernieres.get(s.numero)?.modele ??
     "—";
   const detailAgent = (s: Session) => {
     const choix = s.modele_choisi;
-    if (!choix) return "";
+    if (!choix || choix.aucun_candidat) return "";
     return [libelleAdaptateur(choix.adaptateur), choix.acces ? `accès « ${choix.acces} »` : ""]
       .filter(Boolean)
       .join(" · ");
@@ -82,7 +87,15 @@ export function EcranSessions() {
       titre: "Modèle",
       rendu: (s) => (
         <div className="max-w-[16rem] min-w-0">
-          <p className="truncate font-mono text-xs" title={nomAgent(s)}>
+          <p
+            className={cn(
+              "truncate text-xs",
+              s.modele_choisi?.aucun_candidat
+                ? "font-medium text-etat-critique-texte"
+                : "font-mono",
+            )}
+            title={nomAgent(s)}
+          >
             {nomAgent(s)}
           </p>
           {detailAgent(s) ? (

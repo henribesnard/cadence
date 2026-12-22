@@ -3,6 +3,8 @@
  *
  * - I10 : adaptateur, modèle et accès d'un choix de modèle (`modele.choisi`) lisibles dans le
  *   journal, la liste des sessions et la fiche ; agents nommés par leur adaptateur réel ;
+ * - R8 : `modele.aucun_candidat` (règle de sélection du domaine) affiché sur la fiche et dans la
+ *   liste, au lieu du modèle d'une passe précédente ;
  * - I8 : compte sans projet (liste des projets vide, simulée) : chaque menu dit quoi faire et
  *   mène à la création ; « Agents et modèles » et « Réglages » restent consultables ;
  * - I7 : création d'un projet depuis l'interface (`POST /projets`) ;
@@ -98,6 +100,61 @@ test.describe("I10 : adaptateur, modèle et accès", () => {
   });
 });
 
+test.describe("R8 : aucun modèle disponible", () => {
+  test("la fiche et la liste le disent, sans montrer un modèle précédent", async ({ page }) => {
+    // Une passe déjà choisie, puis aucun candidat (règle de sélection du domaine) : la session
+    // est bloquée par `SessionWorkflow`, l'ancien modèle ne vaut plus.
+    cote_serveur(
+      "choix",
+      "04",
+      "--modele",
+      "modele-precedent-e2e",
+      "--adaptateur",
+      "claude_code",
+      "--acces",
+      "acces-e2e",
+    );
+    cote_serveur(
+      "choix",
+      "04",
+      "--modele",
+      "modele-exclu-e2e",
+      "--adaptateur",
+      "claude_code",
+      "--acces",
+      "acces-e2e",
+      "--aucun",
+    );
+
+    await page.goto("/sessions/04");
+    await attendreEcran(page, /^04 · /);
+    const bloc = page
+      .getByText(/^Modèle choisi$|^Aucun modèle disponible$/)
+      .locator("..")
+      .locator("..");
+    await expect(bloc).toContainText("Aucun modèle disponible");
+    await expect(bloc).toContainText("tous les modèles sont exclus ou inadaptés");
+    await expect(bloc).not.toContainText("modele-precedent-e2e");
+    await capturer(page, "67-aucun-modele-disponible");
+
+    await page.goto("/sessions");
+    await attendreEcran(page, "Sessions");
+    const ligne = page.getByRole("row", { name: /Import depuis un fichier/ });
+    await expect(ligne).toContainText("Aucun modèle disponible");
+    await expect(ligne).not.toContainText("modele-precedent-e2e");
+
+    await page.goto("/journal?session=04");
+    await attendreEcran(page, "Journal");
+    await expect(
+      page
+        .getByRole("table")
+        .getByText(
+          "Aucun modèle disponible pour la passe : votre décision est attendue (session 04).",
+        ),
+    ).toBeVisible();
+  });
+});
+
 test.describe("I8 : compte sans projet", () => {
   test("chaque menu explique et mène à la création ; agents et réglages consultables", async ({
     page,
@@ -140,11 +197,30 @@ test.describe("I8 : compte sans projet", () => {
     await navigation.getByRole("link", { name: "Agents et modèles" }).click();
     await attendreEcran(page, "Agents et modèles");
     await expect(page.getByRole("article").first()).toBeVisible();
+    // R4 : sans projet, aucune action ne mène aux réglages d'un projet absent.
+    await expect(page.getByRole("link", { name: /Exclure ou imposer un modèle/ })).toHaveCount(0);
+    // Sans projet ni agent (base vide) : l'écran mène à la création du projet.
+    await page.route("**/api/agents", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+    );
+    await page.reload();
+    await attendreEcran(page, "Agents et modèles");
+    await expect(page.getByText("Aucun agent disponible")).toBeVisible();
+    await expect(page.getByText(/se déclarent dans les réglages d'un projet/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Créer un projet" })).toHaveAttribute(
+      "href",
+      "/projets/nouveau",
+    );
+    await expect(page.getByRole("link", { name: "Déclarer un accès" })).toHaveCount(0);
+    await page.unroute("**/api/agents");
 
     // Réglages : ce qui se règle par projet est expliqué ; mes notifications restent modifiables.
     await navigation.getByRole("link", { name: "Réglages" }).click();
     await attendreEcran(page, "Réglages");
     await expect(page.getByText(/se règlent pour chaque projet/)).toBeVisible();
+    // R5 : le texte annonce le formulaire des notifications au lieu de le contredire.
+    await expect(page.getByText(/valent pour tous vos projets/)).toBeVisible();
+    await expect(page.getByText(/une fois un projet créé/)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Mes notifications" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Enregistrer mes notifications" })).toBeVisible();
     await capturer(page, "63-sans-projet-reglages");
@@ -262,6 +338,7 @@ test.describe("R1 : écran du plan en direct pendant la planification", () => {
     await planification;
     await expect(page.getByText("Proposé, à approuver")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Approuver le plan" })).toBeVisible();
+    await capturer(page, "68-plan-propose-en-direct");
     expect(
       await page.evaluate(
         () => (window as unknown as { sansRechargement?: boolean }).sansRechargement,
