@@ -467,3 +467,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-22 21:39 → 22:25 | Correction transverse | Claude Code / CLOUD | #40 (bae4661) | terminée, à recetter | D-P5-1 à D-P5-6, I12 à I14, R2 à R4 de #39 et R3 de S-26 (risques transmis à la recette, essais hors checklist exigés) corrigés avec tests. Un seul accord de niveau pour tout le projet, révocable dans Réglages. Historiques de `main` rejoués sans écart. **Reporté** : montée du niveau d'un recetteur par ses propres verdicts, faute de mesure fiable. CI verte. | [rapport](rapports/correction-pilote-passe-5.md) |
+| 1 | 2026-12-22 23:25 | Recette n° 1 | Claude Code / CLOUD | #40 (bae4661) | en cours | | |
