@@ -43,6 +43,7 @@ from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
     Acces,
+    Agent,
     Cout,
     Dependance,
     Evenement,
@@ -266,10 +267,12 @@ class ActivitesPersistance:
                 session_id = await self._session_id(
                     bd, ouverture.organisation_id, ouverture.projet_id, ouverture.session_numero
                 )
+            agent_id = await self._agent_du_catalogue(bd, ouverture)
             await bd.execute(
                 insert(Passe)
                 .values(
                     id=ouverture.passe_id,
+                    agent_id=agent_id,
                     organisation_id=ouverture.organisation_id,
                     session_id=session_id,
                     plan_id=ouverture.plan_id,
@@ -300,6 +303,7 @@ class ActivitesPersistance:
                         "type_passe": ouverture.type_passe.value,
                         "agent": ouverture.agent,
                         "modele": ouverture.modele,
+                        "adaptateur": ouverture.adaptateur,
                         "gabarit": ouverture.gabarit,
                         "gabarit_version": ouverture.gabarit_version,
                     },
@@ -307,6 +311,23 @@ class ActivitesPersistance:
                 ),
                 session_id,
             )
+
+    @staticmethod
+    async def _agent_du_catalogue(bd: AsyncSession, ouverture: OuverturePasse) -> Any:
+        """Entrée du catalogue de la passe (D-P3-1) : même organisation, même modèle et, s'il
+        est connu, même adaptateur. `None` si aucune entrée ne correspond, ou si plusieurs
+        restent possibles (le lien par le seul nom du modèle serait alors un choix arbitraire).
+        """
+        if ouverture.modele is None:
+            return None
+        requete = select(Agent.id).where(
+            Agent.organisation_id == ouverture.organisation_id,
+            Agent.modele == ouverture.modele,
+        )
+        if ouverture.adaptateur is not None:
+            requete = requete.where(Agent.adaptateur == ouverture.adaptateur)
+        ids = list(await bd.scalars(requete.limit(2)))
+        return ids[0] if len(ids) == 1 else None
 
     @activity.defn(name="clore_passe")
     async def clore_passe(self, cloture: CloturePasse) -> None:

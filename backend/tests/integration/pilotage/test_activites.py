@@ -15,7 +15,7 @@ from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Evenement, Jalon, Session, SessionJalon
+from cadence.persistance.modeles import Agent, Evenement, Jalon, Passe, Session, SessionJalon
 from cadence.pilotage.activites import (
     ActivitesAgent,
     ActivitesDepot,
@@ -213,3 +213,58 @@ async def test_rendre_prompt() -> None:
     assert "`rapports/02-suite.recette.md`" in rendu.texte
     assert "90 minutes" in rendu.texte
     assert "Projet : jouet (dépôt `exemple/jouet`)" in rendu.texte
+
+
+async def test_ouvrir_passe_renseigne_l_agent_du_catalogue(
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """D-P3-1 : la passe référence l'entrée du catalogue de son modèle et de son adaptateur ;
+    sans entrée unique (modèle inconnu, ou même modèle sur deux adaptateurs sans adaptateur
+    connu), `agent_id` reste vide plutôt que d'être choisi au hasard."""
+    activites = ActivitesPersistance(fabrique)
+    projet, org = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    async with fabrique() as bd, bd.begin():
+        claude = Agent(
+            organisation_id=org,
+            adaptateur="claude_code",
+            fournisseur="anthropic",
+            modele="claude-opus-5-5",
+            type_acces="abonnement",
+        )
+        neutre = Agent(
+            organisation_id=org,
+            adaptateur="moteur_neutre",
+            fournisseur="anthropic",
+            modele="claude-opus-5-5",
+            type_acces="cle_api",
+        )
+        bd.add_all([claude, neutre])
+    cas = [
+        ("claude-opus-5-5", "claude_code", claude.id),
+        ("claude-opus-5-5", "moteur_neutre", neutre.id),
+        ("claude-opus-5-5", None, None),
+        ("modele-absent", "claude_code", None),
+    ]
+    for rang, (modele, adaptateur, attendu) in enumerate(cas, start=1):
+        passe_id = uuid7()
+        await activites.ouvrir_passe(
+            OuverturePasse(
+                passe_id,
+                projet,
+                org,
+                "01",
+                rang,
+                TypePasse.DEVELOPPEMENT,
+                modele,
+                MAINTENANT,
+                uuid7(),
+                modele=modele,
+                adaptateur=adaptateur,
+            )
+        )
+        async with fabrique() as bd:
+            passe = await bd.get(Passe, passe_id)
+            assert passe is not None
+            assert passe.agent_id == attendu, (modele, adaptateur)
+            lancee = await bd.scalar(select(Evenement).where(Evenement.passe_id == passe_id))
+            assert lancee is not None and lancee.donnees["adaptateur"] == adaptateur
