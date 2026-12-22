@@ -65,6 +65,28 @@ export interface Projet {
   parallelisme_max: number;
   recettes_max: number;
   heure_recapitulatif: string;
+  /** Dernière spécification déclarée ; `null` : aucune ; absente : inconnue (liste). */
+  specification?: SpecificationDeclaree | null;
+}
+
+/** Version de la spécification déclarée pour un projet (commit du dépôt produit). */
+export interface SpecificationDeclaree {
+  version: number;
+  commit_sha: string;
+  chemin: string;
+  cree_le: string;
+}
+
+/** Nouveau projet (route `POST /projets`). Montants `null` : sans plafond. */
+export interface SaisieProjet {
+  nom: string;
+  depot: string;
+  budget_total_eur: number | null;
+  budget_mensuel_eur: number | null;
+  plafond_passe_eur: number | null;
+  parallelisme_max: number;
+  recettes_max: number;
+  langue: string;
 }
 
 export interface Defaut {
