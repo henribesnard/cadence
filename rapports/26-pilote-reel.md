@@ -357,6 +357,24 @@ Aucun agent n'a tourné avec elle. La passe 1, en cloud, n'avait pu l'utiliser :
 - **Agents** : les libellés ne connaissent que `simule`, `moteur_neutre` et `cli_abonnement` (`LIBELLES_ADAPTATEUR`), alors que les adaptateurs réels s'appellent `claude_code` et `vibe`. De même, `agents.tsx` teste `adaptateur === "cli_abonnement"`, ce qui n'est jamais vrai.
 - **Aucun écran ne montre l'échec répété de `demarrer_passe`** (D-P3-3) : la passe paraît simplement « en cours ».
 
+### Passe de planification après la correction de l'installation (22/12, 08 h 42 à 08 h 44)
+
+- **08:42:11** : le porteur ajoute le dépôt bac à sable à l'installation de l'App « Agents » (et vérifie celle de l'Orchestrateur). Vérifié : les deux Apps n'accèdent plus qu'au dépôt bac à sable, et le jeton Agents limité au dépôt est accordé (201). La passe démarre d'elle-même à la tentative suivante (reprise de Temporal), derrière le proxy de sortie.
+- **L'agent réel fait son travail** : Claude Code CLI, `claude-opus-5-5`, accès `claude-abonnement`, pousse `sessions/critique.yaml` sur `plan/v1` en environ deux minutes, pour un coût indicatif de 0,3551 `usd_cli` (table `cout`). La critique est pertinente. Elle relève dix manques de la spécification : modèle d'une note, mode de saisie, absence de commande de relecture, stockage, sémantique de la recherche, export, emplacement du guide, version, codes d'erreur… Elle note aussi l'absence de `AGENTS.md` et de `docs/FORMAT-PLAN.md`.
+- **08:44:18 : Cadence classe pourtant la passe en `ECHEC`**, avec le motif « type de passe « planification » hors de la machine à états ». Elle ouvre l'escalade TECHNIQUE « La passe critique du planificateur a échoué », avec les options « Relancer la passe du planificateur » (recommandée) ou « Abandonner cette planification ».
+
+**Défaut bloquant D-P3-4 — aucun adaptateur réel ne peut conclure une passe de planification.**
+- `AdaptateurCliAbonnement` (`backend/src/cadence/adaptateurs/cli_abonnement.py`, vers la ligne 319) et `AdaptateurMoteurNeutre` (`moteur_neutre.py`, `conclure`, vers la ligne 292) traduisent toujours le compte rendu de l'agent par `compte_rendu.vers_interface`.
+- Or cette fonction lève `ValueError` pour `type_passe: planification`, comme sa documentation l'annonce (« La planification n'est pas une passe de session (session 22) : elle n'a pas d'équivalent dans la machine à états »).
+- Seul l'agent simulé (`simule.py`) traite la planification à part. Les essais de S-22 et de S-24 ne l'ont donc jamais vu, et la correction de l'adaptateur (#34) l'a rendu atteignable.
+- **Reproduction** : projet piloté par l'API avec un catalogue réel, puis « Lancer la planification ». La passe de critique se termine en `ECHEC` avec ce motif, quel que soit le travail de l'agent.
+- **Attendu** : la passe de planification est acceptée sur son compte rendu (type `planification`), puis la planification contrôle `sessions/critique.yaml`.
+- **Conséquence** : relancer la passe (l'option recommandée de l'escalade) reproduirait le même échec et consommerait de nouveau l'abonnement. Le pilote ne peut pas aller au-delà de la critique.
+
+**Défaut D-P3-5 — références absentes du dépôt produit** : le gabarit de planification demande de lire `AGENTS.md` et `docs/FORMAT-PLAN.md`. Ni l'un ni l'autre n'existe dans le dépôt produit avant la première planification : `AGENTS.md` est écrit par l'étape « plan », et `docs/FORMAT-PLAN.md` n'existe que dans le dépôt de Cadence. L'agent le signale comme un manque, et devrait deviner le format du plan à l'étape suivante.
+
+**Défaut D-P3-6 — le coût d'une passe en échec n'apparaît pas sur la passe** : `passe.cout_eur` = 0 et les jetons sont vides, alors que la table `cout` enregistre 0,3551 `usd_cli` pour cette passe.
+
 ## Exigences du porteur sur les quotas (session d'évolution après S-26)
 
 Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évolution distincte. Les mécanismes actuels sont **gardés tels quels** pendant le pilote. Pour chaque exigence : l'existant (`backend/src/cadence/domaine/budgets.py`, adaptateurs `vibe.py` et `claude_code.py`), puis l'écart.
