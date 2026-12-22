@@ -65,6 +65,7 @@ import {
   incoherenceBudget,
   lireMontant,
 } from "@/lib/reglages";
+import { erreurCourriel } from "@/lib/courriel";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 
@@ -464,8 +465,7 @@ function FormulaireReglages({
 
   const budget = budgetDe(f, reglages);
   const incoherence = incoherenceBudget(budget);
-  const courrielManquant =
-    f.abonnements.some((a) => a.canal === "COURRIEL") && f.courriel.trim() === "";
+  const erreurAdresse = erreurCourriel(f.courriel, f.abonnements);
   const seuilsAffiches = [...new Set([...SEUILS_PROPOSES, ...f.seuils])].sort((a, b) => a - b);
   const parallelismes = [...new Set([1, 2, 3, 4, 5, f.parallelisme])].sort((a, b) => a - b);
 
@@ -474,7 +474,7 @@ function FormulaireReglages({
     setTente(true);
     setMessage(null);
     setRefus(null);
-    if (incoherence !== null || courrielManquant) return;
+    if (incoherence !== null || erreurAdresse !== null) return;
     try {
       const r = await enregistrement.mutateAsync({ budget, notifications: f });
       setF((actuel) => ({
@@ -511,11 +511,9 @@ function FormulaireReglages({
             {message}
           </p>
         ) : null}
-        {refus || (tente && (incoherence || courrielManquant)) ? (
+        {refus || (tente && (incoherence || erreurAdresse)) ? (
           <p role="alert" className="text-sm font-medium text-etat-critique-texte">
-            {refus ??
-              incoherence ??
-              "Indiquez une adresse de courriel pour les notifications par courriel."}
+            {refus ?? incoherence ?? erreurAdresse}
           </p>
         ) : null}
       </div>
@@ -656,7 +654,7 @@ function FormulaireReglages({
                   onChange={(e) => {
                     setF({ ...f, courriel: e.target.value });
                   }}
-                  aria-invalid={tente && courrielManquant ? true : undefined}
+                  aria-invalid={tente && erreurAdresse !== null ? true : undefined}
                   placeholder="vous@exemple.fr"
                   className="bg-card"
                 />
@@ -726,14 +724,12 @@ export function ReglagesSansProjet() {
   );
   const idCourriel = useId();
   const valeurs = saisie ?? lues.data ?? null;
-  const courrielManquant =
-    valeurs !== null &&
-    valeurs.abonnements.some((a) => a.canal === "COURRIEL") &&
-    (valeurs.courriel ?? "").trim() === "";
+  const erreurAdresse =
+    valeurs === null ? null : erreurCourriel(valeurs.courriel, valeurs.abonnements);
 
   const enregistrer = (e: SubmitEvent) => {
     e.preventDefault();
-    if (valeurs === null || courrielManquant) return;
+    if (valeurs === null || erreurAdresse !== null) return;
     enregistrement.mutate(
       { courriel: valeurs.courriel?.trim() || null, abonnements: valeurs.abonnements },
       {
@@ -776,7 +772,7 @@ export function ReglagesSansProjet() {
                   onChange={(e) => {
                     setSaisie({ ...valeurs, courriel: e.target.value });
                   }}
-                  aria-invalid={courrielManquant ? true : undefined}
+                  aria-invalid={erreurAdresse !== null ? true : undefined}
                   placeholder="vous@exemple.fr"
                   className="bg-card"
                 />
@@ -789,13 +785,13 @@ export function ReglagesSansProjet() {
                 }}
               />
               <div className="flex flex-wrap items-center gap-3" aria-live="polite">
-                <Button type="submit" disabled={enregistrement.isPending || courrielManquant}>
+                <Button type="submit" disabled={enregistrement.isPending || erreurAdresse !== null}>
                   <Save aria-hidden="true" />
                   {enregistrement.isPending ? "Enregistrement…" : "Enregistrer mes notifications"}
                 </Button>
-                {courrielManquant ? (
+                {erreurAdresse ? (
                   <p role="alert" className="text-sm font-medium text-etat-critique-texte">
-                    Indiquez une adresse de courriel pour les notifications par courriel.
+                    {erreurAdresse}
                   </p>
                 ) : null}
                 {enregistrement.isSuccess && saisie === null ? (

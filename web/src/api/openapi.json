@@ -3750,6 +3750,7 @@
         ]
       },
       "post": {
+        "description": "Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux\nprojets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).",
         "operationId": "creer_projets_post",
         "requestBody": {
           "content": {

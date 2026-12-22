@@ -13,7 +13,7 @@ const EXPLICATIONS: Record<string, string> = {
   "/journal":
     "Le journal consignera chaque événement du projet : passes, choix de modèle, recettes, décisions.",
   "/reglages":
-    "Budgets, seuils d'alerte, parallélisme, accès aux modèles et arrêt d'urgence se règlent pour chaque projet. Vos notifications aussi, une fois un projet créé.",
+    "Budgets, seuils d'alerte, parallélisme, accès aux modèles et arrêt d'urgence se règlent pour chaque projet, une fois celui-ci créé. Vos notifications, elles, valent pour tous vos projets : réglez-les dès maintenant ci-dessous.",
 };
 
 export function explicationSansProjet(chemin: string): string {

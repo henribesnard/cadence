@@ -11,6 +11,7 @@ import {
   Info,
   Lock,
   RotateCcw,
+  CircleSlash,
   Shuffle,
   Sparkles,
   TriangleExclamationPoint,
@@ -242,13 +243,17 @@ export function ContenuFicheSession({
   // défaut, le modèle de la dernière passe.
   const choix = session.modele_choisi;
   const dernierePasse = passes.at(-1);
-  const agent =
-    agents.find((a) => a.id === choix?.agent_id) ??
-    agents.find(
-      (a) => choix?.modele === a.modele && (!choix.adaptateur || choix.adaptateur === a.adaptateur),
-    ) ??
-    (MODE_API ? agents.find((a) => a.id === dernierePasse?.agent_id) : undefined);
-  const modeleDernierePasse = MODE_API ? (dernierePasse?.modele ?? null) : null;
+  // Dernier choix sans candidat (R8) : rien d'antérieur ne s'affiche à sa place.
+  const aucunCandidat = choix?.aucun_candidat === true;
+  const agent = aucunCandidat
+    ? undefined
+    : (agents.find((a) => a.id === choix?.agent_id) ??
+      agents.find(
+        (a) =>
+          choix?.modele === a.modele && (!choix.adaptateur || choix.adaptateur === a.adaptateur),
+      ) ??
+      (MODE_API ? agents.find((a) => a.id === dernierePasse?.agent_id) : undefined));
+  const modeleDernierePasse = MODE_API && !aucunCandidat ? (dernierePasse?.modele ?? null) : null;
   const libelleAgent = libelleAdaptateur(choix?.adaptateur) || agent?.libelle;
   const modeleAffiche = choix?.modele ?? agent?.modele ?? modeleDernierePasse;
   const typeAcces = agent ? (agent.type_acces === "ABONNEMENT" ? "abonnement" : "clé d'API") : "";
@@ -326,7 +331,23 @@ export function ContenuFicheSession({
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
             Modèle choisi
           </p>
-          {modeleAffiche ? (
+          {aucunCandidat ? (
+            <>
+              <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-etat-critique-texte">
+                <CircleSlash aria-hidden="true" className="size-4" />
+                Aucun modèle disponible
+              </p>
+              {raisonSansTitre(choix.raison) ? (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {raisonSansTitre(choix.raison)}
+                </p>
+              ) : null}
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                La session est bloquée : votre décision est attendue dans l&apos;escalade (accès à
+                ajouter, modèle à réintégrer, budget à relever ou niveau inférieur à accepter).
+              </p>
+            </>
+          ) : modeleAffiche ? (
             <>
               <p className="mt-1 text-sm font-semibold">
                 {libelleAgent}{" "}
@@ -523,4 +544,10 @@ export function EcranFicheSession() {
       }}
     />
   );
+}
+
+/** Raison d'un choix sans candidat, sans répéter le titre « Aucun modèle disponible ». */
+function raisonSansTitre(raison: string): string {
+  const reste = raison.replace(/^Aucun modèle disponible\s*:\s*/, "").trim();
+  return reste.charAt(0).toUpperCase() + reste.slice(1);
 }

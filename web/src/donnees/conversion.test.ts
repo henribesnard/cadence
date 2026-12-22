@@ -10,7 +10,6 @@ import {
   depuisBudget,
   depuisNotifications,
   versAcces,
-  versAgent,
   versBudget,
   versDefaut,
   versEscalade,
@@ -148,22 +147,25 @@ describe("conversion des réponses de l'API", () => {
     expect(cheminCritique(sessions)).toEqual(["02", "03"]);
   });
 
-  it("retrouve l'agent d'une passe par son modèle et convertit le verdict", () => {
-    const agents = [
-      versAgent({
-        id: "a2",
-        adaptateur: "simule",
-        fournisseur: "fictif-b",
-        modele: "modele-demo-recette",
-        type_acces: "abonnement",
-        exclu: false,
-        taux_validation: null,
-      }),
-    ];
-    const lue = versPasse(passe, "04", agents);
+  it("lit l'agent, l'adaptateur, l'accès et la consommation tels que l'API les publie (R9)", () => {
+    const lue = versPasse(
+      {
+        ...passe,
+        agent_id: "a2",
+        adaptateur: "claude_code",
+        acces: "Abonnement Claude",
+        consommation: "0.4200",
+        unite_consommation: "usd_cli",
+      },
+      "04",
+    );
     expect(lue).toMatchObject({
       agent_id: "a2",
       modele: "modele-demo-recette",
+      adaptateur: "claude_code",
+      acces: "Abonnement Claude",
+      consommation: 0.42,
+      unite_consommation: "usd_cli",
       cout_eur: 0.4,
       session_numero: "04",
     });
@@ -171,7 +173,19 @@ describe("conversion des réponses de l'API", () => {
       titre: "Importer un fichier vide",
       gravite: "BLOQUANT",
     });
-    expect(versPasse({ ...passe, modele: null, cout_eur: null }, "04", agents)).toMatchObject({
+  });
+
+  it("ne déduit jamais l'agent d'une passe du nom de son modèle (R9)", () => {
+    // Avant R9, l'agent était retrouvé par le seul nom du modèle : faux dès que deux entrées
+    // du catalogue le partagent. Sans `agent_id` publié, la passe n'a pas d'agent.
+    expect(versPasse(passe, "04")).toMatchObject({
+      agent_id: "",
+      modele: "modele-demo-recette",
+      adaptateur: null,
+      acces: null,
+      consommation: null,
+    });
+    expect(versPasse({ ...passe, modele: null, cout_eur: null }, "04")).toMatchObject({
       agent_id: "",
       cout_eur: null,
     });
@@ -302,6 +316,47 @@ describe("conversion des réponses de l'API", () => {
     expect(resumerEvenement("inconnu.type", {}, "02")).toBe(
       "Événement « inconnu.type » (session 02).",
     );
+    // Planification (R3) : chaque étape se raconte en phrase.
+    expect(
+      resumerEvenement(
+        "planification.demarree",
+        { plan_version: 1, specification_version: 2 },
+        null,
+      ),
+    ).toBe(
+      "Planification démarrée : plan version 1 en préparation, d'après la spécification version 2.",
+    );
+    expect(
+      resumerEvenement(
+        "planification.critique",
+        {
+          manques: 1,
+          contradictions: 0,
+          hypotheses: 2,
+          questions_bloquantes: ["Q1"],
+          questions_a_defaut: [],
+        },
+        null,
+      ),
+    ).toBe(
+      "Critique de la spécification rendue : 1 manque, aucune contradiction, 2 hypothèses, 1 question bloquante.",
+    );
+    expect(
+      resumerEvenement("plan.controle", { plan_version: 1, valide: true, sessions: 4 }, null),
+    ).toBe("Plan version 1 contrôlé : format, dépendances et critères valides (4 sessions).");
+    expect(resumerEvenement("plan.controle", { valide: false, erreurs: ["a", "b"] }, null)).toBe(
+      "Plan refusé au contrôle : 2 erreurs à corriger.",
+    );
+    expect(
+      resumerEvenement("plan.propose", { plan_version: 1, sessions: 4, pr_numero: 7 }, null),
+    ).toBe("Plan version 1 proposé (4 sessions) : à approuver dans la PR [PLAN] n° 7.");
+    expect(
+      resumerEvenement("plan.importe", { sessions_creees: 4, sessions_modifiees: 0 }, null),
+    ).toBe("Plan importé : 4 sessions créées.");
+    expect(resumerEvenement("plan.sessions_en_attente", { sessions: ["03", "04"] }, null)).toBe(
+      "Sessions mises en attente pendant la replanification : 03, 04.",
+    );
+    expect(resumerEvenement("humain.planification.lancee", {}, null)).toBe("Planification lancée.");
     for (const type of TYPES_TEMPS_REEL) {
       expect(resumerEvenement(type, {}, null), type).not.toMatch(/^Événement « /);
     }
@@ -363,6 +418,49 @@ describe("mise à jour en direct", () => {
     expect(cleDe("decision.consignee")).toContainEqual(["escalades"]);
     expect(cleDe("decision.consignee")).toContainEqual(cles.sessions(PROJET));
     expect(TYPES_TEMPS_REEL).toContain("decision.consignee");
+  });
+
+  it("relit le plan courant à chaque étape de la planification (R1)", () => {
+    const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
+    for (const type of [
+      "humain.planification.lancee",
+      "planification.demarree",
+      "planification.critique",
+      "planification.plan_demande",
+      "plan.controle",
+      "plan.propose",
+      "plan.approuve",
+      "humain.plan.approuve",
+      "plan.rejete",
+      "plan.importe",
+    ]) {
+      expect(TYPES_TEMPS_REEL, type).toContain(type);
+      expect(cleDe(type), type).toContainEqual(cles.plan(PROJET));
+      expect(cleDe(type), type).toContainEqual(cles.projet(PROJET));
+    }
+    // L'état du projet (analyse, planification) se lit aussi dans le sélecteur de projet.
+    expect(cleDe("planification.demarree")).toContainEqual(cles.projets);
+    // Un plan importé crée les sessions et les jalons.
+    expect(cleDe("plan.importe")).toContainEqual(cles.sessions(PROJET));
+    expect(cleDe("plan.importe")).toContainEqual(cles.jalons(PROJET));
+  });
+
+  it("relit le plan courant quand une passe du planificateur démarre ou finit (R9)", () => {
+    const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
+    for (const type of ["passe.lancee", "passe.terminee"]) {
+      expect(cleDe(type), type).toContainEqual(cles.plan(PROJET));
+      expect(cleDe(type), type).toContainEqual(cles.passes(PROJET));
+    }
+  });
+
+  it("relit les sessions quand un modèle est choisi ou manque (R8)", () => {
+    for (const type of ["modele.choisi", "modele.aucun_candidat", "modele.lancement_differe"]) {
+      expect(TYPES_TEMPS_REEL, type).toContain(type);
+      expect(
+        invalidationsPour(type, PROJET).map((i) => i.queryKey),
+        type,
+      ).toContainEqual(cles.sessions(PROJET));
+    }
   });
 
   it("ajoute l'événement reçu en tête de l'activité, une seule fois", () => {

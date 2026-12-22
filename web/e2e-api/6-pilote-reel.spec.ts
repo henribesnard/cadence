@@ -3,11 +3,17 @@
  *
  * - I10 : adaptateur, modèle et accès d'un choix de modèle (`modele.choisi`) lisibles dans le
  *   journal, la liste des sessions et la fiche ; agents nommés par leur adaptateur réel ;
+ * - R8 : `modele.aucun_candidat` (règle de sélection du domaine) affiché sur la fiche et dans la
+ *   liste, au lieu du modèle d'une passe précédente ;
  * - I8 : compte sans projet (liste des projets vide, simulée) : chaque menu dit quoi faire et
  *   mène à la création ; « Agents et modèles » et « Réglages » restent consultables ;
  * - I7 : création d'un projet depuis l'interface (`POST /projets`) ;
  * - I9 : déclaration de la spécification (`POST /projets/{id}/specification`), puis lancement
  *   de la planification.
+ *
+ * - R1 (réserve de la recette de #37) : après le lancement de la planification, l'écran du plan
+ *   se met à jour en direct (événements `planification.*` et `plan.*` du flux SSE), sans
+ *   rechargement : plan en préparation, critique, puis plan proposé à l'approbation.
  *
  * Ce fichier s'exécute en dernier : il crée un projet, qui devient le projet courant.
  */
@@ -18,6 +24,7 @@ import {
   assurerApi,
   attendreEcran,
   cote_serveur,
+  cote_serveur_en_fond,
   LARGEURS,
   sansDebordement,
   THEMES,
@@ -93,6 +100,61 @@ test.describe("I10 : adaptateur, modèle et accès", () => {
   });
 });
 
+test.describe("R8 : aucun modèle disponible", () => {
+  test("la fiche et la liste le disent, sans montrer un modèle précédent", async ({ page }) => {
+    // Une passe déjà choisie, puis aucun candidat (règle de sélection du domaine) : la session
+    // est bloquée par `SessionWorkflow`, l'ancien modèle ne vaut plus.
+    cote_serveur(
+      "choix",
+      "04",
+      "--modele",
+      "modele-precedent-e2e",
+      "--adaptateur",
+      "claude_code",
+      "--acces",
+      "acces-e2e",
+    );
+    cote_serveur(
+      "choix",
+      "04",
+      "--modele",
+      "modele-exclu-e2e",
+      "--adaptateur",
+      "claude_code",
+      "--acces",
+      "acces-e2e",
+      "--aucun",
+    );
+
+    await page.goto("/sessions/04");
+    await attendreEcran(page, /^04 · /);
+    const bloc = page
+      .getByText(/^Modèle choisi$|^Aucun modèle disponible$/)
+      .locator("..")
+      .locator("..");
+    await expect(bloc).toContainText("Aucun modèle disponible");
+    await expect(bloc).toContainText("Tous les modèles sont exclus ou inadaptés.");
+    await expect(bloc).not.toContainText("modele-precedent-e2e");
+    await capturer(page, "67-aucun-modele-disponible");
+
+    await page.goto("/sessions");
+    await attendreEcran(page, "Sessions");
+    const ligne = page.getByRole("row", { name: /Import depuis un fichier/ });
+    await expect(ligne).toContainText("Aucun modèle disponible");
+    await expect(ligne).not.toContainText("modele-precedent-e2e");
+
+    await page.goto("/journal?session=04");
+    await attendreEcran(page, "Journal");
+    await expect(
+      page
+        .getByRole("table")
+        .getByText(
+          "Aucun modèle disponible pour la passe : votre décision est attendue (session 04).",
+        ),
+    ).toBeVisible();
+  });
+});
+
 test.describe("I8 : compte sans projet", () => {
   test("chaque menu explique et mène à la création ; agents et réglages consultables", async ({
     page,
@@ -135,11 +197,30 @@ test.describe("I8 : compte sans projet", () => {
     await navigation.getByRole("link", { name: "Agents et modèles" }).click();
     await attendreEcran(page, "Agents et modèles");
     await expect(page.getByRole("article").first()).toBeVisible();
+    // R4 : sans projet, aucune action ne mène aux réglages d'un projet absent.
+    await expect(page.getByRole("link", { name: /Exclure ou imposer un modèle/ })).toHaveCount(0);
+    // Sans projet ni agent (base vide) : l'écran mène à la création du projet.
+    await page.route("**/api/agents", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+    );
+    await page.reload();
+    await attendreEcran(page, "Agents et modèles");
+    await expect(page.getByText("Aucun agent disponible")).toBeVisible();
+    await expect(page.getByText(/se déclarent dans les réglages d'un projet/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Créer un projet" })).toHaveAttribute(
+      "href",
+      "/projets/nouveau",
+    );
+    await expect(page.getByRole("link", { name: "Déclarer un accès" })).toHaveCount(0);
+    await page.unroute("**/api/agents");
 
     // Réglages : ce qui se règle par projet est expliqué ; mes notifications restent modifiables.
     await navigation.getByRole("link", { name: "Réglages" }).click();
     await attendreEcran(page, "Réglages");
     await expect(page.getByText(/se règlent pour chaque projet/)).toBeVisible();
+    // R5 : le texte annonce le formulaire des notifications au lieu de le contredire.
+    await expect(page.getByText(/valent pour tous vos projets/)).toBeVisible();
+    await expect(page.getByText(/une fois un projet créé/)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Mes notifications" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Enregistrer mes notifications" })).toBeVisible();
     await capturer(page, "63-sans-projet-reglages");
@@ -215,5 +296,79 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
     const tableau = page.getByRole("table");
     await expect(tableau.getByText("Nouvelle version de la spécification déclarée.")).toBeVisible();
     await expect(tableau.getByText("Projet créé.")).toBeVisible();
+  });
+});
+
+test.describe("R1 : écran du plan en direct pendant la planification", () => {
+  test("la critique puis le plan proposé apparaissent sans rechargement", async ({ page }) => {
+    // La planification se déroule en temps réel côté serveur (étapes et passes espacées).
+    test.slow();
+    // Projet créé par le test précédent (I7) ; il redevient le projet courant.
+    const reponse = await page.request.get("/api/projets");
+    expect(reponse.ok()).toBe(true);
+    const projets = (await reponse.json()) as { id: string; nom: string }[];
+    const projet = projets.find((p) => p.nom === "Projet pilote e2e");
+    expect(projet, "projet créé par le test I7").toBeDefined();
+    const projetId = projet?.id ?? "";
+
+    await page.goto("/plan/approbation");
+    await attendreEcran(page, "Critique et approbation du plan");
+    await page
+      .getByRole("button", { name: /Carnet de recettes|Projet pilote e2e/ })
+      .first()
+      .click();
+    // Le flux SSE du projet est ouvert avant que la planification ne commence : à son
+    // ouverture, l'écran relit tout le projet une fois ; ensuite, seul le flux le met à jour.
+    const fluxOuvert = page.waitForResponse((r) =>
+      r.url().includes(`/projets/${projetId}/evenements`),
+    );
+    await page.getByRole("menuitem", { name: /Projet pilote e2e/ }).click();
+    await fluxOuvert;
+    await expect(page.getByRole("list", { name: "Démarrer le projet" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      (window as unknown as { sansRechargement?: boolean }).sansRechargement = true;
+    });
+
+    // Le pilotage déroule la planification (activités de production, agent simulé) ;
+    // l'écran reste ouvert et n'est jamais rechargé.
+    const planification = cote_serveur_en_fond("planifier", projetId, "--pause", "2");
+    await expect(page.getByText("En préparation")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Quelle langue pour les messages visibles ?")).toBeVisible({
+      timeout: 15_000,
+    });
+    await planification;
+    await expect(page.getByText("Proposé, à approuver")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Approuver le plan" })).toBeVisible();
+    // R9 : les passes du planificateur, lues telles que l'API les publie (agent, adaptateur,
+    // accès, coût ou consommation), sans déduction depuis le nom du modèle.
+    const passes = page.getByRole("list", { name: "Passes du planificateur" });
+    await expect(passes.getByRole("article")).toHaveCount(2);
+    const critique = passes.getByRole("article").nth(0);
+    await expect(critique).toContainText("Claude Code · e2e-critique");
+    await expect(critique).toContainText("Terminée");
+    await expect(critique).not.toContainText("PR prête");
+    await expect(critique).toContainText("Accès « Abonnement e2e »");
+    await expect(critique).toContainText("Consommation");
+    await expect(critique).toContainText("0,42 $ indicatifs");
+    const plan = passes.getByRole("article").nth(1);
+    await expect(plan).toContainText("Moteur neutre (OpenHands) · e2e-plan");
+    await expect(plan).toContainText("Accès « Clé e2e »");
+    await expect(plan).toContainText(/0,12\s€/);
+    await capturer(page, "68-plan-propose-en-direct");
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { sansRechargement?: boolean }).sansRechargement,
+      ),
+      "aucun rechargement de la page",
+    ).toBe(true);
+
+    // Le journal raconte la planification en phrases (R3).
+    await page.goto("/journal");
+    await attendreEcran(page, "Journal");
+    const tableau = page.getByRole("table");
+    await expect(tableau.getByText(/^Planification démarrée/)).toBeVisible();
+    await expect(tableau.getByText(/^Plan version 1 proposé/)).toBeVisible();
+    await expect(tableau.getByText(/Événement « (plan|planification)\./)).toHaveCount(0);
   });
 });

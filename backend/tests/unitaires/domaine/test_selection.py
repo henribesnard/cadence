@@ -534,6 +534,36 @@ def test_egalite_de_niveau_et_de_cout_n_est_pas_plus_cher() -> None:
     assert "départagé par l'ordre alphabétique du nom du modèle : mu, zeta." in choix.justification
 
 
+def test_meme_cout_niveau_plus_faible_n_est_pas_plus_cher() -> None:
+    """R3 (recette n° 2 de #35) : à coût attendu égal, le niveau le plus fort est retenu ;
+    l'autre est écarté pour son niveau, et non présenté sous « Plus chers »."""
+    grille = GrilleTarifaire(date=date(2026, 12, 14), cout_defaut_passe_eur=Decimal("1.00"))
+    acces = (
+        Acces(
+            "cle",
+            TypeAcces.CLE_API,
+            "fournisseur-a",
+            frozenset({"fort", "faible"}),
+            plafond_mensuel_eur=Decimal("100"),
+        ),
+    )
+    catalogue = (modele("faible", niveau=2), modele("fort", niveau=3))
+    contexte = ContexteBudget(
+        acces=acces,
+        enveloppes=enveloppes(PlafondsProjet(acces=acces), (), MAINTENANT, PARIS),
+        grille=grille,
+    )
+    choix = choisir(dev(1), catalogue, contexte)
+    assert isinstance(choix, Choix)
+    [faible] = [c for c in choix.candidats if c.modele == "faible"]
+    assert faible.cout_attendu_eur == choix.retenu.cout_attendu_eur
+    assert choix.retenu.modele == "fort"
+    assert ecart(choix, "faible") is MotifEcart.MOINS_BON_NIVEAU
+    assert "Plus chers" not in choix.justification
+    assert "Écartés : faible (même coût attendu (" in choix.justification
+    assert "niveau 2 < 3)." in choix.justification
+
+
 def test_planification_egalite_citee_dans_la_justification() -> None:
     demande = DemandeChoix(Role.PLANIFICATION, 1, TypePasse.PLANIFICATION)
     catalogue = (modele("plan-b"), modele("plan-a"))

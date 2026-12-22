@@ -56,6 +56,19 @@ export function formaterNombre(n: number): string {
   return normaliser(entiers.format(n));
 }
 
+const decimaux = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+
+/** Unités de consommation des accès par abonnement (`cadence.adaptateurs`). */
+const UNITES_CONSOMMATION: Record<string, string> = {
+  usd_cli: "$ indicatifs (rapportés par la CLI)",
+};
+
+/** Consommation d'une passe par abonnement : « 0,42 $ indicatifs (rapportés par la CLI) ». */
+export function formaterConsommation(valeur: number, unite: string | null | undefined): string {
+  const libelle = unite ? (UNITES_CONSOMMATION[unite] ?? unite) : "";
+  return normaliser(`${decimaux.format(valeur)}${libelle ? ` ${libelle}` : ""}`);
+}
+
 export function formaterPourcent(ratio: number): string {
   return normaliser(pourcents.format(ratio));
 }

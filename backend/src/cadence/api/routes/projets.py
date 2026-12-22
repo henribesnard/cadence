@@ -142,6 +142,20 @@ async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
 
 @routeur.post("/projets", status_code=201, summary="Créer un projet")
 async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
+    projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`)."""
+    deja = await bd.scalar(
+        select(Projet.nom).where(
+            Projet.organisation_id == ctx.organisation_id,
+            func.lower(Projet.depot) == corps.depot.lower(),
+        )
+    )
+    if deja is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja} » : "
+            "un dépôt ne porte qu'un projet.",
+        )
     projet = await ProjetRepository(bd, ctx.organisation_id).ajouter(Projet(**corps.model_dump()))
     await consigner(
         bd, ctx, admin, "projet.cree", projet.id, {"nom": projet.nom, "depot": projet.depot}

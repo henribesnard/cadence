@@ -107,9 +107,19 @@ export interface Passe {
   session_numero: string;
   numero: number;
   type: TypePasse;
+  /** Entrée du catalogue qui a mené la passe, lue telle que l'API la publie ; `""` si inconnue
+   * (jamais déduite du nom du modèle, R9). */
   agent_id: string;
   /** Modèle utilisé, quand l'API le publie. */
   modele?: string | null;
+  /** Adaptateur de la passe (nom technique, ex. `claude_code`). */
+  adaptateur?: string | null;
+  /** Nom de l'accès consommé. */
+  acces?: string | null;
+  /** Consommation d'un accès par abonnement, dans `unite_consommation` ; la passe ne coûte
+   * alors rien en euros. */
+  consommation?: number | null;
+  unite_consommation?: string | null;
   etat: EtatPasse;
   debut: string;
   fin: string | null;
@@ -129,6 +139,9 @@ export interface ChoixModele {
   modele?: string | null;
   adaptateur?: string | null;
   acces?: string | null;
+  /** Aucun modèle disponible (`modele.aucun_candidat`) : la session est bloquée, `raison` dit
+   * pourquoi ; aucun modèle précédent ne doit être affiché à la place. */
+  aucun_candidat?: boolean;
 }
 
 export interface Session {
@@ -430,4 +443,6 @@ export interface PlanCourant {
   erreurs: string[];
   /** Différentiel avec le plan en vigueur ; `null` pour un premier plan (session 23). */
   differentiel: DifferentielPlan | null;
+  /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
+  passes: Passe[];
 }

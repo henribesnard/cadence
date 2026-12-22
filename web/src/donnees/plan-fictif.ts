@@ -4,7 +4,7 @@
  * encore aucun plan.
  */
 import type { Scenario } from "./fictives";
-import type { DifferentielPlan, PlanCourant } from "./types";
+import type { DifferentielPlan, Passe, PlanCourant } from "./types";
 
 export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
   if (scenario === "vide") return null;
@@ -70,8 +70,53 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
     premieres: scenario === "extreme" ? [] : ["01"],
     erreurs: [],
     differentiel: scenario === "extreme" ? DIFFERENTIEL_EXTREME : null,
+    passes: PASSES_PLANIFICATION,
   };
 }
+
+/** Passes du planificateur (critique puis plan) : une par abonnement, une par clé d'API. */
+const PASSES_PLANIFICATION: Passe[] = [
+  {
+    id: "pp-critique",
+    session_numero: "",
+    numero: 1,
+    type: "PLANIFICATION",
+    agent_id: "ag-claude-code",
+    modele: "claude-sonnet",
+    adaptateur: "claude_code",
+    acces: "Abonnement Claude",
+    consommation: 0.42,
+    unite_consommation: "usd_cli",
+    etat: "TERMINEE",
+    debut: "2026-06-02T08:10:00Z",
+    fin: "2026-06-02T08:22:00Z",
+    cout_eur: 0,
+    jetons_entree: null,
+    jetons_sortie: null,
+    verdict: null,
+    motif_echec: null,
+  },
+  {
+    id: "pp-plan",
+    session_numero: "",
+    numero: 2,
+    type: "PLANIFICATION",
+    agent_id: "ag-mistral-large",
+    modele: "mistral-large",
+    adaptateur: "moteur_neutre",
+    acces: "Clé Mistral",
+    consommation: null,
+    unite_consommation: null,
+    etat: "TERMINEE",
+    debut: "2026-06-02T08:23:00Z",
+    fin: "2026-06-02T08:41:00Z",
+    cout_eur: 0.38,
+    jetons_entree: null,
+    jetons_sortie: null,
+    verdict: null,
+    motif_echec: null,
+  },
+];
 
 /**
  * Scénario « extrême » : la spécification a changé à mi-parcours. Le plan proposé modifie une

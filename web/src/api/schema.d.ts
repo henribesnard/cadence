@@ -307,7 +307,11 @@ export interface paths {
     /** Projets de l'organisation */
     get: operations["lister_projets_get"];
     put?: never;
-    /** Créer un projet */
+    /**
+     * Créer un projet
+     * @description Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
+     *     projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
+     */
     post: operations["creer_projets_post"];
     delete?: never;
     options?: never;

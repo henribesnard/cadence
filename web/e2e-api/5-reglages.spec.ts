@@ -253,6 +253,20 @@ test("notifications par catégorie et canal, enregistrées pour le compte", asyn
   await expect(page.getByRole("checkbox", { name: "Budget par Courriel" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Sécurité par Mobile" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Sécurité par Courriel" })).not.toBeChecked();
+
+  // R6 : une adresse sans aucune case Courriel n'est plus perdue en silence : la saisie est
+  // refusée avec ce qu'il faut faire, et l'adresse enregistrée reste en place.
+  const parCourriel = page.getByRole("checkbox", { name: / par Courriel$/ });
+  for (const caseCourriel of await parCourriel.all()) {
+    if (await caseCourriel.isChecked()) await caseCourriel.uncheck();
+  }
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "sans abonnement par courriel" }),
+  ).toBeVisible();
+  await page.reload();
+  await attendreEcran(page, "Réglages");
+  await expect(page.getByLabel("Adresse de courriel")).toHaveValue("porteur@exemple.test");
 });
 
 test("arrêt d'urgence : confirmation forte, état visible partout, puis reprise", async ({

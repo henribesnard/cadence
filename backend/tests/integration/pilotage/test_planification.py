@@ -29,6 +29,7 @@ from aides.pilotage import (
     escalades_ouvertes,
     etats_sessions,
     evenements,
+    plan_propose_et_validation_ouverte,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.api.pilote import ApprobationRefusee, approuver_plan
@@ -103,6 +104,8 @@ async def test_scenario_complet_specification_critique_plan_approbation(
     async with banc.worker():
         handle = await banc.planifier(projet_id, organisation)
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        # La phase et l'escalade de validation suivent l'état `PROPOSE` écrit en base.
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         assert await handle.query(PlanificationWorkflow.phase) == "PROPOSEE"
 
         # Avant l'approbation : aucune session en base, aucun pilotage.
@@ -316,6 +319,7 @@ async def test_plan_modifie_et_devenu_invalide_refuse_a_l_approbation(
     async with banc.worker():
         handle = await banc.planifier(projet_id, organisation)
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         fichiers = banc.depot.lire_dossier("plan/v1", "sessions")
         chemin = next(c for c in fichiers if c.startswith("sessions/01-") and ".recette" not in c)
         modifie = fichiers[chemin].replace("depend_de: []", "depend_de:\n- '03'")
@@ -365,6 +369,7 @@ async def test_approbation_par_le_pilote_de_l_api(
         [question] = await escalades_ouvertes(fabrique, projet_id)
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         # Revue sur la PR d'un autre plan : refusée, seul `plan/v1` est proposé (D2).
         with pytest.raises(ApprobationRefusee, match="seul le plan proposé"):
             await approuver_plan(

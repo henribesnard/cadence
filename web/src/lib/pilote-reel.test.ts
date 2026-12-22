@@ -10,6 +10,7 @@ import {
   normaliserDepot,
   saisieDe,
 } from "./projet";
+import { COURRIEL_MANQUANT, COURRIEL_SANS_ABONNEMENT, erreurCourriel } from "./courriel";
 import { explicationSansProjet } from "./sans-projet";
 import {
   formaterCompteARebours,
@@ -112,5 +113,27 @@ describe("I8 : écrans sans projet", () => {
     expect(explicationSansProjet("/plan")).toMatch(/plan/);
     expect(explicationSansProjet("/sessions/04")).toMatch(/sessions du plan/i);
     expect(explicationSansProjet("/inconnu")).toBe(explicationSansProjet("/"));
+    // R5 : Réglages annonce le formulaire des notifications, qui marche déjà sans projet.
+    expect(explicationSansProjet("/reglages")).toMatch(/valent pour tous vos projets/);
+    expect(explicationSansProjet("/reglages")).not.toMatch(/une fois un projet créé/);
+  });
+});
+
+describe("adresse de courriel des notifications (R6)", () => {
+  const courriel = [{ canal: "COURRIEL" }];
+  const mobile = [{ canal: "MOBILE" }];
+  it("exige une adresse pour un abonnement par courriel", () => {
+    expect(erreurCourriel("", courriel)).toBe(COURRIEL_MANQUANT);
+    expect(erreurCourriel("  ", courriel)).toBe(COURRIEL_MANQUANT);
+    expect(erreurCourriel(null, courriel)).toBe(COURRIEL_MANQUANT);
+  });
+  it("refuse une adresse qui serait perdue faute d'abonnement par courriel", () => {
+    expect(erreurCourriel("a@exemple.test", mobile)).toBe(COURRIEL_SANS_ABONNEMENT);
+    expect(erreurCourriel("a@exemple.test", [])).toBe(COURRIEL_SANS_ABONNEMENT);
+  });
+  it("accepte une saisie cohérente", () => {
+    expect(erreurCourriel("a@exemple.test", [...mobile, ...courriel])).toBeNull();
+    expect(erreurCourriel("", mobile)).toBeNull();
+    expect(erreurCourriel(undefined, [])).toBeNull();
   });
 });

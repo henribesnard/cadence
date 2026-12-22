@@ -192,6 +192,22 @@ async def test_creer_lister_et_lire_un_projet(
     assert await _types_journal(fabrique, uuid.UUID(corps["id"])) == ["humain.projet.cree"]
 
 
+async def test_un_depot_ne_porte_qu_un_projet(admin: httpx.AsyncClient) -> None:
+    """R7 (recette de #37) : un second projet sur le même dépôt est refusé, casse comprise."""
+    assert (
+        await admin.post("/projets", json={"nom": "Premier", "depot": "exemple/partage"})
+    ).status_code == 201
+    for depot in ("exemple/partage", "Exemple/Partage"):
+        refus = await admin.post("/projets", json={"nom": "Second", "depot": depot})
+        assert refus.status_code == 409, refus.text
+        assert "déjà piloté par le projet « Premier »" in refus.json()["detail"]
+    assert [p["nom"] for p in (await admin.get("/projets")).json()] == ["Premier"]
+    # Un autre dépôt reste accepté.
+    assert (
+        await admin.post("/projets", json={"nom": "Autre", "depot": "exemple/autre"})
+    ).status_code == 201
+
+
 async def test_accueil_du_projet(admin: httpx.AsyncClient, jeu: Jeu) -> None:
     corps = (await admin.get(f"/projets/{jeu.projet}")).json()
     assert corps["sessions_par_etat"] == {"FUSIONNEE": 1, "EN_RECETTE": 1}

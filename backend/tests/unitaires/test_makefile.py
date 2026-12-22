@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import make_url
 
 MAKEFILE = Path(__file__).resolve().parents[2] / "Makefile"
 
@@ -57,3 +58,14 @@ def test_adresse_explicite_l_emporte(tmp_path: Path) -> None:
         tmp_path, CADENCE_DATABASE_URL=explicite, CADENCE_DEV_POSTGRES_PORT="5544"
     )
     assert variables["CADENCE_DATABASE_URL"] == explicite
+
+
+def test_mot_de_passe_encode_dans_l_adresse(tmp_path: Path) -> None:
+    """R5 (recette n° 2 de #35) : les séparateurs d'URL du mot de passe sont encodés, et
+    SQLAlchemy relit exactement le mot de passe d'origine."""
+    brut = "a/b@c:d%e?f#g[h]"  # valeur fictive de test, pas un secret
+    variables = _variables(tmp_path, CADENCE_DEV_POSTGRES_PASSWORD=brut)
+    adresse = make_url(variables["CADENCE_DATABASE_URL"])
+    assert adresse.password == brut
+    assert adresse.host == "127.0.0.1" and adresse.port == 5432
+    assert adresse.database == "cadence" and adresse.username == "cadence"
