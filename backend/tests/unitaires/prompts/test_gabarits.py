@@ -3,6 +3,7 @@
 import re
 import shutil
 from pathlib import Path
+from typing import Literal
 
 import jinja2
 import pydantic
@@ -322,7 +323,9 @@ def test_format_du_plan_recopie_sans_divergence() -> None:
 
 
 @pytest.mark.parametrize("etape", ["critique", "plan"])
-def test_planification_sans_fichier_absent_du_depot_produit(etape: str) -> None:
+def test_planification_sans_fichier_absent_du_depot_produit(
+    etape: Literal["critique", "plan"],
+) -> None:
     """D-P3-5 : le prompt contient le format du plan et ne demande plus de lire
     `docs/FORMAT-PLAN.md` ; `AGENTS.md` n'est lu que s'il existe."""
     contexte = ContextePlanification(
