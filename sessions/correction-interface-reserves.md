@@ -17,6 +17,7 @@ Lever les réserves R1 à R8 de la recette de la PR #37 (`rapports/correction-in
 ## Entrées
 
 - `rapports/correction-interface-pilote.recette.md` (tableau « Défauts », R1 à R8). Le rapport fait foi.
+- Après la fusion de #35 (passe 2) : suite n° 3 de `rapports/correction-pilote-reel.md` (R9) et réserves R3 à R6 de `rapports/correction-pilote-reel.recette.md`.
 - `web/src/donnees/temps-reel.ts`, `docs/DESIGN.md`, `web/README.md`, routes existantes de l'API.
 
 ## Livrables
@@ -30,10 +31,20 @@ Lever les réserves R1 à R8 de la recette de la PR #37 (`rapports/correction-in
 7. Tests (unitaires et Playwright), captures des écrans modifiés, accessibilité vérifiée comme dans les sessions d'interface précédentes.
 8. Rapport `rapports/correction-interface-reserves.md` : pour chaque réserve, corrigée (avec test) ou reportée (avec raison et proposition).
 
+### Ajouts de la passe 2 (après la fusion de #35, `main` intégré par une fusion normale)
+
+9. **R9** : l'interface lit `agent_id`, `adaptateur`, `acces`, `consommation` et `unite_consommation` des passes tels que l'API les publie, sans déduction depuis le nom du modèle ; `PlanDetail.passes` montre les passes du planificateur sur l'écran du plan.
+10. Réserves de la recette n° 2 de #35, en commits séparés :
+    - **R6 (prioritaire)** : courses des tests de planification entre l'état `PROPOSE` en base et l'escalade de validation. Attente bornée sur condition, aucune assertion retirée ; 30/30 lancé seul ; réussite aussi avec l'ouverture de l'escalade retardée d'une seconde (essai local non poussé). Même course cherchée dans les autres tests.
+    - **R3** : justification exacte quand le modèle écarté a le même coût mais un niveau plus faible.
+    - **R5** : mot de passe PostgreSQL de développement encodé dans l'URL (`Makefile`).
+    - **R4** : `passe.agent_id` sur un catalogue ambigu, corrigé si c'est petit et sans migration, sinon reporté avec la raison.
+11. Échec intermittent de `test_redemarrage_du_worker_pendant_une_passe` (`httpx.ReadError`) : brève enquête, environnement ou vrai défaut, consignée au rapport.
+
 ## Hors périmètre
 
 - Pilotage, adaptateurs, racine `/api` : session parallèle `correction-pilote-reel` (PR #35). Changements d'API limités au strict nécessaire.
-- Toute migration de base ou modification de workflow Temporal.
+- Toute migration de base ou modification de workflow Temporal. Aucun changement des commandes des workflows : le projet du porteur attend une escalade et doit reprendre.
 
 ## Règles
 

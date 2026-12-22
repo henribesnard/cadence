@@ -19,7 +19,10 @@ Tu es l'agent de recette. Tu n'as pas développé cette correction. Tu ne modifi
 | 5 | R6 et R7 : corrigés sans migration ni changement de workflow, ou reportés avec raison et proposition ; tout changement d'API signalé dans la PR. | oui |
 | 6 | Accessibilité (axe-core) sans nouvelle violation ; captures jointes. | oui |
 | 7 | CI verte ; aucun test désactivé, ignoré ni affaibli ; gitleaks sans fuite. | oui |
-| 8 | Qualité visuelle : professionnelle, cohérente avec la charte. | non |
+| 8 | R9 : les champs des passes (agent, adaptateur, accès, consommation) sont lus tels que l'API les publie, sans déduction depuis le nom du modèle ; les passes du planificateur s'affichent sur l'écran du plan (test sur l'API réelle). | oui |
+| 9 | R6 de #35 : les tests de planification passent 30 fois sur 30 et aussi avec l'ouverture de l'escalade de validation retardée (essai local) ; aucune assertion retirée. R3, R5 : test qui échoue sur l'ancien code. R4 : corrigée ou reportée avec raison. | oui |
+| 10 | Aucune commande de workflow Temporal modifiée (`git diff` de `backend/src/cadence/pilotage/` hors activités, ou rejeu des historiques du dépôt). | oui |
+| 11 | Qualité visuelle : professionnelle, cohérente avec la charte. | non |
 
 ## Fin
 
