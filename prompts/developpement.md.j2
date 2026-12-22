@@ -22,6 +22,17 @@ Tu es l'agent de développement de cette session. Tu travailles seul, sans perso
 4. Vérifie toi-même chaque critère d'acceptation et note la preuve (commande, test, observation).
 {% endif %}
 5. Écris le rapport `{{ session.rapport }}` d'après `rapports/MODELE.md`, commite-le et pousse la branche.
-6. Ouvre une pull request en brouillon, titre préfixé par `[S-{{ session.numero }}]`, avec les critères cochés, les éléments non vérifiés et les suites proposées.
+6. Ouvre une pull request en brouillon, titre préfixé par `[S-{{ session.numero }}]`, avec les critères cochés, les éléments non vérifiés (section « Non vérifié », une puce par élément, mêmes textes que `non_verifie` du compte rendu) et les suites proposées. {% if pr_numero %}La pull request #{{ pr_numero }} est déjà ouverte : ne la recrée pas, mets-la à jour (`curl -s -X PATCH https://api.github.com/repos/{{ depot }}/pulls/{{ pr_numero }}`).{% else %}Écris le corps en Markdown dans `/tmp/pr.md`, puis :
+
+   ```sh
+   # Une pull request déjà ouverte sur la branche ? La liste n'est pas vide : mets-la à jour, ne la recrée pas.
+   curl -s "https://api.github.com/repos/{{ depot }}/pulls?state=open&head={{ depot.split('/')[0] }}:{{ branche }}"
+   # Sinon, ouvre-la (réponse attendue : 201, avec `number` et `html_url`).
+   python3 -c 'import json; print(json.dumps({"title": "[S-{{ session.numero }}] TITRE", "head": "{{ branche }}", "base": "main", "draft": True, "body": open("/tmp/pr.md").read()}))' > /tmp/pr.json
+   curl -s -w '\n%{http_code}\n' -X POST -H 'Accept: application/vnd.github+json' --data @/tmp/pr.json https://api.github.com/repos/{{ depot }}/pulls
+   ```
+
+   Si la réponse n'est ni `200` ni `201`, lis son `message` : ne déclare pas la passe terminée sans pull request ouverte.{% endif %}
+
 
 {% with type_passe = "developpement" %}{% include "_compte_rendu.md.j2" %}{% endwith %}

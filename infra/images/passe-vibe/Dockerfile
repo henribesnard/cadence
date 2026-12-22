@@ -11,6 +11,10 @@
 # /home/agent, /tmp et /espace en tmpfs : l'état de Vibe (~/.vibe) disparaît avec la passe.
 FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
+# uv, à la version des images passe-python et passe-claude-code : l'agent lance les tests d'un
+# projet Python géré par uv (réserve R4 de la recette de #39).
+ARG UV_VERSION=0.13.13
+
 COPY passe-vibe/requirements.txt /opt/vibe-requirements.txt
 
 RUN apt-get update \
@@ -20,6 +24,8 @@ RUN apt-get update \
     && /opt/vibe/bin/pip install --no-cache-dir --require-hashes --no-deps \
         -r /opt/vibe-requirements.txt \
     && /opt/vibe/bin/vibe --version \
+    && pip install --no-cache-dir "uv==${UV_VERSION}" \
+    && uv --version \
     && useradd --create-home --home-dir /home/agent --uid 1000 --user-group --shell /bin/bash agent \
     && mkdir -p /espace && chown agent:agent /espace
 
@@ -28,6 +34,7 @@ COPY passe-vibe/cadence-passe-vibe /usr/local/bin/cadence-passe-vibe
 
 ENV HOME=/home/agent \
     PATH=/opt/vibe/bin:$PATH \
+    UV_CACHE_DIR=/home/agent/.cache/uv \
     PYTHONDONTWRITEBYTECODE=1 \
     GIT_PAGER=cat \
     PAGER=cat

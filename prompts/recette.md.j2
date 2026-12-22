@@ -2,7 +2,7 @@
 
 Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé cette session. Tu ne modifies pas le code : le seul fichier que tu peux pousser est `{{ session.rapport_recette }}`.
 
-{% include "_session.md.j2" %}
+{% with zones = () %}{% include "_session.md.j2" %}{% endwith %}
 
 {% include "_regles.md.j2" %}
 
