@@ -114,3 +114,126 @@ Aucun.
 1. **Correction n° 1** sur la même branche (`docs/PROCESSUS.md` §6) : corriger B1 dans le test seul, puis prouver la stabilité par au moins 20 lancements.
 2. **Recette n° 2** par un agent distinct. Les vérifications de cette recette (rejeu, contre-épreuves, liste des défauts) restent valables si le code produit ne change pas.
 3. Puis reprise du pilote S-26, passe 4, selon la procédure du rapport.
+
+---
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-pilote-reel.recette.md` |
+| Type | Recette n° 2 (après la correction n° 1 et l'intégration de `main`, #37) |
+| PR | #35 |
+| Commit recetté | `6c9edc3` |
+| Date | 2026-12-22 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (démon Docker lancé dans le conteneur) |
+| Secrets utilisés | aucun |
+| Agent de recette | Session distincte du développement et de la correction : oui |
+| Durée approximative | 1 h |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+### État à la fin de la recette
+
+B1 est levé, la réserve sur l'artefact JUnit est levée, et la combinaison avec l'interface (#37) est verte. Un workflow de planification arrêté sur l'escalade avec le code de `main` reprend avec le code de la PR et va jusqu'au plan proposé. La seule réserve de fond porte sur la documentation : la procédure de reprise de la passe 4 est exacte mais incomplète. La version complète est donnée ci-dessous.
+
+### Points demandés
+
+| # | Point | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | B1 levé | ✅ | `test_planificateur_reel_conclut_critique_puis_plan` : **30/30**. `test_depot_hors_installation_echec_et_escalade_sans_relance_sans_fin` (D-P3-3) : **30/30**. Un processus pytest par lancement, quatre lancements en parallèle, pendant que les scénarios de bout en bout tournaient. Le diff `17b4ef5..82a2d39` ne retire aucune assertion : les escalades sont seulement relevées avant l'annulation, après une attente bornée. |
+| 2 | `CADENCE_CONTROLES_ARTEFACT_JUNIT` jusqu'au prompt | ✅ | Chaîne lue de bout en bout : configuration, `parametres_controles`, `activites_du_pilotage`, `ActivitesAgent`, `rendre_prompt`, gabarit et modèle `AGENTS.md`. `executer` (worker de production) passe par la même fonction. Le client GitHub des contrôles lit la même valeur. Contre-épreuve : la transmission retirée de `worker.py`, le nouveau test échoue. |
+| 3 | Combinaison avec `main` (#37) | ✅ | Fusion normale, sans résolution manuelle (`git show --cc` vide). Suite complète, bout en bout, Vitest et les trois suites Playwright verts (détail plus bas). Contrat d'API régénéré sans écart. CI 8/8 sur `6c9edc3`. |
+| 4 | Aucun changement de workflow Temporal | ✅ | `planification.py`, `escalade.py`, `session.py` et `projet.py` sont identiques à `main`. `passe.py` n'ajoute qu'un champ à la donnée de l'activité `ouvrir_passe`. Rejeu et reprise réelle : section suivante. |
+| 5 | Procédure de reprise de la passe 4 | ⚠️ | Exacte, mais incomplète : réserve R1. |
+
+### Rejeu et reprise réelle (point 4)
+
+Essai écrit par la recette, hors dépôt, sur le vrai serveur Temporal et PostgreSQL du compose, avec les réglages de durée par défaut :
+
+1. **Avec le code de `main`** (copie de travail séparée, `9d481d3`) : planification depuis le catalogue de l'organisation, une ligne `claude_code` / `claude-opus-5-5` et un accès d'abonnement, comme au pilote. Le travail de l'agent est simulé, mais sa conclusion passe par le vrai `conclure_cli`. La passe de critique finit en `ECHEC` avec le motif exact du pilote, « type de passe « planification » hors de la machine à états », et l'escalade Technique s'ouvre. Le worker est arrêté.
+2. **Rejeu avec le code de la PR** (`Replayer` du SDK) : `PlanificationWorkflow` (48 événements), `PasseWorkflow` (53) et `EscaladeWorkflow` (11), sans écart. Contre-épreuve : un `workflow.sleep(1)` ajouté à `PlanificationWorkflow.run` est détecté (TMPRL1100), par cet essai et par `test_rejeu_historiques.py`.
+3. **Reprise avec le code de la PR**, même file, même workflow : l'option A, « Relancer la passe du planificateur », est acceptée. Les passes 2 (critique) et 3 (plan) finissent `TERMINEE` avec `agent_id` renseigné, le plan passe à `PROPOSE` et l'escalade de validation s'ouvre.
+
+Le projet du porteur devrait donc reprendre comme prévu. Son historique réel n'a pas été rejoué : il n'est que sur son poste.
+
+### Commandes rejouées
+
+```bash
+cd backend && uv sync --frozen                    # uv 0.13.13, version de la CI
+make infra-up && make migrer
+# gitleaks 8.30.1, osv-scanner 2.7.1 et promtool 3.13.7 : sommes SHA-256 de la CI vérifiées
+uv run pytest --ignore=tests/bout_en_bout         # 1 652 réussis, aucun échec, couverture 98 %
+uv run pytest tests/bout_en_bout --no-cov         # 8 réussis
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports --no-cache   # propres
+gitleaks git --log-opts="origin/main..HEAD" .     # aucune fuite
+cd ../web && pnpm install --frozen-lockfile
+pnpm api:generer && git diff --exit-code -- src/api   # aucun écart
+pnpm lint && pnpm typecheck && pnpm test          # propres ; Vitest 144
+pnpm test:e2e                                     # 67 réussis
+pnpm test:e2e:api                                 # 74 réussis
+pnpm test:e2e:bout-en-bout                        # 2 réussis
+```
+
+La suite du backend a été lancée en quatre lots parallèles : unitaires 1 354, pilotage 127, Docker 32, autres 139. Chaque lot d'intégration avait sa propre base. Les données de couverture ont été réunies ensuite. Les seuils par paquet de la CI sont tous tenus.
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | #34 |
+| Périmètre respecté ; ni `ROADMAP.md` ni bloc d'état modifiés | ✅ | diff avec `main` : aucun des deux fichiers ; sous `web/`, seulement le contrat généré |
+| CI verte, tests rejoués | ✅ | 8/8 sur `6c9edc3` |
+| Aucun test désactivé | ✅ | aucun `skip` ni `xfail` ajouté |
+| Aucun secret, aucune donnée réelle, aucun détail d'infrastructure | ✅ | gitleaks et recherche manuelle |
+| Éléments « non vérifié » listés | ✅ | |
+| Journal de `ROADMAP.md` complet | ✅ | passes 1 et 2, recette n° 1 |
+| Rapport de session fidèle | ✅ | voir R1 pour la procédure |
+| Tables, écrans | sans objet | aucune table, aucun écran |
+
+### Checklist spécifique
+
+| # | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | oui | ✅ | Test D-P3-4 stable (30/30). Contre-épreuve sur l'ancien code : l'étape 1 de l'essai ci-dessus reproduit le défaut. |
+| 2 | oui | ✅ | Rejeu et reprise réelle ci-dessus |
+| 3 | oui | ✅ | Test D-P3-3 stable (30/30). Le code produit est inchangé depuis la recette n° 1, qui en a fait la contre-épreuve. |
+| 4, 5, 6 | oui | ✅ | Code inchangé depuis la recette n° 1, hors nom de l'artefact JUnit ; tests rejoués |
+| 7 | oui | ✅ | Suites ci-dessus et CI 8/8 |
+| 8 | non | ⚠️ | R1 |
+
+« Ne pas réinventer » : respectée. La correction n° 1 n'ajoute qu'un paramètre transmis ; les relances restent celles de Temporal.
+
+### Réserves (aucune n'est bloquante)
+
+- **R1 — Procédure de reprise incomplète.** Elle dit « remplacer les étapes 3 à 5 » de la procédure du rapport S-26 (PR #33), mais n'en reprend pas tout. Suivie à la lettre, elle omet :
+  - le chargement des variables, `make infra-up`, la terminaison TLS et la passerelle ;
+  - les vérifications de l'étape 4 (santé de l'API, jetons des deux Apps, passerelle, catalogue, taux BCE) ;
+  - `pnpm install --frozen-lockfile` dans `web/`, devenu nécessaire : #37 ajoute la dépendance `qrcode.react`.
+- **R2 — Interface.** Elle ne lit pas encore `agent_id`, `adaptateur`, `acces`, `consommation` ni `PlanDetail.passes`. C'est connu et suivi à part.
+
+### Procédure complète de reprise de la passe 4 (S-26, poste du porteur)
+
+1. Intégrer `main` dans `session/26-pilote-reel`, puis `cd backend && uv sync --frozen` et `cd web && pnpm install --frozen-lockfile`. Aucune migration, aucune image de passe ni dépendance Python n'a changé depuis la passe 3.
+2. Ouvrir la passe 4 dans le journal de `ROADMAP.md` sur `main`.
+3. Charger les mêmes variables hors dépôt qu'en passe 3. **Ne pas activer `CADENCE_AGENT_SIMULE`** : le worker refuserait de démarrer avec GitHub configuré.
+4. Démarrer `make infra-up` (mêmes volumes), la terminaison TLS, puis `make passerelle-up`.
+5. Démarrer le worker sur le nouveau code, avec la **même base et la même file** (`cadence_pilote3`, `pilote-s26-p3`). Aucun worker de l'ancien code ne doit rester actif sur cette file.
+6. Démarrer l'API par `uv run cadence-api --racine /api`, puis l'interface par `VITE_API_URL=/api pnpm dev`. Le script d'appoint de l'interface n'est plus utile.
+7. Vérifier `/api/sante` (200), les jetons des deux Apps, l'accès au seul dépôt bac à sable, la passerelle en HTTPS et le catalogue de 5 modèles. Relire le taux BCE ; s'il a changé, régénérer la grille et la passerelle.
+8. Ne pas recréer de projet. Répondre à l'escalade « La passe critique du planificateur a échoué » par l'option A, « Relancer la passe du planificateur ».
+9. Tant que la réserve R1 de la recette de #37 n'est pas corrigée, recharger l'écran du plan pour voir l'avancement.
+
+### Non vérifié / hypothèses
+
+- L'historique réel du pilote et les étapes de la procédure propres au poste (Apps, TLS, passerelle, OAuth réel).
+- Le texte exact du refus de GitHub pour une poussée sous `.github/workflows/`, déjà marqué `non vérifié` par le développeur.
+
+### Problèmes rencontrés
+
+- Docker Hub répond 429 : images tirées depuis `mirror.gcr.io`. Images de passe de test construites depuis une copie hors dépôt, selon `docs/DEVELOPPEMENT.md`.
+- Premier lancement de `pnpm test:e2e:api` en échec au démarrage : Vite refuse deux aperçus simultanés dans le même dossier, et la recette lançait deux suites à la fois. Relancée seule dans ce dossier, la suite passe (74/74).
+
+### Prochaine étape
+
+Fusion de #35, puis passe 4 de S-26 selon la procédure ci-dessus.
