@@ -50,6 +50,7 @@ def test_pousser_pr_et_faits_de_passe() -> None:
         nb_tests_avant=5,
         nb_tests_apres=6,
         non_verifies_pr=("v1", "v2"),
+        detail_ci="en échec : tests",
     )
 
 

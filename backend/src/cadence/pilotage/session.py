@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import dataclasses
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -65,11 +66,14 @@ with workflow.unsafe.imports_passed_through():
         DependancesEvaluees,
         Evenement,
         ReponseHumaine,
+        VerdictPerime,
         VerdictRendu,
     )
+    from cadence.domaine.etats.gardes import motifs_attente_fusion
     from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
     from cadence.domaine.etats.table import type_prochaine_passe
     from cadence.domaine.ordonnancement import est_reparation
+    from cadence.domaine.selection import niveau_inferieur_accepte
     from cadence.github.faits import FaitsFusion
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
@@ -81,6 +85,7 @@ with workflow.unsafe.imports_passed_through():
         evenement_de_fin,
         id_escalade,
         id_passe,
+        motifs_de_rejet,
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
@@ -101,6 +106,14 @@ with workflow.unsafe.imports_passed_through():
         TransitionAppliquee,
         VueSession,
     )
+
+
+PATCH_RECETTE_VERIFIEE = "session-recette-verifiee"
+PATCH_VERDICT_PERIME = "session-verdict-perime"
+PATCH_ALERTE_FUSION = "session-alerte-fusion"
+"""Versions (`workflow.patched`), demandées seulement au moment où la nouvelle règle change
+une commande. Un identifiant demandé pendant un rejeu sans marqueur reste faux pour toute la
+vie du workflow : le demander d'avance priverait de la règle les sessions déjà en attente."""
 
 
 @dataclass
@@ -163,6 +176,14 @@ class SessionWorkflow:
         """Marge de l'enveloppe la plus serrée au dernier créneau (budget de la clé, S-17)."""
         self._choix: ChoixModele | None = None
         """Choix fait pour le créneau en cours de traitement (lancement ou escalade)."""
+        self._motifs_rejet: tuple[str, ...] = ()
+        """Pourquoi la dernière passe a été rejetée : pour le journal, l'escalade et l'agent
+        suivant (D-P4-3). Vidé par une passe conforme."""
+        self._niveau_inferieur = False
+        """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
+        self._attente_fusion: datetime | None = None
+        """Début de l'attente de fusion en cours ; `None` hors attente."""
+        self._attente_signalee = False
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -178,6 +199,8 @@ class SessionWorkflow:
     def reponse_humaine(self, decision: DecisionConsignee) -> None:
         """Réponse du porteur, déjà consignée par `EscaladeWorkflow` (RG-11)."""
         self._decisions.append(decision)
+        if niveau_inferieur_accepte(decision.texte):
+            self._niveau_inferieur = True
         self._file.append(
             _Arrivee(
                 ReponseHumaine(decision_consignee=True),
@@ -233,6 +256,7 @@ class SessionWorkflow:
             changer=echecs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
             echecs_consecutifs=echecs,
             recettes_refusees=self._session.nb_recettes_refusees,
+            niveau_inferieur_accepte=self._niveau_inferieur,
         )
 
     @workflow.query(name="historique")
@@ -355,7 +379,10 @@ class SessionWorkflow:
             # Mise à jour continue du niveau des modèles par les résultats réels (§ 3.5).
             await self._activite("actualiser_niveaux", self._entree.organisation_id)
         if resultat.transition.endswith("/en-attente"):
+            await self._suivre_attente_fusion(evenement)
             self._rappels.append(asyncio.create_task(self._rappel_fusion()))
+        elif self._session.etat is not Etat.A_FUSIONNER:
+            self._attente_fusion, self._attente_signalee = None, False
         await self._notifier()
 
     # --- Sélection du modèle (session 21) ----------------------------------------------
@@ -427,8 +454,13 @@ class SessionWorkflow:
             texte.question,
             texte.options,
             texte.recommandation,
-            details=texte.contexte,
+            details=texte.contexte + self._details_dernier_rejet(),
         )
+
+    def _details_dernier_rejet(self) -> str:
+        if not self._motifs_rejet:
+            return ""
+        return "\nDernière passe rejetée :\n" + "\n".join(f"- {m}" for m in self._motifs_rejet)
 
     # --- Actions -----------------------------------------------------------------------
 
@@ -469,7 +501,12 @@ class SessionWorkflow:
             case InvaliderRecette(motif=motif):
                 await self._journaliser("recette.invalidee", ACTEUR_ORCHESTRATEUR, {"motif": motif})
             case CreerEscalade(categorie=categorie, motif=motif):
-                handle = await self._escalader(categorie, motif)
+                details = (
+                    self._details_dernier_rejet().strip()
+                    if categorie is CategorieEscalade.TECHNIQUE
+                    else ""
+                )
+                handle = await self._escalader(categorie, motif, details=details or None)
                 if categorie is CategorieEscalade.VALIDATION_PLAN:
                     self._escalade_plan = handle
             case EscaladerDemandeAgent():
@@ -539,6 +576,7 @@ class SessionWorkflow:
                 marge_eur=self._marge,
                 session_nom=entree.nom,
                 decisions=tuple(self._decisions),
+                motifs_precedents=self._motifs_rejet,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -582,9 +620,20 @@ class SessionWorkflow:
         if issue.faits is not None and issue.faits.pr_numero is not None:
             self._pr_numero = issue.faits.pr_numero
         self._derniere_issue = issue
-        evenement = evenement_de_fin(
-            issue, self._entree.numero, passe.type_passe, passe.agent, self._agents_ayant_touche
+        fin = (
+            issue,
+            self._entree.numero,
+            passe.type_passe,
+            passe.agent,
+            self._agents_ayant_touche,
         )
+        evenement = evenement_de_fin(*fin)
+        ancien = evenement_de_fin(*fin, recette_verifiee=False)
+        # La version n'est demandée que si la règle change l'événement : un historique
+        # antérieur garde le sien, et la même session appliquera la règle à sa suite.
+        if evenement != ancien and not workflow.patched(PATCH_RECETTE_VERIFIEE):
+            evenement = ancien
+        self._motifs_rejet = motifs_de_rejet(evenement, self._entree.numero)
         if (
             passe.type_passe is TypePasse.RECETTE
             and issue.faits is not None
@@ -600,7 +649,11 @@ class SessionWorkflow:
                 evenement,
                 passe.agent,
                 passe=passe.numero,
-                donnees={"passe": passe.numero, "type_passe": passe.type_passe.value},
+                donnees={
+                    "passe": passe.numero,
+                    "type_passe": passe.type_passe.value,
+                    **({"motifs_rejet": list(self._motifs_rejet)} if self._motifs_rejet else {}),
+                },
             )
         )
 
@@ -622,6 +675,7 @@ class SessionWorkflow:
             verdict_sur_dernier_commit_de_code=faits.verdict_sur_dernier_commit_de_code,
             rapports_presents=faits.rapports_presents,
             conflit=faits.conflit,
+            detail_ci=faits.detail_ci,
         )
         self._file.insert(0, _Arrivee(evenement, ACTEUR_ORCHESTRATEUR))
 
@@ -655,9 +709,55 @@ class SessionWorkflow:
             if motif == "tete_modifiee":
                 self._reverifier_fusion = True
             else:
+                await self._signaler_attente_fusion(
+                    (f"GitHub refuse la fusion de la PR : {cause.message}",)
+                )
                 self._rappels.append(asyncio.create_task(self._rappel_fusion()))
             return False
         return True
+
+    async def _suivre_attente_fusion(self, evenement: Evenement) -> None:
+        """Une attente de fusion n'est jamais muette ni sans fin (`spec` § 2.5, RG-04).
+
+        Du code poussé après le verdict ne se résorbe pas en attendant : si le constat se
+        répète, une nouvelle recette est demandée. Toute autre cause est signalée au porteur
+        après `delai_alerte_fusion`.
+        """
+        if not isinstance(evenement, ConditionsFusionEvaluees):  # pragma: no cover
+            return
+        premiere = self._attente_fusion is None
+        if (
+            not premiere
+            and not evenement.verdict_sur_dernier_commit_de_code
+            and workflow.patched(PATCH_VERDICT_PERIME)
+        ):
+            self._file.insert(0, _Arrivee(VerdictPerime(), ACTEUR_ORCHESTRATEUR))
+            return
+        await self._signaler_attente_fusion(motifs_attente_fusion(evenement))
+
+    async def _signaler_attente_fusion(self, motifs: tuple[str, ...]) -> None:
+        maintenant = workflow.now()
+        if self._attente_fusion is None:
+            self._attente_fusion = maintenant
+        delai = self._entree.reglages.delai_alerte_fusion
+        if (
+            self._attente_signalee
+            or maintenant - self._attente_fusion < delai
+            or not workflow.patched(PATCH_ALERTE_FUSION)
+        ):
+            return
+        self._attente_signalee = True
+        numero = self._entree.numero
+        await self._escalader(
+            CategorieEscalade.TECHNIQUE,
+            f"La session {numero} est validée mais sa PR ne peut pas être fusionnée.",
+            details="Conditions non réunies :\n" + "\n".join(f"- {m}" for m in motifs),
+            bloque=(
+                f"La fusion de la session {numero} et les sessions qui en dépendent. Les "
+                "conditions sont relues régulièrement : la fusion se fera seule dès qu'elles "
+                "seront réunies, sans autre réponse de votre part."
+            ),
+        )
 
     async def _rappel_fusion(self) -> None:
         with contextlib.suppress(asyncio.CancelledError):
@@ -677,6 +777,7 @@ class SessionWorkflow:
         options: tuple[str, ...] = (),
         recommandation: str | None = None,
         details: str | None = None,
+        bloque: str | None = None,
     ) -> Any:
         """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4) ; rend sa poignée.
 
@@ -694,7 +795,7 @@ class SessionWorkflow:
         )
         if details:
             contexte += f"\n{details}"
-        bloque = (
+        bloque = bloque or (
             f"La session {entree.numero} est bloquée jusqu'à votre réponse ; "
             "les autres sessions continuent."
             if bloquante

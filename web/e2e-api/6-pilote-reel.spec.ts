@@ -15,6 +15,9 @@
  *   se met à jour en direct (événements `planification.*` et `plan.*` du flux SSE), sans
  *   rechargement : plan en préparation, critique, puis plan proposé à l'approbation.
  *
+ * Passe 4 : I11 et V4 (consommation d'un abonnement par session et au journal), D-P4-3 (motif
+ * d'un rejet de fin de passe sur la fiche et au journal).
+ *
  * Ce fichier s'exécute en dernier : il crée un projet, qui devient le projet courant.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -97,6 +100,43 @@ test.describe("I10 : adaptateur, modèle et accès", () => {
     ).toBeVisible();
     await expect(page.getByText("à venir")).toHaveCount(0);
     await capturer(page, "61-agents");
+  });
+});
+
+test.describe("Passe 4 : passe rejetée et abonnement", () => {
+  test("motif et consommation lisibles sur la fiche, la liste et le journal", async ({ page }) => {
+    const motif = "la CI de la branche n'est pas verte : en échec : lint";
+    cote_serveur(
+      ...["passe", "07", "DEVELOPPEMENT", "--close", "--modele", "claude-opus-5-5"],
+      ...["--consommation", "0.7902", "--motif", motif],
+    );
+    const consommation = /0,79\s\$ indicatifs/;
+
+    await page.goto("/journal?session=07");
+    await attendreEcran(page, "Journal");
+    const evenement = page.getByRole("row", { name: /rejetée par les vérifications/ });
+    await expect(evenement).toContainText(motif);
+    await expect(evenement).toContainText(consommation);
+    await expect(evenement).not.toContainText("0,00");
+    await capturer(page, "70-journal-passe-rejetee");
+
+    await page.goto("/sessions");
+    await attendreEcran(page, "Sessions");
+    await expect(page.getByRole("row", { name: consommation })).toHaveCount(1);
+    await capturer(page, "71-sessions-consommation");
+
+    for (const { largeur, hauteur } of LARGEURS) {
+      await page.setViewportSize({ width: largeur, height: hauteur });
+      await page.goto("/sessions/07");
+      await attendreEcran(page, /^07 · /);
+      await expect(page.getByText("Rejetée", { exact: true })).toBeVisible();
+      const point = page.getByRole("list", { name: "Frise des passes" }).locator("li > span");
+      await expect(point.first()).toHaveClass(/bg-etat-alerte/);
+      await expect(page.getByRole("listitem").filter({ hasText: motif }).first()).toBeVisible();
+      await expect(page.getByText("Coût cumulé").locator("..")).toContainText(consommation);
+      await sansDebordement(page);
+      await capturer(page, "72-fiche-passe-rejetee");
+    }
   });
 });
 

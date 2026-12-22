@@ -16,6 +16,7 @@ python -m aides.serveur_e2e preparer                 # base neuve, migrée, dém
 python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
+python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --close --consommation 0.79 --motif "RG-08 …"
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
 python -m aides.serveur_e2e choix 04 --modele m --adaptateur claude_code --acces a --aucun
 python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
@@ -56,14 +57,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
-from cadence.adaptateurs.interface import ResultatPasse
+from cadence.adaptateurs.interface import CompteRendu, ResultatPasse
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
     Verification,
 )
 from cadence.config import Configuration
-from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
+from cadence.domaine.etats.modele import CategorieEscalade, Etat, EtatCompteRendu, TypePasse
 from cadence.domaine.selection import (
     AucunCandidat,
     ContexteBudget,
@@ -247,6 +248,42 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
             )
         )
         return passe_id
+    finally:
+        await moteur.dispose()
+
+
+async def passe_close(
+    numero: str,
+    type_passe: TypePasse,
+    modele: str,
+    consommation: Decimal | None,
+    motifs: tuple[str, ...],
+) -> None:
+    """Ouvre puis clôt une passe terminée, avec sa consommation
+    d'abonnement et, si `motifs`, son rejet par les vérifications de fin de passe."""
+    passe_id = await passe(numero, type_passe, "claude_code", modele)
+    moteur = creer_moteur(_configuration())
+    try:
+        await ActivitesPersistance(fabrique_de_sessions(moteur)).clore_passe(
+            CloturePasse(
+                passe_id=passe_id,
+                projet_id=PROJET_DEMO,
+                organisation_id=ORGANISATION_DEMO,
+                session_numero=numero,
+                evenement_id=uuid7(),
+                etat="TERMINEE",
+                fin=datetime.now(UTC),
+                resultat=ResultatPasse(
+                    compte_rendu=CompteRendu(type_passe, EtatCompteRendu.TERMINEE),
+                    cout_eur=Decimal(0),
+                    quantite=consommation,
+                    unite="usd_cli" if consommation is not None else None,
+                ),
+                cout_id=uuid7(),
+                adaptateur="claude_code",
+                motifs_rejet=motifs,
+            )
+        )
     finally:
         await moteur.dispose()
 
@@ -574,6 +611,9 @@ def main(argv: list[str] | None = None) -> None:
     commande_passe.add_argument("type", choices=[t.value for t in TypePasse])
     commande_passe.add_argument("--agent", default="simule")
     commande_passe.add_argument("--modele", default="modele-demo-dev")
+    commande_passe.add_argument("--close", action="store_true")
+    commande_passe.add_argument("--consommation", type=Decimal)
+    commande_passe.add_argument("--motif", action="append", default=[], dest="motifs")
     commande_choix = sous.add_parser("choix")
     commande_choix.add_argument("numero")
     commande_choix.add_argument("--modele", required=True)
@@ -626,6 +666,17 @@ def main(argv: list[str] | None = None) -> None:
         )
     else:
         type_passe = TypePasse(arguments.type)
+        if arguments.close:
+            asyncio.run(
+                passe_close(
+                    arguments.numero,
+                    type_passe,
+                    arguments.modele,
+                    arguments.consommation,
+                    tuple(arguments.motifs),
+                )
+            )
+            return
         print(asyncio.run(passe(arguments.numero, type_passe, arguments.agent, arguments.modele)))
 
 

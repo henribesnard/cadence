@@ -41,6 +41,7 @@ from cadence.domaine.etats.evenements import (
     PasseEchouee,
     PasseTerminee,
     ReponseHumaine,
+    VerdictPerime,
     VerdictRendu,
 )
 from cadence.domaine.etats.gardes import (
@@ -536,6 +537,17 @@ TABLE: tuple[Transition, ...] = (
         (_ESCALADE_PLAFOND,),
         (Effet.RAZ_ECHECS, Effet.INCREMENTER_REFUS, Effet.MEMORISER_A_CORRIGER),
     ),
+    # Recette sans verdict parce que son agent a besoin du porteur : même escalade qu'en
+    # développement (`spec` § 2.6), et non un échec technique qui taît la question.
+    _t(
+        _REC,
+        PasseTerminee,
+        "agent-bloque",
+        _agent_bloque,
+        _BLO,
+        (EscaladerDemandeAgent(),),
+        (Effet.MEMORISER_ETAT,),
+    ),
     *_echecs(_REC, PasseEchouee, _passe_en_cours, ()),
     *_echecs(_REC, DelaiDepasse, _passe_en_cours, _ARRET),
     # EN_RECETTE — en attente de (re)lancement
@@ -580,6 +592,7 @@ TABLE: tuple[Transition, ...] = (
         (Effet.PREPARER_MISE_A_JOUR,),
     ),
     _t(_FUS, ConditionsFusionEvaluees, "en-attente", _fusion_en_attente, _FUS),
+    _t(_FUS, VerdictPerime, "nouvelle-recette", _toujours, _REC),
     *_sorties_communes(_FUS, passe_possible=False),
     # BLOQUEE — RG-11
     _t(

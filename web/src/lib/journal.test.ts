@@ -84,4 +84,12 @@ describe("filtres du journal", () => {
     expect(csv.split("\r\n")[1]).toContain('"1,50"');
     expect(csv).toContain('"Dit ""bonjour"""');
   });
+
+  it("exporte la consommation d'un abonnement à part du coût", () => {
+    const csv = versCsv([
+      evenement({ cout_eur: 0, consommation: { valeur: 0.79, unite: "usd_cli" } }),
+    ]);
+    expect(csv.split("\r\n")[0]).toContain('"Coût (€)";"Consommation (abonnement)"');
+    expect(csv.split("\r\n")[1]).toMatch(/"0,00";"0,79.\$ indicatifs/);
+  });
 });

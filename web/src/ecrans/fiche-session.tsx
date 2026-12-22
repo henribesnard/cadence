@@ -22,7 +22,7 @@ import { BadgeEtat, PointEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { FrisePasses } from "@/composants/metier/passes";
-import { Champ, Montant } from "@/composants/metier/valeurs";
+import { Champ, Depense } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -322,7 +322,7 @@ export function ContenuFicheSession({
             <Complexite niveau={session.complexite} />
           </Champ>
           <Champ libelle="Coût cumulé">
-            <Montant eur={session.cout_eur} />
+            <Depense eur={session.cout_eur} consommations={session.consommations} />
           </Champ>
           <Champ libelle="Environnement">{session.environnement}</Champ>
         </dl>

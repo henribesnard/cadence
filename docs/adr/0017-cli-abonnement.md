@@ -77,6 +77,7 @@ claude -p --output-format json --permission-mode bypassPermissions
 
 ### 5. Consommation et quota épuisé
 
+- **Python dans l'image `claude_code`** (défaut D-P4-6 du pilote réel) : Python 3.12.16 et uv 0.13.13 sont repris de l'image Python épinglée de `passe-python`, par une étape de construction. L'agent lance ainsi les tests d'un projet Python avant de pousser. L'image `vibe` a déjà Python.
 - **Consommation** : seule mesure que rendent les deux CLI, le coût indicatif en dollars qu'elles calculent elles-mêmes (`cost_usd`, `total_cost_usd`), rapporté dans `ResultatPasse.quantite` avec l'unité `usd_cli` ; `cout_eur` reste 0 (abonnement, pas de facturation à l'usage). Le porteur déclare les quotas de l'accès dans cette unité (`acces.quotas`).
 - **Quota épuisé** : `ResultatPasse.quota_epuise` (`QuotaEpuise` : message, reprise facultative). La passe est en échec, sans relance. À sa clôture, l'événement `acces.quota_epuise` (accès, adaptateur, message, reprise) est écrit au journal.
 - **Budget** : `etat_budget` relit ces événements (45 jours) ; tant qu'un signalement n'est pas échu (reprise annoncée, sinon `DELAI_REPRISE_QUOTA` = 1 h, choix de Cadence), l'accès a une enveloppe atteinte `QUOTA_EPUISE` : aucune passe n'y démarre (RG-07), une seule escalade Budget par signalement (options : attendre la reprise, basculer sur un autre accès, ne rien changer), rétablie à l'échéance.

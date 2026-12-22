@@ -52,10 +52,11 @@ with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
     from cadence.controles.modele import BilanControles
     from cadence.domaine.budgets import montant_fr, plafond_passe_depasse
-    from cadence.domaine.etats.modele import TypePasse
-    from cadence.github.faits import FaitsPasse
+    from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
+    from cadence.github.faits import EtatCI, FaitsPasse, LectureCI
     from cadence.passerelle.regles import budget_cle
     from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.regles import evenement_de_fin, motifs_de_rejet
     from cadence.pilotage.types import (
         ClePasse,
         CloturePasse,
@@ -70,6 +71,7 @@ with workflow.unsafe.imports_passed_through():
         LectureMesure,
         MesurePasserelle,
         OuverturePasse,
+        PublicationNonVerifies,
         RefBranche,
         SuiviPasse,
     )
@@ -92,6 +94,14 @@ RELANCES_MESURE = RetryPolicy(
 """Relances de la mesure tant que la passerelle n'a pas écrit tout son lot de dépenses."""
 
 
+TYPES_A_CI = frozenset({TypePasse.DEVELOPPEMENT, TypePasse.CORRECTION, TypePasse.MISE_A_JOUR})
+"""Passes jugées sur la CI de leur branche."""
+
+PATCH_ATTENTE_CI = "passe-attente-ci"
+PATCH_NON_VERIFIES = "passe-publication-non-verifies"
+"""Versions (`workflow.patched`) : une passe déjà en cours rejoue son historique tel quel."""
+
+
 @workflow.defn(name="PasseWorkflow")
 class PasseWorkflow:
     def __init__(self) -> None:
@@ -107,6 +117,8 @@ class PasseWorkflow:
         self._ouverte = False
         """La passe est consignée en base (`ouvrir_passe`) : elle doit être close."""
         self._close = False
+        self._motifs_rejet: tuple[str, ...] = ()
+        """Pourquoi l'Orchestrateur rejette la passe que l'agent dit terminée (D-P4-3)."""
         self._poignee: PoigneePasse | None = None
         """Agent lancé (`demarrer_passe`) : il doit être arrêté si la passe est annulée."""
 
@@ -149,6 +161,8 @@ class PasseWorkflow:
                 fichiers_prioritaires=entree.ordre.fichiers_prioritaires,
                 decisions=entree.decisions,
                 planification=entree.planification,
+                motifs_precedents=entree.motifs_precedents,
+                zones=entree.ordre.zones,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,
@@ -302,7 +316,33 @@ class PasseWorkflow:
             motif = resultat.motif_echec or "échec technique de l'agent"
             await self._clore(entree, "ECHEC", resultat, motif)
             return IssuePasse(Issue.ECHEC, resultat=resultat, motif=motif)
-        faits = await workflow.execute_activity(
+        if (
+            ordre.type_passe in TYPES_A_CI
+            and resultat.compte_rendu.etat is EtatCompteRendu.TERMINEE
+            and workflow.patched(PATCH_ATTENTE_CI)
+        ):
+            await self._attendre_ci(entree)
+        publies: tuple[str, ...] = ()
+        if (
+            resultat.compte_rendu.non_verifie
+            and ordre.type_passe is not TypePasse.PLANIFICATION
+            and workflow.patched(PATCH_NON_VERIFIES)
+        ):
+            publies = tuple(
+                await workflow.execute_activity(
+                    "publier_non_verifies",
+                    PublicationNonVerifies(
+                        ordre.depot,
+                        ordre.branche,
+                        ordre.passe_id,
+                        resultat.compte_rendu.non_verifie,
+                    ),
+                    result_type=list[str],
+                    start_to_close_timeout=COURTE,
+                    retry_policy=RELANCES,
+                )
+            )
+        faits: FaitsPasse = await workflow.execute_activity(
             "faits_passe",
             LectureFaitsPasse(
                 ordre.branche, ordre.session_numero, ordre.passe_id, tete_avant, ordre.depot
@@ -310,6 +350,10 @@ class PasseWorkflow:
             result_type=FaitsPasse,
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
+        )
+        # RG-10 : listés dans la PR par l'agent ou par l'Orchestrateur (relus tels quels).
+        faits = dataclasses.replace(
+            faits, non_verifies_pr=tuple(sorted({*faits.non_verifies_pr, *publies}))
         )
         controles: BilanControles | None = None
         # Recette : pas de contrôles après passe (`spec` § 3.5). Planification (session 22) :
@@ -333,8 +377,46 @@ class PasseWorkflow:
                 start_to_close_timeout=DUREE_CONTROLES,
                 retry_policy=RELANCES,
             )
+        issue = IssuePasse(Issue.TERMINEE, resultat=resultat, faits=faits, controles=controles)
+        if ordre.type_passe is not TypePasse.PLANIFICATION:
+            fin = evenement_de_fin(issue, ordre.session_numero, ordre.type_passe, ordre.agent, ())
+            self._motifs_rejet = motifs_de_rejet(fin, ordre.session_numero)
+            if ordre.type_passe is TypePasse.RECETTE:
+                # RG-10 ne rejette pas un verdict : un élément non publié est signalé.
+                absents = set(resultat.compte_rendu.non_verifie) - set(faits.non_verifies_pr)
+                self._motifs_rejet += tuple(
+                    f"« non vérifié » non publié dans la PR : {e}" for e in sorted(absents)
+                )
         await self._clore(entree, resultat.compte_rendu.etat.value, resultat, None)
-        return IssuePasse(Issue.TERMINEE, resultat=resultat, faits=faits, controles=controles)
+        return issue
+
+    async def _attendre_ci(self, entree: EntreePasse) -> None:
+        """Attend la fin de la CI de la branche avant de juger la passe (minuterie durable).
+
+        Un agent réel rend la main dès sa dernière poussée : la CI tourne encore, et ni son
+        résultat ni l'artefact des tests n'existent. Attente bornée ; ensuite les faits sont
+        lus tels quels et le motif de rejet dit que la CI n'a pas fini.
+        """
+        reglages, ordre = entree.reglages, entree.ordre
+        debut = workflow.now()
+        while True:
+            ci = await workflow.execute_activity(
+                "ci_branche",
+                RefBranche(ordre.depot, ordre.branche),
+                result_type=LectureCI,
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
+            )
+            if ci.etat is EtatCI.EN_COURS:
+                limite = reglages.attente_ci_max
+            elif ci.etat is EtatCI.ABSENTE:
+                limite = reglages.demarrage_ci_max
+            else:
+                return
+            restant = debut + limite - workflow.now()
+            if restant <= timedelta(0):
+                return
+            await workflow.sleep(min(reglages.intervalle_ci, restant))
 
     async def _suivre(self, poignee: PoigneePasse, entree: EntreePasse) -> EtatPasse | None:
         """Observe la passe jusqu'à sa fin ; `None` si le délai maximal est dépassé."""
@@ -469,6 +551,7 @@ class PasseWorkflow:
                     if resultat is not None and resultat.quota_epuise is not None
                     else None
                 ),
+                motifs_rejet=self._motifs_rejet,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,

@@ -90,6 +90,15 @@ Décision : `memoire_depassee` est vrai si `OOMKilled` est vrai, **ou** si le co
 
 Limites : un agent qui tue lui-même son processus principal par SIGKILL est compté en dépassement de mémoire (sans conséquence de sécurité : la passe échoue dans les deux cas) ; une victime OOM autre que le processus principal (sous-processus de l'agent) ne donne pas 137 et n'est signalée que si Docker a reçu l'événement OOM.
 
+### 9. Registres de paquets et résultat de la CI (correction transverse « passe 4 du pilote », D-P4-6)
+
+Constat : aucune passe ne recevait de registre de paquets. La spécification (§ 3.2) les prévoit pourtant (« GitHub et les registres de paquets autorisés »), mais rien ne renseignait `domaines_reseau`. Un agent ne pouvait donc installer aucune dépendance, ni lancer les tests qu'on lui demande.
+
+- **Élargissement retenu** : `pypi.org` et `files.pythonhosted.org`, pour les passes de session (développement, recette, correction, mise à jour). La planification, qui n'exécute rien, ne les reçoit pas. Réglage : `CADENCE_PASSES_DOMAINES_PAQUETS` (vide : aucun).
+- **Risque** : ces deux hôtes servent l'index et les fichiers ; la publication passe par un autre hôte (`upload.pypi.org`), qui reste refusé. Aucun secret n'est posé vers eux. Reste le risque d'un paquet malveillant : il s'exécute dans le bac à sable, sans vraie valeur de secret, et les dépendances ajoutées sont contrôlées après la passe (osv-scanner, ADR 0013).
+- **Non retenu** : `registry.npmjs.org`, qui reçoit aussi les publications sur le même hôte. Un projet JavaScript l'ajoute par le réglage, en connaissance de cause.
+- **Résultat de la CI** : l'état des contrôles d'un commit se lit par `api.github.com` (`/commits/{sha}/check-runs`), déjà autorisé, et le prompt de session donne l'adresse. Les journaux des jobs et les artefacts sont servis par un hôte de stockage partagé, où un tiers peut aussi écrire : ils restent refusés. L'Orchestrateur, lui, lit l'artefact `junit` et transmet les contrôles en échec à la passe suivante.
+
 ## Mécanismes écrits à la main (règle « Ne pas réinventer »)
 
 | Mécanisme | Brique envisagée | Pourquoi |

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
 import { TableauFiltrable, type Colonne } from "@/composants/metier/tableau-filtrable";
-import { DateRelative, Montant } from "@/composants/metier/valeurs";
+import { DateRelative, Depense } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
   DropdownMenu,
@@ -153,6 +153,11 @@ function BarreFiltres({
   );
 }
 
+/** Consommation de l'événement sous la forme attendue par `Depense`. */
+function consommations(e: Evenement) {
+  return e.consommation ? [e.consommation] : [];
+}
+
 export function EcranJournal() {
   const recherche = useSearch({ from: "/_app/journal" });
   const navigate = useNavigate({ from: "/journal" });
@@ -213,7 +218,7 @@ export function EcranJournal() {
         e.cout_eur === null ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <Montant eur={e.cout_eur} />
+          <Depense eur={e.cout_eur} consommations={consommations(e)} />
         ),
       tri: (e) => e.cout_eur ?? 0,
       className: "text-right",
@@ -312,7 +317,7 @@ export function EcranJournal() {
                   {e.cout_eur !== null ? (
                     <>
                       {" "}
-                      · <Montant eur={e.cout_eur} />
+                      · <Depense eur={e.cout_eur} consommations={consommations(e)} />
                     </>
                   ) : null}
                 </p>

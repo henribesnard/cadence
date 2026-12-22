@@ -114,21 +114,44 @@ def non_verifies_listes(compte_rendu: Iterable[str], pr: Iterable[str]) -> bool:
     return set(compte_rendu) <= set(pr)
 
 
-def verifications_passe_ok(faits: PasseTerminee, numero: str) -> bool:
-    """Vérifications de l'Orchestrateur en fin de passe (`spec` § 2.5, 3.5).
+def motifs_non_conformite(faits: PasseTerminee, numero: str) -> tuple[str, ...]:
+    """Tout ce qui fait rejeter une passe terminée, en français (vide : passe conforme).
 
-    Comprend les contrôles après passe (session 16) : aucun en échec, aucune alerte Sécurité.
+    Vérifications de l'Orchestrateur en fin de passe (`spec` § 2.5, 3.5), contrôles après
+    passe compris (session 16). Un rejet n'est jamais muet (défaut D-P4-3 du pilote réel) :
+    ces motifs vont au journal, sur la fiche et dans le prompt de la passe suivante.
     """
-    return (
-        not faits.controles_en_echec
-        and faits.alerte_securite is None
-        and faits.pr_presente
-        and faits.rapport_present
-        and faits.ci_verte
-        and aucun_fichier_interdit(faits.fichiers_modifies, numero)
-        and nb_tests_non_diminue(faits.nb_tests_avant, faits.nb_tests_apres)
-        and non_verifies_listes(faits.non_verifies_compte_rendu, faits.non_verifies_pr)
-    )
+    motifs: list[str] = []
+    if faits.alerte_securite is not None:
+        motifs.append(f"alerte de sécurité : {faits.alerte_securite}")
+    if faits.controles_en_echec:
+        motifs.extend(
+            faits.motifs_controles
+            or (f"contrôle après passe en échec : {nom}" for nom in faits.controles_en_echec)
+        )
+    if not faits.pr_presente:
+        motifs.append("aucune pull request ouverte sur la branche de la session")
+    if not faits.rapport_present:
+        motifs.append(f"rapport de la session absent de la PR (`rapports/{numero}-….md`)")
+    if not faits.ci_verte:
+        motifs.append(f"la CI de la branche n'est pas verte : {faits.detail_ci or 'voir la PR'}")
+    interdits = fichiers_interdits(faits.fichiers_modifies, numero)
+    if interdits:
+        motifs.append(f"RG-09 : fichiers interdits modifiés : {', '.join(interdits)}")
+    if not nb_tests_non_diminue(faits.nb_tests_avant, faits.nb_tests_apres):
+        motifs.append(f"RG-08 : {faits.nb_tests_avant} test(s) avant, {faits.nb_tests_apres} après")
+    if not non_verifies_listes(faits.non_verifies_compte_rendu, faits.non_verifies_pr):
+        absents = sorted(set(faits.non_verifies_compte_rendu) - set(faits.non_verifies_pr))
+        motifs.append(
+            "RG-10 : éléments « non vérifié » du compte rendu absents de la PR : "
+            + " ; ".join(absents)
+        )
+    return tuple(motifs)
+
+
+def verifications_passe_ok(faits: PasseTerminee, numero: str) -> bool:
+    """La passe terminée est conforme : aucun motif de rejet."""
+    return not motifs_non_conformite(faits, numero)
 
 
 # --- RG-02, RG-03 : validité d'une recette -----------------------------------------
@@ -179,3 +202,17 @@ def conditions_fusion_reunies(faits: ConditionsFusionEvaluees) -> bool:
         and faits.rapports_presents
         and not faits.conflit
     )
+
+
+def motifs_attente_fusion(faits: ConditionsFusionEvaluees) -> tuple[str, ...]:
+    """Pourquoi la fusion attend (RG-04), en français ; vide si les conditions sont réunies."""
+    motifs: list[str] = []
+    if not faits.ci_verte:
+        motifs.append(f"la CI de la PR n'est pas verte ({faits.detail_ci or 'voir la PR'})")
+    if not faits.verdict_sur_dernier_commit_de_code:
+        motifs.append("du code a été poussé après le verdict de recette")
+    if not faits.rapports_presents:
+        motifs.append("un rapport de la session (développement ou recette) manque dans la PR")
+    if faits.conflit:
+        motifs.append("la PR est en conflit avec `main`")
+    return tuple(motifs)

@@ -66,6 +66,14 @@ function ResultatPasse({ passe }: { passe: Passe }) {
       </span>
     );
   }
+  if (passe.motifs_rejet && passe.motifs_rejet.length > 0) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-etat-alerte-texte">
+        <CircleX aria-hidden="true" className="size-3.5" />
+        Rejetée
+      </span>
+    );
+  }
   if (passe.type === "PLANIFICATION") {
     // Le planificateur écrit sur la branche du plan : sa PR [PLAN] a son propre état.
     return (
@@ -97,6 +105,8 @@ export function CartePasse({
   // Adaptateur publié par l'API pour la passe (R9) ; à défaut, celui de l'agent du catalogue.
   const libelle = libelleAdaptateur(passe.adaptateur) || agent?.libelle;
   const abonnement = passe.consommation !== null && passe.consommation !== undefined;
+  // Une passe en échec dit déjà son motif : ne pas le répéter.
+  const motifs = (passe.motifs_rejet ?? []).filter((m) => m !== passe.motif_echec);
   return (
     <article
       aria-label={`${LIBELLES_TYPE_PASSE[passe.type]}, passe ${passe.numero}`}
@@ -164,6 +174,16 @@ export function CartePasse({
       {passe.motif_echec ? (
         <p className="mt-2 text-xs text-etat-critique-texte">{passe.motif_echec}</p>
       ) : null}
+      {motifs.length > 0 ? (
+        <div className="mt-2 text-xs text-etat-alerte-texte">
+          <p className="font-medium">Rejetée par les vérifications de fin de passe :</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 break-words">
+            {motifs.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {passe.jetons_entree !== null && passe.jetons_sortie !== null ? (
         <p className="sr-only">
           {formaterNombre(passe.jetons_entree)} jetons en entrée,{" "}
@@ -196,7 +216,9 @@ export function FrisePasses({ passes, agents }: { passes: Passe[]; agents: Agent
               "absolute top-4 left-1.5 size-2.5 -translate-x-1/2 rounded-full ring-4 ring-background",
               p.etat === "EN_COURS"
                 ? "animate-pulsation-lente bg-etat-actif"
-                : p.verdict?.valeur === "REFUSEE" || p.etat === "ECHEC"
+                : p.verdict?.valeur === "REFUSEE" ||
+                    p.etat === "ECHEC" ||
+                    (p.motifs_rejet ?? []).length > 0
                   ? "bg-etat-alerte"
                   : "bg-etat-succes",
             )}

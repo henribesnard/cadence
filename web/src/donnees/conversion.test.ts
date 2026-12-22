@@ -16,6 +16,7 @@ import {
   versEvenement,
   versNombre,
   versNotifications,
+  totalConsommations,
   versPasse,
   versProjet,
   versSession,
@@ -622,5 +623,70 @@ describe("erreurs de l'API (réserve R4 de S-13)", () => {
     expect(
       estInjoignable(new ErreurApi("Le coffre des secrets n'est pas configuré", 503, true)),
     ).toBe(false);
+  });
+});
+
+describe("passe rejetée et consommation d'un abonnement (passe 4 du pilote réel)", () => {
+  it("reprend les motifs de rejet publiés par l'API", () => {
+    expect(versPasse({ ...passe, motifs_rejet: ["RG-08 : 3 avant, 2 après"] }, "01")).toMatchObject(
+      { motifs_rejet: ["RG-08 : 3 avant, 2 après"] },
+    );
+  });
+
+  it("raconte le rejet dans le journal, avec son motif", () => {
+    const rejet = { etat: "TERMINEE", motifs_rejet: ["RG-10 : x absent.", "CI rouge."] };
+    expect(resumerEvenement("passe.terminee", rejet, "01")).toBe(
+      "Passe terminée mais rejetée par les vérifications (session 01) : RG-10 : x absent. ; CI rouge.",
+    );
+    expect(
+      resumerEvenement(
+        "passe.terminee",
+        { etat: "ECHEC", motif_echec: "Délai dépassé.", motifs_rejet: ["Délai dépassé."] },
+        "01",
+      ),
+    ).toBe("Passe en échec (session 01) : Délai dépassé.");
+    expect(resumerEvenement("passe.terminee", { etat: "ECHEC" }, "01")).toBe(
+      "Passe en échec (session 01).",
+    );
+    expect(resumerEvenement("passe.terminee", { etat: "TERMINEE", motifs_rejet: [] }, "01")).toBe(
+      "Passe terminée (session 01).",
+    );
+  });
+
+  it("additionne la consommation par unité, sans la mêler aux euros", () => {
+    expect(
+      totalConsommations([
+        { consommation: "0.4553", unite_consommation: "usd_cli" },
+        { consommation: null, unite_consommation: null },
+        { consommation: "0.25", unite_consommation: "usd_cli" },
+        { consommation: "3", unite_consommation: "requetes" },
+      ]).map((c) => ({ ...c, valeur: Number(c.valeur.toFixed(4)) })),
+    ).toEqual([
+      { unite: "usd_cli", valeur: 0.7053 },
+      { unite: "requetes", valeur: 3 },
+    ]);
+  });
+
+  it("porte la consommation de l'événement", () => {
+    const lu = (donnees: Record<string, unknown>) =>
+      versEvenement(
+        {
+          id: "1",
+          type: "passe.terminee",
+          acteur: "orchestrateur",
+          cree_le: "2026-12-21T16:59:00Z",
+          session_id: null,
+          passe_id: null,
+          projet_id: "p",
+          donnees,
+          curseur: "1",
+        },
+        () => null,
+      );
+    expect(lu({ cout_eur: "0", consommation: "0.79", unite: "usd_cli" }).consommation).toEqual({
+      valeur: 0.79,
+      unite: "usd_cli",
+    });
+    expect(lu({ cout_eur: "0.4" }).consommation).toBeNull();
   });
 });

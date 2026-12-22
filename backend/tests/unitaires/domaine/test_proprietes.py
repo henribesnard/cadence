@@ -30,6 +30,7 @@ from cadence.domaine.etats.evenements import (
     PasseEchouee,
     PasseTerminee,
     ReponseHumaine,
+    VerdictPerime,
     VerdictRendu,
 )
 from cadence.domaine.etats.modele import (
@@ -101,6 +102,7 @@ PAR_TYPE: dict[type, st.SearchStrategy[Evenement]] = {
     ConditionsFusionEvaluees: st.builds(
         ConditionsFusionEvaluees, SOUVENT_VRAI, SOUVENT_VRAI, SOUVENT_VRAI, SOUVENT_FAUX
     ),
+    VerdictPerime: st.builds(VerdictPerime),
     ReponseHumaine: st.builds(ReponseHumaine, SOUVENT_VRAI),
     BlocageDemande: st.builds(BlocageDemande, st.just("spec")),
     AucunModele: st.builds(AucunModele, st.just("aucun candidat")),

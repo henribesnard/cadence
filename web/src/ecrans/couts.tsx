@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { JaugeBudget } from "@/composants/metier/jauges";
-import { Montant } from "@/composants/metier/valeurs";
+import { Depense, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useCouts, useProjet, useSessions } from "@/donnees/requetes";
 import { formaterEuros, formaterJour } from "@/lib/format";
@@ -212,7 +212,11 @@ export function EcranCouts() {
                 >
                   {s.nom}
                 </Link>
-                <Montant eur={s.cout_eur} className="font-semibold" />
+                <Depense
+                  eur={s.cout_eur}
+                  consommations={s.consommations}
+                  className="font-semibold"
+                />
               </li>
             ))}
           </ol>

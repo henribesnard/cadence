@@ -14,6 +14,7 @@ import { EtatErreur, EtatVide } from "./etats-ecran";
 import { BarreAvancement, JaugeBudget } from "./jauges";
 import { CartePasse } from "./passes";
 import { TableauFiltrable } from "./tableau-filtrable";
+import { Depense } from "./valeurs";
 
 const jeu = creerJeu("nominal");
 const escalade = jeu.escalades.find((e) => e.id === "es-paiement")!;
@@ -190,6 +191,49 @@ describe("CartePasse", () => {
     expect(screen.getByText("41 min")).toBeInTheDocument();
     expect(screen.getByText(/^1,90\s€$/)).toBeInTheDocument();
     expect(screen.getByText("Recette refusée : 2 défauts bloquants")).toBeInTheDocument();
+  });
+
+  it("dit pourquoi une passe terminée a été rejetée (D-P4-3)", async () => {
+    const passe = {
+      ...jeu.passes.find((p) => p.session_numero === "08" && p.type === "DEVELOPPEMENT")!,
+      motifs_rejet: ["RG-08 : 3 test(s) avant, 2 après"],
+    };
+    await rendre(
+      <div data-testid="racine-test">
+        <CartePasse passe={passe} agent={undefined} />
+      </div>,
+    );
+    expect(screen.getByText("Rejetée")).toBeInTheDocument();
+    expect(screen.queryByText("PR prête")).not.toBeInTheDocument();
+    expect(screen.getByText("RG-08 : 3 test(s) avant, 2 après")).toBeInTheDocument();
+  });
+});
+
+describe("Depense", () => {
+  const abonnement = [{ valeur: 0.4553, unite: "usd_cli" }];
+
+  it("affiche la consommation d'un abonnement au lieu de 0,00 € (I11, V4)", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <Depense eur={0} consommations={abonnement} />
+      </div>,
+    );
+    expect(screen.getByTestId("racine-test")).toHaveTextContent(
+      /^0,46\s\$ indicatifs \(abonnement\)$/,
+    );
+  });
+
+  it("garde les euros à part, et seuls sans abonnement", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <Depense eur={1.5} consommations={abonnement} />
+        <p>
+          <Depense eur={0} consommations={[]} />
+        </p>
+      </div>,
+    );
+    expect(screen.getByText(/^1,50\s€ \+/)).toBeInTheDocument();
+    expect(screen.getByText(/^0,00\s€$/)).toBeInTheDocument();
   });
 });
 

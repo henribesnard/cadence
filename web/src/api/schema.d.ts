@@ -1367,6 +1367,11 @@ export interface components {
       modele: string | null;
       /** Motif Echec */
       motif_echec: string | null;
+      /**
+       * Motifs Rejet
+       * @description Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et règles de fin de passe) ; vide si la passe est conforme.
+       */
+      motifs_rejet?: string[];
       /** Numero */
       numero: number;
       /**
@@ -1429,6 +1434,11 @@ export interface components {
       modele: string | null;
       /** Motif Echec */
       motif_echec: string | null;
+      /**
+       * Motifs Rejet
+       * @description Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et règles de fin de passe) ; vide si la passe est conforme.
+       */
+      motifs_rejet?: string[];
       /** Numero */
       numero: number;
       /** Type */

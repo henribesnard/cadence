@@ -358,6 +358,11 @@ class PasseLue(Lecture):
     fin: datetime | None
     cout_eur: Decimal | None
     motif_echec: str | None
+    motifs_rejet: list[str] = Field(
+        default_factory=list,
+        description="Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et "
+        "règles de fin de passe) ; vide si la passe est conforme.",
+    )
     verdict: VerdictLu | None = None
     agent_id: uuid.UUID | None = Field(
         default=None, description="Entrée du catalogue des modèles qui a mené la passe."

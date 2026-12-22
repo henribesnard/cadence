@@ -52,6 +52,10 @@ class PasseTerminee:
     """Passe de mise à jour seulement : du code a changé au-delà de la résolution du conflit."""
     controles_en_echec: tuple[str, ...] = ()
     """Contrôles après passe en échec (`spec` § 3.5) : la passe n'est pas conforme."""
+    motifs_controles: tuple[str, ...] = ()
+    """Motif de chaque contrôle en échec, dans le même ordre (journal, prompt suivant)."""
+    detail_ci: str = ""
+    """État de la CI quand elle n'est pas verte (jobs en échec, encore en cours, absente)."""
     alerte_securite: str | None = None
     """Secret détecté ou vulnérabilité critique : escalade Sécurité (`spec` § 2.6, 3.7)."""
 
@@ -87,6 +91,15 @@ class ConditionsFusionEvaluees:
     verdict_sur_dernier_commit_de_code: bool
     rapports_presents: bool
     conflit: bool
+    detail_ci: str = ""
+
+
+@dataclass(frozen=True)
+class VerdictPerime:
+    """Du code a été poussé après le verdict : la fusion attendrait sans fin (RG-04).
+
+    Émis par le pilotage après un délai : une nouvelle recette est nécessaire.
+    """
 
 
 @dataclass(frozen=True)
@@ -128,6 +141,7 @@ Evenement = (
     | DelaiDepasse
     | VerdictRendu
     | ConditionsFusionEvaluees
+    | VerdictPerime
     | ReponseHumaine
     | BlocageDemande
     | AucunModele
