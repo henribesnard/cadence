@@ -133,7 +133,7 @@ test.describe("R8 : aucun modèle disponible", () => {
       .locator("..")
       .locator("..");
     await expect(bloc).toContainText("Aucun modèle disponible");
-    await expect(bloc).toContainText("tous les modèles sont exclus ou inadaptés");
+    await expect(bloc).toContainText("Tous les modèles sont exclus ou inadaptés.");
     await expect(bloc).not.toContainText("modele-precedent-e2e");
     await capturer(page, "67-aucun-modele-disponible");
 

@@ -337,8 +337,10 @@ export function ContenuFicheSession({
                 <CircleSlash aria-hidden="true" className="size-4" />
                 Aucun modèle disponible
               </p>
-              {choix.raison ? (
-                <p className="mt-0.5 text-sm text-muted-foreground">{choix.raison}</p>
+              {raisonSansTitre(choix.raison) ? (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {raisonSansTitre(choix.raison)}
+                </p>
               ) : null}
               <p className="mt-0.5 text-sm text-muted-foreground">
                 La session est bloquée : votre décision est attendue dans l&apos;escalade (accès à
@@ -542,4 +544,10 @@ export function EcranFicheSession() {
       }}
     />
   );
+}
+
+/** Raison d'un choix sans candidat, sans répéter le titre « Aucun modèle disponible ». */
+function raisonSansTitre(raison: string): string {
+  const reste = raison.replace(/^Aucun modèle disponible\s*:\s*/, "").trim();
+  return reste.charAt(0).toUpperCase() + reste.slice(1);
 }
