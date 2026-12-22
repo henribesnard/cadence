@@ -38,6 +38,7 @@ from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_planification, id_projet
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     BilanProjet,
     DecisionConsignee,
     EntreePlanification,
@@ -202,9 +203,11 @@ class Banc:
         projet_id: uuid.UUID,
         organisation_id: uuid.UUID,
         reglages: Reglages = REGLAGES_ESSAI,
+        adaptateur: str = ADAPTATEUR_SIMULE,
         **options: Any,
     ) -> WorkflowHandle[PlanificationWorkflow, PlanApprouveResultat | None]:
-        """Démarre la planification du projet (session 22) sur le faux dépôt du banc."""
+        """Démarre la planification du projet (session 22) sur le faux dépôt du banc, avec
+        les agents simulés sauf mention contraire (choix explicite d'un banc d'essai)."""
         return await self.client.start_workflow(
             PlanificationWorkflow.run,
             EntreePlanification(
@@ -212,6 +215,7 @@ class Banc:
                 organisation_id=organisation_id,
                 depot=self.depot.nom,
                 projet_nom="Carnet de notes",
+                adaptateur=adaptateur,
                 reglages=reglages,
                 **options,
             ),
@@ -224,14 +228,17 @@ class Banc:
         projet_id: uuid.UUID,
         organisation_id: uuid.UUID,
         reglages: Reglages = REGLAGES_ESSAI,
+        adaptateur: str = ADAPTATEUR_SIMULE,
         **options: Any,
     ) -> WorkflowHandle[ProjetWorkflow, BilanProjet]:
+        """Démarre le pilotage du projet, avec les agents simulés sauf mention contraire."""
         return await self.client.start_workflow(
             ProjetWorkflow.run,
             EntreeProjet(
                 projet_id=projet_id,
                 organisation_id=organisation_id,
                 depot=self.depot.nom,
+                adaptateur=adaptateur,
                 reglages=reglages,
                 **options,
             ),

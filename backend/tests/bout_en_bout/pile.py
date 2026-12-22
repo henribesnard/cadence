@@ -67,7 +67,13 @@ from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessio
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Utilisateur
 from cadence.pilotage.activites_escalade import ParametresCourriel
-from cadence.pilotage.types import EntreePlanification, EntreeProjet, Reglages
+from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
+    CATALOGUE_ORGANISATION,
+    EntreePlanification,
+    EntreeProjet,
+    Reglages,
+)
 from cadence.pilotage.worker import (
     activites_du_pilotage,
     creer_worker,
@@ -152,16 +158,24 @@ def base_neuve(nom: str | None = None) -> Iterator[str]:
 
 
 class PiloteBoutEnBout(PiloteTemporal):
-    """`PiloteTemporal` de production ; seules les durées du pilotage sont raccourcies."""
+    """`PiloteTemporal` de production ; seules les durées du pilotage sont raccourcies, et
+    les agents sont, **explicitement**, les agents simulés (l'API transmet le catalogue de
+    l'organisation, vide dans ces scénarios)."""
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
+        assert entree.adaptateur == CATALOGUE_ORGANISATION  # contrat de l'API
         return await super().demarrer_planification(
-            dataclasses.replace(entree, reglages=REGLAGES_BOUT_EN_BOUT)
+            dataclasses.replace(
+                entree, reglages=REGLAGES_BOUT_EN_BOUT, adaptateur=ADAPTATEUR_SIMULE
+            )
         )
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
+        assert entree.adaptateur == CATALOGUE_ORGANISATION  # contrat de l'API
         return await super().demarrer_projet(
-            dataclasses.replace(entree, reglages=REGLAGES_BOUT_EN_BOUT)
+            dataclasses.replace(
+                entree, reglages=REGLAGES_BOUT_EN_BOUT, adaptateur=ADAPTATEUR_SIMULE
+            )
         )
 
 

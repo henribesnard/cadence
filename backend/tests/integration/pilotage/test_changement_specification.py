@@ -41,6 +41,7 @@ from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.planification import PlanificationWorkflow, signaler_specification
 from cadence.pilotage.regles import id_planification
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     DemandeApprobation,
     EntreePlanification,
     PlanApprouveResultat,
@@ -147,6 +148,7 @@ async def nouvelle_specification(
             organisation_id=organisation,
             depot=banc.depot.nom,
             projet_nom="Carnet de notes",
+            adaptateur=ADAPTATEUR_SIMULE,
             parallelisme_max=0,
         ),
         version,

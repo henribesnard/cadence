@@ -32,6 +32,14 @@ from cadence.github.faits import FaitsFusion, FaitsPasse
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 ACTEUR_PORTEUR = "porteur"
 
+ADAPTATEUR_SIMULE = "simule"
+"""Source des agents « catalogue simulé » (`spec` § 3.5 : agent `simule`, réservé aux tests).
+Seuls les essais et la démonstration la choisissent, et toujours explicitement."""
+CATALOGUE_ORGANISATION = "catalogue"
+"""Source des agents en production : le catalogue de l'organisation (table `agent`,
+ADR 0018) ; l'adaptateur de chaque passe est celui du modèle choisi. C'est la valeur que
+l'API et les webhooks transmettent (correction transverse « adaptateur de l'API »)."""
+
 
 @dataclass(frozen=True)
 class Reglages:
@@ -106,7 +114,9 @@ class EntreeProjet:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
     depot: str
-    adaptateur: str = "simule"
+    adaptateur: str
+    """Source des agents, sans valeur par défaut : `CATALOGUE_ORGANISATION` en production,
+    `ADAPTATEUR_SIMULE` pour les essais et la démonstration (jamais par omission)."""
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
     reglages: Reglages = field(default_factory=Reglages)
@@ -169,7 +179,8 @@ class EntreeSession:
     numero: str
     nom: str
     depot: str
-    adaptateur: str = "simule"
+    adaptateur: str
+    """Source des agents, reçue de `EntreeProjet.adaptateur`."""
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
     reglages: Reglages = field(default_factory=Reglages)
     projet_workflow_id: str | None = None
@@ -352,7 +363,8 @@ class EntreePasse:
     organisation_id: uuid.UUID
     numero_passe: int
     ordre: OrdreDePasse
-    adaptateur: str = "simule"
+    adaptateur: str
+    """Adaptateur qui mène la passe : celui du modèle choisi."""
     reglages: Reglages = field(default_factory=Reglages)
     plafond_passe_eur: Decimal | None = None
     """Plafond propre de la passe (`spec` § 4.4) : au-delà, elle est arrêtée et en échec."""
@@ -578,7 +590,8 @@ class CloturePasse:
     motif_echec: str | None = None
     cout_id: uuid.UUID | None = None
     """Identifiant de la ligne `cout` de la passe (écriture idempotente)."""
-    adaptateur: str = "simule"
+    adaptateur: str = field(kw_only=True)
+    """Adaptateur qui a mené la passe (obligatoire, sans valeur par défaut)."""
     cout_eur: Decimal | None = None
     """Coût dépensé quand la passe est arrêtée sans résultat (plafond de passe dépassé)."""
     mesure: MesurePasserelle | None = None
@@ -628,8 +641,9 @@ class LectureBudget:
     maintenant: datetime
     fuseau: str
     previsions: tuple[Prevision, ...] = ()
-    adaptateur_projet: str = "simule"
-    """Catalogue de la sélection : agents simulés (`simule`) ou catalogue de l'organisation."""
+    adaptateur_projet: str = field(kw_only=True)
+    """Catalogue de la sélection : agents simulés (`ADAPTATEUR_SIMULE`) ou catalogue de
+    l'organisation (`CATALOGUE_ORGANISATION`) ; obligatoire, sans valeur par défaut."""
 
 
 @dataclass(frozen=True)
@@ -726,7 +740,8 @@ class EntreePlanification:
     organisation_id: uuid.UUID
     depot: str
     projet_nom: str
-    adaptateur: str = "simule"
+    adaptateur: str
+    """Source des agents, sans valeur par défaut (voir `EntreeProjet.adaptateur`)."""
     reglages: Reglages = field(default_factory=Reglages)
     parallelisme_max: int = PARALLELISME_MAX_DEFAUT
     recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
@@ -866,6 +881,8 @@ class LectureApprobation:
 __all__ = [
     "ACTEUR_ORCHESTRATEUR",
     "ACTEUR_PORTEUR",
+    "ADAPTATEUR_SIMULE",
+    "CATALOGUE_ORGANISATION",
     "AlerteBudget",
     "AnnulationEscalade",
     "BilanProjet",
@@ -935,9 +952,9 @@ class DemandeSelection:
     type_passe: TypePasse
     instant: datetime
     fuseau: str = "Europe/Paris"
-    adaptateur_projet: str = "simule"
-    """`simule` : catalogue des agents simulés (tests, démonstration) ; sinon le catalogue
-    de l'organisation (table `agent`)."""
+    adaptateur_projet: str = field(kw_only=True)
+    """`ADAPTATEUR_SIMULE` : catalogue des agents simulés (tests, démonstration) ; sinon le
+    catalogue de l'organisation (table `agent`). Obligatoire, sans valeur par défaut."""
     contexte: ContexteChoix = field(default_factory=ContexteChoix)
 
 

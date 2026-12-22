@@ -48,7 +48,12 @@ from cadence.persistance.modeles import (
 from cadence.pilotage.escalade import RecapitulatifWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_projet, id_recapitulatif
-from cadence.pilotage.types import BilanProjet, EntreeProjet
+from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
+    CATALOGUE_ORGANISATION,
+    BilanProjet,
+    EntreeProjet,
+)
 from integration.conftest import environnement_integration
 
 DELAI_MAX = 60.0
@@ -56,10 +61,15 @@ UNE_SESSION = [SessionJouet("01", "Socle", fichiers=("src/**",))]
 
 
 class PiloteEssai(PiloteTemporal):
-    """Comme en production, avec les durées d'essai (observation instantanée des passes)."""
+    """Comme en production, avec les durées d'essai (observation instantanée des passes) et,
+    explicitement, les agents simulés : l'API transmet le catalogue de l'organisation, vide
+    dans ces essais (le cas du catalogue réel est couvert par `test_adaptateur_api.py`)."""
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
-        return await super().demarrer_projet(dataclasses.replace(entree, reglages=REGLAGES_ESSAI))
+        assert entree.adaptateur == CATALOGUE_ORGANISATION
+        return await super().demarrer_projet(
+            dataclasses.replace(entree, reglages=REGLAGES_ESSAI, adaptateur=ADAPTATEUR_SIMULE)
+        )
 
 
 async def attendre(condition: object, delai: float = DELAI_MAX) -> None:

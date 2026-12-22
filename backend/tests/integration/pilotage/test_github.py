@@ -46,7 +46,13 @@ from cadence.pilotage.github import (
     recevoir_livraison,
 )
 from cadence.pilotage.regles import id_escalade, id_planification, id_session
-from cadence.pilotage.types import DemandeApprobation, EcritureJournalDepot, ReponseEscalade
+from cadence.pilotage.types import (
+    CATALOGUE_ORGANISATION,
+    DemandeApprobation,
+    EcritureJournalDepot,
+    EntreePlanification,
+    ReponseEscalade,
+)
 
 SECRET = "secret-webhook-de-test"  # noqa: S105 (valeur factice)
 B = "session/03-module"
@@ -357,6 +363,30 @@ async def test_poussee_de_la_specification_signale_la_planification(banc: BancGi
     assert recues == [2, 2]
     assert await specifications(banc) == [(1, "b" * 40), (2, "c" * 40)]
     assert await types_evenements(banc) == ["specification.detectee"] * 3
+
+
+async def test_poussee_de_la_specification_planifie_avec_le_catalogue(banc: BancGitHub) -> None:
+    """Correction transverse « adaptateur de l'API » : sans planification en cours, la
+    poussée démarre `PlanificationWorkflow` avec le catalogue de l'organisation, jamais avec
+    les agents simulés (l'entrée de démarrage est relue dans l'historique Temporal)."""
+    async with banc.fabrique() as bd, bd.begin():
+        projet = await bd.get(Projet, banc.projet_id)
+        assert projet is not None
+        await ProjetRepository(bd, projet.organisation_id).ajouter_plan(
+            Plan(projet_id=projet.id, version=1, etat="APPROUVE", approuve_par="porteur")
+        )
+    async with banc.worker():
+        await banc.livrer("push", poussee_main("d" * 40, "spec/a.md"), "c-1")
+        assert (await banc.bilan("c-1")).effet == "planification"
+    handle = banc.client.get_workflow_handle(id_planification(banc.projet_id))
+    historique = await handle.fetch_history()
+    debut = historique.events[0].workflow_execution_started_event_attributes
+    assert debut.workflow_type.name == "PlanificationWorkflow"
+    [entree] = await banc.client.data_converter.decode(debut.input.payloads, [EntreePlanification])
+    await handle.terminate("fin de l'essai")
+    assert isinstance(entree, EntreePlanification)
+    assert entree.adaptateur == CATALOGUE_ORGANISATION
+    assert entree.projet_id == banc.projet_id and entree.depot == banc.depot
 
 
 async def test_poussee_sans_liste_de_fichiers_compare_la_specification(

@@ -44,6 +44,7 @@ from cadence.pilotage.escalade import (
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_escalade, id_projet, id_session
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     DemandeEscalade,
     EntreeEscalade,
     EntreeProjet,
@@ -333,6 +334,7 @@ async def demarrer_avec_escalade(
             projet_id=projet_id,
             organisation_id=organisation,
             depot=banc.depot.nom,
+            adaptateur=ADAPTATEUR_SIMULE,
             reglages=REGLAGES_LENTS,
         ),
         id=id_projet(projet_id),

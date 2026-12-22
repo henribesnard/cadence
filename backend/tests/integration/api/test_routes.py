@@ -33,7 +33,7 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.persistance.repositories import JournalRepository, SessionRepository
-from cadence.pilotage.types import PlanApprouveResultat
+from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat
 from integration.api.conftest import Connexion
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
@@ -237,6 +237,8 @@ async def test_approuver_le_plan_demarre_le_pilotage(
     assert corps["pilotage_demarre"] is True
     [demarrage] = [a for a in pilote.appels if a[0] == "demarrage"]
     assert demarrage[1].projet_id == jeu.projet and demarrage[1].depot == "exemple/jouet"
+    # Catalogue de l'organisation, jamais les agents simulés (correction « adaptateur de l'API »).
+    assert demarrage[1].adaptateur == CATALOGUE_ORGANISATION
     # Plus de plan proposé : une seconde approbation est refusée.
     assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 409
     assert "humain.plan.approuve" in await _types_journal(fabrique, jeu.projet)
@@ -255,6 +257,7 @@ async def test_lancer_la_planification_exige_une_specification(
     assert reponse.status_code == 202 and reponse.json() == {"demarree": True}
     [(_, entree)] = [a for a in pilote.appels if a[0] == "planification"]
     assert entree.projet_id == jeu.projet and entree.projet_nom == "Projet jouet"
+    assert entree.adaptateur == CATALOGUE_ORGANISATION
     assert "humain.planification.lancee" in await _types_journal(fabrique, jeu.projet)
 
 

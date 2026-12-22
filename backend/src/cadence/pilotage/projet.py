@@ -506,7 +506,7 @@ class ProjetWorkflow:
                 workflow.now(),
                 entree.reglages.fuseau,
                 previsions,
-                entree.adaptateur,
+                adaptateur_projet=entree.adaptateur,
             ),
             result_type=EtatBudget,
             start_to_close_timeout=COURTE,
