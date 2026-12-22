@@ -214,6 +214,8 @@ async def test_isolation_entre_organisations(
 
 
 async def test_declarer_la_specification(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    # Lue par l'accueil du projet (I9) : `null` tant qu'aucune version n'est déclarée.
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["specification"] is None
     for version in (1, 2):
         reponse = await admin.post(
             f"/projets/{jeu.projet}/specification", json={"commit_sha": "a" * 40}
@@ -222,6 +224,8 @@ async def test_declarer_la_specification(admin: httpx.AsyncClient, jeu: Jeu) -> 
         assert reponse.json()["version"] == version
     refus = await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "zz"})
     assert refus.status_code == 422
+    lue = (await admin.get(f"/projets/{jeu.projet}")).json()["specification"]
+    assert (lue["version"], lue["commit_sha"], lue["chemin"]) == (2, "a" * 40, "spec/")
 
 
 async def test_approuver_le_plan_demarre_le_pilotage(

@@ -144,6 +144,37 @@ async def test_fournisseur_github_parcours_complet_et_etat_verifie() -> None:
         assert bon.json() == {"login": "porteur", "id": 1}
 
 
+async def test_fournisseur_github_motif_du_refus() -> None:
+    """I2 : l'écran de connexion distingue un état OAuth incohérent d'un refus sur GitHub."""
+    fournisseur = FournisseurGitHub(
+        "id",
+        "secret",
+        "https://github.test",
+        "https://api.github.test",
+        client_kwargs={"transport": httpx.MockTransport(_faux_github)},
+    )
+    requete_rappel: list[IdentiteRefusee] = []
+
+    async def rappel(request: Request) -> Response:
+        try:
+            await fournisseur.identite(request)
+        except IdentiteRefusee as refus:
+            requete_rappel.append(refus)
+        return JSONResponse({})
+
+    appli = Starlette(
+        routes=[Route("/rappel", rappel)],
+        middleware=[Middleware(SessionMiddleware, secret_key="x" * 32)],
+    )
+    transport = httpx.ASGITransport(app=appli)
+    async with httpx.AsyncClient(transport=transport, base_url="http://api.test") as client:
+        await client.get("/rappel")  # sans paramètre : aucun état en session
+        await client.get("/rappel", params={"code": "c", "state": "inconnu"})
+        await client.get("/rappel", params={"error": "access_denied"})
+        await client.get("/rappel", params={"error": "server_error"})
+    assert [r.code for r in requete_rappel] == ["etat", "etat", "refus", "github"]
+
+
 # --- Curseur et CSV -------------------------------------------------------------------------
 
 
