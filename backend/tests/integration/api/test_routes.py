@@ -13,7 +13,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
@@ -781,12 +781,23 @@ async def test_passe_de_planification_d_abonnement_en_echec_lisible(
     assert (lue["type"], lue["etat"], lue["cout_eur"]) == ("PLANIFICATION", "ECHEC", "0.0000")
     assert (lue["adaptateur"], lue["acces"]) == ("claude_code", "vibe")
     assert (lue["consommation"], lue["unite_consommation"]) == ("0.3551", "usd_cli")
+    assert lue["abonnement"] is True
     assert lue["motif_echec"].startswith("type de passe")
     reponse = await admin.get(f"/passes/{passe_id}")
     assert reponse.status_code == 200, reponse.text
     detail = reponse.json()
     assert detail["session_id"] is None and detail["plan_id"] == corps["id"]
     assert detail["agent_id"] is not None and detail["consommation"] == "0.3551"
+    # D-P5-2 : sans mesure ni accès retrouvé, la passe reste une passe d'abonnement, dont la
+    # consommation est absente, jamais 0.
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Cout)
+            .where(Cout.passe_id == passe_id)
+            .values(acces_id=None, quantite=None, unite=None)
+        )
+    lue = (await admin.get(f"/passes/{passe_id}")).json()
+    assert (lue["consommation"], lue["unite_consommation"], lue["abonnement"]) == (None, None, True)
 
 
 async def test_motifs_de_rejet_d_une_passe_terminee(

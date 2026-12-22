@@ -24,6 +24,8 @@ describe("consommation d'un abonnement", () => {
     [2, "usd_cli", "2,00 $ indicatifs"],
     [150320, "jetons", "150 320 jetons"],
     [3, "requetes", "3 requêtes"],
+    [1, "requete", "1 requête"],
+    [1, "requetes", "1 requête"],
     [null, null, "non mesurée"],
   ])("%s %s → %s", (valeur, unite, attendu) => {
     expect(formaterConsommationCourte(valeur, unite).replace(/\s/g, " ")).toBe(attendu);

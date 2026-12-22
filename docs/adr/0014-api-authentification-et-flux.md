@@ -38,7 +38,7 @@ Hors du livrable de la session et donc non exposés : `relancer` et `changer-age
 - **GitHub** : application OAuth GitHub, portée vide (seul `GET /user` est lu). Le client Starlette d'Authlib gère l'état `state` (protection CSRF du parcours), l'échange du code et l'appel de l'API. GitHub ne délivre pas, à notre connaissance, de jeton d’identité OIDC aux applications OAuth (`non vérifié` à la source pendant la session) : la spécification dit « OIDC », la connexion est OAuth 2.0 + lecture du profil. Passer à un fournisseur OIDC (avec `server_metadata_url` d'Authlib) ne toucherait que `FournisseurGitHub`.
 - **Liste blanche** : table `utilisateur` (login GitHub, rôle `ADMIN` ou `RELECTEUR`, catégories d'escalade du relecteur, `actif`). Un compte hors liste est refusé au rappel et tracé. Le compte est relu **à chaque requête** : le retirer coupe ses sessions ouvertes. Premier administrateur : `uv run cadence-utilisateur ajouter <login> --role ADMIN`.
 - **Second facteur** : TOTP RFC 6238 (pyotp, 6 chiffres, 30 s, fenêtre ± 1 pas). Le secret est généré à la première connexion, **chiffré par Fernet** (`cryptography`, clé `CADENCE_API_CLE_CHIFFREMENT`) avant d'être écrit en base ; il n'est jamais renvoyé ensuite. Un secret déjà enregistré ne peut pas être remplacé par l'utilisateur (un administrateur le réinitialise). Cinq codes faux en quinze minutes bloquent le compte pendant ce délai ; le compteur est **lu dans le journal d'audit** (aucune table de verrouillage écrite à la main). L'étape « second facteur » expire au bout de cinq minutes.
-- **Session courte** : cookie signé `cadence_session` (`SessionMiddleware` de Starlette, itsdangerous), `HttpOnly`, `SameSite=Lax` (le rappel de GitHub est une navigation de premier niveau), `Secure` par défaut, durée `CADENCE_API_DUREE_SESSION_MINUTES` (30 min). L'heure d'expiration est aussi dans le contenu signé et vérifiée à chaque requête. `SameSite=Lax` suffit contre la falsification de requête : toutes les actions sont des `POST`, `PUT` ou `PATCH`.
+- **Session courte** : cookie signé `cadence_session` (`SessionMiddleware` de Starlette, itsdangerous), `HttpOnly`, `SameSite=Lax` (le rappel de GitHub est une navigation de premier niveau), `Secure` par défaut, expiration après `CADENCE_API_DUREE_SESSION_MINUTES` d'inactivité (30 min) et `CADENCE_API_DUREE_SESSION_MAX_MINUTES` au plus après la connexion (12 h, § 9). L'heure d'expiration est aussi dans le contenu signé et vérifiée à chaque requête. `SameSite=Lax` suffit contre la falsification de requête : toutes les actions sont des `POST`, `PUT` ou `PATCH`.
 - **Rôles** : `ADMIN` pour toute action de pilotage et d'administration ; `RELECTEUR` lit tout et ne répond qu'aux escalades de ses catégories (§ 2.1). Un refus de rôle est tracé (`REFUSEE`).
 
 **Protégé par défaut** : `ROUTES_PUBLIQUES` (santé, webhook signé, étapes de connexion) est la seule exception ; un test paramétré parcourt **toutes** les routes de l'application assemblée et exige 401 sans session.
@@ -72,6 +72,17 @@ Filtres communs (types exacts ou préfixes `session.*`, session, acteur, périod
 ### 8. Une organisation par instance (version 1)
 
 `CADENCE_ORGANISATION_ID` fixe l'organisation servie ; toute lecture et écriture la filtre (dépôts existants). Le multi-organisation reste une suite (§ 3.3).
+
+### 9. Durée de la session : inactivité et maximum absolu — I12 du pilote réel
+
+Constat : la session expirait 30 minutes après la connexion, même en plein travail, et sans prévenir.
+
+- **Deux bornes.** 30 minutes sans activité ; 12 heures au plus depuis la connexion, quelle que soit l'activité. Une session volée ou oubliée reste donc bornée. La révocation (déconnexion, compte retiré) reste vérifiée à chaque requête.
+- **Référence.** NIST SP 800-63B révision 3, § 4.2.3 (niveau AAL2, atteint avec un second facteur) : nouvelle authentification au moins toutes les 12 heures et après 30 minutes d'inactivité. La révision 4, qui la remplace, est plus souple (§ 2.2.3 : 24 heures et 1 heure). On garde les valeurs les plus strictes. OWASP recommande aussi les deux délais ; ses valeurs exactes n'ont été lues que par résumé (`non vérifié`).
+- **Ce qui compte comme activité.** Une action de la personne (clic, frappe, défilement), signalée par `POST /auth/prolonger`, au plus une fois par dixième du délai. Les lectures automatiques de la page (flux SSE, sonde, relectures) **ne prolongent rien** : sinon un écran laissé ouvert ne se fermerait jamais.
+- **Annonce.** 2 minutes avant l'inactivité, avec un bouton « Rester connecté » (délai donné par le NIST, rév. 3 § 10.1) ; 10 minutes avant la durée maximale, pour finir une saisie. Les échéances sont comptées depuis l'heure du serveur.
+- **Cookies antérieurs.** Un cookie sans heure de connexion reste valable jusqu'à son terme et n'est pas prolongé : sa durée maximale serait inconnue.
+- **Ne pas réinventer.** `SessionMiddleware` (Starlette) signe et réémet le cookie dès que son contenu change : la prolongation s'appuie dessus, sans table ni magasin de sessions. Starlette ne connaît qu'un âge maximal du cookie, sans distinguer inactivité et durée absolue ; les quelques lignes qui bornent l'expiration restent donc à nous (`api/contexte.py`).
 
 ## Correction n° 1 (recette n° 1 refusée)
 

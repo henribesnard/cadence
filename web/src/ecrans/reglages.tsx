@@ -269,8 +269,9 @@ function NiveauInferieurProjet({ projet }: { projet: Projet }) {
             <strong className="font-semibold">
               Modèles de niveau inférieur acceptés pour tout le projet
             </strong>{" "}
-            par {accord.par ?? "le porteur"}, <DateRelative iso={accord.le} />. Quand aucun modèle
-            n'atteint le niveau exigé, Cadence prend le meilleur disponible sans vous le demander.
+            par {accord.par?.replace(/^humain:/, "") ?? "le porteur"},{" "}
+            <DateRelative iso={accord.le} />. Quand aucun modèle n'atteint le niveau exigé, Cadence
+            prend le meilleur disponible sans vous le demander.
           </p>
           <AlertDialog>
             <AlertDialogTrigger asChild>

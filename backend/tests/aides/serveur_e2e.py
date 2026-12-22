@@ -52,6 +52,7 @@ from typing import NoReturn
 
 import uvicorn
 from sqlalchemy import make_url, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from aides.api import application_de_test, configuration_api
@@ -226,7 +227,9 @@ async def transition(numero: str, vers: Etat) -> None:
         await moteur.dispose()
 
 
-async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> uuid.UUID:
+async def passe(
+    numero: str, type_passe: TypePasse, agent: str, modele: str, adaptateur: str = "simule"
+) -> uuid.UUID:
     """Ouvre une passe en cours (`passe.lancee`), comme l'activité du pilotage."""
     moteur = creer_moteur(_configuration())
     try:
@@ -245,6 +248,7 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
                 debut=datetime.now(UTC),
                 evenement_id=uuid7(),
                 modele=modele,
+                adaptateur=adaptateur,
             )
         )
         return passe_id
@@ -258,12 +262,26 @@ async def passe_close(
     modele: str,
     consommation: Decimal | None,
     motifs: tuple[str, ...],
+    adaptateur: str = "claude_code",
 ) -> None:
     """Ouvre puis clôt une passe terminée, avec sa consommation
     d'abonnement et, si `motifs`, son rejet par les vérifications de fin de passe."""
-    passe_id = await passe(numero, type_passe, "claude_code", modele)
     moteur = creer_moteur(_configuration())
     try:
+        async with fabrique_de_sessions(moteur)() as bd, bd.begin():
+            # Comme en production, le modèle d'une passe est au catalogue.
+            await bd.execute(
+                insert(Agent)
+                .values(
+                    organisation_id=ORGANISATION_DEMO,
+                    adaptateur=adaptateur,
+                    fournisseur="e2e",
+                    modele=modele,
+                    type_acces="abonnement",
+                )
+                .on_conflict_do_nothing()
+            )
+        passe_id = await passe(numero, type_passe, adaptateur, modele, adaptateur)
         await ActivitesPersistance(fabrique_de_sessions(moteur)).clore_passe(
             CloturePasse(
                 passe_id=passe_id,
@@ -280,7 +298,7 @@ async def passe_close(
                     unite="usd_cli" if consommation is not None else None,
                 ),
                 cout_id=uuid7(),
-                adaptateur="claude_code",
+                adaptateur=adaptateur,
                 motifs_rejet=motifs,
             )
         )
@@ -609,7 +627,7 @@ def main(argv: list[str] | None = None) -> None:
     commande_passe = sous.add_parser("passe")
     commande_passe.add_argument("numero")
     commande_passe.add_argument("type", choices=[t.value for t in TypePasse])
-    commande_passe.add_argument("--agent", default="simule")
+    commande_passe.add_argument("--agent", default=None)
     commande_passe.add_argument("--modele", default="modele-demo-dev")
     commande_passe.add_argument("--close", action="store_true")
     commande_passe.add_argument("--consommation", type=Decimal)
@@ -674,10 +692,15 @@ def main(argv: list[str] | None = None) -> None:
                     arguments.modele,
                     arguments.consommation,
                     tuple(arguments.motifs),
+                    arguments.agent or "claude_code",
                 )
             )
             return
-        print(asyncio.run(passe(arguments.numero, type_passe, arguments.agent, arguments.modele)))
+        print(
+            asyncio.run(
+                passe(arguments.numero, type_passe, arguments.agent or "simule", arguments.modele)
+            )
+        )
 
 
 if __name__ == "__main__":

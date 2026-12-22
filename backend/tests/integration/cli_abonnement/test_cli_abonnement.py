@@ -18,7 +18,7 @@ from typing import Any
 import docker
 import pytest
 
-from aides.cli_abonnement import IMAGE_CLAUDE, JETONS, BancCli
+from aides.cli_abonnement import IMAGE_CLAUDE, IMAGE_VIBE, JETONS, BancCli
 from cadence.adaptateurs.cli_abonnement import UNITE_COUT_CLI, AdaptateurCliAbonnement
 from cadence.adaptateurs.compte_rendu import en_bloc, valider
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, ResultatPasse
@@ -158,15 +158,17 @@ async def test_delai_et_conteneur_sans_le_vrai_jeton(banc_cli: BancCli, agent: s
     jamais_le_vrai_jeton(resultat)
 
 
-def test_image_claude_code_lance_un_projet_python(
+@pytest.mark.parametrize("image", [IMAGE_CLAUDE, IMAGE_VIBE])
+def test_image_d_agent_lance_un_projet_python(
     client_docker: docker.DockerClient,  # noqa: F811
     images_simulees: None,
+    image: str,
 ) -> None:
-    """D-P4-6 : Python 3.12, uv et un environnement virtuel, avec les limites d'une passe
+    """D-P4-6, R4 de #39 : Python 3.12, uv et un environnement virtuel, avec les limites d'une passe
     (racine en lecture seule, utilisateur sans privilège, tmpfs)."""
     options = "rw,exec,nosuid,nodev,uid=1000,gid=1000"
     sortie = client_docker.containers.run(
-        IMAGE_CLAUDE,
+        image,
         [
             "sh",
             "-ec",
