@@ -70,6 +70,8 @@ Terminé et prêt pour la recette. Six réserves sont corrigées avec leurs test
 - L'infrastructure Docker s'était arrêtée entre deux sessions : relancée avec `make infra-up` et `make migrer`.
 - Le premier essai du test R1 voyait « En préparation » sur le code d'avant la correction. Le plan était relu à l'ouverture du flux SSE, qui se produisait après le début de la planification. Le test attend désormais l'ouverture du flux avant de lancer la planification, ce qui le rend déterministe. Il échoue alors bien sur le code d'avant la correction.
 
+- CI, premier passage : `bout-en-bout` a échoué sur `test_redemarrage_du_worker_pendant_une_passe`, avec `httpx.ReadError` à la première lecture du journal pendant l'attente d'une passe en cours (`pile.py:388`, avant tout redémarrage du worker). Vraisemblablement, le serveur API de la pile a coupé une connexion gardée ouverte (« keep-alive », hypothèse non vérifiée) ; aucun code touché par cette PR n'intervient (pilotage, journal et `GET /journal` inchangés). Les sept autres scénarios et tous les autres jobs étaient verts. Le job a été relancé une fois sur le même commit, sans rien modifier ; la CI du dernier commit fait foi (voir le journal). Suite proposée : rendre le client HTTP de la pile tolérant à une connexion fermée (nouvelle tentative sur `ReadError` pour les lectures), si le défaut se reproduit.
+
 ## Prochaine étape
 
 Lancer la recette `sessions/correction-interface-reserves.recette.md` sur la PR de cette branche. Suites proposées :
