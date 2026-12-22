@@ -198,7 +198,8 @@ const escalade = createRoute({
 const agents = createRoute({
   getParentRoute: () => application,
   path: "/agents",
-  component: brancheA(EcranAgents, "Agents et modèles"),
+  // Catalogue de l'organisation (`GET /agents`) : consultable même sans projet (I8).
+  component: EcranAgents,
   staticData: { titre: "Agents et modèles" },
 });
 
