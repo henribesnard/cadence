@@ -574,6 +574,10 @@ class OuverturePasse:
     modele: str | None = None
     plan_id: uuid.UUID | None = None
     """Passe de planification (session 22) : le plan qu'elle écrit, à la place d'une session."""
+    adaptateur: str | None = None
+    """Adaptateur de la passe : avec `modele`, désigne l'entrée du catalogue (`agent_id`,
+    D-P3-1). `None` dans les historiques antérieurs : l'entrée est alors cherchée par le seul
+    modèle."""
 
 
 @dataclass(frozen=True)

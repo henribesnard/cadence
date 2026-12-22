@@ -25,7 +25,7 @@ from cadence.controles.outils import (
     rechercher_secrets,
 )
 from cadence.controles.presentation import TYPE_EVENEMENT, en_donnees
-from cadence.controles.regles import PLAFOND_DIFF_DEFAUT, evaluer
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT, PLAFOND_DIFF_DEFAUT, evaluer
 from cadence.github.depot import Depot
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.types import ACTEUR_ORCHESTRATEUR, DemandeControles, EcritureEvenement
@@ -33,10 +33,12 @@ from cadence.pilotage.types import ACTEUR_ORCHESTRATEUR, DemandeControles, Ecrit
 
 @dataclass(frozen=True)
 class ParametresControles:
-    """Réglages des contrôles : outils et plafond de taille du diff."""
+    """Réglages des contrôles : outils, plafond de taille du diff et nom de l'artefact JUnit
+    (transmis aussi aux prompts de planification, pour que les agents publient le bon)."""
 
     outils: Outils = field(default_factory=Outils)
     plafond_diff: int = PLAFOND_DIFF_DEFAUT
+    artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
 
 
 class ActivitesControles:

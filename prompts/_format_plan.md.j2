@@ -1,0 +1,144 @@
+{#- Format du plan remis au planificateur (défaut D-P3-5 du pilote réel) : le dépôt produit
+    ne contient pas `docs/FORMAT-PLAN.md`. Extraits recopiés mot pour mot de la documentation
+    de Cadence ; `test_gabarits.py` vérifie qu'ils n'en divergent pas. -#}
+## Format du plan
+
+Le dépôt du projet ne contient pas la documentation de Cadence : voici le format exact que l'Orchestrateur lit et valide. Ne cherche pas `docs/FORMAT-PLAN.md` dans le dépôt.
+
+{% raw -%}
+## En-tête d'un fichier de session
+
+L'en-tête est un bloc YAML placé **tout en haut** du fichier, entre deux lignes `---` (convention « front matter »). Le corps Markdown suit, inchangé.
+
+| Clé | Obligatoire | Type | Règle |
+| --- | --- | --- | --- |
+| `numero` | oui | texte **entre guillemets** | Deux chiffres et une lettre facultative (`"05"`, `"15b"`). Égal au préfixe du nom de fichier. Unique dans le plan. |
+| `titre` | oui | texte | Nom de la session, repris dans `ROADMAP.md`. |
+| `phase` | oui | texte entre guillemets | Code d'une phase déclarée dans `sessions/plan.yaml` (`"A"`, `"0"`). |
+| `depend_de` | non | liste de numéros entre guillemets | Sessions qui doivent être fusionnées avant (RG-01). Chaque numéro existe ; pas de doublon, pas de dépendance sur soi-même ; le graphe est **acyclique**. |
+| `jalons` | non | liste de codes | Jalons humains bloquants (`H01`), déclarés dans `sessions/plan.yaml`. |
+| `environnement` | oui | texte | `CLOUD`, `CLOUD-SECRETS`, `POSTE` ou `HÔTE` (`docs/ENVIRONNEMENTS.md`). |
+| `precision_environnement` | non | texte | Précision affichée entre parenthèses : `Docker requis`, `essai réel en CLOUD-SECRETS si H03 est levé`. |
+| `secrets` | non | liste de textes | **Noms** des variables exigées (jamais de valeur). Liste vide ou absente : « aucun ». |
+| `complexite` | oui | entier 1, 2 ou 3 | Estimée par le planificateur selon les critères du § 3.5 (fichiers et modules touchés, nouveauté d'architecture, sujet sensible, intégration externe, taille du contexte). Sert au choix du modèle. |
+| `fichiers_declares` | oui | liste non vide de chemins | Fichiers ou dossiers (terminés par `/`) que la PR peut toucher ; chemins relatifs au dépôt, sans `..`. Un motif à jokers (`src/**`, `docs/*.md`) est lu comme par `fnmatch` (`*` traverse aussi les `/`). Le contrôle après passe (session 16, ADR 0013) refuse tout autre fichier, sauf le rapport `rapports/NN-nom.md` de la session. |
+| `criteres` | oui | dictionnaire `numéro: texte` | Critères d'acceptation **numérotés explicitement** à partir de 1, sans trou. Le numéro est stable : rapports et recettes y font référence (« critère 3 »). |
+| `recette` | non | chemin | Fichier de recette ; par défaut `sessions/NN-nom.recette.md`. Il doit exister. |
+
+Toute autre clé est refusée (une faute de frappe ne passe pas inaperçue).
+
+Pourquoi des guillemets autour des numéros : sans eux, YAML lit `05` comme le nombre 5 et `010` comme le nombre 8 (octal). Cadence refuse un numéro non textuel avec un message qui le dit.
+
+## `sessions/plan.yaml`
+
+| Clé | Obligatoire | Contenu |
+| --- | --- | --- |
+| `projet` | oui | Nom du projet (titre de `ROADMAP.md`). |
+| `phases` | oui | Liste ordonnée, au moins une : `code` (court, majuscules ou chiffres, entre guillemets), `titre`, `objectif` (facultatif). |
+| `jalons` | non | Liste : `code` (`H01`), `objet`. L'état d'un jalon (levé ou non) n'est pas ici : il vit en base et dans `ROADMAP.md`. |
+| `suites` | non | Liste de textes : suites proposées hors plan. |
+
+## Exemple complet
+
+`sessions/plan.yaml` :
+
+```yaml
+projet: Preuve
+phases:
+  - code: "A"
+    titre: Socle
+    objectif: le domaine et la base fonctionnent, sans interface.
+  - code: "B"
+    titre: Interface
+jalons:
+  - code: H01
+    objet: Compte du fournisseur de courriel créé par le porteur
+suites:
+  - Export PDF des preuves (hors version 1).
+```
+
+`sessions/01-socle.md` :
+
+```markdown
+---
+numero: "01"
+titre: Socle du dépôt et intégration continue
+phase: "A"
+environnement: CLOUD
+complexite: 1
+fichiers_declares:
+  - backend/
+  - .github/workflows/
+criteres:
+  1: "`uv run pytest` passe depuis un clone propre"
+  2: La CI exécute lint, typage et tests
+---
+
+# Session 01 — Socle du dépôt et intégration continue
+
+## Objectif
+…
+```
+
+`sessions/02-envoi-courriels.md` :
+
+```markdown
+---
+numero: "02"
+titre: Envoi des courriels de relance
+phase: "B"
+depend_de: ["01"]
+jalons: [H01]
+environnement: CLOUD-SECRETS
+precision_environnement: essai réel si H01 est levé
+secrets:
+  - "`PREUVE_SMTP_URL`"
+complexite: 2
+fichiers_declares:
+  - backend/src/preuve/notifications/
+  - docs/COURRIELS.md
+criteres:
+  1: Une relance part 24 h après l'échéance, une seule fois
+  2: Un échec d'envoi est journalisé et retenté trois fois
+  3: CI verte ; rapport `rapports/02-envoi-courriels.md` poussé
+recette: sessions/02-envoi-courriels.recette.md
+---
+
+# Session 02 — Envoi des courriels de relance
+…
+```
+
+Une valeur qui commence par un caractère spécial YAML (`` ` ``, `*`, `&`, `!`, `[`, `{`, `>`, `|`, `@`, `%`) ou qui contient `: ` s'écrit entre guillemets. Un exemple réel et complet est la copie de test du plan de Cadence : `backend/tests/donnees/plan_cadence/`.
+
+## `sessions/critique.yaml`
+
+Écrit par le planificateur à sa première passe, sur la branche du plan (`plan/vN`), avant tout fichier de session. Les questions **bloquantes** deviennent des escalades et suspendent la planification jusqu'aux réponses.
+
+```yaml
+manques:
+  - E4 « Export des notes » n'a aucun critère vérifiable
+contradictions: []
+hypotheses:
+  - Le dépôt produit utilise Python 3.12 et pytest.
+questions:
+  - code: Q1
+    texte: Les données sont-elles conservées après la clôture d'un compte ?
+    bloquante: true
+    options:
+      - "Oui, 5 ans : une session d'archivage est ajoutée"
+      - "Non : suppression immédiate, aucune archive"
+    recommandation: "Non : suppression immédiate, aucune archive"
+  - code: Q2
+    texte: Quelle langue pour les messages visibles ?
+    bloquante: false
+    hypothese: Le français, comme la spécification.
+```
+
+Règles (`fichiers_plan.lire_critique`, schéma Pydantic strict) : toutes les clés sont facultatives, aucune autre n'est admise ; codes de question uniques ; une question bloquante a 2 à 4 `options` et une `recommandation` ; une question à défaut a son `hypothese`.
+
+Contrôle de testabilité fait par l'Orchestrateur avant toute proposition au porteur :
+
+- chaque critère d'acceptation compte au moins trois mots ;
+- un qualificatif vague (« rapide », « intuitif », « robuste », « propre »…) n'est admis qu'avec un nombre, une commande ou un nom entre accents graves, ou un verbe de résultat observable (« renvoie », « refuse », « affiche »…) ;
+- chaque fichier de recette porte au moins une vérification : une ligne de checklist `- [ ] …` ou une ligne de tableau numérotée `| 1 | … |`.
+{% endraw %}

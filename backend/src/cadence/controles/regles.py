@@ -69,6 +69,10 @@ NOMS_MANIFESTES: frozenset[str] = frozenset(
 )
 """Fichiers de dépendances lus par osv-scanner 2.7.1 (sa page « supported languages »)."""
 
+ARTEFACT_JUNIT_DEFAUT = "junit"
+"""Nom par défaut de l'artefact de CI qui contient les rapports JUnit (RG-08, ADR 0013) ;
+réglable par `CADENCE_CONTROLES_ARTEFACT_JUNIT`. Rappelé aux agents dans `AGENTS.md`."""
+
 TITRES_RAPPORT_DEFAUT: tuple[str, ...] = (
     "État à la fin de la session",
     "Ce qui a été fait",

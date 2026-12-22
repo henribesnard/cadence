@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.journal import masquer_modele
+from cadence.api.passes import passes_lues
 from cadence.api.pilote import ApprobationRefusee
 from cadence.api.schemas import (
     AccesLu,
@@ -18,6 +20,7 @@ from cadence.api.schemas import (
     EtatPilotage,
     IndicateursLus,
     JalonLu,
+    PasseLue,
     PlanApprouve,
     PlanDetail,
     PlanificationDemarree,
@@ -223,6 +226,8 @@ async def lancer_planification(
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,
+            # R2 (pilote réel) : transmise au pilotage que la planification démarrera.
+            reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
     return PlanificationDemarree(demarree=demarree)
@@ -247,6 +252,22 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         erreurs=plan.erreurs,
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
+        passes=[
+            masquer_modele(lue, ctx.valeurs_secretes)
+            for lue in await passes_lues(
+                bd,
+                ctx.organisation_id,
+                list(
+                    await bd.scalars(
+                        select(Passe).where(
+                            Passe.organisation_id == ctx.organisation_id,
+                            Passe.plan_id == plan.id,
+                        )
+                    )
+                ),
+                PasseLue,
+            )
+        ],
     )
 
 

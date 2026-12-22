@@ -9,10 +9,12 @@ Tu es l'agent planificateur. {% if etape == "critique" %}Tu relis la spécificat
 - Spécification : dossier `{{ dossier_specification }}`{% if version_specification %}, version `{{ version_specification }}`{% endif %}
 
 - Branche : `{{ branche }}` (toutes tes écritures vont sur cette branche, jamais sur `main`)
-- Format du plan : `{{ format_plan }}`
 - Rapport de critique : `{{ critique }}`
+- Format du plan et du rapport de critique : section « Format du plan » ci-dessous (la documentation de Cadence n'est pas dans le dépôt du projet)
 
 {% include "_regles.md.j2" %}
+
+{% include "_format_plan.md.j2" %}
 
 {% if differentiel %}
 ## Changement de spécification : planification différentielle
@@ -39,7 +41,7 @@ Le porteur a répondu à un besoin que tu avais déclaré. Applique ces décisio
 {% if etape == "critique" %}
 ## Ce que tu fais
 
-1. Lis `AGENTS.md` et toute la spécification.
+1. Lis toute la spécification, et `AGENTS.md` s'il existe. Avant le premier plan, `AGENTS.md` n'existe pas : tu l'écriras à l'étape du plan ; ce n'est pas un manque de la spécification.
 2. Écris `{{ critique }}`, en YAML, avec exactement ces clés (listes éventuellement vides) :
    - `manques` : exigences absentes ou trop floues pour être découpées ;
    - `contradictions` : passages incompatibles entre eux (cite les sections) ;
@@ -82,14 +84,22 @@ L'Orchestrateur a refusé le plan précédent avant de le proposer au porteur. C
 {% endif %}
 ## Ce que tu fais
 
-1. Lis `AGENTS.md`, toute la spécification, `{{ critique }}` et `{{ format_plan }}`.
+1. Lis toute la spécification, `{{ critique }}`, la section « Format du plan » ci-dessus et `AGENTS.md` s'il existe.
 2. Découpe le travail en sessions courtes et indépendantes autant que possible : chacune a un objectif, un périmètre, des fichiers déclarés, des critères d'acceptation numérotés et vérifiables, un environnement, ce qui est hors périmètre, et une complexité de 1 à 3.
 3. Écris `sessions/plan.yaml`, puis pour chaque session `sessions/NN-nom.md` (en-tête YAML au format décrit) et sa checklist de recette `sessions/NN-nom.recette.md` (au moins une vérification numérotée ou cochable, avec les commandes de vérification).
-4. Écris aussi `AGENTS.md` (règles communes, neutre vis-à-vis des fournisseurs) s'il n'existe pas, et `rapports/MODELE.md`.
+4. S'il n'existe pas, écris `AGENTS.md` : reprends le modèle ci-dessous (« Modèle de `AGENTS.md` »), en adaptant la ligne sur la visibilité du dépôt et en ajoutant les règles propres au projet ; il reste neutre vis-à-vis des fournisseurs. S'il n'existe pas, écris aussi `rapports/MODELE.md` avec ces titres de niveau 2, dans cet ordre : {% for t in titres_rapport %}« {{ t }} »{{ ", " if not loop.last else "." }}{% endfor %}
+
+   Si la spécification ne prévoit pas d'intégration continue qui publie l'artefact `{{ artefact_junit }}`, prévois-la dans une session et pose le jalon humain correspondant : les agents ne peuvent pas écrire sous `.github/workflows/`, c'est le porteur qui pose ce fichier (voir le modèle).
 5. Liste les jalons humains (ce que seul le porteur peut faire) dans `sessions/plan.yaml`.
 6. Chaque critère d'acceptation dit ce qu'on observe pour le vérifier (une commande, un résultat, un nombre) : pas de « rapide », « intuitif » ou « robuste » sans mesure. Les dépendances entre sessions ne forment aucun cycle.
 7. Pousse la branche et ouvre une pull request titrée `[PLAN] {{ projet_nom }}`. Aucune session ne démarre avant que le porteur l'approuve.
 8. Critères attendus dans le compte rendu : `P1` (chaque exigence de la spécification est couverte par une session), `P2` (dépendances sans cycle), `P3` (chaque critère d'acceptation est vérifiable).
+
+### Modèle de `AGENTS.md`
+
+````markdown
+{% with depot_public=true, langue="français", regles_projet=() %}{% include "modeles/AGENTS.md.j2" %}{% endwith %}
+````
 
 {% with type_passe = "planification" %}{% include "_compte_rendu.md.j2" %}{% endwith %}
 {% endif %}

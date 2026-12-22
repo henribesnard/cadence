@@ -3,23 +3,28 @@
 import uuid
 from datetime import timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
+from temporalio.testing import ActivityEnvironment
 
+from aides.pilotage import Banc
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse
 from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
+from cadence.config import charger_configuration
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
 from cadence.domaine.plan import PlanInvalide
 from cadence.domaine.planification import Etape, Reponse
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.persistance.fichiers_plan import (
     lire_critique,
     lire_plan,
     lire_plan_fichiers,
     verifier_plan_propose,
 )
+from cadence.pilotage import worker
 from cadence.pilotage.activites import rendre_ordre
 from cadence.pilotage.types import ConsignePlanification, DemandePrompt
 
@@ -203,3 +208,41 @@ def test_faux_depot_fusion_porte_les_fichiers_sur_main() -> None:
     del depot.branches["plan/v1"]
     assert depot.lire_dossier(sha, "sessions") == {"sessions/plan.yaml": "v1"}
     assert depot.fichiers_main == {}
+
+
+async def test_artefact_junit_reglable_transmis_au_prompt_de_planification() -> None:
+    """Réserve de la recette n° 1 : `CADENCE_CONTROLES_ARTEFACT_JUNIT` arrive jusqu'au prompt
+    rendu par l'activité `rendre_prompt` du worker, pas seulement le défaut « junit »."""
+    configuration = charger_configuration(
+        {
+            "CADENCE_DATABASE_URL": "postgresql+asyncpg://u:motdepasse-factice@127.0.0.1:5432/b",
+            "CADENCE_TEMPORAL_ADDRESS": "127.0.0.1:7233",
+            "CADENCE_CONTROLES_ARTEFACT_JUNIT": "rapports-junit",
+        }
+    )
+    banc = Banc(cast(Any, None), cast(Any, None))
+    activites = worker.activites_du_pilotage(
+        banc.fabrique,
+        depots_simules(banc.depot),
+        {},
+        cast(Any, banc.notifieur),
+        banc.parametres,
+        banc.grille,
+        controles=worker.parametres_controles(configuration),
+    )
+    [rendre] = [a for a in activites if getattr(a, "__name__", "") == "rendre_prompt"]
+    demande = DemandePrompt(
+        type_passe=TypePasse.PLANIFICATION,
+        depot="exemple/carnet",
+        session_numero="",
+        session_nom="Planification v1",
+        branche="plan/v1",
+        numero_passe=1,
+        duree_max=timedelta(hours=1),
+        planification=ConsignePlanification(Etape.PLAN, "Carnet"),
+    )
+    texte = (await ActivityEnvironment().run(rendre, demande)).texte
+    assert "`rapports-junit`" in texte
+    assert "`junit`" not in texte
+    # Sans réglage, le défaut reste celui des contrôles.
+    assert "`junit`" in _prompt(Etape.PLAN)

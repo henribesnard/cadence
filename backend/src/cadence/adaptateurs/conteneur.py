@@ -30,6 +30,7 @@ from pydantic import SecretStr
 
 from cadence.adaptateurs.compte_rendu import Relancer, TypePasseCompteRendu
 from cadence.adaptateurs.interface import (
+    AccesDepotRefuse,
     Capacites,
     EtatPasse,
     OrdreDePasse,
@@ -232,14 +233,16 @@ class AdaptateurConteneur(ABC):
         """Lance le conteneur de la passe ; idempotent par `passe_id` (mémoire et conteneur).
 
         `CapaciteAtteinte` et les erreurs Docker remontent : l'activité est relancée par
-        Temporal. Un ordre inexécutable donne une passe en échec technique, sans conteneur.
+        Temporal. Un ordre inexécutable, ou un dépôt refusé de façon permanente
+        (`AccesDepotRefuse`, D-P3-3), donne une passe en échec technique, sans conteneur :
+        le motif dit la cause et l'action du porteur.
         """
         passe = self._passes.get(ordre.passe_id)
         if passe is None:
             passe = self._passes[ordre.passe_id] = _Passe(ordre)
             try:
                 await self._lancer(passe, ordre.prompt)
-            except OrdreInvalide as erreur:
+            except (OrdreInvalide, AccesDepotRefuse) as erreur:
                 passe.resultat = ResultatPasse(None, motif_echec=str(erreur))
             except BaseException:
                 del self._passes[ordre.passe_id]
@@ -297,7 +300,7 @@ class AdaptateurConteneur(ABC):
             try:
                 passe.relance = prompt_de_relance(passe.ordre, issue.erreurs)
                 await self._lancer(passe, passe.relance)
-            except OrdreInvalide as erreur:
+            except (OrdreInvalide, AccesDepotRefuse) as erreur:
                 passe.relance = None
                 passe.resultat = ResultatPasse(None, motif_echec=str(erreur))
                 return passe.resultat

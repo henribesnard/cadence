@@ -1,0 +1,38 @@
+"""Rejeu d'historiques Temporal produits par le code antérieur à la correction du pilote réel.
+
+Le pilote réel (S-26) reprend **dans le même workflow** de planification, en attente d'une
+escalade, après le redémarrage du worker sur le nouveau code. Temporal rejoue alors
+l'historique : un changement de commande dans le code d'un workflow casserait la reprise
+(non-déterminisme). Ces historiques ont été produits par le code de `main` avant la
+correction (planification dont la passe de critique échoue, puis attente de l'escalade
+Technique) ; le `Replayer` du SDK les rejoue avec le code actuel et échoue au moindre écart.
+
+Pour régénérer : faire tourner, avec l'ancien code, un scénario de planification avec
+`Comportement.ECHEC_TECHNIQUE` sur la première passe, puis `fetch_history().to_json()`
+(voir `rapports/correction-pilote-reel.md`).
+"""
+
+from pathlib import Path
+
+import pytest
+from temporalio.client import WorkflowHistory
+from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.worker import Replayer
+
+from cadence.pilotage.worker import WORKFLOWS
+
+DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
+
+
+@pytest.mark.parametrize(
+    ("fichier", "identifiant"),
+    [
+        ("planification_en_attente_d_escalade.json", "planification"),
+        ("passe_de_planification_en_echec.json", "passe-plan"),
+    ],
+)
+async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:
+    historique = WorkflowHistory.from_json(identifiant, (DOSSIER / fichier).read_text())
+    replayer = Replayer(workflows=list(WORKFLOWS), data_converter=pydantic_data_converter)
+    resultat = await replayer.replay_workflow(historique, raise_on_replay_failure=False)
+    assert resultat.replay_failure is None, resultat.replay_failure
