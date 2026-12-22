@@ -17,6 +17,7 @@ python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
+python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
 python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
     --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
 ```
@@ -29,7 +30,10 @@ fait le pilotage quand un agent demande une décision.
 
 `transition`, `passe` et `escalade` passent par les **activités du pilotage**
 (`enregistrer_transition`, `ouvrir_passe`, `creer_escalade`) : l'écriture en base et
-l'événement du journal sont ceux de la production.
+l'événement du journal sont ceux de la production. `planifier` déroule de même les activités
+de la planification (ouverture, critique, contrôle du plan, plan proposé) sur un faux dépôt
+où le planificateur simulé a écrit sa critique et son plan, avec une pause entre les étapes
+pour que l'interface les reçoive l'une après l'autre par le flux SSE.
 Tout est fictif (jeu `cadence-demo`) ; aucune valeur secrète réelle n'est utilisée.
 """
 
@@ -49,6 +53,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
+from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
@@ -56,6 +61,7 @@ from cadence.adaptateurs.verification_acces import (
 )
 from cadence.config import Configuration
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
+from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
@@ -63,12 +69,16 @@ from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
+from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.types import (
     EcritureEscalade,
     EcritureEvenement,
     EcritureTransition,
     EntreeEscalade,
+    EtatPlanification,
+    LecturePlanBranche,
     OuverturePasse,
+    OuverturePlanification,
 )
 
 BASE_E2E = "cadence_e2e"
@@ -261,6 +271,96 @@ async def choix(numero: str, modele: str, adaptateur: str, acces: str) -> None:
         await moteur.dispose()
 
 
+SPECIFICATION_E2E = {
+    "spec/produit.md": (
+        "## E1 — Saisir une recette\n"
+        "Critère : une recette saisie est relue à l'identique\n\n"
+        "## E2 — Chercher par ingrédient\n"
+        "Dépend de : E1\n"
+        "Critère : la recherche rend les recettes qui contiennent l'ingrédient\n"
+    )
+}
+"""Spécification d'exemple, à la convention du planificateur simulé (`simule_planification`)."""
+
+
+async def planifier(projet_id: uuid.UUID, pause: float) -> None:
+    """Planification d'un projet par les activités de production, étape par étape.
+
+    Comme `PlanificationWorkflow` : `planification.demarree` (plan `EN_PREPARATION`, projet
+    `ANALYSE`), `planification.critique`, `planification.plan_demande`, `plan.controle`, puis
+    `plan.propose` (plan `PROPOSE`, projet `PLANIFICATION`). Seuls l'agent et GitHub sont
+    simulés : la critique et le plan viennent du planificateur simulé, sur un faux dépôt.
+    """
+    moteur = creer_moteur(_configuration())
+    try:
+        faux = FauxDepot("exemple/e2e")
+        activites = ActivitesPlanification(
+            fabrique_de_sessions(moteur), lambda _: DepotSimule(faux)
+        )
+        plan_id = uuid7()
+        ouvert = await activites.ouvrir_planification(
+            OuverturePlanification(
+                plan_id, projet_id, ORGANISATION_DEMO, uuid7(), datetime.now(UTC)
+            )
+        )
+
+        def lecture() -> LecturePlanBranche:
+            return LecturePlanBranche(
+                plan_id,
+                projet_id,
+                ORGANISATION_DEMO,
+                faux.nom,
+                ouvert.branche,
+                uuid7(),
+                datetime.now(UTC),
+            )
+
+        def etat(
+            plan: str, projet: str, type_evenement: str, pr: int | None = None, **donnees: object
+        ) -> EtatPlanification:
+            return EtatPlanification(
+                plan_id,
+                projet_id,
+                ORGANISATION_DEMO,
+                plan,
+                projet,
+                uuid7(),
+                type_evenement,
+                datetime.now(UTC),
+                {**donnees, **({"pr_numero": pr} if pr is not None else {})},
+                pr_numero=pr,
+            )
+
+        exigences = planificateur.lire_exigences(SPECIFICATION_E2E)
+        critique = {"sessions/critique.yaml": planificateur.critique(exigences, False)}
+        faux.pousser(ouvert.branche, "planificateur", tuple(critique), contenus=critique)
+        pr_numero = faux.ouvrir_pr(ouvert.branche)
+        await asyncio.sleep(pause)
+        await activites.lire_critique(lecture())
+        await asyncio.sleep(pause)
+        await activites.changer_etat_planification(
+            etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
+        )
+        contenus = planificateur.plan("e2e", exigences, {})
+        faux.pousser(ouvert.branche, "planificateur", tuple(sorted(contenus)), contenus=contenus)
+        verifie = await activites.verifier_plan(lecture())
+        if not verifie.valide:
+            raise SystemExit(f"plan simulé refusé : {verifie.erreurs}")
+        await asyncio.sleep(pause)
+        await activites.changer_etat_planification(
+            etat(
+                "PROPOSE",
+                "PLANIFICATION",
+                "plan.propose",
+                pr=pr_numero,
+                titre="[PLAN] e2e — version 1",
+                sessions=len(verifie.resume.sessions) if verifie.resume else 0,
+            )
+        )
+    finally:
+        await moteur.dispose()
+
+
 def _sans_depot(depot: str) -> NoReturn:
     raise RuntimeError(f"aucun dépôt dans le backend de test ({depot})")
 
@@ -334,6 +434,9 @@ def main(argv: list[str] | None = None) -> None:
     commande_choix.add_argument("--modele", required=True)
     commande_choix.add_argument("--adaptateur", required=True)
     commande_choix.add_argument("--acces", required=True)
+    commande_planifier = sous.add_parser("planifier")
+    commande_planifier.add_argument("projet_id", type=uuid.UUID)
+    commande_planifier.add_argument("--pause", type=float, default=1.0)
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -352,6 +455,8 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(
             choix(arguments.numero, arguments.modele, arguments.adaptateur, arguments.acces)
         )
+    elif arguments.commande == "planifier":
+        asyncio.run(planifier(arguments.projet_id, arguments.pause))
     elif arguments.commande == "escalade":
         print(
             asyncio.run(

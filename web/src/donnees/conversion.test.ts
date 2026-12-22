@@ -302,6 +302,47 @@ describe("conversion des réponses de l'API", () => {
     expect(resumerEvenement("inconnu.type", {}, "02")).toBe(
       "Événement « inconnu.type » (session 02).",
     );
+    // Planification (R3) : chaque étape se raconte en phrase.
+    expect(
+      resumerEvenement(
+        "planification.demarree",
+        { plan_version: 1, specification_version: 2 },
+        null,
+      ),
+    ).toBe(
+      "Planification démarrée : plan version 1 en préparation, d'après la spécification version 2.",
+    );
+    expect(
+      resumerEvenement(
+        "planification.critique",
+        {
+          manques: 1,
+          contradictions: 0,
+          hypotheses: 2,
+          questions_bloquantes: ["Q1"],
+          questions_a_defaut: [],
+        },
+        null,
+      ),
+    ).toBe(
+      "Critique de la spécification rendue : 1 manque, aucune contradiction, 2 hypothèses, 1 question bloquante.",
+    );
+    expect(
+      resumerEvenement("plan.controle", { plan_version: 1, valide: true, sessions: 4 }, null),
+    ).toBe("Plan version 1 contrôlé : format, dépendances et critères valides (4 sessions).");
+    expect(resumerEvenement("plan.controle", { valide: false, erreurs: ["a", "b"] }, null)).toBe(
+      "Plan refusé au contrôle : 2 erreurs à corriger.",
+    );
+    expect(
+      resumerEvenement("plan.propose", { plan_version: 1, sessions: 4, pr_numero: 7 }, null),
+    ).toBe("Plan version 1 proposé (4 sessions) : à approuver dans la PR [PLAN] n° 7.");
+    expect(
+      resumerEvenement("plan.importe", { sessions_creees: 4, sessions_modifiees: 0 }, null),
+    ).toBe("Plan importé : 4 sessions créées.");
+    expect(resumerEvenement("plan.sessions_en_attente", { sessions: ["03", "04"] }, null)).toBe(
+      "Sessions mises en attente pendant la replanification : 03, 04.",
+    );
+    expect(resumerEvenement("humain.planification.lancee", {}, null)).toBe("Planification lancée.");
     for (const type of TYPES_TEMPS_REEL) {
       expect(resumerEvenement(type, {}, null), type).not.toMatch(/^Événement « /);
     }
@@ -363,6 +404,41 @@ describe("mise à jour en direct", () => {
     expect(cleDe("decision.consignee")).toContainEqual(["escalades"]);
     expect(cleDe("decision.consignee")).toContainEqual(cles.sessions(PROJET));
     expect(TYPES_TEMPS_REEL).toContain("decision.consignee");
+  });
+
+  it("relit le plan courant à chaque étape de la planification (R1)", () => {
+    const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
+    for (const type of [
+      "humain.planification.lancee",
+      "planification.demarree",
+      "planification.critique",
+      "planification.plan_demande",
+      "plan.controle",
+      "plan.propose",
+      "plan.approuve",
+      "humain.plan.approuve",
+      "plan.rejete",
+      "plan.importe",
+    ]) {
+      expect(TYPES_TEMPS_REEL, type).toContain(type);
+      expect(cleDe(type), type).toContainEqual(cles.plan(PROJET));
+      expect(cleDe(type), type).toContainEqual(cles.projet(PROJET));
+    }
+    // L'état du projet (analyse, planification) se lit aussi dans le sélecteur de projet.
+    expect(cleDe("planification.demarree")).toContainEqual(cles.projets);
+    // Un plan importé crée les sessions et les jalons.
+    expect(cleDe("plan.importe")).toContainEqual(cles.sessions(PROJET));
+    expect(cleDe("plan.importe")).toContainEqual(cles.jalons(PROJET));
+  });
+
+  it("relit les sessions quand un modèle est choisi ou manque (R8)", () => {
+    for (const type of ["modele.choisi", "modele.aucun_candidat", "modele.lancement_differe"]) {
+      expect(TYPES_TEMPS_REEL, type).toContain(type);
+      expect(
+        invalidationsPour(type, PROJET).map((i) => i.queryKey),
+        type,
+      ).toContainEqual(cles.sessions(PROJET));
+    }
   });
 
   it("ajoute l'événement reçu en tête de l'activité, une seule fois", () => {

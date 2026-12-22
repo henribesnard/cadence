@@ -65,6 +65,28 @@ export const TYPES_TEMPS_REEL = [
   "humain.escalade.reponse",
   "humain.session.abandon_demande",
   "humain.specification.declaree",
+  // Planification (session 22) : l'écran du plan suit le planificateur en direct (R1).
+  "humain.planification.lancee",
+  "planification.demarree",
+  "planification.critique",
+  "planification.critique_invalide",
+  "planification.suspendue",
+  "planification.reprise",
+  "planification.plan_demande",
+  "planification.relancee",
+  "planification.abandonnee",
+  "plan.controle",
+  "plan.propose",
+  "plan.importe",
+  "plan.approuve",
+  "plan.rejete",
+  "plan.approbation_refusee",
+  "plan.sessions_en_attente",
+  "plan.modification_transmise",
+  // Choix du modèle d'une passe (session 21) : liste et fiche des sessions (R8).
+  "modele.choisi",
+  "modele.aucun_candidat",
+  "modele.lancement_differe",
 ] as const;
 
 export interface Invalidation {
@@ -101,7 +123,19 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   if (sujet.startsWith("jalon.")) {
     return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }];
   }
-  if (sujet === "plan.approuve") return [...plan, { queryKey: cles.jalons(projetId) }];
+  const planCourant: Invalidation = { queryKey: cles.plan(projetId) };
+  if (sujet === "plan.approuve") {
+    return [...plan, planCourant, { queryKey: cles.jalons(projetId) }];
+  }
+  if (sujet === "plan.importe" || sujet === "plan.modification_transmise") {
+    return [...plan, planCourant, { queryKey: cles.jalons(projetId) }];
+  }
+  if (sujet.startsWith("plan.")) return [planCourant, ...plan];
+  if (sujet.startsWith("planification.")) {
+    // L'état du projet change aussi (analyse, planification) : sélecteur et barre supérieure.
+    return [planCourant, projet, { queryKey: cles.projets, exact: true }];
+  }
+  if (sujet.startsWith("modele.")) return plan;
   if (sujet.startsWith("budget.") || sujet.startsWith("projet.") || sujet.startsWith("reglages.")) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages];
   }

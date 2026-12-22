@@ -9,6 +9,10 @@
  * - I9 : déclaration de la spécification (`POST /projets/{id}/specification`), puis lancement
  *   de la planification.
  *
+ * - R1 (réserve de la recette de #37) : après le lancement de la planification, l'écran du plan
+ *   se met à jour en direct (événements `planification.*` et `plan.*` du flux SSE), sans
+ *   rechargement : plan en préparation, critique, puis plan proposé à l'approbation.
+ *
  * Ce fichier s'exécute en dernier : il crée un projet, qui devient le projet courant.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -18,6 +22,7 @@ import {
   assurerApi,
   attendreEcran,
   cote_serveur,
+  cote_serveur_en_fond,
   LARGEURS,
   sansDebordement,
   THEMES,
@@ -215,5 +220,61 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
     const tableau = page.getByRole("table");
     await expect(tableau.getByText("Nouvelle version de la spécification déclarée.")).toBeVisible();
     await expect(tableau.getByText("Projet créé.")).toBeVisible();
+  });
+});
+
+test.describe("R1 : écran du plan en direct pendant la planification", () => {
+  test("la critique puis le plan proposé apparaissent sans rechargement", async ({ page }) => {
+    // Projet créé par le test précédent (I7) ; il redevient le projet courant.
+    const reponse = await page.request.get("/api/projets");
+    expect(reponse.ok()).toBe(true);
+    const projets = (await reponse.json()) as { id: string; nom: string }[];
+    const projet = projets.find((p) => p.nom === "Projet pilote e2e");
+    expect(projet, "projet créé par le test I7").toBeDefined();
+    const projetId = projet?.id ?? "";
+
+    await page.goto("/plan/approbation");
+    await attendreEcran(page, "Critique et approbation du plan");
+    await page
+      .getByRole("button", { name: /Carnet de recettes|Projet pilote e2e/ })
+      .first()
+      .click();
+    // Le flux SSE du projet est ouvert avant que la planification ne commence : à son
+    // ouverture, l'écran relit tout le projet une fois ; ensuite, seul le flux le met à jour.
+    const fluxOuvert = page.waitForResponse((r) =>
+      r.url().includes(`/projets/${projetId}/evenements`),
+    );
+    await page.getByRole("menuitem", { name: /Projet pilote e2e/ }).click();
+    await fluxOuvert;
+    await expect(page.getByRole("list", { name: "Démarrer le projet" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      (window as unknown as { sansRechargement?: boolean }).sansRechargement = true;
+    });
+
+    // Le pilotage déroule la planification (activités de production, agent simulé) ;
+    // l'écran reste ouvert et n'est jamais rechargé.
+    const planification = cote_serveur_en_fond("planifier", projetId, "--pause", "2");
+    await expect(page.getByText("En préparation")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Quelle langue pour les messages visibles ?")).toBeVisible({
+      timeout: 15_000,
+    });
+    await planification;
+    await expect(page.getByText("Proposé, à approuver")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Approuver le plan" })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { sansRechargement?: boolean }).sansRechargement,
+      ),
+      "aucun rechargement de la page",
+    ).toBe(true);
+
+    // Le journal raconte la planification en phrases (R3).
+    await page.goto("/journal");
+    await attendreEcran(page, "Journal");
+    const tableau = page.getByRole("table");
+    await expect(tableau.getByText(/^Planification démarrée/)).toBeVisible();
+    await expect(tableau.getByText(/^Plan version 1 proposé/)).toBeVisible();
+    await expect(tableau.getByText(/Événement « (plan|planification)\./)).toHaveCount(0);
   });
 });

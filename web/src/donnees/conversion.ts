@@ -446,6 +446,73 @@ export function resumerEvenement(
       return "Arrêt d'urgence déclenché.";
     case "plan.approuve":
       return "Plan approuvé.";
+    case "planification.lancee":
+      return "Planification lancée.";
+    case "planification.demarree":
+      return `Planification démarrée : plan${versionPlan(donnees)} en préparation${
+        typeof donnees.specification_version === "number"
+          ? `, d'après la spécification version ${String(donnees.specification_version)}`
+          : ""
+      }.`;
+    case "planification.critique": {
+      const bloquantes = Array.isArray(donnees.questions_bloquantes)
+        ? donnees.questions_bloquantes.length
+        : 0;
+      return `Critique de la spécification rendue : ${compte(donnees.manques, "manque", "manques")}, ${compte(donnees.contradictions, "contradiction", "contradictions", true)}, ${compte(donnees.hypotheses, "hypothèse", "hypothèses", true)}${
+        bloquantes > 0
+          ? `, ${compte(bloquantes, "question bloquante", "questions bloquantes", true)}`
+          : ""
+      }.`;
+    }
+    case "planification.critique_invalide":
+      return "Critique de la spécification illisible : elle ne respecte pas le format attendu.";
+    case "planification.suspendue":
+      return "Planification suspendue : des questions bloquantes attendent votre réponse.";
+    case "planification.reprise":
+      return "Planification reprise avec vos réponses.";
+    case "planification.plan_demande":
+      return "Critique terminée : le planificateur écrit le plan.";
+    case "planification.relancee":
+      return "Planification relancée : la spécification a changé.";
+    case "planification.abandonnee":
+      return "Planification abandonnée.";
+    case "plan.controle":
+      return donnees.valide === false
+        ? `Plan refusé au contrôle : ${compte(
+            Array.isArray(donnees.erreurs) ? donnees.erreurs.length : 0,
+            "erreur",
+            "erreurs",
+            true,
+          )} à corriger.`
+        : `Plan${versionPlan(donnees)} contrôlé : format, dépendances et critères valides${
+            typeof donnees.sessions === "number"
+              ? ` (${compte(donnees.sessions, "session", "sessions", true)})`
+              : ""
+          }.`;
+    case "plan.propose":
+      return `Plan${versionPlan(donnees)} proposé${
+        typeof donnees.sessions === "number"
+          ? ` (${compte(donnees.sessions, "session", "sessions", true)})`
+          : ""
+      } : à approuver dans la PR [PLAN]${
+        typeof donnees.pr_numero === "number" ? ` n° ${String(donnees.pr_numero)}` : ""
+      }.`;
+    case "plan.importe":
+      return `Plan importé : ${compte(donnees.sessions_creees, "session créée", "sessions créées", true)}${
+        typeof donnees.sessions_modifiees === "number" && donnees.sessions_modifiees > 0
+          ? `, ${compte(donnees.sessions_modifiees, "session modifiée", "sessions modifiées", true)}`
+          : ""
+      }.`;
+    case "plan.rejete":
+      return "Plan rejeté : le plan en vigueur reste appliqué.";
+    case "plan.approbation_refusee":
+      return "Approbation refusée : le plan ne passe plus les contrôles.";
+    case "plan.sessions_en_attente":
+      return `Sessions mises en attente pendant la replanification${listeSessions(donnees.sessions)}.`;
+    case "plan.modification_transmise":
+      return "Changements du plan transmis au pilotage.";
+    case "modele.lancement_differe":
+      return `Lancement de la passe différé : budget ou quota épuisé${dans}.`;
     case "reglages.modifies":
       return "Réglages du projet modifiés.";
     case "acces.cree":
@@ -467,6 +534,21 @@ export function resumerEvenement(
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+function versionPlan(donnees: Record<string, unknown>): string {
+  return typeof donnees.plan_version === "number" ? ` version ${String(donnees.plan_version)}` : "";
+}
+
+/** « aucun manque », « 1 manque », « 2 manques » ; `feminin` donne « aucune ». */
+function compte(valeur: unknown, singulier: string, pluriel: string, feminin = false): string {
+  const n = typeof valeur === "number" ? valeur : 0;
+  if (n === 0) return `${feminin ? "aucune" : "aucun"} ${singulier}`;
+  return `${String(n)} ${n > 1 ? pluriel : singulier}`;
+}
+
+function listeSessions(valeur: unknown): string {
+  return Array.isArray(valeur) && valeur.length > 0 ? ` : ${valeur.map(String).join(", ")}` : "";
 }
 
 function nomAcces(donnees: Record<string, unknown>): string {
