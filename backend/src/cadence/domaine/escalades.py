@@ -200,6 +200,24 @@ def texte_decision(options: Sequence[str], reponse: Reponse) -> str:
     return " — ".join(parties)
 
 
+OPTION_LAISSER_BLOQUEE = "Laisser la session bloquée"
+"""Début de l'option qui ne reprend pas la session (défaut D-P5-1). Toute autre réponse à une
+escalade qui bloque une session la fait reprendre."""
+
+
+def option_retenue(decision: str, libelle: str) -> bool:
+    """La décision consignée retient l'option qui commence par `libelle` (« Option B : … »).
+
+    Seule l'option choisie compte (texte écrit par `texte_decision`) : un commentaire libre
+    n'est jamais interprété.
+    """
+    return re.match(rf"Option [{LETTRES}] : {re.escape(libelle)}", decision) is not None
+
+
+def laisser_bloquee(decision: str) -> bool:
+    return option_retenue(decision, OPTION_LAISSER_BLOQUEE)
+
+
 # --- Fichier de décision ----------------------------------------------------------------
 
 DOSSIER_DECISIONS = "decisions"

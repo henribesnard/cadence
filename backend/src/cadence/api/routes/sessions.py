@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
 from cadence.api.journal import masquer_modele
@@ -19,6 +20,8 @@ from cadence.api.schemas import (
     SessionDetail,
     SessionLue,
 )
+from cadence.domaine.etats.modele import Etat
+from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
 from cadence.persistance.modeles import Evenement, Jalon, Passe, Session
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 
@@ -53,6 +56,23 @@ def choix_lu(evenement: Evenement) -> ChoixModeleLu | None:
 ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
 
 
+async def laissee_bloquee(bd: AsyncSession, session: Session) -> bool:
+    """Le porteur a répondu « Laisser la session bloquée » : c'est la dernière transition."""
+    if session.etat != Etat.BLOQUEE.value:
+        return False
+    derniere = await bd.scalar(
+        select(Evenement.donnees)
+        .where(
+            Evenement.organisation_id == session.organisation_id,
+            Evenement.session_id == session.id,
+            Evenement.type == "session.transition",
+        )
+        .order_by(Evenement.xact.desc(), Evenement.rang.desc())
+        .limit(1)
+    )
+    return (derniere or {}).get("transition") == TRANSITION_LAISSEE_BLOQUEE
+
+
 @routeur.get("/sessions/{session_id}", summary="Fiche d'une session : passes, verdicts, jalons")
 async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> SessionDetail:
     org = ctx.organisation_id
@@ -77,6 +97,7 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
     )
     choix = choix_lu(dernier_choix) if dernier_choix is not None else None
     return SessionDetail(
+        laissee_bloquee=await laissee_bloquee(bd, session),
         choix_modele=masquer_modele(choix, ctx.valeurs_secretes) if choix is not None else None,
         **SessionLue.model_validate(session).model_dump(),
         projet_id=session.projet_id,
@@ -122,6 +143,39 @@ async def abandonner(
     await bd.commit()
     transmis = await ctx.pilote.signaler_session(
         session.projet_id, session.numero, "abandon", admin.acteur
+    )
+    return ActionTransmise(signal_transmis=transmis)
+
+
+@routeur.post("/sessions/{session_id}/reprendre", summary="Reprendre une session laissée bloquée")
+async def reprendre(
+    session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> ActionTransmise:
+    """Session dont l'escalade a reçu la réponse « Laisser la session bloquée » : elle reprend
+    là où elle attendait (signal `reprise`). Bloquée par une escalade encore ouverte, elle
+    attend sa réponse : 409."""
+    session: Session | None = await SessionRepository(bd, ctx.organisation_id).obtenir(session_id)
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable.")
+    if not await laissee_bloquee(bd, session):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Cette session n'a pas été laissée bloquée : si elle est bloquée, répondez à son "
+            "escalade.",
+        )
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "session.reprise_demandee",
+        session.projet_id,
+        {"session": session.numero},
+        cible=session.numero,
+        session_id=session.id,
+    )
+    await bd.commit()
+    transmis = await ctx.pilote.signaler_session(
+        session.projet_id, session.numero, "reprise", admin.acteur
     )
     return ActionTransmise(signal_transmis=transmis)
 

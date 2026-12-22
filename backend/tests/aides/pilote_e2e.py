@@ -34,6 +34,7 @@ from cadence.domaine.escalades import (
     EtatEscalade,
     Reponse,
     ReponseInvalide,
+    laisser_bloquee,
     texte_decision,
     valider_reponse,
 )
@@ -156,7 +157,9 @@ class PiloteE2E(FauxPilote):
             await self._appliquer(
                 projet_id,
                 session.numero,
-                ReponseHumaine(decision_consignee=True),
+                ReponseHumaine(
+                    decision_consignee=True, laisser_bloquee=laisser_bloquee(fichier.texte)
+                ),
                 reponse.auteur,
                 {"escalade": str(escalade.id), "decision": fichier.chemin},
             )
@@ -171,6 +174,10 @@ class PiloteE2E(FauxPilote):
         if signal == "abandon":
             auteur = str(arguments[0]) if arguments else ACTEUR_ORCHESTRATEUR
             await self._appliquer(projet_id, numero, Abandon(), auteur, {})
+        if signal == "reprise":
+            await self._appliquer(
+                projet_id, numero, ReponseHumaine(True), str(arguments[0]), {"reprise": True}
+            )
         return True
 
     # --- Machine à états --------------------------------------------------------------------
@@ -200,7 +207,10 @@ class PiloteE2E(FauxPilote):
                 .order_by(Evenement.cree_le.desc())
             )
             for evenement in transitions:
-                if evenement.donnees.get("vers") == Etat.BLOQUEE.value:
+                if (
+                    evenement.donnees.get("vers") == Etat.BLOQUEE.value
+                    and evenement.donnees.get("de") != Etat.BLOQUEE.value
+                ):
                     avant_blocage = Etat(evenement.donnees["de"])
                     break
         etat = SessionDomaine(

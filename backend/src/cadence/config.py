@@ -218,8 +218,23 @@ class Configuration(BaseSettings):
         ),
     ] = None
     api_duree_session_minutes: Annotated[
-        int, Field(ge=5, le=720, description="Durée d'une session de l'interface, en minutes.")
+        int,
+        Field(
+            ge=5,
+            le=720,
+            description="Durée d'inactivité après laquelle une session de l'interface expire, "
+            "en minutes ; l'activité de l'utilisateur la prolonge.",
+        ),
     ] = 30
+    api_duree_session_max_minutes: Annotated[
+        int,
+        Field(
+            ge=5,
+            le=1440,
+            description="Durée maximale d'une session de l'interface depuis la connexion, en "
+            "minutes, quelle que soit l'activité.",
+        ),
+    ] = 720
     api_cookie_securise: Annotated[
         bool,
         Field(description="Cookie de session réservé à HTTPS (désactiver en local seulement)."),

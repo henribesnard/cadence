@@ -731,7 +731,12 @@ def _options(
     fuseau: tzinfo,
 ) -> list[str]:
     """Options d'une escalade Budget (`spec` § 4.4)."""
-    options = [f"Relever la limite ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
+    # La limite d'un quota d'abonnement ne se change pas dans l'interface : ne pas la proposer.
+    options = (
+        [f"Relever la limite dans Réglages ({montant_fr(env.limite)} aujourd'hui)"]
+        if env.unite == EUR
+        else []
+    )
     if env.perimetre is Perimetre.QUOTA_EPUISE:
         options = [f"Attendre la reprise de l'abonnement ({env.periode}, heure UTC)"]
     elif env.fenetre is Fenetre.MOIS:
@@ -744,7 +749,10 @@ def _options(
         a.nom for a in acces if a.nom != env.acces and a.nom not in bloquees and a.modeles
     )
     if env.acces is not None and disponibles:
-        options.append(f"Basculer sur un autre accès ({', '.join(disponibles)})")
+        options.append(
+            f"Basculer sur un autre accès ({', '.join(disponibles)}) : automatique dès qu'un de "
+            "ses modèles convient"
+        )
     options.append(
         "Ne rien changer : les lancements restent suspendus sur ce périmètre"
         if atteinte

@@ -6,6 +6,8 @@ import typing
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pyotp
@@ -20,12 +22,20 @@ from starlette.routing import Route
 from aides.api import CLE_CHIFFREMENT, configuration_api
 from cadence.api import schemas
 from cadence.api.application import CHEMIN_OPENAPI, exporter_openapi
-from cadence.api.contexte import ETAPE_CONNECTE, SessionSignee, session_valide
+from cadence.api.contexte import (
+    ETAPE_CONNECTE,
+    SessionSignee,
+    fin_absolue,
+    ouvrir_session,
+    prolonger_session,
+    session_valide,
+)
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, IdentiteRefusee
 from cadence.api.journal import Curseur, CurseurInvalide, en_csv
 from cadence.api.schemas import EvenementLu
-from cadence.config import ConfigurationInvalide, charger_configuration
+from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.persistance import modeles
+from cadence.persistance.modeles import Utilisateur
 
 ENV = {
     "CADENCE_DATABASE_URL": "postgresql+asyncpg://a:b@localhost/c",
@@ -76,6 +86,49 @@ def test_session_valide_seulement_connectee_et_non_expiree() -> None:
     assert session_valide({**valide, "gen": "3"}, maintenant) is None
     assert session_valide({**valide, "uid": "pas-un-uuid"}, maintenant) is None
     assert session_valide({}, maintenant) is None
+
+
+def _config_session(inactivite: int = 30, maximum: int = 720) -> Configuration:
+    return cast(
+        Configuration,
+        SimpleNamespace(
+            api_duree_session_minutes=inactivite, api_duree_session_max_minutes=maximum
+        ),
+    )
+
+
+def test_session_prolongee_par_l_activite_sans_depasser_la_duree_maximale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """I12 : l'activité repousse l'expiration, bornée depuis la connexion."""
+    debut = 1_000_000
+    monkeypatch.setattr(time, "time", lambda: debut)
+    donnees: dict[str, Any] = {}
+    config = _config_session(30, 60)
+    utilisateur = cast(Utilisateur, SimpleNamespace(id=uuid.uuid4(), generation_session=1))
+    assert ouvrir_session(donnees, utilisateur, config) == debut + 1800
+    assert fin_absolue(donnees, config) == debut + 3600
+    monkeypatch.setattr(time, "time", lambda: debut + 1000)
+    assert prolonger_session(donnees, config) == donnees["expire"] == debut + 2800
+    monkeypatch.setattr(time, "time", lambda: debut + 2700)
+    assert prolonger_session(donnees, config) == debut + 3600  # borne, pas +30 min
+    monkeypatch.setattr(time, "time", lambda: debut + 3500)
+    assert prolonger_session(donnees, config) == debut + 3600
+
+
+def test_cookie_sans_heure_de_connexion_non_prolonge() -> None:
+    """Cookie d'avant cette règle : valable jusqu'à son terme, jamais au-delà."""
+    donnees = {"expire": int(time.time()) + 60}
+    avant = dict(donnees)
+    assert prolonger_session(donnees, _config_session()) == avant["expire"]
+    assert donnees == avant and fin_absolue(donnees, _config_session()) is None
+
+
+def test_duree_maximale_plus_courte_que_l_inactivite() -> None:
+    donnees: dict[str, Any] = {}
+    config = _config_session(30, 10)
+    utilisateur = cast(Utilisateur, SimpleNamespace(id=uuid.uuid4(), generation_session=1))
+    assert ouvrir_session(donnees, utilisateur, config) == fin_absolue(donnees, config)
 
 
 def test_code_totp_a_usage_unique_par_pas() -> None:

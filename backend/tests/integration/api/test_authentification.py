@@ -134,6 +134,57 @@ async def test_session_expiree_refusee(
     assert reponse.json()["detail"] == "Authentification requise : connectez-vous."
 
 
+async def test_activite_prolonge_la_session_jusqu_a_sa_duree_maximale(
+    connexion: Connexion, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I12 : prolongée toutes les 20 minutes, la session dure ; au bout de 12 heures, non."""
+    client = await connexion("porteur")
+    depart = time.time()
+    etat = (await client.get("/auth/etat")).json()
+    assert etat["fin_max_le"] > etat["expire_le"] > etat["horloge"]
+
+    def a(minutes: float) -> None:
+        monkeypatch.setattr(time, "time", lambda: depart + minutes * 60)
+
+    for minutes in range(20, 720, 20):
+        a(minutes)
+        assert (await client.post("/auth/prolonger")).status_code == 200, minutes
+    fin = (await client.get("/auth/etat")).json()
+    assert fin["expire_le"] == fin["fin_max_le"] == etat["fin_max_le"]
+    a(719)
+    assert (await client.get("/projets")).status_code == 200
+    a(721)
+    assert (await client.post("/auth/prolonger")).status_code == 401
+    assert (await client.get("/projets")).status_code == 401
+
+
+async def test_lectures_automatiques_ne_prolongent_pas_la_session(
+    connexion: Connexion, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I12 : un écran laissé ouvert relit ses données sans fin ; il expire quand même."""
+    client = await connexion("porteur")
+    depart = time.time()
+    for minutes in (10, 20, 29):
+        monkeypatch.setattr(time, "time", lambda m=minutes: depart + m * 60)
+        for chemin in ("/projets", "/auth/etat", "/sante"):
+            reponse = await client.get(chemin)
+            assert reponse.status_code == 200 and "set-cookie" not in reponse.headers
+    monkeypatch.setattr(time, "time", lambda: depart + 31 * 60)
+    assert (await client.get("/projets")).status_code == 401
+    assert (await client.post("/auth/prolonger")).status_code == 401
+
+
+async def test_prolongation_refusee_apres_deconnexion(connexion: Connexion) -> None:
+    """Un cookie prolongé en même temps que la déconnexion ne la défait pas."""
+    client = await connexion("porteur")
+    assert (await client.post("/auth/prolonger")).status_code == 200
+    copie = client.cookies["cadence_session"]
+    assert (await client.post("/auth/deconnexion")).status_code == 204
+    client.cookies.clear()
+    entete = {"Cookie": f"cadence_session={copie}"}
+    assert (await client.post("/auth/prolonger", headers=entete)).status_code == 401
+
+
 async def test_code_faux_puis_blocage_apres_cinq_essais(
     application: FastAPI, fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID
 ) -> None:

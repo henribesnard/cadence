@@ -20,6 +20,7 @@ from cadence.api.schemas import (
     EtatPilotage,
     IndicateursLus,
     JalonLu,
+    NiveauInferieurAccepte,
     PasseLue,
     PlanApprouve,
     PlanDetail,
@@ -124,6 +125,13 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
         **ProjetLu.model_validate(projet).model_dump(),
+        niveau_inferieur=(
+            NiveauInferieurAccepte(
+                le=projet.niveau_inferieur_accepte_le, par=projet.niveau_inferieur_accepte_par
+            )
+            if projet.niveau_inferieur_accepte_le is not None
+            else None
+        ),
         sessions_par_etat=par_etat,
         escalades_ouvertes=ouvertes or 0,
         cout_total_eur=Decimal(cout or 0),
@@ -476,6 +484,32 @@ def avec_acces(plafonds: PlafondsProjet, acces: AccesDomaine) -> PlafondsProjet:
         passe_eur=plafonds.passe_eur,
         seuils=plafonds.seuils,
         acces=(*autres, acces),
+    )
+
+
+@routeur.delete(
+    "/projets/{projet_id}/niveau-inferieur",
+    status_code=204,
+    summary="Révoquer le niveau de modèle inférieur accepté pour tout le projet",
+)
+async def revoquer_niveau_inferieur(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> None:
+    """Les niveaux exigés (`spec` § 3.5) valent de nouveau dès la prochaine passe ; une passe
+    en cours se termine. Le choix du modèle relit ce réglage en base à chaque lancement."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if projet.niveau_inferieur_accepte_le is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Aucun niveau inférieur n'est accepté pour ce projet."
+        )
+    projet.niveau_inferieur_accepte_le = None
+    projet.niveau_inferieur_accepte_par = None
+    await consigner(bd, ctx, admin, "niveau_inferieur.revoque", projet_id)
+    await bd.commit()
+    await ctx.pilote.signaler_projet(
+        projet_id,
+        "reglages_modifies",
+        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
     )
 
 

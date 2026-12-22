@@ -39,7 +39,9 @@ from cadence.api.contexte import (
     CtxDep,
     auditer,
     auditer_seul,
+    fin_absolue,
     ouvrir_session,
+    prolonger_session,
     verifier_session,
 )
 from cadence.api.identite import Identite, IdentiteRefusee
@@ -68,6 +70,16 @@ class EtatConnexion(BaseModel):
     login: str | None = None
     second_facteur_configure: bool | None = None
     expire_le: datetime | None = None
+    horloge: datetime | None = Field(
+        default=None,
+        description="Heure du serveur : l'interface en déduit le temps restant, même si "
+        "l'horloge du poste est décalée.",
+    )
+    fin_max_le: datetime | None = Field(
+        default=None,
+        description="Fin de la session quelle que soit l'activité ; `null` si elle ne peut "
+        "pas être prolongée.",
+    )
 
 
 class Inscription2FA(BaseModel):
@@ -83,6 +95,18 @@ class Moi(BaseModel):
     login: str
     role: str
     categories: list[str]
+
+
+def _etat_connecte(request: Request, ctx: Contexte, login: str, expire: float) -> EtatConnexion:
+    fin = fin_absolue(request.session, ctx.configuration)
+    return EtatConnexion(
+        etape="connecte",
+        login=login,
+        second_facteur_configure=True,
+        expire_le=datetime.fromtimestamp(expire, UTC),
+        horloge=datetime.now(UTC),
+        fin_max_le=datetime.fromtimestamp(fin, UTC) if fin is not None else None,
+    )
 
 
 def _url_tableau(ctx: Contexte, chemin: str) -> str:
@@ -212,12 +236,7 @@ async def etat(request: Request, ctx: CtxDep) -> EtatConnexion:
     donnees = dict(request.session)
     connecte = await verifier_session(ctx, donnees)
     if connecte is not None:
-        return EtatConnexion(
-            etape="connecte",
-            login=connecte.login,
-            second_facteur_configure=True,
-            expire_le=datetime.fromtimestamp(connecte.expire, UTC),
-        )
+        return _etat_connecte(request, ctx, connecte.login, connecte.expire)
     attente = _lire_attente(donnees)
     if attente is None:
         return EtatConnexion(etape="anonyme")
@@ -313,15 +332,17 @@ async def second_facteur(request: Request, corps: Code2FA, ctx: CtxDep) -> EtatC
             _message_code_refuse(restants),
             headers={EN_TETE_ESSAIS_RESTANTS: str(restants)},
         )
-    expire = ouvrir_session(
-        request.session, utilisateur, ctx.configuration.api_duree_session_minutes * 60
-    )
-    return EtatConnexion(
-        etape="connecte",
-        login=utilisateur.login,
-        second_facteur_configure=True,
-        expire_le=datetime.fromtimestamp(expire, UTC),
-    )
+    expire = ouvrir_session(request.session, utilisateur, ctx.configuration)
+    return _etat_connecte(request, ctx, utilisateur.login, expire)
+
+
+@routeur.post("/prolonger", summary="Prolonger la session de l'interface")
+async def prolonger(request: Request, ctx: CtxDep, connecte: ConnecteDep) -> EtatConnexion:
+    """Appelée par l'interface quand l'utilisateur agit (clic, frappe), jamais par ses
+    rafraîchissements automatiques : un écran laissé ouvert expire. L'expiration est
+    repoussée sans dépasser la durée maximale comptée depuis la connexion."""
+    expire = prolonger_session(request.session, ctx.configuration)
+    return _etat_connecte(request, ctx, connecte.login, expire)
 
 
 @routeur.post("/deconnexion", status_code=204, summary="Se déconnecter")

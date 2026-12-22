@@ -104,9 +104,11 @@ class VerdictPerime:
 
 @dataclass(frozen=True)
 class ReponseHumaine:
-    """Le porteur a répondu à l'escalade qui bloque la session."""
+    """Le porteur a répondu à l'escalade qui bloque la session, ou la reprend lui-même."""
 
     decision_consignee: bool
+    laisser_bloquee: bool = False
+    """Il a choisi de la laisser bloquée : aucune reprise (défaut D-P5-1)."""
 
 
 @dataclass(frozen=True)

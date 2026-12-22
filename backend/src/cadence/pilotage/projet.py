@@ -130,6 +130,7 @@ class ProjetWorkflow:
         """`SessionWorkflow` enfants, par numéro de session."""
         self._a_mettre_en_attente: list[str] = []
         self._modifications: list[PlanModifie] = []
+        self._niveaux_acceptes: list[DecisionConsignee] = []
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -178,6 +179,13 @@ class ProjetWorkflow:
     @workflow.signal(name="escalade_resolue")
     def escalade_resolue(self, decision: DecisionConsignee) -> None:
         self._suspensives.discard(decision.escalade_id)
+        self._change = True
+
+    @workflow.signal(name="niveau_projet_accepte")
+    def niveau_projet_accepte(self, decision: DecisionConsignee) -> None:
+        """Niveau inférieur accepté pour tout le projet, en réponse à l'escalade d'une
+        session (D-P5-4) : transmis aux autres sessions bloquées par la même question."""
+        self._niveaux_acceptes.append(decision)
         self._change = True
 
     @workflow.signal(name="mettre_en_attente")
@@ -240,6 +248,8 @@ class ProjetWorkflow:
                 await self._bloquer_sessions()
             while self._modifications:
                 await self._appliquer_modification(self._modifications.pop(0))
+            while self._niveaux_acceptes:
+                await self._transmettre_niveau(self._niveaux_acceptes.pop(0))
             if self._jalons_a_relire:
                 await self._relire_jalons()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
@@ -437,6 +447,12 @@ class ProjetWorkflow:
             await handle.signal("blocage", MOTIF_BLOCAGE)
             bloquees.append(numero)
         await self._journaliser("projet.sessions_en_attente", {"sessions": bloquees})
+
+    async def _transmettre_niveau(self, decision: DecisionConsignee) -> None:
+        for numero in sorted(self._vues):
+            handle = self._en_vie(numero)
+            if handle is not None and self._vues[numero].etat is Etat.BLOQUEE:
+                await handle.signal("niveau_projet_accepte", decision)
 
     async def _appliquer_modification(self, modification: PlanModifie) -> None:
         """Relit le plan en base, démarre les sessions ajoutées, abandonne les sessions

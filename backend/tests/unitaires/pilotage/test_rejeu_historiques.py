@@ -14,6 +14,10 @@ Pour régénérer : faire tourner, avec l'ancien code, un scénario de planifica
 `passe_4/` : les workflows en attente à la fin de la passe 4 du pilote réel, produits par le
 code de `main` avant sa correction (`aides.historiques_passe_4` dit comment) : session 01
 rejetée deux fois par RG-10 puis bloquée sans modèle, réparation abandonnée, projet en cours.
+
+`passe_5/` : la passe 5, même méthode (`aides.historiques_passe_5`) : session reprise malgré
+« Laisser la session bloquée » (D-P5-1), session menée à la fusion par un niveau inférieur,
+session en attente d'une réponse, projet et escalades.
 """
 
 from pathlib import Path
@@ -40,6 +44,14 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("passe_4/passe_01_1.json", "passe-01-1"),
         ("passe_4/passe_01_2.json", "passe-01-2"),
         ("passe_4/escalade_01.json", "escalade-01"),
+        ("passe_5/projet.json", "projet"),
+        ("passe_5/session_01_reprise_malgre_la_reponse.json", "session-01"),
+        ("passe_5/session_02_fusionnee.json", "session-02"),
+        ("passe_5/session_03_bloquee.json", "session-03"),
+        ("passe_5/session_04_planifiee.json", "session-04"),
+        ("passe_5/passe_02_2_recette.json", "passe-02-2"),
+        ("passe_5/escalade_01_repondue.json", "escalade-01"),
+        ("passe_5/escalade_03_ouverte.json", "escalade-03"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:
