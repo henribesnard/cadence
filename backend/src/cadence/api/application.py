@@ -11,6 +11,7 @@ s'en passent (test paramétré sur toutes les routes).
 import argparse
 import asyncio
 import json
+import re
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -41,7 +42,12 @@ from cadence.api.routes import (
     systeme,
 )
 from cadence.api.validation import erreurs_publiees
-from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
+from cadence.config import (
+    MOTIF_RACINE_API,
+    Configuration,
+    ConfigurationInvalide,
+    charger_configuration,
+)
 from cadence.observabilite.journaux import configurer_journaux, correler
 from cadence.observabilite.traces import configurer_traces
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
@@ -266,29 +272,51 @@ def _application_du_service(configuration: Configuration) -> FastAPI:
     return application
 
 
-def main() -> int:
-    """`cadence-api` : sert l'API (hôte et port : `--hote`, `--port`)."""
+def _racine(valeur: str) -> str:
+    if re.fullmatch(MOTIF_RACINE_API, valeur) is None:
+        raise argparse.ArgumentTypeError(
+            f"racine invalide : {valeur!r} (vide, ou commence par « / », sans « / » final)"
+        )
+    return valeur
+
+
+def options_serveur(
+    application: FastAPI, configuration: Configuration, arguments: list[str] | None = None
+) -> uvicorn.Config:
+    """Options d'uvicorn de `cadence-api` : hôte, port et racine (`--racine`, sinon
+    `CADENCE_API_RACINE`), transmise comme `root_path` : derrière un relais qui retire le
+    préfixe (Vite sous `/api`), l'adresse de retour OAuth garde ce préfixe (P2-8)."""
     analyseur = argparse.ArgumentParser(prog="cadence-api", description=main.__doc__)
     analyseur.add_argument("--hote", default="127.0.0.1")
     analyseur.add_argument("--port", type=int, default=8000)
-    arguments = analyseur.parse_args()
+    analyseur.add_argument(
+        "--racine",
+        type=_racine,
+        default=configuration.api_racine,
+        help="préfixe retiré par le relais (ex. /api) ; défaut : CADENCE_API_RACINE",
+    )
+    lus = analyseur.parse_args(arguments)
+    return uvicorn.Config(
+        application,
+        host=lus.hote,
+        port=lus.port,
+        root_path=lus.racine,
+        proxy_headers=True,
+        log_level="info",
+        log_config=None,  # journaux JSON de `configurer_journaux`
+    )
+
+
+def main() -> int:
+    """`cadence-api` : sert l'API (`--hote`, `--port`, `--racine`)."""
     try:
         configuration = charger_configuration()
         configurer_journaux(configuration.valeurs_secretes(), configuration.journal_niveau)
         configurer_traces("cadence-api")
         application = _application_du_service(configuration)
+        options = options_serveur(application, configuration)
     except ConfigurationInvalide as erreur:
         print(erreur, file=sys.stderr)
         return 2
-    serveur = uvicorn.Server(
-        uvicorn.Config(
-            application,
-            host=arguments.hote,
-            port=arguments.port,
-            proxy_headers=True,
-            log_level="info",
-            log_config=None,  # journaux JSON de `configurer_journaux`
-        )
-    )
-    asyncio.run(serveur.serve())
+    asyncio.run(uvicorn.Server(options).serve())
     return 0

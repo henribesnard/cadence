@@ -193,10 +193,28 @@ def test_refusee_sans_motif_bloquant_rejetee() -> None:
     assert champs_fautifs(donnees) == {"verdict"}
 
 
-def test_planification_hors_machine_a_etats() -> None:
+def test_planification_traduite_pour_le_workflow_de_planification() -> None:
+    """D-P3-4 : la planification n'est pas une passe de session, mais son compte rendu est
+    lu par `PlanificationWorkflow` ; il ne doit pas être refusé par les adaptateurs réels."""
     cr = valider(modifie(DEV, type_passe="planification"))
-    with pytest.raises(ValueError, match="hors de la machine"):
-        vers_interface(cr)
+    interface = vers_interface(cr)
+    assert interface.type_passe is TypePasse.PLANIFICATION
+    assert interface.etat is EtatCompteRendu.TERMINEE
+    assert interface.criteres_atteints == ("C1", "C2")
+    assert interface.commits == ("abc1234",)
+
+
+def test_planification_bloquee_garde_ses_questions() -> None:
+    besoin = {
+        "categorie": "DECISION_PRODUIT",
+        "question": "Quel stockage ?",
+        "options": ["fichier", "base"],
+        "recommandation": "fichier",
+    }
+    cr = valider(modifie(DEV, type_passe="planification", etat="bloquée", besoins_humains=[besoin]))
+    interface = vers_interface(cr)
+    assert interface.etat is EtatCompteRendu.BLOQUEE
+    assert interface.besoins_humains[0].question == "Quel stockage ?"
 
 
 # --- Extraction --------------------------------------------------------------------------

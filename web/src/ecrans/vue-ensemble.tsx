@@ -164,7 +164,12 @@ export function EcranVueEnsemble() {
             <EtatVide
               icone={Network}
               titre="Pas encore de plan"
-              description="Déposez la spécification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
+              description="Déclarez la spécification et lancez la planification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
+              action={
+                <Button asChild size="sm">
+                  <Link to="/plan/approbation">Spécification et planification</Link>
+                </Button>
+              }
             />
           ) : (
             <div className="space-y-5">

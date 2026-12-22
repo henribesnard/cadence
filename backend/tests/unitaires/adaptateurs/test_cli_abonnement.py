@@ -469,6 +469,38 @@ def test_conclure_compte_rendu_d_un_autre_type() -> None:
     assert issue.motif_echec == "compte rendu d'une passe DEVELOPPEMENT, attendu RECETTE"
 
 
+def test_conclure_planification_acceptee() -> None:
+    """D-P3-4 : la critique d'un planificateur réel (Claude Code, Vibe) n'est plus classée en
+    échec « hors de la machine à états » ; la consommation reste rapportée."""
+    bloc = en_bloc(valider(dict(COMPTE_RENDU, type_passe="planification")))
+    ex = execution("")
+    sortie = SortieCli(textes=(bloc,), quantite=Decimal("0.3551"), unite=UNITE_COUT_CLI)
+    issue = conclure_cli("claude_code", TypePasse.PLANIFICATION, ex, 0, sortie, Marqueurs(0))
+    assert isinstance(issue, ResultatPasse) and issue.motif_echec is None
+    assert issue.compte_rendu is not None
+    assert issue.compte_rendu.type_passe is TypePasse.PLANIFICATION
+    assert (issue.quantite, issue.unite) == (Decimal("0.3551"), UNITE_COUT_CLI)
+
+
+async def test_claude_passe_de_planification_reussie() -> None:
+    bloc = en_bloc(valider(dict(COMPTE_RENDU, type_passe="planification")))
+    runner = FauxRunner([sortie_claude(resultat_claude(bloc))])
+    a = claude(runner)
+    o = ordre(
+        agent="claude_code",
+        session_numero="00",
+        type_passe=TypePasse.PLANIFICATION,
+        branche="plan/v1",
+    )
+    poignee = await a.demarrer(o)
+    runner.finir(o.passe_id)
+    assert await a.etat(poignee) is EtatPasse.TERMINEE
+    resultat = await a.resultat(poignee)
+    assert resultat.motif_echec is None
+    assert resultat.compte_rendu is not None
+    assert resultat.compte_rendu.type_passe is TypePasse.PLANIFICATION
+
+
 # --- Cycle de vie sur un faux runner --------------------------------------------------------
 
 

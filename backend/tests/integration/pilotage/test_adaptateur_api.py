@@ -17,12 +17,15 @@ l'essai échoue.
 
 import asyncio
 import dataclasses
+import shutil
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -36,11 +39,13 @@ from aides.pilotage import (
     SPECIFICATION_EXEMPLE,
     Banc,
     evenements,
+    plan_propose_et_validation_ouverte,
 )
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, PoigneePasse, ResultatPasse
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.api.application import creer_application
 from cadence.api.pilote import PiloteTemporal
+from cadence.controles.outils import Outils
 from cadence.domaine.etats.modele import TypePasse
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Agent, Passe, Plan, Session, Utilisateur
@@ -111,6 +116,30 @@ class PiloteDeProduction(PiloteTemporal):
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         self.projets.append(entree)
         return await super().demarrer_projet(dataclasses.replace(entree, reglages=REGLAGES_ESSAI))
+
+
+def outils_absents() -> list[str]:
+    """Outils des contrôles après passe introuvables sur le `PATH` (défaut R4 du pilote)."""
+    outils = Outils()
+    return [nom for nom in (outils.gitleaks, outils.osv_scanner) if shutil.which(nom) is None]
+
+
+def exiger_outils_des_controles() -> None:
+    """Sans gitleaks ni osv-scanner, les contrôles sont relancés jusqu'au délai de l'essai :
+    on échoue tout de suite en nommant l'outil manquant (jamais un saut de test)."""
+    if absents := outils_absents():
+        pytest.fail(
+            f"outil(s) des contrôles introuvable(s) sur le PATH : {', '.join(absents)} "
+            "(installez-les aux versions de la CI, voir docs/DEVELOPPEMENT.md)",
+            pytrace=False,
+        )
+
+
+def test_outil_manquant_nomme(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert outils_absents() == ["gitleaks", "osv-scanner"]
+    with pytest.raises(pytest.fail.Exception, match="gitleaks, osv-scanner"):
+        exiger_outils_des_controles()
 
 
 async def attendre(condition: Callable[[], Awaitable[bool]], delai: float = DELAI_MAX) -> None:
@@ -193,6 +222,7 @@ async def _arreter(env: WorkflowEnvironment, *ids: str) -> None:
 async def test_projet_cree_par_l_api_n_utilise_jamais_les_agents_simules(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
+    exiger_outils_des_controles()
     organisation = uuid7()
     banc = Banc(env.client, fabrique)
     espion = AgentEspion(AdaptateurSimule(banc.depot, banc.scenario))
@@ -221,6 +251,8 @@ async def test_projet_cree_par_l_api_n_utilise_jamais_les_agents_simules(
             return reponse.status_code == 200 and reponse.json()["etat"] == "PROPOSE"
 
         await attendre(plan_propose)
+        # Approuver avant l'ouverture de la validation serait refusé (« Aucun plan proposé »).
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
 
         # 3. Approbation par l'API : la planification démarre le pilotage du projet,
         # avec la même source d'agents ; on attend la recette de la première session.

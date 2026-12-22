@@ -3,6 +3,7 @@
 import time
 import uuid
 
+import httpx
 import pyotp
 import pytest
 from fastapi import FastAPI
@@ -23,6 +24,21 @@ async def _audit(
             select(Audit).where(Audit.organisation_id == organisation).order_by(Audit.cree_le)
         )
         return [(a.login, a.action, a.resultat) for a in lignes]
+
+
+async def test_rappel_oauth_sous_la_racine_du_relais(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """P2-8 (pilote réel) : servie avec `root_path=/api` (relais de Vite qui retire le
+    préfixe), l'API annonce à GitHub une adresse de retour sous `/api`, relayée par Vite."""
+    await autoriser(fabrique, organisation, "porteur")
+    transport = httpx.ASGITransport(app=application, root_path="/api")
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:5173") as client:
+        depart = await client.get("/auth/connexion?login=porteur")
+    assert depart.status_code == 302
+    assert depart.headers["location"].startswith("http://localhost:5173/api/auth/rappel?")
 
 
 async def test_parcours_complet_puis_moi_et_deconnexion(
@@ -79,8 +95,15 @@ async def test_compte_hors_liste_blanche_refuse(
         ).status_code == 401
         refus = await client.get("/auth/rappel?refus=1")
         assert refus.headers["location"].endswith("/connexion?erreur=github")
+        # I2 : motif transmis à l'écran (état OAuth incohérent, autorisation refusée).
+        etat = await client.get("/auth/rappel?refus=etat")
+        assert etat.headers["location"].endswith("/connexion?erreur=etat")
+        refuse = await client.get("/auth/rappel?refus=refus")
+        assert refuse.headers["location"].endswith("/connexion?erreur=refus")
     assert await _audit(fabrique, organisation) == [
         ("intrus", "auth.connexion", "REFUSEE"),
+        ("inconnu", "auth.connexion", "REFUSEE"),
+        ("inconnu", "auth.connexion", "REFUSEE"),
         ("inconnu", "auth.connexion", "REFUSEE"),
     ]
 
@@ -120,9 +143,19 @@ async def test_code_faux_puis_blocage_apres_cinq_essais(
         await client.post("/auth/deconnexion")
         await client.get("/auth/rappel?login=porteur")
         faux = str((int(pyotp.TOTP(secret).now()) + 500_000) % 1_000_000).zfill(6)
+        restants, messages = [], []
         for _ in range(5):
             reponse = await client.post("/auth/second-facteur", json={"code": faux})
             assert reponse.status_code == 401
+            restants.append(reponse.headers["x-cadence-essais-restants"])
+            messages.append(reponse.json()["detail"])
+        # I4 : nombre d'essais restants, en en-tête et dans le message.
+        assert restants == ["4", "3", "2", "1", "0"]
+        assert messages[0] == "Code incorrect ou expiré. Il vous reste 4 essais sur quinze minutes."
+        assert messages[3] == "Code incorrect ou expiré. Il vous reste 1 essai sur quinze minutes."
+        assert messages[4] == (
+            "Code incorrect ou expiré. Plus aucun essai : réessayez dans quinze minutes."
+        )
         # Le bon code lui-même est refusé pendant quinze minutes, même après une reconnexion.
         await client.get("/auth/rappel?login=porteur")
         bon = pyotp.TOTP(secret).now()

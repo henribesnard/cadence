@@ -191,6 +191,9 @@ class PasseWorkflow:
                 prompt=rendu.texte,
                 modele=ordre.modele or ordre.agent,
                 plan_id=entree.plan_id,
+                # Donnée de l'activité seulement : aucune commande nouvelle, l'historique
+                # d'une passe déjà ouverte se rejoue tel quel (test de rejeu, D-P3-1).
+                adaptateur=entree.adaptateur,
             ),
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,

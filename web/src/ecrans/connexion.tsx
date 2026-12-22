@@ -1,13 +1,18 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Check,
   CircleExclamationPoint,
+  Copy,
   KeyRound,
   LoaderCircle,
   LogIn,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
+  Timer,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useId, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { Logo } from "@/coquille/barre-laterale";
@@ -16,18 +21,23 @@ import { Input } from "@/composants/ui/input";
 import { Label } from "@/composants/ui/label";
 import type { EtatConnexion } from "@/api/client";
 import {
+  etapeExpiree,
   etatConnexion,
   inscrireSecondFacteur,
+  RefusCode,
   urlConnexionGitHub,
   validerSecondFacteur,
 } from "@/donnees/connexion";
 import { ErreurApi } from "@/donnees/erreurs";
-
-const MESSAGES_ERREUR: Record<string, string> = {
-  github: "GitHub n'a pas confirmé votre identité. Réessayez la connexion.",
-  "non-autorise":
-    "Ce compte GitHub n'est pas autorisé sur cette instance de Cadence. Demandez à un administrateur de l'ajouter.",
-};
+import {
+  formaterCompteARebours,
+  groupesSecret,
+  lectureSecret,
+  messageErreurConnexion,
+  secondesRestantes,
+  SEUIL_URGENCE_S,
+} from "@/lib/second-facteur";
+import { cn } from "@/lib/utils";
 
 /** Mise en page commune : carte centrée, logo, titre, pied discret (aussi pour les erreurs). */
 export function CadreConnexion({
@@ -58,7 +68,7 @@ export function CadreConnexion({
   );
 }
 
-function Alerte({ children }: { children: ReactNode }) {
+export function Alerte({ children }: { children: ReactNode }) {
   return (
     <p
       role="alert"
@@ -74,7 +84,7 @@ function Alerte({ children }: { children: ReactNode }) {
 export function EcranConnexion() {
   const { erreur } = useSearch({ from: "/connexion" });
   const [depart, setDepart] = useState(false);
-  const message = erreur ? (MESSAGES_ERREUR[erreur] ?? MESSAGES_ERREUR.github) : null;
+  const message = messageErreurConnexion(erreur);
   return (
     <CadreConnexion
       titre="Connexion à Cadence"
@@ -115,28 +125,208 @@ export function EcranConnexion() {
   );
 }
 
-function SecretAEnregistrer({ secret, uri }: { secret: string; uri: string }) {
-  const groupes = secret.match(/.{1,4}/g) ?? [secret];
+/** Bouton de copie du secret, avec confirmation annoncée (I5 : pas de recopie à la main). */
+function CopierSecret({ secret }: { secret: string }) {
+  const [copie, setCopie] = useState<"non" | "oui" | "echec">("non");
+  useEffect(() => {
+    if (copie === "non") return;
+    const minuterie = window.setTimeout(() => {
+      setCopie("non");
+    }, 2500);
+    return () => {
+      window.clearTimeout(minuterie);
+    };
+  }, [copie]);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          navigator.clipboard.writeText(secret).then(
+            () => {
+              setCopie("oui");
+            },
+            () => {
+              setCopie("echec");
+            },
+          );
+        }}
+      >
+        {copie === "oui" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {copie === "oui" ? "Secret copié" : "Copier le secret"}
+      </Button>
+      <span role="status" className="sr-only">
+        {copie === "oui"
+          ? "Secret copié dans le presse-papiers."
+          : copie === "echec"
+            ? "Copie impossible : sélectionnez le secret à la main."
+            : ""}
+      </span>
+    </>
+  );
+}
+
+/**
+ * Secret à enregistrer : QR code (I1), et pour la saisie manuelle un texte sans confusion
+ * possible entre la lettre O et le chiffre zéro (I5) : police sans empattement, chiffres
+ * distingués, rappel de l'alphabet du secret, bouton de copie.
+ */
+export function SecretAEnregistrer({ secret, uri }: { secret: string; uri: string }) {
+  const groupes = groupesSecret(secret);
   return (
     <div className="mb-5 rounded-lg border bg-muted/40 p-4">
       <p className="flex items-center gap-1.5 text-sm font-medium">
         <Smartphone aria-hidden="true" className="size-4 text-primary" />
-        Enregistrez ce secret dans votre application
+        Ajoutez Cadence à votre application d'authentification
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        Ajoutez un compte dans votre application d'authentification (saisie manuelle), puis
-        saisissez le code qu'elle affiche.
+        Scannez ce QR code avec l'application (Google Authenticator, Microsoft Authenticator,
+        1Password, FreeOTP…), puis saisissez le code à 6 chiffres qu'elle affiche.
       </p>
-      <p
-        className="mt-3 rounded-md border bg-card px-3 py-2 text-center font-mono text-sm tracking-wider break-all"
-        aria-label={`Secret : ${secret.split("").join(" ")}`}
-      >
-        {groupes.join(" ")}
-      </p>
-      <a href={uri} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
-        Ouvrir dans l'application d'authentification de cet appareil
-      </a>
+      <div className="mt-3 flex justify-center">
+        {/* Fond blanc dans les deux thèmes : les lecteurs de QR code attendent du sombre sur clair. */}
+        <div className="rounded-lg bg-white p-2 shadow-1">
+          <QRCodeSVG
+            value={uri}
+            size={176}
+            level="M"
+            marginSize={2}
+            role="img"
+            aria-label="QR code du secret du second facteur, à scanner avec votre application d'authentification"
+          />
+        </div>
+      </div>
+      <details className="group mt-4 rounded-md border bg-card">
+        <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium select-none hover:bg-accent/60">
+          Impossible de scanner ? Saisir le secret à la main
+        </summary>
+        <div className="space-y-3 border-t px-3 pt-3 pb-3">
+          <p
+            className="flex flex-wrap justify-center gap-x-3 gap-y-1 font-sans [font-feature-settings:'zero','ss01'] text-lg font-semibold tracking-[0.12em]"
+            role="group"
+            aria-label={`Secret : ${lectureSecret(secret)}`}
+            data-secret={secret}
+          >
+            {groupes.map((groupe, rang) => (
+              // L'ordre des groupes est fixe : le rang suffit comme clé.
+              <span key={rang} aria-hidden="true">
+                {groupe.map((c, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      c.chiffre && "text-primary underline decoration-2 underline-offset-4",
+                    )}
+                  >
+                    {c.valeur}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Le secret ne contient que des lettres A à Z et des chiffres 2 à 7 (soulignés) :{" "}
+            <strong className="text-foreground">jamais de zéro ni de un</strong>. Un rond est
+            toujours la lettre O, un trait la lettre I. Choisissez le type « basé sur le temps ».
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <CopierSecret secret={secret} />
+            {/* Libellé long : il passe à la ligne au téléphone au lieu de sortir du cadre (R2). */}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-auto min-h-8 max-w-full shrink whitespace-normal"
+            >
+              <a href={uri}>Ouvrir dans l'application de cet appareil</a>
+            </Button>
+          </div>
+        </div>
+      </details>
     </div>
+  );
+}
+
+/** Temps restant de l'étape du second facteur, rafraîchi chaque seconde (I3). */
+function useSecondesRestantes(expireLe: string | null | undefined): number | null {
+  const [maintenant, setMaintenant] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expireLe) return;
+    const minuterie = window.setInterval(() => {
+      setMaintenant(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(minuterie);
+    };
+  }, [expireLe]);
+  return secondesRestantes(expireLe, maintenant);
+}
+
+function CompteARebours({ secondes }: { secondes: number }) {
+  const urgent = secondes <= SEUIL_URGENCE_S;
+  return (
+    <p
+      className={cn(
+        "mb-4 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs",
+        urgent
+          ? "bg-etat-alerte-fond font-medium text-etat-alerte-texte"
+          : "bg-muted text-muted-foreground",
+      )}
+    >
+      <Timer aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>
+        Étape valable encore{" "}
+        <span role="timer" aria-live="off" className="chiffres font-semibold">
+          {formaterCompteARebours(secondes)}
+        </span>
+        {urgent ? " : saisissez votre code maintenant." : "."}
+      </span>
+    </p>
+  );
+}
+
+/** Aide après un code refusé (I4) : causes fréquentes, essais restants. */
+function AideCodeRefuse({ premiere }: { premiere: boolean }) {
+  return (
+    <div className="-mt-2 mb-4 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+      <p className="font-medium text-foreground">Vérifiez :</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        <li>que le compte « Cadence » de l'application est de type « basé sur le temps » ;</li>
+        <li>
+          que l'heure du téléphone est réglée automatiquement (un écart d'une minute suffit) ;
+        </li>
+        {premiere ? (
+          <li>
+            que le secret saisi à la main est exact : il ne contient ni zéro ni un. Dans le doute,
+            supprimez le compte de l'application et scannez le QR code.
+          </li>
+        ) : (
+          <li>que vous utilisez le compte « Cadence » associé à ce login GitHub.</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/** Étape GitHub expirée ou révoquée : plus de secret à l'écran, retour à GitHub (I3, I6). */
+function EtapeExpiree({ revoquee }: { revoquee: boolean }) {
+  return (
+    <CadreConnexion
+      titre="Connexion expirée"
+      description={
+        revoquee
+          ? "Votre étape de connexion n'est plus valide (expirée ou révoquée par le serveur). Le secret qui était affiché ne peut plus être activé : recommencez la connexion pour en obtenir un nouveau."
+          : "L'étape GitHub n'est plus valide : elle dure cinq minutes. Recommencez la connexion."
+      }
+    >
+      <Button asChild className="w-full">
+        <a href={urlConnexionGitHub()}>
+          <RotateCcw aria-hidden="true" />
+          Recommencer avec GitHub
+        </a>
+      </Button>
+    </CadreConnexion>
   );
 }
 
@@ -149,8 +339,11 @@ export function EcranSecondFacteur() {
   const [code, setCode] = useState("");
   const [enCours, setEnCours] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [codeRefuse, setCodeRefuse] = useState(false);
+  const [revoquee, setRevoquee] = useState(false);
   const idCode = useId();
   const idAide = useId();
+  const secondes = useSecondesRestantes(etat?.etape === "second_facteur" ? etat.expire_le : null);
 
   useEffect(() => {
     let actif = true;
@@ -179,23 +372,26 @@ export function EcranSecondFacteur() {
     );
   }
 
-  if (etat.etape !== "second_facteur") {
-    return (
-      <CadreConnexion
-        titre="Connexion expirée"
-        description="L'étape GitHub n'est plus valide (elle dure quelques minutes). Recommencez la connexion."
-      >
-        <Button asChild className="w-full">
-          <a href={urlConnexionGitHub()}>
-            <LogIn aria-hidden="true" />
-            Se connecter avec GitHub
-          </a>
-        </Button>
-      </CadreConnexion>
-    );
+  // Étape absente, expirée (compte à rebours à zéro) ou révoquée : le secret affiché est
+  // obsolète et n'est plus montré.
+  if (etat.etape !== "second_facteur" || secondes === 0 || revoquee) {
+    return <EtapeExpiree revoquee={revoquee} />;
   }
 
   const premiere = etat.second_facteur_configure === false;
+
+  /** 401 sans nombre d'essais : l'étape n'existe plus côté serveur (I6). */
+  const traiterErreur = (erreur: unknown) => {
+    if (etapeExpiree(erreur)) {
+      setInscription(null);
+      setRevoquee(true);
+      return;
+    }
+    setCodeRefuse(erreur instanceof RefusCode);
+    setMessage(
+      erreur instanceof ErreurApi ? erreur.message : "Le serveur de Cadence ne répond pas.",
+    );
+  };
 
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
@@ -204,9 +400,7 @@ export function EcranSecondFacteur() {
     validerSecondFacteur(code.replace(/\s/g, ""))
       .then(() => navigate({ to: suite ?? "/", replace: true }))
       .catch((erreur: unknown) => {
-        setMessage(
-          erreur instanceof ErreurApi ? erreur.message : "Le serveur de Cadence ne répond pas.",
-        );
+        traiterErreur(erreur);
         setCode("");
       })
       .finally(() => {
@@ -219,11 +413,7 @@ export function EcranSecondFacteur() {
     setMessage(null);
     inscrireSecondFacteur()
       .then(setInscription)
-      .catch((erreur: unknown) => {
-        setMessage(
-          erreur instanceof ErreurApi ? erreur.message : "Le serveur de Cadence ne répond pas.",
-        );
-      })
+      .catch(traiterErreur)
       .finally(() => {
         setEnCours(false);
       });
@@ -241,7 +431,9 @@ export function EcranSecondFacteur() {
         </>
       }
     >
+      {secondes !== null ? <CompteARebours secondes={secondes} /> : null}
       {message ? <Alerte>{message}</Alerte> : null}
+      {message && codeRefuse ? <AideCodeRefuse premiere={premiere} /> : null}
       {premiere && !inscription ? (
         <Button className="w-full" onClick={creerSecret} disabled={enCours}>
           {enCours ? (

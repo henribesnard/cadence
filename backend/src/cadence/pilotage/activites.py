@@ -31,6 +31,7 @@ from cadence.adaptateurs.interface import (
     PoigneePasse,
     ResultatPasse,
 )
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
@@ -43,6 +44,7 @@ from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
     Acces,
+    Agent,
     Cout,
     Dependance,
     Evenement,
@@ -266,10 +268,12 @@ class ActivitesPersistance:
                 session_id = await self._session_id(
                     bd, ouverture.organisation_id, ouverture.projet_id, ouverture.session_numero
                 )
+            agent_id = await self._agent_du_catalogue(bd, ouverture)
             await bd.execute(
                 insert(Passe)
                 .values(
                     id=ouverture.passe_id,
+                    agent_id=agent_id,
                     organisation_id=ouverture.organisation_id,
                     session_id=session_id,
                     plan_id=ouverture.plan_id,
@@ -300,6 +304,7 @@ class ActivitesPersistance:
                         "type_passe": ouverture.type_passe.value,
                         "agent": ouverture.agent,
                         "modele": ouverture.modele,
+                        "adaptateur": ouverture.adaptateur,
                         "gabarit": ouverture.gabarit,
                         "gabarit_version": ouverture.gabarit_version,
                     },
@@ -307,6 +312,23 @@ class ActivitesPersistance:
                 ),
                 session_id,
             )
+
+    @staticmethod
+    async def _agent_du_catalogue(bd: AsyncSession, ouverture: OuverturePasse) -> Any:
+        """Entrée du catalogue de la passe (D-P3-1) : même organisation, même modèle et, s'il
+        est connu, même adaptateur. `None` si aucune entrée ne correspond, ou si plusieurs
+        restent possibles (le lien par le seul nom du modèle serait alors un choix arbitraire).
+        """
+        if ouverture.modele is None:
+            return None
+        requete = select(Agent.id).where(
+            Agent.organisation_id == ouverture.organisation_id,
+            Agent.modele == ouverture.modele,
+        )
+        if ouverture.adaptateur is not None:
+            requete = requete.where(Agent.adaptateur == ouverture.adaptateur)
+        ids = list(await bd.scalars(requete.limit(2)))
+        return ids[0] if len(ids) == 1 else None
 
     @activity.defn(name="clore_passe")
     async def clore_passe(self, cloture: CloturePasse) -> None:
@@ -368,6 +390,12 @@ class ActivitesPersistance:
                         "etat": cloture.etat,
                         "motif_echec": cloture.motif_echec,
                         "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
+                        # Abonnement : consommation dans l'unité du quota (D-P3-6), même en échec.
+                        **(
+                            {"consommation": str(resultat.quantite), "unite": resultat.unite}
+                            if resultat is not None and resultat.quantite is not None
+                            else {}
+                        ),
                         **(
                             {
                                 "jetons_entree": cloture.mesure.jetons_entree,
@@ -556,10 +584,12 @@ class ActivitesDepot:
         ]
 
 
-def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
+def rendre_ordre(
+    demande: DemandePrompt, artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+) -> PromptRendu:
     """Prompt d'une passe, rendu depuis le gabarit de son type."""
     if demande.type_passe is TypePasse.PLANIFICATION:
-        return rendre_planification(demande)
+        return rendre_planification(demande, artefact_junit)
     contexte = ContexteSession(
         projet_nom=demande.depot.rsplit("/", 1)[-1],
         depot=demande.depot,
@@ -583,7 +613,9 @@ def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
 
 
-def rendre_planification(demande: DemandePrompt) -> PromptRendu:
+def rendre_planification(
+    demande: DemandePrompt, artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+) -> PromptRendu:
     """Prompt d'une passe de planification (critique ou plan), session 22."""
     consigne = demande.planification
     if consigne is None:
@@ -610,6 +642,7 @@ def rendre_planification(demande: DemandePrompt) -> PromptRendu:
         secrets=demande.secrets,
         domaines_reseau=demande.domaines_reseau,
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
+        artefact_junit=artefact_junit,
     )
     return rendre(Gabarit.PLANIFICATION, contexte)
 
@@ -617,8 +650,15 @@ def rendre_planification(demande: DemandePrompt) -> PromptRendu:
 class ActivitesAgent:
     """Pilotage des adaptateurs d'agents (`spec` § 3.5)."""
 
-    def __init__(self, adaptateurs: Mapping[str, AdaptateurAgent]) -> None:
+    def __init__(
+        self,
+        adaptateurs: Mapping[str, AdaptateurAgent],
+        artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
+    ) -> None:
         self.adaptateurs = dict(adaptateurs)
+        self.artefact_junit = artefact_junit
+        """Nom de l'artefact JUnit des contrôles (`CADENCE_CONTROLES_ARTEFACT_JUNIT`), dit aux
+        agents par le prompt de planification."""
 
     def _adaptateur(self, nom: str) -> AdaptateurAgent:
         try:
@@ -633,7 +673,7 @@ class ActivitesAgent:
         Lecture de fichiers : hors du workflow, dans une activité ; le résultat (texte,
         gabarit, version) est gardé dans l'historique, un rejeu ne relit pas le gabarit.
         """
-        return rendre_ordre(demande)
+        return rendre_ordre(demande, self.artefact_junit)
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:

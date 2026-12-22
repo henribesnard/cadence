@@ -30,6 +30,7 @@ from aides.pilotage import (
     escalades_ouvertes,
     etats_sessions,
     evenements,
+    plan_propose_et_validation_ouverte,
 )
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.domaine.etats.modele import CategorieEscalade
@@ -227,6 +228,7 @@ async def test_scenario_mi_parcours_specification_modifiee_puis_plan_valide(
         pilotage = await demarrer_pilotage(banc, projet_id, organisation)
         await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V2, 2)
         await attendre(lambda: plan_a_l_etat(fabrique, projet_id, 2, "PROPOSE"))
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         planification = env.client.get_workflow_handle(id_planification(projet_id))
         assert await planification.query(PlanificationWorkflow.phase) == "PROPOSEE"
 

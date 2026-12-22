@@ -1,14 +1,14 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { FolderGit2 } from "lucide-react";
-
-import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { TooltipProvider } from "@/composants/ui/tooltip";
 import { MODE_API } from "@/donnees/mode";
 import { useProjets } from "@/donnees/requetes";
 import { useTempsReel } from "@/donnees/temps-reel";
 import { useProjetCourant } from "@/lib/projet-courant";
+import { ReglagesSansProjet } from "@/ecrans/reglages";
+import { EcranSansProjet } from "@/ecrans/sans-projet";
 
 import { BarreLaterale } from "./barre-laterale";
 import { BarreSuperieure } from "./barre-superieure";
@@ -16,6 +16,9 @@ import { PaletteCommandes } from "./palette-commandes";
 import { DialogueRaccourcis, FournisseurRaccourcis } from "./raccourcis";
 
 const CLE_REPLI = "cadence-barre-repliee";
+
+/** Écrans utilisables sans projet : création, catalogue des agents, catalogue des composants. */
+const SANS_PROJET_ACCESSIBLES = ["/projets/nouveau", "/agents", "/catalogue"];
 
 function lireRepli(): boolean {
   try {
@@ -31,13 +34,19 @@ function lireRepli(): boolean {
  */
 function ContenuBranche() {
   const { data: projets, isError, refetch } = useProjets();
+  const chemin = useRouterState({ select: (s) => s.location.pathname });
   const { projetId, choisirProjet } = useProjetCourant();
   const connu = projets?.some((p) => p.id === projetId) ?? false;
   const premier = projets?.[0]?.id;
 
+  const aucun = projets?.length === 0;
+
   useEffect(() => {
     if (!connu && premier !== undefined) choisirProjet(premier);
-  }, [connu, premier, choisirProjet]);
+    // Plus aucun projet (base vide, projet retenu disparu) : on oublie le projet retenu, pour
+    // que barre supérieure, escalades et notifications ne lisent plus un projet absent.
+    if (aucun && projetId !== "") choisirProjet("");
+  }, [connu, premier, aucun, projetId, choisirProjet]);
   useTempsReel(connu ? projetId : null);
 
   if (isError) {
@@ -49,15 +58,14 @@ function ContenuBranche() {
     );
   }
   if (projets?.length === 0) {
-    return (
-      <EtatVide
-        icone={FolderGit2}
-        titre="Aucun projet pour l'instant"
-        description="Un administrateur crée le premier projet et déclare sa spécification ; il apparaîtra ici."
-        className="bg-card"
-      />
-    );
+    // Sans projet (I8) : création, catalogue des agents et notifications restent accessibles ;
+    // les autres écrans disent ce qu'ils montreront et mènent à la création.
+    if (SANS_PROJET_ACCESSIBLES.some((c) => chemin.startsWith(c))) return <Outlet />;
+    if (chemin.startsWith("/reglages")) return <ReglagesSansProjet />;
+    return <EcranSansProjet chemin={chemin} />;
   }
+  // La création d'un projet ne dépend d'aucun projet courant.
+  if (chemin.startsWith("/projets/nouveau")) return <Outlet />;
   if (!connu) return <SqueletteEcran />;
   return <Outlet />;
 }

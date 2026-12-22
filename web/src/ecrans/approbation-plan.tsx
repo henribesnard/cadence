@@ -14,12 +14,10 @@ import {
   CircleMinus,
   CirclePlus,
   ClipboardCheck,
-  FileSearch,
   GitPullRequest,
   Hourglass,
   Lightbulb,
   PencilLine,
-  Play,
   ShieldCheck,
   TriangleExclamationPoint,
 } from "lucide-react";
@@ -27,7 +25,7 @@ import { useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
-import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,7 +39,9 @@ import {
 } from "@/composants/ui/alert-dialog";
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
-import { useApprouverPlan, useLancerPlanification, usePlanCourant } from "@/donnees/requetes";
+import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
+import { CartePasse } from "@/composants/metier/passes";
+import { useAgents, useApprouverPlan, usePlanCourant } from "@/donnees/requetes";
 import type {
   ChangementSessionPlan,
   CritiquePlan,
@@ -407,6 +407,24 @@ function SectionSessions({ plan }: { plan: PlanCourant }) {
 
 type Approbation = ReturnType<typeof useApprouverPlan>;
 
+/** Passes du planificateur (critique, plan) : modèle, adaptateur, accès, coût ou consommation,
+ * motif d'échec (R9). Rien tant qu'aucune passe n'a démarré. */
+function SectionPassesPlanificateur({ plan }: { plan: PlanCourant }) {
+  const agents = useAgents();
+  if (plan.passes.length === 0) return null;
+  return (
+    <Section titre={`Passes du planificateur (${String(plan.passes.length)})`}>
+      <ol aria-label="Passes du planificateur" className="grid gap-3 md:grid-cols-2">
+        {plan.passes.map((p) => (
+          <li key={p.id}>
+            <CartePasse passe={p} agent={agents.data?.find((a) => a.id === p.agent_id)} />
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
 function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   const [ouvert, setOuvert] = useState(false);
   if (plan.etat !== "PROPOSE") return null;
@@ -459,33 +477,6 @@ function RetourApprobation({ approuver }: { approuver: Approbation }) {
   return null;
 }
 
-function AucunPlan() {
-  const lancer = useLancerPlanification();
-  return (
-    <EtatVide
-      icone={FileSearch}
-      titre="Aucun plan pour ce projet"
-      description="Déposez la spécification dans le dépôt et déclarez-la, puis lancez le planificateur : il critique la spécification, pose ses questions et propose une PR [PLAN]."
-      action={
-        <div className="flex flex-col items-center gap-2">
-          <Button
-            onClick={() => {
-              lancer.mutate();
-            }}
-            disabled={lancer.isPending}
-          >
-            <Play aria-hidden="true" />
-            {lancer.isPending ? "Lancement…" : "Lancer la planification"}
-          </Button>
-          {lancer.isError ? (
-            <Message etat="erreur" texte={`Lancement refusé : ${lancer.error.message}`} />
-          ) : null}
-        </div>
-      }
-    />
-  );
-}
-
 function description(plan: PlanCourant): string {
   switch (plan.etat) {
     case "EN_PREPARATION":
@@ -520,13 +511,17 @@ export function EcranApprobationPlan() {
     <div className="space-y-5">
       <EnTeteEcran
         titre="Critique et approbation du plan"
-        description={plan ? description(plan) : "Le plan est proposé par l'agent planificateur."}
+        description={
+          plan
+            ? description(plan)
+            : "Aucun plan pour ce projet. Déclarez la spécification, puis lancez le planificateur : il critique la spécification et propose le plan dans une PR [PLAN]."
+        }
         action={plan ? <ActionApprouver plan={plan} approuver={approuver} /> : null}
       />
       <RetourApprobation approuver={approuver} />
       <BandeauEscalades filtre={(e) => e.session_numero === null && e.categorie !== "BUDGET"} />
       {plan === null ? (
-        <AucunPlan />
+        <DemarrageProjet />
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 shadow-1 sm:grid-cols-4">
@@ -558,6 +553,7 @@ export function EcranApprobationPlan() {
           <SectionCritique critique={plan.critique} />
           <SectionControle plan={plan} />
           <SectionSessions plan={plan} />
+          <SectionPassesPlanificateur plan={plan} />
           {plan.etat === "APPROUVE" ? (
             <p className="flex items-center gap-1.5 text-sm">
               <CircleHelp aria-hidden="true" className="size-4 text-muted-foreground" />

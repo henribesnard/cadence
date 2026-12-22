@@ -73,6 +73,17 @@ class OrdreDePasse:
     quand la clé virtuelle de la passe est ouverte (sessions 17, 19) ; `None` sans clé."""
 
 
+class AccesDepotRefuse(Exception):
+    """Le dépôt de la passe ne peut pas être ouvert à l'agent, de façon permanente.
+
+    Exemple : l'App « Agents » n'est pas installée sur le dépôt du projet (GitHub répond
+    422 à la demande d'un jeton limité au dépôt). Réessayer ne sert à rien tant que le
+    porteur n'a pas corrigé l'installation : l'adaptateur clôt la passe en échec technique,
+    avec ce message (cause et action du porteur), au lieu de laisser Temporal relancer
+    indéfiniment le démarrage (défaut D-P3-3 du pilote réel).
+    """
+
+
 @dataclass(frozen=True)
 class PoigneePasse:
     """Référence opaque d'une passe lancée par un adaptateur."""

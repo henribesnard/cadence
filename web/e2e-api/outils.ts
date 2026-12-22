@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 
 import { expect, type Page } from "@playwright/test";
@@ -44,6 +44,21 @@ export function cote_serveur(...argumentsCommande: string[]): string {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+}
+
+/** Comme `cote_serveur`, sans bloquer le test : la page continue de recevoir le flux SSE. */
+export function cote_serveur_en_fond(...argumentsCommande: string[]): Promise<string> {
+  return new Promise((resoudre, rejeter) => {
+    execFile(
+      process.env.UV ?? "uv",
+      ["run", "python", "-m", "aides.serveur_e2e", ...argumentsCommande],
+      { cwd: RACINE_BACKEND, env: { ...process.env, PYTHONPATH: "tests" }, encoding: "utf8" },
+      (erreur, sortie, sortieErreur) => {
+        if (erreur) rejeter(new Error(`${erreur.message}\n${sortieErreur}`));
+        else resoudre(sortie);
+      },
+    );
+  });
 }
 
 async function apiRepond(): Promise<boolean> {

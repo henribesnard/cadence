@@ -5,14 +5,17 @@ import {
   Code,
   GitPullRequestArrow,
   LoaderCircle,
+  Network,
   RefreshCw,
   TriangleExclamationPoint,
   Wrench,
 } from "lucide-react";
 
+import { libelleAdaptateur } from "@/donnees/conversion";
 import type { Agent, Passe, TypePasse } from "@/donnees/types";
 import {
   dureeEntre,
+  formaterConsommation,
   formaterEuros,
   formaterNombre,
   LIBELLES_TYPE_PASSE,
@@ -24,6 +27,7 @@ import { EtatVide } from "./etats-ecran";
 import { DateRelative } from "./valeurs";
 
 const ICONES_TYPE: Record<TypePasse, typeof Code> = {
+  PLANIFICATION: Network,
   DEVELOPPEMENT: Code,
   RECETTE: ClipboardCheck,
   CORRECTION: Wrench,
@@ -62,6 +66,15 @@ function ResultatPasse({ passe }: { passe: Passe }) {
       </span>
     );
   }
+  if (passe.type === "PLANIFICATION") {
+    // Le planificateur écrit sur la branche du plan : sa PR [PLAN] a son propre état.
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-etat-succes-texte">
+        <CircleCheck aria-hidden="true" className="size-3.5" />
+        Terminée
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
       <GitPullRequestArrow aria-hidden="true" className="size-3.5" />
@@ -81,6 +94,9 @@ export function CartePasse({
   className?: string;
 }) {
   const Icone = ICONES_TYPE[passe.type];
+  // Adaptateur publié par l'API pour la passe (R9) ; à défaut, celui de l'agent du catalogue.
+  const libelle = libelleAdaptateur(passe.adaptateur) || agent?.libelle;
+  const abonnement = passe.consommation !== null && passe.consommation !== undefined;
   return (
     <article
       aria-label={`${LIBELLES_TYPE_PASSE[passe.type]}, passe ${passe.numero}`}
@@ -101,15 +117,18 @@ export function CartePasse({
               <span className="font-normal text-muted-foreground">· passe {passe.numero}</span>
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {agent ? (
+              {libelle ? (
                 <>
-                  {agent.libelle}
+                  {libelle}
                   {passe.modele ? <span className="font-mono"> · {passe.modele}</span> : null}
                 </>
               ) : (
                 (passe.modele ?? "Agent non renseigné")
               )}
             </p>
+            {passe.acces ? (
+              <p className="truncate text-xs text-muted-foreground">Accès « {passe.acces} »</p>
+            ) : null}
           </div>
         </div>
         <ResultatPasse passe={passe} />
@@ -128,9 +147,13 @@ export function CartePasse({
           <dd className="chiffres mt-0.5 font-medium">{dureeEntre(passe.debut, passe.fin)}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Coût</dt>
+          <dt className="text-muted-foreground">{abonnement ? "Consommation" : "Coût"}</dt>
           <dd className="chiffres mt-0.5 font-medium">
-            {passe.cout_eur === null ? (
+            {abonnement ? (
+              <span title="Accès par abonnement : la passe ne coûte rien en euros">
+                {formaterConsommation(passe.consommation ?? 0, passe.unite_consommation)}
+              </span>
+            ) : passe.cout_eur === null ? (
               <span title="Le coût est mesuré à la clôture de la passe">À mesurer</span>
             ) : (
               formaterEuros(passe.cout_eur)

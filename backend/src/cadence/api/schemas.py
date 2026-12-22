@@ -83,23 +83,27 @@ class ProjetLu(Lecture):
     cree_le: datetime
 
 
-class ProjetDetail(ProjetLu):
-    sessions_par_etat: dict[str, int]
-    escalades_ouvertes: int
-    cout_total_eur: Decimal
-
-
-class SpecificationDeclaration(BaseModel):
-    commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
-    chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
-
-
 class SpecificationLue(Lecture):
     id: uuid.UUID
     version: int
     commit_sha: str
     chemin: str
     cree_le: datetime
+
+
+class ProjetDetail(ProjetLu):
+    sessions_par_etat: dict[str, int]
+    escalades_ouvertes: int
+    cout_total_eur: Decimal
+    specification: SpecificationLue | None = Field(
+        default=None,
+        description="Dernière version déclarée de la spécification ; `null` tant qu'aucune.",
+    )
+
+
+class SpecificationDeclaration(BaseModel):
+    commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
 
 
 class PlanLu(Lecture):
@@ -130,6 +134,11 @@ class PlanDetail(PlanLu):
         description="Changement de spécification (session 23) : sessions ajoutées, modifiées, "
         "abandonnées et mises en attente par rapport au plan en vigueur ; nul pour un "
         "premier plan.",
+    )
+    passes: list["PasseLue"] = Field(
+        default_factory=list,
+        description="Passes du planificateur pour ce plan (critique, plan), avec leur modèle, "
+        "adaptateur, accès, coût ou consommation et motif d'échec.",
     )
 
 
@@ -350,10 +359,31 @@ class PasseLue(Lecture):
     cout_eur: Decimal | None
     motif_echec: str | None
     verdict: VerdictLu | None = None
+    agent_id: uuid.UUID | None = Field(
+        default=None, description="Entrée du catalogue des modèles qui a mené la passe."
+    )
+    adaptateur: str | None = Field(
+        default=None, description="Adaptateur de la passe (ex. `claude_code`, `moteur_neutre`)."
+    )
+    acces: str | None = Field(default=None, description="Nom de l'accès consommé par la passe.")
+    consommation: Decimal | None = Field(
+        default=None,
+        description="Consommation d'un accès par abonnement, dans `unite_consommation` (une "
+        "passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+    )
+    unite_consommation: str | None = Field(
+        default=None, description="Unité du quota de l'accès (ex. `usd_cli`)."
+    )
+
+
+PlanDetail.model_rebuild()  # `passes` renvoie à `PasseLue`, défini plus bas
 
 
 class PasseDetail(PasseLue):
-    session_id: uuid.UUID
+    session_id: uuid.UUID | None = Field(description="Nul pour une passe de planification.")
+    plan_id: uuid.UUID | None = Field(
+        default=None, description="Plan écrit par une passe de planification."
+    )
     commit_debut: str | None
     commit_fin: str | None
     jetons_entree: int | None

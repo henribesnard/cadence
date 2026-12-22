@@ -20,6 +20,8 @@ Ce fichier est l'unique fichier de règles du dépôt. Tout agent, quel que soit
 - **Tests** : tout code livré est couvert par des tests automatisés exécutés en intégration continue. On ne désactive, n'ignore ni ne supprime jamais un test pour obtenir une intégration continue verte.
 - **Fichiers réservés** : le plan (`sessions/`, `ROADMAP.md`) et le journal sont tenus par l'orchestrateur. Une passe ne les modifie jamais, ni les fichiers d'une autre session.
 - **Historique** : pas de réécriture d'historique ni de poussée forcée sur une branche partagée.
+- **Intégration continue** : la CI du dépôt publie les rapports JUnit de tous ses tests dans un artefact nommé `{{ artefact_junit }}` (par exemple `pytest --junitxml=junit/tests.xml`, puis l'action officielle `actions/upload-artifact` avec `name: {{ artefact_junit }}`). L'orchestrateur compte les tests avant et après chaque passe à partir de cet artefact : sans lui, la passe est refusée (RG-08).
+- **Fichiers de CI** : les identités des agents n'ont pas le droit d'écrire sous `.github/workflows/` (GitHub refuse la poussée sans la permission `workflows`). Si ta session exige de créer ou de modifier la CI, ne contourne pas le refus : déclare un besoin humain de catégorie `SECRET_OU_ACCES` qui dit quel fichier poser et pourquoi.
 {% for regle in regles_projet %}
 - {{ regle }}
 {% endfor %}

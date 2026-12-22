@@ -307,7 +307,11 @@ export interface paths {
     /** Projets de l'organisation */
     get: operations["lister_projets_get"];
     put?: never;
-    /** Créer un projet */
+    /**
+     * Créer un projet
+     * @description Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
+     *     projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
+     */
     post: operations["creer_projets_post"];
     delete?: never;
     options?: never;
@@ -1310,6 +1314,21 @@ export interface components {
     };
     /** PasseDetail */
     PasseDetail: {
+      /**
+       * Acces
+       * @description Nom de l'accès consommé par la passe.
+       */
+      acces?: string | null;
+      /**
+       * Adaptateur
+       * @description Adaptateur de la passe (ex. `claude_code`, `moteur_neutre`).
+       */
+      adaptateur?: string | null;
+      /**
+       * Agent Id
+       * @description Entrée du catalogue des modèles qui a mené la passe.
+       */
+      agent_id?: string | null;
       /** Commit Debut */
       commit_debut: string | null;
       /** Commit Fin */
@@ -1318,6 +1337,11 @@ export interface components {
       compte_rendu: {
         [key: string]: unknown;
       } | null;
+      /**
+       * Consommation
+       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.
+       */
+      consommation?: string | null;
       /** Cout Eur */
       cout_eur: string | null;
       /** Debut */
@@ -1345,19 +1369,49 @@ export interface components {
       motif_echec: string | null;
       /** Numero */
       numero: number;
+      /**
+       * Plan Id
+       * @description Plan écrit par une passe de planification.
+       */
+      plan_id?: string | null;
       /** Prompt */
       prompt: string | null;
       /**
        * Session Id
-       * Format: uuid
+       * @description Nul pour une passe de planification.
        */
-      session_id: string;
+      session_id: string | null;
       /** Type */
       type: string;
+      /**
+       * Unite Consommation
+       * @description Unité du quota de l'accès (ex. `usd_cli`).
+       */
+      unite_consommation?: string | null;
       verdict?: components["schemas"]["VerdictLu"] | null;
     };
     /** PasseLue */
     PasseLue: {
+      /**
+       * Acces
+       * @description Nom de l'accès consommé par la passe.
+       */
+      acces?: string | null;
+      /**
+       * Adaptateur
+       * @description Adaptateur de la passe (ex. `claude_code`, `moteur_neutre`).
+       */
+      adaptateur?: string | null;
+      /**
+       * Agent Id
+       * @description Entrée du catalogue des modèles qui a mené la passe.
+       */
+      agent_id?: string | null;
+      /**
+       * Consommation
+       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.
+       */
+      consommation?: string | null;
       /** Cout Eur */
       cout_eur: string | null;
       /** Debut */
@@ -1379,6 +1433,11 @@ export interface components {
       numero: number;
       /** Type */
       type: string;
+      /**
+       * Unite Consommation
+       * @description Unité du quota de l'accès (ex. `usd_cli`).
+       */
+      unite_consommation?: string | null;
       verdict?: components["schemas"]["VerdictLu"] | null;
     };
     /** PlanApprouve */
@@ -1427,6 +1486,11 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /**
+       * Passes
+       * @description Passes du planificateur pour ce plan (critique, plan), avec leur modèle, adaptateur, accès, coût ou consommation et motif d'échec.
+       */
+      passes?: components["schemas"]["PasseLue"][];
       /** Pr Numero */
       pr_numero: number | null;
       /**
@@ -1536,6 +1600,8 @@ export interface components {
       sessions_par_etat: {
         [key: string]: number;
       };
+      /** @description Dernière version déclarée de la spécification ; `null` tant qu'aucune. */
+      specification?: components["schemas"]["SpecificationLue"] | null;
     };
     /** ProjetLu */
     ProjetLu: {

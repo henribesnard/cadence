@@ -3,6 +3,7 @@ import {
   Check,
   ChevronsUpDown,
   FolderGit2,
+  FolderPlus,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -74,12 +75,16 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
           ) : (
             <>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{courant?.nom}</span>
+                <span className="block truncate text-sm font-semibold">
+                  {courant?.nom ?? "Aucun projet"}
+                </span>
                 <span className="block truncate text-xs font-normal text-muted-foreground">
-                  {courant?.depot}
+                  {courant?.depot ?? "Créer le premier projet"}
                 </span>
               </span>
-              <span className="sr-only">Changer de projet</span>
+              <span className="sr-only">
+                {courant ? "Changer de projet" : "Créer ou choisir un projet"}
+              </span>
               <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
             </>
           )}
@@ -88,6 +93,9 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>Projets</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {projets?.length === 0 ? (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">Aucun projet</p>
+        ) : null}
         {projets?.map((p) => (
           <DropdownMenuItem
             key={p.id}
@@ -102,6 +110,13 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
             {p.id === courant?.id ? <Check aria-hidden="true" /> : null}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/projets/nouveau">
+            <FolderPlus aria-hidden="true" />
+            Nouveau projet
+          </Link>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

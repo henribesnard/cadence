@@ -308,3 +308,19 @@ def test_resultat_de_la_selection() -> None:
     aucun = resultat(choisir_modele(demande, (), ContexteBudget()), "07")
     assert aucun.modele is None and aucun.escalade is not None
     assert aucun.justification.startswith("Aucun modèle disponible")
+
+
+def test_adaptateur_inconnu_sans_aucun_role() -> None:
+    """R3 de la recette #34 : un adaptateur absent de `ROLES_ADAPTATEUR` (faute de frappe,
+    adaptateur retiré) n'obtient aucun rôle, au lieu de tous."""
+    agent = Agent(
+        organisation_id=uuid.uuid4(),
+        adaptateur="adaptateur-inconnu",
+        fournisseur="essai",
+        modele="modele-x",
+        type_acces="cle_api",
+        niveau_par_role={},
+        exclu=False,
+        appel_outils=True,
+    )
+    assert entree_catalogue(agent).roles == frozenset()

@@ -1208,6 +1208,43 @@
       },
       "PasseDetail": {
         "properties": {
+          "acces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nom de l'accès consommé par la passe.",
+            "title": "Acces"
+          },
+          "adaptateur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adaptateur de la passe (ex. `claude_code`, `moteur_neutre`).",
+            "title": "Adaptateur"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Entrée du catalogue des modèles qui a mené la passe.",
+            "title": "Agent Id"
+          },
           "commit_debut": {
             "anyOf": [
               {
@@ -1241,6 +1278,18 @@
               }
             ],
             "title": "Compte Rendu"
+          },
+          "consommation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+            "title": "Consommation"
           },
           "cout_eur": {
             "anyOf": [
@@ -1356,6 +1405,19 @@
             "title": "Numero",
             "type": "integer"
           },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plan écrit par une passe de planification.",
+            "title": "Plan Id"
+          },
           "prompt": {
             "anyOf": [
               {
@@ -1368,13 +1430,33 @@
             "title": "Prompt"
           },
           "session_id": {
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul pour une passe de planification.",
+            "title": "Session Id"
           },
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "unite_consommation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unité du quota de l'accès (ex. `usd_cli`).",
+            "title": "Unite Consommation"
           },
           "verdict": {
             "anyOf": [
@@ -1412,6 +1494,55 @@
       },
       "PasseLue": {
         "properties": {
+          "acces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nom de l'accès consommé par la passe.",
+            "title": "Acces"
+          },
+          "adaptateur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Adaptateur de la passe (ex. `claude_code`, `moteur_neutre`).",
+            "title": "Adaptateur"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Entrée du catalogue des modèles qui a mené la passe.",
+            "title": "Agent Id"
+          },
+          "consommation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+            "title": "Consommation"
+          },
           "cout_eur": {
             "anyOf": [
               {
@@ -1485,6 +1616,18 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "unite_consommation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unité du quota de l'accès (ex. `usd_cli`).",
+            "title": "Unite Consommation"
           },
           "verdict": {
             "anyOf": [
@@ -1615,6 +1758,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "passes": {
+            "description": "Passes du planificateur pour ce plan (critique, plan), avec leur modèle, adaptateur, accès, coût ou consommation et motif d'échec.",
+            "items": {
+              "$ref": "#/components/schemas/PasseLue"
+            },
+            "title": "Passes",
+            "type": "array"
           },
           "pr_numero": {
             "anyOf": [
@@ -1890,6 +2041,17 @@
             },
             "title": "Sessions Par Etat",
             "type": "object"
+          },
+          "specification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecificationLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernière version déclarée de la spécification ; `null` tant qu'aucune."
           }
         },
         "required": [
@@ -3588,6 +3750,7 @@
         ]
       },
       "post": {
+        "description": "Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux\nprojets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).",
         "operationId": "creer_projets_post",
         "requestBody": {
           "content": {

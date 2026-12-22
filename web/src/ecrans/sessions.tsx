@@ -7,11 +7,16 @@ import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etat
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
 import { DateRelative, Montant } from "@/composants/metier/valeurs";
+import { libelleAdaptateur } from "@/donnees/conversion";
 import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
 import type { Passe, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
+import { cn } from "@/lib/utils";
 
 import { ContenuFicheSession } from "./fiche-session";
+
+/** Dernier choix sans candidat (`modele.aucun_candidat`, R8) : jamais un modèle précédent. */
+const AUCUN_MODELE = "Aucun modèle disponible";
 
 export function EcranSessions() {
   const { data: sessions, isError, refetch } = useSessions();
@@ -20,17 +25,28 @@ export function EcranSessions() {
   const recherche = useSearch({ from: "/_app/sessions/" });
   const navigate = useNavigate({ from: "/sessions/" });
 
-  // Dernière passe de chaque session : l'API ne publie ni le modèle choisi ni la date de mise
-  // à jour d'une session ; la dernière passe en tient lieu (écart listé dans la PR).
+  // Dernière passe de chaque session : l'API ne publie pas la date de mise à jour d'une
+  // session ; la dernière passe en tient lieu.
   const dernieres = new Map<string, Passe>();
   for (const p of passes) {
     const actuelle = dernieres.get(p.session_numero);
     if (!actuelle || p.debut > actuelle.debut) dernieres.set(p.session_numero, p);
   }
+  // Modèle retenu (dernier `modele.choisi` publié par la fiche) ; à défaut, celui de la
+  // dernière passe.
   const nomAgent = (s: Session) =>
+    (s.modele_choisi?.aucun_candidat ? AUCUN_MODELE : null) ??
+    s.modele_choisi?.modele ??
     agents.find((a) => a.id === s.modele_choisi?.agent_id)?.libelle ??
     dernieres.get(s.numero)?.modele ??
     "—";
+  const detailAgent = (s: Session) => {
+    const choix = s.modele_choisi;
+    if (!choix || choix.aucun_candidat) return "";
+    return [libelleAdaptateur(choix.adaptateur), choix.acces ? `accès « ${choix.acces} »` : ""]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const majLe = (s: Session) => {
     const p = dernieres.get(s.numero);
     return s.maj_le || (p ? (p.fin ?? p.debut) : "");
@@ -69,7 +85,26 @@ export function EcranSessions() {
     {
       id: "modele",
       titre: "Modèle",
-      rendu: (s) => <span className="text-sm">{nomAgent(s)}</span>,
+      rendu: (s) => (
+        <div className="max-w-[16rem] min-w-0">
+          <p
+            className={cn(
+              "truncate text-xs",
+              s.modele_choisi?.aucun_candidat
+                ? "font-medium text-etat-critique-texte"
+                : "font-mono",
+            )}
+            title={nomAgent(s)}
+          >
+            {nomAgent(s)}
+          </p>
+          {detailAgent(s) ? (
+            <p className="truncate text-xs text-muted-foreground" title={detailAgent(s)}>
+              {detailAgent(s)}
+            </p>
+          ) : null}
+        </div>
+      ),
       tri: nomAgent,
     },
     {

@@ -258,6 +258,9 @@ class MotifEcart(StrEnum):
     CHANGEMENT_AGENT = "CHANGEMENT_AGENT"
     MOINS_BON_NIVEAU = "MOINS_BON_NIVEAU"
     PLUS_CHER = "PLUS_CHER"
+    EGALITE = "EGALITE"
+    """Même niveau et même coût attendu que le retenu : départagé par l'ordre du nom du
+    modèle, puis de l'adaptateur (règle déterministe, D-P3-2), et non « plus cher »."""
 
 
 MOTIFS_BUDGET = frozenset({MotifEcart.QUOTA_EPUISE, MotifEcart.BUDGET})
@@ -538,6 +541,31 @@ def choisir_modele(
         )
     retenu = ordonnes[0]
     for c in ordonnes[1:]:
+        if (c.cout_attendu_eur, c.niveau) == (retenu.cout_attendu_eur, retenu.niveau):
+            ecartes.append(
+                Ecart(
+                    c.modele,
+                    MotifEcart.EGALITE,
+                    f"même niveau ({c.niveau}) et même coût attendu "
+                    f"({montant_fr(c.cout_attendu_eur)} par session validée) : départagé par "
+                    "l'ordre alphabétique du nom du modèle",
+                    c.adaptateur,
+                )
+            )
+            continue
+        if c.cout_attendu_eur == retenu.cout_attendu_eur:
+            # Même coût, niveau plus faible (l'ordre met le meilleur niveau d'abord) : pas
+            # « plus cher » (réserve R3 de la recette n° 2 de #35).
+            ecartes.append(
+                Ecart(
+                    c.modele,
+                    MotifEcart.MOINS_BON_NIVEAU,
+                    f"même coût attendu ({montant_fr(c.cout_attendu_eur)} par session "
+                    f"validée), niveau {c.niveau} < {retenu.niveau}",
+                    c.adaptateur,
+                )
+            )
+            continue
         ecartes.append(
             Ecart(
                 c.modele,
@@ -616,8 +644,12 @@ def justifier(choix: Choix) -> str:
     lignes = [f"Modèle retenu : {r.modele} ({r.fournisseur}, adaptateur {r.adaptateur})."]
     if d.impose is not None and r.modele == d.impose:
         lignes.append("Imposé par le porteur pour cette session.")
+    egaux = sum(1 for e in choix.ecartes if e.motif is MotifEcart.EGALITE)
     if d.role is Role.PLANIFICATION:
-        lignes.append(f"Planification : meilleur niveau disponible ({r.niveau}).")
+        lignes.append(
+            f"Planification : meilleur niveau disponible ({r.niveau}), puis coût attendu le "
+            f"plus bas ({montant_fr(r.cout_attendu_eur)} par session validée)."
+        )
     else:
         hausse = choix.complexite - d.complexite
         complexite = f"Complexité {choix.complexite}"
@@ -631,7 +663,8 @@ def justifier(choix: Choix) -> str:
             + (
                 "seul candidat."
                 if len(choix.candidats) == 1
-                else f"le plus bas des {len(choix.candidats)} candidats."
+                else f"le plus bas des {len(choix.candidats)} candidats"
+                + (", à égalité avec d'autres." if egaux else ".")
             )
         )
     if d.role is Role.RECETTE and d.developpeurs:
@@ -641,9 +674,23 @@ def justifier(choix: Choix) -> str:
         )
     if r.acces is not None:
         lignes.append(f"Accès consommé : {r.acces}.")
-    ecartes = [e for e in choix.ecartes if e.motif is not MotifEcart.PLUS_CHER]
+    noms = _libelles(choix.ecartes, choix.candidats)
+    if egaux:
+        lignes.append(
+            "À égalité de niveau et de coût attendu, départagé par l'ordre alphabétique du nom "
+            "du modèle : "
+            + ", ".join(noms(e) for e in choix.ecartes if e.motif is MotifEcart.EGALITE)
+            + "."
+        )
+    plus_chers = [e for e in choix.ecartes if e.motif is MotifEcart.PLUS_CHER]
+    if plus_chers:
+        lignes.append(
+            "Plus chers : " + " ; ".join(f"{noms(e)} ({e.detail})" for e in plus_chers) + "."
+        )
+    ecartes = [
+        e for e in choix.ecartes if e.motif not in (MotifEcart.PLUS_CHER, MotifEcart.EGALITE)
+    ]
     if ecartes:
-        noms = _libelles(choix.ecartes, choix.candidats)
         lignes.append("Écartés : " + " ; ".join(f"{noms(e)} ({e.detail})" for e in ecartes) + ".")
     return "\n".join(lignes)
 

@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.journal import masquer_modele
+from cadence.api.passes import passes_lues
 from cadence.api.pilote import ApprobationRefusee
 from cadence.api.schemas import (
     AccesLu,
@@ -18,6 +20,7 @@ from cadence.api.schemas import (
     EtatPilotage,
     IndicateursLus,
     JalonLu,
+    PasseLue,
     PlanApprouve,
     PlanDetail,
     PlanificationDemarree,
@@ -118,11 +121,15 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
             Cout.organisation_id == org, Cout.projet_id == projet.id
         )
     )
+    specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
         **ProjetLu.model_validate(projet).model_dump(),
         sessions_par_etat=par_etat,
         escalades_ouvertes=ouvertes or 0,
         cout_total_eur=Decimal(cout or 0),
+        specification=(
+            SpecificationLue.model_validate(specification) if specification is not None else None
+        ),
     )
 
 
@@ -135,6 +142,20 @@ async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
 
 @routeur.post("/projets", status_code=201, summary="Créer un projet")
 async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
+    projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`)."""
+    deja = await bd.scalar(
+        select(Projet.nom).where(
+            Projet.organisation_id == ctx.organisation_id,
+            func.lower(Projet.depot) == corps.depot.lower(),
+        )
+    )
+    if deja is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja} » : "
+            "un dépôt ne porte qu'un projet.",
+        )
     projet = await ProjetRepository(bd, ctx.organisation_id).ajouter(Projet(**corps.model_dump()))
     await consigner(
         bd, ctx, admin, "projet.cree", projet.id, {"nom": projet.nom, "depot": projet.depot}
@@ -219,6 +240,8 @@ async def lancer_planification(
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,
+            # R2 (pilote réel) : transmise au pilotage que la planification démarrera.
+            reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
     return PlanificationDemarree(demarree=demarree)
@@ -243,6 +266,22 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         erreurs=plan.erreurs,
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
+        passes=[
+            masquer_modele(lue, ctx.valeurs_secretes)
+            for lue in await passes_lues(
+                bd,
+                ctx.organisation_id,
+                list(
+                    await bd.scalars(
+                        select(Passe).where(
+                            Passe.organisation_id == ctx.organisation_id,
+                            Passe.plan_id == plan.id,
+                        )
+                    )
+                ),
+                PasseLue,
+            )
+        ],
     )
 
 

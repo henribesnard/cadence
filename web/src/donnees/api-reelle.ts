@@ -13,6 +13,7 @@ import { creerClientApi, type Schemas } from "@/api/client";
 import { clientRequetes } from "./client-requetes";
 import {
   depuisBudget,
+  depuisSaisieProjet,
   depuisNotifications,
   versAcces,
   versAgent,
@@ -27,6 +28,7 @@ import {
   versProjet,
   versProjetResume,
   versSession,
+  versSpecification,
 } from "./conversion";
 import { ErreurApi } from "./erreurs";
 import { maintenant } from "./horloge";
@@ -55,7 +57,9 @@ import type {
   Reglages,
   ReglagesBudget,
   SaisieAcces,
+  SaisieProjet,
   Session,
+  SpecificationDeclaree,
   VerificationCle,
 } from "./types";
 
@@ -148,12 +152,9 @@ async function listerSessions(projetId: string): Promise<Session[]> {
 }
 
 async function listerPasses(projetId: string): Promise<Passe[]> {
-  const [{ sessions, details }, agents] = await Promise.all([
-    detailsProjet(projetId),
-    listerAgents(),
-  ]);
+  const { sessions, details } = await detailsProjet(projetId);
   return sessions.flatMap((s) =>
-    (details.get(s.id)?.passes ?? []).map((p) => versPasse(p, s.numero, agents)),
+    (details.get(s.id)?.passes ?? []).map((p) => versPasse(p, s.numero)),
   );
 }
 
@@ -319,16 +320,15 @@ async function listerEvenements(projetId: string): Promise<Evenement[]> {
 }
 
 async function lireSession(projetId: string, numero: string) {
-  const [{ sessions, details }, agents, escalades] = await Promise.all([
+  const [{ sessions, details }, escalades] = await Promise.all([
     detailsProjet(projetId),
-    listerAgents(),
     listerEscalades(projetId),
   ]);
   const lue = sessions.find((s) => s.numero === numero);
   if (!lue) throw new ErreurApi("Session introuvable.", 404);
   return {
     session: versSession(lue, details.get(lue.id), projetId),
-    passes: (details.get(lue.id)?.passes ?? []).map((p) => versPasse(p, numero, agents)),
+    passes: (details.get(lue.id)?.passes ?? []).map((p) => versPasse(p, numero)),
     escalades: escalades.filter((e) => e.session_numero === numero),
   };
 }
@@ -488,6 +488,24 @@ export const apiReelle: SourceDonnees = {
   listerProjets: async (): Promise<Projet[]> =>
     (await lire(client.GET("/projets"))).map(versProjetResume),
 
+  creerProjet: async (saisie: SaisieProjet): Promise<Projet> => {
+    const cree = await lire(client.POST("/projets", { body: depuisSaisieProjet(saisie) }));
+    return lireProjet(cree.id);
+  },
+
+  declarerSpecification: async (
+    projetId: string,
+    specification: { commit_sha: string; chemin: string },
+  ): Promise<SpecificationDeclaree> =>
+    versSpecification(
+      await lire(
+        client.POST("/projets/{projet_id}/specification", {
+          params: { path: { projet_id: projetId } },
+          body: specification,
+        }),
+      ),
+    ),
+
   lireProjet,
   listerSessions,
   lireSession,
@@ -517,6 +535,8 @@ export const apiReelle: SourceDonnees = {
   },
 
   listerAgents,
+  lireNotifications: async (): Promise<Notifications> =>
+    versNotifications(await lire(client.GET("/moi/notifications"))),
   listerEvenements,
   listerJournal,
   exporterJournal,

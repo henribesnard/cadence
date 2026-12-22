@@ -27,6 +27,8 @@ import type {
   ReglagesBudget,
   Session,
   SessionPlanResume,
+  SpecificationDeclaree,
+  SaisieProjet,
   TypeEvenement,
   TypePasse,
   ValeurVerdict,
@@ -66,37 +68,103 @@ export function versProjet(
     parallelisme_max: reglages?.parallelisme_max ?? 1,
     recettes_max: reglages?.recettes_max ?? 3,
     heure_recapitulatif: versHeure(reglages?.heure_recapitulatif),
+    specification: detail.specification ? versSpecification(detail.specification) : null,
+  };
+}
+
+export function versSpecification(lue: S["SpecificationLue"]): SpecificationDeclaree {
+  return {
+    version: lue.version,
+    commit_sha: lue.commit_sha,
+    chemin: lue.chemin,
+    cree_le: lue.cree_le,
+  };
+}
+
+/** Nouveau projet vers le corps de `POST /projets` (montants en décimal, `null` sans plafond). */
+export function depuisSaisieProjet(saisie: SaisieProjet): S["ProjetCreation"] {
+  return {
+    nom: saisie.nom,
+    depot: saisie.depot,
+    budget_total_eur: versMontant(saisie.budget_total_eur),
+    budget_mensuel_eur: versMontant(saisie.budget_mensuel_eur),
+    plafond_passe_eur: versMontant(saisie.plafond_passe_eur),
+    parallelisme_max: saisie.parallelisme_max,
+    recettes_max: saisie.recettes_max,
+    langue: saisie.langue,
   };
 }
 
 export function versProjetResume(projet: S["ProjetLu"]): Projet {
-  return versProjet(
+  const resume = versProjet(
     { ...projet, cout_total_eur: "0", escalades_ouvertes: 0, sessions_par_etat: {} },
     null,
   );
+  // La liste ne publie pas la spécification : inconnue (et non « aucune »).
+  delete resume.specification;
+  return resume;
 }
 
-/** Libellé d'un agent d'après son adaptateur (celui que nomme l'événement `passe.lancee`). */
-const LIBELLES_ADAPTATEUR: Record<string, string> = {
+/**
+ * Libellés des adaptateurs d'agent (noms techniques du backend : `cadence.adaptateurs.*.NOM`,
+ * `catalogue.construction`). Un adaptateur inconnu garde son nom technique.
+ */
+export const LIBELLES_ADAPTATEUR: Record<string, string> = {
+  claude_code: "Claude Code",
+  vibe: "Mistral Vibe",
+  moteur_neutre: "Moteur neutre (OpenHands)",
   simule: "Agent simulé",
-  moteur_neutre: "Moteur neutre",
+  // Ancien nom générique des CLI d'abonnement (maquettes, journaux antérieurs).
   cli_abonnement: "CLI sur abonnement",
 };
 
+export function libelleAdaptateur(adaptateur: string | null | undefined): string {
+  if (!adaptateur) return "";
+  return LIBELLES_ADAPTATEUR[adaptateur] ?? adaptateur;
+}
+
 export function versAgent(agent: S["AgentLu"]): Agent {
+  const abonnement = agent.type_acces === "abonnement";
   return {
     id: agent.id,
-    libelle: LIBELLES_ADAPTATEUR[agent.adaptateur] ?? agent.adaptateur,
-    adaptateur: agent.adaptateur as Agent["adaptateur"],
+    libelle: libelleAdaptateur(agent.adaptateur),
+    adaptateur: agent.adaptateur,
+    type_acces: abonnement ? "ABONNEMENT" : "CLE_API",
     fournisseur: agent.fournisseur,
     modele: agent.modele,
     exclu: agent.exclu,
     impose: false,
     taux_validation: versNombre(agent.taux_validation),
+    // Non publiés par l'API (`AgentLu`) : affichés « — » plutôt qu'un zéro trompeur.
     cout_moyen_session_eur: null,
-    nb_passes: 0,
-    quota: agent.type_acces === "abonnement" ? "Abonnement" : "Clé d'API",
+    nb_passes: null,
+    quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
+  };
+}
+
+/** Choix de modèle publié par la fiche de session (`choix_modele`, événement `modele.choisi`). */
+export function versChoixModele(
+  choix: S["ChoixModeleLu"] | null | undefined,
+): Session["modele_choisi"] {
+  if (!choix) return null;
+  if (!choix.modele) {
+    // Dernier choix = aucun candidat (R8) : il remplace tout modèle choisi auparavant.
+    return {
+      agent_id: "",
+      raison: choix.justification,
+      modele: null,
+      adaptateur: null,
+      acces: null,
+      aucun_candidat: true,
+    };
+  }
+  return {
+    agent_id: "",
+    raison: choix.justification,
+    modele: choix.modele,
+    adaptateur: choix.adaptateur ?? null,
+    acces: choix.acces ?? null,
   };
 }
 
@@ -124,14 +192,20 @@ export function versDefaut(brut: unknown, rang: number): Defaut {
  * Passe de l'API vers la passe affichée. L'agent n'est pas publié par passe : il est retrouvé
  * par son modèle parmi les agents déclarés (un modèle par agent dans le registre).
  */
-export function versPasse(passe: S["PasseLue"], sessionNumero: string, agents: Agent[]): Passe {
+/** Passe lue par l'API, champs repris tels quels : l'agent, l'adaptateur et l'accès ne sont
+ * jamais déduits du nom du modèle (R9 ; plusieurs entrées du catalogue peuvent le partager). */
+export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
   return {
     id: passe.id,
     session_numero: sessionNumero,
     numero: passe.numero,
     type: passe.type as TypePasse,
-    agent_id: agents.find((a) => a.modele === passe.modele)?.id ?? "",
+    agent_id: passe.agent_id ?? "",
     modele: passe.modele ?? null,
+    adaptateur: passe.adaptateur ?? null,
+    acces: passe.acces ?? null,
+    consommation: versNombre(passe.consommation),
+    unite_consommation: passe.unite_consommation ?? null,
     etat: passe.etat as Passe["etat"],
     debut: passe.debut ?? "",
     fin: passe.fin ?? null,
@@ -176,7 +250,7 @@ export function versSession(
     jalons: (detail?.jalons ?? []).map((j) => j.code),
     fichiers_declares: detail?.fichiers_declares ?? [],
     nb_recettes_refusees: lue.nb_recettes_refusees,
-    modele_choisi: null,
+    modele_choisi: versChoixModele(detail?.choix_modele),
     modele_impose: lue.modele_impose ?? null,
     chemin_critique: false,
     cout_eur: cout,
@@ -325,6 +399,20 @@ export function resumerEvenement(
       const modele = typeof donnees.modele === "string" ? ` avec ${donnees.modele}` : "";
       return `Passe ${genre ? `de ${genre} ` : ""}lancée${modele}${dans}.`;
     }
+    case "modele.choisi": {
+      const genre = libelleTypePasse(donnees.type_passe);
+      const etape = typeof donnees.etape === "string" ? ` (étape ${donnees.etape})` : "";
+      const modele = typeof donnees.modele === "string" ? donnees.modele : "?";
+      const precisions = [
+        typeof donnees.adaptateur === "string" ? libelleAdaptateur(donnees.adaptateur) : "",
+        typeof donnees.acces === "string" ? `accès « ${donnees.acces} »` : "",
+      ].filter(Boolean);
+      return `Modèle ${modele} choisi${genre ? ` pour la passe de ${genre}${etape}` : ""}${
+        precisions.length > 0 ? `, avec ${precisions.join(", ")}` : ""
+      }${dans}.`;
+    }
+    case "modele.aucun_candidat":
+      return `Aucun modèle disponible pour la passe : votre décision est attendue${dans}.`;
     case "passe.terminee":
     case "passe_terminee": {
       const echec = donnees.etat === "ECHEC";
@@ -375,6 +463,73 @@ export function resumerEvenement(
       return "Arrêt d'urgence déclenché.";
     case "plan.approuve":
       return "Plan approuvé.";
+    case "planification.lancee":
+      return "Planification lancée.";
+    case "planification.demarree":
+      return `Planification démarrée : plan${versionPlan(donnees)} en préparation${
+        typeof donnees.specification_version === "number"
+          ? `, d'après la spécification version ${String(donnees.specification_version)}`
+          : ""
+      }.`;
+    case "planification.critique": {
+      const bloquantes = Array.isArray(donnees.questions_bloquantes)
+        ? donnees.questions_bloquantes.length
+        : 0;
+      return `Critique de la spécification rendue : ${compte(donnees.manques, "manque", "manques")}, ${compte(donnees.contradictions, "contradiction", "contradictions", true)}, ${compte(donnees.hypotheses, "hypothèse", "hypothèses", true)}${
+        bloquantes > 0
+          ? `, ${compte(bloquantes, "question bloquante", "questions bloquantes", true)}`
+          : ""
+      }.`;
+    }
+    case "planification.critique_invalide":
+      return "Critique de la spécification illisible : elle ne respecte pas le format attendu.";
+    case "planification.suspendue":
+      return "Planification suspendue : des questions bloquantes attendent votre réponse.";
+    case "planification.reprise":
+      return "Planification reprise avec vos réponses.";
+    case "planification.plan_demande":
+      return "Critique terminée : le planificateur écrit le plan.";
+    case "planification.relancee":
+      return "Planification relancée : la spécification a changé.";
+    case "planification.abandonnee":
+      return "Planification abandonnée.";
+    case "plan.controle":
+      return donnees.valide === false
+        ? `Plan refusé au contrôle : ${compte(
+            Array.isArray(donnees.erreurs) ? donnees.erreurs.length : 0,
+            "erreur",
+            "erreurs",
+            true,
+          )} à corriger.`
+        : `Plan${versionPlan(donnees)} contrôlé : format, dépendances et critères valides${
+            typeof donnees.sessions === "number"
+              ? ` (${compte(donnees.sessions, "session", "sessions", true)})`
+              : ""
+          }.`;
+    case "plan.propose":
+      return `Plan${versionPlan(donnees)} proposé${
+        typeof donnees.sessions === "number"
+          ? ` (${compte(donnees.sessions, "session", "sessions", true)})`
+          : ""
+      } : à approuver dans la PR [PLAN]${
+        typeof donnees.pr_numero === "number" ? ` n° ${String(donnees.pr_numero)}` : ""
+      }.`;
+    case "plan.importe":
+      return `Plan importé : ${compte(donnees.sessions_creees, "session créée", "sessions créées", true)}${
+        typeof donnees.sessions_modifiees === "number" && donnees.sessions_modifiees > 0
+          ? `, ${compte(donnees.sessions_modifiees, "session modifiée", "sessions modifiées", true)}`
+          : ""
+      }.`;
+    case "plan.rejete":
+      return "Plan rejeté : le plan en vigueur reste appliqué.";
+    case "plan.approbation_refusee":
+      return "Approbation refusée : le plan ne passe plus les contrôles.";
+    case "plan.sessions_en_attente":
+      return `Sessions mises en attente pendant la replanification${listeSessions(donnees.sessions)}.`;
+    case "plan.modification_transmise":
+      return "Changements du plan transmis au pilotage.";
+    case "modele.lancement_differe":
+      return `Lancement de la passe différé : budget ou quota épuisé${dans}.`;
     case "reglages.modifies":
       return "Réglages du projet modifiés.";
     case "acces.cree":
@@ -396,6 +551,21 @@ export function resumerEvenement(
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+function versionPlan(donnees: Record<string, unknown>): string {
+  return typeof donnees.plan_version === "number" ? ` version ${String(donnees.plan_version)}` : "";
+}
+
+/** « aucun manque », « 1 manque », « 2 manques » ; `feminin` donne « aucune ». */
+function compte(valeur: unknown, singulier: string, pluriel: string, feminin = false): string {
+  const n = typeof valeur === "number" ? valeur : 0;
+  if (n === 0) return `${feminin ? "aucune" : "aucun"} ${singulier}`;
+  return `${String(n)} ${n > 1 ? pluriel : singulier}`;
+}
+
+function listeSessions(valeur: unknown): string {
+  return Array.isArray(valeur) && valeur.length > 0 ? ` : ${valeur.map(String).join(", ")}` : "";
 }
 
 function nomAcces(donnees: Record<string, unknown>): string {
@@ -529,6 +699,7 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     premieres: textes(resume.premieres),
     erreurs: plan.erreurs ?? [],
     differentiel: versDifferentiel(plan.differentiel),
+    passes: (plan.passes ?? []).map((p) => versPasse(p, "")),
   };
 }
 

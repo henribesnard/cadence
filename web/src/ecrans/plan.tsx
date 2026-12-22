@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Flag, List, Network, Route } from "lucide-react";
+import { FileText, Flag, List, Network, Route } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
@@ -7,6 +7,7 @@ import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { GraphePlan } from "@/composants/metier/graphe-plan";
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
+import { Button } from "@/composants/ui/button";
 import { useJalons, useSessions } from "@/donnees/requetes";
 import type { EtatSession, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
@@ -216,11 +217,14 @@ export function EcranPlan() {
         <EtatVide
           icone={Network}
           titre="Le plan est vide"
-          description="L'agent planificateur n'a pas encore proposé de sessions. Déposez la spécification pour lancer l'analyse."
+          description="L'agent planificateur n'a pas encore proposé de sessions. Déclarez la spécification du projet, puis lancez la planification."
           action={
-            <Link to="/reglages" className="text-sm font-medium text-primary hover:underline">
-              Vérifier les accès du projet
-            </Link>
+            <Button asChild>
+              <Link to="/plan/approbation">
+                <FileText aria-hidden="true" />
+                Spécification et planification
+              </Link>
+            </Button>
           }
         />
       ) : (

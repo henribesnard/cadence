@@ -317,6 +317,7 @@ def en_bloc(cr: CompteRenduAgent) -> str:
 # --- Traduction vers l'interface du pilotage ---------------------------------------------
 
 _TYPES = {
+    "planification": TypePasse.PLANIFICATION,
     "developpement": TypePasse.DEVELOPPEMENT,
     "recette": TypePasse.RECETTE,
     "correction": TypePasse.CORRECTION,
@@ -331,13 +332,13 @@ _VERDICTS = {
 
 
 def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
-    """`CompteRendu` du pilotage pour une passe de session.
+    """`CompteRendu` du pilotage, pour une passe de session comme de planification.
 
-    La planification n'est pas une passe de session (session 22) : elle n'a pas
-    d'équivalent dans la machine à états et lève `ValueError`.
+    La planification (session 22) n'est pas une passe de session : elle n'entre pas dans
+    la machine à états d'une session, mais son compte rendu est lu par
+    `PlanificationWorkflow` (état, besoins humains, commits), comme celui de l'agent simulé.
+    Tous les adaptateurs le traduisent donc de la même façon (défaut D-P3-4 du pilote réel).
     """
-    if cr.type_passe not in _TYPES:
-        raise ValueError(f"type de passe « {cr.type_passe} » hors de la machine à états")
     reserves = tuple(d.titre for d in cr.defauts if d.gravite != "bloquant") + tuple(
         f"{c.code} : {c.preuve}" for c in cr.criteres if not c.atteint and not c.bloquant
     )

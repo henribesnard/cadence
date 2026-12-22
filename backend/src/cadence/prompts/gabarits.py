@@ -22,6 +22,8 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined, meta
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from cadence.adaptateurs.compte_rendu import ChampFautif, TypePasseCompteRendu
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT as ARTEFACT_JUNIT
+from cadence.controles.regles import TITRES_RAPPORT_DEFAUT
 from cadence.domaine.etats.modele import TypePasse
 from cadence.notifications.masquage import masquer
 
@@ -136,8 +138,11 @@ class ContextePlanification(_Commun):
     etape: Literal["critique", "plan"] = "plan"
     dossier_specification: str = "spec/"
     version_specification: str | None = None
-    format_plan: str = "docs/FORMAT-PLAN.md"
     critique: str = "sessions/critique.yaml"
+    artefact_junit: str = ARTEFACT_JUNIT
+    """Artefact de CI des rapports JUnit (RG-08), rappelé dans le modèle de `AGENTS.md`."""
+    titres_rapport: tuple[str, ...] = TITRES_RAPPORT_DEFAUT
+    """Titres de `rapports/MODELE.md` à écrire s'il n'existe pas (D-P3-5)."""
     reponses: tuple[ReponsePrompt, ...] = ()
     """Réponses du porteur aux questions bloquantes, à appliquer telles quelles."""
     hypotheses: tuple[str, ...] = ()
@@ -206,6 +211,8 @@ class ContexteAgents(_Contexte):
     depot_public: bool = False
     regles_projet: tuple[str, ...] = ()
     """Règles propres au projet, ajoutées à la fin des règles de travail."""
+    artefact_junit: str = ARTEFACT_JUNIT
+    """Artefact de CI des rapports JUnit (RG-08, contrat transmis aux agents : P2-2)."""
 
 
 _CONTEXTES: dict[Gabarit, type[_Contexte]] = {

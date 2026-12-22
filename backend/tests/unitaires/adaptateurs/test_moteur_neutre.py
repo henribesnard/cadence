@@ -263,11 +263,18 @@ def test_conclure_type_de_passe_inattendu() -> None:
     assert not isinstance(conclure(None, execution(journaux(fin(BLOC))), 1), Relancer)
 
 
-def test_conclure_planification_hors_machine_a_etats() -> None:
+def test_conclure_planification_acceptee() -> None:
+    """D-P3-4 : une passe de planification (critique ou plan) se conclut sur son compte
+    rendu, comme avec l'agent simulé ; elle n'est plus classée en échec."""
     plan = dict(COMPTE_RENDU, type_passe="planification")
-    resultat = conclure(None, execution(journaux(fin(en_bloc(valider(plan))))), 0)
-    assert not isinstance(resultat, Relancer)
-    assert resultat.compte_rendu is None and resultat.motif_echec is not None
+    bloc = en_bloc(valider(plan))
+    for attendu in (TypePasse.PLANIFICATION, None):
+        resultat = conclure(attendu, execution(journaux(fin(bloc))), 0)
+        assert not isinstance(resultat, Relancer)
+        assert resultat.motif_echec is None
+        assert resultat.compte_rendu is not None
+        assert resultat.compte_rendu.type_passe is TypePasse.PLANIFICATION
+        assert resultat.compte_rendu.commits == ("abc1234",)
 
 
 def test_prompt_de_relance_rappel_puis_ordre_initial() -> None:

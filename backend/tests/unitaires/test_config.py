@@ -172,3 +172,22 @@ def test_un_jeton_de_metriques_trop_court_est_refuse() -> None:
     with pytest.raises(ConfigurationInvalide, match="CADENCE_METRIQUES_JETON") as erreur:
         charger_configuration({**COMPLET, "CADENCE_METRIQUES_JETON": "court"})
     assert "court" not in str(erreur.value).replace("CADENCE", "")
+
+
+def test_racine_de_l_api_reglable() -> None:
+    """P2-8 (pilote réel) : `--racine` ou `CADENCE_API_RACINE` deviennent le `root_path`
+    d'uvicorn ; sans eux, aucune racine. Une racine mal formée est refusée."""
+    from fastapi import FastAPI
+
+    from cadence.api.application import options_serveur
+
+    application = FastAPI()
+    assert options_serveur(application, charger_configuration(COMPLET), []).root_path == ""
+    par_variable = charger_configuration({**COMPLET, "CADENCE_API_RACINE": "/api"})
+    assert options_serveur(application, par_variable, []).root_path == "/api"
+    options = options_serveur(application, par_variable, ["--racine", "/relais/api"])
+    assert options.root_path == "/relais/api"
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_API_RACINE"):
+        charger_configuration({**COMPLET, "CADENCE_API_RACINE": "api/"})
+    with pytest.raises(SystemExit):
+        options_serveur(application, par_variable, ["--racine", "/api/"])

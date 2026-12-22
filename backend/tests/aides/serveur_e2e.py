@@ -17,6 +17,8 @@ python -m aides.serveur_e2e servir --port 8000 --tableau http://localhost:4173
 python -m aides.serveur_e2e transition 06 EN_DEVELOPPEMENT
 python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --agent simule --modele modele-demo-dev
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
+python -m aides.serveur_e2e choix 04 --modele m --adaptateur claude_code --acces a --aucun
+python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
 python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
     --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
 ```
@@ -29,7 +31,10 @@ fait le pilotage quand un agent demande une décision.
 
 `transition`, `passe` et `escalade` passent par les **activités du pilotage**
 (`enregistrer_transition`, `ouvrir_passe`, `creer_escalade`) : l'écriture en base et
-l'événement du journal sont ceux de la production.
+l'événement du journal sont ceux de la production. `planifier` déroule de même les activités
+de la planification (ouverture, critique, contrôle du plan, plan proposé) sur un faux dépôt
+où le planificateur simulé a écrit sa critique et son plan, avec une pause entre les étapes
+pour que l'interface les reçoive l'une après l'autre par le flux SSE.
 Tout est fictif (jeu `cadence-demo`) ; aucune valeur secrète réelle n'est utilisée.
 """
 
@@ -40,15 +45,18 @@ import subprocess
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import NoReturn
 
 import uvicorn
 from sqlalchemy import make_url, select, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
+from cadence.adaptateurs import simule_planification as planificateur
+from cadence.adaptateurs.interface import ResultatPasse
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
@@ -56,19 +64,34 @@ from cadence.adaptateurs.verification_acces import (
 )
 from cadence.config import Configuration
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, TypePasse
+from cadence.domaine.selection import (
+    AucunCandidat,
+    ContexteBudget,
+    DemandeChoix,
+    ModeleCatalogue,
+    choisir_modele,
+    role_de,
+)
+from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Session, Utilisateur
+from cadence.persistance.modeles import Acces, Agent, Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
+from cadence.pilotage.activites_planification import ActivitesPlanification
+from cadence.pilotage.activites_selection import resultat
 from cadence.pilotage.types import (
+    CloturePasse,
     EcritureEscalade,
     EcritureEvenement,
     EcritureTransition,
     EntreeEscalade,
+    EtatPlanification,
+    LecturePlanBranche,
     OuverturePasse,
+    OuverturePlanification,
 )
 
 BASE_E2E = "cadence_e2e"
@@ -228,6 +251,261 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
         await moteur.dispose()
 
 
+async def choix(numero: str, modele: str, adaptateur: str, acces: str, aucun: bool = False) -> None:
+    """Journalise un choix de modèle (`modele.choisi`), comme `SessionWorkflow` avant une passe.
+
+    `aucun` : la règle de sélection du domaine (code de production) est appliquée à un catalogue
+    où ce modèle est exclu ; son résultat `AucunCandidat` est journalisé comme le fait
+    `SessionWorkflow` (`modele.aucun_candidat`, session bloquée).
+    """
+    if aucun:
+        catalogue = [
+            ModeleCatalogue(nom=modele, adaptateur=adaptateur, fournisseur="e2e", exclu=True)
+        ]
+        issue = choisir_modele(
+            DemandeChoix(
+                role=role_de(TypePasse.DEVELOPPEMENT),
+                complexite=2,
+                type_passe=TypePasse.DEVELOPPEMENT,
+            ),
+            catalogue,
+            ContexteBudget(),
+        )
+        if not isinstance(issue, AucunCandidat):
+            raise SystemExit("la règle de sélection a trouvé un candidat")
+        await _journaliser(numero, "modele.aucun_candidat", resultat(issue, numero).journal())
+        return
+    await _journaliser(
+        numero,
+        "modele.choisi",
+        {
+            "numero_passe": 1,
+            "type_passe": TypePasse.DEVELOPPEMENT.value,
+            "modele": modele,
+            "adaptateur": adaptateur,
+            "acces": acces,
+            "complexite": 2,
+            "justification": "Meilleur taux de validation mesuré à complexité égale.",
+            "candidats": [modele],
+            "ecartes": [],
+            "en_attente_budget": False,
+        },
+    )
+
+
+async def _journaliser(numero: str, type_evenement: str, donnees: dict[str, object]) -> None:
+    """Journalise un événement de la session par l'activité du pilotage (`journaliser`)."""
+    moteur = creer_moteur(_configuration())
+    try:
+        activites = ActivitesPersistance(fabrique_de_sessions(moteur))
+        await _session(activites, numero)
+        await activites.journaliser(
+            EcritureEvenement(
+                id=uuid7(),
+                projet_id=PROJET_DEMO,
+                organisation_id=ORGANISATION_DEMO,
+                type=type_evenement,
+                acteur="orchestrateur",
+                horodatage=datetime.now(UTC),
+                donnees=donnees,
+                session_numero=numero,
+            )
+        )
+    finally:
+        await moteur.dispose()
+
+
+SPECIFICATION_E2E = {
+    "spec/produit.md": (
+        "## E1 — Saisir une recette\n"
+        "Critère : une recette saisie est relue à l'identique\n\n"
+        "## E2 — Chercher par ingrédient\n"
+        "Dépend de : E1\n"
+        "Critère : la recherche rend les recettes qui contiennent l'ingrédient\n"
+    )
+}
+"""Spécification d'exemple, à la convention du planificateur simulé (`simule_planification`)."""
+
+
+PASSES_PLANIFICATEUR = (
+    # (modèle, adaptateur, fournisseur, type d'accès, accès, coût en euros, consommation)
+    ("e2e-critique", "claude_code", "anthropic", "abonnement", "Abonnement e2e", "0", "0.42"),
+    ("e2e-plan", "moteur_neutre", "mistral", "cle_api", "Clé e2e", "0.12", None),
+)
+"""Passes du planificateur de `planifier` : une par abonnement (consommation), une par clé."""
+
+
+async def _catalogue_du_planificateur(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> None:
+    """Entrées du catalogue et accès des passes du planificateur, s'ils manquent."""
+    async with fabrique() as bd, bd.begin():
+        for modele, adaptateur, fournisseur, type_acces, nom, _, _ in PASSES_PLANIFICATEUR:
+            existe = await bd.scalar(
+                select(Agent.id).where(
+                    Agent.organisation_id == ORGANISATION_DEMO, Agent.modele == modele
+                )
+            )
+            if existe is None:
+                bd.add(
+                    Agent(
+                        organisation_id=ORGANISATION_DEMO,
+                        adaptateur=adaptateur,
+                        fournisseur=fournisseur,
+                        modele=modele,
+                        type_acces=type_acces,
+                        niveau_par_role={"planification": 3},
+                    )
+                )
+            if (
+                await bd.scalar(
+                    select(Acces.id).where(Acces.projet_id == projet_id, Acces.nom == nom)
+                )
+                is None
+            ):
+                bd.add(
+                    Acces(
+                        organisation_id=ORGANISATION_DEMO,
+                        projet_id=projet_id,
+                        nom=nom,
+                        fournisseur=fournisseur,
+                        type_acces=type_acces,
+                        modeles=[modele],
+                    )
+                )
+
+
+async def _passe_du_planificateur(
+    persistance: ActivitesPersistance,
+    projet_id: uuid.UUID,
+    plan_id: uuid.UUID,
+    numero: int,
+    pause: float,
+) -> None:
+    """Une passe du planificateur ouverte puis close par les activités du pilotage."""
+    modele, adaptateur, _, _, _, cout, consommation = PASSES_PLANIFICATEUR[numero - 1]
+    passe_id = uuid7()
+    await persistance.ouvrir_passe(
+        OuverturePasse(
+            passe_id=passe_id,
+            projet_id=projet_id,
+            organisation_id=ORGANISATION_DEMO,
+            session_numero="",
+            numero=numero,
+            type_passe=TypePasse.PLANIFICATION,
+            agent=modele,
+            debut=datetime.now(UTC),
+            evenement_id=uuid7(),
+            modele=modele,
+            plan_id=plan_id,
+            adaptateur=adaptateur,
+        )
+    )
+    await asyncio.sleep(pause)
+    await persistance.clore_passe(
+        CloturePasse(
+            passe_id=passe_id,
+            projet_id=projet_id,
+            organisation_id=ORGANISATION_DEMO,
+            session_numero="",
+            evenement_id=uuid7(),
+            etat="TERMINEE",
+            fin=datetime.now(UTC),
+            resultat=ResultatPasse(
+                compte_rendu=None,
+                cout_eur=Decimal(cout),
+                quantite=Decimal(consommation) if consommation else None,
+                unite="usd_cli" if consommation else None,
+            ),
+            cout_id=uuid7(),
+            adaptateur=adaptateur,
+        )
+    )
+
+
+async def planifier(projet_id: uuid.UUID, pause: float) -> None:
+    """Planification d'un projet par les activités de production, étape par étape.
+
+    Comme `PlanificationWorkflow` : `planification.demarree` (plan `EN_PREPARATION`, projet
+    `ANALYSE`), `planification.critique`, `planification.plan_demande`, `plan.controle`, puis
+    `plan.propose` (plan `PROPOSE`, projet `PLANIFICATION`). Seuls l'agent et GitHub sont
+    simulés : la critique et le plan viennent du planificateur simulé, sur un faux dépôt.
+    Les deux passes du planificateur (critique, plan) sont ouvertes et closes par les
+    activités du pilotage, avec leur entrée du catalogue et leur accès (R9).
+    """
+    moteur = creer_moteur(_configuration())
+    try:
+        faux = FauxDepot("exemple/e2e")
+        fabrique = fabrique_de_sessions(moteur)
+        activites = ActivitesPlanification(fabrique, lambda _: DepotSimule(faux))
+        persistance = ActivitesPersistance(fabrique)
+        await _catalogue_du_planificateur(fabrique, projet_id)
+        plan_id = uuid7()
+        ouvert = await activites.ouvrir_planification(
+            OuverturePlanification(
+                plan_id, projet_id, ORGANISATION_DEMO, uuid7(), datetime.now(UTC)
+            )
+        )
+
+        def lecture() -> LecturePlanBranche:
+            return LecturePlanBranche(
+                plan_id,
+                projet_id,
+                ORGANISATION_DEMO,
+                faux.nom,
+                ouvert.branche,
+                uuid7(),
+                datetime.now(UTC),
+            )
+
+        def etat(
+            plan: str, projet: str, type_evenement: str, pr: int | None = None, **donnees: object
+        ) -> EtatPlanification:
+            return EtatPlanification(
+                plan_id,
+                projet_id,
+                ORGANISATION_DEMO,
+                plan,
+                projet,
+                uuid7(),
+                type_evenement,
+                datetime.now(UTC),
+                {**donnees, **({"pr_numero": pr} if pr is not None else {})},
+                pr_numero=pr,
+            )
+
+        await _passe_du_planificateur(persistance, projet_id, plan_id, 1, pause)
+        exigences = planificateur.lire_exigences(SPECIFICATION_E2E)
+        critique = {"sessions/critique.yaml": planificateur.critique(exigences, False)}
+        faux.pousser(ouvert.branche, "planificateur", tuple(critique), contenus=critique)
+        pr_numero = faux.ouvrir_pr(ouvert.branche)
+        await asyncio.sleep(pause)
+        await activites.lire_critique(lecture())
+        await asyncio.sleep(pause)
+        await activites.changer_etat_planification(
+            etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
+        )
+        await _passe_du_planificateur(persistance, projet_id, plan_id, 2, pause / 2)
+        contenus = planificateur.plan("e2e", exigences, {})
+        faux.pousser(ouvert.branche, "planificateur", tuple(sorted(contenus)), contenus=contenus)
+        verifie = await activites.verifier_plan(lecture())
+        if not verifie.valide:
+            raise SystemExit(f"plan simulé refusé : {verifie.erreurs}")
+        await asyncio.sleep(pause)
+        await activites.changer_etat_planification(
+            etat(
+                "PROPOSE",
+                "PLANIFICATION",
+                "plan.propose",
+                pr=pr_numero,
+                titre="[PLAN] e2e — version 1",
+                sessions=len(verifie.resume.sessions) if verifie.resume else 0,
+            )
+        )
+    finally:
+        await moteur.dispose()
+
+
 def _sans_depot(depot: str) -> NoReturn:
     raise RuntimeError(f"aucun dépôt dans le backend de test ({depot})")
 
@@ -296,6 +574,15 @@ def main(argv: list[str] | None = None) -> None:
     commande_passe.add_argument("type", choices=[t.value for t in TypePasse])
     commande_passe.add_argument("--agent", default="simule")
     commande_passe.add_argument("--modele", default="modele-demo-dev")
+    commande_choix = sous.add_parser("choix")
+    commande_choix.add_argument("numero")
+    commande_choix.add_argument("--modele", required=True)
+    commande_choix.add_argument("--adaptateur", required=True)
+    commande_choix.add_argument("--acces", required=True)
+    commande_choix.add_argument("--aucun", action="store_true")
+    commande_planifier = sous.add_parser("planifier")
+    commande_planifier.add_argument("projet_id", type=uuid.UUID)
+    commande_planifier.add_argument("--pause", type=float, default=1.0)
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -310,6 +597,18 @@ def main(argv: list[str] | None = None) -> None:
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":
         asyncio.run(transition(arguments.numero, Etat(arguments.vers)))
+    elif arguments.commande == "choix":
+        asyncio.run(
+            choix(
+                arguments.numero,
+                arguments.modele,
+                arguments.adaptateur,
+                arguments.acces,
+                arguments.aucun,
+            )
+        )
+    elif arguments.commande == "planifier":
+        asyncio.run(planifier(arguments.projet_id, arguments.pause))
     elif arguments.commande == "escalade":
         print(
             asyncio.run(

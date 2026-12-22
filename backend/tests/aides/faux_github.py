@@ -129,6 +129,9 @@ class FauxGitHub:
         self.apps: dict[int, AppFausse] = {}
         self.jetons: dict[str, tuple[int, datetime, list[str]]] = {}
         self.duree_jeton = timedelta(hours=1)
+        self.installations_sans_le_depot: set[int] = set()
+        """Installations d'où le dépôt est absent : la demande de jeton reçoit 422, comme
+        l'App « Agents » installée sur un autre dépôt (pilote réel, D-P3-3)."""
         self.jetons_emis: list[str] = []
         self.commits: dict[str, FauxCommit] = {}
         self.refs: dict[str, str] = {}
@@ -359,6 +362,12 @@ class FauxGitHub:
         self, requete: httpx.Request, installation_id: int, corps: Json
     ) -> tuple[int, Any]:
         self._compte_jwt(requete, installation_id)
+        if installation_id in self.installations_sans_le_depot:
+            raise Refus(
+                422,
+                "There is at least one repository that does not exist or is not accessible "
+                "to the parent installation.",
+            )
         jeton = f"ghs_faux{next(self._seq):06d}"
         expire = datetime.now(UTC) + self.duree_jeton
         self.jetons[jeton] = (installation_id, expire, list(corps.get("repositories", [])))

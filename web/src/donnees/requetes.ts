@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
-import type { EtatEscalade, FiltresJournal } from "./types";
+import type { EtatEscalade, FiltresJournal, Notifications, SaisieProjet } from "./types";
 
 export const cles = {
   projets: ["projets"] as const,
@@ -26,7 +26,24 @@ export const cles = {
   indicateurs: (id: string) => ["projets", id, "indicateurs"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
   plan: (id: string) => ["projets", id, "plan"] as const,
+  notifications: ["moi", "notifications"] as const,
 };
+
+/** Mes notifications, lisibles sans projet (Réglages d'un compte sans projet, I8). */
+export function useNotifications() {
+  return useQuery({ queryKey: cles.notifications, queryFn: api.lireNotifications });
+}
+
+export function useEnregistrerNotifications() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (n: Pick<Notifications, "courriel" | "abonnements">) =>
+      api.enregistrerNotifications(n),
+    onSuccess: (lues) => {
+      client.setQueryData(cles.notifications, lues);
+    },
+  });
+}
 
 /** Plan courant et sa critique (session 22) ; `null` si le projet n'a encore aucun plan. */
 export function usePlanCourant() {
@@ -67,6 +84,34 @@ export function useLancerPlanification() {
 
 export function useProjets() {
   return useQuery({ queryKey: cles.projets, queryFn: api.listerProjets });
+}
+
+/** Création d'un projet (I7) : il devient le projet courant une fois relu par la liste. */
+export function useCreerProjet() {
+  const client = useQueryClient();
+  const { choisirProjet } = useProjetCourant();
+  return useMutation({
+    mutationFn: (saisie: SaisieProjet) => api.creerProjet(saisie),
+    onSuccess: async (projet) => {
+      client.setQueryData(cles.projet(projet.id), projet);
+      await client.invalidateQueries({ queryKey: cles.projets, exact: true });
+      choisirProjet(projet.id);
+    },
+  });
+}
+
+/** Déclaration de la spécification (I9) ; l'accueil du projet la relit. */
+export function useDeclarerSpecification() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (specification: { commit_sha: string; chemin: string }) =>
+      api.declarerSpecification(projetId, specification),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: cles.projet(projetId), exact: true });
+      await client.invalidateQueries({ queryKey: cles.evenements(projetId) });
+    },
+  });
 }
 
 export function useProjet() {

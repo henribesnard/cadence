@@ -13,6 +13,7 @@ from githubkit.exception import RequestError, RequestFailed
 
 from aides.faux_github import FauxGitHub
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, en_bloc
+from cadence.adaptateurs.interface import AccesDepotRefuse
 from cadence.controles.modele import ComptageTests
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.github.client import (
@@ -21,6 +22,7 @@ from cadence.github.client import (
     ci_verte,
     creer_client,
     jeton_installation,
+    message_acces_refuse,
     non_verifies_du_corps,
     rulesets,
     verdict_sur_dernier_commit_de_code,
@@ -154,6 +156,34 @@ async def test_jeton_pour_le_conteneur_de_passe(banc: Banc) -> None:
     assert installation == 1002
     assert depots == ["projet-jouet"]
     assert expire > datetime.now(UTC)
+
+
+async def test_depot_hors_installation_refus_permanent_qui_nomme_l_action(banc: Banc) -> None:
+    """D-P3-3 : GitHub répond 422 quand le dépôt n'est pas dans l'installation de l'App
+    « Agents ». Ce n'est pas une erreur passagère : `AccesDepotRefuse`, avec la cause et
+    l'action du porteur, au lieu d'une erreur que Temporal relancerait sans fin."""
+    banc.serveur.installations_sans_le_depot.add(1002)
+    with pytest.raises(AccesDepotRefuse) as refus:
+        await jeton_installation(
+            banc.agents, banc.serveur.depot, transport=banc.serveur.transport()
+        )
+    message = str(refus.value)
+    assert "GitHub 422" in message
+    assert banc.serveur.depot in message
+    assert "Action du porteur : ajoutez ce dépôt à l'installation" in message
+    assert banc.serveur.jetons_emis == []
+
+
+def test_messages_d_acces_refuse() -> None:
+    assert "introuvable" in message_acces_refuse("o/d", 404)
+    assert "CADENCE_GITHUB_AGENTS_PRIVATE_KEY" in message_acces_refuse("o/d", 401)
+
+
+async def test_mauvaise_cle_de_l_app_agents_refus_permanent(banc: Banc) -> None:
+    autre = banc.serveur.ajouter_app(104, 1004, "intrus")
+    usurpateur = IdentiteApp(102, autre.cle_privee, 1002, banc.agents.login)
+    with pytest.raises(AccesDepotRefuse, match="GitHub 401"):
+        await jeton_installation(usurpateur, banc.serveur.depot, transport=banc.serveur.transport())
 
 
 # --- Branches et faits ---------------------------------------------------------------------

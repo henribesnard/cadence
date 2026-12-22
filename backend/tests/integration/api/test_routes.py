@@ -8,7 +8,7 @@ import csv
 import io
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 import httpx
@@ -192,6 +192,22 @@ async def test_creer_lister_et_lire_un_projet(
     assert await _types_journal(fabrique, uuid.UUID(corps["id"])) == ["humain.projet.cree"]
 
 
+async def test_un_depot_ne_porte_qu_un_projet(admin: httpx.AsyncClient) -> None:
+    """R7 (recette de #37) : un second projet sur le même dépôt est refusé, casse comprise."""
+    assert (
+        await admin.post("/projets", json={"nom": "Premier", "depot": "exemple/partage"})
+    ).status_code == 201
+    for depot in ("exemple/partage", "Exemple/Partage"):
+        refus = await admin.post("/projets", json={"nom": "Second", "depot": depot})
+        assert refus.status_code == 409, refus.text
+        assert "déjà piloté par le projet « Premier »" in refus.json()["detail"]
+    assert [p["nom"] for p in (await admin.get("/projets")).json()] == ["Premier"]
+    # Un autre dépôt reste accepté.
+    assert (
+        await admin.post("/projets", json={"nom": "Autre", "depot": "exemple/autre"})
+    ).status_code == 201
+
+
 async def test_accueil_du_projet(admin: httpx.AsyncClient, jeu: Jeu) -> None:
     corps = (await admin.get(f"/projets/{jeu.projet}")).json()
     assert corps["sessions_par_etat"] == {"FUSIONNEE": 1, "EN_RECETTE": 1}
@@ -214,6 +230,8 @@ async def test_isolation_entre_organisations(
 
 
 async def test_declarer_la_specification(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    # Lue par l'accueil du projet (I9) : `null` tant qu'aucune version n'est déclarée.
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["specification"] is None
     for version in (1, 2):
         reponse = await admin.post(
             f"/projets/{jeu.projet}/specification", json={"commit_sha": "a" * 40}
@@ -222,6 +240,8 @@ async def test_declarer_la_specification(admin: httpx.AsyncClient, jeu: Jeu) -> 
         assert reponse.json()["version"] == version
     refus = await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "zz"})
     assert refus.status_code == 422
+    lue = (await admin.get(f"/projets/{jeu.projet}")).json()["specification"]
+    assert (lue["version"], lue["commit_sha"], lue["chemin"]) == (2, "a" * 40, "spec/")
 
 
 async def test_approuver_le_plan_demarre_le_pilotage(
@@ -253,11 +273,17 @@ async def test_lancer_la_planification_exige_une_specification(
     refus = await admin.post(f"/projets/{jeu.projet}/planification")
     assert refus.status_code == 409 and "spécification" in refus.json()["detail"]
     await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "b" * 40})
+    async with fabrique() as bd, bd.begin():
+        projet = await bd.get(Projet, jeu.projet)
+        assert projet is not None
+        projet.heure_recapitulatif = time(7, 45)
     reponse = await admin.post(f"/projets/{jeu.projet}/planification")
     assert reponse.status_code == 202 and reponse.json() == {"demarree": True}
     [(_, entree)] = [a for a in pilote.appels if a[0] == "planification"]
     assert entree.projet_id == jeu.projet and entree.projet_nom == "Projet jouet"
     assert entree.adaptateur == CATALOGUE_ORGANISATION
+    # R2 (pilote réel) : l'heure du récapitulatif du projet est transmise.
+    assert entree.reglages.heure_recapitulatif == time(7, 45)
     assert "humain.planification.lancee" in await _types_journal(fabrique, jeu.projet)
 
 
@@ -640,3 +666,61 @@ async def test_sante_et_webhook(admin: httpx.AsyncClient, pilote: FauxPilote) ->
     )
     assert reponse.status_code == 202
     assert pilote.appels == [("livraison", "abc", b'{"a": 1}')]
+
+
+async def test_passe_de_planification_d_abonnement_en_echec_lisible(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """D-P3-6 et I10 : la passe de planification (sans session) est lisible par le plan et
+    par sa fiche ; elle montre son adaptateur, son accès et sa consommation d'abonnement
+    (0,3551 `usd_cli` pour 0 €), même en échec."""
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        agent = Agent(
+            organisation_id=plan.organisation_id,
+            adaptateur="claude_code",
+            fournisseur="anthropic",
+            modele="claude-opus-5-5",
+            type_acces="abonnement",
+        )
+        bd.add(agent)
+        await bd.flush()
+        passe = Passe(
+            organisation_id=plan.organisation_id,
+            plan_id=plan.id,
+            agent_id=agent.id,
+            numero=1,
+            type="PLANIFICATION",
+            etat="ECHEC",
+            cout_eur=Decimal(0),
+            modele="claude-opus-5-5",
+            motif_echec="type de passe « planification » hors de la machine à états",
+        )
+        bd.add(passe)
+        await bd.flush()
+        bd.add(
+            Cout(
+                organisation_id=plan.organisation_id,
+                projet_id=jeu.projet,
+                passe_id=passe.id,
+                acces_id=jeu.acces_abonnement,
+                fournisseur="anthropic",
+                montant_eur=Decimal(0),
+                quantite=Decimal("0.3551"),
+                unite="usd_cli",
+                source="ESTIME",
+            )
+        )
+        passe_id = passe.id
+    corps = (await admin.get(f"/projets/{jeu.projet}/plan")).json()
+    [lue] = corps["passes"]
+    assert (lue["type"], lue["etat"], lue["cout_eur"]) == ("PLANIFICATION", "ECHEC", "0.0000")
+    assert (lue["adaptateur"], lue["acces"]) == ("claude_code", "vibe")
+    assert (lue["consommation"], lue["unite_consommation"]) == ("0.3551", "usd_cli")
+    assert lue["motif_echec"].startswith("type de passe")
+    reponse = await admin.get(f"/passes/{passe_id}")
+    assert reponse.status_code == 200, reponse.text
+    detail = reponse.json()
+    assert detail["session_id"] is None and detail["plan_id"] == corps["id"]
+    assert detail["agent_id"] is not None and detail["consommation"] == "0.3551"

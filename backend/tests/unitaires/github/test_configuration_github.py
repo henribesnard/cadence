@@ -6,9 +6,11 @@ import pytest
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from aides.faux_github import FauxGitHub
+from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.config import Configuration, ConfigurationInvalide, charger_configuration
 from cadence.github.client import DepotGitHub
-from cadence.pilotage.worker import depots_github
+from cadence.github.faux_depot import FauxDepot
+from cadence.pilotage.worker import adaptateurs_du_worker, depots_github
 
 BASE = {
     "CADENCE_DATABASE_URL": "postgresql+asyncpg://u:motdepasse@h/b",
@@ -111,3 +113,25 @@ def test_cle_invalide_refusee_sans_afficher_la_valeur(
     assert "docs/GITHUB-APPS.md § 5" in texte
     assert valeur not in texte
     assert valeur not in repr(erreur.value)
+
+
+def test_agent_simule_jamais_par_defaut_et_refuse_avec_github() -> None:
+    """R1 de la recette #34 (P2-4) : le worker n'enregistre l'agent simulé que sur demande
+    explicite, et jamais avec un dépôt GitHub réel (il écrirait dans un faux dépôt)."""
+    defaut = charger_configuration(BASE)
+    assert not defaut.agent_simule
+    assert AdaptateurSimule.nom not in adaptateurs_du_worker(defaut, FauxDepot())
+    demo = charger_configuration({**BASE, "CADENCE_AGENT_SIMULE": "true"})
+    assert AdaptateurSimule.nom in adaptateurs_du_worker(demo, FauxDepot())
+    cle = FauxGitHub().ajouter_app(1, 2, "x").cle_privee
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_AGENT_SIMULE"):
+        charger_configuration(
+            {
+                **BASE,
+                "CADENCE_AGENT_SIMULE": "true",
+                "CADENCE_GITHUB_ORCH_APP_ID": "101",
+                "CADENCE_GITHUB_ORCH_PRIVATE_KEY": cle,
+                "CADENCE_GITHUB_ORCH_INSTALLATION_ID": "1001",
+                "CADENCE_GITHUB_ORCH_LOGIN": "cadence-orchestrateur[bot]",
+            }
+        )
