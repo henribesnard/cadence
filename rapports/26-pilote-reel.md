@@ -14,9 +14,25 @@
 | PR | aucune (décision du porteur : pas de PR tant que le pilote n'a pas tourné) |
 | Durée approximative | 2 h 15, dont environ 1 h d'attente de la décision du porteur |
 
-## Récapitulatif des défauts à corriger (passes 1 à 3, mis à jour le 2026-12-22)
+## Récapitulatif des défauts à corriger (passes 1 à 4, mis à jour le 2026-12-22)
 
 Gravité : **bloquant** (empêche le pilote ou un usage réel), **majeur** (fausse une information ou impose un contournement), **mineur** (confort, clarté). Le détail de chaque défaut est dans la section de la passe indiquée. Les **exigences du porteur sur les quotas** ne sont pas des défauts : elles sont à part, en fin de rapport, pour une session d'évolution distincte.
+
+### Pilote réel, passe 4 (après #35, #37 et #38)
+
+Corrigés et constatés en passe 4 : **D-P3-4** (la critique et le plan sont acceptés), **I10** (adaptateur et accès affichés dans Sessions), **P2-8** (`cadence-api --racine /api`), **P2-2** et **P2-3** (consignes `junit` et `.github/workflows/` dans `AGENTS.md`), **D-P3-5** (le plan écrit `AGENTS.md`). **D-P3-2** est corrigé pour la planification (motif `EGALITE`) mais **pas pour le développement** : à 16:49 et 16:54, les candidats de même coût sont encore écartés comme `PLUS_CHER`.
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| D-P4-2 | **bloquant** | RG-10 (`non_verifies_listes`, `domaine/etats/gardes.py`) exige que chaque « non vérifié » du compte rendu se retrouve **mot pour mot** dans la PR. Un agent réel reformule : un travail correct (CI verte, contrôles réussis) est rejeté et compté comme échec technique. | Session 01 : 4 « non vérifié » listés dans la PR et dans le compte rendu sous des formulations différentes ; deux passes `TERMINEE` restent en `EN_DEVELOPPEMENT` (`echecs_consecutifs` 1 puis 2). |
+| D-P4-1 | majeur | Une CI de `main` **en cours** est lue comme rouge (`ci_verte` : « tous terminés et réussis ») : la fusion du plan crée une fausse session de réparation (RG-12). Déjà signalé en réserve R2 de S-16. | Approuver un plan : `reparation.creee` 7 s après la fusion, pendant que la CI de `main` tourne. |
+| D-P4-3 | majeur | Le rejet par les vérifications de fin de passe n'a ni motif ni escalade : `passe.terminee` dit `TERMINEE` sans `motif_echec`, la fiche et le Journal n'expliquent rien. | Même reproduction que D-P4-2. |
+| D-P4-4 | majeur | Après deux échecs, RG-06 écarte l'agent et relève la complexité ; tant qu'aucun modèle n'est évalué (tous au niveau 1, ADR 0018), le projet bloque au premier double échec. L'escalade « aucun modèle de niveau suffisant » le dit mal, et son option « accepter un niveau inférieur » n'est appliquée par aucun code. | Session 01 à 16:59 : `modele.aucun_candidat`, complexité 2, quatre modèles écartés « niveau 1 < complexité 2 ». |
+| D-P4-5 | majeur | L'ordre de passe cite un fichier de session dérivé du titre tronqué (`sessions/01-socle-du-paquet-carnet-et-commande-versi.md`) au lieu du fichier du plan (`sessions/01-socle.md`) : l'agent écrit deux rapports. | Passe de développement de la session 01 : `rapports/01-socle.md` et `rapports/01-socle-du-paquet-carnet-et-commande-versi.md` dans la PR #3. |
+| I11 | majeur | L'écran Sessions affiche « 0,00 € » pour une session sur abonnement, sans sa consommation (`usd_cli`) : on ne peut pas suivre l'usage d'un abonnement par session (extension de la réserve V4 de #38). | R1 : 0,4553 `usd_cli` en base, « 0,00 € » à l'écran. |
+| D-P4-6 | mineur | Le conteneur de passe Claude Code n'a pas d'interpréteur Python : l'agent ne lance pas les tests localement. Le proxy de sortie refuse (403) la lecture du journal de CI et de l'artefact `junit`. | Compte rendu de la session 01 (« non vérifié »). |
+| D-P4-7 | mineur | L'événement `PasseTerminee` porte `nb_tests_avant` = `nb_tests_apres` = 0 alors que le contrôle RG-08 a compté 0 puis 13. | Événements `passe.controles` et `session.transition` de 16:59. |
+| D-P4-8 | mineur | La procédure de reprise omet `CADENCE_GITHUB_OAUTH_CLIENT_ID` et `_SECRET` dans `pilote.env` (`cadence-api` refuse de démarrer), et `docker start cadence-pilote-tls` échoue après `make infra-down` (réseau `cadence_default` recréé). | Étapes 4 et 6 de la procédure de #38. |
 
 ### Pilotage et adaptateurs (passe 3)
 
@@ -473,3 +489,59 @@ Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évo
 5. **Ne pas recréer de projet.** Dans l'interface, le porteur répond à l'escalade « La passe critique du planificateur a échoué » par **« Relancer la passe du planificateur »**. La planification reprend dans le même workflow (passe de critique n° 2), avec le code corrigé des activités. Temporal rejoue l'historique du workflow : la correction ne doit pas changer le code des workflows de planification sans les gardes de version prévues (`workflow.patched`). Sinon, l'escalade est à abandonner et la planification à relancer.
 6. Supprimer `sessions/critique.yaml` de `plan/v1` n'est pas nécessaire : la nouvelle passe le réécrit sur la même branche.
 7. Suivre la suite du parcours : critique, questions du porteur (escalades), plan, approbation dans l'interface, sessions, recettes et fusions. Arrêt si le total dépasse 15 €.
+
+## Passe 4 — reprise sur le même projet (2026-12-22, 16 h 26 à 17 h 15)
+
+Procédure suivie : « Procédure de reprise de la passe 4 de S-26 » de `rapports/correction-interface-reserves.recette.md` (après #35, #37 et #38). Commandes exécutées par l'agent, actions de porteur dans l'interface. Aucun projet recréé, aucun workflow terminé, aucun `down -v`.
+
+### Reprise
+
+- Branche mise à jour par fusion de `main` (`a19d2f0`), `uv sync --frozen`, `pnpm install --frozen-lockfile`.
+- Variables : base `cadence_pilote3`, file `pilote-s26-p3`, gitleaks, osv-scanner et docker présents, `CADENCE_AGENT_SIMULE` absente.
+- Taux BCE du 2026-12-22 : 1 EUR = 1,0690 USD (au lieu de 1,0707). Grille du pilote mise à jour (Small 4 : 0,1403 / 0,5613 € ; Large 4 : 0,6548 / 1,9645 € par million de jetons) et configuration de la passerelle régénérée.
+- Écarts à la procédure (D-P4-8) : `CADENCE_GITHUB_OAUTH_CLIENT_ID` et `_SECRET` ajoutés à `pilote.env` (noms seulement vérifiés) ; terminaison TLS reconnectée au nouveau réseau `cadence_default`, même volume et même autorité.
+- Temporal : `PlanificationWorkflow` et `EscaladeWorkflow` toujours `Running`, aucun ancien worker. Le nouveau worker les reprend sans erreur de non-déterminisme.
+- Vérifications : `/api/sante` 200, adresse de rappel OAuth `http://localhost:5173/api/auth/rappel`, jetons des deux Apps 201 (bac à sable seulement, sans permission `workflows`), passerelle 200 en HTTPS, 5 modèles sans `simule`, CI du bac à sable présente avec artefact `junit` sur `main`.
+
+### Déroulé
+
+| Heure | Fait |
+| --- | --- |
+| 16:35 | Le porteur répond « Relancer la passe du planificateur ». Décision consignée dans `decisions/` du bac à sable. |
+| 16:35–16:37 | Critique (passe 2, Claude Code, `claude-opus-5-5`, abonnement Claude) **acceptée** : 11 manques, 3 contradictions, 8 hypothèses ; Q2 bloquante, Q3 à Q11 à défaut. |
+| 16:39 | Le porteur répond A à Q2 (texte libre et commande `carnet lister`). |
+| 16:39–16:44 | Plan (passe 3) : 5 sessions en 3 phases, contrôles du plan réussis, PR [PLAN] #1 à CI verte. Revue de l'agent du pilote : cohérent avec la spécification et la décision Q2 ; sessions toutes en série (04 dépend de 03 sans nécessité). |
+| 16:47 | Le porteur approuve le plan. Fusion `5daf469`, 5 sessions créées. **Fausse réparation R1** créée 7 s plus tard (D-P4-1). |
+| 16:47–16:49 | R1 : l'agent constate une CI verte, se déclare bloqué et escalade. |
+| 16:49 | Session 01 lancée (Claude Code, `claude-opus-5-5`). |
+| 16:53 | Le porteur abandonne R1 depuis sa fiche ; l'escalade est annulée d'elle-même. PR #2 du bac à sable restée ouverte. |
+| 16:54 | Passe 1 de 01 terminée (PR #3, CI verte) mais rejetée sans motif par RG-10 (D-P4-2) ; relance. |
+| 16:59 | Passe 2 de 01 : 9 fichiers, 13 tests, tous les contrôles réussis ; rejetée par RG-10. RG-06 écarte `claude-opus-5-5`, la complexité passe à 2 : « aucun modèle disponible » (D-P4-4), session 01 `BLOQUEE`. |
+| 17:05 | Décision du porteur : passe 4 arrêtée, classée bloquée sur D-P4-2. Escalade « Aucun modèle disponible… » laissée ouverte. |
+
+### Mesures
+
+| Élément | Passes | Durée | Consommation | Coût en euros |
+| --- | --- | --- | --- | --- |
+| Planification (critique en échec, passe 3) | 1 | 37 min (dont 35 min de relances du jeton, D-P3-3) | 0,3551 `usd_cli` | 0 |
+| Planification (critique et plan, passe 4) | 2 | 1 min 45 + 4 min 48 | 1,5938 `usd_cli` | 0 |
+| R1 (fausse réparation) | 1 | 2 min 07 | 0,4553 `usd_cli` | 0 |
+| Session 01 (socle), non fusionnée | 2 | 4 min 48 + 4 min 49 | 1,5805 `usd_cli` | 0 |
+| **Total du projet** | 6 | | **3,9847 `usd_cli`** | **0 €** (plafond 15 €) |
+
+Toutes les passes ont tourné sur l'abonnement Claude : la sélection choisit `claude-opus-5-5` par ordre alphabétique faute d'évaluation, et n'a jamais retenu la clé Studio ni Vibe. Aucune session fusionnée : le coût par session fusionnée n'est pas mesurable. Aucune session développée et recettée par des fournisseurs différents.
+
+### Critères d'acceptation de S-26 à la fin de la passe 4
+
+| Critère | État |
+| --- | --- |
+| Au moins 4 sessions sur 5 fusionnées | ❌ aucune (D-P4-2) |
+| Dépense sous 15 € | ✅ 0 € (3,98 `usd_cli` d'abonnement, indicatif) |
+| Une session développée et recettée par des fournisseurs différents | ❌ aucune recette lancée |
+| Coûts, durées, escalades et incidents mesurés | ✅ ci-dessus |
+
+### État conservé et reprise (passe 5)
+
+Conservés : volumes `cadence_postgres`, `cadence_temporal`, `cadence-pilote-tls-donnees` ; workflows `ProjetWorkflow`, sessions 01 à 05 et escalade « Aucun modèle disponible pour la passe de développement de la session 01 » ouverte ; PR #3 (travail de la session 01, CI verte) et PR #2 (R1, à fermer) dans le bac à sable.
+
+Reprise après la correction de D-P4-2 (avec de préférence D-P4-1, D-P4-3 et D-P4-4) : même procédure que la passe 4 (étapes 1 à 7), en tenant compte de D-P4-8. Puis vérifier que `SessionWorkflow` 01 attend toujours, et que le porteur réponde à l'escalade de la session 01 (« Accepter un modèle de niveau inférieur » ; la correction de D-P4-4 dira laquelle convient). Ne recréer aucun projet. Si la correction change le code d'un workflow sans garde de version (`workflow.patched`), le signaler avant de redémarrer le worker.
