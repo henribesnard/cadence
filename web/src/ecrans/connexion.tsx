@@ -205,6 +205,7 @@ export function SecretAEnregistrer({ secret, uri }: { secret: string; uri: strin
         <div className="space-y-3 border-t px-3 pt-3 pb-3">
           <p
             className="flex flex-wrap justify-center gap-x-3 gap-y-1 font-sans [font-feature-settings:'zero','ss01'] text-lg font-semibold tracking-[0.12em]"
+            role="group"
             aria-label={`Secret : ${lectureSecret(secret)}`}
             data-secret={secret}
           >

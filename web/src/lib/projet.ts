@@ -23,8 +23,8 @@ export function normaliserDepot(texte: string): string {
     .trim()
     .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, "")
     .replace(/^git@github\.com:/i, "")
-    .replace(/\.git$/i, "")
-    .replace(/\/+$/, "");
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "");
 }
 
 /** Empreinte de commit collée (espaces retirés, minuscules). */

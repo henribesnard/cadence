@@ -1,0 +1,219 @@
+/**
+ * Corrections d'interface du pilote réel (S-26, passe 3), sur l'API réelle :
+ *
+ * - I10 : adaptateur, modèle et accès d'un choix de modèle (`modele.choisi`) lisibles dans le
+ *   journal, la liste des sessions et la fiche ; agents nommés par leur adaptateur réel ;
+ * - I8 : compte sans projet (liste des projets vide, simulée) : chaque menu dit quoi faire et
+ *   mène à la création ; « Agents et modèles » et « Réglages » restent consultables ;
+ * - I7 : création d'un projet depuis l'interface (`POST /projets`) ;
+ * - I9 : déclaration de la spécification (`POST /projets/{id}/specification`), puis lancement
+ *   de la planification.
+ *
+ * Ce fichier s'exécute en dernier : il crée un projet, qui devient le projet courant.
+ */
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  analyserAccessibilite,
+  assurerApi,
+  attendreEcran,
+  cote_serveur,
+  LARGEURS,
+  sansDebordement,
+  THEMES,
+} from "./outils";
+
+test.beforeEach(async () => {
+  await assurerApi();
+});
+
+async function capturer(page: Page, nom: string): Promise<void> {
+  for (const theme of THEMES) {
+    await page.emulateMedia({ colorScheme: theme.colorScheme });
+    await page.waitForTimeout(250);
+    expect(await analyserAccessibilite(page), `axe-core, thème ${theme.id}`).toEqual([]);
+    await page.screenshot({
+      path: `captures/api/${nom}--${theme.id}--${String(page.viewportSize()?.width ?? 0)}.png`,
+      fullPage: true,
+      animations: "disabled",
+    });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test.describe("I10 : adaptateur, modèle et accès", () => {
+  test("le choix de modèle est lisible dans le journal, les sessions et la fiche", async ({
+    page,
+  }) => {
+    cote_serveur(
+      "choix",
+      "05",
+      "--modele",
+      "claude-opus-5-5",
+      "--adaptateur",
+      "claude_code",
+      "--acces",
+      "claude-abonnement",
+    );
+
+    await page.goto("/journal?session=05");
+    await attendreEcran(page, "Journal");
+    await expect(
+      page
+        .getByRole("table")
+        .getByText(
+          "Modèle claude-opus-5-5 choisi pour la passe de développement, avec Claude Code, accès « claude-abonnement » (session 05).",
+        ),
+    ).toBeVisible();
+    await expect(page.getByText(/Événement « modele\.choisi »/)).toHaveCount(0);
+
+    await page.goto("/sessions");
+    await attendreEcran(page, "Sessions");
+    const ligne = page.getByRole("row", { name: /Partage d'une recette/ });
+    await expect(ligne).toContainText("claude-opus-5-5");
+    await expect(ligne).toContainText("Claude Code · accès « claude-abonnement »");
+    await capturer(page, "60-sessions-modele-choisi");
+
+    await page.goto("/sessions/05");
+    await attendreEcran(page, /^05 · /);
+    const bloc = page.getByText("Modèle choisi").locator("..").locator("..");
+    await expect(bloc).toContainText("Claude Code");
+    await expect(bloc).toContainText("claude-opus-5-5");
+    await expect(bloc).toContainText("Accès « claude-abonnement »");
+    await expect(bloc).toContainText("Meilleur taux de validation");
+
+    // Écran Agents branché sur l'API : libellés d'adaptateurs, jamais de zéro inventé.
+    await page.goto("/agents");
+    await attendreEcran(page, "Agents et modèles");
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Agent simulé" }).first(),
+    ).toBeVisible();
+    await expect(page.getByText("à venir")).toHaveCount(0);
+    await capturer(page, "61-agents");
+  });
+});
+
+test.describe("I8 : compte sans projet", () => {
+  test("chaque menu explique et mène à la création ; agents et réglages consultables", async ({
+    page,
+  }) => {
+    // Base sans projet : seule la liste des projets est simulée, le reste est l'API réelle.
+    await page.route("**/api/projets", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+        : route.continue(),
+    );
+    await page.goto("/");
+    await attendreEcran(page, "Vue d'ensemble");
+    await expect(page.getByRole("heading", { name: "Aucun projet pour l'instant" })).toBeVisible();
+    await expect(page.getByText(/montrera les décisions qui vous attendent/)).toBeVisible();
+    for (const { largeur, hauteur } of LARGEURS) {
+      await page.setViewportSize({ width: largeur, height: hauteur });
+      await sansDebordement(page);
+      await capturer(page, "62-sans-projet-vue-ensemble");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const attendus: [string, RegExp][] = [
+      ["Plan", /sessions proposées par l'agent planificateur/],
+      ["Sessions", /modèle choisi pour chaque passe/],
+      ["Escalades", /décisions que les agents vous demandent/],
+      ["Journal", /consignera chaque événement/],
+    ];
+    const navigation = page.getByRole("navigation", { name: "Navigation principale" });
+    for (const [menu, texte] of attendus) {
+      await navigation.getByRole("link", { name: new RegExp(`^${menu}`) }).click();
+      await attendreEcran(page, menu);
+      await expect(page.getByText(texte)).toBeVisible();
+      await expect(page.getByRole("link", { name: "Créer un projet" })).toHaveAttribute(
+        "href",
+        "/projets/nouveau",
+      );
+    }
+
+    // Agents et modèles : catalogue de l'organisation, sans projet.
+    await navigation.getByRole("link", { name: "Agents et modèles" }).click();
+    await attendreEcran(page, "Agents et modèles");
+    await expect(page.getByRole("article").first()).toBeVisible();
+
+    // Réglages : ce qui se règle par projet est expliqué ; mes notifications restent modifiables.
+    await navigation.getByRole("link", { name: "Réglages" }).click();
+    await attendreEcran(page, "Réglages");
+    await expect(page.getByText(/se règlent pour chaque projet/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Mes notifications" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Enregistrer mes notifications" })).toBeVisible();
+    await capturer(page, "63-sans-projet-reglages");
+
+    // Sélecteur de projet : « Aucun projet » et création.
+    // Aucun projet retenu : la barre supérieure ne montre plus l'état d'un projet absent.
+    await expect(page.getByRole("switch", { name: /Mettre le projet en pause/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Aucun projet/ }).click();
+    await page.getByRole("menuitem", { name: "Nouveau projet" }).click();
+    await attendreEcran(page, "Nouveau projet");
+  });
+});
+
+test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifier", () => {
+  test("de la création au lancement de la planification, sans appel d'API à la main", async ({
+    page,
+  }) => {
+    await page.goto("/projets/nouveau");
+    await attendreEcran(page, "Nouveau projet");
+    await capturer(page, "64-nouveau-projet");
+
+    // Saisie refusée avant l'envoi, avec un message par champ.
+    await page.getByRole("button", { name: "Créer le projet" }).click();
+    await expect(page.getByText("Donnez un nom au projet.")).toBeVisible();
+    await expect(page.getByText(/sous la forme propriétaire\/nom/)).toBeVisible();
+
+    await page.getByLabel("Nom du projet").fill("Projet pilote e2e");
+    await page.getByLabel("Dépôt GitHub").fill("https://github.com/exemple/pilote-e2e.git");
+    await page.getByLabel("Budget total du projet").fill("15");
+    await page.getByLabel("Budget mensuel").fill("20");
+    await page.getByRole("button", { name: "Créer le projet" }).click();
+    await expect(page.getByText(/ne peut pas dépasser le budget total/)).toBeVisible();
+    await page.getByLabel("Budget mensuel").fill("15");
+    await page.getByLabel("Plafond par passe").fill("3");
+    await page.getByLabel("Passes en parallèle").click();
+    await page.getByRole("option", { name: "2 passes" }).click();
+    await page.getByRole("button", { name: "Créer le projet" }).click();
+
+    // Le projet créé devient le projet courant ; l'écran mène à la spécification.
+    await expect(page).toHaveURL(/\/plan\/approbation$/);
+    await attendreEcran(page, "Critique et approbation du plan");
+    await expect(page.getByRole("button", { name: /Projet pilote e2e/ })).toBeVisible();
+    await expect(page.getByText("exemple/pilote-e2e").first()).toBeVisible();
+    const etapes = page.getByRole("list", { name: "Démarrer le projet" });
+    await expect(etapes.getByRole("button", { name: "Lancer la planification" })).toBeDisabled();
+    await capturer(page, "65-demarrage-projet");
+
+    // I9 : déclaration de la spécification (empreinte contrôlée avant l'envoi).
+    await page.getByLabel("Commit de la spécification").fill("e171eca");
+    await page.getByRole("button", { name: "Déclarer la spécification" }).click();
+    await expect(page.getByText(/40 caractères hexadécimaux/)).toBeVisible();
+    const sha = "e171eca".padEnd(40, "a");
+    await page.getByLabel("Commit de la spécification").fill(sha);
+    await page.getByRole("button", { name: "Déclarer la spécification" }).click();
+    await expect(etapes).toContainText("Version 1 déclarée");
+    await expect(etapes).toContainText("e171eca");
+
+    // Relu par l'API après rechargement.
+    await page.reload();
+    await attendreEcran(page, "Critique et approbation du plan");
+    await expect(etapes).toContainText("Version 1 déclarée");
+
+    // La planification, qui exige la spécification, se lance depuis le même écran.
+    await etapes.getByRole("button", { name: "Lancer la planification" }).click();
+    await expect(
+      etapes.getByText(/Planification lancée|Une planification est déjà en cours/),
+    ).toBeVisible();
+    await capturer(page, "66-specification-declaree");
+
+    // Le journal du nouveau projet consigne la création et la spécification.
+    await page.goto("/journal");
+    await attendreEcran(page, "Journal");
+    const tableau = page.getByRole("table");
+    await expect(tableau.getByText("Nouvelle version de la spécification déclarée.")).toBeVisible();
+    await expect(tableau.getByText("Projet créé.")).toBeVisible();
+  });
+});

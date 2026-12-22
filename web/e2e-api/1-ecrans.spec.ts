@@ -169,8 +169,10 @@ test.describe("données réelles", () => {
   test("un écran pas encore branché le dit au lieu de montrer des données fictives", async ({
     page,
   }) => {
-    await page.goto("/agents");
-    await attendreEcran(page, "Agents et modèles");
+    // Agents et modèles est branché depuis la correction du pilote réel (I8, I10) ; Coûts
+    // reste à brancher.
+    await page.goto("/couts");
+    await attendreEcran(page, "Coûts");
     await expect(page.getByText("Cet écran arrive bientôt")).toBeVisible();
     await expect(page.getByText(/prochaine version de Cadence/)).toBeVisible();
   });
