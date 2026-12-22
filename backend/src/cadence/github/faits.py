@@ -67,6 +67,10 @@ class FichierExistant(ValueError):
     """Le fichier existe déjà sur `main` avec un autre contenu."""
 
 
+class TagRefuse(RuntimeError):
+    """GitHub refuse définitivement la création du tag ; rien n'a été posé."""
+
+
 class FusionRefusee(RuntimeError):
     """GitHub a refusé la fusion ; rien n'a été fusionné.
 

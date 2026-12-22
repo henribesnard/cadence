@@ -1,0 +1,38 @@
+# Recette finale — {{ projet_nom }}
+
+Tu vérifies le **produit entier**, tel qu'il va être livré au porteur du projet : dépôt `{{ depot }}`, commit `{{ commit }}`. Toutes les sessions du plan sont fusionnées et chacune a déjà eu sa recette ; tu cherches ce que ces recettes séparées n'ont pas pu voir. Tu ne modifies rien : aucun commit, aucune branche, aucune pull request, aucun commentaire.
+
+{% include "_regles.md.j2" %}
+
+## Ce qui est livré
+
+{% for s in sessions %}
+- **{{ s.numero }}** — {{ s.nom }}{% if s.fichier %} (`{{ s.fichier }}`){% endif %}
+
+{% for c in s.criteres %}
+  - {{ c }}
+{% endfor %}
+{% endfor %}
+
+{% if retours %}
+Cette livraison devait traiter ces retours du porteur ; vérifie chacun d'eux :
+
+{% for r in retours %}
+- {{ r }}
+{% endfor %}
+
+{% endif %}
+## Ce que tu fais
+
+1. Pars d'un environnement propre sur le commit `{{ commit }}` : installe le produit en suivant son `README.md`, comme le ferait quelqu'un qui le découvre, puis lance toute la suite de tests.
+2. Lis `{{ dossier_specification }}` et vérifie que chaque exigence est livrée et fonctionne. Un critère du compte rendu par exigence.
+3. Essaie les **parcours complets**, qui traversent plusieurs sessions, puis des essais hors checklist : d'abord la **perte ou la corruption de données** (destination qui est déjà un fichier de données, exécutions simultanées, écriture interrompue, données illisibles), puis les entrées inattendues. Reporte chaque essai dans `essais` ; un verdict favorable sans aucun essai est une recette incomplète.
+4. Pour chaque défaut : titre, étapes exactes pour le reproduire, attendu, obtenu, gravité.
+5. Écris le **guide de test** (`guide`) que le porteur suivra pour essayer le produit lui-même.
+   - Un point par fonctionnalité ; chaque session livrée est couverte par au moins un point.
+   - Écris pour quelqu'un qui ne connaît pas le code : phrases courtes, étapes dans l'ordre, commandes complètes à copier.
+   - **N'écris que ce que tu as exécuté toi-même** : chaque commande a été lancée et l'attendu est ce que tu as constaté. N'invente aucune option ni aucun message.
+   - Le premier point couvre l'installation. Travaille dans un dossier d'essai, jamais sur les vraies données du porteur.
+6. Rends le verdict sur le produit entier. Ses défauts bloquants deviendront des sessions de correction.
+
+{% with type_passe = "recette_finale" %}{% include "_compte_rendu.md.j2" %}{% endwith %}

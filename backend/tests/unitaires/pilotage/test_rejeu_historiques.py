@@ -18,6 +18,9 @@ rejetée deux fois par RG-10 puis bloquée sans modèle, réparation abandonnée
 `passe_5/` : la passe 5, même méthode (`aides.historiques_passe_5`) : session reprise malgré
 « Laisser la session bloquée » (D-P5-1), session menée à la fusion par un niveau inférieur,
 session en attente d'une réponse, projet et escalades.
+
+`projet_termine/` : un projet mené à son terme par le code d'avant la session 29, et le même
+projet et sa planification pris en cours de route (`aides.historiques_projet_termine`).
 """
 
 from pathlib import Path
@@ -52,6 +55,13 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("passe_5/passe_02_2_recette.json", "passe-02-2"),
         ("passe_5/escalade_01_repondue.json", "escalade-01"),
         ("passe_5/escalade_03_ouverte.json", "escalade-03"),
+        ("projet_termine/projet.json", "projet"),
+        ("projet_termine/projet_en_cours.json", "projet"),
+        ("projet_termine/planification.json", "planification"),
+        ("projet_termine/planification_proposee.json", "planification"),
+        ("projet_termine/session_01.json", "session-01"),
+        ("projet_termine/passe_01_1.json", "passe-01-1"),
+        ("projet_termine/escalade_validation.json", "escalade-validation"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

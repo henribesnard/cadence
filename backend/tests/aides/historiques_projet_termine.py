@@ -26,6 +26,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -59,7 +60,7 @@ PROJET = uuid.UUID("00000000-0000-7000-8000-000000000029")
 
 async def derouler(
     client: Client, fabrique: async_sessionmaker[AsyncSession]
-) -> tuple[dict[str, str], dict[str, object]]:
+) -> tuple[dict[str, str], dict[str, Any]]:
     """Mène un projet du plan à sa fin ; rend (historiques, contenu du dépôt)."""
     banc = Banc(client, fabrique)
     projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot, projet_id=PROJET)
@@ -102,7 +103,7 @@ async def derouler(
     fichiers = dict(banc.depot.fichiers_main)
     for instantane in banc.depot.instantanes.values():
         fichiers = {**instantane, **fichiers}
-    depot = {
+    depot: dict[str, Any] = {
         "projet_id": str(projet_id),
         "organisation_id": str(organisation),
         "sha_main": banc.depot.sha_main,

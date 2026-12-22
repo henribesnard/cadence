@@ -16,6 +16,7 @@ from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPa
 from cadence.controles.modele import BilanControles
 from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.changement_specification import Differentiel
+from cadence.domaine.cloture import DefautConstate, EtatCloture, PointGuide, SessionLivree
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import (
@@ -368,6 +369,19 @@ class ConsignePlanification:
 
 
 @dataclass(frozen=True)
+class ConsigneRecetteFinale:
+    """Ce que la recette finale doit savoir (session 29, ADR 0022)."""
+
+    projet_nom: str
+    commit: str
+    """Commit livré : la passe vérifie ce commit, rien d'autre."""
+    dossier_specification: str = "spec/"
+    sessions: tuple[SessionLivree, ...] = ()
+    retours: tuple[str, ...] = ()
+    """Retours du porteur que cette livraison devait traiter."""
+
+
+@dataclass(frozen=True)
 class EntreePasse:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
@@ -396,6 +410,8 @@ class EntreePasse:
     essais_exiges: bool = False
     """Recette : le prompt exige des essais hors checklist, leur absence la rejette. Faux pour
     une passe lancée avant cette règle."""
+    recette_finale: ConsigneRecetteFinale | None = None
+    """Recette finale (session 29) ; `plan_id` est alors le plan exécuté."""
 
 
 @dataclass(frozen=True)
@@ -493,6 +509,7 @@ class DemandePrompt:
     """Risques et limites déclarés par le développeur, pour une recette."""
     zones: tuple[str, ...] = ()
     """Zones de fichiers de la session : le contrôle de périmètre les applique."""
+    recette_finale: ConsigneRecetteFinale | None = None
 
 
 @dataclass(frozen=True)
@@ -915,6 +932,120 @@ class LectureApprobation:
 
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
+
+
+# --- Clôture (session 29, ADR 0022) ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreeCloture:
+    """Démarrage de `ClotureWorkflow` : fin de `ProjetWorkflow`, ou API pour un projet terminé
+    avant la session 29."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    adaptateur: str
+    """Source des agents, sans valeur par défaut (voir `EntreeProjet.adaptateur`)."""
+    reglages: Reglages = field(default_factory=Reglages)
+
+
+@dataclass(frozen=True)
+class RefCloture:
+    """Base des écritures d'une clôture ; `evenement_id` rend l'écriture idempotente."""
+
+    cloture_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class ClotureOuverte:
+    numero: int
+    plan_id: uuid.UUID
+    commit: str
+    consigne: ConsigneRecetteFinale
+    developpeurs: tuple[str, ...] = ()
+    """Modèles qui ont développé ou corrigé dans le projet (RG-02)."""
+    pause: bool = False
+    parallelisme_max: int = PARALLELISME_MAX_DEFAUT
+    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
+    plafond_passe_eur: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class BilanRecetteFinale:
+    """Ce que la recette finale donne au rapport ; `motif_absence` si elle n'a pas abouti."""
+
+    verdict: str | None = None
+    modele: str | None = None
+    independante: bool = True
+    reserves: tuple[str, ...] = ()
+    non_verifies: tuple[str, ...] = ()
+    defauts: tuple[DefautConstate, ...] = ()
+    guide: tuple[PointGuide, ...] = ()
+    motif_absence: str | None = None
+
+
+@dataclass(frozen=True)
+class EtablissementRapport:
+    ref: RefCloture
+    bilan: BilanRecetteFinale
+
+
+@dataclass(frozen=True)
+class RapportEtabli:
+    tag_propose: str
+    retours: int
+    """Retours enregistrés depuis les défauts de la recette finale."""
+
+
+@dataclass(frozen=True)
+class DemandeTag:
+    ref: RefCloture
+    nom: str
+    auteur: str = ACTEUR_PORTEUR
+
+
+@dataclass(frozen=True)
+class ChangementCloture:
+    """État de la clôture (valeurs absolues) et événement du journal."""
+
+    ref: RefCloture
+    etat: EtatCloture
+    type_evenement: str
+    escalade_id: uuid.UUID | None = None
+    message: str | None = None
+    valide_par: str | None = None
+    rendre_retours: bool = False
+    """Plan d'itération rejeté : les retours envoyés redeviennent modifiables."""
+    acteur: str = ACTEUR_ORCHESTRATEUR
+
+
+@dataclass(frozen=True)
+class EnvoiRetours:
+    ref: RefCloture
+    auteur: str
+    commentaire: str = ""
+    """Texte de la réponse : il devient un retour si aucun n'est enregistré."""
+
+
+@dataclass(frozen=True)
+class RetoursEnvoyes:
+    nombre: int
+    version: int = 0
+    """Version de la spécification qui porte les retours ; 0 si rien n'a été envoyé."""
+
+
+@dataclass(frozen=True)
+class IssuePlanification:
+    """Signal `planification_terminee` de `PlanificationWorkflow` à la clôture."""
+
+    approuvee: bool
+    version: int = 0
 
 
 __all__ = [

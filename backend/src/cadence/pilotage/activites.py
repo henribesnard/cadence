@@ -33,7 +33,7 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
-from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.domaine.etats.modele import TYPES_PASSE_SESSION, Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, verifier_lancement
@@ -83,12 +83,14 @@ from cadence.pilotage.types import (
 from cadence.prompts.gabarits import (
     GABARIT_PAR_TYPE,
     ContextePlanification,
+    ContexteRecetteFinale,
     ContexteSession,
     DecisionPrompt,
     Gabarit,
     PromptRendu,
     ReponsePrompt,
     RisquePrompt,
+    SessionLivreePrompt,
     SessionPrompt,
     rendre,
 )
@@ -636,6 +638,8 @@ def rendre_ordre(
     """Prompt d'une passe, rendu depuis le gabarit de son type."""
     if demande.type_passe is TypePasse.PLANIFICATION:
         return rendre_planification(demande, artefact_junit)
+    if demande.type_passe is TypePasse.RECETTE_FINALE:
+        return rendre_recette_finale(demande)
     contexte = ContexteSession(
         projet_nom=demande.depot.rsplit("/", 1)[-1],
         depot=demande.depot,
@@ -701,6 +705,28 @@ def rendre_planification(
     return rendre(Gabarit.PLANIFICATION, contexte)
 
 
+def rendre_recette_finale(demande: DemandePrompt) -> PromptRendu:
+    """Prompt de la recette finale (session 29) : le produit entier, sur le commit livré."""
+    consigne = demande.recette_finale
+    if consigne is None:
+        raise DonneeIntrouvable("recette finale sans consigne")
+    contexte = ContexteRecetteFinale(
+        projet_nom=consigne.projet_nom,
+        depot=demande.depot,
+        commit=consigne.commit,
+        dossier_specification=consigne.dossier_specification,
+        sessions=tuple(
+            SessionLivreePrompt(numero=s.numero, nom=s.nom, fichier=s.fichier, criteres=s.criteres)
+            for s in consigne.sessions
+        ),
+        retours=consigne.retours,
+        secrets=demande.secrets,
+        domaines_reseau=demande.domaines_reseau,
+        duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
+    )
+    return rendre(Gabarit.RECETTE_FINALE, contexte)
+
+
 class ActivitesAgent:
     """Pilotage des adaptateurs d'agents (`spec` § 3.5)."""
 
@@ -739,7 +765,7 @@ class ActivitesAgent:
         fichier = None
         if (
             self.depots is not None
-            and demande.type_passe is not TypePasse.PLANIFICATION
+            and demande.type_passe in TYPES_PASSE_SESSION
             and not est_reparation(demande.session_numero)
         ):
             fichier = fichier_de_session(

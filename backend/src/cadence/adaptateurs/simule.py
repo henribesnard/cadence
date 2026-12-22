@@ -43,6 +43,7 @@ from cadence.adaptateurs.interface import (
     QuotaEpuise,
     ResultatPasse,
 )
+from cadence.domaine.cloture import DefautConstate, PointGuide
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.github.faux_depot import FauxDepot
@@ -144,6 +145,9 @@ def faux_secret() -> str:
     graine = hashlib.sha512(b"cadence-faux-secret").digest()
     return "gh" + "p_" + "".join(alphabet[o % len(alphabet)] for o in graine[:36])
 
+
+SESSION_LIVREE = re.compile(r"^- \*\*(\d{2}[a-z]?)\*\* — (.+?)(?: \(`[^`]*`\))?$", re.MULTILINE)
+"""Session livrée, dans la liste du prompt de la recette finale (`recette_finale.md.j2`)."""
 
 _JOKERS = re.compile(r"[*?\[]")
 
@@ -250,6 +254,8 @@ class AdaptateurSimule:
             )
         elif passe.ordre.type_passe is TypePasse.PLANIFICATION:
             passe.resultat = self._planification(passe)
+        elif passe.ordre.type_passe is TypePasse.RECETTE_FINALE:
+            passe.resultat = self._recette_finale(passe)
         elif passe.ordre.type_passe is TypePasse.RECETTE:
             passe.resultat = self._recette(passe)
         else:
@@ -372,6 +378,51 @@ class AdaptateurSimule:
                 ordre.type_passe, EtatCompteRendu.TERMINEE, criteres_atteints=("P1", "P2", "P3")
             ),
             (commit.sha,),
+        )
+
+    def _recette_finale(self, passe: PasseSimulee) -> ResultatPasse:
+        """Recette du produit entier (session 29) : rien n'est poussé, un point de guide par
+        session livrée lue dans le prompt."""
+        if passe.comportement is Comportement.BLOQUE:
+            return self._bloque(passe)
+        refus = passe.comportement is Comportement.REFUSEE
+        reserves = passe.comportement is Comportement.VALIDEE_AVEC_RESERVES
+        defauts = (
+            DefautConstate(
+                "Défaut simulé du produit entier",
+                "lancer le parcours complet",
+                "le parcours aboutit",
+                "le parcours échoue",
+                "bloquant" if refus else "mineur",
+            ),
+        )
+        return self._resultat(
+            passe,
+            CompteRendu(
+                TypePasse.RECETTE_FINALE,
+                EtatCompteRendu.TERMINEE,
+                verdict=(
+                    Verdict.REFUSEE
+                    if refus
+                    else Verdict.VALIDEE_AVEC_RESERVES
+                    if reserves
+                    else Verdict.VALIDEE
+                ),
+                criteres_bloquants_en_echec=1 if refus else 0,
+                reserves=("défaut simulé du produit entier",) if reserves else (),
+                essais=(EssaiHorsChecklist("parcours complet", "se déroule comme prévu"),),
+                defauts=defauts if refus or reserves else (),
+                guide=tuple(
+                    PointGuide(
+                        nom,
+                        "la commande affiche « ok »",
+                        (numero,),
+                        actions=(f"Essayez « {nom} ».",),
+                        commandes=(f"python -m produit essai-{numero}",),
+                    )
+                    for numero, nom in SESSION_LIVREE.findall(passe.ordre.prompt)
+                ),
+            ),
         )
 
     def _recette(self, passe: PasseSimulee) -> ResultatPasse:

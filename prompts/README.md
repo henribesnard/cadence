@@ -7,6 +7,7 @@ Gabarits Jinja2 des ordres de passe (`spec/SPECIFICATION.md` § 3.8), rendus par
 | `planification.md.j2` | Planificateur (session 22) : étape `critique` (rapport `sessions/critique.yaml`), puis étape `plan` (sessions, recettes, PR `[PLAN]`) avec les réponses du porteur et les erreurs du contrôle précédent |
 | `developpement.md.j2` | Passe de développement d'une session |
 | `recette.md.j2` | Passe de recette (agent distinct, ne pousse que son rapport) ; reçoit les risques déclarés par le développeur et exige des essais hors checklist |
+| `recette_finale.md.j2` | Recette finale (session 29) : le produit entier sur le commit livré, sans rien pousser ; rend le verdict, les défauts et le guide de test du porteur |
 | `correction.md.j2` | Passe de correction après une recette |
 | `mise_a_jour.md.j2` | Fusion de `main` dans la branche en conflit |
 | `synthese_escalade.md.j2` | Question au porteur de projet, rédigée à partir des éléments bruts |

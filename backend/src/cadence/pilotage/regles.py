@@ -81,6 +81,21 @@ def id_recapitulatif(projet_id: uuid.UUID) -> str:
     return f"recapitulatif-{projet_id}"
 
 
+def id_cloture(projet_id: uuid.UUID) -> str:
+    """Clôture du projet (session 29) : une seule à la fois par projet."""
+    return f"cloture-{projet_id}"
+
+
+def id_recapitulatif_cloture(projet_id: uuid.UUID) -> str:
+    """Distinct de celui de `ProjetWorkflow` : une itération repart pendant que la clôture
+    précédente finit de se fermer."""
+    return f"recapitulatif-cloture-{projet_id}"
+
+
+def id_passe_finale(projet_id: uuid.UUID, livraison: int, numero_passe: int) -> str:
+    return f"passe-{projet_id}-livraison-{livraison}-{numero_passe}"
+
+
 def branche_de_session(numero: str, nom: str) -> str:
     """Branche `session/NN-nom` (`spec` § 2.5), nom réduit à des caractères ASCII sûrs."""
     ascii_ = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode()

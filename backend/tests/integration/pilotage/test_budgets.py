@@ -92,7 +92,10 @@ async def couts(
         lignes = await bd.execute(
             select(Cout, Acces.nom)
             .outerjoin(Acces, Acces.id == Cout.acces_id)
-            .where(Cout.projet_id == projet_id)
+            .join(Passe, Passe.id == Cout.passe_id)
+            # Coûts des sessions ; la recette finale (session 29) démarre une fois le projet
+            # terminé et a ses propres essais (`test_cloture.py`).
+            .where(Cout.projet_id == projet_id, Passe.type != "RECETTE_FINALE")
             .order_by(Cout.id)
         )
         return [(c, nom) for c, nom in lignes.all()]

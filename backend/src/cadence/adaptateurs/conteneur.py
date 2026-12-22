@@ -65,6 +65,7 @@ TYPES_COMPTE_RENDU: dict[TypePasse, TypePasseCompteRendu] = {
     TypePasse.RECETTE: "recette",
     TypePasse.CORRECTION: "correction",
     TypePasse.MISE_A_JOUR: "mise_a_jour",
+    TypePasse.RECETTE_FINALE: "recette_finale",
 }
 
 

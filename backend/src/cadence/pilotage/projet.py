@@ -13,6 +13,8 @@ rapporte son nouvel état : elle n'en reçoit pas d'autre entre-temps, un créne
 compte comme occupé et, pour une session `PRETE`, sa zone de fichiers aussi. Le projet se
 termine quand toutes ses sessions sont finales.
 
+À la fin du projet, il démarre `ClotureWorkflow` (session 29), qui lui survit.
+
 Garde de lancement (session 22) : avant tout, l'activité `plan_approuve` vérifie qu'un plan
 du projet est approuvé ; sinon le workflow échoue sans démarrer aucune session.
 
@@ -46,6 +48,7 @@ from decimal import Decimal
 from typing import Any
 
 from temporalio import workflow
+from temporalio.exceptions import FailureError, WorkflowAlreadyStartedError
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -73,7 +76,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
-    from cadence.pilotage.regles import id_escalade, id_recapitulatif, id_session
+    from cadence.pilotage.regles import id_cloture, id_escalade, id_recapitulatif, id_session
     from cadence.pilotage.session import SessionWorkflow
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
@@ -83,6 +86,7 @@ with workflow.unsafe.imports_passed_through():
         DecisionConsignee,
         DemandeEscalade,
         EcritureEvenement,
+        EntreeCloture,
         EntreeEscalade,
         EntreeProjet,
         EntreeRecapitulatif,
@@ -98,6 +102,9 @@ with workflow.unsafe.imports_passed_through():
         VueSession,
     )
 
+
+PATCH_CLOTURE = "projet-ouvre-la-cloture"
+"""Version (`workflow.patched`) : un projet terminé avant la session 29 se rejoue tel quel."""
 
 NOM_REPARATION = "Réparation de la CI de main"
 """Nom des sessions de réparation (RG-12) ; la branche devient `session/R<n>-reparation-…`."""
@@ -276,7 +283,38 @@ class ProjetWorkflow:
             "projet.termine",
             {"etats": {n: e.value for n, e in bilan.etats.items()}, "passes": bilan.nb_passes},
         )
+        if Etat.FUSIONNEE in bilan.etats.values() and workflow.patched(PATCH_CLOTURE):
+            await self._ouvrir_cloture()
         return bilan
+
+    async def _ouvrir_cloture(self) -> None:
+        """Plan entièrement exécuté : la livraison prend le relais (session 29, ADR 0022)."""
+        entree = self._entree
+        cible = id_cloture(entree.projet_id)
+        while True:
+            try:
+                await workflow.start_child_workflow(
+                    "ClotureWorkflow",
+                    EntreeCloture(
+                        entree.projet_id,
+                        entree.organisation_id,
+                        entree.depot,
+                        entree.adaptateur,
+                        dataclasses.replace(
+                            entree.reglages, heure_recapitulatif=self._heure_recapitulatif
+                        ),
+                    ),
+                    id=cible,
+                    parent_close_policy=ParentClosePolicy.ABANDON,
+                )
+                return
+            except WorkflowAlreadyStartedError:
+                # Livraison précédente encore ouverte : elle constate qu'un plan est exécuté.
+                try:
+                    await workflow.get_external_workflow_handle(cible).signal("projet_termine")
+                    return
+                except FailureError:  # elle vient de finir
+                    await workflow.sleep(1)
 
     async def _creer_reparation(self, decision: Decision) -> None:
         """RG-12 : crée la session de réparation de `main` et démarre son workflow.

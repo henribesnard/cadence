@@ -46,6 +46,7 @@ from cadence.github.faits import (
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    TagRefuse,
 )
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
 from cadence.github.non_verifies import (
@@ -77,7 +78,7 @@ COMMITS_MAIN_LUS = 10
 """Commits de `main` remontés au plus pour trouver celui dont la CI (ou l'artefact) fait foi."""
 STATUTS_ECRITURE_REFUSEE = frozenset({403, 404, 410, 422})
 """Refus de GitHub à l'écriture d'un commentaire qu'une relance ne changera pas."""
-_FICHIERS_DE_SUIVI = re.compile(r"^(ROADMAP\.md|(decisions|rapports)/.+\.md)$")
+_FICHIERS_DE_SUIVI = re.compile(r"^(ROADMAP\.md|(decisions|rapports|livraisons)/.+\.md)$")
 """Fichiers de suivi : leur changement ne modifie aucun test."""
 
 
@@ -383,6 +384,10 @@ class DepotGitHub:
             raise
         return str(ref["object"]["sha"])
 
+    async def tete_main(self) -> str:
+        ref = await self._requete("GET", f"/git/ref/heads/{self.principale}")
+        return str(ref["object"]["sha"])
+
     async def preparer_branche(self, branche: str) -> str:
         if await self.tete(branche) is not None:
             comparaison = await self._comparer(self.principale, branche)
@@ -637,8 +642,11 @@ class DepotGitHub:
         Un commit récent sans aucun contrôle attend sa CI : on ne juge pas `main` sur son
         parent (il peut être le commit rouge qu'une réparation vient de corriger).
         """
+        return await self.ci_commit(self.principale)
+
+    async def ci_commit(self, sha: str) -> LectureCI:
         commits = await self._requete(
-            "GET", "/commits", params={"sha": self.principale, "per_page": COMMITS_MAIN_LUS}
+            "GET", "/commits", params={"sha": sha, "per_page": COMMITS_MAIN_LUS}
         )
         lecture = LectureCI(EtatCI.ABSENTE, "aucun contrôle de CI sur `main`")
         for commit in cast(list[Json], commits):
@@ -651,6 +659,44 @@ class DepotGitHub:
                 if age < DELAI_DEMARRAGE_CI:
                     return LectureCI(EtatCI.EN_COURS, "CI pas encore démarrée")
         return lecture
+
+    # --- Tags (session 29) ----------------------------------------------------------------
+
+    async def tags(self) -> dict[str, str]:
+        # Cette liste donne le commit, tag annoté compris (`GET /repos/{owner}/{repo}/tags`).
+        return {str(t["name"]): str(t["commit"]["sha"]) for t in await self._pages("/tags")}
+
+    async def _commit_du_tag(self, nom: str) -> str | None:
+        try:
+            objet = (await self._requete("GET", f"/git/ref/tags/{nom}"))["object"]
+        except RequestFailed as erreur:
+            if self._absent(erreur):
+                return None
+            raise
+        while objet["type"] == "tag":  # tag annoté : l'objet tag désigne le commit
+            objet = (await self._requete("GET", f"/git/tags/{objet['sha']}"))["object"]
+        return str(objet["sha"])
+
+    async def creer_tag(self, nom: str, sha: str) -> str:
+        """`POST /git/refs` crée ou refuse, il ne déplace rien ; aucune autre écriture ici."""
+        existant = await self._commit_du_tag(nom)
+        if existant is not None:
+            return existant
+        try:
+            await self._requete("POST", "/git/refs", json={"ref": f"refs/tags/{nom}", "sha": sha})
+        except RequestFailed as erreur:
+            existant = await self._commit_du_tag(nom)  # posé entre-temps (activité rejouée)
+            if existant is not None:
+                return existant
+            if _refus_definitif(erreur):
+                statut = erreur.response.status_code
+                raise TagRefuse(
+                    f"GitHub refuse la création du tag {nom} (réponse {statut}). Vérifiez que "
+                    "l'App « Orchestrateur » a la permission « Contents : Read and write » et "
+                    "qu'aucune règle du dépôt n'interdit ce tag."
+                ) from None
+            raise
+        return sha
 
     async def lister_dossier_main(self, dossier: str) -> tuple[str, ...]:
         try:

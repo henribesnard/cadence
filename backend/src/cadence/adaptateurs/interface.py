@@ -20,6 +20,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
+from cadence.domaine.cloture import DefautConstate, PointGuide
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 
 
@@ -133,6 +134,11 @@ class CompteRendu:
     """Risques et limites déclarés par une passe de développement ou de correction."""
     essais: tuple[EssaiHorsChecklist, ...] = ()
     """Essais hors checklist d'une recette."""
+    defauts: tuple[DefautConstate, ...] = ()
+    """Défauts détaillés d'une recette finale (session 29) ; ceux d'une recette de session sont
+    dans son rapport."""
+    guide: tuple[PointGuide, ...] = ()
+    """Guide de test écrit par la recette finale (session 29)."""
 
 
 @dataclass(frozen=True)

@@ -39,6 +39,7 @@ class Gabarit(StrEnum):
     RECETTE = "recette"
     CORRECTION = "correction"
     MISE_A_JOUR = "mise_a_jour"
+    RECETTE_FINALE = "recette_finale"
     SYNTHESE_ESCALADE = "synthese_escalade"
     RAPPEL_COMPTE_RENDU = "rappel_compte_rendu"
     AGENTS = "modeles/AGENTS"
@@ -54,6 +55,7 @@ GABARIT_PAR_TYPE: dict[TypePasse, Gabarit] = {
     TypePasse.RECETTE: Gabarit.RECETTE,
     TypePasse.CORRECTION: Gabarit.CORRECTION,
     TypePasse.MISE_A_JOUR: Gabarit.MISE_A_JOUR,
+    TypePasse.RECETTE_FINALE: Gabarit.RECETTE_FINALE,
 }
 
 # --- Contextes ----------------------------------------------------------------------------
@@ -185,6 +187,23 @@ class ContextePlanification(_Commun):
     """Sessions non finales : le plan peut les modifier ou les abandonner."""
 
 
+class SessionLivreePrompt(_Contexte):
+    numero: str = Field(min_length=1)
+    nom: str = Field(min_length=1)
+    fichier: str | None = None
+    criteres: tuple[str, ...] = ()
+
+
+class ContexteRecetteFinale(_Commun):
+    """Contexte de la recette finale (`spec` § 2.3, étape 6 ; session 29)."""
+
+    commit: str = Field(min_length=7)
+    dossier_specification: str = "spec/"
+    sessions: tuple[SessionLivreePrompt, ...] = Field(min_length=1)
+    retours: tuple[str, ...] = ()
+    """Retours du porteur que cette livraison devait traiter."""
+
+
 def _valeurs_secretes(info: ValidationInfo) -> tuple[str, ...]:
     contexte = info.context if isinstance(info.context, dict) else {}
     return tuple(contexte.get("valeurs_secretes", ()))
@@ -248,6 +267,7 @@ _CONTEXTES: dict[Gabarit, type[_Contexte]] = {
     Gabarit.RECETTE: ContexteSession,
     Gabarit.CORRECTION: ContexteSession,
     Gabarit.MISE_A_JOUR: ContexteSession,
+    Gabarit.RECETTE_FINALE: ContexteRecetteFinale,
     Gabarit.SYNTHESE_ESCALADE: ContexteEscalade,
     Gabarit.RAPPEL_COMPTE_RENDU: ContexteRappel,
     Gabarit.AGENTS: ContexteAgents,

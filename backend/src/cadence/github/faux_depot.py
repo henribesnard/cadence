@@ -26,6 +26,7 @@ from cadence.github.faits import (
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    TagRefuse,
 )
 
 SUFFIXE_RAPPORT_RECETTE = ".recette.md"
@@ -123,6 +124,10 @@ class FauxDepot:
         self._sequence = 0
         self._prochaine_pr = 1
         self._commits_fichiers: dict[str, str] = {}
+        self.tags: dict[str, str] = {}
+        """Tags posés (nom → commit) ; jamais déplacés."""
+        self.tag_refuse: str | None = None
+        """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
         """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
 
@@ -384,6 +389,23 @@ class DepotSimule:
         if self.depot.ci_main_verte:
             return LectureCI(EtatCI.VERTE)
         return LectureCI(EtatCI.ROUGE, "en échec : tests")
+
+    async def tete_main(self) -> str:
+        return self.depot.sha_main
+
+    async def ci_commit(self, sha: str) -> LectureCI:
+        return await self.ci_main()
+
+    async def tags(self) -> dict[str, str]:
+        return dict(self.depot.tags)
+
+    async def creer_tag(self, nom: str, sha: str) -> str:
+        if nom not in self.depot.tags:
+            if self.depot.tag_refuse is not None:
+                raise TagRefuse(self.depot.tag_refuse)
+            self.depot.tags[nom] = sha
+            self.depot._suivant("tag", nom)
+        return self.depot.tags[nom]
 
     async def publier_non_verifies(
         self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]

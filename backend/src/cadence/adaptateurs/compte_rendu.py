@@ -31,6 +31,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from cadence.adaptateurs.interface import BesoinHumain, CompteRendu, EssaiHorsChecklist
+from cadence.domaine.cloture import DefautConstate, PointGuide
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.notifications.masquage import masquer
 
@@ -44,7 +45,7 @@ Texte = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Commit = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{7,40}$")]
 
 TypePasseCompteRendu = Literal[
-    "planification", "developpement", "recette", "correction", "mise_a_jour"
+    "planification", "developpement", "recette", "correction", "mise_a_jour", "recette_finale"
 ]
 EtatAgent = Literal["terminée", "bloquée"]
 VerdictAgent = Literal["VALIDÉE", "VALIDÉE AVEC RÉSERVES", "REFUSÉE"]
@@ -96,6 +97,17 @@ class Essai(_Schema):
     """Code du risque du développeur éprouvé par cet essai (`N1`…), s'il y en a un."""
 
 
+class PointGuideAgent(_Schema):
+    """Un point du guide de test, écrit par la recette finale (session 29)."""
+
+    fonctionnalite: Texte
+    sessions: list[Texte] = Field(default_factory=list)
+    preparation: str | None = None
+    actions: list[Texte] = Field(default_factory=list)
+    commandes: list[Texte] = Field(default_factory=list)
+    attendu: Texte
+
+
 class CompteRenduAgent(_Schema):
     """Bloc JSON rendu par l'agent à la fin de chaque passe (`spec` § 3.5)."""
 
@@ -111,6 +123,8 @@ class CompteRenduAgent(_Schema):
     essais: list[Essai] = Field(default_factory=list)
     """Leur absence ne rend pas le bloc invalide : redemander le seul bloc ferait inventer des
     essais. C'est la recette entière qui est refaite (`pilotage.regles.evenement_de_fin`)."""
+    guide: list[PointGuideAgent] = Field(default_factory=list)
+    """Guide de test (recette finale). Une fonctionnalité oubliée est complétée par Cadence."""
 
 
 @dataclass(frozen=True)
@@ -224,7 +238,9 @@ def _coherence(cr: CompteRenduAgent) -> list[ChampFautif]:
         fautifs.append(
             ChampFautif("besoins_humains", "une passe bloquée doit dire ce qu'il faut au porteur")
         )
-    if cr.type_passe != "recette":
+    if cr.guide and cr.type_passe != "recette_finale":
+        fautifs.append(ChampFautif("guide", "réservé à la recette finale"))
+    if cr.type_passe not in ("recette", "recette_finale"):
         if cr.verdict is not None:
             fautifs.append(ChampFautif("verdict", "réservé à une passe de recette"))
         if cr.defauts:
@@ -335,6 +351,7 @@ _TYPES = {
     "recette": TypePasse.RECETTE,
     "correction": TypePasse.CORRECTION,
     "mise_a_jour": TypePasse.MISE_A_JOUR,
+    "recette_finale": TypePasse.RECETTE_FINALE,
 }
 _ETATS = {"terminée": EtatCompteRendu.TERMINEE, "bloquée": EtatCompteRendu.BLOQUEE}
 _VERDICTS = {
@@ -372,6 +389,22 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
         essais=tuple(
             EssaiHorsChecklist(e.essai, e.resultat, (e.risque or "").strip() or None)
             for e in cr.essais
+        ),
+        defauts=tuple(
+            DefautConstate(d.titre, d.etapes, d.attendu, d.obtenu, d.gravite)
+            for d in cr.defauts
+            if cr.type_passe == "recette_finale"
+        ),
+        guide=tuple(
+            PointGuide(
+                p.fonctionnalite,
+                p.attendu,
+                tuple(p.sessions),
+                (p.preparation or "").strip() or None,
+                tuple(p.actions),
+                tuple(p.commandes),
+            )
+            for p in cr.guide
         ),
     )
 

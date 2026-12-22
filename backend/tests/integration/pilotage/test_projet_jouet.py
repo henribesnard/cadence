@@ -150,8 +150,16 @@ async def test_projet_jouet_cinq_sessions(
         par_session.setdefault(numero, []).append(passe.type)
     assert par_session == PASSES_ATTENDUES
     assert bilan.nb_passes == 16
-    assert sorted(banc.adaptateur.lancements()) == sorted(p.id for _, p in lignes)
-    assert len(set(banc.adaptateur.demarrages)) == len(banc.adaptateur.demarrages) == 16
+    # Hors recette finale (session 29), qui démarre une fois le projet terminé et n'appartient
+    # à aucune session ; elle aussi n'est lancée qu'une fois.
+    finales = banc.adaptateur.lancements("")
+    assert len(finales) <= 1
+    assert sorted(set(banc.adaptateur.lancements()) - set(finales)) == sorted(
+        p.id for _, p in lignes
+    )
+    assert len(banc.adaptateur.lancements()) == 16 + len(finales)
+    demarrages = banc.adaptateur.demarrages
+    assert len(set(demarrages)) == len(demarrages) == 16 + len(finales)
     assert {p.etat for _, p in lignes} == {"TERMINEE", "BLOQUEE", "ECHEC"}
 
     # 2 bis. Chaque passe enregistre son prompt rendu, le gabarit, sa version et le modèle
