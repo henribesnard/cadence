@@ -4,6 +4,8 @@ Ce document fixe le format du plan d'un projet piloté par Cadence : ce que le p
 
 Code : `backend/src/cadence/domaine/plan/` (règles entre fichiers, `ROADMAP.md`, sans entrée-sortie), `backend/src/cadence/persistance/fichiers_plan.py` (lecture des fichiers, schéma Pydantic, commande `cadence-plan`) et `backend/src/cadence/persistance/import_plan.py` (import en base).
 
+Le planificateur ne voit pas ce document : il travaille dans le dépôt du projet. Les sections « En-tête d'un fichier de session », « `sessions/plan.yaml` », « Exemple complet » et « `sessions/critique.yaml` » lui sont remises telles quelles dans son ordre de passe (`prompts/_format_plan.md.j2`) ; `backend/tests/unitaires/prompts/test_gabarits.py` échoue si elles divergent. Modifier l'une de ces sections, c'est donc aussi modifier ce gabarit.
+
 ## Fichiers du plan
 
 | Fichier | Rôle | Écrit par |

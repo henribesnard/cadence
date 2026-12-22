@@ -52,6 +52,10 @@ class ConfigurationInvalide(Exception):
     """Configuration absente ou invalide : le service refuse de démarrer."""
 
 
+MOTIF_RACINE_API = r"^(/[A-Za-z0-9._~-]+)*$"
+"""Racine de l'API derrière un relais : vide, ou segments `/x` sans `/` final."""
+
+
 class Configuration(BaseSettings):
     """Variables `CADENCE_*` du service."""
 
@@ -211,6 +215,15 @@ class Configuration(BaseSettings):
         bool,
         Field(description="Cookie de session réservé à HTTPS (désactiver en local seulement)."),
     ] = True
+    api_racine: Annotated[
+        str,
+        Field(
+            pattern=MOTIF_RACINE_API,
+            description="Préfixe sous lequel un relais sert l'API (ex. `/api` derrière le relais "
+            "de Vite) : `root_path` d'uvicorn, utilisé pour l'adresse de retour OAuth. Vide par "
+            "défaut ; commence par `/`, sans `/` final.",
+        ),
+    ] = ""
     github_oauth_client_id: Annotated[
         str | None, Field(description="Application OAuth GitHub de connexion : identifiant.")
     ] = None
@@ -291,6 +304,15 @@ class Configuration(BaseSettings):
     controles_artefact_junit: Annotated[
         str, Field(min_length=1, description="Nom de l'artefact de CI des rapports JUnit.")
     ] = "junit"
+
+    # --- Agent simulé (démonstration et essais seulement : R1 de la recette #34) --------
+    agent_simule: Annotated[
+        bool,
+        Field(
+            description="Enregistre l'agent simulé, qui écrit dans un faux dépôt en mémoire du "
+            "worker : démonstration sans GitHub seulement. Refusé si GitHub est configuré."
+        ),
+    ] = False
 
     # --- Passerelle LLM (session 17, docs/adr/0015-passerelle-llm.md) --------------------
     # Toutes trois ou aucune : sans passerelle, aucune passe n'a de clé virtuelle.
@@ -384,6 +406,15 @@ class Configuration(BaseSettings):
             self.passerelle_cle_maitre,
             self.passerelle_sel_cles,
         )
+
+    @model_validator(mode="after")
+    def _verifier_agent_simule(self) -> "Configuration":
+        if self.agent_simule and self.github_actif:
+            raise ValueError(
+                "CADENCE_AGENT_SIMULE : l'agent simulé écrit dans un faux dépôt en mémoire ; il "
+                "est refusé quand l'App « Orchestrateur » est configurée (dépôt GitHub réel)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _verifier_passerelle(self) -> "Configuration":

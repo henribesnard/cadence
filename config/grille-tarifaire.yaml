@@ -12,6 +12,14 @@
 #   modeles.<nom>          fournisseur, et facultativement :
 #     entree_eur_par_million / sortie_eur_par_million  tarifs par million de jetons
 #     cout_defaut_passe_eur                           estimation d'une passe du modèle
+#     source   page officielle d'où le tarif est recopié (https://…)
+#     taux     si la page publie dans une autre devise : {devise: USD, valeur: "1.0707",
+#              date: "AAAA-MM-JJ", source: https://…} (valeur = unités de devise pour 1 €)
+#
+# Cette grille du dépôt ne contient que les agents simulés (un test le vérifie). La grille
+# réelle d'une installation, avec les tarifs relevés à la source, vit hors dépôt et se
+# désigne par CADENCE_GRILLE_TARIFAIRE : ses tarifs changent avec les fournisseurs et le
+# taux du jour, sans revue de code.
 #
 # Montants en euros, écrits entre guillemets (lus en Decimal, jamais en flottant).
 # Le fichier utilisé se règle par CADENCE_GRILLE_TARIFAIRE (voir .env.example).

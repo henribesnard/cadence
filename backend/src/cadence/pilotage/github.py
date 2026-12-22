@@ -76,6 +76,7 @@ with workflow.unsafe.imports_passed_through():
         CATALOGUE_ORGANISATION,
         DemandeApprobation,
         EntreePlanification,
+        Reglages,
         ReponseEscalade,
     )
 
@@ -464,6 +465,8 @@ class ActivitesGitHub:
                 parallelisme_max=projet.parallelisme_max,
                 recettes_max=projet.recettes_max,
                 plafond_passe_eur=projet.plafond_passe_eur,
+                # R2 (pilote réel) : l'heure du récapitulatif suit le projet.
+                reglages=Reglages(heure_recapitulatif=projet.heure_recapitulatif),
             ),
             version,
         )

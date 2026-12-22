@@ -135,7 +135,7 @@ def activites_du_pilotage(
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
-        *ActivitesAgent(adaptateurs).toutes(),
+        *ActivitesAgent(adaptateurs, (controles or ParametresControles()).artefact_junit).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
@@ -248,6 +248,7 @@ def parametres_controles(configuration: Configuration) -> ParametresControles:
             osv_scanner=configuration.controles_osv_scanner,
         ),
         plafond_diff=configuration.controles_plafond_diff,
+        artefact_junit=configuration.controles_artefact_junit,
     )
 
 
@@ -274,14 +275,32 @@ def creer_worker(client: Client, file_de_taches: str, activites: Sequence[Any] =
     )
 
 
+def adaptateurs_du_worker(
+    configuration: Configuration, depot: FauxDepot
+) -> dict[str, AdaptateurAgent]:
+    """Adaptateurs enregistrés par le worker, selon la configuration.
+
+    Agent simulé : démonstration sans GitHub, sur demande explicite (`CADENCE_AGENT_SIMULE`,
+    refusé avec GitHub par la configuration). Jamais par défaut : il écrirait dans le faux
+    dépôt pendant que le pilotage lit le vrai (R1 de la recette #34, P2-4).
+    """
+    adaptateurs: dict[str, AdaptateurAgent] = {}
+    if configuration.agent_simule:
+        adaptateurs[AdaptateurSimule.nom] = AdaptateurSimule(depot)
+    if configuration.moteur_neutre_actif:
+        adaptateurs[AdaptateurMoteurNeutre.nom] = adaptateur_moteur_neutre(configuration)
+    for adaptateur in adaptateurs_abonnement(configuration):
+        adaptateurs[adaptateur.nom] = adaptateur
+    return adaptateurs
+
+
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
     grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
-    # L'adaptateur `simule` pousse dans un faux dépôt en mémoire du processus ; le moteur
-    # neutre OpenHands (session 19) et les CLI d'abonnement Vibe et Claude Code (session 20)
-    # s'ajoutent quand ils sont configurés. Avec une App
+    # Le moteur neutre OpenHands (session 19) et les CLI d'abonnement Vibe et Claude Code
+    # (session 20) sont enregistrés quand ils sont configurés. Avec une App
     # « Orchestrateur » configurée, les activités de dépôt, la réception des webhooks et la
     # réconciliation passent par GitHub (session 14).
     fabrique = fabrique_de_sessions(moteur)
@@ -315,11 +334,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
             if configuration.passerelle_sel_cles
             else None,
         )
-    adaptateurs: dict[str, AdaptateurAgent] = {AdaptateurSimule.nom: AdaptateurSimule(depot)}
-    if configuration.moteur_neutre_actif:
-        adaptateurs[AdaptateurMoteurNeutre.nom] = adaptateur_moteur_neutre(configuration)
-    for adaptateur in adaptateurs_abonnement(configuration):
-        adaptateurs[adaptateur.nom] = adaptateur
+    adaptateurs = adaptateurs_du_worker(configuration, depot)
     activites = activites_du_pilotage(
         fabrique,
         depots,

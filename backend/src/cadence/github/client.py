@@ -32,10 +32,11 @@ from githubkit.cache import MemCacheStrategy
 from githubkit.exception import RequestFailed
 
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, CompteRenduInvalide, extraire
+from cadence.adaptateurs.interface import AccesDepotRefuse
 from cadence.controles.diff import lignes_ajoutees, lignes_du_contenu
 from cadence.controles.junit import JUnitInvalide, compter_archive
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie, Manifeste
-from cadence.controles.regles import est_manifeste
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT, est_manifeste
 from cadence.domaine.etats.gardes import est_rapport_de
 from cadence.github.commandes import marque_escalade
 from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
@@ -53,7 +54,7 @@ LABELS: dict[str, str] = {
 """Labels posés par l'Orchestrateur (`spec` § 3.6) et leur couleur."""
 
 LABEL_ESCALADE = "orchestrateur:escalade"
-ARTEFACT_JUNIT = "junit"
+ARTEFACT_JUNIT = ARTEFACT_JUNIT_DEFAUT
 """Nom de l'artefact de la CI qui contient les rapports JUnit (contrôle RG-08)."""
 MODELE_RAPPORT = "rapports/MODELE.md"
 CONCLUSIONS_VERTES = frozenset({"success", "neutral", "skipped"})
@@ -97,6 +98,39 @@ def creer_client(
     )
 
 
+STATUTS_ACCES_PERMANENT = frozenset({401, 404, 422})
+"""Réponses de GitHub à la demande d'un jeton d'installation qui ne changeront pas sans une
+action du porteur : clé ou identifiant de l'App invalide (401), installation introuvable
+(404), dépôt hors de l'installation (422, constaté au pilote réel). Les autres erreurs
+(5xx, limite de débit, déjà relancées par githubkit) restent passagères."""
+
+
+def message_acces_refuse(depot: str, statut: int) -> str:
+    """Motif d'échec de la passe : la cause, puis l'action du porteur (sans secret)."""
+    if statut == 422:
+        cause = f"le dépôt {depot} n'est pas dans l'installation de l'App « Agents »"
+        action = (
+            "ajoutez ce dépôt à l'installation de l'App « Agents » (GitHub, Settings > "
+            "Applications > Installed GitHub Apps > Configure > Repository access)"
+        )
+    elif statut == 404:
+        cause = "l'installation de l'App « Agents » est introuvable"
+        action = (
+            "réinstallez l'App « Agents » sur le dépôt du projet et vérifiez "
+            "CADENCE_GITHUB_AGENTS_INSTALLATION_ID"
+        )
+    else:
+        cause = "GitHub refuse l'authentification de l'App « Agents »"
+        action = (
+            "vérifiez l'identifiant et la clé privée de l'App « Agents » "
+            "(CADENCE_GITHUB_AGENTS_APP_ID, CADENCE_GITHUB_AGENTS_PRIVATE_KEY)"
+        )
+    return (
+        f"accès au dépôt refusé (GitHub {statut}) : {cause}. Action du porteur : {action}, "
+        "puis relancez la passe."
+    )
+
+
 async def jeton_installation(
     identite: IdentiteApp,
     depot: str,
@@ -117,9 +151,15 @@ async def jeton_installation(
         http_cache=False,
         cache_strategy=MemCacheStrategy(),
     )
-    reponse = await app.rest.apps.async_create_installation_access_token(
-        identite.installation_id, data={"repositories": [nom]}
-    )
+    try:
+        reponse = await app.rest.apps.async_create_installation_access_token(
+            identite.installation_id, data={"repositories": [nom]}
+        )
+    except RequestFailed as erreur:
+        statut = erreur.response.status_code
+        if statut not in STATUTS_ACCES_PERMANENT:
+            raise  # 5xx, limite de débit : passager, Temporal relance l'activité
+        raise AccesDepotRefuse(message_acces_refuse(depot, statut)) from None
     donnees = reponse.parsed_data
     return donnees.token, datetime.fromisoformat(donnees.expires_at.replace("Z", "+00:00"))
 

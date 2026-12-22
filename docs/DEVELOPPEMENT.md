@@ -114,7 +114,7 @@ Lancer l'API en local (après `make infra-up` et `make migrer`) :
 1. Créer une application OAuth GitHub (*Settings > Developer settings > OAuth Apps*), URL de rappel `http://127.0.0.1:8000/auth/rappel`, et renseigner `CADENCE_GITHUB_OAUTH_CLIENT_ID` et `CADENCE_GITHUB_OAUTH_CLIENT_SECRET` dans `.env`.
 2. Renseigner `CADENCE_ORGANISATION_ID` (un UUID), `CADENCE_API_CLE_SESSION` (32 caractères au moins), `CADENCE_API_CLE_CHIFFREMENT` (clé Fernet, commande dans `.env.example`) et, sans TLS en local, `CADENCE_API_COOKIE_SECURISE=false`.
 3. Autoriser son compte : `uv run cadence-utilisateur ajouter <login-github> --role ADMIN`.
-4. `make api` (port 8000), puis ouvrir <http://127.0.0.1:8000/auth/connexion> ; à la première connexion, `POST /auth/second-facteur/inscription` donne le secret à enregistrer dans une application TOTP. Documentation interactive : <http://127.0.0.1:8000/docs>.
+4. `make api` (port 8000), puis ouvrir <http://127.0.0.1:8000/auth/connexion> ; à la première connexion, `POST /auth/second-facteur/inscription` donne le secret à enregistrer dans une application TOTP. Documentation interactive : <http://127.0.0.1:8000/docs>. Pour passer par l'interface de développement (`VITE_API_URL=/api pnpm dev`, relais de Vite sous `/api`), lancer l'API avec la racine du relais : `CADENCE_API_RACINE=/api make api` (ou `uv run cadence-api --racine /api`) ; l'adresse de rappel OAuth à déclarer est alors `http://localhost:5173/api/auth/rappel`.
 
 ## Interface branchée sur l'API (sessions 11 et 12)
 

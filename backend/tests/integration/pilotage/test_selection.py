@@ -82,13 +82,39 @@ async def ajouter_agent(
         )
 
 
+async def declarer_acces(
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    projet_id: uuid.UUID,
+    modele: str,
+    fournisseur: str,
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Acces(
+                id=uuid7(),
+                organisation_id=organisation,
+                projet_id=projet_id,
+                nom=f"cle-{modele}",
+                fournisseur=fournisseur,
+                type_acces="cle_api",
+                modeles=[modele],
+            )
+        )
+
+
 async def test_un_seul_modele_pour_la_recette_escalade_puis_reprise(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
     projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
-    # Catalogue de l'organisation : un seul modèle (servi par l'agent simulé, sans accès).
-    await ajouter_agent(fabrique, organisation, "modele-unique", "fournisseur-a")
+    # Catalogue de l'organisation : un seul modèle réel (moteur neutre, rattaché à un accès),
+    # exécuté ici par l'agent simulé. La ligne `simule` du jeu de démonstration n'est jamais
+    # candidate (R1 de la recette #34) : sans elle, rien ne recette non plus.
+    await ajouter_agent(fabrique, organisation, "modele-unique", "fournisseur-a", "moteur_neutre")
+    await declarer_acces(fabrique, organisation, projet_id, "modele-unique", "fournisseur-a")
+    await ajouter_agent(fabrique, organisation, "simule-demo", "simule", "simule")
     banc = Banc(env.client, fabrique)
+    banc.adaptateurs = {"moteur_neutre": banc.adaptateur}
 
     async def bloquee() -> bool:
         return bool(await escalades_ouvertes(fabrique, projet_id, "01"))
@@ -107,7 +133,10 @@ async def test_un_seul_modele_pour_la_recette_escalade_puis_reprise(
             ("DEVELOPPEMENT", "modele-unique")
         ]
         # Le porteur ajoute un second modèle, d'un autre fournisseur, et répond.
-        await ajouter_agent(fabrique, organisation, "modele-recette", "fournisseur-b")
+        await ajouter_agent(
+            fabrique, organisation, "modele-recette", "fournisseur-b", "moteur_neutre"
+        )
+        await declarer_acces(fabrique, organisation, projet_id, "modele-recette", "fournisseur-b")
         await repondre_a_la_session(
             env.client,
             fabrique,
@@ -125,6 +154,7 @@ async def test_un_seul_modele_pour_la_recette_escalade_puis_reprise(
     ]
     journal = [e for _, e in await evenements(fabrique, projet_id)]
     choix = [e for e in journal if e.type in ("modele.choisi", "modele.aucun_candidat")]
+    assert all("simule-demo" not in e.donnees.get("candidats", []) for e in choix)
     assert [(e.type, e.donnees["modele"]) for e in choix] == [
         ("modele.choisi", "modele-unique"),
         ("modele.aucun_candidat", None),

@@ -12,7 +12,14 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 
@@ -28,6 +35,19 @@ def _montant(valeur: Any) -> Any:
 
 
 Montant = Annotated[Decimal, BeforeValidator(_montant), Field(ge=0)]
+Adresse = Annotated[str, Field(pattern=r"^https://\S+$")]
+
+
+class _Taux(BaseModel):
+    """Conversion d'un tarif publié dans une autre devise (défaut P2-6 du pilote réel) :
+    `valeur` unités de `devise` pour 1 euro, relevées le `date` à `source`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    devise: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    valeur: Annotated[Decimal, BeforeValidator(_montant), Field(gt=0)]
+    date: date
+    source: Adresse
 
 
 class _Tarif(BaseModel):
@@ -37,6 +57,19 @@ class _Tarif(BaseModel):
     entree_eur_par_million: Montant | None = None
     sortie_eur_par_million: Montant | None = None
     cout_defaut_passe_eur: Montant | None = None
+    source: Adresse | None = None
+    """Page officielle d'où le tarif est recopié (P2-6)."""
+    taux: _Taux | None = None
+    """Taux de change appliqué si la page publie le tarif dans une autre devise (P2-6)."""
+
+    @model_validator(mode="after")
+    def _taux_avec_source(self) -> "_Tarif":
+        if self.taux is not None and self.source is None:
+            raise ValueError("un tarif converti (taux) nomme aussi sa source")
+        sans_tarif = self.entree_eur_par_million is None and self.sortie_eur_par_million is None
+        if self.taux is not None and sans_tarif:
+            raise ValueError("un taux de change n'a de sens qu'avec un tarif par million")
+        return self
 
 
 class _Grille(BaseModel):
