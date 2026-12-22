@@ -2,7 +2,7 @@
 
 Tableau de bord du porteur de projet : React 19, TypeScript strict, Vite, Tailwind CSS 4, shadcn/ui, TanStack Router et Query, React Flow. Règles : [`docs/DESIGN.md`](../docs/DESIGN.md). Versions : [`docs/adr/0005-outillage-web.md`](../docs/adr/0005-outillage-web.md).
 
-**État** : maquettes interactives sur données fictives (session 10, jalon H05) ; la vue d'ensemble, le plan et la connexion sont branchés sur l'API (session 11) ; les sessions, la fiche de session (abandon), les escalades (réponse, historique des décisions), le journal (filtres, export CSV) et la palette de commandes aussi (session 12). Agents, coûts et réglages le seront ensuite : branchée sur l'API, l'interface les signale comme « à venir » au lieu d'afficher des données fictives.
+**État** : maquettes interactives sur données fictives (session 10, jalon H05) ; la vue d'ensemble, le plan et la connexion sont branchés sur l'API (session 11) ; les sessions, la fiche de session (abandon), les escalades (réponse, historique des décisions), le journal (filtres, export CSV) et la palette de commandes aussi (session 12). Agents, coûts et réglages le seront ensuite : branchée sur l'API, l'interface les signale comme « à venir » au lieu d'afficher des données fictives. La correction transverse de l'interface du pilote réel branche l'écran Agents et modèles, ajoute la création d'un projet (`/projets/nouveau`), la déclaration de la spécification (étape « Démarrer le projet » de l'approbation du plan) et les écrans d'un compte sans projet.
 
 ## Deux modes
 

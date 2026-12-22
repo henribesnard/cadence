@@ -39,9 +39,14 @@ function ContenuBranche() {
   const connu = projets?.some((p) => p.id === projetId) ?? false;
   const premier = projets?.[0]?.id;
 
+  const aucun = projets?.length === 0;
+
   useEffect(() => {
     if (!connu && premier !== undefined) choisirProjet(premier);
-  }, [connu, premier, choisirProjet]);
+    // Plus aucun projet (base vide, projet retenu disparu) : on oublie le projet retenu, pour
+    // que barre supérieure, escalades et notifications ne lisent plus un projet absent.
+    if (aucun && projetId !== "") choisirProjet("");
+  }, [connu, premier, aucun, projetId, choisirProjet]);
   useTempsReel(connu ? projetId : null);
 
   if (isError) {

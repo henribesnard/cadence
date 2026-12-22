@@ -37,6 +37,7 @@ Sauf mention contraire, chaque version est la **dernière publiée** à la date 
 | @xyflow/react | 13.0.3 | 2026-11-23 | thème par `forceColorMode` (la prop `colorMode` n'existe plus en v13) ; mention « React Flow » conservée |
 | @dagrejs/dagre | 3.1.4 | 2026-11-24 | placement automatique synchrone. Le paquet publié déclare `dist/types/index.d.ts`, absent de l'archive : les types sont pris dans `dist/dagre.d.ts` par un alias `paths` de `tsconfig.app.json`. |
 | recharts | 3.11.3 | 2026-11-29 | graphique des coûts |
+| qrcode.react | 4.2.0 | 2024-12-11 | QR code du secret du second facteur (`QRCodeSVG`, licence ISC, pair `react ^19`) ; ajouté par la correction transverse de l'interface du pilote réel |
 | @fontsource-variable/inter, @fontsource-variable/jetbrains-mono | 5.3.1 | — | polices auto-hébergées (aucun appel à un service tiers) |
 | eslint, @eslint/js | 10.16.0, 10.0.1 | 2026-11-27 | configuration plate, `strictTypeChecked` |
 | typescript-eslint | 8.74.0 | 2026-11-23 | |

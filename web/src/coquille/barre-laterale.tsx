@@ -82,7 +82,9 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
                   {courant?.depot ?? "Créer le premier projet"}
                 </span>
               </span>
-              <span className="sr-only">Changer de projet</span>
+              <span className="sr-only">
+                {courant ? "Changer de projet" : "Créer ou choisir un projet"}
+              </span>
               <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
             </>
           )}
