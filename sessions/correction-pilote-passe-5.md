@@ -29,7 +29,8 @@ Le pilote a mené 5 sessions sur 5 à la fusion. Corriger ce qui a coûté des i
 6. **D-P5-3** : le commentaire « non vérifié » ne répète pas ce que la PR liste déjà à l'identique ; RG-10 reste entière. **D-P5-6** : consigne de reprise fondée sur l'état lu.
 7. **R2** de #39 : le prompt de recette ne liste plus de fichiers modifiables autres que le rapport. **R3** : colonne « Mise à jour » à 1 280 px. **R4** : `uv` dans l'image Vibe.
 8. **I13** (capture du porteur, 22/12) : l'écran Sessions n'affiche que le modèle de la dernière passe (celui de la recette) à côté du coût total, ce qui attribue à Vibe la consommation de Claude. Montrer le modèle du développement et celui de la recette. **I14** : « 0,5 $ » au lieu de « 0,50 $ ».
-9. Rapport `rapports/correction-pilote-passe-5.md` : chaque défaut corrigé (avec test) ou reporté (avec raison).
+9. **R3 de la recette de S-26** (`rapports/26-pilote-reel.recette.md`, ajouté le 22/12) : cinq recettes sans réserve ont manqué deux pertes de données (P1, P2). La consigne de recette transmet les risques, limites et « non vérifié » déclarés par le développeur, et demande de les éprouver un par un ; elle exige des essais hors checklist, en visant d'abord la perte de données et les entrées inattendues. Le compte rendu de recette porte ces essais ; leur absence est traitée comme une recette incomplète, par du code. Conséquence pour D-P5-4 : ces cinq verdicts ne justifient pas de relever le niveau de Vibe.
+10. Rapport `rapports/correction-pilote-passe-5.md` : chaque défaut corrigé (avec test) ou reporté (avec raison).
 
 ## Contraintes
 
