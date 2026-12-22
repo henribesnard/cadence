@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
+from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.niveaux import actualiser_niveaux
 from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, TypeAcces, enveloppes
 from cadence.domaine.etats.modele import TypePasse
@@ -79,6 +80,7 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
         contexte_max=agent.contexte_max,
         appel_outils=agent.appel_outils,
         exclu=agent.exclu,
+        evalue=bool(evaluation_du_json(agent.niveau_par_role)),
         type_acces=TypeAcces(agent.type_acces),
     )
 
@@ -192,6 +194,7 @@ class ActivitesSelection:
             developpeurs=frozenset(contexte_session.developpeurs),
             precedent=contexte_session.precedent,
             changer=contexte_session.changer,
+            niveau_inferieur_accepte=contexte_session.niveau_inferieur_accepte,
         )
         contexte = ContexteBudget(
             acces=donnees.plafonds.acces,

@@ -6,7 +6,7 @@
 | `docker-compose.dev.yml`, profil `passerelle` ; `passerelle/litellm.yaml` | Passerelle LLM LiteLLM 1.112.3 (image officielle épinglée) et création idempotente de sa base `litellm` ; configuration de départ sans modèle | 17 |
 | `images/passe-python/`, `images/passe-node/` | Images de passe de base (Python 3.12 ou Node.js 24, git, curl, uv ou npm ; utilisateur uid 1000) | 15 |
 | `images/passe-openhands/` | Image de passe du moteur neutre : OpenHands CLI 1.16.0 sans interface (dépendances épinglées par empreinte, `requirements.txt`) et point d'entrée `cadence-passe-openhands` (ADR 0016) | 19 |
-| `images/passe-vibe/`, `images/passe-claude-code/` | Images de passe des CLI d'abonnement : Mistral Vibe 3.2.3 (`requirements.txt` épinglé par empreinte) et Claude Code 2.1.346 (`package-lock.json`), non modifiées, points d'entrée `cadence-passe-vibe` et `cadence-passe-claude-code` ; script commun `images/commun/cadence-preparer-depot` (contexte de construction : `infra/images`) (ADR 0017) | 20 |
+| `images/passe-vibe/`, `images/passe-claude-code/` | Images de passe des CLI d'abonnement : Mistral Vibe 3.2.3 (`requirements.txt` épinglé par empreinte) et Claude Code 2.1.346 (`package-lock.json`, avec Python 3.12 et uv pour les tests du projet), non modifiées, points d'entrée `cadence-passe-vibe` et `cadence-passe-claude-code` ; script commun `images/commun/cadence-preparer-depot` (contexte de construction : `infra/images`) (ADR 0017) | 20 |
 
 Utilisation : `docs/DEVELOPPEMENT.md` (`make infra-up`, `make infra-down` depuis `backend/`). Choix et versions : `docs/adr/0002-temporal-et-mode-de-test.md` et `docs/adr/0003-sqlalchemy-et-alembic.md`.
 

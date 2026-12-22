@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from cadence.controles.modele import DonneesControles
-from cadence.github.faits import FaitsFusion, FaitsPasse
+from cadence.github.faits import FaitsFusion, FaitsPasse, LectureCI
 
 
 class Depot(Protocol):
@@ -39,7 +39,26 @@ class Depot(Protocol):
         """Fusion par squash avec la tête vérifiée ; lève `FusionRefusee` sans rien fusionner."""
         ...
 
-    async def ci_main_verte(self) -> bool: ...
+    async def ci_branche(self, branche: str) -> LectureCI:
+        """CI de la tête de la branche, runs encore en cours compris."""
+        ...
+
+    async def ci_main(self) -> LectureCI:
+        """CI de `main` : verte, rouge, en cours ou absente (RG-12)."""
+        ...
+
+    async def publier_non_verifies(
+        self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Publie dans la PR la liste « non vérifié » du compte rendu d'une passe (RG-10).
+
+        Idempotent (une seule publication par passe). Rend les éléments **relus dans la PR** :
+        ceux qui manquent n'ont pas pu être publiés."""
+        ...
+
+    async def lister_dossier_main(self, dossier: str) -> tuple[str, ...]:
+        """Chemins des fichiers d'un dossier de `main`, non récursif ; vide s'il est absent."""
+        ...
 
     async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
         """Fichiers d'un dossier de `main` (chemin → contenu), non récursif."""

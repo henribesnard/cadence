@@ -45,6 +45,7 @@ from cadence.domaine.etats.evenements import (
     Evenement,
     PasseEchouee,
     ReponseHumaine,
+    VerdictPerime,
 )
 from cadence.domaine.etats.gardes import MotifInvalidation
 from cadence.domaine.etats.modele import (
@@ -403,6 +404,14 @@ CAS: list[Cas] = [
         Etat.BLOQUEE,
         (ESC_PLAN,),
     ),
+    Cas(
+        "EN_RECETTE/PasseTerminee/agent-bloque",
+        session(REC, passe_en_cours=TypePasse.RECETTE),
+        fin_passe(compte_rendu=EtatCompteRendu.BLOQUEE, pr_presente=False),
+        Etat.BLOQUEE,
+        (EscaladerDemandeAgent(),),
+        lambda s: s.etat_avant_blocage is REC and s.echecs_consecutifs == 0,
+    ),
     # --- A_CORRIGER (RG-05) ---
     Cas(
         "A_CORRIGER/CreneauLibre/correction",
@@ -455,6 +464,14 @@ CAS: list[Cas] = [
         session(FUS),
         fusion(ci_verte=False),
         FUS,
+    ),
+    Cas(
+        "A_FUSIONNER/VerdictPerime/nouvelle-recette",
+        session(FUS, derniere_passe=TypePasse.RECETTE),
+        VerdictPerime(),
+        REC,
+        (),
+        lambda s: s.passe_en_cours is None,
     ),
     Cas("A_FUSIONNER/Abandon/abandon", session(FUS), Abandon(), Etat.ABANDONNEE),
     Cas(

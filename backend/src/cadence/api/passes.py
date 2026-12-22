@@ -55,6 +55,9 @@ async def passes_lues[P: PasseLue](
         lue = modele.model_validate(passe)
         if passe.id in verdicts:
             lue.verdict = VerdictLu.model_validate(verdicts[passe.id])
+        motifs = (passe.compte_rendu or {}).get("motifs_rejet")
+        if isinstance(motifs, list):
+            lue.motifs_rejet = [str(m) for m in motifs]
         lue.adaptateur = adaptateurs.get(passe.agent_id)
         if passe.id in couts:
             cout, acces = couts[passe.id]

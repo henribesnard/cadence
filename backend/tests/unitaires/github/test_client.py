@@ -7,6 +7,8 @@ import uuid
 import zipfile
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from githubkit.exception import RequestError, RequestFailed
@@ -19,15 +21,17 @@ from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.github.client import (
     DepotGitHub,
     IdentiteApp,
+    _refus_definitif,
     ci_verte,
     creer_client,
     jeton_installation,
+    lire_ci,
     message_acces_refuse,
     non_verifies_du_corps,
     rulesets,
     verdict_sur_dernier_commit_de_code,
 )
-from cadence.github.faits import FichierExistant, FusionRefusee
+from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee
 from cadence.github.journal import consigner_ligne
 
 B = "session/03-module"
@@ -224,9 +228,9 @@ async def test_faits_passe_sans_pr_ni_branche(banc: Banc) -> None:
 
 
 async def test_ci_de_main(banc: Banc) -> None:
-    assert not await banc.depot.ci_main_verte()
+    assert (await banc.depot.ci_main()).etat is EtatCI.ABSENTE
     banc.serveur.poser_check(banc.serveur.refs["main"], "tests")
-    assert await banc.depot.ci_main_verte()
+    assert (await banc.depot.ci_main()).verte
 
 
 async def test_pr_passee_prete(banc: Banc) -> None:
@@ -516,3 +520,162 @@ async def test_donnees_controles_suppression_et_renommage(banc: Banc) -> None:
     assert fichier.statut == "removed" and fichier.lignes_ajoutees == ()
     assert donnees.manifestes[0].avant == "ANCIEN\n" and donnees.manifestes[0].apres is None
     assert pr
+
+
+# --- CI en cours, rouge, absente (passe 4 du pilote réel, D-P4-1) ----------------------------
+
+FINI = {"name": "tests", "status": "completed", "conclusion": "success"}
+RATE = {"name": "lint", "status": "completed", "conclusion": "failure"}
+COURT = {"name": "e2e", "status": "in_progress", "conclusion": None}
+SANS_STATUT = {"state": "pending", "total_count": 0}
+
+
+@pytest.mark.parametrize(
+    ("checks", "statut", "runs", "etat", "detail"),
+    [
+        ([], SANS_STATUT, [], EtatCI.ABSENTE, "aucun contrôle"),
+        ([FINI], SANS_STATUT, [], EtatCI.VERTE, ""),
+        ([FINI, COURT], SANS_STATUT, [], EtatCI.EN_COURS, "e2e"),
+        ([RATE, COURT], SANS_STATUT, [], EtatCI.ROUGE, "lint"),
+        ([FINI], SANS_STATUT, [{"name": "CI", "status": "queued"}], EtatCI.EN_COURS, "CI"),
+        ([], SANS_STATUT, [{"name": "CI", "status": "queued"}], EtatCI.EN_COURS, "CI"),
+        (
+            [],
+            SANS_STATUT,
+            [{"name": "CI", "status": "completed", "conclusion": "startup_failure"}],
+            EtatCI.ROUGE,
+            "CI",
+        ),
+        ([FINI], {"state": "pending", "total_count": 1}, [], EtatCI.EN_COURS, "statut"),
+        ([FINI], {"state": "failure", "total_count": 1}, [], EtatCI.ROUGE, "statut"),
+        ([], {"state": "success", "total_count": 1}, [], EtatCI.VERTE, ""),
+    ],
+)
+def test_lire_ci(
+    checks: list[Any], statut: dict[str, Any], runs: list[Any], etat: EtatCI, detail: str
+) -> None:
+    lecture = lire_ci(checks, statut, runs)
+    assert lecture.etat is etat
+    assert detail in lecture.detail
+    assert lecture.verte is (etat is EtatCI.VERTE)
+
+
+async def test_ci_de_main_en_cours_juste_apres_une_fusion(banc: Banc) -> None:
+    """Reproduit D-P4-1 : la CI du commit fusionné n'a pas fini, ou pas même démarré."""
+    ancien = banc.serveur.refs["main"]
+    banc.serveur.poser_check(ancien, "tests", "failure")
+    recent = banc.serveur.pousser("main", {"sessions/01-socle.md": "s"})
+    banc.serveur.commits[recent].date = datetime.now(UTC)
+    assert (await banc.depot.ci_main()).etat is EtatCI.EN_COURS  # pas le rouge du parent
+    banc.serveur.poser_check(recent, "tests", None)
+    assert (await banc.depot.ci_main()).etat is EtatCI.EN_COURS
+    banc.serveur.checks[recent] = [RATE]
+    lecture = await banc.depot.ci_main()
+    assert lecture.etat is EtatCI.ROUGE and "lint" in lecture.detail
+
+
+async def test_ci_de_main_remonte_les_commits_sans_ci(banc: Banc) -> None:
+    banc.serveur.poser_check(banc.serveur.refs["main"], "tests", "failure")
+    banc.serveur.pousser("main", {"ROADMAP.md": "journal"})
+    assert (await banc.depot.ci_main()).etat is EtatCI.ROUGE
+
+
+async def test_ci_d_une_branche(banc: Banc) -> None:
+    assert (await banc.depot.ci_branche(B)).detail == "branche absente"
+    sha = banc.serveur.pousser(B, {"src/a.py": "a"})
+    banc.serveur.poser_run(sha, "CI")
+    assert (await banc.depot.ci_branche(B)).etat is EtatCI.EN_COURS
+
+
+async def test_tests_de_base_lus_sous_un_commit_de_suivi(banc: Banc) -> None:
+    """Un commit de journal sur `main` n'a pas toujours d'artefact : il ne change aucun test."""
+    serveur = banc.serveur
+    serveur.publier_artefact(serveur.refs["main"], archive_junit("a", "b"))
+    serveur.pousser("main", {"ROADMAP.md": "journal", "decisions/d.md": "d"})
+    serveur.publier_artefact(serveur.pousser(B, {"src/a.py": "a"}), archive_junit("a", "b", "c"))
+    serveur.ouvrir_pr(B)
+    donnees = await banc.depot.donnees_controles(B, "03")
+    assert isinstance(donnees.tests_avant, ComptageTests)
+    assert donnees.tests_avant.executes == 2
+
+
+async def test_tests_de_base_absents_sous_un_commit_de_code(banc: Banc) -> None:
+    """Tout autre commit sans artefact reste un échec : rien n'est supposé."""
+    serveur = banc.serveur
+    serveur.publier_artefact(serveur.refs["main"], archive_junit("a", "b"))
+    serveur.pousser("main", {"src/z.py": "z"})
+    serveur.pousser(B, {"src/a.py": "a"})
+    serveur.ouvrir_pr(B)
+    donnees = await banc.depot.donnees_controles(B, "03")
+    assert isinstance(donnees.tests_avant, str)
+
+
+# --- Liste « non vérifié » publiée par l'Orchestrateur (RG-10, D-P4-2) ------------------------
+
+PASSE = uuid.UUID("01890000-0000-7000-8000-00000000000a")
+ELEMENTS = ("Rendu sous Windows", "Droits du volume <b>réel</b> &lt;!-- x")
+
+
+async def test_non_verifies_publies_puis_relus_sans_doublon(banc: Banc) -> None:
+    numero = banc.session_prete()
+    for _ in range(2):  # activité relancée : le même commentaire
+        assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS) == ELEMENTS
+    assert len(banc.serveur.issues[numero].commentaires) == 1
+    assert await banc.depot.publier_non_verifies(B, PASSE, ("autre",)) == ("autre",)
+    [commentaire] = banc.serveur.issues[numero].commentaires
+    assert commentaire["user"]["login"] == banc.orch.login
+    autre_passe = uuid.uuid4()
+    assert await banc.depot.publier_non_verifies(B, autre_passe, ("x",)) == ("x",)
+    assert len(banc.serveur.issues[numero].commentaires) == 2
+
+
+async def test_non_verifies_marque_imitee_par_l_agent_ignoree(banc: Banc) -> None:
+    numero = banc.session_prete()
+    imitation = f"<!-- cadence:non-verifies:{PASSE} -->\n- Rendu sous Windows"
+    banc.serveur.commenter(numero, banc.agents.login, imitation)
+    banc.serveur.refus_commentaires = (403, {})
+    assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS) == ()
+
+
+async def test_non_verifies_sans_pr_ou_refuses_ne_sont_pas_dits_publies(banc: Banc) -> None:
+    banc.serveur.pousser(B, {"src/a.py": "a"})
+    assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS) == ()
+    banc.serveur.ouvrir_pr(B)
+    banc.serveur.refus_commentaires = (422, {})
+    assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS) == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "entetes", "definitif"),
+    [
+        (403, {}, True),
+        (404, {}, True),
+        (422, {}, True),
+        (403, {"x-ratelimit-remaining": "0"}, False),
+        (403, {"retry-after": "60"}, False),
+        (500, {}, False),
+    ],
+)
+def test_refus_definitif_d_une_ecriture(
+    code: int, entetes: dict[str, str], definitif: bool
+) -> None:
+    reponse = SimpleNamespace(status_code=code, headers=entetes)
+    erreur = cast(RequestFailed, SimpleNamespace(response=reponse))
+    assert _refus_definitif(erreur) is definitif
+
+
+async def test_non_verifies_erreur_passagere_remonte(banc: Banc) -> None:
+    """Temporal relance l'activité : rien n'est conclu sur une panne de GitHub."""
+    banc.session_prete()
+    banc.serveur.refus_commentaires = (500, {})
+    with pytest.raises((RequestFailed, RequestError)):
+        await asyncio.wait_for(banc.depot.publier_non_verifies(B, PASSE, ELEMENTS), 20)
+
+
+async def test_dossier_de_main(banc: Banc) -> None:
+    assert await banc.depot.lister_dossier_main("sessions") == ()
+    banc.serveur.pousser("main", {"sessions/01-socle.md": "s", "sessions/02-notes.md": "n"})
+    assert await banc.depot.lister_dossier_main("sessions/") == (
+        "sessions/01-socle.md",
+        "sessions/02-notes.md",
+    )

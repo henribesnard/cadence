@@ -84,6 +84,8 @@ class FauxCommit:
     """Fichiers modifiés par le commit (contenu, `None` : supprimé)."""
     auteur: str
     message: str
+    date: datetime = datetime(2026, 1, 1, tzinfo=UTC)
+    """Date du commit ; ancienne par défaut (une CI absente ne va plus démarrer)."""
 
 
 @dataclass
@@ -115,8 +117,9 @@ HOTE_STOCKAGE = "stockage.exemple.test"
 
 
 class Refus(Exception):
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, entetes: dict[str, str] | None = None) -> None:
         super().__init__(message)
+        self.entetes = entetes or {}
         self.code = code
         self.message = message
 
@@ -153,6 +156,8 @@ class FauxGitHub:
         """Fichiers dont GitHub ne rend pas le patch (diff trop gros)."""
         self.telechargements: list[httpx.Request] = []
         """Requêtes reçues par l'hôte de stockage des artefacts."""
+        self.refus_commentaires: tuple[int, dict[str, str]] | None = None
+        """Code et en-têtes du refus opposé à toute écriture de commentaire."""
         self._numeros = itertools.count(1)
         self._seq = itertools.count(1)
         self.refs["main"] = self._commit(None, {"README.md": "# Projet\n"}, "porteur", "init")
@@ -192,6 +197,20 @@ class FauxGitHub:
         statut = "completed" if conclusion else "in_progress"
         self.checks.setdefault(sha, []).append(
             {"name": nom, "status": statut, "conclusion": conclusion}
+        )
+
+    def poser_run(
+        self, sha: str, nom: str, statut: str = "in_progress", conclusion: str | None = None
+    ) -> None:
+        """Run GitHub Actions du commit (il existe avant ses check runs)."""
+        self.runs.setdefault(sha, []).append(
+            {
+                "id": next(self._seq),
+                "head_sha": sha,
+                "name": nom,
+                "status": statut,
+                "conclusion": conclusion,
+            }
         )
 
     def publier_artefact(
@@ -262,7 +281,9 @@ class FauxGitHub:
             corps = json.loads(requete.content) if requete.content else None
             statut, reponse = await self._router(requete, corps)
         except Refus as refus:
-            return httpx.Response(refus.code, json={"message": refus.message})
+            return httpx.Response(
+                refus.code, json={"message": refus.message}, headers=refus.entetes
+            )
         if statut == 204:
             return httpx.Response(204)
         return httpx.Response(statut, json=reponse)
@@ -350,6 +371,7 @@ class FauxGitHub:
             (r"/issues/(\d+)/labels/(.+)", "DELETE", self._remove_label),
             (r"/issues/(\d+)/comments", "GET", self._list_comments),
             (r"/issues/(\d+)/comments", "POST", self._post_comment),
+            (r"/issues/comments/(\d+)", "PATCH", self._patch_comment),
             (r"/rulesets", "GET", self._get_rulesets),
             (r"/rulesets", "POST", self._post_ruleset),
             (r"/actions/runs", "GET", self._list_runs),
@@ -530,13 +552,21 @@ class FauxGitHub:
         shas = self.ancetres(self.refs.get(params.get("sha", "main"), params.get("sha", "main")))
         if "path" in params:
             shas = [s for s in shas if params["path"] in self.commits[s].fichiers]
-        return 200, self._page([{"sha": s} for s in shas], params)
+        return 200, self._page([self._commit_json(s) for s in shas], params)
 
     async def _get_commit(self, _c: str, _b: Any, _p: Any, sha: str) -> tuple[int, Any]:
         sha = self.refs.get(sha, sha)
         if sha not in self.commits:
             raise Refus(404, "Not Found")
-        return 200, {"sha": sha, "files": self._fichiers([sha])}
+        return 200, {**self._commit_json(sha), "files": self._fichiers([sha])}
+
+    def _commit_json(self, sha: str) -> Json:
+        commit = self.commits[sha]
+        return {
+            "sha": sha,
+            "commit": {"committer": {"date": commit.date.isoformat().replace("+00:00", "Z")}},
+            "parents": [{"sha": commit.parent}] if commit.parent else [],
+        }
 
     async def _check_runs(self, _c: str, _b: Any, params: Any, ref: str) -> tuple[int, Any]:
         runs = self.checks.get(self.refs.get(ref, ref), [])
@@ -665,10 +695,24 @@ class FauxGitHub:
     async def _post_comment(
         self, compte: str, corps: Json, _p: Any, numero: str
     ) -> tuple[int, Any]:
+        self._verifier_commentaires()
         issue = self._issue(numero)
         commentaire = {"id": next(self._seq), "user": {"login": compte}, "body": corps["body"]}
         issue.commentaires.append(commentaire)
         return 201, commentaire
+
+    def _verifier_commentaires(self) -> None:
+        if self.refus_commentaires is not None:
+            raise Refus(self.refus_commentaires[0], "Refus", self.refus_commentaires[1])
+
+    async def _patch_comment(self, compte: str, corps: Json, _p: Any, id_: str) -> tuple[int, Any]:
+        self._verifier_commentaires()
+        for issue in self.issues.values():
+            for commentaire in issue.commentaires:
+                if commentaire["id"] == int(id_):
+                    commentaire["body"] = corps["body"]
+                    return 200, commentaire
+        raise Refus(404, "Not Found")
 
     async def _get_rulesets(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
         return 200, self._page(self.rulesets, params)

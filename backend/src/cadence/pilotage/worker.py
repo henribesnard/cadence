@@ -116,6 +116,7 @@ def activites_du_pilotage(
     controles: ParametresControles | None = None,
     passerelle: ActivitesPasserelle | None = None,
     canaux: Mapping[str, Canal] | None = None,
+    domaines_paquets: tuple[str, ...] = (),
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
     GitHub, contrôles après passe, passerelle LLM.
@@ -133,9 +134,14 @@ def activites_du_pilotage(
         *ActivitesPersistance(fabrique).toutes(),
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget).toutes(),
-        *ActivitesDepot(depots, verrou).toutes(),
+        *ActivitesDepot(depots, verrou, parametres.secrets).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
-        *ActivitesAgent(adaptateurs, (controles or ParametresControles()).artefact_junit).toutes(),
+        *ActivitesAgent(
+            adaptateurs,
+            (controles or ParametresControles()).artefact_junit,
+            depots,
+            domaines_paquets,
+        ).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
@@ -346,6 +352,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         parametres_controles(configuration),
         passerelle,
         canaux_notification(configuration),
+        configuration.domaines_paquets_autorises,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

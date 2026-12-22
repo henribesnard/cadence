@@ -724,3 +724,25 @@ async def test_passe_de_planification_d_abonnement_en_echec_lisible(
     detail = reponse.json()
     assert detail["session_id"] is None and detail["plan_id"] == corps["id"]
     assert detail["agent_id"] is not None and detail["consommation"] == "0.3551"
+
+
+async def test_motifs_de_rejet_d_une_passe_terminee(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """D-P4-3 : la fiche dit pourquoi une passe `TERMINEE` n'a pas fait avancer la session."""
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        for numero, compte_rendu in ((1, {"motifs_rejet": ["RG-08 : 3 avant, 2 après"]}), (2, {})):
+            bd.add(
+                Passe(
+                    organisation_id=plan.organisation_id,
+                    plan_id=plan.id,
+                    numero=numero,
+                    type="PLANIFICATION",
+                    etat="TERMINEE",
+                    compte_rendu=compte_rendu,
+                )
+            )
+    lues = (await admin.get(f"/projets/{jeu.projet}/plan")).json()["passes"]
+    assert [p["motifs_rejet"] for p in lues] == [["RG-08 : 3 avant, 2 après"], []]

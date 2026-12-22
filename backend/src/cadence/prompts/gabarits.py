@@ -88,10 +88,24 @@ class SessionPrompt(_Contexte):
 
     @classmethod
     def depuis_branche(
-        cls, numero: str, nom: str, branche: str, reparation: bool = False
+        cls,
+        numero: str,
+        nom: str,
+        branche: str,
+        reparation: bool = False,
+        fichier: str | None = None,
     ) -> "SessionPrompt":
-        """Chemins conventionnels déduits de la branche `session/NN-nom` (`spec` § 2.5)."""
-        base = branche.removeprefix("session/")
+        """Chemins de la session : ceux du fichier du plan (`fichier`), sinon ceux que donne la
+        branche `session/NN-nom` (`spec` § 2.5).
+
+        Le planificateur nomme ses fichiers comme il veut (`sessions/01-socle.md`) ; la branche
+        reprend le nom entier de la session, tronqué (défaut D-P4-5 du pilote réel).
+        """
+        base = (
+            fichier.removeprefix("sessions/").removesuffix(".md")
+            if fichier is not None
+            else branche.removeprefix("session/")
+        )
         return cls(
             numero=numero,
             nom=nom,
@@ -121,6 +135,10 @@ class ContexteSession(_Commun):
     fichiers_prioritaires: tuple[str, ...] = ()
     decisions: tuple[DecisionPrompt, ...] = ()
     """Décisions du porteur (`decisions/AAAA-MM-JJ-titre.md`) à appliquer (RG-11)."""
+    motifs_precedents: tuple[str, ...] = ()
+    """Pourquoi l'Orchestrateur a rejeté la passe précédente de la session."""
+    zones: tuple[str, ...] = ()
+    """Zones de fichiers déclarées : le contrôle de périmètre refuse le reste."""
 
 
 class ReponsePrompt(_Contexte):

@@ -15,13 +15,15 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+import docker
 import pytest
 
-from aides.cli_abonnement import JETONS, BancCli
+from aides.cli_abonnement import IMAGE_CLAUDE, JETONS, BancCli
 from cadence.adaptateurs.cli_abonnement import UNITE_COUT_CLI, AdaptateurCliAbonnement
 from cadence.adaptateurs.compte_rendu import en_bloc, valider
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, ResultatPasse
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
+from integration.moteur_neutre.conftest import client_docker  # noqa: F401
 
 COMPTE_RENDU = {
     "type_passe": "developpement",
@@ -154,3 +156,28 @@ async def test_delai_et_conteneur_sans_le_vrai_jeton(banc_cli: BancCli, agent: s
         assert "sortie JSON de Claude Code absente" in resultat.motif_echec
         assert "code CLI 124" in resultat.journaux[0]
     jamais_le_vrai_jeton(resultat)
+
+
+def test_image_claude_code_lance_un_projet_python(
+    client_docker: docker.DockerClient,  # noqa: F811
+    images_simulees: None,
+) -> None:
+    """D-P4-6 : Python 3.12, uv et un environnement virtuel, avec les limites d'une passe
+    (racine en lecture seule, utilisateur sans privilège, tmpfs)."""
+    options = "rw,exec,nosuid,nodev,uid=1000,gid=1000"
+    sortie = client_docker.containers.run(
+        IMAGE_CLAUDE,
+        [
+            "sh",
+            "-ec",
+            "python --version; uv --version; uv venv -q --python python3.12 /espace/.venv; "
+            "/espace/.venv/bin/python -c 'import ssl, sqlite3; print(ssl.OPENSSL_VERSION)'",
+        ],
+        remove=True,
+        read_only=True,
+        network_disabled=True,
+        user="1000:1000",
+        cap_drop=["ALL"],
+        tmpfs={"/espace": options, "/home/agent": options, "/tmp": options},  # noqa: S108
+    ).decode()
+    assert "Python 3.12" in sortie and "uv 0.13.13" in sortie and "OpenSSL" in sortie

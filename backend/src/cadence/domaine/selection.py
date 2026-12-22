@@ -24,6 +24,7 @@ Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.bud
 `acces_epuises` (sessions 08 et 20).
 """
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -120,6 +121,9 @@ class ModeleCatalogue:
     """Fenêtre de contexte en jetons ; `None` si le fournisseur ne la donne pas."""
     appel_outils: bool = True
     exclu: bool = False
+    evalue: bool = True
+    """`False` : aucun résultat de session de référence ; son niveau 1 est un défaut, pas une
+    mesure (l'escalade « aucun modèle » le dit)."""
     type_acces: TypeAcces | None = None
     """Type de l'accès qui sert cette entrée (table `agent`) ; à défaut, celui que consomme
     son adaptateur (`type_acces_de`). Avec le nom du modèle, il désigne un accès unique."""
@@ -301,6 +305,10 @@ class DemandeChoix:
     """Taille de contexte nécessaire en jetons, si connue."""
     outils_requis: bool = False
     """L'adaptateur exige l'appel d'outils (moteur neutre)."""
+    niveau_inferieur_accepte: bool = False
+    """Le porteur a accepté, pour cette session, un modèle de niveau inférieur à la complexité
+    (option de l'escalade « aucun modèle », `spec` § 3.5, point 5). Lève les seules conditions
+    de niveau ; exclusions, RG-02, RG-06, accès et budget restent."""
 
 
 @dataclass(frozen=True)
@@ -365,12 +373,23 @@ class ContexteBudget:
     grille: GrilleTarifaire | None = None
 
 
-def _estimation(modele: str, type_passe: TypePasse, budget: ContexteBudget) -> Estimation:
+def _estimation(
+    modele: str, type_passe: TypePasse, budget: ContexteBudget, type_acces: TypeAcces | None
+) -> Estimation:
+    """Coût estimé d'une passe du modèle.
+
+    Une passe sur abonnement n'est pas facturée : son coût enregistré, 0 €, n'est pas une
+    mesure. Le compter ferait passer pour « plus chers » les modèles d'abonnement qui n'ont
+    pas encore servi (défaut D-P3-2 constaté en développement) ; on garde la grille.
+    """
     grille = budget.grille
+    historique = budget.historique
+    if type_acces is TypeAcces.ABONNEMENT:
+        historique = tuple(c for c in historique if c.cout_eur > 0)
     return estimer(
         type_passe,
         modele,
-        budget.historique,
+        historique,
         grille.defaut_du_modele(modele) if grille is not None else None,
         grille.cout_defaut_passe_eur if grille is not None else Decimal(0),
     )
@@ -456,7 +475,7 @@ def choisir_modele(
                 ecart(MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
             )
             continue
-        estimation = _estimation(nom, type_passe, budget)
+        estimation = _estimation(nom, type_passe, budget, modele.type_acces_retenu)
         bloquante = enveloppe_bloquante(budget.enveloppes, nom_acces, estimation.montant_eur)
         if bloquante is not None:
             ecartes.append(
@@ -469,11 +488,12 @@ def choisir_modele(
             )
             continue
         niveau = modele.niveau(demande.role)
-        if impose is None and niveau < complexite:
+        controler_niveau = impose is None and not demande.niveau_inferieur_accepte
+        if controler_niveau and niveau < complexite:
             inferieurs.append(nom)
             ecartes.append(ecart(MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}"))
             continue
-        if recette and impose is None and niveau < niveau_dev:
+        if recette and controler_niveau and niveau < niveau_dev:
             inferieurs.append(nom)
             ecartes.append(
                 ecart(
@@ -515,10 +535,13 @@ def choisir_modele(
             demande,
             complexite,
             tuple(ecartes),
-            _raison(ecartes, demande, complexite),
+            _raison(ecartes, demande, complexite, catalogue),
             tuple(sorted(set(inferieurs))),
         )
-    if demande.role is Role.PLANIFICATION:
+    meilleur_d_abord = demande.niveau_inferieur_accepte and any(
+        c.niveau < complexite for c in candidats
+    )
+    if demande.role is Role.PLANIFICATION or meilleur_d_abord:
         ordonnes = sorted(
             candidats, key=lambda c: (-c.niveau, c.cout_attendu_eur, c.modele, c.adaptateur)
         )
@@ -585,7 +608,12 @@ def choisir_modele(
     )
 
 
-def _raison(ecartes: Sequence[Ecart], demande: DemandeChoix, complexite: int) -> str:
+def _raison(
+    ecartes: Sequence[Ecart],
+    demande: DemandeChoix,
+    complexite: int,
+    catalogue: Sequence[ModeleCatalogue] = (),
+) -> str:
     motifs = {e.motif for e in ecartes}
     if not ecartes:
         return "le catalogue des modèles est vide : aucun accès n'a été déclaré"
@@ -593,7 +621,17 @@ def _raison(ecartes: Sequence[Ecart], demande: DemandeChoix, complexite: int) ->
     if motifs & MOTIFS_BUDGET:
         morceaux.append("budget ou quota épuisé sur les accès des modèles qui conviendraient")
     if motifs & {MotifEcart.NIVEAU, MotifEcart.NIVEAU_DEVELOPPEUR}:
-        morceaux.append(f"aucun modèle de niveau suffisant (complexité {complexite})")
+        attendu = (
+            f"complexité {complexite}"
+            if MotifEcart.NIVEAU in motifs
+            else "la recette exige au moins le niveau du développeur"
+        )
+        morceaux.append(
+            f"aucun modèle de niveau suffisant ({attendu})"
+            + _cause_du_niveau(ecartes, demande, complexite, catalogue)
+        )
+    if MotifEcart.CHANGEMENT_AGENT in motifs:
+        morceaux.append(f"« {demande.precedent} » est écarté après deux échecs consécutifs (RG-06)")
     if MotifEcart.A_DEVELOPPE in motifs and demande.role is Role.RECETTE:
         morceaux.append(
             "aucun modèle distinct de ceux qui ont développé la session pour la recette (RG-02)"
@@ -607,7 +645,51 @@ def _raison(ecartes: Sequence[Ecart], demande: DemandeChoix, complexite: int) ->
     return " ; ".join(morceaux)
 
 
+def _cause_du_niveau(
+    ecartes: Sequence[Ecart],
+    demande: DemandeChoix,
+    complexite: int,
+    catalogue: Sequence[ModeleCatalogue],
+) -> str:
+    """Pourquoi le niveau manque : complexité relevée, modèles jamais évalués (D-P4-4)."""
+    causes: list[str] = []
+    if complexite > demande.complexite:
+        origines = []
+        if demande.recettes_refusees:
+            origines.append(f"{demande.recettes_refusees} recette(s) refusée(s)")
+        if demande.echecs_consecutifs:
+            origines.append(f"{demande.echecs_consecutifs} échecs consécutifs")
+        causes.append(
+            f"complexité relevée de {demande.complexite} à {complexite} "
+            f"après {' et '.join(origines)}"
+        )
+    trop_bas = {
+        (e.modele, e.adaptateur)
+        for e in ecartes
+        if e.motif in (MotifEcart.NIVEAU, MotifEcart.NIVEAU_DEVELOPPEUR)
+    }
+    jamais = sorted(
+        {m.nom for m in catalogue if not m.evalue and (m.nom, m.adaptateur) in trop_bas}
+    )
+    if jamais:
+        causes.append(f"niveau 1 par défaut, jamais évalué, pour {', '.join(jamais)}")
+    return f" : {' ; '.join(causes)}" if causes else ""
+
+
 # --- Textes (justification, escalade) ---------------------------------------------------
+
+OPTION_NIVEAU_INFERIEUR = "Accepter un modèle de niveau inférieur pour cette session"
+"""Début de l'option de l'escalade ; il identifie aussi la décision consignée du porteur."""
+
+
+def niveau_inferieur_accepte(decision: str) -> bool:
+    """La décision consignée retient l'option « niveau inférieur » (« Option B : … »).
+
+    Seule l'option choisie compte (texte écrit par le code) : un commentaire libre n'est pas
+    interprété.
+    """
+    return re.match(rf"Option [A-Z] : {re.escape(OPTION_NIVEAU_INFERIEUR)}", decision) is not None
+
 
 LIBELLES_ROLE = {
     Role.DEVELOPPEMENT: "développement",
@@ -655,6 +737,10 @@ def justifier(choix: Choix) -> str:
         complexite = f"Complexité {choix.complexite}"
         if hausse > 0:
             complexite += f" (plan : {d.complexite}, rehaussée après échec ou recette refusée)"
+        if r.niveau < choix.complexite and d.niveau_inferieur_accepte:
+            lignes.append(
+                "Niveau inférieur à la complexité, accepté par le porteur pour cette session."
+            )
         lignes.append(f"{complexite} ; niveau du modèle en {LIBELLES_ROLE[d.role]} : {r.niveau}.")
         lignes.append(
             f"Coût attendu par session validée : {montant_fr(r.cout_attendu_eur)} "
@@ -721,10 +807,7 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
         options.append("Relever le budget ou attendre la reprise de l'accès épuisé")
     options.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
     if resultat.inferieurs:
-        options.append(
-            "Accepter un modèle de niveau inférieur pour cette session : "
-            + ", ".join(sorted(resultat.inferieurs))
-        )
+        options.append(f"{OPTION_NIVEAU_INFERIEUR} : " + ", ".join(sorted(resultat.inferieurs)))
     if any(e.motif is MotifEcart.EXCLU for e in resultat.ecartes):
         options.append("Réintégrer un modèle exclu")
     if any(e.motif is MotifEcart.SANS_ACCES for e in resultat.ecartes):

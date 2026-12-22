@@ -1,5 +1,7 @@
 """Contrôles après passe : chaque contrôle réussit et échoue au moins une fois (session 16)."""
 
+from dataclasses import replace
+
 import pytest
 
 from cadence.controles.modele import (
@@ -302,3 +304,29 @@ def test_evaluer_rend_un_resultat_par_controle_dans_l_ordre() -> None:
 def test_bilan_vide() -> None:
     bilan = BilanControles((ResultatControle(NomControle.RAPPORT, True, "ok"),))
     assert bilan.reussi and NomControle.RAPPORT.libelle.startswith("Rapport")
+
+
+def test_deux_rapports_un_seul_conforme_suffit() -> None:
+    """Passe 4 du pilote réel : l'agent avait écrit deux rapports pour la même session."""
+    vide = ("rapports/07-ancien.md", "# Rapport\n")
+    donnees = DonneesControles(
+        fichiers=(),
+        tests_avant=ComptageTests(1),
+        tests_apres=ComptageTests(4),
+        rapport=vide,
+        modele_rapport=None,
+        manifestes=(),
+        autres_rapports=((RAPPORT, rapport_conforme()),),
+    )
+    bilan = evaluer(donnees, (), N, (), AnalyseDependances(frozenset(), frozenset()))
+    assert NomControle.RAPPORT.value not in bilan.en_echec
+    assert (bilan.nb_tests_avant, bilan.nb_tests_apres) == (1, 4)
+    seul = evaluer(
+        replace(donnees, autres_rapports=()),
+        (),
+        N,
+        (),
+        AnalyseDependances(frozenset(), frozenset()),
+    )
+    assert NomControle.RAPPORT.value in seul.en_echec
+    assert any("rapports/07-ancien.md" in m for m in seul.motifs)

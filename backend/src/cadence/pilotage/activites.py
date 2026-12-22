@@ -13,7 +13,8 @@ de relance n'est écrite ici.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -38,8 +39,10 @@ from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, verifier_lancement
 from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
-from cadence.github.faits import FaitsFusion, FaitsPasse, FusionRefusee
+from cadence.github.faits import EtatCI, FaitsFusion, FaitsPasse, FusionRefusee, LectureCI
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
+from cadence.github.non_verifies import texte_publiable
+from cadence.notifications.masquage import masquer
 from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
@@ -57,7 +60,7 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
-from cadence.pilotage.regles import en_json
+from cadence.pilotage.regles import en_json, fichier_de_session
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
@@ -72,6 +75,7 @@ from cadence.pilotage.types import (
     LectureFaitsPasse,
     LecturePlan,
     OuverturePasse,
+    PublicationNonVerifies,
     RefBranche,
     SessionPlanifiee,
     SuiviPasse,
@@ -360,6 +364,8 @@ class ActivitesPersistance:
                         **(passe.compte_rendu or {}),
                         **en_json(compte_rendu),
                     }
+                    if cloture.motifs_rejet:
+                        passe.compte_rendu["motifs_rejet"] = list(cloture.motifs_rejet)
                     if compte_rendu.commits:
                         passe.commit_fin = compte_rendu.commits[-1]
             if compte_rendu is not None and compte_rendu.verdict is not None:
@@ -389,6 +395,7 @@ class ActivitesPersistance:
                     donnees={
                         "etat": cloture.etat,
                         "motif_echec": cloture.motif_echec,
+                        "motifs_rejet": list(cloture.motifs_rejet),
                         "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
                         # Abonnement : consommation dans l'unité du quota (D-P3-6), même en échec.
                         **(
@@ -500,9 +507,16 @@ class ActivitesPersistance:
 class ActivitesDepot:
     """Lectures et écritures sur le dépôt : faux dépôt (simulation) ou GitHub (`Depot`)."""
 
-    def __init__(self, depots: Callable[[str], Depot], verrou: Verrou | None = None) -> None:
+    def __init__(
+        self,
+        depots: Callable[[str], Depot],
+        verrou: Verrou | None = None,
+        secrets: Sequence[str] = (),
+    ) -> None:
         self.depots = depots
         """Le dépôt d'un projet, d'après son nom `owner/repo`."""
+        self.secrets = tuple(secrets)
+        """Valeurs de secret connues, masquées dans ce qui est publié dans la PR."""
         self.verrou = verrou
 
     @activity.defn(name="preparer_branche")
@@ -545,9 +559,36 @@ class ActivitesDepot:
                 str(refus), refus.motif, type="FusionRefusee", non_retryable=True
             ) from None
 
+    @activity.defn(name="ci_branche")
+    async def ci_branche(self, ref: RefBranche) -> LectureCI:
+        """État de la CI de la tête d'une branche (verte, rouge, en cours, absente)."""
+        return await self.depots(ref.depot).ci_branche(ref.branche)
+
+    @activity.defn(name="publier_non_verifies")
+    async def publier_non_verifies(self, publication: PublicationNonVerifies) -> list[str]:
+        """Publie dans la PR la liste « non vérifié » d'une passe ; rend ce qui y est listé.
+
+        RG-10 : la liste de l'agent est publiée telle quelle (valeurs de secret masquées),
+        puis relue. Un élément absent de la relecture n'est pas rendu : la règle reste en
+        échec pour lui.
+        """
+        textes = {e: texte_publiable(masquer(e, self.secrets)) for e in publication.elements}
+        lus = set(
+            await self.depots(publication.depot).publier_non_verifies(
+                publication.branche,
+                publication.passe_id,
+                tuple(dict.fromkeys(t for t in textes.values() if t)),
+            )
+        )
+        return [e for e, texte in textes.items() if texte in lus]
+
     @activity.defn(name="ci_main_verte")
     async def ci_main_verte(self, depot: str) -> bool:
-        verte = await self.depots(depot).ci_main_verte()
+        """Faux seulement si la CI de `main` est **rouge** (RG-12) : une CI en cours, pas
+        encore démarrée ou absente n'est pas une panne à réparer (défaut D-P4-1).
+
+        Le nom et le type de l'activité restent ceux des workflows en cours."""
+        verte = (await self.depots(depot).ci_main()).etat is not EtatCI.ROUGE
         metriques.ci_main(depot, verte)
         return verte
 
@@ -579,13 +620,17 @@ class ActivitesDepot:
             self.faits_fusion,
             self.passer_pr_prete,
             self.fusionner,
+            self.ci_branche,
+            self.publier_non_verifies,
             self.ci_main_verte,
             self.consigner_journal_depot,
         ]
 
 
 def rendre_ordre(
-    demande: DemandePrompt, artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+    demande: DemandePrompt,
+    artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
+    fichier_session: str | None = None,
 ) -> PromptRendu:
     """Prompt d'une passe, rendu depuis le gabarit de son type."""
     if demande.type_passe is TypePasse.PLANIFICATION:
@@ -598,6 +643,7 @@ def rendre_ordre(
             demande.session_nom or demande.session_numero,
             demande.branche,
             reparation=est_reparation(demande.session_numero),
+            fichier=fichier_session,
         ),
         branche=demande.branche,
         numero_passe=demande.numero_passe,
@@ -608,6 +654,8 @@ def rendre_ordre(
         decisions=tuple(
             DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
         ),
+        motifs_precedents=demande.motifs_precedents,
+        zones=demande.zones,
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
@@ -654,8 +702,17 @@ class ActivitesAgent:
         self,
         adaptateurs: Mapping[str, AdaptateurAgent],
         artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
+        depots: Callable[[str], Depot] | None = None,
+        domaines_paquets: tuple[str, ...] = (),
     ) -> None:
         self.adaptateurs = dict(adaptateurs)
+        self.domaines_paquets = domaines_paquets
+        """Registres de paquets joignables par les passes de session (`spec` § 3.2, ADR 0009) :
+        sans eux, l'agent n'installe aucune dépendance et ne lance aucun test. Une passe de
+        planification n'en a pas besoin et ne les reçoit pas."""
+        self.depots = depots
+        """Lecture du plan sur `main` (nom réel du fichier de session) ; `None` : nom déduit
+        de la branche."""
         self.artefact_junit = artefact_junit
         """Nom de l'artefact JUnit des contrôles (`CADENCE_CONTROLES_ARTEFACT_JUNIT`), dit aux
         agents par le prompt de planification."""
@@ -673,11 +730,32 @@ class ActivitesAgent:
         Lecture de fichiers : hors du workflow, dans une activité ; le résultat (texte,
         gabarit, version) est gardé dans l'historique, un rejeu ne relit pas le gabarit.
         """
-        return rendre_ordre(demande, self.artefact_junit)
+        fichier = None
+        if (
+            self.depots is not None
+            and demande.type_passe is not TypePasse.PLANIFICATION
+            and not est_reparation(demande.session_numero)
+        ):
+            fichier = fichier_de_session(
+                await self.depots(demande.depot).lister_dossier_main("sessions"),
+                demande.session_numero,
+            )
+        demande = replace(
+            demande, domaines_reseau=self._domaines(demande.type_passe, demande.domaines_reseau)
+        )
+        return rendre_ordre(demande, self.artefact_junit, fichier)
+
+    def _domaines(self, type_passe: TypePasse, domaines: tuple[str, ...]) -> tuple[str, ...]:
+        if type_passe is TypePasse.PLANIFICATION:
+            return domaines
+        return tuple(dict.fromkeys((*domaines, *self.domaines_paquets)))
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
         """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
+        ordre = replace(
+            ordre, domaines_reseau=self._domaines(ordre.type_passe, ordre.domaines_reseau)
+        )
         with span_agent("demarrer", adaptateur):
             poignee = await self._adaptateur(adaptateur).demarrer(ordre)
         metriques.battement(poignee, ordre.passe_id)

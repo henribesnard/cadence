@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from cadence.adaptateurs.interface import CompteRendu
 from cadence.domaine.etats.evenements import (
     DelaiDepasse,
     Evenement,
@@ -20,7 +21,8 @@ from cadence.domaine.etats.evenements import (
     PasseTerminee,
     VerdictRendu,
 )
-from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.etats.gardes import motif_invalidation, motifs_non_conformite
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
 from cadence.domaine.selection import (
     Choix,
     ContexteBudget,
@@ -30,6 +32,7 @@ from cadence.domaine.selection import (
     choisir_modele,
     role_de,
 )
+from cadence.github.faits import FaitsPasse
 from cadence.pilotage.types import Issue, IssuePasse
 
 DEVELOPPEURS_SIMULES: tuple[str, ...] = ("simule-dev-a", "simule-dev-b")
@@ -149,11 +152,23 @@ def choisir_agent(
 
 MOTIF_COMPTE_RENDU_ABSENT = "compte rendu absent ou incomplet"
 MOTIF_RECETTE_SANS_VERDICT = "compte rendu de recette sans verdict"
+MOTIF_RECETTE_SANS_RAPPORT = "verdict rendu sans rapport de recette poussé sur la branche"
 
 
 def est_rapport_de_recette(chemin: str, numero: str) -> bool:
     """`rapports/NN-….recette.md` : le seul fichier que pousse la recette de la session."""
     return chemin.startswith(f"rapports/{numero}-") and chemin.endswith(".recette.md")
+
+
+def fichier_de_session(chemins: Iterable[str], numero: str) -> str | None:
+    """Fichier `sessions/NN-….md` du plan pour la session (hors checklist de recette)."""
+    prefixe = f"sessions/{numero}-"
+    trouves = sorted(
+        c
+        for c in chemins
+        if c.startswith(prefixe) and c.endswith(".md") and not c.endswith(".recette.md")
+    )
+    return trouves[0] if trouves else None
 
 
 def evenement_de_fin(
@@ -162,6 +177,7 @@ def evenement_de_fin(
     type_passe: TypePasse,
     agent: str,
     agents_ayant_touche: Iterable[str],
+    recette_verifiee: bool = True,
 ) -> Evenement:
     """Traduit l'issue d'une passe en événement de la machine à états.
 
@@ -171,6 +187,11 @@ def evenement_de_fin(
     Pour une passe de développement, de correction ou de mise à jour, les fichiers soumis à
     RG-09 sont ceux de la PR, **sans** le rapport de recette de la session : il y a été
     poussé par l'agent de recette, comme le prévoit le processus (`spec` § 2.5).
+
+    `recette_verifiee` (à `False` seulement pour rejouer un historique antérieur) : une
+    recette `bloquée` transmet son besoin au porteur au lieu de compter comme un échec
+    technique, et un verdict sans rapport poussé est un échec, puisque la fusion (RG-04) ou
+    l'agent de correction attendraient ce rapport sans fin.
     """
     if issue.issue is Issue.DELAI:
         return DelaiDepasse()
@@ -184,7 +205,13 @@ def evenement_de_fin(
         return PasseEchouee(MOTIF_COMPTE_RENDU_ABSENT)
     if type_passe is TypePasse.RECETTE:
         if compte_rendu.verdict is None:
+            if recette_verifiee and compte_rendu.etat is EtatCompteRendu.BLOQUEE:
+                return _passe_terminee(issue, compte_rendu, faits, numero)
             return PasseEchouee(MOTIF_RECETTE_SANS_VERDICT)
+        if recette_verifiee and not any(
+            est_rapport_de_recette(f, numero) for f in faits.fichiers_passe
+        ):
+            return PasseEchouee(MOTIF_RECETTE_SANS_RAPPORT)
         return VerdictRendu(
             valeur=compte_rendu.verdict,
             criteres_bloquants_en_echec=compte_rendu.criteres_bloquants_en_echec,
@@ -192,6 +219,21 @@ def evenement_de_fin(
             agents_ayant_touche=frozenset(agents_ayant_touche),
             fichiers_modifies=faits.fichiers_passe,
         )
+    return _passe_terminee(issue, compte_rendu, faits, numero)
+
+
+def _passe_terminee(
+    issue: IssuePasse, compte_rendu: CompteRendu, faits: FaitsPasse, numero: str
+) -> PasseTerminee:
+    controles = issue.controles
+    avant, apres = faits.nb_tests_avant, faits.nb_tests_apres
+    if (
+        controles is not None
+        and controles.nb_tests_avant is not None
+        and controles.nb_tests_apres is not None
+    ):
+        # Comptés par le contrôle RG-08 : les faits de GitHub ne les portent pas (D-P4-7).
+        avant, apres = controles.nb_tests_avant, controles.nb_tests_apres
     return PasseTerminee(
         compte_rendu=compte_rendu.etat,
         pr_presente=faits.pr_presente,
@@ -200,14 +242,38 @@ def evenement_de_fin(
         fichiers_modifies=tuple(
             f for f in faits.fichiers_branche if not est_rapport_de_recette(f, numero)
         ),
-        nb_tests_avant=faits.nb_tests_avant,
-        nb_tests_apres=faits.nb_tests_apres,
+        nb_tests_avant=avant,
+        nb_tests_apres=apres,
         non_verifies_compte_rendu=compte_rendu.non_verifie,
         non_verifies_pr=faits.non_verifies_pr,
         code_modifie_hors_resolution=bool(faits.fichiers_passe),
-        controles_en_echec=issue.controles.en_echec if issue.controles else (),
-        alerte_securite=issue.controles.alerte_securite if issue.controles else None,
+        controles_en_echec=controles.en_echec if controles else (),
+        motifs_controles=controles.motifs if controles else (),
+        detail_ci=faits.detail_ci,
+        alerte_securite=controles.alerte_securite if controles else None,
     )
+
+
+def motifs_de_rejet(evenement: Evenement, numero: str) -> tuple[str, ...]:
+    """Pourquoi une fin de passe n'a pas fait avancer la session ; vide si elle est conforme.
+
+    Même calcul que la machine à états (gardes du domaine) : ce que lit le porteur, et ce que
+    reçoit l'agent suivant, est ce qui a réellement fait rejeter la passe (D-P4-3).
+    """
+    match evenement:
+        case PasseTerminee(compte_rendu=EtatCompteRendu.BLOQUEE):
+            return ()
+        case PasseTerminee():
+            return motifs_non_conformite(evenement, numero)
+        case PasseEchouee(motif=motif):
+            return (motif,)
+        case DelaiDepasse():
+            return ("RG-06 : durée maximale de la passe dépassée",)
+        case VerdictRendu():
+            invalidation = motif_invalidation(evenement, numero)
+            return (invalidation.value,) if invalidation is not None else ()
+        case _:
+            return ()
 
 
 # --- Données du journal ---------------------------------------------------------------

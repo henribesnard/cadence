@@ -1401,6 +1401,14 @@
             ],
             "title": "Motif Echec"
           },
+          "motifs_rejet": {
+            "description": "Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et règles de fin de passe) ; vide si la passe est conforme.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Motifs Rejet",
+            "type": "array"
+          },
           "numero": {
             "title": "Numero",
             "type": "integer"
@@ -1608,6 +1616,14 @@
               }
             ],
             "title": "Motif Echec"
+          },
+          "motifs_rejet": {
+            "description": "Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et règles de fin de passe) ; vide si la passe est conforme.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Motifs Rejet",
+            "type": "array"
           },
           "numero": {
             "title": "Numero",

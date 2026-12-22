@@ -5,6 +5,29 @@ pas s'ils viennent du faux dépôt en mémoire (simulation) ou de GitHub (`Depot
 """
 
 from dataclasses import dataclass
+from enum import StrEnum
+
+
+class EtatCI(StrEnum):
+    """État de la CI d'un commit. « En cours » n'est ni vert ni rouge (défaut D-P4-1)."""
+
+    VERTE = "VERTE"
+    ROUGE = "ROUGE"
+    EN_COURS = "EN_COURS"
+    ABSENTE = "ABSENTE"
+    """Aucun contrôle ni run : dépôt sans CI, ou CI pas encore démarrée."""
+
+
+@dataclass(frozen=True)
+class LectureCI:
+    """État de la CI et, si elle n'est pas verte, ce qui l'explique."""
+
+    etat: EtatCI
+    detail: str = ""
+
+    @property
+    def verte(self) -> bool:
+        return self.etat is EtatCI.VERTE
 
 
 @dataclass(frozen=True)
@@ -20,6 +43,8 @@ class FaitsPasse:
     nb_tests_avant: int
     nb_tests_apres: int
     non_verifies_pr: tuple[str, ...]
+    detail_ci: str = ""
+    """Pourquoi la CI n'est pas verte (jobs en échec, en cours, absente)."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +60,7 @@ class FaitsFusion:
     rapports_presents: bool
     conflit: bool
     sha_tete: str | None = None
+    detail_ci: str = ""
 
 
 class FichierExistant(ValueError):

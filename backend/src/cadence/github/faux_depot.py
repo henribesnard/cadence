@@ -19,7 +19,14 @@ from dataclasses import dataclass, field
 
 from cadence.controles.diff import lignes_du_contenu
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie
-from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
+from cadence.github.faits import (
+    EtatCI,
+    FaitsFusion,
+    FaitsPasse,
+    FichierExistant,
+    FusionRefusee,
+    LectureCI,
+)
 
 SUFFIXE_RAPPORT_RECETTE = ".recette.md"
 
@@ -60,6 +67,10 @@ class Branche:
     pr_numero: int | None = None
     pr_prete: bool = False
     ci_verte: bool = False
+    lectures_ci: int = 0
+    """Lectures pendant lesquelles la CI de la tête tourne encore (ni verte ni rouge)."""
+    listes_publiees: dict[uuid.UUID, tuple[str, ...]] = field(default_factory=dict)
+    """« Non vérifié » publiés dans la PR par l'Orchestrateur, par passe (RG-10)."""
     conflit: bool = False
     fusionnee: bool = False
     sha_fusion: str | None = None
@@ -75,6 +86,16 @@ class Branche:
         """Fichiers modifiés par la branche (diff de la PR), sans doublon, triés."""
         return tuple(sorted({f for c in self.commits for f in c.fichiers}))
 
+    @property
+    def ci(self) -> LectureCI:
+        if self.lectures_ci > 0:
+            return LectureCI(EtatCI.EN_COURS, "encore en cours : tests")
+        if self.ci_verte:
+            return LectureCI(EtatCI.VERTE)
+        if not self.commits:
+            return LectureCI(EtatCI.ABSENTE, "aucun contrôle de CI sur le dernier commit")
+        return LectureCI(EtatCI.ROUGE, "en échec : tests")
+
 
 class BrancheInconnue(KeyError):
     """Opération sur une branche absente du faux dépôt."""
@@ -87,6 +108,11 @@ class FauxDepot:
         self.nom = nom
         self.nb_tests_main = nb_tests_main
         self.ci_main_verte = True
+        self.ci_main_en_cours = False
+        self.lenteur_ci = 0
+        """Nombre de lectures avant que la CI d'un commit poussé ne soit finie (CI lente)."""
+        self.publication_refusee = False
+        """GitHub refuse les commentaires de l'Orchestrateur (droits retirés, PR verrouillée)."""
         self.sha_main = self._sha("main", 0)
         self.branches: dict[str, Branche] = {}
         self.fichiers_main: dict[str, str] = {}
@@ -153,6 +179,7 @@ class FauxDepot:
         )
         branche.commits.append(commit)
         branche.ci_verte = ci_verte
+        branche.lectures_ci = self.lenteur_ci
         if nb_tests is not None:
             branche.nb_tests = nb_tests
         return commit
@@ -255,7 +282,8 @@ class FauxDepot:
         return FaitsPasse(
             pr_presente=branche.pr_numero is not None,
             pr_numero=branche.pr_numero,
-            ci_verte=branche.ci_verte,
+            ci_verte=branche.ci.verte,
+            detail_ci=branche.ci.detail,
             rapport_present=any(_est_rapport(f, numero, False) for f in branche.fichiers),
             fichiers_branche=branche.fichiers,
             fichiers_passe=tuple(fichiers_passe),
@@ -281,8 +309,13 @@ class FauxDepot:
         return DonneesControles(
             fichiers=fichiers,
             tests_avant=ComptageTests(self.nb_tests_main),
-            tests_apres=ComptageTests(branche.nb_tests),
+            tests_apres=(
+                ComptageTests(branche.nb_tests)
+                if branche.lectures_ci == 0
+                else f"aucun artefact « junit » pour le commit {self.tete(nom)[:7]}"
+            ),
             rapport=(rapports[0], branche.contenus.get(rapports[0], "")) if rapports else None,
+            autres_rapports=tuple((r, branche.contenus.get(r, "")) for r in rapports[1:]),
             modele_rapport=self.fichiers_main.get("rapports/MODELE.md"),
         )
 
@@ -291,7 +324,8 @@ class FauxDepot:
         commits_de_code = [c.sequence for c in branche.commits if c.touche_au_code]
         dernier_code = max(commits_de_code, default=0)
         return FaitsFusion(
-            ci_verte=branche.ci_verte,
+            ci_verte=branche.ci.verte,
+            detail_ci=branche.ci.detail,
             verdict_sur_dernier_commit_de_code=(
                 branche.sequence_verdict is not None and branche.sequence_verdict > dernier_code
             ),
@@ -321,7 +355,14 @@ class DepotSimule:
         return self.depot.faits_passe(branche, numero, passe_id)
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
-        return self.depot.faits_fusion(branche, numero)
+        faits = self.depot.faits_fusion(branche, numero)
+        self._avancer_ci(branche)
+        return faits
+
+    def _avancer_ci(self, branche: str) -> None:
+        cible = self.depot.branches.get(branche)
+        if cible is not None and cible.lectures_ci > 0:
+            cible.lectures_ci -= 1
 
     async def donnees_controles(self, branche: str, numero: str) -> DonneesControles:
         return self.depot.donnees_controles(branche, numero)
@@ -332,8 +373,36 @@ class DepotSimule:
     async def fusionner(self, branche: str, sha: str | None, titre: str) -> str:
         return self.depot.fusionner(branche, sha)
 
-    async def ci_main_verte(self) -> bool:
-        return self.depot.ci_main_verte
+    async def ci_branche(self, branche: str) -> LectureCI:
+        lecture = self.depot.creer_branche(branche).ci
+        self._avancer_ci(branche)
+        return lecture
+
+    async def ci_main(self) -> LectureCI:
+        if self.depot.ci_main_en_cours:
+            return LectureCI(EtatCI.EN_COURS, "encore en cours : tests")
+        if self.depot.ci_main_verte:
+            return LectureCI(EtatCI.VERTE)
+        return LectureCI(EtatCI.ROUGE, "en échec : tests")
+
+    async def publier_non_verifies(
+        self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        cible = self.depot.creer_branche(branche)
+        if cible.pr_numero is None or self.depot.publication_refusee:
+            return ()
+        cible.listes_publiees[passe_id] = elements
+        return elements
+
+    async def lister_dossier_main(self, dossier: str) -> tuple[str, ...]:
+        prefixe = dossier.rstrip("/") + "/"
+        return tuple(
+            sorted(
+                c
+                for c in self.depot.fichiers_main
+                if c.startswith(prefixe) and "/" not in c[len(prefixe) :]
+            )
+        )
 
     async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
         prefixe = dossier.rstrip("/") + "/"

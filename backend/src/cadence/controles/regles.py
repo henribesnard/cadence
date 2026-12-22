@@ -276,6 +276,22 @@ def controle_rapport(rapport: tuple[str, str] | None, modele: str | None) -> Res
     return _reussi(nom, f"{chemin} présent et conforme au modèle")
 
 
+def _controle_des_rapports(donnees: DonneesControles) -> ResultatControle:
+    """Un rapport de la session au moins est conforme au modèle."""
+    premier = controle_rapport(donnees.rapport, donnees.modele_rapport)
+    if premier.reussi:
+        return premier
+    for autre in donnees.autres_rapports:
+        resultat = controle_rapport(autre, donnees.modele_rapport)
+        if resultat.reussi:
+            return resultat
+    return premier
+
+
+def _nb_tests(comptage: ComptageTests | str) -> int | None:
+    return None if isinstance(comptage, str) else comptage.executes
+
+
 # --- Tous les contrôles ---------------------------------------------------------------------
 
 
@@ -296,6 +312,8 @@ def evaluer(
             controle_secrets(fuites),
             controle_dependances(bool(donnees.manifestes), analyse),
             controle_taille_du_diff(donnees.fichiers, plafond_diff),
-            controle_rapport(donnees.rapport, donnees.modele_rapport),
-        )
+            _controle_des_rapports(donnees),
+        ),
+        nb_tests_avant=_nb_tests(donnees.tests_avant),
+        nb_tests_apres=_nb_tests(donnees.tests_apres),
     )

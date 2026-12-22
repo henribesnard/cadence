@@ -18,6 +18,19 @@
 - Pull request : #{{ pr_numero }}
 {% endif %}
 - Passe n° {{ numero_passe }}
+- Tests : lance-les dans ce conteneur avant de pousser. Le résultat de la CI d'un commit poussé se lit par l'API GitHub : `curl -s https://api.github.com/repos/{{ depot }}/commits/COMMIT/check-runs` (l'accès est posé pour toi). Les journaux des jobs et les artefacts de la CI sont sur un autre domaine, non joignable : n'essaie pas de les télécharger.
+{% if zones %}
+- Fichiers que cette session peut modifier, en plus de son rapport (contrôle automatique, tout autre fichier fait rejeter la passe) : {% for z in zones %}`{{ z }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if motifs_precedents %}
+
+La passe précédente de cette session a été rejetée par l'Orchestrateur. Corrige d'abord ces points :
+
+{% for m in motifs_precedents %}
+- {{ m }}
+{% endfor %}
+{% endif %}
 {% if fichiers_prioritaires %}
 
 Fichiers à lire en priorité :

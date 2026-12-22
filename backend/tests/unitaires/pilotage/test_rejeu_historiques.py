@@ -10,6 +10,10 @@ Technique) ; le `Replayer` du SDK les rejoue avec le code actuel et échoue au m
 Pour régénérer : faire tourner, avec l'ancien code, un scénario de planification avec
 `Comportement.ECHEC_TECHNIQUE` sur la première passe, puis `fetch_history().to_json()`
 (voir `rapports/correction-pilote-reel.md`).
+
+`passe_4/` : les workflows en attente à la fin de la passe 4 du pilote réel, produits par le
+code de `main` avant sa correction (`aides.historiques_passe_4` dit comment) : session 01
+rejetée deux fois par RG-10 puis bloquée sans modèle, réparation abandonnée, projet en cours.
 """
 
 from pathlib import Path
@@ -29,6 +33,13 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
     [
         ("planification_en_attente_d_escalade.json", "planification"),
         ("passe_de_planification_en_echec.json", "passe-plan"),
+        ("passe_4/projet.json", "projet"),
+        ("passe_4/session_01_bloquee.json", "session-01"),
+        ("passe_4/session_02_planifiee.json", "session-02"),
+        ("passe_4/reparation_abandonnee.json", "session-R1"),
+        ("passe_4/passe_01_1.json", "passe-01-1"),
+        ("passe_4/passe_01_2.json", "passe-01-2"),
+        ("passe_4/escalade_01.json", "escalade-01"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

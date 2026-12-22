@@ -57,6 +57,14 @@ class Reglages:
     """`spec` § 2.4 : la boucle d'ordonnancement tourne au moins toutes les 5 minutes."""
     intervalle_fusion: timedelta = timedelta(minutes=5)
     """Nouvelle vérification des conditions de fusion quand elles ne sont pas réunies."""
+    delai_alerte_fusion: timedelta = timedelta(hours=1)
+    """Attente de fusion au-delà de laquelle le porteur est prévenu, avec la cause."""
+    intervalle_ci: timedelta = timedelta(minutes=1)
+    """Minuterie entre deux lectures de la CI d'une branche, en fin de passe."""
+    attente_ci_max: timedelta = timedelta(minutes=45)
+    """Attente maximale d'une CI encore en cours avant de juger la passe."""
+    demarrage_ci_max: timedelta = timedelta(minutes=5)
+    """Attente maximale d'une CI qui n'a encore aucun contrôle."""
     heure_recapitulatif: time = HEURE_RECAPITULATIF_DEFAUT
     """`spec` § 2.6 : heure locale du récapitulatif quotidien, choisie par le porteur."""
     fuseau: str = "Europe/Paris"
@@ -144,6 +152,8 @@ class ContexteChoix:
     """RG-06 : deux échecs techniques consécutifs, changer de modèle."""
     echecs_consecutifs: int = 0
     recettes_refusees: int = 0
+    niveau_inferieur_accepte: bool = False
+    """Le porteur a retenu l'option « accepter un niveau inférieur » pour cette session."""
 
 
 @dataclass(frozen=True)
@@ -379,6 +389,8 @@ class EntreePasse:
     marge_eur: Decimal | None = None
     """Marge de l'enveloppe en euros la plus serrée au lancement (plafond moins consommé) ;
     `None` si aucune ne s'applique. Borne le budget de la clé virtuelle (session 17)."""
+    motifs_precedents: tuple[str, ...] = ()
+    """Pourquoi la passe précédente a été rejetée ; transmis à l'agent dans son prompt."""
 
 
 @dataclass(frozen=True)
@@ -470,6 +482,20 @@ class DemandePrompt:
     fichiers_prioritaires: tuple[str, ...] = ()
     decisions: tuple[DecisionConsignee, ...] = ()
     planification: ConsignePlanification | None = None
+    motifs_precedents: tuple[str, ...] = ()
+    """Pourquoi la passe précédente de la session a été rejetée (D-P4-3)."""
+    zones: tuple[str, ...] = ()
+    """Zones de fichiers de la session : le contrôle de périmètre les applique."""
+
+
+@dataclass(frozen=True)
+class PublicationNonVerifies:
+    """Entrée de `publier_non_verifies` : la liste d'un compte rendu, à publier (RG-10)."""
+
+    depot: str
+    branche: str
+    passe_id: uuid.UUID
+    elements: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -603,6 +629,8 @@ class CloturePasse:
     quota_evenement_id: uuid.UUID | None = None
     """Identifiant de l'événement `acces.quota_epuise` (session 20), quand le résultat
     signale un quota d'abonnement épuisé."""
+    motifs_rejet: tuple[str, ...] = ()
+    """Pourquoi l'Orchestrateur rejette une passe que l'agent dit terminée (D-P4-3)."""
 
 
 @dataclass(frozen=True)
@@ -932,6 +960,7 @@ __all__ = [
     "PlanOuvert",
     "PlanVerifie",
     "Prevision",
+    "PublicationNonVerifies",
     "RefBranche",
     "Reglages",
     "ReponseEscalade",
