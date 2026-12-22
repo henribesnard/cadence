@@ -328,6 +328,35 @@ Aucun agent n'a tourné avec elle. La passe 1, en cloud, n'avait pu l'utiliser :
 
 - **I9 — Aucun écran pour déclarer la spécification** : `POST /projets/{id}/specification` existe, mais aucun écran ne l'appelle, alors que l'interface propose « Lancer la planification » (écran du plan). Or l'API refuse la planification tant qu'aucune spécification n'est déclarée (409). La spécification du pilote (commit `e171eca`, `spec/`) a donc été déclarée par l'API le 22/12 à 08 h 15.
 
+### Agent de la passe `passe-01a29c8c-…-plan-v1-1` (constat du 22/12 à 08 h 36)
+
+**Quel agent**, d'après la base `cadence_pilote3` :
+
+- Table `passe`, id `01a29c93-0c8f-7004-b5cf-8fecd481f853` : `PLANIFICATION` n° 1, `EN_COURS` depuis 08:06:52, `modele = claude-opus-5-5`, **`agent_id` vide**, sans coût ni jetons.
+- Table `agent` : l'entrée du catalogue pour ce modèle existe (`01a29c8d-caca-…`, adaptateur `claude_code`, `abonnement`). La passe ne la référence pourtant pas. **Défaut D-P3-1** : `passe.agent_id` n'est pas renseigné, et le lien passe → agent n'est donc lisible que par le nom du modèle.
+- Table `evenement`, `modele.choisi` (08:06:51) : `adaptateur: claude_code`, `acces: claude-abonnement`, `modele: claude-opus-5-5`, étape `critique`, complexité 1. Candidats : `claude-opus-5-5`, `claude-sonnet-5-5`, `mistral-large-4` et `mistral-small-2603`. `mistral-large-4-0` (Vibe) est écarté pour son rôle : « adaptateur vibe sans ce rôle », Vibe ne planifiant pas.
+  - **Défaut D-P3-2** : les trois autres candidats sont écartés comme `PLUS_CHER` (« coût attendu 2,00 € par session validée »), alors que le modèle retenu a le même coût attendu. Tous les modèles, jamais évalués, ont le même niveau (1) et le même coût par défaut : le départage est en fait un ordre alphabétique, présenté comme un écart de coût. De plus, la `justification` ne cite que l'écart de Vibe.
+
+**Ce que dit le journal du worker** : l'agent n'a **jamais démarré**.
+- L'activité `demarrer_passe` échoue à chaque tentative (34 à 08:35, une par minute, reprises de Temporal), parce que la demande du jeton de l'App « Agents » limité au dépôt (`POST /app/installations/{id}/access_tokens`, `repositories: [cadence-bac-a-sable]`) reçoit **422** : « There is at least one repository that does not exist or is not accessible to the parent installation ».
+- **Cause** : l'installation de l'App « Agents » ne donne accès qu'au dépôt `henribesnard/cadence`, celui de Cadence lui-même. Le dépôt bac à sable n'en fait pas partie. L'App « Orchestrateur », elle, est bien installée sur le seul dépôt bac à sable.
+- La vérification de la passe 2 (« lecture du dépôt bac à sable : 200 » avec le jeton Agents) était un **faux positif** : ce dépôt est public.
+- **À faire par le porteur** (*Settings > Applications > Installed GitHub Apps*, App « Agents ») : ajouter le dépôt bac à sable à l'installation. Il faudrait aussi en retirer le dépôt de Cadence (moindre privilège : un jeton d'agent n'a rien à écrire dans Cadence). La passe reprendra d'elle-même à la tentative suivante.
+- **Défaut D-P3-3** : un échec permanent (422 : dépôt hors installation) est relancé indéfiniment, une fois par minute. Cadence ne le classe pas comme erreur de configuration, n'ouvre aucune escalade, et la passe reste `EN_COURS` sans aucun signe visible.
+
+**Les deux requêtes Studio de 08:33** : elles ne viennent d'**aucun composant de Cadence** d'après les traces disponibles.
+- Aucune passe n'a tourné. Le moteur neutre n'a pas été choisi, et la passe choisie n'a pas démarré.
+- La passerelle n'a relayé **aucun appel** le 22/12. Son journal ne montre depuis son démarrage (08:01) que la liste des modèles chargés, et `LiteLLM_SpendLogs` ne contient que les deux appels d'essai de la passe 2, le 21/12.
+- Aucune clé virtuelle n'est ouverte (`LiteLLM_VerificationToken` vide).
+- Les seuls appels à Studio depuis ce poste le 22/12 sont deux `GET /v1/models` : ma vérification de la nouvelle clé, vers 08:00, et `cadence-catalogue construire`, vers 08:02. Ce sont deux lectures de liste, sans génération ni jeton.
+- **Non expliqué** : soit la console de Mistral compte ces deux lectures avec un décalage d'horodatage, soit la clé Studio a servi ailleurs. Pour trancher, il faut le point d'accès et le modèle que la console associe à ces deux requêtes.
+
+**I10 — L'interface n'affiche ni l'adaptateur ni l'accès d'une passe** :
+- **Journal** : `passe.lancee` est résumé en « Passe de planification lancée avec claude-opus-5-5 ». Le modèle apparaît, mais ni l'adaptateur ni l'accès. `modele.choisi`, qui porte l'adaptateur, l'accès, les candidats et la justification, ne s'affiche que comme « Événement « modele.choisi » » (`web/src/donnees/conversion.ts`, cas par défaut de `resumerEvenement`).
+- **Sessions** : `versSession` force `modele_choisi: null` (`conversion.ts`). L'écran n'affiche donc jamais le choix réel, et une passe de planification, sans session, n'y figure pas.
+- **Agents** : les libellés ne connaissent que `simule`, `moteur_neutre` et `cli_abonnement` (`LIBELLES_ADAPTATEUR`), alors que les adaptateurs réels s'appellent `claude_code` et `vibe`. De même, `agents.tsx` teste `adaptateur === "cli_abonnement"`, ce qui n'est jamais vrai.
+- **Aucun écran ne montre l'échec répété de `demarrer_passe`** (D-P3-3) : la passe paraît simplement « en cours ».
+
 ## Exigences du porteur sur les quotas (session d'évolution après S-26)
 
 Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évolution distincte. Les mécanismes actuels sont **gardés tels quels** pendant le pilote. Pour chaque exigence : l'existant (`backend/src/cadence/domaine/budgets.py`, adaptateurs `vibe.py` et `claude_code.py`), puis l'écart.
