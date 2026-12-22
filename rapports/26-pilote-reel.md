@@ -14,9 +14,25 @@
 | PR | aucune (décision du porteur : pas de PR tant que le pilote n'a pas tourné) |
 | Durée approximative | 2 h 15, dont environ 1 h d'attente de la décision du porteur |
 
-## Récapitulatif des défauts à corriger (passes 1 à 4, mis à jour le 2026-12-22)
+## Récapitulatif des défauts à corriger (passes 1 à 5, mis à jour le 2026-12-22)
 
 Gravité : **bloquant** (empêche le pilote ou un usage réel), **majeur** (fausse une information ou impose un contournement), **mineur** (confort, clarté). Le détail de chaque défaut est dans la section de la passe indiquée. Les **exigences du porteur sur les quotas** ne sont pas des défauts : elles sont à part, en fin de rapport, pour une session d'évolution distincte.
+
+### Pilote réel, passe 5 (après #39)
+
+Corrigés et constatés en passe 5 : **D-P4-2** (passes acceptées malgré des « non vérifié » reformulés), **D-P4-1** (aucune fausse réparation après six commits sur `main` : quatre décisions et cinq fusions), **D-P4-4** (l'escalade dit la vraie raison), **I11** (« $ indicatifs » dans Sessions), **D-P3-2** pour la planification et en partie pour le développement (`EGALITE` à 20:09, encore `PLUS_CHER` à 20:29).
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| D-P5-4 | majeur | Le niveau en recette d'un modèle ne monte jamais : Vibe a validé cinq recettes et reste au niveau 1. Comme la recette exige au moins le niveau du développeur (`claude-opus-5-5` passé à 2 en développement), **chaque session** ouvre une escalade « Aucun modèle disponible », et la réponse « niveau inférieur » ne vaut que pour une session. | Sessions 02 à 05 : quatre escalades identiques, une par recette. |
+| I12 | majeur | La session de l'interface expire 30 min après la connexion (`CADENCE_API_DUREE_SESSION_MINUTES`, `ouvrir_session`), sans être prolongée par l'activité ni annoncée avant : le porteur est déconnecté trois minutes après avoir répondu à une escalade. | Audit : connexions à 19:40:58, 20:15:31 et 20:46:21 ; réponse à 21:13:02, déconnexion à 21:16:21. |
+| D-P5-1 | majeur | Répondre « Laisser la session bloquée » à une escalade « Aucun modèle disponible » relance la session (`BLOQUEE` → `PRETE`, transition `reprise-developpement`) : toute réponse vaut reprise. | Passe 4, 17:03:15 : réponse C sur la session 01, puis passe 3 lancée à 17:05:41. |
+| D-P5-2 | mineur | La consommation des passes Vibe est enregistrée à 0 : l'usage de l'abonnement Vibe n'est pas suivi. | Cinq recettes Vibe : `consommation` « 0.0 ». |
+| D-P5-3 | mineur | Le commentaire « non vérifié » de la PR répète les mêmes éléments sous deux formulations (agent et Orchestrateur). | PR de la session 02. |
+| D-P5-5 | mineur | La consigne de développement dit « Ouvre une pull request en brouillon » sans dire comment, alors que l'image n'a pas `gh` (seulement `git` et `curl`) : un agent a conclu à l'absence d'accès sur un 403 de `GET /user`, normal pour un jeton d'installation. | Session 05, passe 1 : escalade `SECRET_OU_ACCES`, une passe de plus. |
+| D-P5-6 | mineur | La procédure de reprise attendait cinq `SessionWorkflow`, un `EscaladeWorkflow` et l'escalade de la session 01 ; l'état réel comptait aussi R2 et la passe 01-3 en cours (voir D-P5-1). Une procédure de reprise devrait partir de l'état lu, pas d'un état supposé. | Passe 5, étape 5. |
+
+**Correction de la passe 4.** La section « Passe 4 » dit que l'escalade « Aucun modèle disponible » de la session 01 est « laissée ouverte » à la clôture. C'est faux : le porteur y avait répondu C à 17:03:15, sur une option que l'agent du pilote avait proposée, ce qui a relancé la session (D-P5-1) et créé R2. L'agent du pilote ne l'a constaté qu'à la passe 5.
 
 ### Pilote réel, passe 4 (après #35, #37 et #38)
 
@@ -545,3 +561,72 @@ Toutes les passes ont tourné sur l'abonnement Claude : la sélection choisit `c
 Conservés : volumes `cadence_postgres`, `cadence_temporal`, `cadence-pilote-tls-donnees` ; workflows `ProjetWorkflow`, sessions 01 à 05 et escalade « Aucun modèle disponible pour la passe de développement de la session 01 » ouverte ; PR #3 (travail de la session 01, CI verte) et PR #2 (R1, à fermer) dans le bac à sable.
 
 Reprise après la correction de D-P4-2 (avec de préférence D-P4-1, D-P4-3 et D-P4-4) : même procédure que la passe 4 (étapes 1 à 7), en tenant compte de D-P4-8. Puis vérifier que `SessionWorkflow` 01 attend toujours, et que le porteur réponde à l'escalade de la session 01 (« Accepter un modèle de niveau inférieur » ; la correction de D-P4-4 dira laquelle convient). Ne recréer aucun projet. Si la correction change le code d'un workflow sans garde de version (`workflow.patched`), le signaler avant de redémarrer le worker.
+
+## Passe 5 — projet mené à son terme (2026-12-22, 19 h 26 à 21 h 35)
+
+Procédure suivie : « Procédure de reprise de la passe 5 de S-26 » de `rapports/correction-pilote-passe-4.recette.md` (après #39). Commandes exécutées par l'agent, actions de porteur dans l'interface et sur GitHub. Aucun projet recréé, aucun workflow terminé, aucun `down -v`, aucune erreur `TMPRL1100` dans tout le journal du worker.
+
+### Reprise
+
+- Branche mise à jour par fusion de `main` (`19d0fbc`) ; image Claude Code reconstruite (Python 3.12.16, uv 0.13.13, Claude Code 2.1.346).
+- Variables, outils et taux BCE vérifiés (1,0690, inchangé : grille non modifiée). Terminaison TLS reconnectée au réseau `cadence_default` (procédure).
+- **Écart** : Temporal comptait, en plus des workflows attendus, `SessionWorkflow` R2 et `PasseWorkflow` 01-3, et l'escalade ouverte était celle de R2 (D-P5-1, D-P5-6). Arrêt et information du porteur, qui a décidé de reprendre sur cet état.
+- **Sauvegarde demandée par le porteur** avant le worker : infrastructure arrêtée sans `-v`, volumes `cadence_postgres` et `cadence_temporal` archivés hors dépôt (dossier privé du porteur, droits 600), archives relues (base Temporal intègre, 48 tables ; répertoire PostgreSQL complet), infrastructure redémarrée.
+- Vérifications : API 200, jetons des deux Apps 201 (bac à sable seulement), passerelle 200 en HTTPS.
+
+### Déroulé
+
+| Heure | Fait |
+| --- | --- |
+| 19:36 | La passe 01-3 (lancée en passe 4) se termine : l'agent, qui a lu la décision C, se déclare bloqué et demande s'il faut lever le blocage. |
+| 20:09 | Le porteur ferme les PR #2 et #4, abandonne R2 (escalade annulée d'elle-même), exclut `mistral-large-4` dans Réglages et répond A sur la session 01. Aucune fausse réparation après le commit de la décision. |
+| 20:10–20:13 | Session 01, passe 4 : **acceptée** (13 tests). |
+| 20:13–20:17 | Recette de 01 par **Vibe** (`mistral-large-4-0`, abonnement Mistral) : VALIDÉE. Fusion de la PR #3 à 20:17:16. |
+| 20:17–20:29 | Session 02 développée du premier coup (86 tests) ; escalade de recette (complexité 2), réponse B ; recette Vibe validée ; PR #5 fusionnée. |
+| 20:29–20:40 | Session 03 (119 tests) ; escalade de recette (niveau du développeur, D-P5-4), réponse B ; PR #6 fusionnée. |
+| 20:40–20:51 | Session 04 ; même escalade, réponse B ; PR #7 fusionnée. |
+| 20:51–20:57 | Session 05, passe 1 : code et guide poussés, mais l'agent n'ouvre pas la PR (D-P5-5) et escalade. |
+| 21:13–21:18 | Réponse B ; passe 2 : l'agent ouvre la PR #8, passe acceptée ; escalade de recette, réponse B à 21:24. |
+| 21:23–21:28 | Recette Vibe validée ; PR #8 fusionnée à 21:28:21 ; **`projet.termine`** à 21:28:22. CI de `main` verte sur `9274fc8`, aucune PR ouverte. |
+
+### Mesures
+
+Consommations en `usd_cli` : valeur indicative rapportée par Claude Code CLI sur l'abonnement, sans dépense en euros. Durées : du premier lancement à la fusion.
+
+| Session | Passes | Durée | Consommation (Claude) | Remarque |
+| --- | --- | --- | --- | --- |
+| Planification | 3 | critique 1 min 45, plan 4 min 48 | 1,9489 | dont 0,3551 pour la passe en échec de la passe 3 |
+| 01 Socle | 5 (4 dév., 1 recette) | 3 h 28 (dont l'arrêt entre les passes 4 et 5) ; 7 min pour la dernière passe et la recette | 2,4559 | trois passes perdues sur les défauts D-P4-2 et D-P5-1 |
+| 02 Saisie et relecture | 2 | 12 min | 0,9663 | dont 3 min d'attente de la réponse du porteur |
+| 03 Recherche | 2 | 11 min | 0,7179 | idem |
+| 04 Export | 2 | 11 min | 0,9189 | idem |
+| 05 Guide | 3 | 37 min | 1,6250 | une passe de plus (D-P5-5), 16 min d'attente du porteur |
+| R1, R2 (fausses réparations) | 2 | 2 min chacune | 0,9572 | D-P4-1, corrigé par #39 |
+| **Total** | **19** | | **9,5901** | **0 €** sur le plafond de 15 € |
+
+- **Recettes** : cinq, toutes par Vibe, toutes VALIDÉES du premier coup ; consommation Vibe non mesurée (D-P5-2).
+- **Escalades** : 12 en tout. 10 répondues (1 validation du plan, 2 décisions produit, 1 accès, 6 techniques), 2 annulées par l'abandon de R1 et R2.
+- **Coût par session fusionnée** : 0 € ; en consommation indicative d'abonnement, 9,59 / 5 = 1,92 `usd_cli` en tout, ou 1,34 en moyenne pour les sessions 01 à 05 seules (6,68 / 5).
+- La clé Studio n'a jamais été utilisée : la sélection a toujours retenu l'abonnement Claude en développement, Vibe en recette après exclusion de `mistral-large-4`.
+
+### Critères d'acceptation de S-26
+
+| Critère | État |
+| --- | --- |
+| Au moins 4 sessions sur 5 fusionnées | ✅ 5 sur 5 (PR #3, #5, #6, #7, #8), CI de `main` verte |
+| Dépense sous 15 € | ✅ 0 € (9,59 `usd_cli` d'abonnement Claude, indicatif) |
+| Une session développée et recettée par des fournisseurs différents | ✅ les cinq : développement Anthropic (`claude-opus-5-5`, Claude Code), recette Mistral (`mistral-large-4-0`, Vibe) |
+| Coûts, durées, escalades et incidents mesurés | ✅ ci-dessus et au récapitulatif |
+
+### Recommandations
+
+1. **D-P5-4 avant tout projet plus grand** : sans évaluation des modèles en recette, chaque session coûte une décision au porteur. Faire monter le niveau en recette d'un modèle dont les verdicts sont confirmés, ou permettre une décision valable pour tout le projet.
+2. **D-P5-1** : une réponse « laisser bloquée » ne doit pas reprendre la session.
+3. **I12** : prolonger la session de l'interface à chaque action, ou prévenir avant l'expiration ; en attendant, porter `CADENCE_API_DUREE_SESSION_MINUTES` à quelques heures en exploitation locale.
+4. **D-P5-5** : dire dans la consigne comment ouvrir la PR (API par `curl`, accès posé par le proxy), ou ajouter `gh` à l'image.
+5. **D-P5-2** : mesurer la consommation de Vibe, nécessaire aux exigences sur les quotas (section à part).
+6. **H04** : l'usage automatisé de Vibe par abonnement reste à décider pour la production ; il n'a été retenu que pour ce pilote.
+
+### État à la fin de la passe 5
+
+Projet « Carnet de notes » terminé (`projet.termine`). Volumes conservés et archive du 22/12 à 19 h 33 hors dépôt. Aucune escalade ouverte.
