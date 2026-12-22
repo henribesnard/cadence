@@ -292,6 +292,15 @@ class Configuration(BaseSettings):
         str, Field(min_length=1, description="Nom de l'artefact de CI des rapports JUnit.")
     ] = "junit"
 
+    # --- Agent simulé (démonstration et essais seulement : R1 de la recette #34) --------
+    agent_simule: Annotated[
+        bool,
+        Field(
+            description="Enregistre l'agent simulé, qui écrit dans un faux dépôt en mémoire du "
+            "worker : démonstration sans GitHub seulement. Refusé si GitHub est configuré."
+        ),
+    ] = False
+
     # --- Passerelle LLM (session 17, docs/adr/0015-passerelle-llm.md) --------------------
     # Toutes trois ou aucune : sans passerelle, aucune passe n'a de clé virtuelle.
     passerelle_url: Annotated[
@@ -384,6 +393,15 @@ class Configuration(BaseSettings):
             self.passerelle_cle_maitre,
             self.passerelle_sel_cles,
         )
+
+    @model_validator(mode="after")
+    def _verifier_agent_simule(self) -> "Configuration":
+        if self.agent_simule and self.github_actif:
+            raise ValueError(
+                "CADENCE_AGENT_SIMULE : l'agent simulé écrit dans un faux dépôt en mémoire ; il "
+                "est refusé quand l'App « Orchestrateur » est configurée (dépôt GitHub réel)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _verifier_passerelle(self) -> "Configuration":

@@ -70,7 +70,8 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
         nom=agent.modele,
         adaptateur=agent.adaptateur,
         fournisseur=agent.fournisseur,
-        roles=ROLES_ADAPTATEUR.get(agent.adaptateur, frozenset(Role)),
+        # Adaptateur inconnu : aucun rôle (écarté pour son rôle), jamais tous (R3, #34).
+        roles=ROLES_ADAPTATEUR.get(agent.adaptateur, frozenset()),
         niveaux=niveaux_du_json(dict(agent.niveau_par_role or {})),
         taux_validation=(
             Decimal(agent.taux_validation) if agent.taux_validation is not None else None
@@ -145,8 +146,14 @@ class ActivitesSelection:
                 impose = agent.modele if agent is not None else None
             if demande.adaptateur_projet == ADAPTATEUR_SIMULE:
                 return catalogue_simule(), complexite, impose
+            # Catalogue réel : une ligne `simule` (jeu de démonstration) n'en fait pas partie.
+            # Elle échapperait au contrôle d'accès et de budget (`ADAPTATEURS_SANS_ACCES`) et
+            # écrirait dans un faux dépôt (R1 de la recette #34). Les agents simulés ne
+            # viennent que d'un choix explicite (`ADAPTATEUR_SIMULE`, ci-dessus).
             agents = await bd.scalars(
-                select(Agent).where(Agent.organisation_id == org).order_by(Agent.modele)
+                select(Agent)
+                .where(Agent.organisation_id == org, Agent.adaptateur != ADAPTATEUR_SIMULE)
+                .order_by(Agent.modele)
             )
             return tuple(entree_catalogue(a) for a in agents), complexite, impose
 
