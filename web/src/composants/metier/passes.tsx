@@ -15,7 +15,6 @@ import { libelleAdaptateur } from "@/donnees/conversion";
 import type { Agent, Passe, TypePasse } from "@/donnees/types";
 import {
   dureeEntre,
-  formaterConsommation,
   formaterEuros,
   formaterNombre,
   LIBELLES_TYPE_PASSE,
@@ -24,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { EtatVide } from "./etats-ecran";
-import { DateRelative } from "./valeurs";
+import { ConsommationPasse, DateRelative } from "./valeurs";
 
 const ICONES_TYPE: Record<TypePasse, typeof Code> = {
   PLANIFICATION: Network,
@@ -104,7 +103,8 @@ export function CartePasse({
   const Icone = ICONES_TYPE[passe.type];
   // Adaptateur publié par l'API pour la passe (R9) ; à défaut, celui de l'agent du catalogue.
   const libelle = libelleAdaptateur(passe.adaptateur) || agent?.libelle;
-  const abonnement = passe.consommation !== null && passe.consommation !== undefined;
+  const abonnement =
+    passe.abonnement === true || (passe.consommation !== null && passe.consommation !== undefined);
   // Une passe en échec dit déjà son motif : ne pas le répéter.
   const motifs = (passe.motifs_rejet ?? []).filter((m) => m !== passe.motif_echec);
   return (
@@ -160,9 +160,7 @@ export function CartePasse({
           <dt className="text-muted-foreground">{abonnement ? "Consommation" : "Coût"}</dt>
           <dd className="chiffres mt-0.5 font-medium">
             {abonnement ? (
-              <span title="Accès par abonnement : la passe ne coûte rien en euros">
-                {formaterConsommation(passe.consommation ?? 0, passe.unite_consommation)}
-              </span>
+              <ConsommationPasse passe={passe} />
             ) : passe.cout_eur === null ? (
               <span title="Le coût est mesuré à la clôture de la passe">À mesurer</span>
             ) : (

@@ -94,6 +94,7 @@ describe("plan proposé (session 22)", () => {
           adaptateur: "moteur_neutre",
           acces: "Clé Mistral",
           cout_eur: "0.1200",
+          abonnement: false,
           motif_echec: "Délai dépassé",
         },
       ],

@@ -7,12 +7,13 @@
  * d'urgence agissent aussitôt, chacun avec sa confirmation. Après chaque action, l'écran
  * relit ce que le serveur a enregistré.
  */
-import { CircleCheck, OctagonX, Play, Save } from "lucide-react";
+import { CircleCheck, OctagonX, Play, Save, Undo2 } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
 import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -223,6 +224,78 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
           </ul>
         )}
       </div>
+      <p
+        role={retour?.ton === "erreur" ? "alert" : "status"}
+        className={cn(
+          "text-sm",
+          retour?.ton === "erreur" ? "text-etat-critique-texte" : "text-etat-succes-texte",
+          !retour && "sr-only",
+        )}
+      >
+        {retour?.texte}
+      </p>
+    </div>
+  );
+}
+
+/** Décision « niveau inférieur pour tout le projet » : visible et révocable (D-P5-4). */
+function NiveauInferieurProjet({ projet }: { projet: Projet }) {
+  const accord = projet.niveau_inferieur ?? null;
+  const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
+  const revocation = useActionReglages((projetId: string) => api.revoquerNiveauInferieur(projetId));
+  const revoquer = async () => {
+    try {
+      await revocation.mutateAsync();
+      setRetour({
+        ton: "succes",
+        texte: "Accord révoqué : les niveaux exigés s'appliquent dès la prochaine passe.",
+      });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium">Niveau des modèles</h3>
+      {accord === null ? (
+        <p className="text-sm text-muted-foreground">
+          Niveaux exigés : le modèle doit suffire à la complexité de la session, et le recetteur
+          doit valoir au moins le développeur. Si aucun modèle ne convient, Cadence vous demande
+          votre accord.
+        </p>
+      ) : (
+        <div className="flex flex-col items-start gap-3 rounded-lg border border-etat-alerte/50 bg-etat-alerte-fond p-4 sm:flex-row sm:items-center">
+          <p className="flex-1 text-sm">
+            <strong className="font-semibold">
+              Modèles de niveau inférieur acceptés pour tout le projet
+            </strong>{" "}
+            par {accord.par ?? "le porteur"}, <DateRelative iso={accord.le} />. Quand aucun modèle
+            n'atteint le niveau exigé, Cadence prend le meilleur disponible sans vous le demander.
+          </p>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline" disabled={revocation.isPending}>
+                <Undo2 aria-hidden="true" />
+                {revocation.isPending ? "Révocation…" : "Révoquer l'accord"}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Révoquer cet accord ?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Les niveaux exigés s'appliquent de nouveau dès la prochaine passe. Une session
+                  sans modèle suffisant se bloquera et vous demandera une décision. Les passes en
+                  cours vont à leur terme.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Garder l'accord</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void revoquer()}>Révoquer</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
       <p
         role={retour?.ton === "erreur" ? "alert" : "status"}
         className={cn(
@@ -622,7 +695,10 @@ function FormulaireReglages({
           titre="Modèles"
           description="Un modèle exclu n'est jamais choisi. Un modèle imposé remplace la sélection automatique pour une session."
         >
-          <Modeles agents={agents} sessions={sessions} />
+          <div className="space-y-5">
+            <NiveauInferieurProjet projet={projet} />
+            <Modeles agents={agents} sessions={sessions} />
+          </div>
         </Bloc>
 
         <Bloc

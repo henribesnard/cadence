@@ -54,6 +54,13 @@ export function etatConnexion(options: { frais?: boolean } = {}): Promise<EtatCo
   });
 }
 
+/** Activité de l'utilisateur : repousse l'expiration de la session, jusqu'à sa durée maximale. */
+export async function prolongerSession(): Promise<EtatConnexion> {
+  const { data, error, response } = await appeler(() => client.POST("/auth/prolonger"));
+  if (!data) throw erreur(response, error, "Session expirée.");
+  return data;
+}
+
 export async function lireMoi(): Promise<Schemas["Moi"]> {
   const { data, error, response } = await appeler(() => client.GET("/auth/moi"));
   if (!data) throw erreur(response, error, "Session expirée.");

@@ -65,8 +65,16 @@ export interface Projet {
   parallelisme_max: number;
   recettes_max: number;
   heure_recapitulatif: string;
+  /** Niveau de modèle inférieur accepté par le porteur pour tout le projet ; `null` sinon. */
+  niveau_inferieur?: NiveauInferieur | null;
   /** Dernière spécification déclarée ; `null` : aucune ; absente : inconnue (liste). */
   specification?: SpecificationDeclaree | null;
+}
+
+/** Décision « Accepter un modèle de niveau inférieur pour tout le projet » (révocable). */
+export interface NiveauInferieur {
+  le: string;
+  par: string | null;
 }
 
 /** Version de la spécification déclarée pour un projet (commit du dépôt produit). */
@@ -104,7 +112,8 @@ export interface Verdict {
 
 /** Consommation d'accès par abonnement, dans l'unité du quota (ex. `usd_cli`). */
 export interface Consommation {
-  valeur: number;
+  /** `null` : l'abonnement a servi, mais la CLI n'a pas publié sa consommation. */
+  valeur: number | null;
   unite: string | null;
 }
 
@@ -126,6 +135,8 @@ export interface Passe {
    * alors rien en euros. */
   consommation?: number | null;
   unite_consommation?: string | null;
+  /** La passe utilise un accès par abonnement (sa consommation peut ne pas être mesurée). */
+  abonnement?: boolean;
   etat: EtatPasse;
   debut: string;
   fin: string | null;
@@ -175,6 +186,8 @@ export interface Session {
   /** Consommation des abonnements par les passes de la session, une entrée par unité. */
   consommations?: Consommation[];
   maj_le: string;
+  /** Le porteur l'a laissée bloquée : elle attend qu'il la reprenne, pas une réponse. */
+  laissee_bloquee?: boolean;
 }
 
 export interface Jalon {

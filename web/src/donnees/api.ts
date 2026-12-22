@@ -241,6 +241,22 @@ const apiFictive = {
       };
     }),
 
+  reprendreSession: (projetId: string, numero: string) =>
+    repondre<ActionTransmise>(() => {
+      const session =
+        jeu.sessions.find((s) => s.projet_id === projetId && s.numero === numero) ??
+        introuvable("Session");
+      session.etat = "EN_DEVELOPPEMENT";
+      session.laissee_bloquee = false;
+      return { signal_transmis: true };
+    }),
+
+  revoquerNiveauInferieur: (projetId: string) =>
+    repondre(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      projet.niveau_inferieur = null;
+    }),
+
   abandonnerSession: (projetId: string, numero: string) =>
     repondre<ActionTransmise>(() => {
       const session =

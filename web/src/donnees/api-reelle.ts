@@ -250,6 +250,27 @@ async function abandonnerSession(projetId: string, numero: string): Promise<Acti
   );
 }
 
+async function reprendreSession(projetId: string, numero: string): Promise<ActionTransmise> {
+  const session = (await lireSessions(projetId)).find((s) => s.numero === numero);
+  if (!session) throw new ErreurApi("Session introuvable.", 404);
+  return lire(
+    client.POST("/sessions/{session_id}/reprendre", {
+      params: { path: { session_id: session.id } },
+    }),
+  );
+}
+
+async function revoquerNiveauInferieur(projetId: string): Promise<void> {
+  // Réponse 204, sans corps : `data` est absent même quand la révocation réussit.
+  await lire(
+    client
+      .DELETE("/projets/{projet_id}/niveau-inferieur", {
+        params: { path: { projet_id: projetId } },
+      })
+      .then((r) => ({ ...r, data: r.response.ok ? true : undefined })),
+  );
+}
+
 /** Filtres de l'écran vers ceux de l'API (lecture et export identiques). */
 async function requeteJournal(
   projetId: string,
@@ -523,6 +544,8 @@ export const apiReelle: SourceDonnees = {
   lireEscalade,
   repondreEscalade,
   abandonnerSession,
+  reprendreSession,
+  revoquerNiveauInferieur,
 
   changerMarche: async (projetId: string, pause: boolean): Promise<Projet> => {
     const params = { params: { path: { projet_id: projetId } } };

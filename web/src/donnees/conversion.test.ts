@@ -6,6 +6,7 @@ import { cheminCritique } from "@/lib/plan";
 
 import {
   codeRecommande,
+  modelesParRole,
   resumerEvenement,
   depuisBudget,
   depuisNotifications,
@@ -25,7 +26,7 @@ import { cheminInterne, validerRechercheConnexion } from "./connexion";
 import { ErreurApi, estInjoignable, estNonConnecte } from "./erreurs";
 import { cles } from "./requetes";
 import { ajouterEvenement, invalidationsPour, TYPES_TEMPS_REEL } from "./temps-reel";
-import type { Evenement, Session } from "./types";
+import type { Evenement, Session, TypePasse } from "./types";
 
 const PROJET = "01900000-0000-7000-8000-000000000002";
 
@@ -38,6 +39,7 @@ const passe: Schemas["PasseLue"] = {
   fin: "2026-01-05T09:30:00Z",
   modele: "modele-demo-recette",
   cout_eur: "0.4000",
+  abonnement: false,
   motif_echec: null,
   verdict: {
     valeur: "REFUSEE",
@@ -76,6 +78,7 @@ function detail(numero: string, dependances: string[], jalons: string[] = []) {
       leve_par: null,
     })),
     passes: [passe],
+    laissee_bloquee: false,
   } satisfies Schemas["SessionDetail"];
 }
 
@@ -656,15 +659,61 @@ describe("passe rejetée et consommation d'un abonnement (passe 4 du pilote rée
   it("additionne la consommation par unité, sans la mêler aux euros", () => {
     expect(
       totalConsommations([
-        { consommation: "0.4553", unite_consommation: "usd_cli" },
-        { consommation: null, unite_consommation: null },
-        { consommation: "0.25", unite_consommation: "usd_cli" },
-        { consommation: "3", unite_consommation: "requetes" },
-      ]).map((c) => ({ ...c, valeur: Number(c.valeur.toFixed(4)) })),
+        { consommation: "0.4553", unite_consommation: "usd_cli", abonnement: true, fin: null },
+        { consommation: null, unite_consommation: null, abonnement: true, fin: null },
+        { consommation: "0.25", unite_consommation: "usd_cli", abonnement: true, fin: null },
+        { consommation: "3", unite_consommation: "requetes", abonnement: true, fin: null },
+      ]).map((c) => ({ ...c, valeur: Number(c.valeur?.toFixed(4)) })),
     ).toEqual([
       { unite: "usd_cli", valeur: 0.7053 },
       { unite: "requetes", valeur: 3 },
     ]);
+  });
+
+  it("signale une passe d'abonnement close sans mesure, sans la compter pour 0 (D-P5-2)", () => {
+    const mesuree = { consommation: "0.5", unite_consommation: "usd_cli", abonnement: true };
+    const sans = { consommation: null, unite_consommation: null, fin: "2026-12-21T10:00:00Z" };
+    expect(
+      totalConsommations([
+        { ...mesuree, fin: "2026-12-21T09:00:00Z" },
+        { ...sans, abonnement: true },
+        { ...sans, abonnement: true },
+        { ...sans, abonnement: false },
+      ]),
+    ).toEqual([
+      { unite: "usd_cli", valeur: 0.5 },
+      { unite: null, valeur: null },
+    ]);
+  });
+
+  it("distingue le modèle du développement et celui de la recette (I13)", () => {
+    const p = (type: TypePasse, modele: string | null, heure: string) => ({
+      type,
+      modele,
+      debut: `2026-12-21T${heure}:00Z`,
+    });
+    expect(modelesParRole([])).toEqual({ developpement: null, recette: null });
+    expect(
+      modelesParRole([
+        p("RECETTE", "modele-recette", "12:00"),
+        p("DEVELOPPEMENT", "modele-a", "10:00"),
+        p("CORRECTION", "modele-b", "13:00"),
+        p("RECETTE", null, "14:00"),
+      ]),
+    ).toEqual({ developpement: "modele-b", recette: "modele-recette" });
+  });
+
+  it("raconte la session laissée bloquée, sa reprise et le niveau accepté (D-P5-1, D-P5-4)", () => {
+    const boucle = { de: "BLOQUEE", vers: "BLOQUEE" };
+    expect(resumerEvenement("session.transition", boucle, "01")).toBe(
+      "Session 01 : laissée bloquée à la demande du porteur.",
+    );
+    expect(resumerEvenement("humain.session.reprise_demandee", {}, "01")).toBe(
+      "Session 01 : reprise demandée.",
+    );
+    for (const type of ["projet.niveau_inferieur_accepte", "humain.niveau_inferieur.revoque"]) {
+      expect(resumerEvenement(type, {}, null)).toMatch(/niveau inférieur/);
+    }
   });
 
   it("porte la consommation de l'événement", () => {

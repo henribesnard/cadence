@@ -69,6 +69,9 @@ export function versProjet(
     parallelisme_max: reglages?.parallelisme_max ?? 1,
     recettes_max: reglages?.recettes_max ?? 3,
     heure_recapitulatif: versHeure(reglages?.heure_recapitulatif),
+    niveau_inferieur: detail.niveau_inferieur
+      ? { le: detail.niveau_inferieur.le, par: detail.niveau_inferieur.par ?? null }
+      : null,
     specification: detail.specification ? versSpecification(detail.specification) : null,
   };
 }
@@ -103,6 +106,7 @@ export function versProjetResume(projet: S["ProjetLu"]): Projet {
   );
   // La liste ne publie pas la spécification : inconnue (et non « aucune »).
   delete resume.specification;
+  delete resume.niveau_inferieur;
   return resume;
 }
 
@@ -203,6 +207,7 @@ export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
     acces: passe.acces ?? null,
     consommation: versNombre(passe.consommation),
     unite_consommation: passe.unite_consommation ?? null,
+    abonnement: passe.abonnement,
     etat: passe.etat as Passe["etat"],
     debut: passe.debut ?? "",
     fin: passe.fin ?? null,
@@ -220,18 +225,44 @@ export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
   };
 }
 
-/** Total consommé par des passes d'abonnement, par unité (deux unités ne s'additionnent pas). */
+/**
+ * Total consommé par des passes d'abonnement, par unité (deux unités ne s'additionnent pas). Une
+ * passe d'abonnement close sans mesure ajoute une entrée « non mesurée » (`valeur: null`) : le
+ * total affiché ne passe pas pour complet (D-P5-2).
+ */
 export function totalConsommations(
-  passes: Pick<S["PasseLue"], "consommation" | "unite_consommation">[],
+  passes: Pick<S["PasseLue"], "consommation" | "unite_consommation" | "abonnement" | "fin">[],
 ): Consommation[] {
   const totaux = new Map<string | null, number>();
+  const sansMesure = passes.some(
+    (p) => p.abonnement && p.fin && versNombre(p.consommation) === null,
+  );
   for (const p of passes) {
     const valeur = versNombre(p.consommation);
     if (valeur === null) continue;
     const unite = p.unite_consommation ?? null;
     totaux.set(unite, (totaux.get(unite) ?? 0) + valeur);
   }
-  return [...totaux].map(([unite, valeur]) => ({ unite, valeur }));
+  const mesurees: Consommation[] = [...totaux].map(([unite, valeur]) => ({ unite, valeur }));
+  return sansMesure ? [...mesurees, { unite: null, valeur: null }] : mesurees;
+}
+
+/**
+ * Derniers modèles qui ont développé (ou corrigé) et recetté une session, d'après ses passes. Le
+ * coût d'une session couvre les deux : n'en montrer qu'un l'attribuerait au mauvais modèle (I13).
+ */
+export function modelesParRole(passes: Pick<Passe, "type" | "modele" | "debut">[]): {
+  developpement: string | null;
+  recette: string | null;
+} {
+  const dernier = (types: TypePasse[]) =>
+    passes
+      .filter((p) => types.includes(p.type) && p.modele)
+      .sort((a, b) => b.debut.localeCompare(a.debut))[0]?.modele ?? null;
+  return {
+    developpement: dernier(["DEVELOPPEMENT", "CORRECTION"]),
+    recette: dernier(["RECETTE"]),
+  };
 }
 
 export function versJalon(jalon: S["JalonLu"]): Jalon {
@@ -268,6 +299,7 @@ export function versSession(
     cout_eur: cout,
     consommations: totalConsommations(passes),
     maj_le: "",
+    laissee_bloquee: detail?.laissee_bloquee ?? false,
   };
 }
 
@@ -399,12 +431,23 @@ export function resumerEvenement(
     case "session.transition": {
       const de = libelleEtat(donnees.de);
       const vers = libelleEtat(donnees.vers);
+      if (donnees.de === "BLOQUEE" && donnees.vers === "BLOQUEE") {
+        return `${sur}laissée bloquée à la demande du porteur.`;
+      }
       return de && vers ? `${sur}${de} → ${vers}.` : `${sur}changement d'état.`;
     }
     case "session.fusionnee":
       return `${sur}PR fusionnée.`;
     case "session.dependantes_relachees":
       return `${sur}les sessions qui en dépendent peuvent démarrer.`;
+    case "session.reprise_demandee":
+      return `${sur}reprise demandée.`;
+    case "session.reprise_ignoree":
+      return `${sur}demande de reprise sans effet, la session n'attendait pas de reprise.`;
+    case "projet.niveau_inferieur_accepte":
+      return "Modèles de niveau inférieur acceptés pour tout le projet.";
+    case "niveau_inferieur.revoque":
+      return "Accord sur les modèles de niveau inférieur révoqué : les niveaux exigés s'appliquent de nouveau.";
     case "session.abandon_demande":
       return `${sur}abandon demandé.`;
     case "passe.lancee": {
@@ -630,7 +673,7 @@ export function versEvenement(
         : null,
     consommation:
       evenement.type === "passe.terminee" && typeof donnees.consommation === "string"
-        ? { valeur: versNombre(donnees.consommation) ?? 0, unite: texteOuNul(donnees.unite) }
+        ? { valeur: versNombre(donnees.consommation), unite: texteOuNul(donnees.unite) }
         : null,
     curseur: evenement.curseur,
   };

@@ -12,6 +12,7 @@ import { EcranSansProjet } from "@/ecrans/sans-projet";
 
 import { BarreLaterale } from "./barre-laterale";
 import { BarreSuperieure } from "./barre-superieure";
+import { AnnonceFinDeSession } from "./fin-de-session";
 import { PaletteCommandes } from "./palette-commandes";
 import { DialogueRaccourcis, FournisseurRaccourcis } from "./raccourcis";
 
@@ -110,6 +111,7 @@ export function Coquille() {
           <BarreLaterale replie={replie} onBasculer={basculer} />
           <div className="flex min-w-0 flex-1 flex-col">
             <BarreSuperieure />
+            {MODE_API ? <AnnonceFinDeSession /> : null}
             <main
               id="contenu"
               ref={contenu}

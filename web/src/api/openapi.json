@@ -793,6 +793,32 @@
             ],
             "title": "Expire Le"
           },
+          "fin_max_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fin de la session quelle que soit l'activité ; `null` si elle ne peut pas être prolongée.",
+            "title": "Fin Max Le"
+          },
+          "horloge": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heure du serveur : l'interface en déduit le temps restant, même si l'horloge du poste est décalée.",
+            "title": "Horloge"
+          },
           "login": {
             "anyOf": [
               {
@@ -1110,6 +1136,33 @@
         "title": "Moi",
         "type": "object"
       },
+      "NiveauInferieurAccepte": {
+        "description": "Décision du porteur : modèles de niveau inférieur admis pour tout le projet.",
+        "properties": {
+          "le": {
+            "format": "date-time",
+            "title": "Le",
+            "type": "string"
+          },
+          "par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par"
+          }
+        },
+        "required": [
+          "le",
+          "par"
+        ],
+        "title": "NiveauInferieurAccepte",
+        "type": "object"
+      },
       "NotificationsLues": {
         "properties": {
           "abonnements": {
@@ -1208,6 +1261,12 @@
       },
       "PasseDetail": {
         "properties": {
+          "abonnement": {
+            "default": false,
+            "description": "L'accès de la passe est un abonnement, pas une clé d'API.",
+            "title": "Abonnement",
+            "type": "boolean"
+          },
           "acces": {
             "anyOf": [
               {
@@ -1288,7 +1347,7 @@
                 "type": "null"
               }
             ],
-            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; `null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).",
             "title": "Consommation"
           },
           "cout_eur": {
@@ -1463,7 +1522,7 @@
                 "type": "null"
               }
             ],
-            "description": "Unité du quota de l'accès (ex. `usd_cli`).",
+            "description": "Unité de la consommation (ex. `usd_cli`, `jetons`).",
             "title": "Unite Consommation"
           },
           "verdict": {
@@ -1502,6 +1561,12 @@
       },
       "PasseLue": {
         "properties": {
+          "abonnement": {
+            "default": false,
+            "description": "L'accès de la passe est un abonnement, pas une clé d'API.",
+            "title": "Abonnement",
+            "type": "boolean"
+          },
           "acces": {
             "anyOf": [
               {
@@ -1548,7 +1613,7 @@
                 "type": "null"
               }
             ],
-            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+            "description": "Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; `null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).",
             "title": "Consommation"
           },
           "cout_eur": {
@@ -1642,7 +1707,7 @@
                 "type": "null"
               }
             ],
-            "description": "Unité du quota de l'accès (ex. `usd_cli`).",
+            "description": "Unité de la consommation (ex. `usd_cli`, `jetons`).",
             "title": "Unite Consommation"
           },
           "verdict": {
@@ -2042,6 +2107,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "niveau_inferieur": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NiveauInferieurAccepte"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Niveau de modèle inférieur accepté pour tout le projet, en réponse à l'escalade « Aucun modèle disponible » ; `null` si jamais accepté ou révoqué."
           },
           "nom": {
             "title": "Nom",
@@ -2517,6 +2593,12 @@
             },
             "title": "Jalons",
             "type": "array"
+          },
+          "laissee_bloquee": {
+            "default": false,
+            "description": "Le porteur a répondu « Laisser la session bloquée » : elle attend une reprise (`POST /sessions/{id}/reprendre`), pas une réponse.",
+            "title": "Laissee Bloquee",
+            "type": "boolean"
           },
           "modele_impose": {
             "anyOf": [
@@ -3303,6 +3385,28 @@
           }
         },
         "summary": "Utilisateur connecté",
+        "tags": [
+          "authentification"
+        ]
+      }
+    },
+    "/auth/prolonger": {
+      "post": {
+        "description": "Appelée par l'interface quand l'utilisateur agit (clic, frappe), jamais par ses\nrafraîchissements automatiques : un écran laissé ouvert expire. L'expiration est\nrepoussée sans dépasser la durée maximale comptée depuis la connexion.",
+        "operationId": "prolonger_auth_prolonger_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatConnexion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Prolonger la session de l'interface",
         "tags": [
           "authentification"
         ]
@@ -4728,6 +4832,43 @@
         ]
       }
     },
+    "/projets/{projet_id}/niveau-inferieur": {
+      "delete": {
+        "description": "Les niveaux exigés (`spec` § 3.5) valent de nouveau dès la prochaine passe ; une passe\nen cours se termine. Le choix du modèle relit ce réglage en base à chaque lancement.",
+        "operationId": "revoquer_niveau_inferieur_projets__projet_id__niveau_inferieur_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Révoquer le niveau de modèle inférieur accepté pour tout le projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
     "/projets/{projet_id}/pause": {
       "post": {
         "description": "Aucune nouvelle passe ne démarre ; les passes en cours se terminent (`spec` § 2.7).",
@@ -5365,6 +5506,50 @@
         "summary": "Imposer un modèle à une session",
         "tags": [
           "réglages"
+        ]
+      }
+    },
+    "/sessions/{session_id}/reprendre": {
+      "post": {
+        "description": "Session dont l'escalade a reçu la réponse « Laisser la session bloquée » : elle reprend\nlà où elle attendait (signal `reprise`). Bloquée par une escalade encore ouverte, elle\nattend sa réponse : 409.",
+        "operationId": "reprendre_sessions__session_id__reprendre_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionTransmise"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reprendre une session laissée bloquée",
+        "tags": [
+          "sessions"
         ]
       }
     },

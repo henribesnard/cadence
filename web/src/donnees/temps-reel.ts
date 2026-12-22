@@ -24,6 +24,7 @@ import { versEvenement } from "./conversion";
 import { MODE_API, URL_API } from "./mode";
 import { cles } from "./requetes";
 import { signalerInjoignable, signalerJoignable } from "./serveur";
+import { expirationConnue } from "./session-interface";
 import type { Evenement, Session } from "./types";
 
 /** Types d'événement du journal écoutés (le flux SSE les nomme ; `docs/adr/0014`). */
@@ -32,6 +33,7 @@ export const TYPES_TEMPS_REEL = [
   "session.fusionnee",
   "session.dependantes_relachees",
   "session.abandon_demande",
+  "session.reprise_ignoree",
   "passe.lancee",
   "passe.terminee",
   "passe.controles",
@@ -50,6 +52,8 @@ export const TYPES_TEMPS_REEL = [
   "projet.pause",
   "projet.reprise",
   "projet.arret_urgence",
+  "projet.niveau_inferieur_accepte",
+  "humain.niveau_inferieur.revoque",
   "humain.projet.pause",
   "humain.projet.reprise",
   "humain.projet.arret_urgence",
@@ -64,6 +68,7 @@ export const TYPES_TEMPS_REEL = [
   "humain.jalon.leve",
   "humain.escalade.reponse",
   "humain.session.abandon_demande",
+  "humain.session.reprise_demandee",
   "humain.specification.declaree",
   // Planification (session 22) : l'écran du plan suit le planificateur en direct (R1).
   "humain.planification.lancee",
@@ -138,7 +143,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [planCourant, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet.startsWith("modele.")) return plan;
-  if (sujet.startsWith("budget.") || sujet.startsWith("projet.") || sujet.startsWith("reglages.")) {
+  if (/^(budget|projet|reglages|niveau_inferieur)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages];
   }
   return [projet];
@@ -157,6 +162,8 @@ export function ajouterEvenement(client: QueryClient, projetId: string, brut: Ev
 }
 
 const DELAI_REGROUPEMENT_MS = 150;
+/** Avance du renouvellement du flux sur sa fermeture par le serveur. */
+const MARGE_FLUX_MS = 15_000;
 
 /**
  * Ouvre le flux du projet courant (mode API seulement) et le ferme au changement de projet.
@@ -201,6 +208,16 @@ export function useTempsReel(projetId: string | null): void {
         },
       },
     );
+    // Le serveur ferme le flux à l'expiration connue à son ouverture (ADR 0014). Si l'activité a
+    // prolongé la session depuis, le flux est rouvert juste avant : pas de coupure affichée.
+    const expiration = expirationConnue(client);
+    const avantFermeture = expiration === null ? 0 : expiration - Date.now() - MARGE_FLUX_MS;
+    const renouvellement =
+      expiration !== null && avantFermeture > 0
+        ? setTimeout(() => {
+            if ((expirationConnue(client) ?? 0) > expiration) setGeneration((g) => g + 1);
+          }, avantFermeture)
+        : undefined;
     let horsLigne = !onlineManager.isOnline();
     const desabonner = onlineManager.subscribe((enLigne) => {
       if (enLigne && horsLigne) setGeneration((g) => g + 1);
@@ -208,6 +225,7 @@ export function useTempsReel(projetId: string | null): void {
     });
     return () => {
       desabonner();
+      clearTimeout(renouvellement);
       fermer();
       if (minuterie !== null) clearTimeout(minuterie);
     };

@@ -128,6 +128,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/auth/prolonger": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Prolonger la session de l'interface
+     * @description Appelée par l'interface quand l'utilisateur agit (clic, frappe), jamais par ses
+     *     rafraîchissements automatiques : un écran laissé ouvert expire. L'expiration est
+     *     repoussée sans dépasser la durée maximale comptée depuis la connexion.
+     */
+    post: operations["prolonger_auth_prolonger_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/auth/second-facteur": {
     parameters: {
       query?: never;
@@ -528,6 +550,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/niveau-inferieur": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Révoquer le niveau de modèle inférieur accepté pour tout le projet
+     * @description Les niveaux exigés (`spec` § 3.5) valent de nouveau dès la prochaine passe ; une passe
+     *     en cours se termine. Le choix du modèle relit ce réglage en base à chaque lancement.
+     */
+    delete: operations["revoquer_niveau_inferieur_projets__projet_id__niveau_inferieur_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/pause": {
     parameters: {
       query?: never;
@@ -780,6 +823,28 @@ export interface paths {
      */
     put: operations["imposer_modele_sessions__session_id__modele_impose_put"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sessions/{session_id}/reprendre": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reprendre une session laissée bloquée
+     * @description Session dont l'escalade a reçu la réponse « Laisser la session bloquée » : elle reprend
+     *     là où elle attendait (signal `reprise`). Bloquée par une escalade encore ouverte, elle
+     *     attend sa réponse : 409.
+     */
+    post: operations["reprendre_sessions__session_id__reprendre_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1159,6 +1224,16 @@ export interface components {
       etape: "anonyme" | "second_facteur" | "connecte";
       /** Expire Le */
       expire_le?: string | null;
+      /**
+       * Fin Max Le
+       * @description Fin de la session quelle que soit l'activité ; `null` si elle ne peut pas être prolongée.
+       */
+      fin_max_le?: string | null;
+      /**
+       * Horloge
+       * @description Heure du serveur : l'interface en déduit le temps restant, même si l'horloge du poste est décalée.
+       */
+      horloge?: string | null;
       /** Login */
       login?: string | null;
       /** Second Facteur Configure */
@@ -1283,6 +1358,19 @@ export interface components {
       /** Role */
       role: string;
     };
+    /**
+     * NiveauInferieurAccepte
+     * @description Décision du porteur : modèles de niveau inférieur admis pour tout le projet.
+     */
+    NiveauInferieurAccepte: {
+      /**
+       * Le
+       * Format: date-time
+       */
+      le: string;
+      /** Par */
+      par: string | null;
+    };
     /** NotificationsLues */
     NotificationsLues: {
       /** Abonnements */
@@ -1315,6 +1403,12 @@ export interface components {
     /** PasseDetail */
     PasseDetail: {
       /**
+       * Abonnement
+       * @description L'accès de la passe est un abonnement, pas une clé d'API.
+       * @default false
+       */
+      abonnement: boolean;
+      /**
        * Acces
        * @description Nom de l'accès consommé par la passe.
        */
@@ -1339,7 +1433,7 @@ export interface components {
       } | null;
       /**
        * Consommation
-       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.
+       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; `null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).
        */
       consommation?: string | null;
       /** Cout Eur */
@@ -1390,13 +1484,19 @@ export interface components {
       type: string;
       /**
        * Unite Consommation
-       * @description Unité du quota de l'accès (ex. `usd_cli`).
+       * @description Unité de la consommation (ex. `usd_cli`, `jetons`).
        */
       unite_consommation?: string | null;
       verdict?: components["schemas"]["VerdictLu"] | null;
     };
     /** PasseLue */
     PasseLue: {
+      /**
+       * Abonnement
+       * @description L'accès de la passe est un abonnement, pas une clé d'API.
+       * @default false
+       */
+      abonnement: boolean;
       /**
        * Acces
        * @description Nom de l'accès consommé par la passe.
@@ -1414,7 +1514,7 @@ export interface components {
       agent_id?: string | null;
       /**
        * Consommation
-       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.
+       * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; `null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).
        */
       consommation?: string | null;
       /** Cout Eur */
@@ -1445,7 +1545,7 @@ export interface components {
       type: string;
       /**
        * Unite Consommation
-       * @description Unité du quota de l'accès (ex. `usd_cli`).
+       * @description Unité de la consommation (ex. `usd_cli`, `jetons`).
        */
       unite_consommation?: string | null;
       verdict?: components["schemas"]["VerdictLu"] | null;
@@ -1602,6 +1702,8 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /** @description Niveau de modèle inférieur accepté pour tout le projet, en réponse à l'escalade « Aucun modèle disponible » ; `null` si jamais accepté ou révoqué. */
+      niveau_inferieur?: components["schemas"]["NiveauInferieurAccepte"] | null;
       /** Nom */
       nom: string;
       /** Pause */
@@ -1781,6 +1883,12 @@ export interface components {
       id: string;
       /** Jalons */
       jalons: components["schemas"]["JalonLu"][];
+      /**
+       * Laissee Bloquee
+       * @description Le porteur a répondu « Laisser la session bloquée » : elle attend une reprise (`POST /sessions/{id}/reprendre`), pas une réponse.
+       * @default false
+       */
+      laissee_bloquee: boolean;
       /** Modele Impose */
       modele_impose?: string | null;
       /** Nb Recettes Refusees */
@@ -2165,6 +2273,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Moi"];
+        };
+      };
+    };
+  };
+  prolonger_auth_prolonger_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EtatConnexion"];
         };
       };
     };
@@ -2972,6 +3100,35 @@ export interface operations {
       };
     };
   };
+  revoquer_niveau_inferieur_projets__projet_id__niveau_inferieur_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   pause_projets__projet_id__pause_post: {
     parameters: {
       query?: never;
@@ -3396,6 +3553,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reprendre_sessions__session_id__reprendre_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionTransmise"];
         };
       };
       /** @description Validation Error */

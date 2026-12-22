@@ -2,12 +2,31 @@ import { describe, expect, it } from "vitest";
 
 import { MAINTENANT_FICTIF } from "@/donnees/horloge";
 
-import { formaterDuree, formaterEuros, formaterRelatif, pluriel, resumerVerdict } from "./format";
+import {
+  formaterConsommationCourte,
+  formaterDuree,
+  formaterEuros,
+  formaterRelatif,
+  pluriel,
+  resumerVerdict,
+} from "./format";
 
 describe("formaterEuros", () => {
   it("affiche le montant en euros, format français", () => {
     expect(formaterEuros(1234.5)).toBe("1 234,50 €");
     expect(formaterEuros(250, { arrondi: true })).toBe("250 €");
+  });
+});
+
+describe("consommation d'un abonnement", () => {
+  it.each([
+    [0.5, "usd_cli", "0,50 $ indicatifs"],
+    [2, "usd_cli", "2,00 $ indicatifs"],
+    [150320, "jetons", "150 320 jetons"],
+    [3, "requetes", "3 requêtes"],
+    [null, null, "non mesurée"],
+  ])("%s %s → %s", (valeur, unite, attendu) => {
+    expect(formaterConsommationCourte(valeur, unite).replace(/\s/g, " ")).toBe(attendu);
   });
 });
 

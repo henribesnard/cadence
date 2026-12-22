@@ -12,15 +12,19 @@ export function definirSurNonConnecte(action: SurNonConnecte | null): void {
   surNonConnecte = action;
 }
 
+/** Session de l'interface perdue : état de connexion oublié, retour à la connexion. */
+export function signalerNonConnecte(): void {
+  clientRequetes.removeQueries({ queryKey: ["auth"] });
+  surNonConnecte?.();
+}
+
 /** Client TanStack Query unique de l'application (cache, invalidation par le flux SSE). */
 export const clientRequetes = new QueryClient({
   queryCache: new QueryCache({
     onError: (erreur) => {
       // Maquettes : les erreurs simulées (`?erreur=1`) restent des erreurs d'écran.
       if (MODE_API && estInjoignable(erreur)) signalerInjoignable();
-      if (!estNonConnecte(erreur)) return;
-      clientRequetes.removeQueries({ queryKey: ["auth"] });
-      surNonConnecte?.();
+      if (estNonConnecte(erreur)) signalerNonConnecte();
     },
   }),
   mutationCache: new MutationCache({

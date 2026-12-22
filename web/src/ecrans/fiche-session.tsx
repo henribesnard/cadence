@@ -10,6 +10,7 @@ import {
   Hand,
   Info,
   Lock,
+  Play,
   RotateCcw,
   CircleSlash,
   Shuffle,
@@ -37,6 +38,7 @@ import {
 import { Button } from "@/composants/ui/button";
 import {
   useAbandonnerSession,
+  useReprendreSession,
   useAgents,
   useEscalades,
   useProjet,
@@ -203,6 +205,44 @@ function ActionAbandonner({
   );
 }
 
+/** Reprise d'une session que le porteur a laissée bloquée (D-P5-1). */
+function ActionReprendre({ numero }: { numero: string }) {
+  const reprendre = useReprendreSession();
+  return (
+    <div className="rounded-xl border border-etat-critique/40 bg-etat-critique-fond/60 p-4">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+        <p className="flex-1 text-sm">
+          <strong className="font-semibold">Vous avez laissé cette session bloquée.</strong> Aucune
+          passe ne démarre tant que vous ne la reprenez pas. À la reprise, Cadence relance
+          l&apos;étape en attente et choisit de nouveau un modèle.
+        </p>
+        <Button
+          disabled={reprendre.isPending || reprendre.isSuccess}
+          onClick={() => {
+            reprendre.mutate(numero);
+          }}
+        >
+          <Play aria-hidden="true" />
+          {reprendre.isPending ? "Reprise en cours…" : "Reprendre la session"}
+        </Button>
+      </div>
+      {reprendre.isSuccess ? (
+        <MessageAction
+          etat="succes"
+          texte={
+            reprendre.data.signal_transmis
+              ? "Reprise demandée : elle est consignée et appliquée par le pilotage."
+              : "Reprise consignée. Le pilotage du projet est à l'arrêt : il l'appliquera à son retour."
+          }
+        />
+      ) : null}
+      {reprendre.isError ? (
+        <MessageAction etat="erreur" texte={`Reprise refusée : ${reprendre.error.message}`} />
+      ) : null}
+    </div>
+  );
+}
+
 /** Contenu de la fiche, partagé par l'écran et le panneau latéral. */
 export function ContenuFicheSession({
   numero,
@@ -286,6 +326,7 @@ export function ContenuFicheSession({
       )}
 
       <BandeauEscalades filtre={(e) => e.session_numero === session.numero} />
+      {session.laissee_bloquee ? <ActionReprendre numero={session.numero} /> : null}
 
       <div className="rounded-xl border bg-card p-4 shadow-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -343,8 +384,9 @@ export function ContenuFicheSession({
                 </p>
               ) : null}
               <p className="mt-0.5 text-sm text-muted-foreground">
-                La session est bloquée : votre décision est attendue dans l&apos;escalade (accès à
-                ajouter, modèle à réintégrer, budget à relever ou niveau inférieur à accepter).
+                {session.laissee_bloquee
+                  ? "La session est bloquée, comme vous l'avez demandé : reprenez-la quand un modèle peut la mener."
+                  : "La session est bloquée : votre décision est attendue dans l'escalade (accès à ajouter, modèle à réintégrer, budget à relever ou niveau inférieur à accepter)."}
               </p>
             </>
           ) : modeleAffiche ? (
