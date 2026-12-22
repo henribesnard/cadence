@@ -127,8 +127,9 @@ class FausseIdentite:
 
     async def identite(self, request: Request) -> Identite:
         """`?login=x` (et `&id=n`, identifiant numérique ; par défaut dérivé du login)."""
-        if request.query_params.get("refus"):
-            raise IdentiteRefusee("connexion GitHub refusée (access_denied)")
+        if refus := request.query_params.get("refus"):
+            code = refus if refus in ("etat", "refus") else "github"
+            raise IdentiteRefusee("connexion GitHub refusée (access_denied)", code)
         login = request.query_params["login"]
         github_id = int(request.query_params.get("id") or identifiant_github(login))
         return Identite(login, github_id)

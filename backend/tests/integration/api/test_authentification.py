@@ -79,8 +79,15 @@ async def test_compte_hors_liste_blanche_refuse(
         ).status_code == 401
         refus = await client.get("/auth/rappel?refus=1")
         assert refus.headers["location"].endswith("/connexion?erreur=github")
+        # I2 : motif transmis à l'écran (état OAuth incohérent, autorisation refusée).
+        etat = await client.get("/auth/rappel?refus=etat")
+        assert etat.headers["location"].endswith("/connexion?erreur=etat")
+        refuse = await client.get("/auth/rappel?refus=refus")
+        assert refuse.headers["location"].endswith("/connexion?erreur=refus")
     assert await _audit(fabrique, organisation) == [
         ("intrus", "auth.connexion", "REFUSEE"),
+        ("inconnu", "auth.connexion", "REFUSEE"),
+        ("inconnu", "auth.connexion", "REFUSEE"),
         ("inconnu", "auth.connexion", "REFUSEE"),
     ]
 
@@ -120,9 +127,19 @@ async def test_code_faux_puis_blocage_apres_cinq_essais(
         await client.post("/auth/deconnexion")
         await client.get("/auth/rappel?login=porteur")
         faux = str((int(pyotp.TOTP(secret).now()) + 500_000) % 1_000_000).zfill(6)
+        restants, messages = [], []
         for _ in range(5):
             reponse = await client.post("/auth/second-facteur", json={"code": faux})
             assert reponse.status_code == 401
+            restants.append(reponse.headers["x-cadence-essais-restants"])
+            messages.append(reponse.json()["detail"])
+        # I4 : nombre d'essais restants, en en-tête et dans le message.
+        assert restants == ["4", "3", "2", "1", "0"]
+        assert messages[0] == "Code incorrect ou expiré. Il vous reste 4 essais sur quinze minutes."
+        assert messages[3] == "Code incorrect ou expiré. Il vous reste 1 essai sur quinze minutes."
+        assert messages[4] == (
+            "Code incorrect ou expiré. Plus aucun essai : réessayez dans quinze minutes."
+        )
         # Le bon code lui-même est refusé pendant quinze minutes, même après une reconnexion.
         await client.get("/auth/rappel?login=porteur")
         bon = pyotp.TOTP(secret).now()
