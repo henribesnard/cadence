@@ -553,6 +553,19 @@ def choisir_modele(
                 )
             )
             continue
+        if c.cout_attendu_eur == retenu.cout_attendu_eur:
+            # Même coût, niveau plus faible (l'ordre met le meilleur niveau d'abord) : pas
+            # « plus cher » (réserve R3 de la recette n° 2 de #35).
+            ecartes.append(
+                Ecart(
+                    c.modele,
+                    MotifEcart.MOINS_BON_NIVEAU,
+                    f"même coût attendu ({montant_fr(c.cout_attendu_eur)} par session "
+                    f"validée), niveau {c.niveau} < {retenu.niveau}",
+                    c.adaptateur,
+                )
+            )
+            continue
         ecartes.append(
             Ecart(
                 c.modele,
