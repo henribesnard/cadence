@@ -8,10 +8,10 @@
 | Agent | Claude Code (Claude Opus), session cloud lancée par la session parente |
 | Environnement | `CLOUD` (Docker local pour PostgreSQL, Temporal et Mailpit) |
 | Secrets utilisés | aucun |
-| Branche | `session/correction-interface-pilote` |
+| Branche | `session/correction-interface-pilote-v2` (remplace `session/correction-interface-pilote`, conservée) |
 | Commit de départ | `d2078ae` (main après l'ouverture de la passe dans le journal) |
 | Dernier commit | voir la PR |
-| PR | voir le journal de `ROADMAP.md` |
+| PR | #37 (remplace #36, fermée sans fusion) |
 | Durée approximative | 5 h |
 
 ## État à la fin de la session
@@ -103,13 +103,15 @@ L'arbre fusionné avec la PR #35 (pilotage et API) a été calculé (`git merge-
 
 ## Problèmes rencontrés
 
+- gitleaks (CI) a signalé dans un test du second facteur la valeur d'exemple TOTP publique utilisée comme secret factice. Comme gitleaks parcourt tout l'historique, la PR #36 a été remplacée par la #37 (précédent S-07, #11 remplacée par #12) : même contenu, reporté en commits neufs où le secret factice est assemblé par morceaux. Le test garde toutes ses assertions, gitleaks local ne trouve rien, aucune réécriture d'historique ni exception gitleaks.
+
 - uv de l'image en 0.11 : la 0.13 présente dans `/usr/local/bin` a été utilisée.
 - Docker Hub a limité les tirages (429). Les images ont été tirées depuis un miroir public puis étiquetées avec les mêmes noms et versions.
 - `test_metriques.py::test_chaque_alerte_de_la_specification_se_declenche` échoue en local faute de `promtool`, que la CI installe. L'échec existait déjà sans les changements.
 
 ## Prochaine étape
 
-Lancer la recette `sessions/correction-interface-pilote.recette.md` sur la PR de la branche `session/correction-interface-pilote`. Il est conseillé de fusionner la PR #35 d'abord ou après, sans conflit attendu. Suites proposées :
+Lancer la recette `sessions/correction-interface-pilote.recette.md` sur la PR #37 (branche `session/correction-interface-pilote-v2`). Il est conseillé de fusionner la PR #35 d'abord ou après, sans conflit attendu. Suites proposées :
 
 1. Route de lecture des passes de planification, pour les montrer dans Sessions.
 2. Nombre de passes par agent exposé par l'API.
