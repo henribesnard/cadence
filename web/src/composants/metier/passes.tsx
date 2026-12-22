@@ -216,7 +216,9 @@ export function FrisePasses({ passes, agents }: { passes: Passe[]; agents: Agent
               "absolute top-4 left-1.5 size-2.5 -translate-x-1/2 rounded-full ring-4 ring-background",
               p.etat === "EN_COURS"
                 ? "animate-pulsation-lente bg-etat-actif"
-                : p.verdict?.valeur === "REFUSEE" || p.etat === "ECHEC"
+                : p.verdict?.valeur === "REFUSEE" ||
+                    p.etat === "ECHEC" ||
+                    (p.motifs_rejet ?? []).length > 0
                   ? "bg-etat-alerte"
                   : "bg-etat-succes",
             )}
