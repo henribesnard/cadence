@@ -8,7 +8,12 @@ from enum import StrEnum
 
 import pytest
 
-from cadence.adaptateurs.interface import BesoinHumain, CompteRendu, ResultatPasse
+from cadence.adaptateurs.interface import (
+    BesoinHumain,
+    CompteRendu,
+    EssaiHorsChecklist,
+    ResultatPasse,
+)
 from cadence.controles.modele import BilanControles, NomControle, ResultatControle
 from cadence.domaine.etats.evenements import (
     DelaiDepasse,
@@ -20,6 +25,7 @@ from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.github.faux_depot import FaitsPasse
 from cadence.pilotage.regles import (
     MOTIF_COMPTE_RENDU_ABSENT,
+    MOTIF_RECETTE_SANS_ESSAIS,
     MOTIF_RECETTE_SANS_RAPPORT,
     MOTIF_RECETTE_SANS_VERDICT,
     branche_de_session,
@@ -32,6 +38,8 @@ from cadence.pilotage.regles import (
     id_projet,
     id_session,
     motifs_de_rejet,
+    risques_declares,
+    risques_non_eprouves,
 )
 from cadence.pilotage.types import Issue, IssuePasse
 
@@ -240,7 +248,13 @@ class TestRecetteVerifiee:
     BLOQUEE = CompteRendu(
         R, EtatCompteRendu.BLOQUEE, besoins_humains=(BesoinHumain("SECRET_OU_ACCES", "Clé ?"),)
     )
-    VALIDEE = CompteRendu(R, EtatCompteRendu.TERMINEE, verdict=Verdict.VALIDEE)
+    VALIDEE = CompteRendu(
+        R,
+        EtatCompteRendu.TERMINEE,
+        verdict=Verdict.VALIDEE,
+        essais=(EssaiHorsChecklist("fichier vide", "refusé"),),
+    )
+    FAITS = _faits(fichiers_passe=("rapports/01-x.recette.md",))
 
     def test_recette_bloquee_transmet_son_besoin(self) -> None:
         evenement = evenement_de_fin(_issue(self.BLOQUEE), "01", R, "r", ())
@@ -253,6 +267,45 @@ class TestRecetteVerifiee:
         evenement = evenement_de_fin(issue, "01", R, "r", ())
         assert evenement == PasseEchouee(MOTIF_RECETTE_SANS_RAPPORT)
         assert motifs_de_rejet(evenement, "01") == (MOTIF_RECETTE_SANS_RAPPORT,)
+
+    def test_verdict_favorable_sans_essai_hors_checklist_a_refaire(self) -> None:
+        """R3 de la recette S-26 : cinq recettes au vert, deux pertes de données manquées."""
+        for valeur in (Verdict.VALIDEE, Verdict.VALIDEE_AVEC_RESERVES):
+            sans = replace(self.VALIDEE, verdict=valeur, essais=())
+            evenement = evenement_de_fin(_issue(sans, self.FAITS), "01", R, "r", ())
+            assert evenement == PasseEchouee(MOTIF_RECETTE_SANS_ESSAIS)
+            assert motifs_de_rejet(evenement, "01") == (MOTIF_RECETTE_SANS_ESSAIS,)
+        # Recette partie avant la règle : son prompt ne la disait pas.
+        ancien = evenement_de_fin(_issue(sans, self.FAITS), "01", R, "r", (), essais_exiges=False)
+        assert isinstance(ancien, VerdictRendu)
+
+    def test_refus_sans_essai_reste_un_refus(self) -> None:
+        refus = replace(
+            self.VALIDEE, verdict=Verdict.REFUSEE, criteres_bloquants_en_echec=1, essais=()
+        )
+        assert isinstance(
+            evenement_de_fin(_issue(refus, self.FAITS), "01", R, "r", ()), VerdictRendu
+        )
+
+    def test_texte_d_un_essai_jamais_compare(self) -> None:
+        """Piège de D-P4-2 : formuler autrement, ou sans code de risque, ne rejette rien."""
+        libre = replace(
+            self.VALIDEE, essais=(EssaiHorsChecklist("J'ai tout débranché", "Ça tient"),)
+        )
+        assert isinstance(
+            evenement_de_fin(_issue(libre, self.FAITS), "01", R, "r", ()), VerdictRendu
+        )
+        assert risques_non_eprouves(("coupure", "accents"), libre) == ("coupure", "accents")
+        code = replace(self.VALIDEE, essais=(EssaiHorsChecklist("x", "y", "n2"),))
+        assert risques_non_eprouves(("coupure", "accents"), code) == ("coupure",)
+
+    def test_risques_declares_cumules_jusqu_a_un_nouveau_developpement(self) -> None:
+        dev = CompteRendu(D, EtatCompteRendu.TERMINEE, risques=("r1",), non_verifie=("v1", "r1"))
+        assert risques_declares(("ancien",), dev) == ("r1", "v1")
+        correction = CompteRendu(
+            TypePasse.CORRECTION, EtatCompteRendu.TERMINEE, risques=("r2", "v1")
+        )
+        assert risques_declares(("r1", "v1"), correction) == ("r1", "v1", "r2")
 
     def test_ancien_historique_inchange(self) -> None:
         bloquee = evenement_de_fin(_issue(self.BLOQUEE), "01", R, "r", (), recette_verifiee=False)

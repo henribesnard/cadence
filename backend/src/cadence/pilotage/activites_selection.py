@@ -37,7 +37,7 @@ from cadence.domaine.selection import (
     role_de,
     texte_aucun_candidat,
 )
-from cadence.persistance.modeles import Agent, Session
+from cadence.persistance.modeles import Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import (
@@ -127,9 +127,16 @@ class ActivitesSelection:
 
     async def _catalogue_et_session(
         self, demande: DemandeSelection
-    ) -> tuple[tuple[ModeleCatalogue, ...], int, str | None]:
+    ) -> tuple[tuple[ModeleCatalogue, ...], int, str | None, bool]:
         org = demande.organisation_id
         async with self.fabrique() as bd:
+            # Relu à chaque choix : une révocation dans Réglages vaut dès la passe suivante.
+            accepte_le = await bd.scalar(
+                select(Projet.niveau_inferieur_accepte_le).where(
+                    Projet.organisation_id == org, Projet.id == demande.projet_id
+                )
+            )
+            niveau_projet = accepte_le is not None
             session = await bd.scalar(
                 select(Session).where(
                     Session.organisation_id == org,
@@ -147,7 +154,7 @@ class ActivitesSelection:
                 )
                 impose = agent.modele if agent is not None else None
             if demande.adaptateur_projet == ADAPTATEUR_SIMULE:
-                return catalogue_simule(), complexite, impose
+                return catalogue_simule(), complexite, impose, niveau_projet
             # Catalogue réel : une ligne `simule` (jeu de démonstration) n'en fait pas partie.
             # Elle échapperait au contrôle d'accès et de budget (`ADAPTATEURS_SANS_ACCES`) et
             # écrirait dans un faux dépôt (R1 de la recette #34). Les agents simulés ne
@@ -157,7 +164,8 @@ class ActivitesSelection:
                 .where(Agent.organisation_id == org, Agent.adaptateur != ADAPTATEUR_SIMULE)
                 .order_by(Agent.modele)
             )
-            return tuple(entree_catalogue(a) for a in agents), complexite, impose
+            catalogue = tuple(entree_catalogue(a) for a in agents)
+            return catalogue, complexite, impose, niveau_projet
 
     @activity.defn(name="choisir_modele")
     async def choisir_modele(self, demande: DemandeSelection) -> ChoixModele:
@@ -179,7 +187,7 @@ class ActivitesSelection:
     ) -> ChoixModele:
         """Choix d'après un état du budget déjà lu (aussi utilisé par `etat_budget` pour le
         modèle prévu de chaque session, sans seconde lecture du budget)."""
-        catalogue, complexite, impose = await self._catalogue_et_session(demande)
+        catalogue, complexite, impose, niveau_projet = await self._catalogue_et_session(demande)
         contexte_session = demande.contexte
         demande_choix = DemandeChoix(
             role=role_de(demande.type_passe),
@@ -195,6 +203,7 @@ class ActivitesSelection:
             precedent=contexte_session.precedent,
             changer=contexte_session.changer,
             niveau_inferieur_accepte=contexte_session.niveau_inferieur_accepte,
+            niveau_inferieur_projet=niveau_projet,
         )
         contexte = ContexteBudget(
             acces=donnees.plafonds.acces,

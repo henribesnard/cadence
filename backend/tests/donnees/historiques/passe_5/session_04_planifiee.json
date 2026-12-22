@@ -1,0 +1,91 @@
+{
+  "events": [
+    {
+      "eventId": "1",
+      "eventTime": "2026-12-22T20:50:33.840Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "workflowExecutionStartedEventAttributes": {
+        "workflowType": {
+          "name": "SessionWorkflow"
+        },
+        "parentWorkflowNamespace": "default",
+        "parentWorkflowExecution": {
+          "workflowId": "projet-00000000-0000-7000-8000-000000000005",
+          "runId": "5b0487cc-d730-429e-be2c-6f6e21dcdb48"
+        },
+        "taskQueue": {
+          "name": "essai-pilotage-39a6c0eb60824e5899eef42c1f38486f",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "eyJwcm9qZXRfaWQiOiIwMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJvcmdhbmlzYXRpb25faWQiOiIwMWEyOWY4NS0yNzM4LTc0NWQtYjMzNC1iMGVlZmEzZjEwNTUiLCJudW1lcm8iOiIwNCIsIm5vbSI6IkV4cG9ydCIsImRlcG90IjoiZXhlbXBsZS9wcm9qZXQtam91ZXQiLCJhZGFwdGF0ZXVyIjoiY2F0YWxvZ3VlIiwicmVjZXR0ZXNfbWF4IjozLCJyZWdsYWdlcyI6eyJkdXJlZV9tYXhfcGFzc2UiOiJQVDNIIiwiaW50ZXJ2YWxsZV9zdWl2aSI6IlBUMTBNIiwiZmVuZXRyZV9zdWl2aSI6IlBUMFMiLCJiYXR0ZW1lbnRfbWF4IjoiUFQzMFMiLCJpbnRlcnZhbGxlX29yZG9ubmFuY2VtZW50IjoiUFQ1TSIsImludGVydmFsbGVfZnVzaW9uIjoiUFQ1TSIsImRlbGFpX2FsZXJ0ZV9mdXNpb24iOiJQVDFIIiwiaW50ZXJ2YWxsZV9jaSI6IlBUMU0iLCJhdHRlbnRlX2NpX21heCI6IlBUNDVNIiwiZGVtYXJyYWdlX2NpX21heCI6IlBUNU0iLCJoZXVyZV9yZWNhcGl0dWxhdGlmIjoiMDg6MDA6MDAiLCJmdXNlYXUiOiJFdXJvcGUvUGFyaXMiLCJkZWxhaV9tZXN1cmVfcGFzc2VyZWxsZSI6IlBUMjBTIn0sInByb2pldF93b3JrZmxvd19pZCI6InByb2pldC0wMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJldGF0IjoiUExBTklGSUVFIiwicmVjYXBpdHVsYXRpZl93b3JrZmxvd19pZCI6InJlY2FwaXR1bGF0aWYtMDAwMDAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDA1Iiwiem9uZXMiOlsic3JjL2V4cG9ydC8qKiJdfQ=="
+            }
+          ]
+        },
+        "workflowExecutionTimeout": "315360000s",
+        "workflowRunTimeout": "315360000s",
+        "workflowTaskTimeout": "10s",
+        "originalExecutionRunId": "402b3b73-adfc-4c75-8ddd-6b605862c53c",
+        "firstExecutionRunId": "402b3b73-adfc-4c75-8ddd-6b605862c53c",
+        "attempt": 1,
+        "firstWorkflowTaskBackoff": "0s",
+        "memo": {},
+        "header": {},
+        "rootWorkflowExecution": {
+          "workflowId": "projet-00000000-0000-7000-8000-000000000005",
+          "runId": "5b0487cc-d730-429e-be2c-6f6e21dcdb48"
+        },
+        "priority": {}
+      }
+    },
+    {
+      "eventId": "2",
+      "eventTime": "2026-12-22T20:50:33.840Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "essai-pilotage-39a6c0eb60824e5899eef42c1f38486f",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "3",
+      "eventTime": "2026-12-22T20:50:33.841Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "23205@vm",
+        "historySizeBytes": "1269"
+      }
+    },
+    {
+      "eventId": "4",
+      "eventTime": "2026-12-22T20:50:33.955Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "23205@vm",
+        "binaryChecksum": "6fd4455f17fbb887f4d683c0aebaf1be",
+        "sdkMetadata": {
+          "coreUsedFlags": [
+            4,
+            2,
+            1,
+            3
+          ],
+          "sdkName": "temporal-python",
+          "sdkVersion": "1.37.0"
+        },
+        "meteringMetadata": {}
+      }
+    }
+  ]
+}

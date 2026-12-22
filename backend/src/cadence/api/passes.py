@@ -14,6 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.schemas import PasseLue, VerdictLu
+from cadence.domaine.budgets import TypeAcces
+from cadence.domaine.selection import type_acces_de
 from cadence.persistance.modeles import Acces, Agent, Cout, Passe, Verdict
 
 
@@ -23,7 +25,7 @@ async def passes_lues[P: PasseLue](
     """Passes triées par numéro, avec verdict, adaptateur, accès et consommation."""
     ids = [p.id for p in passes]
     verdicts: dict[Any, Verdict] = {}
-    couts: dict[Any, tuple[Cout, str | None]] = {}
+    couts: dict[Any, tuple[Cout, str | None, str | None]] = {}
     if ids:
         verdicts = {
             v.passe_id: v
@@ -34,12 +36,12 @@ async def passes_lues[P: PasseLue](
             )
         }
         lignes = await bd.execute(
-            select(Cout, Acces.nom)
+            select(Cout, Acces.nom, Acces.type_acces)
             .outerjoin(Acces, Acces.id == Cout.acces_id)
             .where(Cout.organisation_id == organisation_id, Cout.passe_id.in_(ids))
             .order_by(Cout.id)
         )
-        couts = {cout.passe_id: (cout, nom) for cout, nom in lignes.tuples()}
+        couts = {cout.passe_id: (cout, nom, genre) for cout, nom, genre in lignes.tuples()}
     agent_ids = {p.agent_id for p in passes if p.agent_id is not None}
     adaptateurs: dict[Any, str] = {}
     if agent_ids:
@@ -50,6 +52,7 @@ async def passes_lues[P: PasseLue](
         )
         # Pas de `dict(resultat)` : un `Result` a une méthode `keys` (noms de colonnes).
         adaptateurs = {agent_id: adaptateur for agent_id, adaptateur in resultat.tuples()}
+    types: dict[Any, str | None] = {}
     lues: list[P] = []
     for passe in sorted(passes, key=lambda p: p.numero):
         lue = modele.model_validate(passe)
@@ -60,9 +63,13 @@ async def passes_lues[P: PasseLue](
             lue.motifs_rejet = [str(m) for m in motifs]
         lue.adaptateur = adaptateurs.get(passe.agent_id)
         if passe.id in couts:
-            cout, acces = couts[passe.id]
+            cout, acces, genre = couts[passe.id]
             lue.acces = acces
             lue.consommation = cout.quantite
             lue.unite_consommation = cout.unite
+            types[passe.id] = genre
+        # Accès retiré depuis, ou passe sans ligne de coût : l'adaptateur dit le type d'accès.
+        genre = types.get(passe.id) or type_acces_de(lue.adaptateur or "")
+        lue.abonnement = genre == TypeAcces.ABONNEMENT
         lues.append(lue)
     return lues

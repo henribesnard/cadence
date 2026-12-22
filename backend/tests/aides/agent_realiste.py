@@ -19,7 +19,13 @@ import re
 from dataclasses import replace
 from decimal import Decimal
 
-from cadence.adaptateurs.interface import CompteRendu, OrdreDePasse, PoigneePasse, ResultatPasse
+from cadence.adaptateurs.interface import (
+    CompteRendu,
+    EssaiHorsChecklist,
+    OrdreDePasse,
+    PoigneePasse,
+    ResultatPasse,
+)
 from cadence.adaptateurs.simule import (
     AdaptateurSimule,
     Comportement,
@@ -41,6 +47,8 @@ REFORMULATIONS = (
     "Je n'ai pas pu ouvrir le rapport JUnit publié par la CI.",
 )
 """… et dits autrement dans le corps de la PR, comme l'a fait l'agent réel."""
+
+RISQUE = "Le fichier est réécrit en entier : une coupure pendant l'écriture le perd."
 
 CONSOMMATION = (Decimal("0.7902"), "usd_cli")
 
@@ -64,11 +72,14 @@ class AgentRealiste(AdaptateurSimule):
         scenario: Scenario | None = None,
         nom: str = AdaptateurSimule.nom,
         sans_rapport: frozenset[tuple[str, int]] = frozenset(),
+        sans_essais: frozenset[tuple[str, int]] = frozenset(),
     ) -> None:
         super().__init__(depot, scenario)
         self.nom = nom
         self.sans_rapport = sans_rapport
         """Recettes (session, rang) dont le rapport n'est jamais poussé."""
+        self.sans_essais = sans_essais
+        """Recettes (session, rang) qui s'arrêtent à la checklist."""
 
     def partager_rangs(self, autre: "AgentRealiste") -> None:
         self._rangs = autre._rangs
@@ -133,7 +144,10 @@ class AgentRealiste(AdaptateurSimule):
             contenus={rapport: contenu_rapport(ordre.session_numero)},
         )
         depot.enregistrer_verdict(ordre.branche)
-        return self._resultat(passe, self._verdict(passe.comportement), (commit.sha,))
+        verdict = self._verdict(passe.comportement)
+        if (ordre.session_numero, passe.rang) in self.sans_essais:
+            verdict = replace(verdict, essais=())
+        return self._resultat(passe, verdict, (commit.sha,))
 
     @staticmethod
     def _compte_rendu(type_passe: TypePasse) -> CompteRendu:
@@ -142,6 +156,7 @@ class AgentRealiste(AdaptateurSimule):
             EtatCompteRendu.TERMINEE,
             criteres_atteints=("C1",),
             non_verifie=NON_VERIFIES,
+            risques=(RISQUE,),
         )
 
     @staticmethod
@@ -158,7 +173,16 @@ class AgentRealiste(AdaptateurSimule):
             else Verdict.VALIDEE,
             criteres_bloquants_en_echec=1 if refus else 0,
             reserves=("documentation à compléter",) if reserves else (),
+            # Dit avec ses mots, sans code de risque : une recette correcte reste acceptée.
+            essais=(EssaiHorsChecklist("J'ai coupé le programme en pleine écriture.", "OK"),),
         )
 
 
-__all__ = ["CONSOMMATION", "NON_VERIFIES", "REFORMULATIONS", "AgentRealiste", "rapport_du_prompt"]
+__all__ = [
+    "CONSOMMATION",
+    "NON_VERIFIES",
+    "REFORMULATIONS",
+    "RISQUE",
+    "AgentRealiste",
+    "rapport_du_prompt",
+]

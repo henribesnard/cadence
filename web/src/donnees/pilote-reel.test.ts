@@ -120,6 +120,7 @@ describe("I10 : adaptateur, modèle et accès", () => {
         dependances: [],
         jalons: [],
         passes: [],
+        laissee_bloquee: false,
         choix_modele: choix,
       },
       PROJET,

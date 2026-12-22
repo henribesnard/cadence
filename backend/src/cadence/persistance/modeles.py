@@ -173,6 +173,14 @@ class Projet(Base):
         server_default=text("'08:00'"),
         comment="Heure locale du récapitulatif quotidien (spec § 2.6, 2.7) ; session 13.",
     )
+    niveau_inferieur_accepte_le: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        comment="Le porteur accepte, pour tout le projet, un modèle de niveau inférieur "
+        "(spec § 3.5, point 5) ; nul si jamais accepté ou révoqué. ADR 0018 § 12.",
+    )
+    niveau_inferieur_accepte_par: Mapped[str | None] = mapped_column(
+        String(200), comment="Auteur de cette décision."
+    )
 
 
 class Specification(Base):

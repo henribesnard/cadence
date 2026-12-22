@@ -8,7 +8,8 @@ rendues par la table.
 Sources d'événements :
 
 - signaux : `dependances_evaluees` et `creneau_libre` (envoyés par `ProjetWorkflow`),
-  `reponse_humaine`, `abandon`, `blocage` (changement de spécification), `ci_changee` ;
+  `reponse_humaine`, `reprise` (session laissée bloquée), `niveau_projet_accepte`,
+  `abandon`, `blocage` (changement de spécification), `ci_changee` ;
 - fin d'une `PasseWorkflow` enfant, traduite en événement par `regles.evenement_de_fin`.
 
 Les événements sont traités un par un, dans l'ordre d'arrivée. Chaque transition est
@@ -30,7 +31,11 @@ from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import OrdreDePasse
-    from cadence.domaine.escalades import normaliser_options
+    from cadence.domaine.escalades import (
+        OPTION_LAISSER_BLOQUEE,
+        laisser_bloquee,
+        normaliser_options,
+    )
     from cadence.domaine.etats import (
         CategorieEscalade,
         Etat,
@@ -73,7 +78,11 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
     from cadence.domaine.etats.table import type_prochaine_passe
     from cadence.domaine.ordonnancement import est_reparation
-    from cadence.domaine.selection import niveau_inferieur_accepte
+    from cadence.domaine.selection import (
+        OPTION_NIVEAU_PROJET,
+        niveau_inferieur_accepte,
+        niveau_projet_accepte,
+    )
     from cadence.github.faits import FaitsFusion
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
@@ -86,6 +95,8 @@ with workflow.unsafe.imports_passed_through():
         id_escalade,
         id_passe,
         motifs_de_rejet,
+        risques_declares,
+        risques_non_eprouves,
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
@@ -111,6 +122,13 @@ with workflow.unsafe.imports_passed_through():
 PATCH_RECETTE_VERIFIEE = "session-recette-verifiee"
 PATCH_VERDICT_PERIME = "session-verdict-perime"
 PATCH_ALERTE_FUSION = "session-alerte-fusion"
+PATCH_LAISSER_BLOQUEE = "session-laisser-bloquee"
+"""Suffixé du rang de la réponse : une session qui avait déjà reçu cette réponse, et que
+l'ancien code avait reprise, applique la nouvelle règle à la suivante."""
+PATCH_ESSAIS_RECETTE = "session-essais-recette"
+"""Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
+cette consigne n'est pas jugée dessus."""
+PATCH_NIVEAU_PROJET = "session-niveau-projet"
 """Versions (`workflow.patched`), demandées seulement au moment où la nouvelle règle change
 une commande. Un identifiant demandé pendant un rejeu sans marqueur reste faux pour toute la
 vie du workflow : le demander d'avance priverait de la règle les sessions déjà en attente."""
@@ -125,6 +143,12 @@ class _Arrivee:
     passe: int | None = None
     """Numéro de la passe dont l'événement marque la fin (pour écarter un résultat périmé)."""
     donnees: dict[str, Any] = field(default_factory=dict)
+    decision: DecisionConsignee | None = None
+    """Réponse du porteur à une escalade, pour l'événement `ReponseHumaine`."""
+    a_partager: bool = False
+    """Répondue ici : une décision « pour tout le projet » est à transmettre aux autres."""
+    reprise: bool = False
+    """Reprise demandée par le porteur d'une session qu'il avait laissée bloquée."""
 
 
 @dataclass
@@ -134,6 +158,7 @@ class _PasseLancee:
     agent: str
     passe_id: Any
     handle: Any
+    essais_exiges: bool = False
 
 
 @workflow.defn(name="SessionWorkflow")
@@ -177,10 +202,17 @@ class SessionWorkflow:
         self._choix: ChoixModele | None = None
         """Choix fait pour le créneau en cours de traitement (lancement ou escalade)."""
         self._motifs_rejet: tuple[str, ...] = ()
+        self._risques: tuple[str, ...] = ()
+        """Risques déclarés par le développeur, à éprouver par la prochaine recette."""
         """Pourquoi la dernière passe a été rejetée : pour le journal, l'escalade et l'agent
         suivant (D-P4-3). Vidé par une passe conforme."""
         self._niveau_inferieur = False
         """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
+        self._escalade_niveau: Any = None
+        """Escalade « aucun modèle » que « pour tout le projet » résout aussi (D-P5-4)."""
+        self._nb_laissees = 0
+        self._laissee_bloquee = False
+        """Le porteur a choisi de la laisser bloquée : elle attend sa reprise (D-P5-1)."""
         self._attente_fusion: datetime | None = None
         """Début de l'attente de fusion en cours ; `None` hors attente."""
         self._attente_signalee = False
@@ -198,6 +230,9 @@ class SessionWorkflow:
     @workflow.signal(name="reponse_humaine")
     def reponse_humaine(self, decision: DecisionConsignee) -> None:
         """Réponse du porteur, déjà consignée par `EscaladeWorkflow` (RG-11)."""
+        self._recevoir(decision)
+
+    def _recevoir(self, decision: DecisionConsignee, a_partager: bool = True) -> None:
         self._decisions.append(decision)
         if niveau_inferieur_accepte(decision.texte):
             self._niveau_inferieur = True
@@ -206,8 +241,35 @@ class SessionWorkflow:
                 ReponseHumaine(decision_consignee=True),
                 decision.auteur,
                 donnees={"escalade": str(decision.escalade_id), "decision": decision.fichier},
+                decision=decision,
+                a_partager=a_partager,
             )
         )
+
+    @workflow.signal(name="reprise")
+    def reprise(self, auteur: str) -> None:
+        """Le porteur reprend une session qu'il avait laissée bloquée (action auditée)."""
+        self._file.append(
+            _Arrivee(
+                ReponseHumaine(decision_consignee=True),
+                auteur,
+                donnees={"reprise": True},
+                reprise=True,
+            )
+        )
+
+    @workflow.signal(name="niveau_projet_accepte")
+    async def niveau_projet_accepte(self, decision: DecisionConsignee) -> None:
+        """Le porteur a accepté, depuis une autre session, un niveau inférieur pour tout le
+        projet : la même question posée ici est sans objet et la session reprend."""
+        escalade = self._escalade_niveau
+        if self._session.etat is not Etat.BLOQUEE or escalade is None or escalade.done():
+            return
+        self._escalade_niveau = None
+        await escalade.signal(
+            "annuler", "sans objet : niveau inférieur accepté pour tout le projet"
+        )
+        self._recevoir(decision, a_partager=False)
 
     @workflow.signal(name="abandon")
     def abandon(self, auteur: str) -> None:
@@ -299,6 +361,13 @@ class SessionWorkflow:
                 {"passe": arrivee.passe, "evenement": en_json(evenement)},
             )
             return
+        if arrivee.reprise and not self._laissee_bloquee:
+            await self._journaliser("session.reprise_ignoree", arrivee.acteur)
+            return
+        if arrivee.decision is not None and self._a_laisser_bloquee(arrivee.decision):
+            evenement = ReponseHumaine(decision_consignee=True, laisser_bloquee=True)
+            # Ce n'est pas une consigne : elle ferait se déclarer bloqué l'agent suivant.
+            self._decisions.remove(arrivee.decision)
         avant = self._session
         if isinstance(evenement, CreneauLibre):
             self._plafond_passe = evenement.plafond_passe_eur
@@ -335,6 +404,7 @@ class SessionWorkflow:
             # GitHub a refusé la fusion : rien n'est fusionné, la transition n'a pas lieu.
             return
         self._session = resultat.session
+        self._laissee_bloquee = isinstance(evenement, ReponseHumaine) and evenement.laisser_bloquee
         passe_id = self._passe.passe_id if self._passe else None
         if isinstance(evenement, EVENEMENTS_FIN_DE_PASSE) and arrivee.passe is not None:
             self._passe = None
@@ -384,6 +454,28 @@ class SessionWorkflow:
         elif self._session.etat is not Etat.A_FUSIONNER:
             self._attente_fusion, self._attente_signalee = None, False
         await self._notifier()
+        if arrivee.decision is not None and arrivee.a_partager:
+            await self._partager_niveau_projet(arrivee.decision)
+
+    def _a_laisser_bloquee(self, decision: DecisionConsignee) -> bool:
+        if not laisser_bloquee(decision.texte):
+            return False
+        self._nb_laissees += 1
+        return workflow.patched(f"{PATCH_LAISSER_BLOQUEE}-{self._nb_laissees}")
+
+    async def _partager_niveau_projet(self, decision: DecisionConsignee) -> None:
+        """« Pour tout le projet » : les autres sessions bloquées par la même question
+        reprennent sans nouvelle réponse. Le réglage lui-même est en base (`projet`)."""
+        projet = self._entree.projet_workflow_id
+        if (
+            projet is None
+            or not niveau_projet_accepte(decision.texte)
+            or not workflow.patched(PATCH_NIVEAU_PROJET)
+        ):
+            return
+        await workflow.get_external_workflow_handle(projet).signal(
+            "niveau_projet_accepte", decision
+        )
 
     # --- Sélection du modèle (session 21) ----------------------------------------------
 
@@ -449,13 +541,15 @@ class SessionWorkflow:
         if texte is None:  # pragma: no cover (l'événement vient toujours d'un choix)
             await self._escalader(CategorieEscalade.TECHNIQUE, "aucun modèle disponible")
             return
-        await self._escalader(
+        handle = await self._escalader(
             texte.categorie,
             texte.question,
             texte.options,
             texte.recommandation,
             details=texte.contexte + self._details_dernier_rejet(),
         )
+        if any(o.startswith(OPTION_NIVEAU_PROJET) for o in texte.options):
+            self._escalade_niveau = handle
 
     def _details_dernier_rejet(self) -> str:
         if not self._motifs_rejet:
@@ -563,6 +657,8 @@ class SessionWorkflow:
             modele=agent,
             zones=entree.zones,
         )
+        recette = type_passe is TypePasse.RECETTE
+        essais_exiges = recette and workflow.patched(f"{PATCH_ESSAIS_RECETTE}-{self._nb_passes}")
         handle = await workflow.start_child_workflow(
             PasseWorkflow.run,
             EntreePasse(
@@ -577,6 +673,8 @@ class SessionWorkflow:
                 session_nom=entree.nom,
                 decisions=tuple(self._decisions),
                 motifs_precedents=self._motifs_rejet,
+                risques=self._risques if recette else (),
+                essais_exiges=essais_exiges,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -585,7 +683,7 @@ class SessionWorkflow:
             # close, clé révoquée). Réserve R1 de la recette S-19.
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
-        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle)
+        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle, essais_exiges)
         self._passe = passe
         self._passe_precedente_agent = agent
         self._taches.append(asyncio.create_task(self._attendre(passe)))
@@ -627,13 +725,19 @@ class SessionWorkflow:
             passe.agent,
             self._agents_ayant_touche,
         )
-        evenement = evenement_de_fin(*fin)
-        ancien = evenement_de_fin(*fin, recette_verifiee=False)
+        evenement = evenement_de_fin(*fin, essais_exiges=passe.essais_exiges)
+        ancien = evenement_de_fin(*fin, recette_verifiee=False, essais_exiges=passe.essais_exiges)
         # La version n'est demandée que si la règle change l'événement : un historique
         # antérieur garde le sien, et la même session appliquera la règle à sa suite.
         if evenement != ancien and not workflow.patched(PATCH_RECETTE_VERIFIEE):
             evenement = ancien
         self._motifs_rejet = motifs_de_rejet(evenement, self._entree.numero)
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat is not None else None
+        ignores: tuple[str, ...] = ()
+        if compte_rendu is not None and passe.type_passe is not TypePasse.RECETTE:
+            self._risques = risques_declares(self._risques, compte_rendu)
+        elif compte_rendu is not None and passe.essais_exiges:
+            ignores = risques_non_eprouves(self._risques, compte_rendu)
         if (
             passe.type_passe is TypePasse.RECETTE
             and issue.faits is not None
@@ -653,6 +757,7 @@ class SessionWorkflow:
                     "passe": passe.numero,
                     "type_passe": passe.type_passe.value,
                     **({"motifs_rejet": list(self._motifs_rejet)} if self._motifs_rejet else {}),
+                    **({"risques_non_eprouves": list(ignores)} if ignores else {}),
                 },
             )
         )
@@ -795,8 +900,9 @@ class SessionWorkflow:
         )
         if details:
             contexte += f"\n{details}"
+        reprise = "" if OPTION_LAISSER_BLOQUEE in options else ", qui la fait reprendre"
         bloque = bloque or (
-            f"La session {entree.numero} est bloquée jusqu'à votre réponse ; "
+            f"La session {entree.numero} est bloquée jusqu'à votre réponse{reprise} ; "
             "les autres sessions continuent."
             if bloquante
             else f"Rien n'est bloqué : la session {entree.numero} continue."
@@ -841,7 +947,14 @@ class SessionWorkflow:
             if besoin.categorie in CategorieEscalade.__members__
             else CategorieEscalade.DECISION_PRODUIT
         )
-        await self._escalader(categorie, besoin.question, besoin.options, besoin.recommandation)
+        await self._escalader(
+            categorie,
+            besoin.question,
+            besoin.options,
+            besoin.recommandation,
+            details="Options proposées par l'agent : votre réponse lui est transmise telle quelle "
+            "et la session reprend. L'Orchestrateur n'en exécute aucune lui-même.",
+        )
 
     async def _escalader_alerte_securite(self) -> None:
         """Escalade Sécurité d'un contrôle après passe (`spec` § 2.6, 3.7).

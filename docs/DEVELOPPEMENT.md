@@ -57,6 +57,30 @@ uv run pytest tests/unitaires/pilotage --no-cov   # règles pures, faux dépôt,
 - Chaque test du pilotage crée sa propre base, migrée puis supprimée.
 - `make worker` lance aussi les workflows de pilotage, avec l'agent simulé et un faux dépôt **en mémoire du processus** : ils sont perdus à l'arrêt du worker. Si l'App « Orchestrateur » est configurée (`CADENCE_GITHUB_ORCH_*`, voir [`GITHUB-APPS.md`](GITHUB-APPS.md)), les activités de dépôt, les webhooks et la réconciliation passent par GitHub (session 14, ADR 0012).
 
+### Reprendre un projet en attente
+
+Lire l'état d'abord, agir ensuite. Le nombre de workflows, d'escalades ou de passes en cours ne se déduit pas d'un rapport : le projet a pu avancer depuis. Depuis `backend/`, avant de lancer le nouveau worker :
+
+```bash
+T="docker compose -f ../infra/docker-compose.dev.yml exec -T"
+# Workflows en cours, et activités en attente d'un worker
+$T temporal temporal workflow list --query 'ExecutionStatus="Running"'
+$T temporal temporal task-queue describe --task-queue "${CADENCE_TEMPORAL_TASK_QUEUE:-cadence-pilotage}"
+# État des sessions, passes en cours, escalades ouvertes
+$T postgres psql -U cadence -d cadence \
+  -c "SELECT s.numero, s.etat, p.type AS passe, p.numero AS n, p.modele FROM session s LEFT JOIN passe p ON p.session_id = s.id AND p.etat = 'EN_COURS' ORDER BY s.numero" \
+  -c "SELECT s.numero, e.categorie, e.question FROM escalade e LEFT JOIN session s ON s.id = e.session_id WHERE e.etat = 'OUVERTE' ORDER BY e.cree_le"
+```
+
+| Ce qui est lu | Ce qu'il faut faire |
+| --- | --- |
+| Une passe `EN_COURS` et son `PasseWorkflow` | La laisser finir, ou relancer le worker : Temporal la reprend. Ne pas la terminer à la main |
+| Une escalade `OUVERTE` | Y répondre dans l'interface. La réponse vaut pour cette question, pas pour celle qu'un rapport annonçait |
+| Une session `BLOQUEE` sans escalade | Laissée bloquée par le porteur : « Reprendre la session » sur sa fiche |
+| Aucun workflow pour un projet en cours | S'arrêter et le signaler. Ne rien recréer |
+
+Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a changé, relancer l'API et le worker, et relire l'état avec les mêmes commandes.
+
 ## GitHub (session 14)
 
 ```bash

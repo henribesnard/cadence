@@ -349,9 +349,9 @@ def test_texte_escalade_100_pourcent_d_un_acces() -> None:
     assert "20,00\u00a0€ sur 20,00\u00a0€ (100\u202f%)" in texte.contexte
     assert "l'accès « mistral-studio »" in texte.bloque
     assert texte.options == (
-        "Relever la limite (20,00\u00a0€ aujourd'hui)",
+        "Relever la limite dans Réglages (20,00\u00a0€ aujourd'hui)",
         "Attendre la période suivante (le 01/01/2027)",
-        "Basculer sur un autre accès (vibe)",
+        "Basculer sur un autre accès (vibe) : automatique dès qu'un de ses modèles convient",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     )
     assert texte.recommandation == texte.options[1]
@@ -362,7 +362,7 @@ def test_texte_escalade_80_pourcent_du_total() -> None:
     franchi = seuils_franchis(liste, (D(80),))[0]
     texte = texte_escalade(franchi, liste, (), MAINTENANT, PARIS)
     assert texte.options == (
-        "Relever la limite (10,00\u00a0€ aujourd'hui)",
+        "Relever la limite dans Réglages (10,00\u00a0€ aujourd'hui)",
         "Ne rien changer pour l'instant",
     )
     assert texte.recommandation == "Ne rien changer pour l'instant"
@@ -376,7 +376,12 @@ def test_texte_escalade_quota_glissant() -> None:
     texte = texte_escalade(franchi, liste, plafonds.acces, MAINTENANT, PARIS)
     assert "3,00\u00a0requetes sur 3,00\u00a0requetes" in texte.contexte
     assert "Attendre que la fenêtre glissante libère du quota" in texte.options
-    assert "Basculer sur un autre accès (mistral-studio)" in texte.options
+    assert (
+        "Basculer sur un autre accès (mistral-studio) : automatique dès qu'un de ses modèles "
+        "convient"
+    ) in texte.options
+    # Aucun écran ne change la limite d'un quota d'abonnement : l'option n'est pas proposée.
+    assert not any("Relever" in o for o in texte.options)
 
 
 # --- Prochaine passe et ordonnancement ------------------------------------------------
@@ -540,7 +545,8 @@ def test_quota_epuise_une_seule_escalade_par_signalement() -> None:
     assert "signalé un quota épuisé" in texte.contexte
     assert texte.options == (
         "Attendre la reprise de l'abonnement (jusqu'au 2026-12-15T13:00Z, heure UTC)",
-        "Basculer sur un autre accès (mistral-studio)",
+        "Basculer sur un autre accès (mistral-studio) : automatique dès qu'un de ses modèles "
+        "convient",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     )
     assert texte.recommandation == texte.options[1]

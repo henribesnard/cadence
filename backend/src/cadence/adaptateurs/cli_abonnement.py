@@ -69,6 +69,9 @@ elle-même (`cost_usd` de Vibe, `total_cost_usd` de Claude Code). L'abonnement n
 facturé à l'usage ; c'est la seule mesure que les deux CLI rendent (quota déclaré par le
 porteur dans cette unité, `acces.quotas`)."""
 
+UNITE_JETONS = "jetons"
+"""Unité de repli quand la CLI ne connaît pas le prix du modèle : jetons lus et écrits."""
+
 MARGE_EXPORT = timedelta(minutes=5)
 """La CLI reçoit une limite de temps plus courte que la passe de cette marge : elle s'arrête
 et écrit sa sortie avant que `PasseWorkflow` n'annule la passe (RG-06)."""

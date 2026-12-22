@@ -142,7 +142,7 @@ async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
     assert journal.count("budget.seuil_franchi") == 2
     assert "budget.lancements_refuses" in journal
     assert escalades[1].options == [
-        "Relever la limite (0,20\u00a0€ aujourd'hui)",
+        "Relever la limite dans Réglages (0,20\u00a0€ aujourd'hui)",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     ]
     # Les escalades Budget ne suspendent pas le projet : la limite relevée suffit.
@@ -315,7 +315,10 @@ async def test_quota_d_abonnement_et_budget_en_euros_coexistent(
     assert [e.question.split(" du ")[0] for e in escalades] == ["80\u202f%", "100\u202f%"]
     escalade = escalades[1]
     assert "quota « requetes » de l'abonnement « vibe »" in escalade.question
-    assert "Basculer sur un autre accès (studio)" in escalade.options
+    assert (
+        "Basculer sur un autre accès (studio) : automatique dès qu'un de ses modèles convient"
+        in escalade.options
+    )
     assert (escalade.bloque or "").startswith(
         "Aucune nouvelle passe ne démarre sur l'accès « vibe »"
     )
@@ -480,6 +483,9 @@ async def test_quota_epuise_signale_par_la_cli_bloque_l_acces_jusqu_a_la_reprise
     [escalade] = escalades
     assert escalade.question == "Quota de l'abonnement « abonnement-cli » épuisé : que faire ?"
     assert escalade.options[0].startswith("Attendre la reprise de l'abonnement (jusqu'au ")
-    assert "Basculer sur un autre accès (studio)" in escalade.options
+    assert (
+        "Basculer sur un autre accès (studio) : automatique dès qu'un de ses modèles convient"
+        in escalade.options
+    )
     assert len(apres) > len(pendant)
     assert "budget.seuil_retabli" in types

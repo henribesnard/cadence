@@ -193,6 +193,24 @@ describe("CartePasse", () => {
     expect(screen.getByText("Recette refusée : 2 défauts bloquants")).toBeInTheDocument();
   });
 
+  it("dit « non mesurée » pour un abonnement sans mesure, « À mesurer » en cours (D-P5-2)", async () => {
+    const passe = {
+      ...jeu.passes.find((p) => p.session_numero === "08" && p.type === "RECETTE")!,
+      cout_eur: 0,
+      consommation: null,
+      abonnement: true,
+    };
+    await rendre(
+      <div data-testid="racine-test">
+        <CartePasse passe={passe} agent={undefined} />
+        <CartePasse passe={{ ...passe, id: "x", fin: null, etat: "EN_COURS" }} agent={undefined} />
+      </div>,
+    );
+    expect(screen.getByText("non mesurée")).toBeInTheDocument();
+    expect(screen.getByText("À mesurer")).toBeInTheDocument();
+    expect(screen.queryByText(/0,00/)).toBeNull();
+  });
+
   it("dit pourquoi une passe terminée a été rejetée (D-P4-3)", async () => {
     const passe = {
       ...jeu.passes.find((p) => p.session_numero === "08" && p.type === "DEVELOPPEMENT")!,
@@ -220,6 +238,23 @@ describe("Depense", () => {
     );
     expect(screen.getByTestId("racine-test")).toHaveTextContent(
       /^0,46\s\$ indicatifs \(abonnement\)$/,
+    );
+  });
+
+  it("écrit toujours deux décimales, « non mesurée » plutôt que 0 (I14, D-P5-2)", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <Depense
+          eur={0}
+          consommations={[
+            { valeur: 0.5, unite: "usd_cli" },
+            { valeur: null, unite: null },
+          ]}
+        />
+      </div>,
+    );
+    expect(screen.getByTestId("racine-test")).toHaveTextContent(
+      /^0,50\s\$ indicatifs \+ non mesurée/,
     );
   });
 

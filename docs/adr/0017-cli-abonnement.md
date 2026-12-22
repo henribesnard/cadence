@@ -79,11 +79,14 @@ claude -p --output-format json --permission-mode bypassPermissions
 
 - **Python dans l'image `claude_code`** (défaut D-P4-6 du pilote réel) : Python 3.12.16 et uv 0.13.13 sont repris de l'image Python épinglée de `passe-python`, par une étape de construction. L'agent lance ainsi les tests d'un projet Python avant de pousser. L'image `vibe` a déjà Python.
 - **Consommation** : seule mesure que rendent les deux CLI, le coût indicatif en dollars qu'elles calculent elles-mêmes (`cost_usd`, `total_cost_usd`), rapporté dans `ResultatPasse.quantite` avec l'unité `usd_cli` ; `cout_eur` reste 0 (abonnement, pas de facturation à l'usage). Le porteur déclare les quotas de l'accès dans cette unité (`acces.quotas`).
+- **Coût inconnu de Vibe** (D-P5-2 du pilote) : Vibe publie un coût de 0 quand le prix du modèle lui est inconnu, ce qui est le cas du modèle servi par l'abonnement. Un coût nul n'est donc plus une mesure : on retient le total de jetons de `usage` (unité `jetons`). Sans jetons non plus, la consommation est absente et l'interface dit « non mesurée », jamais 0. Un quota déclaré en `usd_cli` ne compte pas ces passes : déclarer le quota Vibe en `jetons`.
 - **Quota épuisé** : `ResultatPasse.quota_epuise` (`QuotaEpuise` : message, reprise facultative). La passe est en échec, sans relance. À sa clôture, l'événement `acces.quota_epuise` (accès, adaptateur, message, reprise) est écrit au journal.
 - **Budget** : `etat_budget` relit ces événements (45 jours) ; tant qu'un signalement n'est pas échu (reprise annoncée, sinon `DELAI_REPRISE_QUOTA` = 1 h, choix de Cadence), l'accès a une enveloppe atteinte `QUOTA_EPUISE` : aucune passe n'y démarre (RG-07), une seule escalade Budget par signalement (options : attendre la reprise, basculer sur un autre accès, ne rien changer), rétablie à l'échéance.
 - **Sélection** : `domaine.budgets.acces_epuises(enveloppes)` donne les accès à écarter ; la sélection automatique (session 21) s'en sert pour basculer.
 
 ### 6. Images de passe
+
+L'image `vibe` a aussi `uv` 0.13.13, comme `passe-python` et `passe-claude-code` : l'agent lance les tests d'un projet Python géré par `uv` (réserve R4 de la recette de #39). Aucune image n'a le client `gh` : les prompts décrivent l'ouverture de la PR avec `curl` et `python3` (D-P5-5).
 
 `infra/images/passe-vibe` (base Python 3.12 de `passe-python`, Vibe dans `/opt/vibe`, `requirements.txt` résolu pour `x86_64-manylinux_2_28` et installé par `pip --require-hashes --no-deps`) et `infra/images/passe-claude-code` (base Node.js 24 de `passe-node`, Claude Code dans `/opt/claude-code`). Le script commun `infra/images/commun/cadence-preparer-depot` (ordre, clone, branche) est partagé : contexte de construction `infra/images`. Sortie relue : `cadence:debut-agent`, `cadence:fin-agent <code>`, `cadence:sortie <base64>`, `cadence:export <base64>` (une ligne chacun, à la fin : la troncature des journaux du runner garde la fin).
 

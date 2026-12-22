@@ -21,9 +21,11 @@ from cadence.domaine.budgets import (
     TypeAcces,
     enveloppes,
 )
+from cadence.domaine.escalades import OPTION_LAISSER_BLOQUEE
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.domaine.selection import (
     OPTION_NIVEAU_INFERIEUR,
+    OPTION_NIVEAU_PROJET,
     AucunCandidat,
     Choix,
     ContexteBudget,
@@ -38,6 +40,7 @@ from cadence.domaine.selection import (
     niveau_evalue,
     niveau_inferieur_accepte,
     niveau_mesure,
+    niveau_projet_accepte,
     role_de,
     texte_aucun_candidat,
 )
@@ -685,3 +688,80 @@ def test_une_passe_sur_abonnement_a_zero_euro_ne_rend_pas_les_autres_plus_chers(
     assert choix.retenu.modele == "abo-a"
     assert {e.motif for e in choix.ecartes} == {MotifEcart.EGALITE}
     assert "Plus chers" not in choix.justification
+
+
+# --- Décision pour tout le projet (D-P5-4), options qui font ce qu'elles disent (D-P5-1) ---
+
+
+def test_accord_du_projet_leve_les_memes_conditions_que_celui_de_la_session() -> None:
+    faibles = (modele("fort", niveau=1), modele("autre", "fournisseur-b", niveau=1))
+    refus = choisir(dev(2), faibles)
+    assert isinstance(refus, AucunCandidat)  # aucun abaissement sans accord
+    session = choisir(dev(2, niveau_inferieur_accepte=True), faibles)
+    projet = choisir(dev(2, niveau_inferieur_projet=True), faibles)
+    assert isinstance(session, Choix) and isinstance(projet, Choix)
+    assert projet.retenu.modele == session.retenu.modele
+    assert "accepté par le porteur pour cette session" in session.justification
+    assert "accepté par le porteur pour tout le projet" in projet.justification
+    # RG-02 reste entière : un recetteur ne recette pas ce qu'il a développé.
+    recetteur = DemandeChoix(
+        role=Role.RECETTE,
+        complexite=2,
+        type_passe=TypePasse.RECETTE,
+        developpeurs=frozenset({"fort", "autre"}),
+        niveau_inferieur_projet=True,
+    )
+    assert isinstance(choisir(recetteur, faibles), AucunCandidat)
+
+
+def test_accord_du_projet_inutile_ne_change_ni_le_choix_ni_le_texte() -> None:
+    sans, avec = choisir(dev(2)), choisir(dev(2, niveau_inferieur_projet=True))
+    assert isinstance(sans, Choix) and isinstance(avec, Choix)
+    assert avec.retenu == sans.retenu and avec.justification == sans.justification
+
+
+def test_les_validations_ne_font_pas_monter_un_recetteur() -> None:
+    """Cinq « validée » ne prouvent pas qu'un recetteur est bon (D-P5-4)."""
+    reels = ResultatsReels(passes=20, premieres_recettes=20, validees=20)
+    assert niveau_mesure((), reels, Role.RECETTE) == 1
+    assert niveau_mesure((), reels, Role.DEVELOPPEMENT) == 2
+
+
+def test_escalade_garde_ses_options_de_decision_avec_tous_les_remedes() -> None:
+    """Budget, exclusion et accès manquant à la fois : quatre options au plus, « laisser »
+    jamais coupée, et chaque remède dit qu'il se fait avant la reprise."""
+    resultat = choisir(
+        dev(2),
+        (
+            modele("moyen", niveau=1),
+            modele("fort", exclu=True),
+            modele("orphelin"),
+            modele("autre", "fournisseur-b"),
+        ),
+        budget(signalements=(SignalementQuota("cle-b", MAINTENANT),)),
+    )
+    assert isinstance(resultat, AucunCandidat)
+    options = texte_aucun_candidat(resultat, "05").options
+    assert len(options) == 4
+    assert options[1].startswith(OPTION_NIVEAU_INFERIEUR)
+    assert options[2].startswith(OPTION_NIVEAU_PROJET)
+    assert options[3] == OPTION_LAISSER_BLOQUEE
+    for remede in ("Relever le budget", "clé d'API", "modèle exclu", "accès déclaré"):
+        assert remede in options[0]
+    assert options[0].endswith(", puis reprendre")
+
+
+@pytest.mark.parametrize(
+    ("decision", "projet", "session"),
+    [
+        (f"Option C : {OPTION_NIVEAU_PROJET} : révocable dans Réglages", True, False),
+        (f"Option B : {OPTION_NIVEAU_INFERIEUR} : fort", False, True),
+        (f"Option A : Autre — {OPTION_NIVEAU_PROJET}", False, False),
+        (OPTION_NIVEAU_PROJET, False, False),
+    ],
+)
+def test_portee_de_l_accord_lue_dans_la_seule_option(
+    decision: str, projet: bool, session: bool
+) -> None:
+    assert niveau_projet_accepte(decision) is projet
+    assert niveau_inferieur_accepte(decision) is session

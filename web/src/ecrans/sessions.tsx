@@ -7,7 +7,7 @@ import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etat
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
 import { DateRelative, Depense } from "@/composants/metier/valeurs";
-import { libelleAdaptateur } from "@/donnees/conversion";
+import { libelleAdaptateur, modelesParRole } from "@/donnees/conversion";
 import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
 import type { Passe, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
@@ -17,6 +17,46 @@ import { ContenuFicheSession } from "./fiche-session";
 
 /** Dernier choix sans candidat (`modele.aucun_candidat`, R8) : jamais un modèle précédent. */
 const AUCUN_MODELE = "Aucun modèle disponible";
+
+/** Modèles qui ont développé (ou corrigé) puis recetté la session : le coût les couvre tous
+ * (I13). */
+function ModelesParRole({ developpement, recette }: ReturnType<typeof modelesParRole>) {
+  const lignes = [
+    { role: "Dév.", complet: "Développement", modele: developpement },
+    { role: "Recette", complet: "Recette", modele: recette },
+  ].filter((l) => l.modele !== null);
+  return (
+    <dl className="text-xs">
+      {lignes.map((l) => (
+        <div key={l.role} className="flex min-w-0 gap-1.5" title={`${l.complet} : ${l.modele}`}>
+          <dt className="w-12 shrink-0 text-muted-foreground">
+            <span aria-hidden="true">{l.role}</span>
+            <span className="sr-only">{l.complet}</span>
+          </dt>
+          <dd className="min-w-0 truncate font-mono">{l.modele}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function CarteModeles({
+  modeles,
+  aucun,
+  defaut,
+}: {
+  modeles: ReturnType<typeof modelesParRole>;
+  aucun: boolean;
+  defaut: string;
+}) {
+  const connus = modeles.developpement !== null || modeles.recette !== null;
+  return (
+    <>
+      {connus ? <ModelesParRole {...modeles} /> : null}
+      {aucun || !connus ? <p className="truncate text-xs text-muted-foreground">{defaut}</p> : null}
+    </>
+  );
+}
 
 export function EcranSessions() {
   const { data: sessions, isError, refetch } = useSessions();
@@ -32,8 +72,9 @@ export function EcranSessions() {
     const actuelle = dernieres.get(p.session_numero);
     if (!actuelle || p.debut > actuelle.debut) dernieres.set(p.session_numero, p);
   }
-  // Modèle retenu (dernier `modele.choisi` publié par la fiche) ; à défaut, celui de la
-  // dernière passe.
+  const modelesDe = (s: Session) =>
+    modelesParRole(passes.filter((p) => p.session_numero === s.numero));
+  // Sans passe : modèle retenu (dernier `modele.choisi` publié par la fiche).
   const nomAgent = (s: Session) =>
     (s.modele_choisi?.aucun_candidat ? AUCUN_MODELE : null) ??
     s.modele_choisi?.modele ??
@@ -67,10 +108,10 @@ export function EcranSessions() {
       id: "nom",
       titre: "Session",
       rendu: (s) => (
-        <div className="max-w-[28rem] min-w-0">
-          <p className="truncate font-medium" title={s.nom}>
-            {s.nom}
-          </p>
+        // Le nom passe à la ligne : la colonne se resserre et les dernières restent visibles
+        // à 1 280 px (R3).
+        <div className="min-w-40 whitespace-normal">
+          <p className="font-medium break-words">{s.nom}</p>
           {s.phase ? <p className="truncate text-xs text-muted-foreground">{s.phase}</p> : null}
         </div>
       ),
@@ -85,27 +126,34 @@ export function EcranSessions() {
     {
       id: "modele",
       titre: "Modèle",
-      rendu: (s) => (
-        <div className="max-w-[16rem] min-w-0">
-          <p
-            className={cn(
-              "truncate text-xs",
-              s.modele_choisi?.aucun_candidat
-                ? "font-medium text-etat-critique-texte"
-                : "font-mono",
-            )}
-            title={nomAgent(s)}
-          >
-            {nomAgent(s)}
-          </p>
-          {detailAgent(s) ? (
-            <p className="truncate text-xs text-muted-foreground" title={detailAgent(s)}>
-              {detailAgent(s)}
-            </p>
-          ) : null}
-        </div>
-      ),
-      tri: nomAgent,
+      rendu: (s) => {
+        const { developpement, recette } = modelesDe(s);
+        const aucun = s.modele_choisi?.aucun_candidat === true;
+        return (
+          <div className="max-w-[17rem] min-w-0">
+            {developpement || recette ? (
+              <ModelesParRole developpement={developpement} recette={recette} />
+            ) : null}
+            {aucun || !(developpement || recette) ? (
+              <p
+                className={cn(
+                  "truncate text-xs",
+                  aucun ? "font-medium text-etat-critique-texte" : "font-mono",
+                )}
+                title={nomAgent(s)}
+              >
+                {nomAgent(s)}
+              </p>
+            ) : null}
+            {detailAgent(s) ? (
+              <p className="truncate text-xs text-muted-foreground" title={detailAgent(s)}>
+                {detailAgent(s)}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+      tri: (s) => modelesDe(s).developpement ?? nomAgent(s),
     },
     {
       id: "pr",
@@ -123,7 +171,7 @@ export function EcranSessions() {
       titre: "Coût",
       rendu: (s) => <Depense eur={s.cout_eur} consommations={s.consommations} />,
       tri: (s) => s.cout_eur,
-      className: "text-right",
+      className: "text-right whitespace-normal",
     },
     {
       id: "maj",
@@ -202,9 +250,14 @@ export function EcranSessions() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <BadgeEtat etat={s.etat} taille="sm" />
                 <span className="text-xs text-muted-foreground">
-                  {nomAgent(s)} · <Depense eur={s.cout_eur} consommations={s.consommations} />
+                  <Depense eur={s.cout_eur} consommations={s.consommations} />
                 </span>
               </div>
+              <CarteModeles
+                modeles={modelesDe(s)}
+                aucun={s.modele_choisi?.aucun_candidat === true}
+                defaut={nomAgent(s)}
+              />
             </div>
           )}
         />

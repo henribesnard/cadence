@@ -57,7 +57,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
     Verdict,
 )
-from cadence.domaine.etats.table import TABLE, appliquer
+from cadence.domaine.etats.table import TABLE, TRANSITION_LAISSEE_BLOQUEE, appliquer
 
 ESC_TECHNIQUE = CreerEscalade(
     CategorieEscalade.TECHNIQUE, "RG-06 : trois échecs techniques consécutifs"
@@ -491,6 +491,18 @@ CAS: list[Cas] = [
         lambda s: s.etat_avant_blocage is DEV,
     ),
     Cas(
+        "BLOQUEE/ReponseHumaine/laissee-bloquee",
+        _bloquee(REC, echecs_consecutifs=3, nb_recettes_refusees=1),
+        ReponseHumaine(True, laisser_bloquee=True),
+        Etat.BLOQUEE,
+        (),
+        lambda s: (
+            s.etat_avant_blocage is REC
+            and s.echecs_consecutifs == 3
+            and s.nb_recettes_refusees == 1
+        ),
+    ),
+    Cas(
         "BLOQUEE/ReponseHumaine/reprise-planifiee",
         _bloquee(Etat.PLANIFIEE),
         ReponseHumaine(True),
@@ -607,6 +619,20 @@ def test_reprise_d_une_mise_a_jour_relance_une_mise_a_jour() -> None:
     bloquee = _bloquee(DEV, echecs_consecutifs=3, derniere_passe=TypePasse.MISE_A_JOUR)
     reprise = appliquer(bloquee, ReponseHumaine(True)).session
     assert appliquer(reprise, creneau()).actions == (LancerPasse(TypePasse.MISE_A_JOUR),)
+
+
+@pytest.mark.parametrize("avant", [Etat.PLANIFIEE, Etat.PRETE, DEV, REC, COR, FUS])
+def test_session_laissee_bloquee_puis_reprise(avant: Etat) -> None:
+    """D-P5-1 : « Laisser la session bloquée » la laisse bloquée, sans rien perdre ; une
+    reprise ultérieure la ramène là où une réponse ordinaire l'aurait menée."""
+    bloquee = _bloquee(avant)
+    laissee = appliquer(bloquee, ReponseHumaine(True, laisser_bloquee=True))
+    assert laissee.session.etat is Etat.BLOQUEE and laissee.actions == ()
+    assert laissee.transition == TRANSITION_LAISSEE_BLOQUEE
+    assert (
+        appliquer(laissee.session, ReponseHumaine(True)).session
+        == appliquer(bloquee, ReponseHumaine(True)).session
+    )
 
 
 def test_blocage_d_une_session_deja_bloquee_est_interdit() -> None:

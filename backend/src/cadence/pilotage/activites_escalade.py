@@ -41,6 +41,7 @@ from cadence.domaine.notifications import (
     Abonnement,
     canaux_retenus,
 )
+from cadence.domaine.selection import niveau_projet_accepte
 from cadence.github.depot import Depot
 from cadence.github.journal import Verrou
 from cadence.notifications.canaux import Canal, Message
@@ -301,6 +302,27 @@ class ActivitesEscalade:
                     "commit": ecriture.fichier.commit,
                 },
             )
+            if niveau_projet_accepte(ecriture.reponse):
+                # Même transaction que la décision (RG-11) : le réglage n'existe que consigné.
+                await bd.execute(
+                    update(Projet)
+                    .where(Projet.id == e.projet_id, Projet.organisation_id == e.organisation_id)
+                    .values(
+                        niveau_inferieur_accepte_le=ecriture.horodatage,
+                        niveau_inferieur_accepte_par=ecriture.auteur,
+                    )
+                )
+                await _evenement(
+                    bd,
+                    uuid7_derive(ecriture.evenement_id, "niveau-projet"),
+                    e.organisation_id,
+                    e.projet_id,
+                    None,
+                    "projet.niveau_inferieur_accepte",
+                    ecriture.auteur,
+                    ecriture.horodatage,
+                    {"escalade": e.escalade_id, "fichier": ecriture.fichier.chemin},
+                )
 
     @activity.defn(name="annuler_escalade")
     async def annuler_escalade(self, annulation: AnnulationEscalade) -> None:

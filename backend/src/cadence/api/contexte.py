@@ -5,7 +5,8 @@ Session de l'interface (`spec` § 2.10, authentification forte) : un cookie sign
 l'heure d'expiration. Une requête n'est acceptée que si :
 
 1. la connexion GitHub **et** le second facteur ont réussi (`etape == "connecte"`) ;
-2. la session n'a pas expiré (durée courte, `CADENCE_API_DUREE_SESSION_MINUTES`) ;
+2. la session n'a pas expiré : `CADENCE_API_DUREE_SESSION_MINUTES` sans activité, et au plus
+   `CADENCE_API_DUREE_SESSION_MAX_MINUTES` depuis la connexion (ADR 0014 § 9) ;
 3. le compte est toujours dans la liste blanche (`utilisateur.actif`), relu à chaque requête :
    retirer un compte coupe ses sessions ouvertes.
 """
@@ -130,15 +131,49 @@ def session_valide(
     return SessionSignee(utilisateur_id, generation, expire)
 
 
-def ouvrir_session(donnees: dict[str, Any], utilisateur: Utilisateur, duree: int) -> int:
+def _limite(configuration: Configuration, debut: int, maintenant: int) -> int:
+    """Expiration d'une session active maintenant, bornée par sa durée maximale."""
+    return min(
+        maintenant + configuration.api_duree_session_minutes * 60,
+        debut + configuration.api_duree_session_max_minutes * 60,
+    )
+
+
+def fin_absolue(donnees: dict[str, Any], configuration: Configuration) -> int | None:
+    """Fin de la session quelle que soit l'activité ; `None` si elle ne se prolonge pas
+    (cookie d'avant cette règle, sans heure de connexion)."""
+    debut = donnees.get("debut")
+    if type(debut) is not int:
+        return None
+    return debut + configuration.api_duree_session_max_minutes * 60
+
+
+def prolonger_session(donnees: dict[str, Any], configuration: Configuration) -> int:
+    """Repousse l'expiration d'une session **déjà vérifiée** ; rend la nouvelle.
+
+    Écrire dans la session suffit : `SessionMiddleware` signe et renvoie alors le cookie.
+    """
+    expire, debut = int(donnees["expire"]), donnees.get("debut")
+    if type(debut) is int:
+        nouvelle = _limite(configuration, debut, int(time.time()))
+        if nouvelle > expire:
+            donnees["expire"] = expire = nouvelle
+    return expire
+
+
+def ouvrir_session(
+    donnees: dict[str, Any], utilisateur: Utilisateur, configuration: Configuration
+) -> int:
     """Remplace le contenu de la session par une session connectée ; rend son expiration."""
-    expire = int(time.time()) + duree
+    debut = int(time.time())
+    expire = _limite(configuration, debut, debut)
     donnees.clear()
     donnees.update(
         {
             "uid": str(utilisateur.id),
             "gen": utilisateur.generation_session,
             "etape": ETAPE_CONNECTE,
+            "debut": debut,
             "expire": expire,
         }
     )

@@ -87,6 +87,10 @@ export interface SourceDonnees {
   exporterJournal: (projetId: string, filtres: FiltresJournal) => Promise<ExportJournal>;
   /** Demande d'abandon d'une session (le pilotage décide et applique la transition). */
   abandonnerSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
+  /** Reprise d'une session que le porteur a laissée bloquée. */
+  reprendreSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
+  /** Révoque « niveau inférieur pour tout le projet » : effet dès la prochaine passe. */
+  revoquerNiveauInferieur: (projetId: string) => Promise<void>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
   /** Coût par session fusionnée et taux de validation en première recette par modèle. */
   lireIndicateurs: (projetId: string) => Promise<Indicateurs>;

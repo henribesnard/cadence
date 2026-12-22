@@ -264,9 +264,13 @@ def _decision_non_consignee(_s: Session, e: ReponseHumaine) -> bool:
     return not e.decision_consignee
 
 
+def _laissee_bloquee(_s: Session, e: ReponseHumaine) -> bool:
+    return e.decision_consignee and e.laisser_bloquee
+
+
 def _reprise(avant: Etat, plafond: bool | None = None, mise_a_jour: bool | None = None) -> Garde:
     def garde(s: Session, e: ReponseHumaine) -> bool:
-        if not e.decision_consignee or s.etat_avant_blocage is not avant:
+        if not e.decision_consignee or e.laisser_bloquee or s.etat_avant_blocage is not avant:
             return False
         if mise_a_jour is not None and (s.derniere_passe is TypePasse.MISE_A_JOUR) != mise_a_jour:
             return False
@@ -404,6 +408,10 @@ def _sorties_communes(source: Etat, passe_possible: bool) -> list[Transition]:
             )
     return lignes
 
+
+_SUFFIXE_LAISSEE = "laissee-bloquee"
+TRANSITION_LAISSEE_BLOQUEE = _nom(Etat.BLOQUEE, ReponseHumaine, _SUFFIXE_LAISSEE)
+"""Nom journalisé quand le porteur choisit de laisser une session bloquée (D-P5-1)."""
 
 _REPRISE = (Effet.RAZ_ECHECS, Effet.OUBLIER_BLOCAGE)
 
@@ -603,6 +611,8 @@ TABLE: tuple[Transition, ...] = (
         _BLO,
         (ConsignerDecision(),),
     ),
+    # Le porteur la laisse bloquée : l'état d'avant blocage est gardé pour une reprise ultérieure.
+    _t(_BLO, ReponseHumaine, _SUFFIXE_LAISSEE, _laissee_bloquee, _BLO),
     _t(_BLO, ReponseHumaine, "reprise-planifiee", _reprise(_P), _P, (), _REPRISE),
     _t(_BLO, ReponseHumaine, "reprise-prete", _reprise(_PR), _PR, (), _REPRISE),
     _t(

@@ -219,6 +219,16 @@ export function useAbandonnerSession() {
   });
 }
 
+/** Reprise d'une session laissée bloquée ; même circuit que l'abandon. */
+export function useReprendreSession() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (numero: string) => api.reprendreSession(projetId, numero),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["projets", projetId] }),
+  });
+}
+
 export function useCouts() {
   const { projetId } = useProjetCourant();
   return useQuery({

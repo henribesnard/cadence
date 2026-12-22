@@ -36,6 +36,7 @@ from cadence.adaptateurs.interface import (
     BesoinHumain,
     Capacites,
     CompteRendu,
+    EssaiHorsChecklist,
     EtatPasse,
     OrdreDePasse,
     PoigneePasse,
@@ -331,6 +332,7 @@ class AdaptateurSimule:
                 ordre.type_passe,
                 EtatCompteRendu.TERMINEE,
                 criteres_atteints=("C1",),
+                risques=("données simulées : aucun fichier réel relu",),
             ),
             (commit.sha,),
         )
@@ -402,6 +404,7 @@ class AdaptateurSimule:
                 verdict=verdict,
                 criteres_bloquants_en_echec=1 if refus else 0,
                 reserves=("réserve simulée : documentation à compléter",) if reserves else (),
+                essais=(EssaiHorsChecklist("entrée vide", "refusée avec un message clair"),),
             ),
             (commit.sha,),
         )

@@ -8,6 +8,7 @@ import pytest
 
 from cadence.domaine.escalades import (
     ECHEANCE_PAR_DEFAUT,
+    OPTION_LAISSER_BLOQUEE,
     REGLES,
     RELANCES,
     Effet,
@@ -17,6 +18,7 @@ from cadence.domaine.escalades import (
     Reponse,
     ReponseInvalide,
     chemin_decision,
+    laisser_bloquee,
     normaliser_options,
     options_lettrees,
     prochain_recapitulatif,
@@ -204,3 +206,18 @@ def test_prochain_recapitulatif_suit_le_changement_d_heure() -> None:
     assert prochain_recapitulatif(veille, time(8, 0), PARIS) == datetime(
         2026, 3, 29, 6, 0, tzinfo=UTC
     )  # 8 h à Paris (UTC+2)
+
+
+@pytest.mark.parametrize(
+    ("decision", "attendu"),
+    [
+        (f"Option D : {OPTION_LAISSER_BLOQUEE}", True),
+        (f"Option D : {OPTION_LAISSER_BLOQUEE} — jusqu'à lundi", True),
+        ("Option A : Ajouter une clé d'API, puis reprendre", False),
+        # Un commentaire libre n'est jamais interprété.
+        (f"Option A : Reprendre — {OPTION_LAISSER_BLOQUEE}", False),
+        (OPTION_LAISSER_BLOQUEE, False),
+    ],
+)
+def test_laisser_bloquee_lue_dans_la_seule_option(decision: str, attendu: bool) -> None:
+    assert laisser_bloquee(decision) is attendu

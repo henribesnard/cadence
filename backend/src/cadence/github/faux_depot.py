@@ -391,7 +391,10 @@ class DepotSimule:
         cible = self.depot.creer_branche(branche)
         if cible.pr_numero is None or self.depot.publication_refusee:
             return ()
-        cible.listes_publiees[passe_id] = elements
+        # Comme le client réel : ce que la PR liste déjà à l'identique n'est pas répété.
+        a_publier = tuple(e for e in elements if e not in cible.non_verifies_pr)
+        if a_publier:
+            cible.listes_publiees[passe_id] = a_publier
         return elements
 
     async def lister_dossier_main(self, dossier: str) -> tuple[str, ...]:

@@ -629,6 +629,41 @@ async def test_non_verifies_publies_puis_relus_sans_doublon(banc: Banc) -> None:
     assert len(banc.serveur.issues[numero].commentaires) == 2
 
 
+def _corps_pr(banc: Banc, *puces: str) -> None:
+    liste = "\n".join(f"- {p}" for p in puces)
+    next(iter(banc.serveur.prs.values())).corps = f"## Non vérifié\n\n{liste}\n"
+
+
+async def test_non_verifies_deja_listes_a_l_identique_non_repetes(banc: Banc) -> None:
+    """D-P5-3 : pas de doublon ; RG-10 reste entière, chaque élément est lu dans la PR."""
+    numero = banc.session_prete()
+    _corps_pr(banc, ELEMENTS[0], f"[ ] {ELEMENTS[1]}")
+    assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS) == ELEMENTS
+    assert banc.serveur.issues[numero].commentaires == []
+
+
+async def test_non_verifies_reformules_ou_manquants_publies(banc: Banc) -> None:
+    """Un élément absent ou reformulé est publié, et lui seul ; relancée, l'activité ne
+    change plus rien."""
+    numero = banc.session_prete()
+    _corps_pr(banc, ELEMENTS[0], "Droits du volume réel")
+    for _ in range(2):
+        lus = await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS)
+        assert set(lus) == set(ELEMENTS)
+        [commentaire] = banc.serveur.issues[numero].commentaires
+        assert ELEMENTS[1] in commentaire["body"] and ELEMENTS[0] not in commentaire["body"]
+    # Publication refusée : seul l'élément du corps compte, la règle échoue pour l'autre.
+    banc.serveur.refus_commentaires = (403, {})
+    assert await banc.depot.publier_non_verifies(B, uuid.uuid4(), ELEMENTS) == ELEMENTS[:1]
+
+
+async def test_non_verifies_cites_hors_de_leur_section_sont_publies(banc: Banc) -> None:
+    numero = banc.session_prete()
+    next(iter(banc.serveur.prs.values())).corps = f"## Vérifié\n\n- {ELEMENTS[0]}\n"
+    assert await banc.depot.publier_non_verifies(B, PASSE, ELEMENTS[:1]) == ELEMENTS[:1]
+    assert len(banc.serveur.issues[numero].commentaires) == 1
+
+
 async def test_non_verifies_marque_imitee_par_l_agent_ignoree(banc: Banc) -> None:
     numero = banc.session_prete()
     imitation = f"<!-- cadence:non-verifies:{PASSE} -->\n- Rendu sous Windows"

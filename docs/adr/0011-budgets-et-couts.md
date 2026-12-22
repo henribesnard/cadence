@@ -78,7 +78,7 @@ Le coût courant vient de la capacité facultative `MesureCoutCourant` d'un adap
 ## Limites connues
 
 - La consommation d'un **quota** n'est pas estimée avant lancement : deux passes lancées dans le même tour sur un abonnement presque épuisé peuvent le dépasser. Seule la règle des 100 % s'applique.
-- « Basculer sur un autre accès » est proposé et consigné, mais le choix d'un autre modèle revient à la sélection automatique (session 21).
+- « Basculer sur un autre accès » est proposé et consigné, mais le choix d'un autre modèle revient à la sélection automatique (session 21). Le texte de l'option le dit depuis la passe 5 du pilote (D-P5-1) : la bascule est automatique dès qu'un modèle de l'autre accès convient, la réponse ne la déclenche pas.
 
 ## Non vérifié
 

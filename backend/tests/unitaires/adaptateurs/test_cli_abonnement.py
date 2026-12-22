@@ -281,6 +281,32 @@ def test_vibe_fini_textes_et_consommation() -> None:
     assert "finished" in sortie.bilan and "150 jetons" in sortie.bilan
 
 
+def test_vibe_cout_inconnu_consommation_en_jetons() -> None:
+    """D-P5-2 : 0,0 $ veut dire « prix inconnu » ; Vibe publie alors les jetons."""
+    sortie = lire_vibe(lire_marqueurs(sortie_vibe([BLOC], export_vibe(cost_usd=0.0))))
+    assert (sortie.quantite, sortie.unite) == (Decimal(150), "jetons")
+
+
+@pytest.mark.parametrize(
+    "autres",
+    [
+        {"cost_usd": 0.0, "usage": {}},
+        {"cost_usd": None, "usage": None},
+        # Des appels de modèle sans jeton rapporté : Vibe ne les a pas comptés.
+        {"cost_usd": 0.0, "usage": {"total_tokens": 0}},
+    ],
+)
+def test_vibe_consommation_non_mesuree_jamais_zero(autres: dict[str, Any]) -> None:
+    sortie = lire_vibe(lire_marqueurs(sortie_vibe([BLOC], export_vibe(**autres))))
+    assert sortie.quantite is None and sortie.unite is None
+
+
+def test_vibe_sans_appel_de_modele_zero_jeton() -> None:
+    export = export_vibe("cancelled", cost_usd=0.0, usage={"total_tokens": 0}, steps=0)
+    sortie = lire_vibe(lire_marqueurs(sortie_vibe([], export, 1)))
+    assert (sortie.quantite, sortie.unite) == (Decimal(0), "jetons")
+
+
 def test_vibe_textes_depuis_la_sortie_complete() -> None:
     messages = [
         {"role": "user", "content": [{"type": "text", "text": "ordre"}]},

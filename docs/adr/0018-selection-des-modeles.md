@@ -37,12 +37,12 @@ Le taux d'un modèle jamais mesuré vaut 0,5 par défaut. Ce réglage prudent es
 ### 2. Niveau mesuré et montée en gamme
 
 - **Niveau évalué** : c'est la plus haute complexité dont toutes les sessions de référence du rôle sont réussies, ainsi que celles de complexité inférieure, format du compte rendu compris. Sans évaluation, le niveau vaut 1. Un modèle jamais évalué n'obtient donc que des sessions de complexité 1 (critère testé).
-- **Mise à jour continue** : à partir de 5 passes réelles, le niveau perd un cran dans deux cas. Soit plus de 30 % des passes sont des échecs techniques ou des comptes rendus invalides. Soit le taux de validation en première recette est sous 40 %. Le niveau gagne un cran si ce taux atteint 80 %. Il reste borné entre 1 et 3. `SessionWorkflow` relance ce calcul (activité `actualiser_niveaux`) après chaque verdict de recette.
+- **Mise à jour continue** : à partir de 5 passes réelles, le niveau perd un cran dans deux cas. Soit plus de 30 % des passes sont des échecs techniques ou des comptes rendus invalides. Soit le taux de validation en première recette est sous 40 %. Le niveau gagne un cran si ce taux atteint 80 %. Il reste borné entre 1 et 3. **En recette, le niveau ne monte plus par les résultats réels** (§ 12). `SessionWorkflow` relance ce calcul (activité `actualiser_niveaux`) après chaque verdict de recette.
 - **Complexité effective** : la complexité du plan gagne un cran par recette refusée et un cran par série de deux échecs techniques. Elle est plafonnée à 3.
 
 La planification n'a pas de session de référence propre : son niveau est celui du développement.
 
-**Limite du jeu de référence actuel (S-18).** Les sept sessions de référence vont jusqu'à la complexité 2 en développement (R07) et 1 en recette (R04, R05). L'évaluation seule donne donc au plus le niveau 2 en développement et 1 en recette. Seuls les résultats réels permettent ensuite de monter d'un cran. En attendant des références de complexité 2 et 3 pour chaque rôle (suite proposée), une session de complexité 3, ou une recette de complexité 2, n'a de candidat que par un modèle imposé ou après de bons résultats réels. Sinon, l'escalade propose d'accepter un niveau inférieur.
+**Limite du jeu de référence actuel (S-18).** Les sept sessions de référence vont jusqu'à la complexité 2 en développement (R07) et 1 en recette (R04, R05). L'évaluation seule donne donc au plus le niveau 2 en développement et 1 en recette. Seuls les résultats réels permettent ensuite de monter d'un cran, en développement seulement (§ 12). En attendant des références de complexité 2 et 3 pour chaque rôle (suite proposée), une session de complexité 3, ou une recette de complexité 2, n'a de candidat que par un modèle imposé ou après de bons résultats réels. Sinon, l'escalade propose d'accepter un niveau inférieur.
 
 ### 3. Aucun candidat : événement `AucunModele` dans la machine à états
 
@@ -52,12 +52,12 @@ Sans candidat, l'événement devient `AucunModele`. La table fait alors passer l
 
 - relever le budget ;
 - ajouter une clé ou un abonnement ;
-- accepter un niveau inférieur, avec les modèles concernés ;
+- accepter un niveau inférieur, avec les modèles concernés, pour cette session ou pour tout le projet (§ 12) ;
 - réintégrer un modèle exclu ;
 - rattacher un modèle à un accès ;
 - laisser la session bloquée.
 
-La réponse du porteur reprend la session là où elle attendait, par les transitions de reprise existantes.
+La réponse du porteur reprend la session là où elle attendait, par les transitions de reprise existantes. Exception : « Laisser la session bloquée » ne la reprend pas (§ 13).
 
 Avec un seul modèle disponible, le changement d'agent exigé par RG-06 après deux échecs techniques n'a pas de candidat. La session est alors bloquée dès le deuxième échec, plutôt que relancée sur le même modèle.
 
@@ -134,9 +134,26 @@ La spécification (§ 3.5, points 3 à 5) n'est pas modifiée : un modèle jamai
 
 **À prévoir avec un catalogue jamais évalué** : dès que le modèle développeur atteint le niveau 2 par ses résultats réels, aucun autre modèle n'a le niveau de recette exigé, et chaque recette suivante demande cette option. Évaluer les modèles, ou imposer un modèle, évite la question.
 
+*La décision unique pour le projet (§ 12) répond depuis à ce constat.*
+
 ### 11. Passes d'abonnement à 0 € — D-P3-2 en développement et en recette
 
 Une passe d'abonnement est enregistrée à 0 €. La médiane de l'historique valait donc 0 € pour le modèle qui avait déjà servi, et le défaut de la grille pour les autres abonnements : ils étaient dits « plus chers », et le premier modèle utilisé était toujours reconduit. Pour un accès `abonnement`, une passe à 0 € n'est plus prise pour une mesure : l'estimation garde le défaut de la grille. Des abonnements de même niveau et de même taux de validation sont alors à égalité (motif `EGALITE`).
+
+### 12. Une seule décision de niveau pour tout le projet — D-P5-4
+
+Constat de la passe 5 du pilote : avec un catalogue jamais évalué, le porteur a dû accepter un niveau inférieur session après session.
+
+- **Option.** L'escalade « Aucun modèle disponible » propose aussi « Accepter un modèle de niveau inférieur pour tout le projet ». C'est toujours le porteur qui décide : aucun abaissement automatique n'est introduit (§ 3.5 inchangé).
+- **Effet.** L'accord est enregistré sur le projet (`niveau_inferieur_accepte_le`, `niveau_inferieur_accepte_par`), dans la transaction qui consigne la décision (RG-11), avec l'événement `projet.niveau_inferieur_accepte`. `choisir_modele` le relit en base à chaque choix. Il lève les seules conditions de niveau, comme l'accord d'une session (§ 10) ; RG-02, RG-06, exclusions, accès, contexte, budget et quotas restent entiers. La justification de chaque choix abaissé dit que l'accord vaut pour tout le projet.
+- **Sessions déjà bloquées.** `ProjetWorkflow` transmet l'accord (signal `niveau_projet_accepte`) aux sessions arrêtées par la même question : leur escalade est annulée et elles reprennent. Sans cela, trois sessions parallèles demanderaient trois réponses. Le chemin est protégé par `workflow.patched`.
+- **Révocation.** Réglages montre l'accord, sa date et son auteur, et le révoque (`DELETE /projets/{id}/niveau-inferieur`, tracé). La révocation vaut dès le choix suivant ; une passe en cours va à son terme. Un accord donné pour une session reste acquis à cette session.
+
+**Montée du niveau de recette : retirée, pas remplacée.** Le niveau gagnait un cran quand 80 % des premières recettes rendaient « validée ». Pour un développeur, ce taux mesure son travail, jugé par un autre. Pour un recetteur, il mesure sa propre indulgence : un recetteur qui valide tout montait de niveau. Aucune donnée enregistrée ne dit aujourd'hui qu'un verdict était juste (défaut manqué constaté après fusion, contre-recette). Le niveau de recette ne monte donc que par l'évaluation sur les sessions de référence. Les règles de baisse sont inchangées : échecs techniques, comptes rendus invalides, et taux de « validée » sous 40 %. Cette dernière a le défaut symétrique (un recetteur exigeant peut perdre un cran) ; elle ne fait que rendre la règle plus stricte, et reste à revoir avec la montée. Une montée fiable demande de confronter les verdicts à une vérité connue : suite proposée. Les cinq recettes de Vibe du pilote réel, sans réserve mais qui ont manqué deux pertes de données (P1 et P2 de `rapports/26-pilote-reel.recette.md`), le montrent : l'ancienne règle les aurait comptées comme cinq réussites. Elles ne justifient pas de relever son niveau, et P1 et P2 feraient deux bons cas d'évaluation.
+
+### 13. « Laisser la session bloquée » — D-P5-1
+
+Toute réponse à une escalade reprenait la session, y compris celle qui demandait de ne pas la reprendre. L'option est maintenant reconnue par son texte exact, écrit par le code ; un commentaire libre n'est jamais interprété. La table des transitions a une ligne de plus, `BLOQUEE → BLOQUEE` (`laissee-bloquee`), sans action. Le porteur reprend la session quand il veut, depuis sa fiche (`POST /sessions/{id}/reprendre`, signal `reprise`) : un nouveau choix de modèle est fait, et la question revient si rien n'a changé. Une reprise demandée alors qu'une escalade attend une réponse est ignorée et tracée : elle ne contourne pas la décision.
 
 ## Impact de la réserve R1 de S-17 sur l'estimation des coûts
 

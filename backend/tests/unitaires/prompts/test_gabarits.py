@@ -21,6 +21,7 @@ from cadence.prompts.gabarits import (
     ContexteSession,
     DecisionPrompt,
     Gabarit,
+    RisquePrompt,
     SessionPrompt,
     rendre,
     version,
@@ -381,3 +382,51 @@ def test_zones_motifs_precedents_et_fichier_du_plan(gabarit: Gabarit) -> None:
     if gabarit is not Gabarit.RECETTE:
         assert "`src/**`, `tests/**`" in texte
     assert "rejetée par l'Orchestrateur" not in rendre(gabarit, CONTEXTE_SESSION).texte
+
+
+ZONES = CONTEXTE_SESSION.model_copy(update={"zones": ("src/**",)})
+
+
+def test_la_recette_ne_liste_aucun_fichier_modifiable() -> None:
+    """R2 de la recette de #39 : le recetteur ne pousse que son rapport."""
+    recette = rendre(Gabarit.RECETTE, ZONES).texte
+    assert "src/**" not in recette and "peut modifier" not in recette
+    assert "le seul fichier que tu peux pousser est `rapports/07-escalades.recette.md`" in recette
+    for gabarit in (Gabarit.DEVELOPPEMENT, Gabarit.CORRECTION):
+        assert "`src/**`" in rendre(gabarit, ZONES).texte
+
+
+def test_ouverture_de_la_pr_avec_les_outils_de_l_image() -> None:
+    """D-P5-5 : `gh` n'est dans aucune image ; `/user` rend 403 avec un jeton d'App."""
+    premiere = rendre(
+        Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION.model_copy(update={"pr_numero": None})
+    ).texte
+    assert "le client `gh` n'est pas installé" in premiere
+    assert "-X POST" in premiere and "api.github.com/repos/exemple/jouet/pulls" in premiere
+    assert '"head": "session/07-escalades", "base": "main", "draft": True' in premiere
+    assert "head=exemple:session/07-escalades" in premiere
+    assert "https://api.github.com/repos/exemple/jouet` rend `200`" in premiere
+    # Passe suivante : la PR existe, on ne la recrée pas.
+    suivante = rendre(Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION).texte
+    assert "-X POST" not in suivante and "-X PATCH" in suivante
+
+
+@pytest.mark.parametrize("image", ["passe-vibe", "passe-claude-code", "passe-openhands"])
+def test_outils_cites_par_la_consigne_presents_dans_les_images_d_agent(image: str) -> None:
+    texte = (REPERTOIRE_PAR_DEFAUT.parent / "infra/images" / image / "Dockerfile").read_text()
+    assert re.search(r"--no-install-recommends git curl", texte) and "python:3.12" in texte
+    assert not re.search(r"\bgh\b", texte)
+
+
+def test_la_recette_eprouve_les_risques_du_developpeur() -> None:
+    """R3 de la recette de S-26 : essais hors checklist, perte de données d'abord."""
+    risque = RisquePrompt(code="N1", texte="Le fichier est réécrit en entier.")
+    contexte = CONTEXTE_SESSION.model_copy(update={"risques": (risque,)})
+    recette = rendre(Gabarit.RECETTE, contexte).texte
+    assert "`N1` : Le fichier est réécrit en entier." in recette
+    assert "un par un" in recette and '"essais": [' in recette
+    assert recette.index("perte ou la corruption de données") < recette.index("entrées inattendues")
+    sans = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
+    assert "hors checklist" in sans and "un par un" not in sans
+    dev = rendre(Gabarit.DEVELOPPEMENT, contexte).texte
+    assert '"risques": []' in dev and '"essais"' not in dev and "`N1`" not in dev

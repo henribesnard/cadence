@@ -124,6 +124,13 @@ class DecisionPrompt(_Contexte):
     texte: str = Field(min_length=1)
 
 
+class RisquePrompt(_Contexte):
+    """Risque ou limite déclaré par le développeur, à éprouver par la recette."""
+
+    code: str = Field(min_length=1)
+    texte: str = Field(min_length=1)
+
+
 class ContexteSession(_Commun):
     """Contexte des passes de session : développement, recette, correction, mise à jour."""
 
@@ -137,6 +144,8 @@ class ContexteSession(_Commun):
     """Décisions du porteur (`decisions/AAAA-MM-JJ-titre.md`) à appliquer (RG-11)."""
     motifs_precedents: tuple[str, ...] = ()
     """Pourquoi l'Orchestrateur a rejeté la passe précédente de la session."""
+    risques: tuple[RisquePrompt, ...] = ()
+    """Recette : risques, limites et « non vérifié » déclarés par le développeur."""
     zones: tuple[str, ...] = ()
     """Zones de fichiers déclarées : le contrôle de périmètre refuse le reste."""
 

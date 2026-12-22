@@ -22,7 +22,7 @@ from cadence.domaine.etats.evenements import (
     VerdictRendu,
 )
 from cadence.domaine.etats.gardes import motif_invalidation, motifs_non_conformite
-from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
+from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.domaine.selection import (
     Choix,
     ContexteBudget,
@@ -152,6 +152,10 @@ def choisir_agent(
 
 MOTIF_COMPTE_RENDU_ABSENT = "compte rendu absent ou incomplet"
 MOTIF_RECETTE_SANS_VERDICT = "compte rendu de recette sans verdict"
+MOTIF_RECETTE_SANS_ESSAIS = (
+    "recette incomplète : verdict favorable sans aucun essai hors checklist (champ `essais` du "
+    "compte rendu) ; mène ces essais, en commençant par les risques déclarés par le développeur"
+)
 MOTIF_RECETTE_SANS_RAPPORT = "verdict rendu sans rapport de recette poussé sur la branche"
 
 
@@ -178,6 +182,7 @@ def evenement_de_fin(
     agent: str,
     agents_ayant_touche: Iterable[str],
     recette_verifiee: bool = True,
+    essais_exiges: bool = True,
 ) -> Evenement:
     """Traduit l'issue d'une passe en événement de la machine à états.
 
@@ -192,6 +197,12 @@ def evenement_de_fin(
     recette `bloquée` transmet son besoin au porteur au lieu de compter comme un échec
     technique, et un verdict sans rapport poussé est un échec, puisque la fusion (RG-04) ou
     l'agent de correction attendraient ce rapport sans fin.
+
+    `essais_exiges` (à `False` pour une recette lancée avant cette règle, dont le prompt ne la
+    disait pas) : un verdict **favorable** sans essai hors checklist est une recette
+    incomplète, à refaire. Un refus passe tel quel : il a déjà trouvé un défaut bloquant, et la
+    recette suivante devra mener ces essais. Seule leur présence est contrôlée, jamais leur
+    texte : un agent les formule comme il veut.
     """
     if issue.issue is Issue.DELAI:
         return DelaiDepasse()
@@ -212,6 +223,9 @@ def evenement_de_fin(
             est_rapport_de_recette(f, numero) for f in faits.fichiers_passe
         ):
             return PasseEchouee(MOTIF_RECETTE_SANS_RAPPORT)
+        favorable = compte_rendu.verdict is not Verdict.REFUSEE
+        if essais_exiges and favorable and not compte_rendu.essais:
+            return PasseEchouee(MOTIF_RECETTE_SANS_ESSAIS)
         return VerdictRendu(
             valeur=compte_rendu.verdict,
             criteres_bloquants_en_echec=compte_rendu.criteres_bloquants_en_echec,
@@ -220,6 +234,27 @@ def evenement_de_fin(
             fichiers_modifies=faits.fichiers_passe,
         )
     return _passe_terminee(issue, compte_rendu, faits, numero)
+
+
+def risques_declares(precedents: tuple[str, ...], compte_rendu: CompteRendu) -> tuple[str, ...]:
+    """Risques, limites et « non vérifié » à transmettre à la recette, sans doublon.
+
+    Un développement repart de zéro ; une correction ou une mise à jour s'ajoute à ce que la
+    session a déjà déclaré.
+    """
+    base = () if compte_rendu.type_passe is TypePasse.DEVELOPPEMENT else precedents
+    return tuple(dict.fromkeys((*base, *compte_rendu.risques, *compte_rendu.non_verifie)))
+
+
+def code_risque(rang: int) -> str:
+    """Code d'un risque transmis à la recette (`N1` pour le premier)."""
+    return f"N{rang + 1}"
+
+
+def risques_non_eprouves(risques: tuple[str, ...], compte_rendu: CompteRendu) -> tuple[str, ...]:
+    """Risques transmis dont aucun essai ne porte le code : signalés au journal, sans rejet."""
+    codes = {(e.risque or "").upper() for e in compte_rendu.essais}
+    return tuple(r for i, r in enumerate(risques) if code_risque(i) not in codes)
 
 
 def _passe_terminee(

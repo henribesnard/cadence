@@ -24,9 +24,8 @@ Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.bud
 `acces_epuises` (sessions 08 et 20).
 """
 
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -43,6 +42,11 @@ from cadence.domaine.budgets import (
     estimer,
     montant_fr,
     pourcentage_fr,
+)
+from cadence.domaine.escalades import (
+    OPTION_LAISSER_BLOQUEE,
+    OPTIONS_MAX,
+    option_retenue,
 )
 from cadence.domaine.etats.modele import (
     ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
@@ -218,6 +222,10 @@ def niveau_mesure(resultats: Iterable[ResultatReference], reels: ResultatsReels,
     techniques ou les comptes rendus invalides dépassent `SEUIL_ECHECS_TECHNIQUES`, ou si
     le taux de validation est sous `SEUIL_VALIDATION_BAS` ; un niveau de plus s'il dépasse
     `SEUIL_VALIDATION_HAUT` sans ces défauts. Toujours entre 1 et 3.
+
+    En **recette**, les résultats réels ne font jamais monter le niveau : on sait seulement
+    qu'un verdict a été rendu, pas qu'il était juste. Un recetteur qui validerait tout
+    monterait comme un bon (défaut D-P5-4, ADR 0018 § 12). Il ne monte que par l'évaluation.
     """
     base = niveau_evalue(resultats, role)
     if reels.passes < MIN_PASSES_REELLES:
@@ -227,7 +235,7 @@ def niveau_mesure(resultats: Iterable[ResultatReference], reels: ResultatsReels,
     taux = taux_validation(reels)
     if defauts > SEUIL_ECHECS_TECHNIQUES or (taux is not None and taux < SEUIL_VALIDATION_BAS):
         return max(NIVEAU_MIN, base - 1)
-    if taux is not None and taux >= SEUIL_VALIDATION_HAUT:
+    if role is not Role.RECETTE and taux is not None and taux >= SEUIL_VALIDATION_HAUT:
         return min(NIVEAU_MAX, base + 1)
     return base
 
@@ -309,6 +317,12 @@ class DemandeChoix:
     """Le porteur a accepté, pour cette session, un modèle de niveau inférieur à la complexité
     (option de l'escalade « aucun modèle », `spec` § 3.5, point 5). Lève les seules conditions
     de niveau ; exclusions, RG-02, RG-06, accès et budget restent."""
+    niveau_inferieur_projet: bool = False
+    """Même acceptation, donnée par le porteur pour tout le projet et révocable (D-P5-4)."""
+
+    @property
+    def niveau_libre(self) -> bool:
+        return self.niveau_inferieur_accepte or self.niveau_inferieur_projet
 
 
 @dataclass(frozen=True)
@@ -340,6 +354,8 @@ class Choix:
     candidats: tuple[Candidat, ...]
     ecartes: tuple[Ecart, ...]
     justification: str
+    niveau_developpeur: int = NIVEAU_MIN
+    """Niveau du développeur, exigé d'un recetteur (`spec` § 3.5, point 4)."""
 
 
 @dataclass(frozen=True)
@@ -488,7 +504,7 @@ def choisir_modele(
             )
             continue
         niveau = modele.niveau(demande.role)
-        controler_niveau = impose is None and not demande.niveau_inferieur_accepte
+        controler_niveau = impose is None and not demande.niveau_libre
         if controler_niveau and niveau < complexite:
             inferieurs.append(nom)
             ecartes.append(ecart(MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}"))
@@ -538,9 +554,8 @@ def choisir_modele(
             _raison(ecartes, demande, complexite, catalogue),
             tuple(sorted(set(inferieurs))),
         )
-    meilleur_d_abord = demande.niveau_inferieur_accepte and any(
-        c.niveau < complexite for c in candidats
-    )
+    exige = max(complexite, niveau_dev) if recette else complexite
+    meilleur_d_abord = demande.niveau_libre and any(c.niveau < exige for c in candidats)
     if demande.role is Role.PLANIFICATION or meilleur_d_abord:
         ordonnes = sorted(
             candidats, key=lambda c: (-c.niveau, c.cout_attendu_eur, c.modele, c.adaptateur)
@@ -597,15 +612,8 @@ def choisir_modele(
                 c.adaptateur,
             )
         )
-    choix_sans_texte = Choix(demande, complexite, retenu, tuple(candidats), tuple(ecartes), "")
-    return Choix(
-        demande,
-        complexite,
-        retenu,
-        tuple(candidats),
-        tuple(ecartes),
-        justifier(choix_sans_texte),
-    )
+    choix = Choix(demande, complexite, retenu, tuple(candidats), tuple(ecartes), "", niveau_dev)
+    return replace(choix, justification=justifier(choix))
 
 
 def _raison(
@@ -681,14 +689,18 @@ def _cause_du_niveau(
 OPTION_NIVEAU_INFERIEUR = "Accepter un modèle de niveau inférieur pour cette session"
 """Début de l'option de l'escalade ; il identifie aussi la décision consignée du porteur."""
 
+OPTION_NIVEAU_PROJET = "Accepter un modèle de niveau inférieur pour tout le projet"
+"""Même acceptation pour toutes les sessions du projet, révocable dans Réglages (D-P5-4)."""
+
 
 def niveau_inferieur_accepte(decision: str) -> bool:
-    """La décision consignée retient l'option « niveau inférieur » (« Option B : … »).
+    """La décision consignée retient « niveau inférieur pour cette session »."""
+    return option_retenue(decision, OPTION_NIVEAU_INFERIEUR)
 
-    Seule l'option choisie compte (texte écrit par le code) : un commentaire libre n'est pas
-    interprété.
-    """
-    return re.match(rf"Option [A-Z] : {re.escape(OPTION_NIVEAU_INFERIEUR)}", decision) is not None
+
+def niveau_projet_accepte(decision: str) -> bool:
+    """La décision consignée retient « niveau inférieur pour tout le projet »."""
+    return option_retenue(decision, OPTION_NIVEAU_PROJET)
 
 
 LIBELLES_ROLE = {
@@ -737,9 +749,15 @@ def justifier(choix: Choix) -> str:
         complexite = f"Complexité {choix.complexite}"
         if hausse > 0:
             complexite += f" (plan : {d.complexite}, rehaussée après échec ou recette refusée)"
-        if r.niveau < choix.complexite and d.niveau_inferieur_accepte:
+        portee = "cette session" if d.niveau_inferieur_accepte else "tout le projet"
+        if d.niveau_libre and r.niveau < choix.complexite:
             lignes.append(
-                "Niveau inférieur à la complexité, accepté par le porteur pour cette session."
+                f"Niveau inférieur à la complexité, accepté par le porteur pour {portee}."
+            )
+        elif d.niveau_libre and d.role is Role.RECETTE and r.niveau < choix.niveau_developpeur:
+            lignes.append(
+                f"Niveau inférieur à celui du développeur ({choix.niveau_developpeur}), "
+                f"accepté par le porteur pour {portee}."
             )
         lignes.append(f"{complexite} ; niveau du modèle en {LIBELLES_ROLE[d.role]} : {r.niveau}.")
         lignes.append(
@@ -790,6 +808,10 @@ class TexteAucunCandidat:
     recommandation: str
 
 
+def _minuscule(texte: str) -> str:
+    return texte[:1].lower() + texte[1:]
+
+
 def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCandidat:
     """Escalade « aucun candidat » (`spec` § 3.5, point 5) : pourquoi, et quoi faire."""
     d = resultat.demande
@@ -802,17 +824,32 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
     contexte = f"Raison : {resultat.raison}.\nComplexité retenue : {resultat.complexite}.\n" + (
         f"Modèles écartés :\n{details}" if details else "Le catalogue est vide."
     )
-    options: list[str] = []
+    contexte += (
+        "\nUne option « …, puis reprendre » se fait d'abord (écran Réglages) ; répondre relance "
+        "la session aussitôt. Une session laissée bloquée se reprend depuis sa fiche."
+    )
+    remedes: list[str] = []
     if resultat.budget:
-        options.append("Relever le budget ou attendre la reprise de l'accès épuisé")
-    options.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
-    if resultat.inferieurs:
-        options.append(f"{OPTION_NIVEAU_INFERIEUR} : " + ", ".join(sorted(resultat.inferieurs)))
+        remedes.append("Relever le budget ou attendre la reprise de l'accès épuisé")
+    remedes.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
     if any(e.motif is MotifEcart.EXCLU for e in resultat.ecartes):
-        options.append("Réintégrer un modèle exclu")
+        remedes.append("Réintégrer un modèle exclu")
     if any(e.motif is MotifEcart.SANS_ACCES for e in resultat.ecartes):
-        options.append("Rattacher les modèles du catalogue à un accès déclaré")
-    options.append("Laisser la session bloquée")
+        remedes.append("Rattacher les modèles du catalogue à un accès déclaré")
+    niveaux: list[str] = []
+    if resultat.inferieurs:
+        noms_inferieurs = ", ".join(sorted(resultat.inferieurs))
+        niveaux = [
+            f"{OPTION_NIVEAU_INFERIEUR} : {noms_inferieurs}",
+            f"{OPTION_NIVEAU_PROJET} : révocable dans Réglages",
+        ]
+    # Quatre options au plus (`spec` § 2.6) : les remèdes en trop sont réunis, pour que
+    # « Laisser la session bloquée » ne soit jamais la réponse coupée.
+    places = OPTIONS_MAX - len(niveaux) - 1
+    if len(remedes) > places:
+        reunis = " ; ou ".join([remedes[places - 1], *(_minuscule(r) for r in remedes[places:])])
+        remedes = [*remedes[: places - 1], reunis]
+    options = [f"{r}, puis reprendre" for r in remedes] + niveaux + [OPTION_LAISSER_BLOQUEE]
     categorie = CategorieEscalade.BUDGET if resultat.budget else CategorieEscalade.TECHNIQUE
     recommandation = options[0]
     return TexteAucunCandidat(categorie, question, contexte, tuple(options), recommandation)

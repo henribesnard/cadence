@@ -91,7 +91,19 @@ class SpecificationLue(Lecture):
     cree_le: datetime
 
 
+class NiveauInferieurAccepte(BaseModel):
+    """Décision du porteur : modèles de niveau inférieur admis pour tout le projet."""
+
+    le: datetime
+    par: str | None
+
+
 class ProjetDetail(ProjetLu):
+    niveau_inferieur: NiveauInferieurAccepte | None = Field(
+        default=None,
+        description="Niveau de modèle inférieur accepté pour tout le projet, en réponse à "
+        "l'escalade « Aucun modèle disponible » ; `null` si jamais accepté ou révoqué.",
+    )
     sessions_par_etat: dict[str, int]
     escalades_ouvertes: int
     cout_total_eur: Decimal
@@ -374,10 +386,14 @@ class PasseLue(Lecture):
     consommation: Decimal | None = Field(
         default=None,
         description="Consommation d'un accès par abonnement, dans `unite_consommation` (une "
-        "passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec.",
+        "passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; "
+        "`null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).",
     )
     unite_consommation: str | None = Field(
-        default=None, description="Unité du quota de l'accès (ex. `usd_cli`)."
+        default=None, description="Unité de la consommation (ex. `usd_cli`, `jetons`)."
+    )
+    abonnement: bool = Field(
+        default=False, description="L'accès de la passe est un abonnement, pas une clé d'API."
     )
 
 
@@ -439,6 +455,11 @@ class SessionDetail(SessionLue):
     jalons: list[JalonLu]
     passes: list[PasseLue]
     choix_modele: ChoixModeleLu | None = None
+    laissee_bloquee: bool = Field(
+        default=False,
+        description="Le porteur a répondu « Laisser la session bloquée » : elle attend une "
+        "reprise (`POST /sessions/{id}/reprendre`), pas une réponse.",
+    )
 
 
 class ActionTransmise(BaseModel):

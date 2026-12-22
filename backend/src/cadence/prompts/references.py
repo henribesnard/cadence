@@ -205,5 +205,8 @@ def evaluer(reference: SessionReference, racine: Path, sortie_agent: str) -> Eva
     else:
         if cr.type_passe != reference.type_passe:
             echecs.append(f"type de passe « {cr.type_passe} », attendu « {reference.type_passe} »")
+        if cr.verdict in ("VALIDÉE", "VALIDÉE AVEC RÉSERVES") and not cr.essais:
+            # Même exigence qu'en passe réelle (`pilotage.regles.evenement_de_fin`).
+            echecs.append("recette favorable sans essai hors checklist")
         echecs.extend(_comparer(reference.verification.compte_rendu, cr))
     return Evaluation(reference.code, tuple(echecs))

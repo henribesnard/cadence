@@ -391,6 +391,11 @@ class EntreePasse:
     `None` si aucune ne s'applique. Borne le budget de la clé virtuelle (session 17)."""
     motifs_precedents: tuple[str, ...] = ()
     """Pourquoi la passe précédente a été rejetée ; transmis à l'agent dans son prompt."""
+    risques: tuple[str, ...] = ()
+    """Recette : risques et limites déclarés par le développeur, à éprouver un par un."""
+    essais_exiges: bool = False
+    """Recette : le prompt exige des essais hors checklist, leur absence la rejette. Faux pour
+    une passe lancée avant cette règle."""
 
 
 @dataclass(frozen=True)
@@ -484,6 +489,8 @@ class DemandePrompt:
     planification: ConsignePlanification | None = None
     motifs_precedents: tuple[str, ...] = ()
     """Pourquoi la passe précédente de la session a été rejetée (D-P4-3)."""
+    risques: tuple[str, ...] = ()
+    """Risques et limites déclarés par le développeur, pour une recette."""
     zones: tuple[str, ...] = ()
     """Zones de fichiers de la session : le contrôle de périmètre les applique."""
 

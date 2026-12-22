@@ -30,7 +30,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from cadence.adaptateurs.interface import BesoinHumain, CompteRendu
+from cadence.adaptateurs.interface import BesoinHumain, CompteRendu, EssaiHorsChecklist
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.notifications.masquage import masquer
 
@@ -87,6 +87,15 @@ class Defaut(_Schema):
     gravite: Gravite
 
 
+class Essai(_Schema):
+    """Essai hors checklist d'une recette."""
+
+    essai: Texte
+    resultat: Texte
+    risque: str | None = None
+    """Code du risque du développeur éprouvé par cet essai (`N1`…), s'il y en a un."""
+
+
 class CompteRenduAgent(_Schema):
     """Bloc JSON rendu par l'agent à la fin de chaque passe (`spec` § 3.5)."""
 
@@ -98,6 +107,10 @@ class CompteRenduAgent(_Schema):
     defauts: list[Defaut] = Field(default_factory=list)
     verdict: VerdictAgent | None = None
     commits: list[Commit] = Field(default_factory=list)
+    risques: list[Texte] = Field(default_factory=list)
+    essais: list[Essai] = Field(default_factory=list)
+    """Leur absence ne rend pas le bloc invalide : redemander le seul bloc ferait inventer des
+    essais. C'est la recette entière qui est refaite (`pilotage.regles.evenement_de_fin`)."""
 
 
 @dataclass(frozen=True)
@@ -355,6 +368,11 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
         criteres_bloquants_en_echec=sum(1 for c in cr.criteres if c.bloquant and not c.atteint),
         reserves=reserves,
         commits=tuple(cr.commits),
+        risques=tuple(cr.risques),
+        essais=tuple(
+            EssaiHorsChecklist(e.essai, e.resultat, (e.risque or "").strip() or None)
+            for e in cr.essais
+        ),
     )
 
 

@@ -17,7 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.testing import WorkflowEnvironment
 
-from aides.agent_realiste import NON_VERIFIES, REFORMULATIONS
+from aides.agent_realiste import NON_VERIFIES, REFORMULATIONS, RISQUE
 from aides.historiques_passe_4 import agents_realistes, attendre, catalogue_du_pilote
 from aides.pilotage import (
     REGLAGES_ESSAI,
@@ -282,6 +282,32 @@ async def test_verdict_sans_rapport_pousse_est_relance(
     lignes = await lignes_passes(fabrique, projet_id)
     assert [p.type for p in lignes] == ["DEVELOPPEMENT", "RECETTE", "RECETTE"]
     assert "sans rapport de recette" in (lignes[2].prompt or "")
+
+
+async def test_recette_sans_essai_hors_checklist_refaite(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """R3 de la recette S-26 : la checklist seule ne suffit pas. Les risques du développeur
+    sont transmis ; une recette au vert qui ne va pas au-delà est refaite, avec son motif."""
+    banc, projet_id, organisation = await monter(env, fabrique, sans_essais=frozenset({("01", 1)}))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, REGLAGES, "catalogue")
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    lignes = await lignes_passes(fabrique, projet_id)
+    assert [p.type for p in lignes] == ["DEVELOPPEMENT", "RECETTE", "RECETTE"]
+    for ligne in lignes[1:]:
+        assert f"`N1` : {RISQUE}" in (ligne.prompt or "")
+        assert all(e in (ligne.prompt or "") for e in NON_VERIFIES)
+    assert "recette incomplète" in str((lignes[1].compte_rendu or {})["motifs_rejet"])
+    assert "recette incomplète" in (lignes[2].prompt or "")
+    # L'essai est dit sans code de risque : signalé au journal, jamais rejeté.
+    signales = [
+        e.donnees["risques_non_eprouves"]
+        for _, e in await evenements(fabrique, projet_id)
+        if "risques_non_eprouves" in e.donnees
+    ]
+    assert signales and RISQUE in signales[-1]
 
 
 async def test_code_pousse_apres_le_verdict_nouvelle_recette(

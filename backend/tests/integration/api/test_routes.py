@@ -13,10 +13,12 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
+from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
+from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
     Agent,
@@ -472,6 +474,67 @@ async def test_abandonner_une_session(
     assert (await admin.post(f"/sessions/{jeu.s01}/abandonner")).status_code == 409
 
 
+async def test_reprendre_une_session_laissee_bloquee(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """D-P5-1 : seule une session laissée bloquée se reprend ; une session bloquée par une
+    escalade encore ouverte attend sa réponse."""
+    chemin = f"/sessions/{jeu.s02}/reprendre"
+    assert (await admin.post(chemin)).status_code == 409  # pas bloquée
+
+    async def transition(nom: str) -> None:
+        async with fabrique() as bd, bd.begin():
+            session = await bd.get_one(Session, jeu.s02)
+            session.etat = "BLOQUEE"
+            bd.add(
+                Evenement(
+                    id=uuid7(),
+                    organisation_id=session.organisation_id,
+                    projet_id=session.projet_id,
+                    session_id=session.id,
+                    type="session.transition",
+                    acteur="orchestrateur",
+                    donnees={"de": "PRETE", "vers": "BLOQUEE", "transition": nom},
+                )
+            )
+
+    await transition("PRETE/AucunModele/blocage")
+    assert (await admin.post(chemin)).status_code == 409
+    assert (await admin.get(f"/sessions/{jeu.s02}")).json()["laissee_bloquee"] is False
+    assert pilote.appels == []
+    await transition(TRANSITION_LAISSEE_BLOQUEE)
+    assert (await admin.get(f"/sessions/{jeu.s02}")).json()["laissee_bloquee"] is True
+    assert (await admin.post(chemin)).json() == {"signal_transmis": True}
+    assert pilote.appels == [("session", jeu.projet, "02", "reprise", "humain:porteur")]
+    assert "humain.session.reprise_demandee" in await _types_journal(fabrique, jeu.projet)
+    assert (await admin.post(f"/sessions/{uuid.uuid4()}/reprendre")).status_code == 404
+
+
+async def test_niveau_inferieur_du_projet_visible_et_revocable(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """D-P5-4 : la décision du porteur se lit et se révoque dans Réglages."""
+    chemin = f"/projets/{jeu.projet}/niveau-inferieur"
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["niveau_inferieur"] is None
+    assert (await admin.delete(chemin)).status_code == 409
+    async with fabrique() as bd, bd.begin():
+        projet = await bd.get_one(Projet, jeu.projet)
+        projet.niveau_inferieur_accepte_le = datetime(2026, 12, 21, 10, tzinfo=UTC)
+        projet.niveau_inferieur_accepte_par = "humain:porteur"
+    lu = (await admin.get(f"/projets/{jeu.projet}")).json()["niveau_inferieur"]
+    assert lu == {"le": "2026-12-21T10:00:00Z", "par": "humain:porteur"}
+    assert (await admin.delete(chemin)).status_code == 204
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["niveau_inferieur"] is None
+    assert [a[:3] for a in pilote.appels] == [("projet", jeu.projet, "reglages_modifies")]
+    assert "humain.niveau_inferieur.revoque" in await _types_journal(fabrique, jeu.projet)
+
+
 async def test_lever_un_jalon(
     admin: httpx.AsyncClient,
     jeu: Jeu,
@@ -718,12 +781,23 @@ async def test_passe_de_planification_d_abonnement_en_echec_lisible(
     assert (lue["type"], lue["etat"], lue["cout_eur"]) == ("PLANIFICATION", "ECHEC", "0.0000")
     assert (lue["adaptateur"], lue["acces"]) == ("claude_code", "vibe")
     assert (lue["consommation"], lue["unite_consommation"]) == ("0.3551", "usd_cli")
+    assert lue["abonnement"] is True
     assert lue["motif_echec"].startswith("type de passe")
     reponse = await admin.get(f"/passes/{passe_id}")
     assert reponse.status_code == 200, reponse.text
     detail = reponse.json()
     assert detail["session_id"] is None and detail["plan_id"] == corps["id"]
     assert detail["agent_id"] is not None and detail["consommation"] == "0.3551"
+    # D-P5-2 : sans mesure ni accès retrouvé, la passe reste une passe d'abonnement, dont la
+    # consommation est absente, jamais 0.
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Cout)
+            .where(Cout.passe_id == passe_id)
+            .values(acces_id=None, quantite=None, unite=None)
+        )
+    lue = (await admin.get(f"/passes/{passe_id}")).json()
+    assert (lue["consommation"], lue["unite_consommation"], lue["abonnement"]) == (None, None, True)
 
 
 async def test_motifs_de_rejet_d_une_passe_terminee(

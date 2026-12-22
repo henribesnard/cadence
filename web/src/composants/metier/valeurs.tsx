@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
-import type { Consommation } from "@/donnees/types";
+import type { Consommation, Passe } from "@/donnees/types";
 import {
+  formaterConsommation,
   formaterConsommationCourte,
   formaterDateExacte,
   formaterEuros,
@@ -43,7 +44,8 @@ export function Montant({
 /**
  * Dépense d'une session ou d'une passe : les euros facturés et, à part, la consommation des
  * abonnements (jamais convertie ni additionnée aux euros). Sans dépense en euros, un abonnement
- * n'affiche pas « 0,00 € » seul (défauts I11 et V4 du pilote réel).
+ * n'affiche pas « 0,00 € » seul (défauts I11 et V4 du pilote réel). Une consommation que la CLI
+ * n'a pas publiée s'écrit « non mesurée », jamais 0 (D-P5-2).
  */
 export function Depense({
   eur,
@@ -64,6 +66,25 @@ export function Depense({
         {consommations.map((c) => formaterConsommationCourte(c.valeur, c.unite)).join(" + ")}
         <span className="sr-only"> (abonnement)</span>
       </span>
+    </span>
+  );
+}
+
+/** Consommation d'une passe d'abonnement : mesure, « À mesurer » (en cours) ou « non mesurée ». */
+export function ConsommationPasse({ passe }: { passe: Passe }) {
+  const valeur = passe.consommation ?? null;
+  if (valeur === null && passe.fin === null) {
+    return <span title="La consommation est relevée à la clôture de la passe">À mesurer</span>;
+  }
+  return (
+    <span
+      title={
+        valeur === null
+          ? "Accès par abonnement : la CLI n'a pas publié la consommation de cette passe"
+          : "Accès par abonnement : la passe ne coûte rien en euros"
+      }
+    >
+      {formaterConsommation(valeur, passe.unite_consommation)}
     </span>
   );
 }

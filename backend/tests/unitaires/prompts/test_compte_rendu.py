@@ -323,3 +323,17 @@ def test_valeurs_admises_en_francais() -> None:
     assert " or " not in message
     with pytest.raises(CompteRenduInvalide, match="attendu : « terminée » ou « bloquée »"):
         valider(modifie(DEV, etat="finie"))
+
+
+def test_risques_et_essais_traduits_et_facultatifs() -> None:
+    """Un bloc sans ces champs reste valide : c'est la recette qui est refaite, pas le bloc."""
+    essais = [
+        {"essai": "coupure en écriture", "resultat": "fichier perdu", "risque": "N1"},
+        {"essai": "nom accentué", "resultat": "ok", "risque": None},
+        {"essai": "fichier vide", "resultat": "ok"},
+    ]
+    recette = vers_interface(valider({**RECETTE, "essais": essais}))
+    assert [e.risque for e in recette.essais] == ["N1", None, None]
+    assert vers_interface(valider(RECETTE)).essais == ()
+    dev = {"type_passe": "developpement", "etat": "terminée", "risques": ["réécriture entière"]}
+    assert vers_interface(valider(dev)).risques == ("réécriture entière",)

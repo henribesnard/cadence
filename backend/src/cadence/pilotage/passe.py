@@ -162,6 +162,7 @@ class PasseWorkflow:
                 decisions=entree.decisions,
                 planification=entree.planification,
                 motifs_precedents=entree.motifs_precedents,
+                risques=entree.risques,
                 zones=entree.ordre.zones,
             ),
             result_type=PromptRendu,
@@ -379,7 +380,14 @@ class PasseWorkflow:
             )
         issue = IssuePasse(Issue.TERMINEE, resultat=resultat, faits=faits, controles=controles)
         if ordre.type_passe is not TypePasse.PLANIFICATION:
-            fin = evenement_de_fin(issue, ordre.session_numero, ordre.type_passe, ordre.agent, ())
+            fin = evenement_de_fin(
+                issue,
+                ordre.session_numero,
+                ordre.type_passe,
+                ordre.agent,
+                (),
+                essais_exiges=entree.essais_exiges,
+            )
             self._motifs_rejet = motifs_de_rejet(fin, ordre.session_numero)
             if ordre.type_passe is TypePasse.RECETTE:
                 # RG-10 ne rejette pas un verdict : un élément non publié est signalé.
