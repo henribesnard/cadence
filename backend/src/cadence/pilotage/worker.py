@@ -135,7 +135,7 @@ def activites_du_pilotage(
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
-        *ActivitesAgent(adaptateurs).toutes(),
+        *ActivitesAgent(adaptateurs, (controles or ParametresControles()).artefact_junit).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
@@ -248,6 +248,7 @@ def parametres_controles(configuration: Configuration) -> ParametresControles:
             osv_scanner=configuration.controles_osv_scanner,
         ),
         plafond_diff=configuration.controles_plafond_diff,
+        artefact_junit=configuration.controles_artefact_junit,
     )
 
 

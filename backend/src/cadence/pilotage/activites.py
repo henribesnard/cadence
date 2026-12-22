@@ -31,6 +31,7 @@ from cadence.adaptateurs.interface import (
     PoigneePasse,
     ResultatPasse,
 )
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
@@ -583,10 +584,12 @@ class ActivitesDepot:
         ]
 
 
-def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
+def rendre_ordre(
+    demande: DemandePrompt, artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+) -> PromptRendu:
     """Prompt d'une passe, rendu depuis le gabarit de son type."""
     if demande.type_passe is TypePasse.PLANIFICATION:
-        return rendre_planification(demande)
+        return rendre_planification(demande, artefact_junit)
     contexte = ContexteSession(
         projet_nom=demande.depot.rsplit("/", 1)[-1],
         depot=demande.depot,
@@ -610,7 +613,9 @@ def rendre_ordre(demande: DemandePrompt) -> PromptRendu:
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
 
 
-def rendre_planification(demande: DemandePrompt) -> PromptRendu:
+def rendre_planification(
+    demande: DemandePrompt, artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+) -> PromptRendu:
     """Prompt d'une passe de planification (critique ou plan), session 22."""
     consigne = demande.planification
     if consigne is None:
@@ -637,6 +642,7 @@ def rendre_planification(demande: DemandePrompt) -> PromptRendu:
         secrets=demande.secrets,
         domaines_reseau=demande.domaines_reseau,
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
+        artefact_junit=artefact_junit,
     )
     return rendre(Gabarit.PLANIFICATION, contexte)
 
@@ -644,8 +650,15 @@ def rendre_planification(demande: DemandePrompt) -> PromptRendu:
 class ActivitesAgent:
     """Pilotage des adaptateurs d'agents (`spec` § 3.5)."""
 
-    def __init__(self, adaptateurs: Mapping[str, AdaptateurAgent]) -> None:
+    def __init__(
+        self,
+        adaptateurs: Mapping[str, AdaptateurAgent],
+        artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
+    ) -> None:
         self.adaptateurs = dict(adaptateurs)
+        self.artefact_junit = artefact_junit
+        """Nom de l'artefact JUnit des contrôles (`CADENCE_CONTROLES_ARTEFACT_JUNIT`), dit aux
+        agents par le prompt de planification."""
 
     def _adaptateur(self, nom: str) -> AdaptateurAgent:
         try:
@@ -660,7 +673,7 @@ class ActivitesAgent:
         Lecture de fichiers : hors du workflow, dans une activité ; le résultat (texte,
         gabarit, version) est gardé dans l'historique, un rejeu ne relit pas le gabarit.
         """
-        return rendre_ordre(demande)
+        return rendre_ordre(demande, self.artefact_junit)
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
