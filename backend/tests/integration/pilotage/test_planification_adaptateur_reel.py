@@ -143,10 +143,17 @@ async def test_planificateur_reel_conclut_critique_puis_plan(
     async with banc.worker():
         handle = await banc.planifier(projet_id, organisation)
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
+
+        # Le workflow ouvre l'escalade de validation *après* avoir proposé le plan, et
+        # l'annulation ferme les escalades : on relève l'état avant d'annuler (B1).
+        async def validation_ouverte() -> bool:
+            return bool(await escalades_ouvertes(fabrique, projet_id))
+
+        await attendre(validation_ouverte)
+        escalades = await escalades_ouvertes(fabrique, projet_id)
         await handle.cancel()
     passes = await _passes(fabrique, projet_id)
     assert [p.etat for p in passes] == ["TERMINEE", "TERMINEE"]
-    escalades = await escalades_ouvertes(fabrique, projet_id)
     assert [e.categorie for e in escalades] == [CategorieEscalade.VALIDATION_PLAN.value]
     assert "sessions/critique.yaml" in banc.depot.lire_dossier("plan/v1", "sessions")
 
@@ -186,8 +193,9 @@ async def test_depot_hors_installation_echec_et_escalade_sans_relance_sans_fin(
             return bool(await escalades_ouvertes(fabrique, projet_id))
 
         await attendre(escalade_ouverte)
+        # Relevée avant l'annulation, qui ferme les escalades (même course que B1).
+        [technique] = await escalades_ouvertes(fabrique, projet_id)
         await handle.cancel()
-    [technique] = await escalades_ouvertes(fabrique, projet_id)
     assert technique.categorie == CategorieEscalade.TECHNIQUE.value
     assert technique.contexte is not None
     assert "GitHub 422" in technique.contexte
