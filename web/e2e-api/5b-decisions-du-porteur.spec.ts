@@ -62,6 +62,8 @@ async function repondre(page: Page, id: string, option: string): Promise<void> {
 }
 
 test("D-P5-1 : une session laissée bloquée le reste, puis se reprend", async ({ page }) => {
+  // Un essai précédent peut l'avoir abandonnée : une session terminée ne se reprend pas.
+  cote_serveur("transition", "06", "PRETE");
   const id = aucunModele("06");
   await repondre(page, id, LAISSER);
   const etat = page.getByRole("status").filter({ hasText: "Session 06" });
