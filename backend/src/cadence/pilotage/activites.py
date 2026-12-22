@@ -14,6 +14,7 @@ de relance n'est écrite ici.
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -702,8 +703,13 @@ class ActivitesAgent:
         adaptateurs: Mapping[str, AdaptateurAgent],
         artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
         depots: Callable[[str], Depot] | None = None,
+        domaines_paquets: tuple[str, ...] = (),
     ) -> None:
         self.adaptateurs = dict(adaptateurs)
+        self.domaines_paquets = domaines_paquets
+        """Registres de paquets joignables par les passes de session (`spec` § 3.2, ADR 0009) :
+        sans eux, l'agent n'installe aucune dépendance et ne lance aucun test. Une passe de
+        planification n'en a pas besoin et ne les reçoit pas."""
         self.depots = depots
         """Lecture du plan sur `main` (nom réel du fichier de session) ; `None` : nom déduit
         de la branche."""
@@ -734,11 +740,22 @@ class ActivitesAgent:
                 await self.depots(demande.depot).lister_dossier_main("sessions"),
                 demande.session_numero,
             )
+        demande = replace(
+            demande, domaines_reseau=self._domaines(demande.type_passe, demande.domaines_reseau)
+        )
         return rendre_ordre(demande, self.artefact_junit, fichier)
+
+    def _domaines(self, type_passe: TypePasse, domaines: tuple[str, ...]) -> tuple[str, ...]:
+        if type_passe is TypePasse.PLANIFICATION:
+            return domaines
+        return tuple(dict.fromkeys((*domaines, *self.domaines_paquets)))
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
         """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
+        ordre = replace(
+            ordre, domaines_reseau=self._domaines(ordre.type_passe, ordre.domaines_reseau)
+        )
         with span_agent("demarrer", adaptateur):
             poignee = await self._adaptateur(adaptateur).demarrer(ordre)
         metriques.battement(poignee, ordre.passe_id)

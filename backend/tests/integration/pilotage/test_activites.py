@@ -11,7 +11,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from aides.pilotage import SessionJouet, creer_projet
-from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, ResultatPasse
+from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, PoigneePasse, ResultatPasse
 from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.faux_depot import FauxDepot, depots_simules
@@ -214,6 +214,57 @@ async def test_rendre_prompt() -> None:
     assert "`rapports/02-suite.recette.md`" in rendu.texte
     assert "90 minutes" in rendu.texte
     assert "Projet : jouet (dépôt `exemple/jouet`)" in rendu.texte
+
+
+@pytest.mark.parametrize(
+    ("type_passe", "attendus"),
+    [
+        (TypePasse.DEVELOPPEMENT, ("pypi.org", "files.pythonhosted.org")),
+        (TypePasse.RECETTE, ("pypi.org", "files.pythonhosted.org")),
+        (TypePasse.PLANIFICATION, ()),
+    ],
+)
+async def test_registres_de_paquets_des_passes_de_session(
+    type_passe: TypePasse, attendus: tuple[str, ...]
+) -> None:
+    """D-P4-6 : l'agent peut installer les dépendances et lancer les tests ; le prompt le dit.
+    La planification, qui n'exécute rien, garde un accès réseau plus étroit."""
+    recus: list[OrdreDePasse] = []
+
+    class Temoin(AdaptateurSimule):
+        async def demarrer(self, ordre: OrdreDePasse) -> PoigneePasse:
+            recus.append(ordre)
+            return PoigneePasse(self.nom, "ref")
+
+    activites = ActivitesAgent(
+        {"simule": Temoin(FauxDepot())},
+        domaines_paquets=("pypi.org", "files.pythonhosted.org"),
+    )
+    ordre = OrdreDePasse(
+        passe_id=uuid.uuid4(),
+        type_passe=type_passe,
+        session_numero="01",
+        depot="exemple/jouet",
+        branche="session/01-socle",
+        prompt="ordre",
+        agent="a",
+    )
+    await ActivityEnvironment().run(activites.demarrer_passe, "simule", ordre)
+    assert recus[0].domaines_reseau == attendus
+    if type_passe is TypePasse.PLANIFICATION:
+        return
+    demande = DemandePrompt(
+        type_passe=type_passe,
+        depot="exemple/jouet",
+        session_numero="01",
+        session_nom="Socle",
+        branche="session/01-socle",
+        numero_passe=1,
+        duree_max=timedelta(minutes=90),
+    )
+    rendu = await ActivityEnvironment().run(activites.rendre_prompt, demande)
+    assert "seuls ces domaines sont joignables : pypi.org, files.pythonhosted.org." in rendu.texte
+    assert "/repos/exemple/jouet/commits/COMMIT/check-runs" in rendu.texte
 
 
 async def test_ouvrir_passe_renseigne_l_agent_du_catalogue(

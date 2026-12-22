@@ -186,6 +186,15 @@ class Configuration(BaseSettings):
         ),
     ] = ""
 
+    # --- Passes d'agent (ADR 0009) ----------------------------------------------------------
+    passes_domaines_paquets: Annotated[
+        str,
+        Field(
+            description="Registres de paquets joignables par les passes de session, en plus de "
+            "leur fournisseur et de GitHub ; domaines séparés par des virgules, vide : aucun."
+        ),
+    ] = "pypi.org,files.pythonhosted.org"
+
     # --- API, authentification (session 09, ADR 0014) ---------------------------------------
     # Facultatives pour le worker ; l'API refuse de démarrer sans elles (`exiger_api`).
     organisation_id: Annotated[
@@ -438,6 +447,10 @@ class Configuration(BaseSettings):
             self.github_orch_installation_id,
             self.github_orch_login,
         )
+
+    @property
+    def domaines_paquets_autorises(self) -> tuple[str, ...]:
+        return tuple(d.strip() for d in self.passes_domaines_paquets.split(",") if d.strip())
 
     @property
     def auteurs_autorises(self) -> tuple[str, ...]:

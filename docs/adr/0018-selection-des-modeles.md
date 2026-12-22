@@ -121,6 +121,23 @@ Défaut trouvé par le pilote réel S-26 (passe 2) : les routes `POST /projets/{
 - **Aucune valeur par défaut** : `adaptateur` (`EntreePlanification`, `EntreeProjet`, `EntreeSession`, `EntreePasse`, `CloturePasse`) et `adaptateur_projet` (`DemandeSelection`, `LectureBudget`) sont obligatoires. Un appelant qui l'oublie est refusé par mypy et à l'exécution, au lieu de basculer silencieusement sur les agents simulés.
 - **Simulation explicite** : les bancs d'essai (`Banc`, `PiloteBoutEnBout`, pilotes d'essai de l'API) choisissent `ADAPTATEUR_SIMULE` en toutes lettres. La démonstration (`cadence-demo`) déclare ses agents simulés dans le catalogue de l'organisation : elle passe donc par la même source que la production.
 
+### 10. Catalogue jamais évalué, escalade juste et niveau inférieur accepté — correction transverse « passe 4 du pilote »
+
+Constat du pilote réel (passe 4, défaut D-P4-4) : aucun modèle n'est évalué, tous sont donc au niveau 1. Après deux échecs, la complexité passe à 2 et plus aucun modèle ne convient. L'escalade disait seulement « niveau insuffisant », et son option « accepter un niveau inférieur » n'était appliquée par aucun code.
+
+La spécification (§ 3.5, points 3 à 5) n'est pas modifiée : un modèle jamais évalué reste limité à la complexité 1, la montée en gamme reste, et c'est le porteur qui accepte un niveau inférieur. Aucun abaissement automatique n'est introduit ; ce serait un changement de la spécification.
+
+- **L'option est appliquée.** La décision consignée qui retient « Accepter un modèle de niveau inférieur pour cette session » est reconnue par son texte, écrit par le code (`niveau_inferieur_accepte`) ; un commentaire libre n'est jamais interprété. Elle vaut pour **toute la session** et lève les seules conditions de niveau : complexité, et niveau du développeur pour la recette. Exclusions, RG-02, RG-06, accès, contexte, budget et quotas restent entiers.
+- **Meilleur niveau d'abord.** Quand l'option sert, le meilleur niveau disponible est retenu, puis le coût attendu : le porteur accepte moins que prévu, pas le moins bon.
+- **La vraie cause est dite** : complexité relevée de N à M et pourquoi (échecs consécutifs, recettes refusées), modèles « niveau 1 par défaut, jamais évalué », modèle écarté par RG-06, motifs du dernier rejet.
+- **Compteur d'échecs.** Toute réponse du porteur remet à zéro les échecs consécutifs (inchangé) : une session de complexité 1 y revient. L'option couvre les cas où cela ne suffit pas (complexité 2 ou 3 du plan, recettes refusées, recette d'un modèle dont le niveau de développement a monté).
+
+**À prévoir avec un catalogue jamais évalué** : dès que le modèle développeur atteint le niveau 2 par ses résultats réels, aucun autre modèle n'a le niveau de recette exigé, et chaque recette suivante demande cette option. Évaluer les modèles, ou imposer un modèle, évite la question.
+
+### 11. Passes d'abonnement à 0 € — D-P3-2 en développement et en recette
+
+Une passe d'abonnement est enregistrée à 0 €. La médiane de l'historique valait donc 0 € pour le modèle qui avait déjà servi, et le défaut de la grille pour les autres abonnements : ils étaient dits « plus chers », et le premier modèle utilisé était toujours reconduit. Pour un accès `abonnement`, une passe à 0 € n'est plus prise pour une mesure : l'estimation garde le défaut de la grille. Des abonnements de même niveau et de même taux de validation sont alors à égalité (motif `EGALITE`).
+
 ## Impact de la réserve R1 de S-17 sur l'estimation des coûts
 
 Une passe interrompue (annulation, délai, plafond) peut laisser **au plus un appel** au modèle non mesuré : l'agent est séquentiel, et l'appel en vol n'est pas encore dans le compteur de LiteLLM au moment de la mesure (ADR 0015, 0016).

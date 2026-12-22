@@ -125,6 +125,12 @@ async def test_cycle_complet_avec_un_agent_reel(
     assert not {p.modele for p in lignes if p.type != "RECETTE"} & {
         p.modele for p in lignes if p.type == "RECETTE"
     }
+    choix = {
+        (c["type_passe"], c["adaptateur"])
+        for c in await donnees(fabrique, projet_id, "modele.choisi")
+    }
+    assert {a for r, a in choix if r != "RECETTE"} == {"claude_code"}
+    assert {a for r, a in choix if r == "RECETTE"} == {"vibe"}  # Anthropic, puis Mistral
     # Consommation de l'abonnement, sans coût en euros (I11).
     fins = await donnees(fabrique, projet_id, "passe.terminee")
     assert {(f["consommation"], f["unite"]) for f in fins} == {("0.7902", "usd_cli")}
