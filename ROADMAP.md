@@ -98,7 +98,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ✅ Fusionnée | #33 |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
-| 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Jalons humains
 
@@ -469,3 +469,9 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-22 21:39 → 22:25 | Correction transverse | Claude Code / CLOUD | #40 (bae4661) | terminée, à recetter | D-P5-1 à D-P5-6, I12 à I14, R2 à R4 de #39 et R3 de S-26 (risques transmis à la recette, essais hors checklist exigés) corrigés avec tests. Un seul accord de niveau pour tout le projet, révocable dans Réglages. Historiques de `main` rejoués sans écart. **Reporté** : montée du niveau d'un recetteur par ses propres verdicts, faute de mesure fiable. CI verte. | [rapport](rapports/correction-pilote-passe-5.md) |
 | 1 | 2026-12-22 23:25 → 2026-12-23 00:10 | Recette n° 1 | Claude Code / CLOUD | #40 (bae4661), 4a48889 | VALIDÉE AVEC RÉSERVES | Projet de 5 sessions avec le catalogue du pilote jamais évalué : une seule escalade de niveau, révocation effective. Recette sans essai refaite sans boucle sans fin, verdict REFUSÉE jamais retardé. Migration 0011 aller et retour sur base peuplée, 32 historiques de `main` rejoués sans écart. Backend 1 483 + 326, bout en bout 8/8, Vitest 177, Playwright 67 + 83 + 2, CI 8/8. Réserves : R1 le niveau d'un recetteur ne monte plus avec les résultats réels, écart à `spec` § 3.5, point 2, **à décider par le porteur** ; R2 « Faux positif vérifié » n'empêche pas la même alerte de revenir. | [rapport](rapports/correction-pilote-passe-5.recette.md) |
 | — | 2026-12-23 00:10 | Fusion | Claude Code / CLOUD (agent de recette) | #40 → ba18baa (squash) | fusionnée | PR #40 fusionnée ; **session 29 débloquée**. 27 attend 29 et H02. | [rapport](rapports/correction-pilote-passe-5.recette.md) |
+
+### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-23 00:11 | Développement | Claude Code / CLOUD | — | en cours | Clôture, tag, guide de test, retours et itération ; cas d'essai : projet terminé avec le code d'avant la session. | — |
