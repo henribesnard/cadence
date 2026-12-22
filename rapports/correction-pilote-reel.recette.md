@@ -1,0 +1,116 @@
+# Rapport de recette — Correction transverse : défauts du pilote réel (S-26)
+
+## Recette n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-pilote-reel.recette.md` |
+| Type | Recette n° 1 |
+| PR | #35 |
+| Commit recetté | `17b4ef5` (dernier commit de la PR au moment de la recette) |
+| Date | 2026-12-22 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (démon Docker lancé dans le conteneur) |
+| Secrets utilisés | aucun |
+| Agent de recette | Session distincte de celle du développement : oui |
+| Durée approximative | 1 h 30 |
+| **Verdict** | `REFUSÉE` |
+
+## État à la fin de la session
+
+**Recette REFUSÉE**, pour un seul défaut bloquant : le nouveau test d'intégration de D-P3-4 est instable. Il échoue 6 fois sur 20, lancé seul, à cause d'une course dans le test lui-même. Sur le fond, la correction est conforme : chaque défaut est corrigé et testé, ou reporté avec une raison fondée. La compatibilité Temporal est vérifiée par un rejeu indépendant. La CI est verte (8/8).
+
+## Commandes rejouées
+
+```bash
+git fetch origin && git checkout session/correction-pilote-reel && git pull   # 17b4ef5
+cd backend && uv sync --frozen                    # uv 0.13.17 (version exigée >=0.13.13,<0.14)
+make infra-up && make migrer                      # images tirées d'un miroir (Docker Hub : 429)
+# gitleaks 8.30.1 et osv-scanner 2.7.1 : binaires officiels, sommes SHA-256 de la CI vérifiées (OK)
+# images de passe de test : construites depuis une copie hors dépôt (procédure de docs/DEVELOPPEMENT.md)
+uv run pytest --ignore=tests/bout_en_bout         # 1 647 réussis, 3 échecs (voir ci-dessous)
+uv run pytest tests/bout_en_bout --no-cov         # 8 réussis (3 min 51 s)
+uv run ruff check . && uv run ruff format --check .   # propre
+uv run mypy                                       # 273 fichiers, aucune erreur
+uv run lint-imports --no-cache                    # 1 contrat respecté
+gitleaks git --log-opts="origin/main..HEAD" .     # aucune fuite
+```
+
+Les trois échecs de la suite locale :
+
+- `test_metriques.py::test_chaque_alerte_de_la_specification_se_declenche` et `::test_les_regles_sont_valides` : `promtool` n'est pas installé dans le conteneur. La CI l'installe, et ces tests y passent. Cause : l'environnement, pas la PR.
+- `test_planification_adaptateur_reel.py::test_planificateur_reel_conclut_critique_puis_plan` : un test ajouté par la PR, instable (défaut B1 ci-dessous).
+
+## Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | correction adaptateur-api fusionnée (#34) ; aucun jalon |
+| Périmètre respecté | ✅ | sous `web/`, seuls le contrat OpenAPI et ses types générés ont changé, comme annoncé |
+| CI verte, tests rejoués | ❌ | CI 8/8 verte sur `17b4ef5`. Suite rejouée en local : un test nouveau est instable (B1) |
+| Aucun test désactivé | ✅ | 2 tests remplacés, 1 réécrit, 29 ajoutés ; aucun `skip` ni `xfail` (voir point d'attention 1) |
+| Aucun secret | ✅ | gitleaks sur les commits de la PR, recherche manuelle des motifs |
+| Aucune donnée réelle, aucun document de licence non confirmée | ✅ | |
+| Éléments « non vérifié » listés | ✅ | rapport et `docs/GITHUB-APPS.md` |
+| Journal de `ROADMAP.md` sur `main` complet pour la session ; la PR ne modifie pas `ROADMAP.md` (§5) | ✅ | passe 1 consignée ; ni `ROADMAP.md` ni `README.md` dans le diff |
+| Aucun détail sensible d'infrastructure dans le dépôt | ✅ | |
+| `organisation_id` sur toute nouvelle table ; écrans conformes à `docs/DESIGN.md` | sans objet | aucune table ni aucun écran |
+
+## Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | D-P3-4 : un adaptateur réel conclut critique puis plan ; contre-épreuve sur l'ancien code | oui | ✅ fond / ❌ test | Avec l'ancien `compte_rendu.py` remis en place, les 6 tests D-P3-4 échouent, dont le test d'intégration, en délai dépassé. Avec le nouveau code : passes `TERMINEE`, plan `PROPOSE`. Couverture : CLI (`conclure_cli`, test d'intégration et tests unitaires) et moteur neutre (`conclure`, test unitaire). Mais le test d'intégration est instable : défaut B1. |
+| 2 | Compatibilité Temporal | oui | ✅ | Aucun code de workflow de planification modifié. `PasseWorkflow` ne change qu'une donnée d'entrée d'activité (`adaptateur`), sans nouvelle commande. **Rejeu indépendant** : avec le code de `main` (`207cdf3`), j'ai produit trois historiques du scénario « critique en échec, escalade Technique en attente » : `PlanificationWorkflow`, la `PasseWorkflow` en échec et l'`EscaladeWorkflow`. Le `Replayer` du SDK les rejoue avec le code de la PR sans écart (3/3), comme les deux historiques du dépôt (2/2). Contre-épreuve : un `workflow.sleep(1)` ajouté à `PlanificationWorkflow.run` donne `NondeterminismError` (TMPRL1100). |
+| 3 | D-P3-3 : échec permanent, sans relance sans fin ; escalade Technique ; relances par Temporal | oui | ✅ | `jeton_installation` traduit 401, 404 et 422 en `AccesDepotRefuse`, et laisse passer les autres erreurs, que Temporal relance. `demarrer` clôt alors la passe en échec, sans boucle maison. Le test d'intégration le vérifie : une seule demande de jeton, aucun conteneur, escalade TECHNIQUE avec « GitHub 422 » et « Action du porteur ». Contre-épreuve : sans la capture dans `conteneur.py`, `demarrer_passe` est relancé et le test finit en délai dépassé. `jeton_installation` n'est appelé que par `AdaptateurConteneur._lancer`, qui est couvert. |
+| 4 | D-P3-5 : planification sur un dépôt qui ne contient que `spec/` | oui | ✅ | Format du plan recopié dans `prompts/_format_plan.md.j2`. Un test échoue au moindre écart avec `docs/FORMAT-PLAN.md`. Modèle de `AGENTS.md` inclus. `AGENTS.md` est lu « s'il existe ». `test_gabarits.py` passe. |
+| 5 | R1 : `simule` absent du worker de production ; une ligne `simule` ne contourne ni accès ni budget | oui | ✅ | `adaptateurs_du_worker` : `simule` seulement avec `CADENCE_AGENT_SIMULE`, refusé si GitHub est configuré. Le catalogue réel exclut `adaptateur = simule`. Tests : `test_configuration_github.py`, `test_selection.py` (intégration). |
+| 6 | Chaque défaut est corrigé avec un test ou reporté avec une raison | oui | ✅ | Liste vérifiée contre le récapitulatif de `rapports/26-pilote-reel.md` (PR #33) : D-P3-1 à D-P3-6, R1 à R4, P2-2 à P2-8 corrigés et testés. P2-9 reporté pour une raison fondée (point d'attention 3). P2-1 était déjà corrigé par #34. I1 à I10 relèvent de la session parallèle. |
+| 7 | Suite complète et bout en bout verts en local ; CI verte ; aucun test désactivé, ignoré ni affaibli | oui | ❌ | CI 8/8 verte, et aucun test affaibli. Mais la suite locale n'est pas verte : B1 échoue 6 fois sur 20. La CI n'est verte que par chance. Bout en bout local : 8/8. |
+| 8 | Procédure de reprise de la passe 4 de S-26 | non | ✅ | Section « Prochaine étape » du rapport : cohérente avec le rejeu vérifié (même workflow, réponse « Relancer la passe du planificateur », nouvelle `PasseWorkflow` sur le nouveau code). |
+
+### Points d'attention de la demande de recette
+
+1. **Tests remplacés ou réécrits** : aucun n'est affaibli.
+   - `test_planification_hors_machine_a_etats` et `test_conclure_planification_hors_machine_a_etats` affirmaient le défaut. Leurs remplaçants vérifient le comportement corrigé : type `PLANIFICATION`, état, critères, commits, questions d'une passe bloquée, absence de motif d'échec, avec et sans type attendu. Tous échouent sur l'ancien code.
+   - `test_un_seul_modele_pour_la_recette_escalade_puis_reprise` garde ses assertions d'origine sur la séquence de choix. Il passe d'une ligne `simule` sans accès, qui reposait sur le contournement R1, à `moteur_neutre` avec un accès par modèle. Il vérifie en plus qu'une ligne `simule-demo` n'est jamais candidate. Il est donc renforcé.
+2. **Temporal** : conforme (point 2 ci-dessus), avec un rejeu indépendant de celui du développeur.
+3. **P2-9 reporté** : la raison est fondée. La documentation de Mistral distingue les clés Studio et les clés Vibe par le produit auquel elles sont rattachées à leur création. Elle ne décrit aucun format ni préfixe qui permettrait de les reconnaître (docs.mistral.ai, pages « API keys » de l'administration et « API keys and profiles » de Vibe). Une détection par le format serait inventée. La distinction déclarative demande une migration, un champ d'API et un écran (`web/`, hors périmètre).
+
+## Défauts
+
+| # | Gravité | Description | Reproduction | Attendu | Obtenu |
+| --- | --- | --- | --- | --- | --- |
+| B1 | **bloquant** | `tests/integration/pilotage/test_planification_adaptateur_reel.py::test_planificateur_reel_conclut_critique_puis_plan` est instable. Il annule `PlanificationWorkflow` dès que le plan est `PROPOSE` (ligne 145), puis exige une escalade `VALIDATION_PLAN` ouverte (ligne 150). Or le workflow ouvre cette escalade après avoir passé le plan à `PROPOSE` (`planification.py`, `_escalader_validation` après l'état `PROPOSE`), et l'annulation ferme les escalades. Le test `test_scenario_complet_…` fait la même vérification, mais après d'autres contrôles, ce qui masque la course. | `uv run pytest --no-cov tests/integration/pilotage/test_planification_adaptateur_reel.py::test_planificateur_reel_conclut_critique_puis_plan`, 20 fois | 20/20 | **14/20** : `assert [] == ['VALIDATION_PLAN']`. Un essai local non poussé, qui attend l'escalade avant `handle.cancel()`, donne 20/20 : le diagnostic est confirmé. |
+
+Correction attendue : dans ce test, attendre que l'escalade de validation soit ouverte avant d'annuler le workflow, puis relancer le test plusieurs fois (au moins 20) pour prouver sa stabilité. Le comportement du produit n'est pas en cause.
+
+## Réserves et suites proposées
+
+Ces points ne bloquent pas :
+
+- **Suite 2 de la PR** : une valeur de `CADENCE_CONTROLES_ARTEFACT_JUNIT` autre que `junit` n'est pas transmise aux gabarits. Les agents liraient alors un nom d'artefact faux. À traiter dans une suite.
+- **P2-9** : session d'évolution (origine déclarée d'une clé Mistral), comme le propose la PR.
+- **Environnement cloud** : Docker Hub répond 429. Les images de l'infrastructure et du proxy ont été tirées depuis `mirror.gcr.io`, à la même empreinte.
+
+## Écarts par rapport au prompt de session
+
+Aucun.
+
+## Non vérifié / hypothèses
+
+- Le texte exact du refus de GitHub pour une poussée sous `.github/workflows/`. Le développeur le marque `non vérifié`, et la recette ne l'a pas vérifié non plus.
+- Les tests `promtool` n'ont pas été rejoués en local (outil absent). Ils sont verts en CI.
+
+## Problèmes rencontrés
+
+- La version de uv du système (0.11) était trop ancienne : uv 0.13.17 a été installé dans le conteneur.
+- Docker Hub répond 429 : images tirées depuis un miroir, à empreinte identique.
+- Les images de passe de test ont été construites depuis une copie hors dépôt, avec l'autorité du proxy, selon `docs/DEVELOPPEMENT.md`. Les Dockerfile du dépôt ne sont pas modifiés.
+- La première exécution de la suite, lancée avant l'installation de gitleaks et osv-scanner et la construction des images, a été arrêtée et n'est pas comptée.
+
+## Prochaine étape
+
+1. **Correction n° 1** sur la même branche (`docs/PROCESSUS.md` §6) : corriger B1 dans le test seul, puis prouver la stabilité par au moins 20 lancements.
+2. **Recette n° 2** par un agent distinct. Les vérifications de cette recette (rejeu, contre-épreuves, liste des défauts) restent valables si le code produit ne change pas.
+3. Puis reprise du pilote S-26, passe 4, selon la procédure du rapport.
