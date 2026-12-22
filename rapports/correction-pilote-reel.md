@@ -27,6 +27,13 @@ La recette n° 1 (`rapports/correction-pilote-reel.recette.md`) a jugé le fond 
   - Test : `test_planification_fichiers.py::test_artefact_junit_reglable_transmis_au_prompt_de_planification`, qui suit la chaîne configuration → activités du worker → prompt rendu. Il échoue sur l'ancien code.
   - La suite n° 2 de la PR est donc close.
 
+### Intégration de `main` (interface du pilote, #37)
+
+- `origin/main` (6daf167, PR #37 fusionnée) est intégré par une fusion normale (5b0165a), sans rebase ni force-push.
+- La fusion s'est faite sans conflit. Le contrat d'API régénéré (`cadence-openapi`, `pnpm api:generer`) est identique au contrat fusionné.
+- CI verte sur la combinaison (8/8).
+- **L'interface ne lit pas encore les nouveaux champs des passes.** Dans `web/src/donnees/conversion.ts`, `versPasse` déduit `agent_id` du nom du modèle. Elle ignore `adaptateur`, `acces`, `consommation`, `unite_consommation` et `plan_id`, ainsi que `PlanDetail.passes`. Ce n'est pas corrigé ici, car `web/` est hors du périmètre de cette session. C'est la suite n° 3, à confier à une session sur l'interface.
+
 ## État à la fin de la session
 
 Terminé et prêt pour la recette. Tous les défauts du périmètre sont corrigés et testés, sauf P2-9, reporté avec sa raison. La CI est verte.
