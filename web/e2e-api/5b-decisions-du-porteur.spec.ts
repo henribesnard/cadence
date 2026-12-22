@@ -23,6 +23,9 @@ import {
 const LAISSER = "Laisser la session bloquée";
 const POUR_LE_PROJET = "Accepter un modèle de niveau inférieur pour tout le projet";
 
+// Captures jointes à la PR : lisibles une fois agrandies.
+test.use({ deviceScaleFactor: 2 });
+
 test.beforeEach(async () => {
   await assurerApi();
 });

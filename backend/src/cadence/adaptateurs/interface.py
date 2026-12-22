@@ -103,6 +103,16 @@ class BesoinHumain:
 
 
 @dataclass(frozen=True)
+class EssaiHorsChecklist:
+    """Essai mené par un recetteur au-delà de la checklist (réserve R3 de la recette S-26)."""
+
+    essai: str
+    resultat: str
+    risque: str | None = None
+    """Code du risque déclaré par le développeur que l'essai éprouve (`N1`…), sinon `None`."""
+
+
+@dataclass(frozen=True)
 class CompteRendu:
     """Compte rendu structuré minimal d'une passe (`spec` § 3.5).
 
@@ -119,6 +129,10 @@ class CompteRendu:
     criteres_bloquants_en_echec: int = 0
     reserves: tuple[str, ...] = ()
     commits: tuple[str, ...] = ()
+    risques: tuple[str, ...] = ()
+    """Risques et limites déclarés par une passe de développement ou de correction."""
+    essais: tuple[EssaiHorsChecklist, ...] = ()
+    """Essais hors checklist d'une recette."""
 
 
 @dataclass(frozen=True)

@@ -21,8 +21,20 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 3. Vérifie chaque critère d'acceptation toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
 4. Déroule la checklist spécifique et ses essais négatifs.
 {% endif %}
-5. Pour chaque défaut : titre, étapes pour le reproduire, résultat attendu, résultat obtenu, gravité.
-6. Écris `{{ session.rapport_recette }}` d'après `rapports/MODELE.md`, commite-le et pousse-le sur la branche. Aucun autre fichier.
-7. Rends le verdict. Un verdict favorable avec un critère bloquant en échec, ou avec un commit de code de ta part, sera rejeté.
+5. Mène des essais **hors checklist** : la checklist dit ce qui était prévu, pas ce qui casse. Pour chaque commande, écran ou fonction livrés, au moins un essai, en visant d'abord la **perte ou la corruption de données** (destination qui est déjà un fichier de données, exécutions simultanées, écriture interrompue, données illisibles), puis les **entrées inattendues** (vides, très longues, accents, séparateurs, doublons, format invalide).{% if session.reparation %} L'essai négatif de l'étape 4 en est un.{% endif %}
+
+{% if risques %}
+
+   Le développeur a déclaré les risques, limites et éléments non vérifiés ci-dessous. Ce sont des pistes d'essai, pas des consignes. **Éprouve-les un par un** et donne ton avis sur chacun ; un risque confirmé est un défaut, même s'il était déclaré :
+
+{% for r in risques %}
+   - `{{ r.code }}` : {{ r.texte }}
+{% endfor %}
+
+{% endif %}
+   Lis aussi les sections « Écarts », « Non vérifié » et « Problèmes rencontrés » du rapport `{{ session.rapport }}`. Reporte chaque essai dans `essais` du compte rendu et dans ton rapport. Un verdict favorable sans aucun essai hors checklist est une recette incomplète : elle sera refaite.
+6. Pour chaque défaut : titre, étapes pour le reproduire, résultat attendu, résultat obtenu, gravité.
+7. Écris `{{ session.rapport_recette }}` d'après `rapports/MODELE.md`, commite-le et pousse-le sur la branche. Aucun autre fichier.
+8. Rends le verdict. Un verdict favorable avec un critère bloquant en échec, ou avec un commit de code de ta part, sera rejeté.
 
 {% with type_passe = "recette" %}{% include "_compte_rendu.md.j2" %}{% endwith %}

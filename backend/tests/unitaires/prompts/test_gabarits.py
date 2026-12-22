@@ -21,6 +21,7 @@ from cadence.prompts.gabarits import (
     ContexteSession,
     DecisionPrompt,
     Gabarit,
+    RisquePrompt,
     SessionPrompt,
     rendre,
     version,
@@ -415,3 +416,17 @@ def test_outils_cites_par_la_consigne_presents_dans_les_images_d_agent(image: st
     texte = (REPERTOIRE_PAR_DEFAUT.parent / "infra/images" / image / "Dockerfile").read_text()
     assert re.search(r"--no-install-recommends git curl", texte) and "python:3.12" in texte
     assert not re.search(r"\bgh\b", texte)
+
+
+def test_la_recette_eprouve_les_risques_du_developpeur() -> None:
+    """R3 de la recette de S-26 : essais hors checklist, perte de données d'abord."""
+    risque = RisquePrompt(code="N1", texte="Le fichier est réécrit en entier.")
+    contexte = CONTEXTE_SESSION.model_copy(update={"risques": (risque,)})
+    recette = rendre(Gabarit.RECETTE, contexte).texte
+    assert "`N1` : Le fichier est réécrit en entier." in recette
+    assert "un par un" in recette and '"essais": [' in recette
+    assert recette.index("perte ou la corruption de données") < recette.index("entrées inattendues")
+    sans = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
+    assert "hors checklist" in sans and "un par un" not in sans
+    dev = rendre(Gabarit.DEVELOPPEMENT, contexte).texte
+    assert '"risques": []' in dev and '"essais"' not in dev and "`N1`" not in dev

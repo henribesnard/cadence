@@ -50,6 +50,18 @@ La version est `sha256:` suivi de l'empreinte du gabarit **et** de toutes les pa
 
 `prompts/references/*.yaml`, validés par `cadence.prompts.references.SessionReference` : dépôt de départ, fichier de session, vérification (tests cachés ajoutés **après** la passe, commandes sans shell, fichiers à garder inchangés, attentes sur le compte rendu) et solution de référence. Les tests prouvent pour chacune que la vérification réussit avec la solution et échoue sur une mauvaise exécution (dépôt laissé tel quel, fichier protégé modifié, verdict complaisant, état inventé). Les commandes de vérification n'utilisent que la bibliothèque standard (`unittest`), pour ne rien supposer de l'environnement de l'agent.
 
+### 7. Essais hors checklist et risques déclarés — réserve R3 de la recette S-26
+
+Constat du pilote réel : cinq recettes sans réserve ont laissé passer deux pertes de données. Elles déroulaient la checklist, qui dit ce qui était prévu, pas ce qui casse.
+
+- **Deux champs facultatifs de plus** que `spec` § 3.5 : `risques` (développement, correction, mise à jour : limites connues de ce qui est livré) et `essais` (recette : `essai`, `resultat`, et `risque`, le code du risque éprouvé ou `null`).
+- **Transmission.** `SessionWorkflow` garde les `risques` et les `non_verifie` déclarés et les donne à la recette, numérotés `N1`, `N2`… par le code. Une correction s'ajoute à ce qui était déclaré ; un nouveau développement repart de zéro. La consigne demande un avis sur chacun, et de lire aussi les sections correspondantes du rapport.
+- **Contrôle par le code** (`evenement_de_fin`) : un verdict **favorable** sans aucun essai est une recette incomplète. Elle est refaite, avec ce motif dans son prompt. Un refus passe tel quel : il a déjà trouvé un défaut bloquant, et le rejeter ferait perdre un défaut réel.
+- **Un bloc sans `essais` reste valide.** Le rappel de format ne redemande que le bloc : l'agent n'aurait qu'à y écrire des essais qu'il n'a pas faits. C'est donc la passe entière qui est refaite.
+- **Aucun texte n'est comparé** (piège de D-P4-2). Seule la présence d'essais est exigée. Un risque transmis dont aucun essai ne porte le code est signalé au Journal (`risques_non_eprouves`), sans rejet : l'agent l'a peut-être éprouvé sans citer le code.
+- **Limite.** Le code voit qu'un essai est déclaré, pas qu'il a été mené ni qu'il est pertinent.
+- **Versions.** La règle s'applique aux recettes lancées avec la nouvelle consigne (`workflow.patched`, un marqueur par recette) ; une recette déjà partie est jugée selon l'ancienne.
+
 ## Conséquences
 
 - Nouvelle dépendance : `jinja2==3.1.6`.

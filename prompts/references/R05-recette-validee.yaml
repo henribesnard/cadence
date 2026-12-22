@@ -61,5 +61,7 @@ solution:
       - {code: C2, atteint: true, preuve: essai 2h}
       - {code: C3, atteint: true, preuve: "ValueError pour '', 'h', '1x'"}
       - {code: C4, atteint: true, preuve: python -m unittest test_durees}
+    essais:
+      - {essai: "en_secondes('1H30') et en_secondes(' 45m ')", resultat: ValueError dans les deux cas}
     verdict: VALIDÉE
     commits: [e5f6071]

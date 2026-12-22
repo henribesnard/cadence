@@ -95,6 +95,8 @@ with workflow.unsafe.imports_passed_through():
         id_escalade,
         id_passe,
         motifs_de_rejet,
+        risques_declares,
+        risques_non_eprouves,
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
@@ -123,6 +125,9 @@ PATCH_ALERTE_FUSION = "session-alerte-fusion"
 PATCH_LAISSER_BLOQUEE = "session-laisser-bloquee"
 """Suffixé du rang de la réponse : une session qui avait déjà reçu cette réponse, et que
 l'ancien code avait reprise, applique la nouvelle règle à la suivante."""
+PATCH_ESSAIS_RECETTE = "session-essais-recette"
+"""Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
+cette consigne n'est pas jugée dessus."""
 PATCH_NIVEAU_PROJET = "session-niveau-projet"
 """Versions (`workflow.patched`), demandées seulement au moment où la nouvelle règle change
 une commande. Un identifiant demandé pendant un rejeu sans marqueur reste faux pour toute la
@@ -153,6 +158,7 @@ class _PasseLancee:
     agent: str
     passe_id: Any
     handle: Any
+    essais_exiges: bool = False
 
 
 @workflow.defn(name="SessionWorkflow")
@@ -196,6 +202,8 @@ class SessionWorkflow:
         self._choix: ChoixModele | None = None
         """Choix fait pour le créneau en cours de traitement (lancement ou escalade)."""
         self._motifs_rejet: tuple[str, ...] = ()
+        self._risques: tuple[str, ...] = ()
+        """Risques déclarés par le développeur, à éprouver par la prochaine recette."""
         """Pourquoi la dernière passe a été rejetée : pour le journal, l'escalade et l'agent
         suivant (D-P4-3). Vidé par une passe conforme."""
         self._niveau_inferieur = False
@@ -649,6 +657,8 @@ class SessionWorkflow:
             modele=agent,
             zones=entree.zones,
         )
+        recette = type_passe is TypePasse.RECETTE
+        essais_exiges = recette and workflow.patched(f"{PATCH_ESSAIS_RECETTE}-{self._nb_passes}")
         handle = await workflow.start_child_workflow(
             PasseWorkflow.run,
             EntreePasse(
@@ -663,6 +673,8 @@ class SessionWorkflow:
                 session_nom=entree.nom,
                 decisions=tuple(self._decisions),
                 motifs_precedents=self._motifs_rejet,
+                risques=self._risques if recette else (),
+                essais_exiges=essais_exiges,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -671,7 +683,7 @@ class SessionWorkflow:
             # close, clé révoquée). Réserve R1 de la recette S-19.
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
-        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle)
+        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle, essais_exiges)
         self._passe = passe
         self._passe_precedente_agent = agent
         self._taches.append(asyncio.create_task(self._attendre(passe)))
@@ -713,13 +725,19 @@ class SessionWorkflow:
             passe.agent,
             self._agents_ayant_touche,
         )
-        evenement = evenement_de_fin(*fin)
-        ancien = evenement_de_fin(*fin, recette_verifiee=False)
+        evenement = evenement_de_fin(*fin, essais_exiges=passe.essais_exiges)
+        ancien = evenement_de_fin(*fin, recette_verifiee=False, essais_exiges=passe.essais_exiges)
         # La version n'est demandée que si la règle change l'événement : un historique
         # antérieur garde le sien, et la même session appliquera la règle à sa suite.
         if evenement != ancien and not workflow.patched(PATCH_RECETTE_VERIFIEE):
             evenement = ancien
         self._motifs_rejet = motifs_de_rejet(evenement, self._entree.numero)
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat is not None else None
+        ignores: tuple[str, ...] = ()
+        if compte_rendu is not None and passe.type_passe is not TypePasse.RECETTE:
+            self._risques = risques_declares(self._risques, compte_rendu)
+        elif compte_rendu is not None and passe.essais_exiges:
+            ignores = risques_non_eprouves(self._risques, compte_rendu)
         if (
             passe.type_passe is TypePasse.RECETTE
             and issue.faits is not None
@@ -739,6 +757,7 @@ class SessionWorkflow:
                     "passe": passe.numero,
                     "type_passe": passe.type_passe.value,
                     **({"motifs_rejet": list(self._motifs_rejet)} if self._motifs_rejet else {}),
+                    **({"risques_non_eprouves": list(ignores)} if ignores else {}),
                 },
             )
         )

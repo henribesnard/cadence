@@ -60,7 +60,7 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
-from cadence.pilotage.regles import en_json, fichier_de_session
+from cadence.pilotage.regles import code_risque, en_json, fichier_de_session
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     CloturePasse,
@@ -88,6 +88,7 @@ from cadence.prompts.gabarits import (
     Gabarit,
     PromptRendu,
     ReponsePrompt,
+    RisquePrompt,
     SessionPrompt,
     rendre,
 )
@@ -655,6 +656,11 @@ def rendre_ordre(
             DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
         ),
         motifs_precedents=demande.motifs_precedents,
+        # Texte d'un autre agent : masqué, sur une ligne.
+        risques=tuple(
+            RisquePrompt(code=code_risque(i), texte=texte_publiable(masquer(r)))
+            for i, r in enumerate(demande.risques)
+        ),
         zones=demande.zones,
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )

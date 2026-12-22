@@ -89,6 +89,7 @@ def test_mauvais_verdict_ou_etat_echoue(tmp_path: Path) -> None:
     echecs = evaluer(refusee, tmp_path / "r04", sortie(complaisant)).echecs
     assert "verdict « VALIDÉE », attendu « REFUSÉE »" in echecs
     assert "critère C2 non déclaré en échec" in echecs
+    assert "recette favorable sans essai hors checklist" in echecs
 
     secret = PAR_CODE["R06"]
     invente = {
