@@ -285,3 +285,66 @@ def test_synthese_escalade_masquee_meme_contexte_deja_construit() -> None:
     texte = rendre(Gabarit.SYNTHESE_ESCALADE, contexte).texte
     assert FAUX_JETON not in texte
     assert "fuite : [valeur masquée]" in texte
+
+
+# --- D-P3-5, P2-2, P2-3 : le planificateur ne dépend que de ce que Cadence lui fournit ------
+
+RACINE_DEPOT = Path(__file__).resolve().parents[4]
+SECTIONS_FORMAT = (
+    "## En-tête d'un fichier de session",
+    "## `sessions/plan.yaml`",
+    "## Exemple complet",
+    "## `sessions/critique.yaml`",
+)
+
+
+def _section(document: str, titre: str) -> str:
+    """Section de niveau 2 de `document`, jusqu'au titre suivant hors bloc de code."""
+    lignes = document[document.index(titre + "\n") :].split("\n")
+    retenues: list[str] = []
+    dans_code = False
+    for rang, ligne in enumerate(lignes):
+        if ligne.startswith("```"):
+            dans_code = not dans_code
+        if rang and not dans_code and re.match(r"^#{1,3} ", ligne):
+            break
+        retenues.append(ligne)
+    return "\n".join(retenues).rstrip()
+
+
+def test_format_du_plan_recopie_sans_divergence() -> None:
+    """Le format remis au planificateur est mot pour mot celui de `docs/FORMAT-PLAN.md` :
+    une modification de la documentation sans le gabarit (ou l'inverse) fait échouer."""
+    documentation = (RACINE_DEPOT / "docs" / "FORMAT-PLAN.md").read_text(encoding="utf-8")
+    partie = (RACINE_DEPOT / "prompts" / "_format_plan.md.j2").read_text(encoding="utf-8")
+    for titre in SECTIONS_FORMAT:
+        assert _section(documentation, titre) in partie, titre
+
+
+@pytest.mark.parametrize("etape", ["critique", "plan"])
+def test_planification_sans_fichier_absent_du_depot_produit(etape: str) -> None:
+    """D-P3-5 : le prompt contient le format du plan et ne demande plus de lire
+    `docs/FORMAT-PLAN.md` ; `AGENTS.md` n'est lu que s'il existe."""
+    contexte = ContextePlanification(
+        projet_nom="Carnet", depot="o/carnet", branche="plan/v1", etape=etape
+    )
+    texte = rendre(Gabarit.PLANIFICATION, contexte).texte
+    assert "## En-tête d'un fichier de session" in texte
+    assert "questions:\n  - code: Q1" in texte  # exemple de `sessions/critique.yaml`
+    assert "Ne cherche pas `docs/FORMAT-PLAN.md` dans le dépôt." in texte
+    assert "Lis `AGENTS.md` et" not in texte and "et `docs/FORMAT-PLAN.md`" not in texte
+    assert "`AGENTS.md` s'il existe" in texte
+    if etape == "plan":
+        assert "### Modèle de `AGENTS.md`" in texte
+        assert "« État à la fin de la session »" in texte
+        assert "artefact nommé `junit`" in texte
+
+
+def test_agents_md_transmet_le_contrat_junit_et_la_ci_du_porteur() -> None:
+    """P2-2 et P2-3 : l'artefact `junit` (RG-08) et l'interdiction d'écrire sous
+    `.github/workflows/` (besoin humain plutôt que contournement)."""
+    texte = rendre(Gabarit.AGENTS, {"projet_nom": "Jouet"}).texte
+    assert "artefact nommé `junit`" in texte and "RG-08" in texte
+    assert "`.github/workflows/`" in texte and "`SECRET_OU_ACCES`" in texte
+    autre = rendre(Gabarit.AGENTS, {"projet_nom": "Jouet", "artefact_junit": "rapports"}).texte
+    assert "artefact nommé `rapports`" in autre

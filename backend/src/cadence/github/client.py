@@ -36,7 +36,7 @@ from cadence.adaptateurs.interface import AccesDepotRefuse
 from cadence.controles.diff import lignes_ajoutees, lignes_du_contenu
 from cadence.controles.junit import JUnitInvalide, compter_archive
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie, Manifeste
-from cadence.controles.regles import est_manifeste
+from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT, est_manifeste
 from cadence.domaine.etats.gardes import est_rapport_de
 from cadence.github.commandes import marque_escalade
 from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
@@ -54,7 +54,7 @@ LABELS: dict[str, str] = {
 """Labels posés par l'Orchestrateur (`spec` § 3.6) et leur couleur."""
 
 LABEL_ESCALADE = "orchestrateur:escalade"
-ARTEFACT_JUNIT = "junit"
+ARTEFACT_JUNIT = ARTEFACT_JUNIT_DEFAUT
 """Nom de l'artefact de la CI qui contient les rapports JUnit (contrôle RG-08)."""
 MODELE_RAPPORT = "rapports/MODELE.md"
 CONCLUSIONS_VERTES = frozenset({"success", "neutral", "skipped"})
