@@ -76,27 +76,55 @@ export function versProjetResume(projet: S["ProjetLu"]): Projet {
   );
 }
 
-/** Libellé d'un agent d'après son adaptateur (celui que nomme l'événement `passe.lancee`). */
-const LIBELLES_ADAPTATEUR: Record<string, string> = {
+/**
+ * Libellés des adaptateurs d'agent (noms techniques du backend : `cadence.adaptateurs.*.NOM`,
+ * `catalogue.construction`). Un adaptateur inconnu garde son nom technique.
+ */
+export const LIBELLES_ADAPTATEUR: Record<string, string> = {
+  claude_code: "Claude Code",
+  vibe: "Mistral Vibe",
+  moteur_neutre: "Moteur neutre (OpenHands)",
   simule: "Agent simulé",
-  moteur_neutre: "Moteur neutre",
+  // Ancien nom générique des CLI d'abonnement (maquettes, journaux antérieurs).
   cli_abonnement: "CLI sur abonnement",
 };
 
+export function libelleAdaptateur(adaptateur: string | null | undefined): string {
+  if (!adaptateur) return "";
+  return LIBELLES_ADAPTATEUR[adaptateur] ?? adaptateur;
+}
+
 export function versAgent(agent: S["AgentLu"]): Agent {
+  const abonnement = agent.type_acces === "abonnement";
   return {
     id: agent.id,
-    libelle: LIBELLES_ADAPTATEUR[agent.adaptateur] ?? agent.adaptateur,
-    adaptateur: agent.adaptateur as Agent["adaptateur"],
+    libelle: libelleAdaptateur(agent.adaptateur),
+    adaptateur: agent.adaptateur,
+    type_acces: abonnement ? "ABONNEMENT" : "CLE_API",
     fournisseur: agent.fournisseur,
     modele: agent.modele,
     exclu: agent.exclu,
     impose: false,
     taux_validation: versNombre(agent.taux_validation),
+    // Non publiés par l'API (`AgentLu`) : affichés « — » plutôt qu'un zéro trompeur.
     cout_moyen_session_eur: null,
-    nb_passes: 0,
-    quota: agent.type_acces === "abonnement" ? "Abonnement" : "Clé d'API",
+    nb_passes: null,
+    quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
+  };
+}
+
+/** Choix de modèle publié par la fiche de session (`choix_modele`, événement `modele.choisi`). */
+export function versChoixModele(
+  choix: S["ChoixModeleLu"] | null | undefined,
+): Session["modele_choisi"] {
+  if (!choix?.modele) return null;
+  return {
+    agent_id: "",
+    raison: choix.justification,
+    modele: choix.modele,
+    adaptateur: choix.adaptateur ?? null,
+    acces: choix.acces ?? null,
   };
 }
 
@@ -176,7 +204,7 @@ export function versSession(
     jalons: (detail?.jalons ?? []).map((j) => j.code),
     fichiers_declares: detail?.fichiers_declares ?? [],
     nb_recettes_refusees: lue.nb_recettes_refusees,
-    modele_choisi: null,
+    modele_choisi: versChoixModele(detail?.choix_modele),
     modele_impose: lue.modele_impose ?? null,
     chemin_critique: false,
     cout_eur: cout,
@@ -325,6 +353,20 @@ export function resumerEvenement(
       const modele = typeof donnees.modele === "string" ? ` avec ${donnees.modele}` : "";
       return `Passe ${genre ? `de ${genre} ` : ""}lancée${modele}${dans}.`;
     }
+    case "modele.choisi": {
+      const genre = libelleTypePasse(donnees.type_passe);
+      const etape = typeof donnees.etape === "string" ? ` (étape ${donnees.etape})` : "";
+      const modele = typeof donnees.modele === "string" ? donnees.modele : "?";
+      const precisions = [
+        typeof donnees.adaptateur === "string" ? libelleAdaptateur(donnees.adaptateur) : "",
+        typeof donnees.acces === "string" ? `accès « ${donnees.acces} »` : "",
+      ].filter(Boolean);
+      return `Modèle ${modele} choisi${genre ? ` pour la passe de ${genre}${etape}` : ""}${
+        precisions.length > 0 ? `, avec ${precisions.join(", ")}` : ""
+      }${dans}.`;
+    }
+    case "modele.aucun_candidat":
+      return `Aucun modèle disponible pour la passe : votre décision est attendue${dans}.`;
     case "passe.terminee":
     case "passe_terminee": {
       const echec = donnees.etat === "ECHEC";

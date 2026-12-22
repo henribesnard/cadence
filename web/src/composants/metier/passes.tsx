@@ -5,6 +5,7 @@ import {
   Code,
   GitPullRequestArrow,
   LoaderCircle,
+  Network,
   RefreshCw,
   TriangleExclamationPoint,
   Wrench,
@@ -24,6 +25,7 @@ import { EtatVide } from "./etats-ecran";
 import { DateRelative } from "./valeurs";
 
 const ICONES_TYPE: Record<TypePasse, typeof Code> = {
+  PLANIFICATION: Network,
   DEVELOPPEMENT: Code,
   RECETTE: ClipboardCheck,
   CORRECTION: Wrench,

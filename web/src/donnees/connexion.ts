@@ -61,16 +61,53 @@ export async function lireMoi(): Promise<Schemas["Moi"]> {
 }
 
 export async function inscrireSecondFacteur(): Promise<Schemas["Inscription2FA"]> {
-  const { data, error, response } = await client.POST("/auth/second-facteur/inscription");
+  const { data, error, response } = await appeler(() =>
+    client.POST("/auth/second-facteur/inscription"),
+  );
   if (!data) throw erreur(response, error, "Impossible de créer le secret du second facteur.");
   return data;
 }
 
+/**
+ * Code refusé par l'API (401 avec le nombre d'essais restants, ou 429 après cinq essais) :
+ * l'étape du second facteur reste valide.
+ */
+export class RefusCode extends ErreurApi {
+  readonly essaisRestants: number | null;
+
+  constructor(message: string, statut: number, essaisRestants: number | null) {
+    super(message, statut, true);
+    this.name = "RefusCode";
+    this.essaisRestants = essaisRestants;
+  }
+}
+
+/** En-tête posé par l'API sur un code refusé (`EN_TETE_ESSAIS_RESTANTS`). */
+const EN_TETE_ESSAIS = "X-Cadence-Essais-Restants";
+
+/**
+ * Vrai si l'erreur signifie que l'étape du second facteur n'existe plus (expirée, révoquée,
+ * clé de session changée) : 401 sans nombre d'essais. Le secret affiché est alors obsolète.
+ */
+export function etapeExpiree(erreurLue: unknown): boolean {
+  return (
+    erreurLue instanceof ErreurApi && !(erreurLue instanceof RefusCode) && erreurLue.statut === 401
+  );
+}
+
 export async function validerSecondFacteur(code: string): Promise<EtatConnexion> {
-  const { data, error, response } = await client.POST("/auth/second-facteur", {
-    body: { code },
-  });
-  if (!data) throw erreur(response, error, "Code incorrect ou expiré.");
+  const { data, error, response } = await appeler(() =>
+    client.POST("/auth/second-facteur", { body: { code } }),
+  );
+  if (!data) {
+    const brut = response.headers.get(EN_TETE_ESSAIS);
+    const restants = brut !== null && /^\d+$/.test(brut) ? Number(brut) : null;
+    const lue = erreur(response, error, "Code incorrect ou expiré.");
+    if (restants !== null || response.status === 429) {
+      throw new RefusCode(lue.message, response.status, restants ?? 0);
+    }
+    throw lue;
+  }
   clientRequetes.setQueryData(CLE_ETAT_CONNEXION, data);
   return data;
 }
