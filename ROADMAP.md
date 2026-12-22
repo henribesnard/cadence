@@ -420,7 +420,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-22 08:54 | Correction transverse | Claude Code / CLOUD | branche `session/correction-pilote-reel` | en cours | Défauts pilotage et API du pilote réel (rapport S-26, passes 1 à 3) : D-P3-1 à 6, R1 à R4, P2-2 à P2-9 ; D-P3-4 d'abord. | [session](sessions/correction-pilote-reel.md) |
+| 1 | 2026-12-22 08:54 | Correction transverse | Claude Code / CLOUD | 34e6e3f, 65a7bda, 8d336a9, b064894, 8a4faf7, 0b33d50, 0ff0a4e, a442469, 7cf0995, 3315690, 17b4ef5, #35 | terminée | D-P3-4 (bloquant) : les adaptateurs réels concluent la planification (adaptateurs seuls, aucun workflow modifié). D-P3-3 : jeton refusé (401/404/422) → passe en échec et escalade Technique avec l'action du porteur, sans relance sans fin. D-P3-5 : format du plan et modèle AGENTS.md dans les gabarits. D-P3-1, D-P3-6 : agent_id, consommation et accès exposés (API). D-P3-2 : égalité citée. R1/P2-4/P2-5 : plus de `simule` en production. R2, R3, R4, P2-2, P2-3, P2-6, P2-7, P2-8 (`--racine`) corrigés et testés. P2-9 reporté (raison dans le rapport). Rejeu de deux historiques de `main`. Suite locale 1 650 réussis ; CI 8/8. Procédure de reprise de la passe 4 de S-26 mise à jour. Recette à lancer sur #35. | [rapport](rapports/correction-pilote-reel.md) |
 
 ### Correction transverse — interface du pilote réel (S-26)
 
