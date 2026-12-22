@@ -3,7 +3,7 @@
 | Champ | Valeur |
 | --- | --- |
 | Session | `sessions/correction-pilote-reel.md` |
-| Type | Correction transverse (défauts relevés par le pilote S-26, passes 2 et 3, et réserves de la recette de #34) |
+| Type | Correction transverse (défauts relevés par le pilote S-26, passes 2 et 3, et réserves de la recette de #34), puis correction n° 1 après la recette n° 1 |
 | Date | 2026-12-22 |
 | Agent | Claude Code |
 | Environnement | `CLOUD` (Docker lancé dans le conteneur) |
@@ -13,6 +13,19 @@
 | Dernier commit | voir la PR (le rapport est poussé en dernier) |
 | PR | #35 |
 | Durée approximative | 6 h |
+
+## Correction n° 1 (passe 2, après la recette n° 1 REFUSÉE)
+
+La recette n° 1 (`rapports/correction-pilote-reel.recette.md`) a jugé le fond conforme et refusé la PR pour un seul défaut bloquant, B1. Elle a aussi relevé une réserve.
+
+- **B1 (bloquant) corrigé dans les tests.** `test_planificateur_reel_conclut_critique_puis_plan` annulait la planification dès que le plan était `PROPOSE`, puis exigeait l'escalade de validation. Or le workflow ouvre cette escalade juste après avoir proposé le plan, et l'annulation ferme les escalades. Le test attend désormais l'ouverture de l'escalade par une attente bornée sur condition, relève l'état, puis annule. Aucune assertion n'est retirée ni affaiblie.
+- **Même course trouvée et corrigée** dans `test_depot_hors_installation_echec_et_escalade_sans_relance_sans_fin`. Ce test relisait les escalades ouvertes après l'annulation ; il les relève désormais avant `handle.cancel()`.
+- **Preuve de stabilité**, chaque test lancé seul 30 fois :
+  - les deux tests ci-dessus : 30/30 chacun ;
+  - les autres tests d'intégration ajoutés ou modifiés par la PR : `test_selection.py::test_un_seul_modele_pour_la_recette_escalade_puis_reprise`, `test_github.py::test_poussee_de_la_specification_planifie_avec_le_catalogue` et `test_activites.py` (fichier entier), 30/30 chacun.
+- **Réserve levée : artefact JUnit réglable.** La valeur de `CADENCE_CONTROLES_ARTEFACT_JUNIT` passe par `ParametresControles` jusqu'à l'activité `rendre_prompt` (`ActivitesAgent`). Le prompt de planification et le modèle `AGENTS.md` citent donc l'artefact réellement contrôlé. Aucun workflow ni aucune donnée d'activité ne change.
+  - Test : `test_planification_fichiers.py::test_artefact_junit_reglable_transmis_au_prompt_de_planification`, qui suit la chaîne configuration → activités du worker → prompt rendu. Il échoue sur l'ancien code.
+  - La suite n° 2 de la PR est donc close.
 
 ## État à la fin de la session
 
@@ -168,12 +181,12 @@ Les défauts sont listés par priorité de la session. Pour chacun : la correcti
 ## Suites proposées
 
 1. P2-9 : origine déclarée d'une clé Mistral (Studio ou Vibe), avec migration, API et écran des accès, et refus d'une clé Vibe hors de Vibe CLI.
-2. Une valeur de `CADENCE_CONTROLES_ARTEFACT_JUNIT` autre que `junit` n'est pas transmise aux gabarits, qui utilisent le défaut. La passer au rendu des prompts.
+2. ~~Transmettre aux gabarits une valeur de `CADENCE_CONTROLES_ARTEFACT_JUNIT` autre que `junit`.~~ Fait dans la correction n° 1.
 3. L'interface (session parallèle) peut afficher les nouveaux champs `adaptateur`, `acces`, `consommation`, `unite_consommation` et `agent_id` des passes, et `PlanDetail.passes` (I10).
 
 ## Prochaine étape
 
-1. **Recette** de la PR #35, avec la phrase : « Synchronise le dépôt, lis `CLAUDE.md`, puis recette la PR #35 (correction transverse « défauts du pilote réel ») selon `docs/PROCESSUS.md` §4. »
+1. **Recette n° 2** de la PR #35, avec la phrase : « Récupère la branche de la PR #35 (`git fetch origin && git checkout session/correction-pilote-reel && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-pilote-reel.recette.md` en suivant `docs/PROCESSUS.md`. »
 2. **Reprise du pilote S-26, passe 4** (poste du porteur), une fois #35 fusionnée. Elle remplace les étapes 3 à 5 de la procédure du rapport S-26 :
    1. Synchroniser `session/26-pilote-reel` avec `main` ; `uv sync --frozen`. Aucune migration n'est ajoutée.
    2. **Ne pas activer `CADENCE_AGENT_SIMULE`.** Le worker la refuse de toute façon avec GitHub actif. Une éventuelle ligne `simule` du catalogue est désormais ignorée.
