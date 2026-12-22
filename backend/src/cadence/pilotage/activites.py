@@ -389,6 +389,12 @@ class ActivitesPersistance:
                         "etat": cloture.etat,
                         "motif_echec": cloture.motif_echec,
                         "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
+                        # Abonnement : consommation dans l'unité du quota (D-P3-6), même en échec.
+                        **(
+                            {"consommation": str(resultat.quantite), "unite": resultat.unite}
+                            if resultat is not None and resultat.quantite is not None
+                            else {}
+                        ),
                         **(
                             {
                                 "jetons_entree": cloture.mesure.jetons_entree,

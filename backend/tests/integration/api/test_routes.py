@@ -640,3 +640,61 @@ async def test_sante_et_webhook(admin: httpx.AsyncClient, pilote: FauxPilote) ->
     )
     assert reponse.status_code == 202
     assert pilote.appels == [("livraison", "abc", b'{"a": 1}')]
+
+
+async def test_passe_de_planification_d_abonnement_en_echec_lisible(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """D-P3-6 et I10 : la passe de planification (sans session) est lisible par le plan et
+    par sa fiche ; elle montre son adaptateur, son accès et sa consommation d'abonnement
+    (0,3551 `usd_cli` pour 0 €), même en échec."""
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        agent = Agent(
+            organisation_id=plan.organisation_id,
+            adaptateur="claude_code",
+            fournisseur="anthropic",
+            modele="claude-opus-5-5",
+            type_acces="abonnement",
+        )
+        bd.add(agent)
+        await bd.flush()
+        passe = Passe(
+            organisation_id=plan.organisation_id,
+            plan_id=plan.id,
+            agent_id=agent.id,
+            numero=1,
+            type="PLANIFICATION",
+            etat="ECHEC",
+            cout_eur=Decimal(0),
+            modele="claude-opus-5-5",
+            motif_echec="type de passe « planification » hors de la machine à états",
+        )
+        bd.add(passe)
+        await bd.flush()
+        bd.add(
+            Cout(
+                organisation_id=plan.organisation_id,
+                projet_id=jeu.projet,
+                passe_id=passe.id,
+                acces_id=jeu.acces_abonnement,
+                fournisseur="anthropic",
+                montant_eur=Decimal(0),
+                quantite=Decimal("0.3551"),
+                unite="usd_cli",
+                source="ESTIME",
+            )
+        )
+        passe_id = passe.id
+    corps = (await admin.get(f"/projets/{jeu.projet}/plan")).json()
+    [lue] = corps["passes"]
+    assert (lue["type"], lue["etat"], lue["cout_eur"]) == ("PLANIFICATION", "ECHEC", "0.0000")
+    assert (lue["adaptateur"], lue["acces"]) == ("claude_code", "vibe")
+    assert (lue["consommation"], lue["unite_consommation"]) == ("0.3551", "usd_cli")
+    assert lue["motif_echec"].startswith("type de passe")
+    reponse = await admin.get(f"/passes/{passe_id}")
+    assert reponse.status_code == 200, reponse.text
+    detail = reponse.json()
+    assert detail["session_id"] is None and detail["plan_id"] == corps["id"]
+    assert detail["agent_id"] is not None and detail["consommation"] == "0.3551"

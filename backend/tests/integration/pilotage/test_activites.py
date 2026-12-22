@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
@@ -10,12 +11,12 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from aides.pilotage import SessionJouet, creer_projet
-from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse
+from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, ResultatPasse
 from cadence.adaptateurs.simule import AdaptateurSimule, Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Agent, Evenement, Jalon, Passe, Session, SessionJalon
+from cadence.persistance.modeles import Agent, Cout, Evenement, Jalon, Passe, Session, SessionJalon
 from cadence.pilotage.activites import (
     ActivitesAgent,
     ActivitesDepot,
@@ -268,3 +269,47 @@ async def test_ouvrir_passe_renseigne_l_agent_du_catalogue(
             assert passe.agent_id == attendu, (modele, adaptateur)
             lancee = await bd.scalar(select(Evenement).where(Evenement.passe_id == passe_id))
             assert lancee is not None and lancee.donnees["adaptateur"] == adaptateur
+
+
+async def test_clore_passe_d_abonnement_en_echec_garde_sa_consommation(
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """D-P3-6 : une passe d'abonnement en échec ne coûte rien en euros, mais sa consommation
+    (unité du quota) est consignée dans `cout` et dans l'événement `passe.terminee`."""
+    activites = ActivitesPersistance(fabrique)
+    projet, org = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    passe_id = uuid7()
+    await activites.ouvrir_passe(
+        OuverturePasse(
+            passe_id, projet, org, "01", 1, TypePasse.DEVELOPPEMENT, "m", MAINTENANT, uuid7()
+        )
+    )
+    resultat = ResultatPasse(
+        None,
+        motif_echec="compte rendu absent ou invalide",
+        quantite=Decimal("0.3551"),
+        unite="usd_cli",
+    )
+    evenement_id = uuid7()
+    await activites.clore_passe(
+        CloturePasse(
+            passe_id,
+            projet,
+            org,
+            "01",
+            evenement_id,
+            "ECHEC",
+            MAINTENANT,
+            resultat=resultat,
+            motif_echec=resultat.motif_echec,
+            cout_id=uuid7(),
+            adaptateur="claude_code",
+        )
+    )
+    async with fabrique() as bd:
+        cout = await bd.scalar(select(Cout).where(Cout.passe_id == passe_id))
+        terminee = await bd.get(Evenement, evenement_id)
+    assert cout is not None and (cout.quantite, cout.unite) == (Decimal("0.3551"), "usd_cli")
+    assert terminee is not None
+    assert terminee.donnees["consommation"] == "0.3551"
+    assert terminee.donnees["unite"] == "usd_cli"

@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
 from cadence.api.journal import masquer_modele
+from cadence.api.passes import passes_lues
 from cadence.api.routes.projets import consigner
 from cadence.api.schemas import (
     ActionTransmise,
@@ -17,9 +18,8 @@ from cadence.api.schemas import (
     PasseLue,
     SessionDetail,
     SessionLue,
-    VerdictLu,
 )
-from cadence.persistance.modeles import Evenement, Jalon, Passe, Session, Verdict
+from cadence.persistance.modeles import Evenement, Jalon, Passe, Session
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 
 routeur = APIRouter(tags=["sessions"])
@@ -61,20 +61,10 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
     if session is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable.")
     passes = await PasseRepository(bd, org).lister(session_id)
-    verdicts = {
-        v.passe_id: v
-        for v in await bd.scalars(
-            select(Verdict).where(
-                Verdict.organisation_id == org, Verdict.passe_id.in_([p.id for p in passes])
-            )
-        )
-    }
-    lues = []
-    for p in sorted(passes, key=lambda p: p.numero):
-        lue = PasseLue.model_validate(p)
-        if p.id in verdicts:
-            lue.verdict = VerdictLu.model_validate(verdicts[p.id])
-        lues.append(masquer_modele(lue, ctx.valeurs_secretes))
+    lues = [
+        masquer_modele(lue, ctx.valeurs_secretes)
+        for lue in await passes_lues(bd, org, passes, PasseLue)
+    ]
     dernier_choix = await bd.scalar(
         select(Evenement)
         .where(
@@ -104,10 +94,7 @@ async def obtenir_passe(passe_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: Connecte
     passe: Passe | None = await depot.obtenir(passe_id)
     if passe is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Passe introuvable.")
-    detail = PasseDetail.model_validate(passe)
-    verdict = await depot.verdict(passe_id)
-    if verdict is not None:
-        detail.verdict = VerdictLu.model_validate(verdict)
+    [detail] = await passes_lues(bd, ctx.organisation_id, [passe], PasseDetail)
     return masquer_modele(detail, ctx.valeurs_secretes)
 
 
