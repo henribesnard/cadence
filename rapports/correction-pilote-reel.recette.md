@@ -212,6 +212,14 @@ La suite du backend a été lancée en quatre lots parallèles : unitaires 1 354
   - `pnpm install --frozen-lockfile` dans `web/`, devenu nécessaire : #37 ajoute la dépendance `qrcode.react`.
 - **R2 — Interface.** Elle ne lit pas encore `agent_id`, `adaptateur`, `acces`, `consommation` ni `PlanDetail.passes`. C'est connu et suivi à part.
 
+Trois autres réserves viennent de la relecture automatique de la PR (Codex). La recette les a vérifiées par lecture du code. Ce sont des cas limites, sans effet sur les choix de modèle ni sur le pilote :
+
+- **R3 — Justification du choix** (`domaine/selection.py`, `justifier`). Un candidat de même coût attendu mais de niveau plus faible est présenté sous « Plus chers ». Le choix est juste, seul le texte est inexact. D-P3-2 est bien corrigé pour l'égalité de niveau et de coût, le cas du pilote.
+- **R4 — `passe.agent_id`** (`pilotage/activites.py`, `_agent_du_catalogue`). Il reste vide si le catalogue contient deux lignes de même modèle et même adaptateur, avec un fournisseur ou un type d'accès différent. L'adaptateur n'est alors pas affiché pour la passe. Les 5 modèles du pilote ont des noms distincts.
+- **R5 — `Makefile`**. `CADENCE_DEV_POSTGRES_PASSWORD` est inséré dans l'URL sans encodage : un mot de passe contenant `/` ou `@` donne une URL fausse. Développement local seulement ; la valeur par défaut n'est pas concernée.
+
+Le quatrième constat de cette relecture (nom de l'artefact JUnit) est déjà corrigé par `769f2ba`.
+
 ### Procédure complète de reprise de la passe 4 (S-26, poste du porteur)
 
 1. Intégrer `main` dans `session/26-pilote-reel`, puis `cd backend && uv sync --frozen` et `cd web && pnpm install --frozen-lockfile`. Aucune migration, aucune image de passe ni dépendance Python n'a changé depuis la passe 3.
