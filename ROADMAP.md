@@ -416,6 +416,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 2 | 2026-12-21 14:22 | Reprise (exploitation) | Claude Code / POSTE | 7e90fd4…f0a96f0, #33 (brouillon) | bloquée | Pile réelle montée sans modifier le code : Apps et Mistral vérifiées, passerelle en HTTPS par une terminaison TLS locale, catalogue de 4 modèles, projet jouet déclaré par l'API (plafond 15 €), tarifs Mistral au taux BCE du 21/12 dans une grille hors dépôt (le test de la grille du dépôt n'admet que les agents simulés). Bloquée : `POST /projets/{id}/planification` et l'approbation ne transmettent pas `adaptateur` (défaut `simule`), donc planificateur simulé et aucun agent réel ; arrêt décidé par le porteur. Suites : correction de l'adaptateur, contrat de l'artefact `junit` et permission `workflows` (CI posée par le porteur). Clôturée le 21/12 à 18:30. | [rapport](rapports/26-pilote-reel.md) |
 | 3 | 2026-12-22 07:13 | Reprise (exploitation) | Claude Code / POSTE | 674446c…d1aadcb, #33 (brouillon) | bloquée | Interface en mode API avec OAuth réel (connexion réparée : O lu comme zéro, I5) ; trois accès (Studio, abonnement Vibe, abonnement Claude), 5 modèles réels ; App « Agents » installée sur le mauvais dépôt, puis corrigée par le porteur. L'agent réel (Claude Code, `claude-opus-5-5`) pousse une critique pertinente, mais Cadence classe la passe en échec : D-P3-4, `vers_interface` refuse la planification dans les adaptateurs réels. Escalade laissée ouverte pour reprendre le même projet. Défauts récapitulés en tête du rapport (I1–I10, D-P3-1–6, R1–R4) ; exigences sur les quotas à part. Dépense : 0,3551 `usd_cli`. Clôturée le 22/12 à 08:50. | [rapport](rapports/26-pilote-reel.md) |
 
+### Correction transverse — défauts du pilote réel (S-26)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-22 08:54 | Correction transverse | Claude Code / CLOUD | branche `session/correction-pilote-reel` | en cours | Défauts pilotage et API du pilote réel (rapport S-26, passes 1 à 3) : D-P3-1 à 6, R1 à R4, P2-2 à P2-9 ; D-P3-4 d'abord. | [session](sessions/correction-pilote-reel.md) |
+
 ### Correction transverse — interface du pilote réel (S-26)
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
