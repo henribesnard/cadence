@@ -52,6 +52,10 @@ class ConfigurationInvalide(Exception):
     """Configuration absente ou invalide : le service refuse de démarrer."""
 
 
+MOTIF_RACINE_API = r"^(/[A-Za-z0-9._~-]+)*$"
+"""Racine de l'API derrière un relais : vide, ou segments `/x` sans `/` final."""
+
+
 class Configuration(BaseSettings):
     """Variables `CADENCE_*` du service."""
 
@@ -211,6 +215,15 @@ class Configuration(BaseSettings):
         bool,
         Field(description="Cookie de session réservé à HTTPS (désactiver en local seulement)."),
     ] = True
+    api_racine: Annotated[
+        str,
+        Field(
+            pattern=MOTIF_RACINE_API,
+            description="Préfixe sous lequel un relais sert l'API (ex. `/api` derrière le relais "
+            "de Vite) : `root_path` d'uvicorn, utilisé pour l'adresse de retour OAuth. Vide par "
+            "défaut ; commence par `/`, sans `/` final.",
+        ),
+    ] = ""
     github_oauth_client_id: Annotated[
         str | None, Field(description="Application OAuth GitHub de connexion : identifiant.")
     ] = None

@@ -3,6 +3,7 @@
 import time
 import uuid
 
+import httpx
 import pyotp
 import pytest
 from fastapi import FastAPI
@@ -23,6 +24,21 @@ async def _audit(
             select(Audit).where(Audit.organisation_id == organisation).order_by(Audit.cree_le)
         )
         return [(a.login, a.action, a.resultat) for a in lignes]
+
+
+async def test_rappel_oauth_sous_la_racine_du_relais(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """P2-8 (pilote réel) : servie avec `root_path=/api` (relais de Vite qui retire le
+    préfixe), l'API annonce à GitHub une adresse de retour sous `/api`, relayée par Vite."""
+    await autoriser(fabrique, organisation, "porteur")
+    transport = httpx.ASGITransport(app=application, root_path="/api")
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:5173") as client:
+        depart = await client.get("/auth/connexion?login=porteur")
+    assert depart.status_code == 302
+    assert depart.headers["location"].startswith("http://localhost:5173/api/auth/rappel?")
 
 
 async def test_parcours_complet_puis_moi_et_deconnexion(
