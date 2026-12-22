@@ -118,11 +118,15 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
             Cout.organisation_id == org, Cout.projet_id == projet.id
         )
     )
+    specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
         **ProjetLu.model_validate(projet).model_dump(),
         sessions_par_etat=par_etat,
         escalades_ouvertes=ouvertes or 0,
         cout_total_eur=Decimal(cout or 0),
+        specification=(
+            SpecificationLue.model_validate(specification) if specification is not None else None
+        ),
     )
 
 

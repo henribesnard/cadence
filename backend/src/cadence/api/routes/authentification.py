@@ -49,6 +49,16 @@ ESSAIS_SECOND_FACTEUR_MAX = 5
 """Codes faux acceptés par compte sur `FENETRE_ESSAIS` avant refus systématique."""
 FENETRE_ESSAIS = timedelta(minutes=15)
 ACTION_SECOND_FACTEUR = "auth.second_facteur"
+EN_TETE_ESSAIS_RESTANTS = "X-Cadence-Essais-Restants"
+"""Codes faux encore admis dans la fenêtre, après un refus (lu par l'écran de connexion)."""
+
+
+def _message_code_refuse(restants: int) -> str:
+    if restants == 0:
+        return "Code incorrect ou expiré. Plus aucun essai : réessayez dans quinze minutes."
+    essais = "essai" if restants == 1 else "essais"
+    return f"Code incorrect ou expiré. Il vous reste {restants} {essais} sur quinze minutes."
+
 
 routeur = APIRouter(prefix="/auth", tags=["authentification"])
 
@@ -163,7 +173,7 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
         await auditer_seul(
             ctx, "inconnu", "auth.connexion", resultat="REFUSEE", donnees={"motif": str(refus)}
         )
-        return RedirectResponse(_url_tableau(ctx, "/connexion?erreur=github"), 303)
+        return RedirectResponse(_url_tableau(ctx, f"/connexion?erreur={refus.code}"), 303)
     async with ctx.fabrique() as bd, bd.begin():
         utilisateur = await _par_identite(bd, ctx, identite)
         if utilisateur is None:
@@ -297,7 +307,12 @@ async def second_facteur(request: Request, corps: Code2FA, ctx: CtxDep) -> EtatC
             await auditer(bd, ctx.organisation_id, utilisateur.login, ACTION_SECOND_FACTEUR)
             echec = False
     if echec:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Code incorrect ou expiré.")
+        restants = max(ESSAIS_SECOND_FACTEUR_MAX - (echecs or 0) - 1, 0)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            _message_code_refuse(restants),
+            headers={EN_TETE_ESSAIS_RESTANTS: str(restants)},
+        )
     expire = ouvrir_session(
         request.session, utilisateur, ctx.configuration.api_duree_session_minutes * 60
     )

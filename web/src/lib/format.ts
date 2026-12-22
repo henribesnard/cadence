@@ -105,6 +105,7 @@ export function formaterJour(iso: string): string {
 }
 
 export const LIBELLES_TYPE_PASSE: Record<TypePasse, string> = {
+  PLANIFICATION: "Planification",
   DEVELOPPEMENT: "Développement",
   RECETTE: "Recette",
   CORRECTION: "Correction",

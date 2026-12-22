@@ -43,6 +43,7 @@ import {
   useSessions,
 } from "@/donnees/requetes";
 import type { Defaut, Passe } from "@/donnees/types";
+import { libelleAdaptateur } from "@/donnees/conversion";
 import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { cn } from "@/lib/utils";
@@ -237,13 +238,20 @@ export function ContenuFicheSession({
   if (!requete.data) return <SqueletteEcran />;
 
   const { session, passes } = requete.data;
-  // Branchée sur l'API, le choix du modèle n'est pas encore publié : celui de la dernière
-  // passe en tient lieu (suite proposée : exposer `modele_choisi` et sa raison).
+  // Choix publié par l'API (dernier `modele.choisi` : modèle, adaptateur, accès, raison) ; à
+  // défaut, le modèle de la dernière passe.
+  const choix = session.modele_choisi;
   const dernierePasse = passes.at(-1);
   const agent =
-    agents.find((a) => a.id === session.modele_choisi?.agent_id) ??
+    agents.find((a) => a.id === choix?.agent_id) ??
+    agents.find(
+      (a) => choix?.modele === a.modele && (!choix.adaptateur || choix.adaptateur === a.adaptateur),
+    ) ??
     (MODE_API ? agents.find((a) => a.id === dernierePasse?.agent_id) : undefined);
   const modeleDernierePasse = MODE_API ? (dernierePasse?.modele ?? null) : null;
+  const libelleAgent = libelleAdaptateur(choix?.adaptateur) || agent?.libelle;
+  const modeleAffiche = choix?.modele ?? agent?.modele ?? modeleDernierePasse;
+  const typeAcces = agent ? (agent.type_acces === "ABONNEMENT" ? "abonnement" : "clé d'API") : "";
   const derniereRecette: Passe | undefined = [...passes].reverse().find((p) => p.verdict);
   const defauts =
     derniereRecette?.verdict?.valeur === "REFUSEE" ? derniereRecette.verdict.defauts : [];
@@ -318,17 +326,25 @@ export function ContenuFicheSession({
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
             Modèle choisi
           </p>
-          {agent || modeleDernierePasse ? (
+          {modeleAffiche ? (
             <>
               <p className="mt-1 text-sm font-semibold">
-                {agent?.libelle}{" "}
+                {libelleAgent}{" "}
                 <span className="font-mono text-xs font-normal text-muted-foreground">
-                  {agent?.modele ?? modeleDernierePasse}
+                  {modeleAffiche}
                 </span>
               </p>
+              {choix?.acces || typeAcces ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Accès{" "}
+                  {choix?.acces ? (
+                    <span className="font-medium text-foreground">« {choix.acces} »</span>
+                  ) : null}
+                  {typeAcces ? ` (${typeAcces})` : ""}
+                </p>
+              ) : null}
               <p className="mt-0.5 text-sm text-muted-foreground">
-                {session.modele_choisi?.raison ??
-                  (MODE_API ? "Modèle de la dernière passe." : null)}
+                {choix?.raison || (MODE_API && !choix ? "Modèle de la dernière passe." : null)}
               </p>
             </>
           ) : (

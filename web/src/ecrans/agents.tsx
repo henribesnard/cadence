@@ -32,7 +32,7 @@ function TauxValidation({ taux }: { taux: number | null }) {
 }
 
 function CarteAgent({ agent }: { agent: Agent }) {
-  const abonnement = agent.adaptateur === "cli_abonnement";
+  const abonnement = agent.type_acces === "ABONNEMENT";
   return (
     <article
       aria-labelledby={`agent-${agent.id}`}
@@ -87,10 +87,15 @@ function CarteAgent({ agent }: { agent: Agent }) {
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Passes</dt>
-          <dd className="chiffres mt-0.5 font-medium">{agent.nb_passes}</dd>
+          <dd className="chiffres mt-0.5 font-medium">{agent.nb_passes ?? "—"}</dd>
         </div>
       </dl>
-      <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">{agent.quota}</p>
+      <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+        {abonnement
+          ? `Abonnement, piloté par la CLI ${agent.libelle}`
+          : `Clé d'API, pilotée par ${agent.libelle}`}
+        {agent.quota !== "Abonnement" && agent.quota !== "Clé d'API" ? ` · ${agent.quota}` : ""}
+      </p>
     </article>
   );
 }

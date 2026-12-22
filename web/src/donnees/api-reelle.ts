@@ -13,6 +13,7 @@ import { creerClientApi, type Schemas } from "@/api/client";
 import { clientRequetes } from "./client-requetes";
 import {
   depuisBudget,
+  depuisSaisieProjet,
   depuisNotifications,
   versAcces,
   versAgent,
@@ -27,6 +28,7 @@ import {
   versProjet,
   versProjetResume,
   versSession,
+  versSpecification,
 } from "./conversion";
 import { ErreurApi } from "./erreurs";
 import { maintenant } from "./horloge";
@@ -55,7 +57,9 @@ import type {
   Reglages,
   ReglagesBudget,
   SaisieAcces,
+  SaisieProjet,
   Session,
+  SpecificationDeclaree,
   VerificationCle,
 } from "./types";
 
@@ -488,6 +492,24 @@ export const apiReelle: SourceDonnees = {
   listerProjets: async (): Promise<Projet[]> =>
     (await lire(client.GET("/projets"))).map(versProjetResume),
 
+  creerProjet: async (saisie: SaisieProjet): Promise<Projet> => {
+    const cree = await lire(client.POST("/projets", { body: depuisSaisieProjet(saisie) }));
+    return lireProjet(cree.id);
+  },
+
+  declarerSpecification: async (
+    projetId: string,
+    specification: { commit_sha: string; chemin: string },
+  ): Promise<SpecificationDeclaree> =>
+    versSpecification(
+      await lire(
+        client.POST("/projets/{projet_id}/specification", {
+          params: { path: { projet_id: projetId } },
+          body: specification,
+        }),
+      ),
+    ),
+
   lireProjet,
   listerSessions,
   lireSession,
@@ -517,6 +539,8 @@ export const apiReelle: SourceDonnees = {
   },
 
   listerAgents,
+  lireNotifications: async (): Promise<Notifications> =>
+    versNotifications(await lire(client.GET("/moi/notifications"))),
   listerEvenements,
   listerJournal,
   exporterJournal,

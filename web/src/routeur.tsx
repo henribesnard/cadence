@@ -19,6 +19,7 @@ import { EcranEscalade } from "@/ecrans/escalade";
 import { EcranEscalades } from "@/ecrans/escalades";
 import { EcranFicheSession } from "@/ecrans/fiche-session";
 import { EcranJournal } from "@/ecrans/journal";
+import { EcranNouveauProjet } from "@/ecrans/nouveau-projet";
 import { EcranNonTrouve } from "@/ecrans/non-trouve";
 import { EcranPlan } from "@/ecrans/plan";
 import { EcranReglages } from "@/ecrans/reglages";
@@ -198,7 +199,8 @@ const escalade = createRoute({
 const agents = createRoute({
   getParentRoute: () => application,
   path: "/agents",
-  component: brancheA(EcranAgents, "Agents et modèles"),
+  // Catalogue de l'organisation (`GET /agents`) : consultable même sans projet (I8).
+  component: EcranAgents,
   staticData: { titre: "Agents et modèles" },
 });
 
@@ -224,6 +226,13 @@ const reglages = createRoute({
   staticData: { titre: "Réglages" },
 });
 
+const nouveauProjet = createRoute({
+  getParentRoute: () => application,
+  path: "/projets/nouveau",
+  component: EcranNouveauProjet,
+  staticData: { titre: "Nouveau projet" },
+});
+
 const catalogue = createRoute({
   getParentRoute: () => application,
   path: "/catalogue",
@@ -244,6 +253,7 @@ const arbre = racine.addChildren([
     couts,
     journal,
     reglages,
+    nouveauProjet,
     catalogue,
   ]),
 ]);
