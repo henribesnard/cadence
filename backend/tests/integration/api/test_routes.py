@@ -8,7 +8,7 @@ import csv
 import io
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 import httpx
@@ -253,11 +253,17 @@ async def test_lancer_la_planification_exige_une_specification(
     refus = await admin.post(f"/projets/{jeu.projet}/planification")
     assert refus.status_code == 409 and "spécification" in refus.json()["detail"]
     await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "b" * 40})
+    async with fabrique() as bd, bd.begin():
+        projet = await bd.get(Projet, jeu.projet)
+        assert projet is not None
+        projet.heure_recapitulatif = time(7, 45)
     reponse = await admin.post(f"/projets/{jeu.projet}/planification")
     assert reponse.status_code == 202 and reponse.json() == {"demarree": True}
     [(_, entree)] = [a for a in pilote.appels if a[0] == "planification"]
     assert entree.projet_id == jeu.projet and entree.projet_nom == "Projet jouet"
     assert entree.adaptateur == CATALOGUE_ORGANISATION
+    # R2 (pilote réel) : l'heure du récapitulatif du projet est transmise.
+    assert entree.reglages.heure_recapitulatif == time(7, 45)
     assert "humain.planification.lancee" in await _types_journal(fabrique, jeu.projet)
 
 

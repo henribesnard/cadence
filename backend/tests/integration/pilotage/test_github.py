@@ -9,7 +9,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import time, timedelta
 from typing import Any
 
 import pytest
@@ -372,6 +372,7 @@ async def test_poussee_de_la_specification_planifie_avec_le_catalogue(banc: Banc
     async with banc.fabrique() as bd, bd.begin():
         projet = await bd.get(Projet, banc.projet_id)
         assert projet is not None
+        projet.heure_recapitulatif = time(7, 45)
         await ProjetRepository(bd, projet.organisation_id).ajouter_plan(
             Plan(projet_id=projet.id, version=1, etat="APPROUVE", approuve_par="porteur")
         )
@@ -387,6 +388,8 @@ async def test_poussee_de_la_specification_planifie_avec_le_catalogue(banc: Banc
     assert isinstance(entree, EntreePlanification)
     assert entree.adaptateur == CATALOGUE_ORGANISATION
     assert entree.projet_id == banc.projet_id and entree.depot == banc.depot
+    # R2 (pilote réel) : les réglages du projet accompagnent la planification.
+    assert entree.reglages.heure_recapitulatif == time(7, 45)
 
 
 async def test_poussee_sans_liste_de_fichiers_compare_la_specification(

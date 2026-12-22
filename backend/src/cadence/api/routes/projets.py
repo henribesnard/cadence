@@ -222,6 +222,8 @@ async def lancer_planification(
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,
+            # R2 (pilote réel) : transmise au pilotage que la planification démarrera.
+            reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
     return PlanificationDemarree(demarree=demarree)
