@@ -63,6 +63,14 @@ Même procédure, avec ces différences :
   | Metadata | Read-only (imposé) |
 
   Ne **pas** donner Administration ni Workflows : un agent ne doit pas modifier les règles du dépôt ni les fichiers `.github/workflows/`.
+
+  **Conséquence : la CI du dépôt produit est posée par le porteur** (défaut P2-3 du pilote réel). GitHub refuse toute poussée d'un agent qui crée ou modifie un fichier sous `.github/workflows/`. Ce qui est prévu :
+
+  - le plan du planificateur liste la CI comme un jalon du porteur, et le `AGENTS.md` qu'il écrit interdit aux agents d'écrire sous `.github/workflows/` ;
+  - si une session exige quand même un changement de CI, l'agent ne contourne pas le refus : il déclare un besoin humain `SECRET_OU_ACCES` qui nomme le fichier à poser et la raison, et Cadence ouvre une escalade ;
+  - **action du porteur** : poser ou modifier lui-même le fichier de CI (commit direct ou PR de son compte), puis répondre à l'escalade pour relancer la passe. La CI doit publier les rapports JUnit de tous les tests dans un artefact nommé `junit` (`CADENCE_CONTROLES_ARTEFACT_JUNIT`) : sans lui, les contrôles RG-08 refusent chaque passe (voir `docs/FORMAT-PLAN.md` et le modèle `prompts/modeles/AGENTS.md.j2`).
+
+  Donner la permission Workflows à l'App Agents lèverait ce jalon, mais un agent pourrait alors modifier la CI qui le contrôle : ce n'est pas retenu.
 - Variables : `CADENCE_TEST_GH_APP_ID`, `CADENCE_TEST_GH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_INSTALLATION_ID`. Compte bot → `CADENCE_GITHUB_AGENTS_LOGIN` en production.
 - Installer, elle aussi, **uniquement** sur `cadence-bac-a-sable`.
 
@@ -124,4 +132,5 @@ Vérifié le 2026-12-08 dans la documentation REST de GitHub : paramètres et co
 
 - la permission exacte exigée par chaque route (en particulier Administration pour créer un ruleset, Contents ou Pull requests pour fusionner) ;
 - que la règle `update` de `cadence-main` bloque aussi la fusion d'une PR par un acteur hors contournement ;
-- les libellés exacts des écrans de création d'App (ils changent souvent).
+- les libellés exacts des écrans de création d'App (ils changent souvent) ;
+- le texte exact du refus de GitHub lorsqu'une App sans permission Workflows pousse un fichier sous `.github/workflows/` (constaté au pilote réel, non relu dans la documentation).

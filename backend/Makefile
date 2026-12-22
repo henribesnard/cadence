@@ -12,11 +12,13 @@ COMPOSE := docker compose -f ../infra/docker-compose.dev.yml
 
 # Valeurs de développement local uniquement (voir le commentaire du compose), appliquées
 # quand la variable est absente ou vide.
+# Elles suivent les variables CADENCE_DEV_* du compose (utilisateur, mot de passe, base,
+# ports) : changer un port de développement ne demande pas de réécrire l'URL (P2-7).
 ifeq ($(strip $(CADENCE_DATABASE_URL)),)
-CADENCE_DATABASE_URL := postgresql+asyncpg://cadence:cadence@127.0.0.1:5432/cadence
+CADENCE_DATABASE_URL := postgresql+asyncpg://$(or $(CADENCE_DEV_POSTGRES_USER),cadence):$(or $(CADENCE_DEV_POSTGRES_PASSWORD),cadence)@127.0.0.1:$(or $(CADENCE_DEV_POSTGRES_PORT),5432)/$(or $(CADENCE_DEV_POSTGRES_DB),cadence)
 endif
 ifeq ($(strip $(CADENCE_TEMPORAL_ADDRESS)),)
-CADENCE_TEMPORAL_ADDRESS := 127.0.0.1:7233
+CADENCE_TEMPORAL_ADDRESS := 127.0.0.1:$(or $(CADENCE_DEV_TEMPORAL_PORT),7233)
 endif
 
 # Courriels de développement : tout part vers Mailpit (aucune distribution réelle).
