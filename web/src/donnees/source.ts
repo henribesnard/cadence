@@ -18,6 +18,8 @@ import type {
   Reglages,
   ReglagesBudget,
   SaisieAcces,
+  SaisieProjet,
+  SpecificationDeclaree,
   AccesModeles,
   Session,
   VerificationCle,
@@ -58,6 +60,13 @@ export interface SourceDonnees {
   /** Lance l'agent planificateur sur la dernière spécification déclarée. */
   lancerPlanification: (projetId: string) => Promise<PlanificationLancee>;
   listerProjets: () => Promise<Projet[]>;
+  /** Crée un projet (administrateur) ; refus expliqué en français. */
+  creerProjet: (saisie: SaisieProjet) => Promise<Projet>;
+  /** Déclare une nouvelle version de la spécification (commit du dépôt produit). */
+  declarerSpecification: (
+    projetId: string,
+    specification: { commit_sha: string; chemin: string },
+  ) => Promise<SpecificationDeclaree>;
   lireProjet: (id: string) => Promise<Projet>;
   listerSessions: (projetId: string) => Promise<Session[]>;
   lireSession: (projetId: string, numero: string) => Promise<FicheSessionLue>;
@@ -96,6 +105,8 @@ export interface SourceDonnees {
   exclureModele: (agentId: string, exclu: boolean) => Promise<Agent>;
   /** Modèle imposé à une session (`null` : sélection automatique). */
   imposerModele: (projetId: string, numero: string, agentId: string | null) => Promise<Session>;
+  /** Mes canaux de notification par catégorie (propres au compte, sans projet). */
+  lireNotifications: () => Promise<Notifications>;
   enregistrerNotifications: (
     notifications: Pick<Notifications, "courriel" | "abonnements">,
   ) => Promise<Notifications>;

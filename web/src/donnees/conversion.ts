@@ -27,6 +27,8 @@ import type {
   ReglagesBudget,
   Session,
   SessionPlanResume,
+  SpecificationDeclaree,
+  SaisieProjet,
   TypeEvenement,
   TypePasse,
   ValeurVerdict,
@@ -66,14 +68,41 @@ export function versProjet(
     parallelisme_max: reglages?.parallelisme_max ?? 1,
     recettes_max: reglages?.recettes_max ?? 3,
     heure_recapitulatif: versHeure(reglages?.heure_recapitulatif),
+    specification: detail.specification ? versSpecification(detail.specification) : null,
+  };
+}
+
+export function versSpecification(lue: S["SpecificationLue"]): SpecificationDeclaree {
+  return {
+    version: lue.version,
+    commit_sha: lue.commit_sha,
+    chemin: lue.chemin,
+    cree_le: lue.cree_le,
+  };
+}
+
+/** Nouveau projet vers le corps de `POST /projets` (montants en décimal, `null` sans plafond). */
+export function depuisSaisieProjet(saisie: SaisieProjet): S["ProjetCreation"] {
+  return {
+    nom: saisie.nom,
+    depot: saisie.depot,
+    budget_total_eur: versMontant(saisie.budget_total_eur),
+    budget_mensuel_eur: versMontant(saisie.budget_mensuel_eur),
+    plafond_passe_eur: versMontant(saisie.plafond_passe_eur),
+    parallelisme_max: saisie.parallelisme_max,
+    recettes_max: saisie.recettes_max,
+    langue: saisie.langue,
   };
 }
 
 export function versProjetResume(projet: S["ProjetLu"]): Projet {
-  return versProjet(
+  const resume = versProjet(
     { ...projet, cout_total_eur: "0", escalades_ouvertes: 0, sessions_par_etat: {} },
     null,
   );
+  // La liste ne publie pas la spécification : inconnue (et non « aucune »).
+  delete resume.specification;
+  return resume;
 }
 
 /**
