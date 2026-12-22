@@ -91,7 +91,7 @@ La boucle refus → correction → nouvelle recette est plafonnée à 3 refus (R
 4. **Validation du plan** : le porteur relit et approuve la PR `[PLAN]` (éventuellement après des allers-retours). **Aucune session ne démarre avant.** L'Orchestrateur vérifie que le graphe de dépendances est acyclique et que chaque session a des critères d'acceptation testables.
 5. **Exécution** : boucle d'ordonnancement (2.4) jusqu'à ce que toutes les sessions soient `FUSIONNÉE` ou `ABANDONNÉE`.
 6. **Recette finale** : un agent de recette exécute la recette de bout en bout décrite dans la spécification sur `main` ; ses défauts deviennent de nouvelles sessions de correction.
-7. **Clôture** : rapport final (couverture de la spécification, sessions, coûts, réserves ouvertes, éléments `non vérifié`), escalade « valider la livraison » au porteur.
+7. **Clôture** : rapport final (couverture de la spécification, sessions, coûts, réserves ouvertes, éléments `non vérifié`), escalade « valider la livraison » au porteur. Le projet passe `EN_VALIDATION` et l'interface dit que le plan est entièrement exécuté. Cadence **propose un nom de tag**, que le porteur accepte ou modifie, et le pose sur le commit livré. Il demande ensuite au porteur de **tester les fonctionnalités**, avec un guide de test quand c'est utile (installation, commandes, résultat attendu). Il **attend ses retours** : le porteur valide la livraison (projet `CLOTURE`), ou décrit des défauts et des améliorations, qui deviennent une nouvelle itération par la planification différentielle ci-dessous, puis une nouvelle clôture avec un nouveau tag.
 
 Un **changement de spécification** en cours de route relance les phases 2 à 4 en mode différentiel : le planificateur propose une PR `[PLAN]` qui ajoute, modifie ou abandonne des sessions non fusionnées. Les sessions en cours dont le périmètre change sont mises en `BLOQUÉE` jusqu'à la validation.
 
@@ -439,6 +439,7 @@ Chaque lot est livrable et utilisable seul ; le lot 3 suffit déjà à automatis
 | Hébergement | Un agent audite le VPS existant (place, Docker, ports) avant toute installation ; machine dédiée seulement si l'audit le demande | Décidé le 05/12/2026, exécuté au lot 0 |
 | Accès aux modèles | Clés d'API : clé Mistral Studio (crédit API) et clé OpenRouter pour les autres fournisseurs ; allocation Vibe utilisée via l'outil Vibe officiel. Les abonnements Claude Pro, ChatGPT et Copilot ne sont pas des prérequis. | Décidé le 05/12/2026 |
 | Choix des modèles | Automatique, par l'Orchestrateur, selon la complexité de la session et le niveau mesuré des modèles disponibles (3.5) ; le porteur peut exclure ou imposer un modèle | Décidé le 05/12/2026 |
+| Clôture d'un projet | Tag proposé par Cadence et choisi par le porteur, guide de test, attente des retours et nouvelles itérations (2.3, étape 7) | Décidé le 22/12/2026 |
 | Budget | Configuré par le porteur dans le tableau de bord ; toute limite atteinte lui est remontée par une escalade | Décidé le 05/12/2026 |
 | Projet pilote | Projet jouet d'abord (lots 1 à 3), puis un premier vrai projet planifié depuis sa seule spécification : l'application `ma-petite-ecole` (lots 4 à 6), au lieu des sessions restantes de Preuve NIS2 | Décidé le 05/12/2026, modifié le 21/12/2026 |
 

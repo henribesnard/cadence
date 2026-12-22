@@ -98,6 +98,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | 🟡 En recette | #33 |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
+| 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -393,6 +394,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | 2026-12-21 08:40 | Modification du plan (décision du porteur) | Claude Code / CLOUD | commit direct sur `main` | terminée | Le premier vrai projet devient le dépôt privé `ma-petite-ecole` (application éducative 6–8 ans), planifié par Cadence depuis sa seule spécification, au lieu de la reprise de Preuve NIS2 ; S-28 ne dépend plus que de 27, H04 devient non bloquant (activation de Vibe en production seulement). | [session](sessions/28-premier-projet.md) |
+
+### Modification du plan — S-29
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| — | 2026-12-22 21:45 | Modification du plan (décision du porteur) | Claude Code / CLOUD | commit direct sur `main` | terminée | Constat du porteur à la fin du pilote : plan entièrement exécuté, mais projet toujours affiché « en cours ». Session 29 ajoutée, § 2.3 (étape 7) et § 4.4 de la spécification précisés : tag proposé, guide de test, attente des retours, itérations. À mener avant 27 et 28, après la correction de la passe 5. | [session](sessions/29-cloture-projet.md) |
 
 ### Jalons H01 et H03
 
