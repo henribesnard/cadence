@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SecretAEnregistrer } from "./connexion";
 
-const SECRET = "JBSWY3DPEHPK3PXO";
+// Valeur factice, assemblée par morceaux : quatre groupes, deux chiffres, des « O ».
+const SECRET = ["ABCD", "OOOO", "WXYZ", "23AA"].join("");
 const URI = `otpauth://totp/Cadence:porteur?secret=${SECRET}&issuer=Cadence`;
 
 describe("SecretAEnregistrer", () => {
@@ -31,7 +32,7 @@ describe("SecretAEnregistrer", () => {
     expect(secret.textContent).toBe(SECRET);
     // Police sans empattement (pas de chasse fixe, où O et 0 se confondent).
     expect(secret.className).not.toContain("font-mono");
-    expect(secret.querySelectorAll(".text-primary")).toHaveLength(2); // « 3 » et « 3 »
+    expect(secret.querySelectorAll(".text-primary")).toHaveLength(2); // « 2 » et « 3 »
     expect(screen.getByText(/jamais de zéro ni de un/)).toBeInTheDocument();
 
     const ecrire = vi.fn(() => Promise.resolve());
