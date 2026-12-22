@@ -326,6 +326,8 @@ Aucun agent n'a tourné avec elle. La passe 1, en cloud, n'avait pu l'utiliser :
 - **I7 — Aucun bouton pour créer un projet** : l'interface n'offre aucun moyen de créer un projet, alors que `POST /projets` existe. Le projet du pilote a donc été créé par l'API.
 - **I8 — Sans projet, tous les menus affichent le même écran vide** : avant la création du premier projet, chaque entrée du menu mène au même écran vide. Rien n'indique quoi faire ni comment créer un projet.
 
+- **I9 — Aucun écran pour déclarer la spécification** : `POST /projets/{id}/specification` existe, mais aucun écran ne l'appelle, alors que l'interface propose « Lancer la planification » (écran du plan). Or l'API refuse la planification tant qu'aucune spécification n'est déclarée (409). La spécification du pilote (commit `e171eca`, `spec/`) a donc été déclarée par l'API le 22/12 à 08 h 15.
+
 ## Exigences du porteur sur les quotas (session d'évolution après S-26)
 
 Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évolution distincte. Les mécanismes actuels sont **gardés tels quels** pendant le pilote. Pour chaque exigence : l'existant (`backend/src/cadence/domaine/budgets.py`, adaptateurs `vibe.py` et `claude_code.py`), puis l'écart.
