@@ -1,5 +1,16 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Ban, Download, Keyboard, Moon, Pause, Play, ScrollText, Sun } from "lucide-react";
+import {
+  Ban,
+  Download,
+  FileText,
+  FolderPlus,
+  Keyboard,
+  Moon,
+  Pause,
+  Play,
+  ScrollText,
+  Sun,
+} from "lucide-react";
 import { useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
@@ -167,6 +178,24 @@ export function PaletteCommandes() {
           >
             <ScrollText aria-hidden="true" />
             Journal : dernières 24 heures
+          </CommandItem>
+          <CommandItem
+            value="créer un nouveau projet dépôt"
+            onSelect={() => {
+              executer(() => void navigate({ to: "/projets/nouveau" }));
+            }}
+          >
+            <FolderPlus aria-hidden="true" />
+            Créer un projet
+          </CommandItem>
+          <CommandItem
+            value="déclarer la spécification lancer la planification"
+            onSelect={() => {
+              executer(() => void navigate({ to: "/plan/approbation" }));
+            }}
+          >
+            <FileText aria-hidden="true" />
+            Spécification et planification
           </CommandItem>
           <CommandItem
             value="changer de thème clair sombre"

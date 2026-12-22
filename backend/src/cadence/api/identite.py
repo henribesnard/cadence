@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import pyotp
+from authlib.integrations.base_client import MismatchingStateError
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from cryptography.fernet import Fernet, InvalidToken
 from starlette.requests import Request
@@ -33,7 +34,16 @@ class Identite:
 
 
 class IdentiteRefusee(Exception):
-    """Le fournisseur n'a pas authentifié l'utilisateur (refus, état invalide, erreur)."""
+    """Le fournisseur n'a pas authentifié l'utilisateur (refus, état invalide, erreur).
+
+    `code` dit à l'écran de connexion quoi expliquer : `etat` (retour sans état OAuth valide :
+    lien de retour rouvert, autre onglet, étape expirée), `refus` (autorisation refusée sur
+    GitHub), `github` (tout autre échec).
+    """
+
+    def __init__(self, message: str, code: str = "github") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class FournisseurIdentite(Protocol):
@@ -80,8 +90,13 @@ class FournisseurGitHub:
         try:
             jeton = await self._client.authorize_access_token(request)
             reponse = await self._client.get("user", token=jeton)
+        except MismatchingStateError:
+            raise IdentiteRefusee(
+                "état OAuth absent ou différent de celui de la session (mismatching_state)", "etat"
+            ) from None
         except OAuthError as erreur:
-            raise IdentiteRefusee(f"connexion GitHub refusée ({erreur.error})") from None
+            code = "refus" if erreur.error == "access_denied" else "github"
+            raise IdentiteRefusee(f"connexion GitHub refusée ({erreur.error})", code) from None
         if reponse.status_code != 200:
             raise IdentiteRefusee("profil GitHub illisible")
         profil = reponse.json()

@@ -83,23 +83,27 @@ class ProjetLu(Lecture):
     cree_le: datetime
 
 
-class ProjetDetail(ProjetLu):
-    sessions_par_etat: dict[str, int]
-    escalades_ouvertes: int
-    cout_total_eur: Decimal
-
-
-class SpecificationDeclaration(BaseModel):
-    commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
-    chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
-
-
 class SpecificationLue(Lecture):
     id: uuid.UUID
     version: int
     commit_sha: str
     chemin: str
     cree_le: datetime
+
+
+class ProjetDetail(ProjetLu):
+    sessions_par_etat: dict[str, int]
+    escalades_ouvertes: int
+    cout_total_eur: Decimal
+    specification: SpecificationLue | None = Field(
+        default=None,
+        description="Dernière version déclarée de la spécification ; `null` tant qu'aucune.",
+    )
+
+
+class SpecificationDeclaration(BaseModel):
+    commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
 
 
 class PlanLu(Lecture):

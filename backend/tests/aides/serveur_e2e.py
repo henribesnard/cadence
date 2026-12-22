@@ -228,6 +228,39 @@ async def passe(numero: str, type_passe: TypePasse, agent: str, modele: str) -> 
         await moteur.dispose()
 
 
+async def choix(numero: str, modele: str, adaptateur: str, acces: str) -> None:
+    """Journalise un choix de modèle (`modele.choisi`), comme `SessionWorkflow` avant une passe."""
+    moteur = creer_moteur(_configuration())
+    try:
+        activites = ActivitesPersistance(fabrique_de_sessions(moteur))
+        await _session(activites, numero)
+        await activites.journaliser(
+            EcritureEvenement(
+                id=uuid7(),
+                projet_id=PROJET_DEMO,
+                organisation_id=ORGANISATION_DEMO,
+                type="modele.choisi",
+                acteur="orchestrateur",
+                horodatage=datetime.now(UTC),
+                donnees={
+                    "numero_passe": 1,
+                    "type_passe": TypePasse.DEVELOPPEMENT.value,
+                    "modele": modele,
+                    "adaptateur": adaptateur,
+                    "acces": acces,
+                    "complexite": 2,
+                    "justification": "Meilleur taux de validation mesuré à complexité égale.",
+                    "candidats": [modele],
+                    "ecartes": [],
+                    "en_attente_budget": False,
+                },
+                session_numero=numero,
+            )
+        )
+    finally:
+        await moteur.dispose()
+
+
 def _sans_depot(depot: str) -> NoReturn:
     raise RuntimeError(f"aucun dépôt dans le backend de test ({depot})")
 
@@ -296,6 +329,11 @@ def main(argv: list[str] | None = None) -> None:
     commande_passe.add_argument("type", choices=[t.value for t in TypePasse])
     commande_passe.add_argument("--agent", default="simule")
     commande_passe.add_argument("--modele", default="modele-demo-dev")
+    commande_choix = sous.add_parser("choix")
+    commande_choix.add_argument("numero")
+    commande_choix.add_argument("--modele", required=True)
+    commande_choix.add_argument("--adaptateur", required=True)
+    commande_choix.add_argument("--acces", required=True)
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -310,6 +348,10 @@ def main(argv: list[str] | None = None) -> None:
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":
         asyncio.run(transition(arguments.numero, Etat(arguments.vers)))
+    elif arguments.commande == "choix":
+        asyncio.run(
+            choix(arguments.numero, arguments.modele, arguments.adaptateur, arguments.acces)
+        )
     elif arguments.commande == "escalade":
         print(
             asyncio.run(

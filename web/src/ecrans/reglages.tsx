@@ -8,7 +8,7 @@
  * relit ce que le serveur a enregistré.
  */
 import { CircleCheck, OctagonX, Play, Save } from "lucide-react";
-import { useId, useState, type ReactNode, type SubmitEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 
 import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
@@ -36,11 +36,14 @@ import {
   SelectValue,
 } from "@/composants/ui/select";
 import { Switch } from "@/composants/ui/switch";
+import { EcranSansProjet } from "@/ecrans/sans-projet";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
 import {
   useActionReglages,
   useAgents,
+  useEnregistrerNotifications,
+  useNotifications,
   useProjet,
   useReglages,
   useSessions,
@@ -63,80 +66,10 @@ import {
   lireMontant,
 } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
+import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 
 const ETATS_TERMINES = new Set(["FUSIONNEE", "ABANDONNEE"]);
 const AUTOMATIQUE = "automatique";
-
-function Bloc({
-  id,
-  titre,
-  description,
-  children,
-}: {
-  id: string;
-  titre: string;
-  description: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      id={id}
-      aria-labelledby={`titre-${id}`}
-      className="grid scroll-mt-20 grid-cols-1 gap-4 border-b py-6 first:pt-0 last:border-b-0 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8"
-    >
-      <div>
-        <h2 id={`titre-${id}`} className="text-sm font-semibold">
-          {titre}
-        </h2>
-        <div className="mt-1 text-sm text-muted-foreground">{description}</div>
-      </div>
-      <div className="min-w-0">{children}</div>
-    </section>
-  );
-}
-
-function ChampEuros({
-  libelle,
-  valeur,
-  onChange,
-  aide,
-}: {
-  libelle: string;
-  valeur: string;
-  onChange: (v: string) => void;
-  aide: string;
-}) {
-  const id = useId();
-  const invalide = Number.isNaN(lireMontant(valeur)) || (lireMontant(valeur) ?? 0) < 0;
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{libelle}</Label>
-      <div className="relative">
-        <Input
-          id={id}
-          inputMode="decimal"
-          value={valeur}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          placeholder="Sans plafond"
-          aria-invalid={invalide ? true : undefined}
-          aria-describedby={`${id}-aide`}
-          className="chiffres bg-card pr-8"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground"
-        >
-          €
-        </span>
-      </div>
-      <p id={`${id}-aide`} className="text-xs text-muted-foreground">
-        {aide}
-      </p>
-    </div>
-  );
-}
 
 const texteMontant = (m: number | null) => (m === null ? "" : String(m));
 
@@ -778,5 +711,112 @@ export function EcranReglages() {
       agents={agents}
       sessions={sessions}
     />
+  );
+}
+
+/**
+ * Réglages d'un compte sans projet (I8) : ce qui se règle par projet est expliqué, et mes
+ * notifications (propres au compte) restent consultables et modifiables.
+ */
+export function ReglagesSansProjet() {
+  const lues = useNotifications();
+  const enregistrement = useEnregistrerNotifications();
+  const [saisie, setSaisie] = useState<Pick<Notifications, "courriel" | "abonnements"> | null>(
+    null,
+  );
+  const idCourriel = useId();
+  const valeurs = saisie ?? lues.data ?? null;
+  const courrielManquant =
+    valeurs !== null &&
+    valeurs.abonnements.some((a) => a.canal === "COURRIEL") &&
+    (valeurs.courriel ?? "").trim() === "";
+
+  const enregistrer = (e: SubmitEvent) => {
+    e.preventDefault();
+    if (valeurs === null || courrielManquant) return;
+    enregistrement.mutate(
+      { courriel: valeurs.courriel?.trim() || null, abonnements: valeurs.abonnements },
+      {
+        onSuccess: () => {
+          setSaisie(null);
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      <EcranSansProjet chemin="/reglages" />
+      <form
+        onSubmit={enregistrer}
+        noValidate
+        className="rounded-xl border bg-card p-4 shadow-1 sm:p-6"
+      >
+        <Bloc
+          id="notifications"
+          titre="Mes notifications"
+          description="Vos canaux par catégorie d'escalade, valables pour tous les projets. Sécurité et budget partent immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
+        >
+          {lues.isError ? (
+            <EtatErreur
+              description="Vos notifications n'ont pas pu être chargées."
+              onReessayer={() => void lues.refetch()}
+            />
+          ) : !lues.data || valeurs === null ? (
+            <SqueletteEcran />
+          ) : (
+            <div className="space-y-4">
+              <div className="max-w-sm space-y-1.5">
+                <Label htmlFor={idCourriel}>Adresse de courriel</Label>
+                <Input
+                  id={idCourriel}
+                  type="email"
+                  autoComplete="email"
+                  value={valeurs.courriel ?? ""}
+                  onChange={(e) => {
+                    setSaisie({ ...valeurs, courriel: e.target.value });
+                  }}
+                  aria-invalid={courrielManquant ? true : undefined}
+                  placeholder="vous@exemple.fr"
+                  className="bg-card"
+                />
+              </div>
+              <GrilleNotifications
+                notifications={lues.data}
+                abonnements={valeurs.abonnements}
+                onChange={(abonnements) => {
+                  setSaisie({ ...valeurs, abonnements });
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-3" aria-live="polite">
+                <Button type="submit" disabled={enregistrement.isPending || courrielManquant}>
+                  <Save aria-hidden="true" />
+                  {enregistrement.isPending ? "Enregistrement…" : "Enregistrer mes notifications"}
+                </Button>
+                {courrielManquant ? (
+                  <p role="alert" className="text-sm font-medium text-etat-critique-texte">
+                    Indiquez une adresse de courriel pour les notifications par courriel.
+                  </p>
+                ) : null}
+                {enregistrement.isSuccess && saisie === null ? (
+                  <p
+                    role="status"
+                    className="flex items-center gap-1.5 text-sm text-etat-succes-texte"
+                  >
+                    <CircleCheck aria-hidden="true" className="size-4" />
+                    Notifications enregistrées.
+                  </p>
+                ) : null}
+                {enregistrement.isError ? (
+                  <p role="alert" className="text-sm font-medium text-etat-critique-texte">
+                    {messageDErreur(enregistrement.error)}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )}
+        </Bloc>
+      </form>
+    </div>
   );
 }

@@ -1,0 +1,123 @@
+/**
+ * Saisie d'un nouveau projet (I7) et déclaration de la spécification (I9). Code pur et testé.
+ *
+ * Les contrôles reprennent ceux de l'API (`ProjetCreation`, `SpecificationDeclaration`) pour
+ * prévenir le porteur avant l'envoi ; le serveur reste seul juge et répond en français.
+ */
+import type { SaisieProjet } from "@/donnees/types";
+
+import { incoherenceBudget, lireMontant } from "./reglages";
+
+/** Dépôt GitHub `propriétaire/nom` (motif `Depot` de l'API). */
+export const MOTIF_DEPOT = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const MOTIF_COMMIT = /^[0-9a-f]{40}$/;
+
+export const LANGUES = [
+  { code: "fr", libelle: "Français" },
+  { code: "en", libelle: "Anglais" },
+] as const;
+
+/** Accepte aussi une adresse GitHub collée (`https://github.com/x/y`, `.git`, `/` final). */
+export function normaliserDepot(texte: string): string {
+  return texte
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, "")
+    .replace(/^git@github\.com:/i, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "");
+}
+
+/** Empreinte de commit collée (espaces retirés, minuscules). */
+export function normaliserCommit(texte: string): string {
+  return texte.trim().toLowerCase();
+}
+
+export interface FormulaireProjet {
+  nom: string;
+  depot: string;
+  total: string;
+  mensuel: string;
+  passe: string;
+  parallelisme: number;
+  recettes: number;
+  langue: string;
+}
+
+export const FORMULAIRE_PROJET_VIDE: FormulaireProjet = {
+  nom: "",
+  depot: "",
+  total: "",
+  mensuel: "",
+  passe: "",
+  parallelisme: 3,
+  recettes: 3,
+  langue: "fr",
+};
+
+export function saisieDe(f: FormulaireProjet): SaisieProjet {
+  return {
+    nom: f.nom.trim(),
+    depot: normaliserDepot(f.depot),
+    budget_total_eur: lireMontant(f.total),
+    budget_mensuel_eur: lireMontant(f.mensuel),
+    plafond_passe_eur: lireMontant(f.passe),
+    parallelisme_max: f.parallelisme,
+    recettes_max: f.recettes,
+    langue: f.langue,
+  };
+}
+
+export type ErreursProjet = Partial<Record<keyof FormulaireProjet | "budget", string>>;
+
+/** Erreurs de saisie par champ (objet vide : saisie acceptable). */
+export function erreursProjet(f: FormulaireProjet): ErreursProjet {
+  const s = saisieDe(f);
+  const erreurs: ErreursProjet = {};
+  if (s.nom === "") erreurs.nom = "Donnez un nom au projet.";
+  else if (s.nom.length > 200) erreurs.nom = "200 caractères au plus.";
+  if (!MOTIF_DEPOT.test(s.depot) || s.depot.length > 200) {
+    erreurs.depot =
+      "Indiquez le dépôt GitHub sous la forme propriétaire/nom (ex. mon-org/mon-produit).";
+  }
+  const montants = {
+    total: s.budget_total_eur,
+    mensuel: s.budget_mensuel_eur,
+    passe: s.plafond_passe_eur,
+  };
+  for (const [champ, montant] of Object.entries(montants) as [
+    keyof typeof montants,
+    number | null,
+  ][]) {
+    if (montant !== null && (!Number.isFinite(montant) || montant < 0)) {
+      erreurs[champ] = "Montant positif en euros, ou vide pour ne pas plafonner.";
+    }
+  }
+  if (erreurs.total === undefined && erreurs.mensuel === undefined && erreurs.passe === undefined) {
+    const incoherence = incoherenceBudget({
+      budget_total_eur: s.budget_total_eur,
+      budget_mensuel_eur: s.budget_mensuel_eur,
+      plafond_passe_eur: s.plafond_passe_eur,
+      seuils_alerte_pct: [100],
+      parallelisme_max: s.parallelisme_max,
+      recettes_max: s.recettes_max,
+      heure_recapitulatif: "08:00",
+    });
+    if (incoherence !== null) erreurs.budget = incoherence;
+  }
+  return erreurs;
+}
+
+/** Erreur de l'empreinte de commit de la spécification, ou `null`. */
+export function erreurCommit(texte: string): string | null {
+  return MOTIF_COMMIT.test(normaliserCommit(texte))
+    ? null
+    : "Collez l'empreinte complète du commit (40 caractères hexadécimaux), par exemple depuis « git rev-parse HEAD ».";
+}
+
+/** Erreur du chemin de la spécification dans le dépôt, ou `null`. */
+export function erreurChemin(texte: string): string | null {
+  const chemin = texte.trim();
+  if (chemin === "") return "Indiquez le dossier ou le fichier de la spécification (ex. spec/).";
+  if (chemin.length > 500) return "500 caractères au plus.";
+  return null;
+}

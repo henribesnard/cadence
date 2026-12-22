@@ -43,7 +43,9 @@ import type {
   Reglages,
   ReglagesBudget,
   SaisieAcces,
+  SaisieProjet,
   Session,
+  SpecificationDeclaree,
   VerificationCle,
 } from "./types";
 
@@ -109,6 +111,46 @@ function introuvable(quoi: string): never {
 
 const apiFictive = {
   listerProjets: () => repondre<Projet[]>(() => jeu.projets),
+
+  creerProjet: (saisie: SaisieProjet) =>
+    repondre<Projet>(() => {
+      if (jeu.projets.some((p) => p.depot === saisie.depot)) {
+        throw new ErreurApi("Un projet utilise déjà ce dépôt.", 409, true);
+      }
+      const projet: Projet = {
+        id: `pr-${String(jeu.projets.length + 1)}-${saisie.depot.replace(/[^a-z0-9]+/gi, "-")}`,
+        nom: saisie.nom,
+        depot: saisie.depot,
+        etat: "CREATION",
+        marche: "EN_COURS",
+        budget_total_eur: saisie.budget_total_eur,
+        budget_mensuel_eur: saisie.budget_mensuel_eur,
+        cout_engage_eur: 0,
+        cout_mois_eur: 0,
+        seuils_alerte_pct: [50, 80, 100],
+        parallelisme_max: saisie.parallelisme_max,
+        recettes_max: saisie.recettes_max,
+        heure_recapitulatif: "08:00",
+        specification: null,
+      };
+      jeu.projets.push(projet);
+      return projet;
+    }),
+
+  declarerSpecification: (
+    projetId: string,
+    specification: { commit_sha: string; chemin: string },
+  ) =>
+    repondre<SpecificationDeclaree>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      const declaree: SpecificationDeclaree = {
+        version: (projet.specification?.version ?? 0) + 1,
+        ...specification,
+        cree_le: maintenant().toISOString(),
+      };
+      projet.specification = declaree;
+      return declaree;
+    }),
 
   lireProjet: (id: string) =>
     repondre<Projet>(() => jeu.projets.find((p) => p.id === id) ?? introuvable("Projet")),
@@ -357,6 +399,8 @@ const apiFictive = {
       session.modele_impose = agentId;
       return session;
     }),
+
+  lireNotifications: () => repondre<Notifications>(() => jeu.reglages.notifications),
 
   enregistrerNotifications: (notifications: Pick<Notifications, "courriel" | "abonnements">) =>
     repondre<Notifications>(() => {

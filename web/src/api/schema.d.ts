@@ -1596,6 +1596,8 @@ export interface components {
       sessions_par_etat: {
         [key: string]: number;
       };
+      /** @description Dernière version déclarée de la spécification ; `null` tant qu'aucune. */
+      specification?: components["schemas"]["SpecificationLue"] | null;
     };
     /** ProjetLu */
     ProjetLu: {

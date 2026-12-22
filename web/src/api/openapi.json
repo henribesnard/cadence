@@ -2041,6 +2041,17 @@
             },
             "title": "Sessions Par Etat",
             "type": "object"
+          },
+          "specification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecificationLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernière version déclarée de la spécification ; `null` tant qu'aucune."
           }
         },
         "required": [

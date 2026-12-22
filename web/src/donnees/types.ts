@@ -31,7 +31,8 @@ export type EtatProjet =
 /** Marche globale affichée dans la barre supérieure. */
 export type MarcheProjet = "EN_COURS" | "EN_PAUSE" | "ARRETE";
 
-export type TypePasse = "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR";
+export type TypePasse =
+  "PLANIFICATION" | "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR";
 export type EtatPasse = "EN_COURS" | "TERMINEE" | "ECHEC";
 export type ValeurVerdict = "VALIDEE" | "VALIDEE_AVEC_RESERVES" | "REFUSEE";
 export type Gravite = "BLOQUANT" | "MINEUR";
@@ -64,6 +65,28 @@ export interface Projet {
   parallelisme_max: number;
   recettes_max: number;
   heure_recapitulatif: string;
+  /** Dernière spécification déclarée ; `null` : aucune ; absente : inconnue (liste). */
+  specification?: SpecificationDeclaree | null;
+}
+
+/** Version de la spécification déclarée pour un projet (commit du dépôt produit). */
+export interface SpecificationDeclaree {
+  version: number;
+  commit_sha: string;
+  chemin: string;
+  cree_le: string;
+}
+
+/** Nouveau projet (route `POST /projets`). Montants `null` : sans plafond. */
+export interface SaisieProjet {
+  nom: string;
+  depot: string;
+  budget_total_eur: number | null;
+  budget_mensuel_eur: number | null;
+  plafond_passe_eur: number | null;
+  parallelisme_max: number;
+  recettes_max: number;
+  langue: string;
 }
 
 export interface Defaut {
@@ -99,8 +122,13 @@ export interface Passe {
 }
 
 export interface ChoixModele {
+  /** Agent du catalogue retenu ; `""` quand seule l'API le décrit (modèle, adaptateur, accès). */
   agent_id: string;
   raison: string;
+  /** Modèle, adaptateur et accès retenus (événement `modele.choisi`) ; `null` si inconnus. */
+  modele?: string | null;
+  adaptateur?: string | null;
+  acces?: string | null;
 }
 
 export interface Session {
@@ -136,14 +164,18 @@ export interface Jalon {
 export interface Agent {
   id: string;
   libelle: string;
-  adaptateur: "moteur_neutre" | "cli_abonnement" | "simule";
+  /** Nom technique de l'adaptateur (`claude_code`, `vibe`, `moteur_neutre`, `simule`…). */
+  adaptateur: string;
+  /** Mode d'accès au modèle : abonnement (CLI) ou clé d'API. */
+  type_acces: "ABONNEMENT" | "CLE_API";
   fournisseur: string;
   modele: string;
   exclu: boolean;
   impose: boolean;
   taux_validation: number | null;
   cout_moyen_session_eur: number | null;
-  nb_passes: number;
+  /** `null` quand l'API ne le publie pas. */
+  nb_passes: number | null;
   quota: string;
   budget_restant_eur: number | null;
 }
