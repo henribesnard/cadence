@@ -15,7 +15,8 @@ Une passe est un conteneur du bac à sable qui exécute l'image `infra/images/pa
 - **Sortie** : `export.json` (`RunExport`, schéma 1 : `outcome`, `error`, `usage`,
   `cost_usd`, `steps`, `exit_code`) et la sortie `--output json` (liste des messages, dont
   le point d'entrée ne garde que les textes de l'assistant), recopiés en base64.
-- **Quota** : la consommation rapportée est `cost_usd` (indicatif, unité `usd_cli`).
+- **Quota** : la consommation rapportée est `cost_usd` (indicatif, unité `usd_cli`) s'il est
+  connu, sinon les jetons (`usage.total_tokens`, unité `jetons`) : voir `consommation_vibe`.
   Épuisement : voir `quota_vibe`.
 """
 
@@ -24,10 +25,12 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from cadence.adaptateurs.cli_abonnement import (
     UNITE_COUT_CLI,
+    UNITE_JETONS,
     AdaptateurCliAbonnement,
     Marqueurs,
     ProfilCli,
@@ -109,6 +112,23 @@ def quota_vibe(export: Mapping[str, Any]) -> QuotaEpuise | None:
     return None
 
 
+def consommation_vibe(export: Mapping[str, Any]) -> tuple[Decimal | None, str | None]:
+    """Consommation publiée par Vibe : coût indicatif, à défaut jetons, à défaut rien.
+
+    `cost_usd` vaut 0,0 quand Vibe ne connaît pas le prix du modèle (défaut des champs
+    `input_price` et `output_price`, que le catalogue de l'API ne renseigne pas ; code de la
+    3.2.3) : un coût nul n'est donc pas une mesure (défaut D-P5-2 du pilote réel). Les jetons
+    comptent l'entrée, cache compris, et la sortie, appels de modèle réels à l'appui.
+    """
+    cout = decimal_ou_none(export.get("cost_usd"))
+    if cout is not None and cout > 0:
+        return cout, UNITE_COUT_CLI
+    jetons = decimal_ou_none(_dict(export.get("usage")).get("total_tokens"))
+    if jetons is not None and (jetons > 0 or export.get("steps") == 0):
+        return jetons, UNITE_JETONS
+    return None, None
+
+
 def textes_assistant(sortie: Any) -> tuple[str, ...]:
     """Textes de l'assistant, du plus récent au plus ancien.
 
@@ -159,14 +179,14 @@ def lire_vibe(marqueurs: Marqueurs) -> SortieCli:
             else "lancement refusé"
         )
         echec = f"{nature} ({issue})" + (f" : {detail}" if detail else "")
-    cout = decimal_ou_none(export.get("cost_usd"))
+    quantite, unite = consommation_vibe(export)
     return SortieCli(
         textes=textes,
         bilan=bilan,
         echec=echec,
         quota=quota_vibe(export),
-        quantite=cout,
-        unite=UNITE_COUT_CLI if cout is not None else None,
+        quantite=quantite,
+        unite=unite,
     )
 
 
