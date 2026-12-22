@@ -17,6 +17,7 @@ from temporalio.worker import Worker
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
 from cadence.domaine.budgets import GrilleTarifaire
+from cadence.domaine.etats.modele import CategorieEscalade
 from cadence.github.depot import Depot
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.notifications.courriel import Courriel
@@ -299,6 +300,19 @@ async def escalades_ouvertes(
         if numero is not None:
             requete = requete.where(Session.numero == numero)
         return list(await bd.scalars(requete))
+
+
+async def plan_propose_et_validation_ouverte(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> bool:
+    """Le plan proposé est vraiment *à approuver* : le workflow de planification écrit
+    `PROPOSE` en base par une activité, puis passe en phase `PROPOSEE` et ouvre l'escalade
+    « Validation du plan ». Lire l'escalade, interroger la phase ou approuver dès l'état
+    `PROPOSE` en base est une course ; l'escalade ouverte prouve que tout est fait."""
+    return any(
+        e.session_id is None and e.categorie == CategorieEscalade.VALIDATION_PLAN.value
+        for e in await escalades_ouvertes(fabrique, projet_id)
+    )
 
 
 async def repondre_a_la_session(

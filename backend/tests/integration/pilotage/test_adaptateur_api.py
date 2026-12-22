@@ -39,6 +39,7 @@ from aides.pilotage import (
     SPECIFICATION_EXEMPLE,
     Banc,
     evenements,
+    plan_propose_et_validation_ouverte,
 )
 from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, PoigneePasse, ResultatPasse
 from cadence.adaptateurs.simule import AdaptateurSimule
@@ -250,6 +251,8 @@ async def test_projet_cree_par_l_api_n_utilise_jamais_les_agents_simules(
             return reponse.status_code == 200 and reponse.json()["etat"] == "PROPOSE"
 
         await attendre(plan_propose)
+        # Approuver avant l'ouverture de la validation serait refusé (« Aucun plan proposé »).
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
 
         # 3. Approbation par l'API : la planification démarre le pilotage du projet,
         # avec la même source d'agents ; on attend la recette de la première session.
