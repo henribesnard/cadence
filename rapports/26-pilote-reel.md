@@ -274,3 +274,74 @@ Taux : 1 EUR = 1,0707 USD, référence BCE du 2026-12-21, relue à 18 h 25. À 1
 - **I5 — Lettre « O » confondue avec le chiffre zéro (cause des codes refusés)** : le secret est en base32 (RFC 4648 : lettres A à Z et chiffres 2 à 7, ni 0, ni 1, ni 8, ni 9). L'écran l'affiche en `font-mono`, où le « O » ressemble à un zéro : le porteur l'a saisi comme un zéro, d'où un secret différent et des codes toujours faux (constaté au 3e essai, 19 h 32). L'écran n'offre pas non plus de bouton pour copier le secret. Corrections proposées : un QR code (I1), un bouton de copie, une police qui distingue « O » de « 0 », et une phrase rappelant que le secret ne contient pas de zéro. Le secret de ce 3e essai figurait en entier dans une capture : la clé de session a de nouveau été remplacée et l'API redémarrée (19 h 34), donc ce secret ne peut plus être activé.
 - **I6 — Secret obsolète laissé à l'écran** : quand la session expire ou est révoquée pendant l'étape du second facteur (ici après le remplacement de la clé de session), l'écran garde le secret déjà invalide et la saisie du code. Il ne répond que « Connexion GitHub requise avant le second facteur ». Il devrait effacer le secret et renvoyer à la connexion GitHub. Constaté le 21/12 vers 19 h 40.
 - **I4 — Codes refusés sans aide** : « Code incorrect ou expiré » ne rappelle ni de vérifier le secret saisi ni le réglage « basé sur le temps ». Il n'indique pas non plus le nombre d'essais restants (cinq par quinze minutes).
+
+### Point de conformité : clé Vibe utilisée hors de Vibe CLI (passe 2)
+
+Le porteur a signalé le 22/12 que `CADENCE_TEST_MISTRAL_STUDIO_KEY` contenait jusqu'alors **une clé Vibe**, et non une clé Studio. La spécification (§ 3.5) interdit de remettre une clé Vibe à un autre outil que Vibe CLI. Pendant la passe 2 (21/12), cette clé a pourtant servi hors de Vibe CLI :
+
+- `GET https://api.mistral.ai/v1/models`, appelé directement : vérification d'accès de l'étape 3, puis relecture des identifiants des modèles ;
+- `cadence-catalogue construire` (même appel, depuis Cadence) ;
+- la passerelle LiteLLM, qui l'a portée sous `CADENCE_PASSERELLE_CLE_MISTRAL_STUDIO` : **deux appels d'essai** `POST /v1/chat/completions` (`mistral-small-2603`, `mistral-large-4`), ≈ 0,00003 € selon les tarifs de la grille. La passerelle est aussi restée démarrée avec cette clé, du 22/12 à 07 h 14 jusqu'à son arrêt à 08 h 00 environ, sans recevoir d'appel ;
+- le coffre de la base de la passe 2 (`cadence`), où elle est enregistrée, chiffrée, pour l'accès `mistral-studio` de ce projet abandonné.
+
+Aucun agent n'a tourné avec elle. La passe 1, en cloud, n'avait pu l'utiliser : le secret réseau de l'environnement remplaçait l'en-tête.
+
+**Mesures du 22/12** :
+- passerelle arrêtée, puis fichier de clés réécrit avec la nouvelle clé Studio ; cette clé est vérifiée par `GET /v1/models` (200) ;
+- la clé Vibe est désormais portée par `CADENCE_TEST_MISTRAL_VIBE_KEY`, reportée vers `CADENCE_VIBE_CLE` pour la seule CLI Vibe ;
+- l'appel au point d'accès du catalogue de Vibe (`/model-catalog`) avec cette clé a été écarté pour la même raison.
+
+**Suite proposée** : Cadence ne peut pas distinguer une clé Vibe d'une clé Studio (même format, même hôte). Il faudrait au moins en avertir dans l'écran de déclaration d'un accès `cle_api` Mistral.
+
+## Passe 3 — pilote réel, actions du porteur dans l'interface (2026-12-22)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Développement (exploitation), passe 3 |
+| Début | 2026-12-22 07 h 13 (heure de Paris), après la fusion de #34 (`4b3da9e`) |
+| Environnement | `POSTE` |
+| Secrets utilisés | ceux de la passe 2, plus `CADENCE_TEST_MISTRAL_VIBE_KEY`, `CADENCE_GITHUB_OAUTH_CLIENT_ID` et `CADENCE_GITHUB_OAUTH_CLIENT_SECRET` (noms seulement) |
+
+### Mise en place
+
+- **Code et workflows** : `main` intégrée dans la branche de session. Les workflows de la passe 2 (`planification-…` et son escalade) sont arrêtés (`terminate`), et le worker comme l'API ont redémarré sur ce code. Base `cadence_pilote3` neuve, file `pilote-s26-p3`.
+- **Adaptateurs actifs** : moteur neutre (passerelle en HTTPS par la terminaison TLS locale), Vibe CLI 3.2.3 (image `infra/images/passe-vibe`, telle quelle), Claude Code CLI 2.1.346, App « Orchestrateur ».
+- **Projet** « Carnet de notes » créé **par l'API**, faute de bouton dans l'interface (I7) : budget total et mensuel 15 €, 3 € par passe, deux passes en parallèle, trois recettes. L'appel passe par une seconde instance de l'API de production sur 127.0.0.1:8001, avec l'identité factice d'un compte de service `porteur-pilote` et le vrai TOTP. Le porteur reste connecté par OAuth sur l'instance de l'interface.
+- **Accès déclarés par l'API** :
+
+| Accès | Type | Modèles | Plafond |
+| --- | --- | --- | --- |
+| `mistral-studio` | `cle_api` (moteur neutre) | `mistral-small-2603` (Small 4), `mistral-large-4` | 15 € par mois |
+| `mistral-vibe` | `abonnement` (Vibe CLI) | `mistral-large-4-0` | 15 `usd_cli` par semaine glissante |
+| `claude-abonnement` | `abonnement` (Claude Code CLI) | `claude-sonnet-5-5`, `claude-opus-5-5` | 15 `usd_cli` par semaine glissante |
+
+- **Identifiants vérifiés** :
+  - Mistral : `mistral-small-4` est absent de `GET /v1/models`, d'où `mistral-small-2603`.
+  - Vibe : seul l'alias inscrit dans le code de Vibe 3.2.3 (`DEFAULT_ACTIVE_MODEL_CONFIG`, `mistral-large-4-0`) est déclaré. Les autres alias viennent d'un catalogue que seule la CLI télécharge, et l'alias de Small 4 dans Vibe est **non vérifié**.
+  - Claude : `claude-sonnet-5-5` et `claude-opus-5-5` répondent au CLI officiel sur l'abonnement (`subtype: success`, coût indicatif 0,03 $ et 0,06 $).
+- **Passerelle** régénérée (`cadence-passerelle configurer`) aux tarifs de la grille hors dépôt, au taux BCE du 21/12, dernier publié le 22/12 au matin. **Catalogue** : 5 modèles réels, aucune ligne `simule`.
+
+### Défauts de l'interface (suite)
+
+- **I7 — Aucun bouton pour créer un projet** : l'interface n'offre aucun moyen de créer un projet, alors que `POST /projets` existe. Le projet du pilote a donc été créé par l'API.
+- **I8 — Sans projet, tous les menus affichent le même écran vide** : avant la création du premier projet, chaque entrée du menu mène au même écran vide. Rien n'indique quoi faire ni comment créer un projet.
+
+## Exigences du porteur sur les quotas (session d'évolution après S-26)
+
+Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évolution distincte. Les mécanismes actuels sont **gardés tels quels** pendant le pilote. Pour chaque exigence : l'existant (`backend/src/cadence/domaine/budgets.py`, adaptateurs `vibe.py` et `claude_code.py`), puis l'écart.
+
+1. **Un mode par accès** : pourcentage du forfait pour un abonnement, montant pour une clé à l'usage.
+   - *Existant* : `cle_api` → `plafond_mensuel_eur` ; `abonnement` → `LimiteQuota(unite, limite, fenetre, nb)` dans l'unité que rapporte la CLI. Les deux adaptateurs ne rapportent que `usd_cli`, un coût indicatif en dollars (`total_cost_usd` de Claude Code, `cost_usd` de Vibe).
+   - *Écart* : aucune notion de pourcentage du forfait. Ni l'allocation ni la consommation du forfait ne sont connues, et aucune CLI ne publie le pourcentage consommé. Le porteur ne peut donc pas écrire « s'arrêter à 80 % de l'allocation Vibe » ; il doit deviner un équivalent en `usd_cli`. Une clé Studio qui puise dans un **crédit inclus** au forfait (Mistral Pro, déjà consommé à 65 %) n'est représentable qu'en euros par mois, sans lien avec ce crédit.
+2. **Un seuil d'arrêt réglable**.
+   - *Existant* : `enveloppe_bloquante` bloque à 100 % (`atteinte`), ou dès que le coût estimé ferait dépasser une enveloppe en euros. Les seuils réglables (`seuils_alerte`, 80 et 100 par défaut) ne déclenchent que des **alertes**.
+   - *Écart* : le seuil d'arrêt est fixé à 100 %. Pour s'arrêter plus tôt, il faut baisser la limite elle-même, ce qui fausse l'affichage de la jauge.
+3. **Des fenêtres de réinitialisation (5 h glissantes, hebdomadaire, mensuelle), avec reprise automatique**.
+   - *Existant* : `Fenetre.HEURE` avec `nb=5` couvre les 5 heures glissantes. `Fenetre.SEMAINE` compte les 7 derniers jours, `Fenetre.MOIS` le mois civil dans le fuseau du porteur. La reprise est implicite : l'ordonnancement réévalue les enveloppes à chaque tour, et une enveloppe glissante se libère à mesure que les dépenses sortent de la fenêtre.
+   - *Écart* : « hebdomadaire » et « mensuelle » ne peuvent pas être **ancrées** sur la date de réinitialisation du fournisseur (jour et heure de renouvellement du forfait). Le mois est civil et la semaine glissante. Aucune heure de reprise n'est calculée ni affichée pour une fenêtre glissante, et la reprise n'est pas annoncée au porteur (pas d'événement « reprise » au journal).
+4. **L'heure de reprise annoncée par le fournisseur passe avant la règle configurée**.
+   - *Existant* : `QuotaEpuise.reprise` et `SignalementQuota.fin` donnent déjà la priorité à une reprise annoncée. À défaut, un délai fixe s'applique (`DELAI_REPRISE_QUOTA`, 1 h).
+   - *Écart* : **aucun adaptateur ne remplit `reprise`**. `quota_claude` garde le message « You've hit your 5-hour limit · resets … » sans en lire l'heure, et `quota_vibe` n'en reçoit aucune. La règle de 1 h s'applique donc toujours. Une fenêtre de quota configurée ne sert pas non plus d'heure de reprise après un épuisement signalé.
+5. **Un suivi par accès et par modèle**.
+   - *Existant* : les enveloppes sont par projet et par accès (`Depense.acces`). Le coût par modèle n'est exposé que dans les indicateurs (S-25 : coût par session fusionnée, validation par modèle).
+   - *Écart* : aucune enveloppe ni jauge **par modèle**. Par exemple, il est impossible de limiter Opus à part de Sonnet sur le même abonnement, alors que Claude annonce une limite propre à Opus (« Opus limit ») : `Depense` ne porte pas le modèle.
