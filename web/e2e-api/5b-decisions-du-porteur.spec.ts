@@ -96,7 +96,7 @@ test("D-P5-4 : l'accord pour tout le projet se voit et se révoque dans Réglage
     await page.setViewportSize({ width: largeur, height: hauteur });
     await page.goto("/reglages");
     await attendreEcran(page, "Réglages");
-    await accord.scrollIntoViewIfNeeded();
+    await accord.evaluate((encart) => encart.scrollIntoView({ block: "center" }));
     await expect(accord).toBeVisible();
     await expect(page.getByText(/humain:/)).toHaveCount(0);
     await sansDebordement(page);
