@@ -66,6 +66,50 @@ describe("plan proposé (session 22)", () => {
     expect(plan.sessions[0]).toMatchObject({ numero: "01", complexite: 1, nb_criteres: 0 });
     expect(plan.erreurs).toHaveLength(1);
     expect(versPlan({ ...brut, critique: null, resume: null, erreurs: null }).sessions).toEqual([]);
+    expect(plan.passes).toEqual([]);
+  });
+
+  it("lit les passes du planificateur publiées avec le plan (R9)", () => {
+    const plan = versPlan({
+      id: "p1",
+      version: 1,
+      etat: "PROPOSE",
+      pr_numero: 7,
+      approuve_par: null,
+      approuve_le: null,
+      branche: "plan/v1",
+      critique: null,
+      resume: null,
+      erreurs: null,
+      passes: [
+        {
+          id: "x1",
+          numero: 1,
+          type: "PLANIFICATION",
+          etat: "ECHEC",
+          debut: "2026-12-20T09:00:00Z",
+          fin: "2026-12-20T09:10:00Z",
+          modele: "devstral",
+          agent_id: "ag-1",
+          adaptateur: "moteur_neutre",
+          acces: "Clé Mistral",
+          cout_eur: "0.1200",
+          motif_echec: "Délai dépassé",
+        },
+      ],
+    });
+    expect(plan.passes).toEqual([
+      expect.objectContaining({
+        id: "x1",
+        type: "PLANIFICATION",
+        session_numero: "",
+        agent_id: "ag-1",
+        adaptateur: "moteur_neutre",
+        acces: "Clé Mistral",
+        cout_eur: 0.12,
+        motif_echec: "Délai dépassé",
+      }),
+    ]);
   });
 
   it("convertit le différentiel d'un plan proposé après un changement de spécification", () => {

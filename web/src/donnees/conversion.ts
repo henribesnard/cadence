@@ -192,14 +192,20 @@ export function versDefaut(brut: unknown, rang: number): Defaut {
  * Passe de l'API vers la passe affichée. L'agent n'est pas publié par passe : il est retrouvé
  * par son modèle parmi les agents déclarés (un modèle par agent dans le registre).
  */
-export function versPasse(passe: S["PasseLue"], sessionNumero: string, agents: Agent[]): Passe {
+/** Passe lue par l'API, champs repris tels quels : l'agent, l'adaptateur et l'accès ne sont
+ * jamais déduits du nom du modèle (R9 ; plusieurs entrées du catalogue peuvent le partager). */
+export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
   return {
     id: passe.id,
     session_numero: sessionNumero,
     numero: passe.numero,
     type: passe.type as TypePasse,
-    agent_id: agents.find((a) => a.modele === passe.modele)?.id ?? "",
+    agent_id: passe.agent_id ?? "",
     modele: passe.modele ?? null,
+    adaptateur: passe.adaptateur ?? null,
+    acces: passe.acces ?? null,
+    consommation: versNombre(passe.consommation),
+    unite_consommation: passe.unite_consommation ?? null,
     etat: passe.etat as Passe["etat"],
     debut: passe.debut ?? "",
     fin: passe.fin ?? null,
@@ -693,6 +699,7 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     premieres: textes(resume.premieres),
     erreurs: plan.erreurs ?? [],
     differentiel: versDifferentiel(plan.differentiel),
+    passes: (plan.passes ?? []).map((p) => versPasse(p, "")),
   };
 }
 

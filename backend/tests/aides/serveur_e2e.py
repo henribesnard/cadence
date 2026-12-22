@@ -45,16 +45,18 @@ import subprocess
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import NoReturn
 
 import uvicorn
 from sqlalchemy import make_url, select, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
+from cadence.adaptateurs.interface import ResultatPasse
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
@@ -75,12 +77,13 @@ from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Session, Utilisateur
+from cadence.persistance.modeles import Acces, Agent, Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import resultat
 from cadence.pilotage.types import (
+    CloturePasse,
     EcritureEscalade,
     EcritureEvenement,
     EcritureTransition,
@@ -324,6 +327,102 @@ SPECIFICATION_E2E = {
 """Spécification d'exemple, à la convention du planificateur simulé (`simule_planification`)."""
 
 
+PASSES_PLANIFICATEUR = (
+    # (modèle, adaptateur, fournisseur, type d'accès, accès, coût en euros, consommation)
+    ("e2e-critique", "claude_code", "anthropic", "abonnement", "Abonnement e2e", "0", "0.42"),
+    ("e2e-plan", "moteur_neutre", "mistral", "cle_api", "Clé e2e", "0.12", None),
+)
+"""Passes du planificateur de `planifier` : une par abonnement (consommation), une par clé."""
+
+
+async def _catalogue_du_planificateur(
+    fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID
+) -> None:
+    """Entrées du catalogue et accès des passes du planificateur, s'ils manquent."""
+    async with fabrique() as bd, bd.begin():
+        for modele, adaptateur, fournisseur, type_acces, nom, _, _ in PASSES_PLANIFICATEUR:
+            existe = await bd.scalar(
+                select(Agent.id).where(
+                    Agent.organisation_id == ORGANISATION_DEMO, Agent.modele == modele
+                )
+            )
+            if existe is None:
+                bd.add(
+                    Agent(
+                        organisation_id=ORGANISATION_DEMO,
+                        adaptateur=adaptateur,
+                        fournisseur=fournisseur,
+                        modele=modele,
+                        type_acces=type_acces,
+                        niveau_par_role={"planification": 3},
+                    )
+                )
+            if (
+                await bd.scalar(
+                    select(Acces.id).where(Acces.projet_id == projet_id, Acces.nom == nom)
+                )
+                is None
+            ):
+                bd.add(
+                    Acces(
+                        organisation_id=ORGANISATION_DEMO,
+                        projet_id=projet_id,
+                        nom=nom,
+                        fournisseur=fournisseur,
+                        type_acces=type_acces,
+                        modeles=[modele],
+                    )
+                )
+
+
+async def _passe_du_planificateur(
+    persistance: ActivitesPersistance,
+    projet_id: uuid.UUID,
+    plan_id: uuid.UUID,
+    numero: int,
+    pause: float,
+) -> None:
+    """Une passe du planificateur ouverte puis close par les activités du pilotage."""
+    modele, adaptateur, _, _, _, cout, consommation = PASSES_PLANIFICATEUR[numero - 1]
+    passe_id = uuid7()
+    await persistance.ouvrir_passe(
+        OuverturePasse(
+            passe_id=passe_id,
+            projet_id=projet_id,
+            organisation_id=ORGANISATION_DEMO,
+            session_numero="",
+            numero=numero,
+            type_passe=TypePasse.PLANIFICATION,
+            agent=modele,
+            debut=datetime.now(UTC),
+            evenement_id=uuid7(),
+            modele=modele,
+            plan_id=plan_id,
+            adaptateur=adaptateur,
+        )
+    )
+    await asyncio.sleep(pause)
+    await persistance.clore_passe(
+        CloturePasse(
+            passe_id=passe_id,
+            projet_id=projet_id,
+            organisation_id=ORGANISATION_DEMO,
+            session_numero="",
+            evenement_id=uuid7(),
+            etat="TERMINEE",
+            fin=datetime.now(UTC),
+            resultat=ResultatPasse(
+                compte_rendu=None,
+                cout_eur=Decimal(cout),
+                quantite=Decimal(consommation) if consommation else None,
+                unite="usd_cli" if consommation else None,
+            ),
+            cout_id=uuid7(),
+            adaptateur=adaptateur,
+        )
+    )
+
+
 async def planifier(projet_id: uuid.UUID, pause: float) -> None:
     """Planification d'un projet par les activités de production, étape par étape.
 
@@ -331,13 +430,16 @@ async def planifier(projet_id: uuid.UUID, pause: float) -> None:
     `ANALYSE`), `planification.critique`, `planification.plan_demande`, `plan.controle`, puis
     `plan.propose` (plan `PROPOSE`, projet `PLANIFICATION`). Seuls l'agent et GitHub sont
     simulés : la critique et le plan viennent du planificateur simulé, sur un faux dépôt.
+    Les deux passes du planificateur (critique, plan) sont ouvertes et closes par les
+    activités du pilotage, avec leur entrée du catalogue et leur accès (R9).
     """
     moteur = creer_moteur(_configuration())
     try:
         faux = FauxDepot("exemple/e2e")
-        activites = ActivitesPlanification(
-            fabrique_de_sessions(moteur), lambda _: DepotSimule(faux)
-        )
+        fabrique = fabrique_de_sessions(moteur)
+        activites = ActivitesPlanification(fabrique, lambda _: DepotSimule(faux))
+        persistance = ActivitesPersistance(fabrique)
+        await _catalogue_du_planificateur(fabrique, projet_id)
         plan_id = uuid7()
         ouvert = await activites.ouvrir_planification(
             OuverturePlanification(
@@ -372,6 +474,7 @@ async def planifier(projet_id: uuid.UUID, pause: float) -> None:
                 pr_numero=pr,
             )
 
+        await _passe_du_planificateur(persistance, projet_id, plan_id, 1, pause)
         exigences = planificateur.lire_exigences(SPECIFICATION_E2E)
         critique = {"sessions/critique.yaml": planificateur.critique(exigences, False)}
         faux.pousser(ouvert.branche, "planificateur", tuple(critique), contenus=critique)
@@ -382,6 +485,7 @@ async def planifier(projet_id: uuid.UUID, pause: float) -> None:
         await activites.changer_etat_planification(
             etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
         )
+        await _passe_du_planificateur(persistance, projet_id, plan_id, 2, pause / 2)
         contenus = planificateur.plan("e2e", exigences, {})
         faux.pousser(ouvert.branche, "planificateur", tuple(sorted(contenus)), contenus=contenus)
         verifie = await activites.verifier_plan(lecture())

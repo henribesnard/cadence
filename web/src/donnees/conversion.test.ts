@@ -10,7 +10,6 @@ import {
   depuisBudget,
   depuisNotifications,
   versAcces,
-  versAgent,
   versBudget,
   versDefaut,
   versEscalade,
@@ -148,22 +147,25 @@ describe("conversion des réponses de l'API", () => {
     expect(cheminCritique(sessions)).toEqual(["02", "03"]);
   });
 
-  it("retrouve l'agent d'une passe par son modèle et convertit le verdict", () => {
-    const agents = [
-      versAgent({
-        id: "a2",
-        adaptateur: "simule",
-        fournisseur: "fictif-b",
-        modele: "modele-demo-recette",
-        type_acces: "abonnement",
-        exclu: false,
-        taux_validation: null,
-      }),
-    ];
-    const lue = versPasse(passe, "04", agents);
+  it("lit l'agent, l'adaptateur, l'accès et la consommation tels que l'API les publie (R9)", () => {
+    const lue = versPasse(
+      {
+        ...passe,
+        agent_id: "a2",
+        adaptateur: "claude_code",
+        acces: "Abonnement Claude",
+        consommation: "0.4200",
+        unite_consommation: "usd_cli",
+      },
+      "04",
+    );
     expect(lue).toMatchObject({
       agent_id: "a2",
       modele: "modele-demo-recette",
+      adaptateur: "claude_code",
+      acces: "Abonnement Claude",
+      consommation: 0.42,
+      unite_consommation: "usd_cli",
       cout_eur: 0.4,
       session_numero: "04",
     });
@@ -171,7 +173,19 @@ describe("conversion des réponses de l'API", () => {
       titre: "Importer un fichier vide",
       gravite: "BLOQUANT",
     });
-    expect(versPasse({ ...passe, modele: null, cout_eur: null }, "04", agents)).toMatchObject({
+  });
+
+  it("ne déduit jamais l'agent d'une passe du nom de son modèle (R9)", () => {
+    // Avant R9, l'agent était retrouvé par le seul nom du modèle : faux dès que deux entrées
+    // du catalogue le partagent. Sans `agent_id` publié, la passe n'a pas d'agent.
+    expect(versPasse(passe, "04")).toMatchObject({
+      agent_id: "",
+      modele: "modele-demo-recette",
+      adaptateur: null,
+      acces: null,
+      consommation: null,
+    });
+    expect(versPasse({ ...passe, modele: null, cout_eur: null }, "04")).toMatchObject({
       agent_id: "",
       cout_eur: null,
     });
@@ -429,6 +443,14 @@ describe("mise à jour en direct", () => {
     // Un plan importé crée les sessions et les jalons.
     expect(cleDe("plan.importe")).toContainEqual(cles.sessions(PROJET));
     expect(cleDe("plan.importe")).toContainEqual(cles.jalons(PROJET));
+  });
+
+  it("relit le plan courant quand une passe du planificateur démarre ou finit (R9)", () => {
+    const cleDe = (type: string) => invalidationsPour(type, PROJET).map((i) => i.queryKey);
+    for (const type of ["passe.lancee", "passe.terminee"]) {
+      expect(cleDe(type), type).toContainEqual(cles.plan(PROJET));
+      expect(cleDe(type), type).toContainEqual(cles.passes(PROJET));
+    }
   });
 
   it("relit les sessions quand un modèle est choisi ou manque (R8)", () => {

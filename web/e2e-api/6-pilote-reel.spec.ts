@@ -301,6 +301,8 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
 
 test.describe("R1 : écran du plan en direct pendant la planification", () => {
   test("la critique puis le plan proposé apparaissent sans rechargement", async ({ page }) => {
+    // La planification se déroule en temps réel côté serveur (étapes et passes espacées).
+    test.slow();
     // Projet créé par le test précédent (I7) ; il redevient le projet courant.
     const reponse = await page.request.get("/api/projets");
     expect(reponse.ok()).toBe(true);
@@ -338,6 +340,21 @@ test.describe("R1 : écran du plan en direct pendant la planification", () => {
     await planification;
     await expect(page.getByText("Proposé, à approuver")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Approuver le plan" })).toBeVisible();
+    // R9 : les passes du planificateur, lues telles que l'API les publie (agent, adaptateur,
+    // accès, coût ou consommation), sans déduction depuis le nom du modèle.
+    const passes = page.getByRole("list", { name: "Passes du planificateur" });
+    await expect(passes.getByRole("article")).toHaveCount(2);
+    const critique = passes.getByRole("article").nth(0);
+    await expect(critique).toContainText("Claude Code · e2e-critique");
+    await expect(critique).toContainText("Terminée");
+    await expect(critique).not.toContainText("PR prête");
+    await expect(critique).toContainText("Accès « Abonnement e2e »");
+    await expect(critique).toContainText("Consommation");
+    await expect(critique).toContainText("0,42 $ indicatifs");
+    const plan = passes.getByRole("article").nth(1);
+    await expect(plan).toContainText("Moteur neutre (OpenHands) · e2e-plan");
+    await expect(plan).toContainText("Accès « Clé e2e »");
+    await expect(plan).toContainText(/0,12\s€/);
     await capturer(page, "68-plan-propose-en-direct");
     expect(
       await page.evaluate(

@@ -110,7 +110,9 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   ];
   const reglages: Invalidation = { queryKey: cles.reglages(projetId) };
   if (sujet === "session.modele_impose") return [...plan, reglages];
-  if (sujet.startsWith("session.") || sujet.startsWith("passe.")) return plan;
+  if (sujet.startsWith("session.")) return plan;
+  // Une passe peut être celle du planificateur : le plan courant les publie aussi (R9).
+  if (sujet.startsWith("passe.")) return [...plan, { queryKey: cles.plan(projetId) }];
   if (sujet.startsWith("acces.")) return [reglages];
   if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
     return [

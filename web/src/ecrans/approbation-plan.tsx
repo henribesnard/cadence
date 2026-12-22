@@ -40,7 +40,8 @@ import {
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
-import { useApprouverPlan, usePlanCourant } from "@/donnees/requetes";
+import { CartePasse } from "@/composants/metier/passes";
+import { useAgents, useApprouverPlan, usePlanCourant } from "@/donnees/requetes";
 import type {
   ChangementSessionPlan,
   CritiquePlan,
@@ -406,6 +407,24 @@ function SectionSessions({ plan }: { plan: PlanCourant }) {
 
 type Approbation = ReturnType<typeof useApprouverPlan>;
 
+/** Passes du planificateur (critique, plan) : modèle, adaptateur, accès, coût ou consommation,
+ * motif d'échec (R9). Rien tant qu'aucune passe n'a démarré. */
+function SectionPassesPlanificateur({ plan }: { plan: PlanCourant }) {
+  const agents = useAgents();
+  if (plan.passes.length === 0) return null;
+  return (
+    <Section titre={`Passes du planificateur (${String(plan.passes.length)})`}>
+      <ol aria-label="Passes du planificateur" className="grid gap-3 md:grid-cols-2">
+        {plan.passes.map((p) => (
+          <li key={p.id}>
+            <CartePasse passe={p} agent={agents.data?.find((a) => a.id === p.agent_id)} />
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
 function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   const [ouvert, setOuvert] = useState(false);
   if (plan.etat !== "PROPOSE") return null;
@@ -534,6 +553,7 @@ export function EcranApprobationPlan() {
           <SectionCritique critique={plan.critique} />
           <SectionControle plan={plan} />
           <SectionSessions plan={plan} />
+          <SectionPassesPlanificateur plan={plan} />
           {plan.etat === "APPROUVE" ? (
             <p className="flex items-center gap-1.5 text-sm">
               <CircleHelp aria-hidden="true" className="size-4 text-muted-foreground" />

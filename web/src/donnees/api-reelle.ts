@@ -152,12 +152,9 @@ async function listerSessions(projetId: string): Promise<Session[]> {
 }
 
 async function listerPasses(projetId: string): Promise<Passe[]> {
-  const [{ sessions, details }, agents] = await Promise.all([
-    detailsProjet(projetId),
-    listerAgents(),
-  ]);
+  const { sessions, details } = await detailsProjet(projetId);
   return sessions.flatMap((s) =>
-    (details.get(s.id)?.passes ?? []).map((p) => versPasse(p, s.numero, agents)),
+    (details.get(s.id)?.passes ?? []).map((p) => versPasse(p, s.numero)),
   );
 }
 
@@ -323,16 +320,15 @@ async function listerEvenements(projetId: string): Promise<Evenement[]> {
 }
 
 async function lireSession(projetId: string, numero: string) {
-  const [{ sessions, details }, agents, escalades] = await Promise.all([
+  const [{ sessions, details }, escalades] = await Promise.all([
     detailsProjet(projetId),
-    listerAgents(),
     listerEscalades(projetId),
   ]);
   const lue = sessions.find((s) => s.numero === numero);
   if (!lue) throw new ErreurApi("Session introuvable.", 404);
   return {
     session: versSession(lue, details.get(lue.id), projetId),
-    passes: (details.get(lue.id)?.passes ?? []).map((p) => versPasse(p, numero, agents)),
+    passes: (details.get(lue.id)?.passes ?? []).map((p) => versPasse(p, numero)),
     escalades: escalades.filter((e) => e.session_numero === numero),
   };
 }
