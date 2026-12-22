@@ -63,6 +63,14 @@ const UNITES_CONSOMMATION: Record<string, string> = {
   usd_cli: "$ indicatifs (rapportés par la CLI)",
 };
 
+/** Unités dans leur forme courte (listes, tableaux). */
+const UNITES_COURTES: Record<string, string> = { usd_cli: "$ indicatifs" };
+
+/** Forme courte : « 0,42 $ indicatifs ». */
+export function formaterConsommationCourte(valeur: number, unite: string | null): string {
+  return formaterConsommation(valeur, unite ? (UNITES_COURTES[unite] ?? unite) : null);
+}
+
 /** Consommation d'une passe par abonnement : « 0,42 $ indicatifs (rapportés par la CLI) ». */
 export function formaterConsommation(valeur: number, unite: string | null | undefined): string {
   const libelle = unite ? (UNITES_CONSOMMATION[unite] ?? unite) : "";

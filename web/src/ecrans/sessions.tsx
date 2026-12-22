@@ -6,7 +6,7 @@ import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
-import { DateRelative, Montant } from "@/composants/metier/valeurs";
+import { DateRelative, Depense } from "@/composants/metier/valeurs";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
 import type { Passe, Session } from "@/donnees/types";
@@ -121,7 +121,7 @@ export function EcranSessions() {
     {
       id: "cout",
       titre: "Coût",
-      rendu: (s) => <Montant eur={s.cout_eur} />,
+      rendu: (s) => <Depense eur={s.cout_eur} consommations={s.consommations} />,
       tri: (s) => s.cout_eur,
       className: "text-right",
     },
@@ -202,7 +202,7 @@ export function EcranSessions() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <BadgeEtat etat={s.etat} taille="sm" />
                 <span className="text-xs text-muted-foreground">
-                  {nomAgent(s)} · <Montant eur={s.cout_eur} />
+                  {nomAgent(s)} · <Depense eur={s.cout_eur} consommations={s.consommations} />
                 </span>
               </div>
             </div>

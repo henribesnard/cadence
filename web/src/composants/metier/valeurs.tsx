@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
-import { formaterDateExacte, formaterEuros, formaterRelatif } from "@/lib/format";
+import type { Consommation } from "@/donnees/types";
+import {
+  formaterConsommationCourte,
+  formaterDateExacte,
+  formaterEuros,
+  formaterRelatif,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** Date relative, date exacte au survol (docs/DESIGN.md, principe 8). */
@@ -30,6 +36,34 @@ export function Montant({
   return (
     <span className={cn("chiffres", className)}>
       {formaterEuros(eur, arrondi ? { arrondi } : undefined)}
+    </span>
+  );
+}
+
+/**
+ * Dépense d'une session ou d'une passe : les euros facturés et, à part, la consommation des
+ * abonnements (jamais convertie ni additionnée aux euros). Sans dépense en euros, un abonnement
+ * n'affiche pas « 0,00 € » seul (défauts I11 et V4 du pilote réel).
+ */
+export function Depense({
+  eur,
+  consommations,
+  className,
+}: {
+  eur: number;
+  consommations?: Consommation[] | undefined;
+  className?: string;
+}) {
+  if (!consommations || consommations.length === 0) {
+    return <Montant eur={eur} {...(className ? { className } : {})} />;
+  }
+  return (
+    <span className={cn("chiffres", className)}>
+      {eur > 0 ? `${formaterEuros(eur)} + ` : null}
+      <span title="Consommation d'un abonnement, rapportée par la CLI : non facturée en euros">
+        {consommations.map((c) => formaterConsommationCourte(c.valeur, c.unite)).join(" + ")}
+        <span className="sr-only"> (abonnement)</span>
+      </span>
     </span>
   );
 }

@@ -79,9 +79,11 @@ describe("export CSV du journal", () => {
       },
     ]);
     const [entete, ligne] = csv.split("\r\n");
-    expect(entete).toBe('"Date";"Type";"Session";"Acteur";"Résumé";"Coût (€)"');
+    expect(entete).toBe(
+      '"Date";"Type";"Session";"Acteur";"Résumé";"Coût (€)";"Consommation (abonnement)"',
+    );
     expect(ligne).toBe(
-      '"2026-12-07T09:00:00.000Z";"Verdict de recette";"08";"Agent";"Défaut « x » ""cité""";"1,90"',
+      '"2026-12-07T09:00:00.000Z";"Verdict de recette";"08";"Agent";"Défaut « x » ""cité""";"1,90";""',
     );
   });
 });

@@ -109,12 +109,19 @@ services:
       - >-
         if [ -z "$$LITELLM_MASTER_KEY" ]; then
         echo "CADENCE_PASSERELLE_CLE_MAITRE absente : la passerelle ne démarre pas sans clé maîtresse" >&2;
-        exit 2; fi; exec /app/docker-entrypoint.sh "$$@"
+        exit 2; fi;
+        DATABASE_URL="$$(python -c 'import os; from urllib.parse import quote as q; e = os.environ;
+        print("postgresql://%s:%s@postgres:5432/litellm" % (q(e["BASE_UTILISATEUR"], safe=""),
+        q(e["BASE_MOT_DE_PASSE"], safe="")))')"; export DATABASE_URL;
+        exec /app/docker-entrypoint.sh "$$@"
       - passerelle-llm
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
       LITELLM_MASTER_KEY: ${CADENCE_PASSERELLE_CLE_MAITRE:-}
-      DATABASE_URL: postgresql://${CADENCE_DEV_POSTGRES_USER:-cadence}:${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}@postgres:5432/litellm
+      # DATABASE_URL est construite au démarrage (entrypoint), utilisateur et mot de passe
+      # encodés : un `/`, un `@` ou un `:` dans le mot de passe donnait une adresse fausse.
+      BASE_UTILISATEUR: ${CADENCE_DEV_POSTGRES_USER:-cadence}
+      BASE_MOT_DE_PASSE: ${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}
       # Aucun appel à la table de prix distante : les tarifs viennent de la grille de Cadence.
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
     env_file:

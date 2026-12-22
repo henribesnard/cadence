@@ -23,6 +23,7 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.domaine.selection import (
+    OPTION_NIVEAU_INFERIEUR,
     AucunCandidat,
     Choix,
     ContexteBudget,
@@ -35,6 +36,7 @@ from cadence.domaine.selection import (
     choisir_modele,
     complexite_effective,
     niveau_evalue,
+    niveau_inferieur_accepte,
     niveau_mesure,
     role_de,
     texte_aucun_candidat,
@@ -581,3 +583,105 @@ def test_planification_egalite_citee_dans_la_justification() -> None:
     assert choix.retenu.modele == "plan-a"
     assert ecart(choix, "plan-b") is MotifEcart.EGALITE
     assert "départagé par l'ordre alphabétique du nom du modèle : plan-b." in choix.justification
+
+
+# --- Passe 4 du pilote réel : catalogue jamais évalué (D-P4-4) et abonnements (D-P3-2) ------
+
+JAMAIS_EVALUES = (
+    modele("fort", niveau=None, evalue=False),
+    modele("moyen", niveau=None, evalue=False),
+    modele("autre", fournisseur="fournisseur-b", niveau=None, evalue=False),
+)
+
+
+def test_catalogue_jamais_evalue_dit_la_vraie_cause() -> None:
+    resultat = choisir(dev(1, echecs_consecutifs=2, changer=True, precedent="fort"), JAMAIS_EVALUES)
+    assert isinstance(resultat, AucunCandidat)
+    texte = texte_aucun_candidat(resultat, "01")
+    assert "complexité relevée de 1 à 2 après 2 échecs consécutifs" in texte.contexte
+    assert "jamais évalué" in texte.contexte
+    assert any(o.startswith(OPTION_NIVEAU_INFERIEUR) for o in texte.options)
+
+
+def test_niveau_inferieur_accepte_leve_les_seules_conditions_de_niveau() -> None:
+    demande = dev(
+        2, echecs_consecutifs=2, changer=True, precedent="fort", niveau_inferieur_accepte=True
+    )
+    choix = choisir(demande, JAMAIS_EVALUES)
+    assert isinstance(choix, Choix)
+    assert ecart(choix, "fort") is MotifEcart.CHANGEMENT_AGENT  # RG-06 reste entière
+    assert "accepté par le porteur pour cette session" in choix.justification
+
+
+def test_niveau_inferieur_accepte_prend_le_meilleur_niveau_disponible() -> None:
+    catalogue = (modele("moyen", niveau=1), modele("fort", niveau=2))
+    choix = choisir(dev(3, niveau_inferieur_accepte=True), catalogue)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "fort"
+    assert ecart(choix, "moyen") is MotifEcart.MOINS_BON_NIVEAU
+
+
+def test_niveau_inferieur_accepte_ne_leve_ni_rg02_ni_l_exclusion() -> None:
+    demande = DemandeChoix(
+        Role.RECETTE,
+        1,
+        TypePasse.RECETTE,
+        developpeurs=frozenset({"fort"}),
+        exclus=frozenset({"moyen", "autre"}),
+        niveau_inferieur_accepte=True,
+    )
+    assert isinstance(choisir(demande), AucunCandidat)
+
+
+def test_recette_d_un_niveau_inferieur_au_developpeur() -> None:
+    catalogue = (modele("fort", niveau=2), modele("autre", "fournisseur-b", niveau=1))
+    refus = choisir(recette("fort"), catalogue)
+    assert isinstance(refus, AucunCandidat)
+    assert "au moins le niveau du développeur" in refus.raison
+    accepte = DemandeChoix(
+        Role.RECETTE,
+        1,
+        TypePasse.RECETTE,
+        developpeurs=frozenset({"fort"}),
+        niveau_inferieur_accepte=True,
+    )
+    choix = choisir(accepte, catalogue)
+    assert isinstance(choix, Choix) and choix.retenu.modele == "autre"
+
+
+@pytest.mark.parametrize(
+    ("decision", "attendu"),
+    [
+        (f"Option B : {OPTION_NIVEAU_INFERIEUR} : moyen, autre", True),
+        (f"Option A : {OPTION_NIVEAU_INFERIEUR} : moyen\n\nVas-y.", True),
+        ("Option C : Laisser la session bloquée", False),
+        (f"Option C : Laisser bloquée ({OPTION_NIVEAU_INFERIEUR})", False),
+        (OPTION_NIVEAU_INFERIEUR, False),
+        ("", False),
+    ],
+)
+def test_option_niveau_inferieur_reconnue(decision: str, attendu: bool) -> None:
+    assert niveau_inferieur_accepte(decision) is attendu
+
+
+@pytest.mark.parametrize("type_passe", [TypePasse.DEVELOPPEMENT, TypePasse.RECETTE])
+def test_une_passe_sur_abonnement_a_zero_euro_ne_rend_pas_les_autres_plus_chers(
+    type_passe: TypePasse,
+) -> None:
+    """D-P3-2 en développement et en recette : après une première passe à 0 € sur abonnement,
+    les autres abonnements, jamais utilisés, restent à égalité et non « plus chers »."""
+    noms = ("abo-a", "abo-b", "abo-c")
+    acces = tuple(Acces(f"acces-{n}", TypeAcces.ABONNEMENT, n, frozenset({n})) for n in noms)
+    catalogue = tuple(ModeleCatalogue(n, "claude_code", n) for n in noms)
+    contexte = ContexteBudget(
+        acces=acces,
+        enveloppes=enveloppes(PlafondsProjet(acces=acces), (), MAINTENANT, PARIS),
+        grille=GRILLE,
+        historique=(CoutPasse(type_passe, "abo-b", Decimal(0)),),
+    )
+    role = Role.RECETTE if type_passe is TypePasse.RECETTE else Role.DEVELOPPEMENT
+    choix = choisir(DemandeChoix(role, 1, type_passe), catalogue, contexte)
+    assert isinstance(choix, Choix)
+    assert choix.retenu.modele == "abo-a"
+    assert {e.motif for e in choix.ecartes} == {MotifEcart.EGALITE}
+    assert "Plus chers" not in choix.justification

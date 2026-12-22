@@ -19,6 +19,7 @@ import type {
   Notifications,
   Passe,
   ChangementSessionPlan,
+  Consommation,
   DifferentielPlan,
   NatureChangementPlan,
   PlanCourant,
@@ -188,10 +189,6 @@ export function versDefaut(brut: unknown, rang: number): Defaut {
   };
 }
 
-/**
- * Passe de l'API vers la passe affichée. L'agent n'est pas publié par passe : il est retrouvé
- * par son modèle parmi les agents déclarés (un modèle par agent dans le registre).
- */
 /** Passe lue par l'API, champs repris tels quels : l'agent, l'adaptateur et l'accès ne sont
  * jamais déduits du nom du modèle (R9 ; plusieurs entrées du catalogue peuvent le partager). */
 export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
@@ -219,7 +216,22 @@ export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
         }
       : null,
     motif_echec: passe.motif_echec ?? null,
+    motifs_rejet: passe.motifs_rejet ?? [],
   };
+}
+
+/** Total consommé par des passes d'abonnement, par unité (deux unités ne s'additionnent pas). */
+export function totalConsommations(
+  passes: Pick<S["PasseLue"], "consommation" | "unite_consommation">[],
+): Consommation[] {
+  const totaux = new Map<string | null, number>();
+  for (const p of passes) {
+    const valeur = versNombre(p.consommation);
+    if (valeur === null) continue;
+    const unite = p.unite_consommation ?? null;
+    totaux.set(unite, (totaux.get(unite) ?? 0) + valeur);
+  }
+  return [...totaux].map(([unite, valeur]) => ({ unite, valeur }));
 }
 
 export function versJalon(jalon: S["JalonLu"]): Jalon {
@@ -254,6 +266,7 @@ export function versSession(
     modele_impose: lue.modele_impose ?? null,
     chemin_critique: false,
     cout_eur: cout,
+    consommations: totalConsommations(passes),
     maj_le: "",
   };
 }
@@ -416,7 +429,14 @@ export function resumerEvenement(
     case "passe.terminee":
     case "passe_terminee": {
       const echec = donnees.etat === "ECHEC";
-      return `Passe ${echec ? "en échec" : "terminée"}${dans}.`;
+      const motifs = textes(donnees.motifs_rejet);
+      if (motifs.length > 0 && !echec) {
+        return `Passe terminée mais rejetée par les vérifications${dans} : ${phrase(motifs)}`;
+      }
+      const motif = texte(donnees.motif_echec);
+      return echec && motif
+        ? `Passe en échec${dans} : ${phrase([motif])}`
+        : `Passe ${echec ? "en échec" : "terminée"}${dans}.`;
     }
     case "verdict": {
       const refusee = donnees.valeur === "REFUSEE";
@@ -553,6 +573,11 @@ export function resumerEvenement(
   }
 }
 
+/** Motifs réunis en une phrase, avec un seul point final. */
+function phrase(motifs: string[]): string {
+  return `${motifs.join(" ; ").replace(/[.\s]+$/, "")}.`;
+}
+
 function versionPlan(donnees: Record<string, unknown>): string {
   return typeof donnees.plan_version === "number" ? ` version ${String(donnees.plan_version)}` : "";
 }
@@ -602,6 +627,10 @@ export function versEvenement(
     cout_eur:
       evenement.type === "passe.terminee" && typeof donnees.cout_eur === "string"
         ? versNombre(donnees.cout_eur)
+        : null,
+    consommation:
+      evenement.type === "passe.terminee" && typeof donnees.consommation === "string"
+        ? { valeur: versNombre(donnees.consommation) ?? 0, unite: texteOuNul(donnees.unite) }
         : null,
     curseur: evenement.curseur,
   };

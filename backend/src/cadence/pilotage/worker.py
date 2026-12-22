@@ -133,9 +133,11 @@ def activites_du_pilotage(
         *ActivitesPersistance(fabrique).toutes(),
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget).toutes(),
-        *ActivitesDepot(depots, verrou).toutes(),
+        *ActivitesDepot(depots, verrou, parametres.secrets).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
-        *ActivitesAgent(adaptateurs, (controles or ParametresControles()).artefact_junit).toutes(),
+        *ActivitesAgent(
+            adaptateurs, (controles or ParametresControles()).artefact_junit, depots
+        ).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),

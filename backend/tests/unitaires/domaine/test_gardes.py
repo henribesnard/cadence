@@ -362,3 +362,67 @@ def test_table_ambigue_detectee() -> None:
 )
 def test_besoin_de_passe(depart: Session, attendu: bool) -> None:
     assert besoin_de_passe(depart) is attendu
+
+
+# --- Motifs de rejet et d'attente (passe 4 du pilote réel, D-P4-3) -------------------------
+
+
+@pytest.mark.parametrize(
+    ("champs", "attendu"),
+    [
+        ({}, ()),
+        ({"alerte_securite": "secret détecté"}, ("alerte de sécurité : secret détecté",)),
+        (
+            {"controles_en_echec": ("perimetre",)},
+            ("contrôle après passe en échec : perimetre",),
+        ),
+        (
+            {"controles_en_echec": ("perimetre",), "motifs_controles": ("RG-09 : `a` hors zone",)},
+            ("RG-09 : `a` hors zone",),
+        ),
+        ({"pr_presente": False}, ("aucune pull request ouverte sur la branche de la session",)),
+        (
+            {"ci_verte": False, "detail_ci": "en échec : tests"},
+            ("la CI de la branche n'est pas verte : en échec : tests",),
+        ),
+        ({"nb_tests_avant": 3, "nb_tests_apres": 2}, ("RG-08 : 3 test(s) avant, 2 après",)),
+        (
+            {"non_verifies_compte_rendu": ("b", "a", "c"), "non_verifies_pr": ("c",)},
+            ("RG-10 : éléments « non vérifié » du compte rendu absents de la PR : a ; b",),
+        ),
+    ],
+)
+def test_motifs_de_non_conformite(champs: dict[str, object], attendu: tuple[str, ...]) -> None:
+    faits = fin_passe(**champs)
+    assert gardes.motifs_non_conformite(faits, "04") == attendu
+    assert gardes.verifications_passe_ok(faits, "04") is (not attendu)
+
+
+def test_motifs_de_non_conformite_cumules() -> None:
+    faits = fin_passe(rapport_present=False, fichiers_modifies=("ROADMAP.md",))
+    motifs = gardes.motifs_non_conformite(faits, "04")
+    assert [m.split(" ")[0] for m in motifs] == ["rapport", "RG-09"]
+
+
+def test_rg10_une_reformulation_n_est_pas_acceptee() -> None:
+    """La règle n'est pas affaiblie : aucun rapprochement approximatif de textes."""
+    faits = fin_passe(
+        non_verifies_compte_rendu=("Le rendu sous Windows",),
+        non_verifies_pr=("Rendu Windows non testé",),
+    )
+    assert not gardes.verifications_passe_ok(faits, "04")
+
+
+@pytest.mark.parametrize(
+    ("champs", "extrait"),
+    [
+        ({"ci_verte": False, "detail_ci": "en échec : tests"}, "(en échec : tests)"),
+        ({"verdict_sur_dernier_commit_de_code": False}, "après le verdict"),
+        ({"rapports_presents": False}, "un rapport de la session"),
+        ({"conflit": True}, "en conflit"),
+    ],
+)
+def test_motifs_d_attente_de_fusion(champs: dict[str, object], extrait: str) -> None:
+    [motif] = gardes.motifs_attente_fusion(fusion(**champs))
+    assert extrait in motif
+    assert gardes.motifs_attente_fusion(fusion()) == ()

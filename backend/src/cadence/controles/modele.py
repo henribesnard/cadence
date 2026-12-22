@@ -87,6 +87,9 @@ class DonneesControles:
     manifestes: tuple[Manifeste, ...] = ()
     rapport: tuple[str, str] | None = None
     """(chemin, contenu) du rapport `rapports/NN-….md` de la session à la tête de la PR."""
+    autres_rapports: tuple[tuple[str, str], ...] = ()
+    """Autres rapports `rapports/NN-….md` de la même session dans la PR (un agent réel peut en
+    laisser un sous un ancien nom) : un seul conforme suffit."""
     modele_rapport: str | None = None
     """Contenu de `rapports/MODELE.md` sur `main` ; `None` : modèle de Cadence par défaut."""
 
@@ -146,12 +149,26 @@ class ResultatControle:
     alerte_securite: bool = False
     """Secret détecté ou vulnérabilité critique : escalade Sécurité immédiate (`spec` § 2.6)."""
 
+    @property
+    def phrase(self) -> str:
+        """« Contrôle : motif (détails) », sans aucune valeur de secret."""
+        details = f" ({', '.join(self.details)})" if self.details else ""
+        return f"{self.nom.libelle} : {self.motif}{details}"
+
 
 @dataclass(frozen=True)
 class BilanControles:
     """Résultats de tous les contrôles d'une passe, dans l'ordre de `NomControle`."""
 
     resultats: tuple[ResultatControle, ...]
+    nb_tests_avant: int | None = None
+    """Tests comptés par le contrôle RG-08 ; `None` si l'artefact était illisible."""
+    nb_tests_apres: int | None = None
+
+    @property
+    def motifs(self) -> tuple[str, ...]:
+        """« Contrôle : motif (détails) » de chaque contrôle en échec."""
+        return tuple(r.phrase for r in self.resultats if not r.reussi)
 
     @property
     def en_echec(self) -> tuple[str, ...]:
@@ -169,11 +186,7 @@ class BilanControles:
         Aucune valeur de secret : les détails ne portent que fichier, ligne et règle, ou
         paquet et identifiant de vulnérabilité.
         """
-        alertes = [
-            f"{r.nom.libelle} : {r.motif}" + (f" ({', '.join(r.details)})" if r.details else "")
-            for r in self.resultats
-            if r.alerte_securite
-        ]
+        alertes = [r.phrase for r in self.resultats if r.alerte_securite]
         return " ; ".join(alertes) if alertes else None
 
     def resultat(self, nom: NomControle) -> ResultatControle:

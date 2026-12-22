@@ -1,10 +1,13 @@
 """Le compose de développement respecte les règles d'hébergement (docs/AUDIT-VPS.md)."""
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from sqlalchemy import make_url
 
 COMPOSE = Path(__file__).resolve().parents[3] / "infra" / "docker-compose.dev.yml"
 SERVICES_ATTENDUS = {"postgres", "temporal", "mailpit", "passerelle-llm-base", "passerelle-llm"}
@@ -94,3 +97,27 @@ def test_passerelle_dans_un_profil_et_epinglee_par_empreinte(compose: dict[str, 
     assert passerelle["depends_on"]["passerelle-llm-base"]["condition"] == (
         "service_completed_successfully"
     )
+
+
+def test_adresse_de_la_base_de_la_passerelle_encodee(compose: dict[str, Any]) -> None:
+    """V5 : utilisateur et mot de passe PostgreSQL encodés dans `DATABASE_URL`, comme dans le
+    `Makefile`. Le script de démarrage du conteneur est exécuté tel quel, LiteLLM en moins."""
+    script = compose["services"]["passerelle-llm"]["entrypoint"][2].replace("$$", "$")
+    lancement = 'exec /app/docker-entrypoint.sh "$@"'
+    assert lancement in script
+    utilisateur, valeur = "util@equipe", "a/b@c:d#e%f?g h"
+    sortie = subprocess.run(
+        ["/bin/sh", "-c", script.replace(lancement, 'printf %s "$DATABASE_URL"')],
+        env={
+            "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+            "LITELLM_MASTER_KEY": "essai",
+            "BASE_UTILISATEUR": utilisateur,
+            "BASE_MOT_DE_PASSE": valeur,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    adresse = make_url(sortie)
+    assert (adresse.username, adresse.password) == (utilisateur, valeur)
+    assert (adresse.host, adresse.port, adresse.database) == ("postgres", 5432, "litellm")

@@ -18,6 +18,18 @@
 - Pull request : #{{ pr_numero }}
 {% endif %}
 - Passe n° {{ numero_passe }}
+{% if zones %}
+- Fichiers que cette session peut modifier, en plus de son rapport (contrôle automatique, tout autre fichier fait rejeter la passe) : {% for z in zones %}`{{ z }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if motifs_precedents %}
+
+La passe précédente de cette session a été rejetée par l'Orchestrateur. Corrige d'abord ces points :
+
+{% for m in motifs_precedents %}
+- {{ m }}
+{% endfor %}
+{% endif %}
 {% if fichiers_prioritaires %}
 
 Fichiers à lire en priorité :

@@ -351,3 +351,33 @@ def test_agents_md_transmet_le_contrat_junit_et_la_ci_du_porteur() -> None:
     assert "`.github/workflows/`" in texte and "`SECRET_OU_ACCES`" in texte
     autre = rendre(Gabarit.AGENTS, {"projet_nom": "Jouet", "artefact_junit": "rapports"}).texte
     assert "artefact nommé `rapports`" in autre
+
+
+@pytest.mark.parametrize(
+    "gabarit", [Gabarit.DEVELOPPEMENT, Gabarit.CORRECTION, Gabarit.RECETTE, Gabarit.MISE_A_JOUR]
+)
+def test_zones_motifs_precedents_et_fichier_du_plan(gabarit: Gabarit) -> None:
+    """D-P4-3 et D-P4-5 : l'agent suivant sait pourquoi la passe précédente a été rejetée, où
+    il peut écrire, et lit le fichier de session du plan."""
+    session = SessionPrompt.depuis_branche(
+        "01",
+        "Socle du paquet carnet et commande version",
+        "session/01-socle-du-paquet-carnet-et-commande-versi",
+        fichier="sessions/01-socle.md",
+    )
+    contexte = CONTEXTE_SESSION.model_copy(
+        update={
+            "session": session,
+            "zones": ("src/**", "tests/**"),
+            "motifs_precedents": ("RG-10 : éléments absents : x",),
+        }
+    )
+    texte = rendre(gabarit, contexte).texte
+    assert "`sessions/01-socle.md`" in texte
+    assert "rapports/01-socle" in texte
+    assert "commande-versi.md" not in texte
+    assert "a été rejetée par l'Orchestrateur" in texte
+    assert "- RG-10 : éléments absents : x" in texte
+    if gabarit is not Gabarit.RECETTE:
+        assert "`src/**`, `tests/**`" in texte
+    assert "rejetée par l'Orchestrateur" not in rendre(gabarit, CONTEXTE_SESSION).texte

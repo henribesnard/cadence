@@ -8,7 +8,7 @@ from enum import StrEnum
 
 import pytest
 
-from cadence.adaptateurs.interface import CompteRendu, ResultatPasse
+from cadence.adaptateurs.interface import BesoinHumain, CompteRendu, ResultatPasse
 from cadence.controles.modele import BilanControles, NomControle, ResultatControle
 from cadence.domaine.etats.evenements import (
     DelaiDepasse,
@@ -20,15 +20,18 @@ from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.github.faux_depot import FaitsPasse
 from cadence.pilotage.regles import (
     MOTIF_COMPTE_RENDU_ABSENT,
+    MOTIF_RECETTE_SANS_RAPPORT,
     MOTIF_RECETTE_SANS_VERDICT,
     branche_de_session,
     choisir_agent,
     en_json,
     est_rapport_de_recette,
     evenement_de_fin,
+    fichier_de_session,
     id_passe,
     id_projet,
     id_session,
+    motifs_de_rejet,
 )
 from cadence.pilotage.types import Issue, IssuePasse
 
@@ -229,3 +232,63 @@ def test_en_json() -> None:
         "duree": 60.0,
         "uuid": str(PROJET),
     }
+
+
+class TestRecetteVerifiee:
+    """Gardes qui supposaient une recette parfaite (passe 4 du pilote réel)."""
+
+    BLOQUEE = CompteRendu(
+        R, EtatCompteRendu.BLOQUEE, besoins_humains=(BesoinHumain("SECRET_OU_ACCES", "Clé ?"),)
+    )
+    VALIDEE = CompteRendu(R, EtatCompteRendu.TERMINEE, verdict=Verdict.VALIDEE)
+
+    def test_recette_bloquee_transmet_son_besoin(self) -> None:
+        evenement = evenement_de_fin(_issue(self.BLOQUEE), "01", R, "r", ())
+        assert isinstance(evenement, PasseTerminee)
+        assert evenement.compte_rendu is EtatCompteRendu.BLOQUEE
+        assert motifs_de_rejet(evenement, "01") == ()
+
+    def test_verdict_sans_rapport_pousse(self) -> None:
+        issue = _issue(self.VALIDEE, _faits(fichiers_passe=()))
+        evenement = evenement_de_fin(issue, "01", R, "r", ())
+        assert evenement == PasseEchouee(MOTIF_RECETTE_SANS_RAPPORT)
+        assert motifs_de_rejet(evenement, "01") == (MOTIF_RECETTE_SANS_RAPPORT,)
+
+    def test_ancien_historique_inchange(self) -> None:
+        bloquee = evenement_de_fin(_issue(self.BLOQUEE), "01", R, "r", (), recette_verifiee=False)
+        assert bloquee == PasseEchouee(MOTIF_RECETTE_SANS_VERDICT)
+        issue = _issue(self.VALIDEE, _faits(fichiers_passe=()))
+        sans = evenement_de_fin(issue, "01", R, "r", (), recette_verifiee=False)
+        assert isinstance(sans, VerdictRendu)
+
+
+def test_nombre_de_tests_des_controles_dans_l_evenement() -> None:
+    """D-P4-7 : les faits de GitHub ne comptent pas les tests ; le contrôle RG-08, si."""
+    bilan = BilanControles((), nb_tests_avant=0, nb_tests_apres=13)
+    faits = _faits(nb_tests_avant=0, nb_tests_apres=0)
+    issue = replace(_issue(CompteRendu(D, EtatCompteRendu.TERMINEE), faits), controles=bilan)
+    evenement = evenement_de_fin(issue, "01", D, "d", ())
+    assert isinstance(evenement, PasseTerminee)
+    assert (evenement.nb_tests_avant, evenement.nb_tests_apres) == (0, 13)
+
+
+def test_motifs_de_rejet_par_evenement() -> None:
+    ok = evenement_de_fin(_issue(CompteRendu(D, EtatCompteRendu.TERMINEE)), "01", D, "d", ())
+    assert motifs_de_rejet(ok, "01") == ()
+    issue = _issue(CompteRendu(D, EtatCompteRendu.TERMINEE, non_verifie=("v2",)))
+    [motif] = motifs_de_rejet(evenement_de_fin(issue, "01", D, "d", ()), "01")
+    assert motif.startswith("RG-10") and motif.endswith("v2")
+    assert motifs_de_rejet(DelaiDepasse(), "01") == ("RG-06 : durée maximale de la passe dépassée",)
+
+
+def test_fichier_de_session_du_plan() -> None:
+    """D-P4-5 : le fichier du plan, pas un nom dérivé du titre."""
+    chemins = (
+        "sessions/01-socle.recette.md",
+        "sessions/01-socle.md",
+        "sessions/011-autre.md",
+        "sessions/02-notes.md",
+        "docs/01-socle.md",
+    )
+    assert fichier_de_session(chemins, "01") == "sessions/01-socle.md"
+    assert fichier_de_session(chemins, "03") is None

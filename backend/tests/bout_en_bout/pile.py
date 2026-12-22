@@ -100,6 +100,8 @@ REGLAGES_BOUT_EN_BOUT = Reglages(
     fenetre_suivi=timedelta(seconds=2),
     intervalle_ordonnancement=timedelta(seconds=3),
     intervalle_fusion=timedelta(seconds=2),
+    intervalle_ci=timedelta(seconds=1),
+    demarrage_ci_max=timedelta(seconds=10),
 )
 """Durées du pilotage raccourcies pour le temps réel ; le reste est la valeur de production."""
 
@@ -266,6 +268,10 @@ class Pile:
                 root_path=self.racine_api,
                 log_level="warning",
                 lifespan="off",
+                # Plus long que les 5 s au bout desquelles httpx abandonne une connexion
+                # inactive : au même délai, le serveur la fermait parfois à l'instant où le
+                # client la réutilisait (`RemoteProtocolError`, échec intermittent).
+                timeout_keep_alive=60,
             )
         )
         tache_api = asyncio.create_task(serveur.serve())

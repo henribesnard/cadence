@@ -102,6 +102,12 @@ export interface Verdict {
   defauts: Defaut[];
 }
 
+/** Consommation d'accès par abonnement, dans l'unité du quota (ex. `usd_cli`). */
+export interface Consommation {
+  valeur: number;
+  unite: string | null;
+}
+
 export interface Passe {
   id: string;
   session_numero: string;
@@ -129,6 +135,8 @@ export interface Passe {
   jetons_sortie: number | null;
   verdict: Verdict | null;
   motif_echec: string | null;
+  /** Pourquoi l'Orchestrateur a rejeté une passe terminée ; vide ou absent si conforme. */
+  motifs_rejet?: string[];
 }
 
 export interface ChoixModele {
@@ -164,6 +172,8 @@ export interface Session {
   modele_impose: string | null;
   chemin_critique: boolean;
   cout_eur: number;
+  /** Consommation des abonnements par les passes de la session, une entrée par unité. */
+  consommations?: Consommation[];
   maj_le: string;
 }
 
@@ -247,6 +257,8 @@ export interface Evenement {
   session_numero: string | null;
   resume: string;
   cout_eur: number | null;
+  /** Consommation d'un abonnement par la passe terminée. */
+  consommation?: Consommation | null;
   /** Position dans le journal de l'API (reprise du flux temps réel). */
   curseur?: string;
 }

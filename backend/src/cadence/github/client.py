@@ -22,7 +22,7 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import httpx
@@ -39,8 +39,20 @@ from cadence.controles.modele import ComptageTests, DonneesControles, FichierMod
 from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT, est_manifeste
 from cadence.domaine.etats.gardes import est_rapport_de
 from cadence.github.commandes import marque_escalade
-from cadence.github.faits import FaitsFusion, FaitsPasse, FichierExistant, FusionRefusee
+from cadence.github.faits import (
+    EtatCI,
+    FaitsFusion,
+    FaitsPasse,
+    FichierExistant,
+    FusionRefusee,
+    LectureCI,
+)
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
+from cadence.github.non_verifies import (
+    lire_commentaire,
+    marque_non_verifies,
+    rendre_commentaire,
+)
 
 Json = dict[str, Any]
 
@@ -58,6 +70,14 @@ ARTEFACT_JUNIT = ARTEFACT_JUNIT_DEFAUT
 """Nom de l'artefact de la CI qui contient les rapports JUnit (contrôle RG-08)."""
 MODELE_RAPPORT = "rapports/MODELE.md"
 CONCLUSIONS_VERTES = frozenset({"success", "neutral", "skipped"})
+DELAI_DEMARRAGE_CI = timedelta(minutes=10)
+"""Un commit de `main` plus récent, sans aucun contrôle, attend encore sa CI."""
+COMMITS_MAIN_LUS = 10
+"""Commits de `main` remontés au plus pour trouver celui dont la CI (ou l'artefact) fait foi."""
+STATUTS_ECRITURE_REFUSEE = frozenset({403, 404, 410, 422})
+"""Refus de GitHub à l'écriture d'un commentaire qu'une relance ne changera pas."""
+_FICHIERS_DE_SUIVI = re.compile(r"^(ROADMAP\.md|(decisions|rapports)/.+\.md)$")
+"""Fichiers de suivi : leur changement ne modifie aucun test."""
 
 
 @dataclass(frozen=True)
@@ -179,6 +199,46 @@ def ci_verte(check_runs: list[Json], statut_combine: Json) -> bool:
     return checks_ok and statuts_ok
 
 
+def lire_ci(check_runs: list[Json], statut_combine: Json, runs: list[Json]) -> LectureCI:
+    """État de la CI d'un commit : verte, rouge, en cours ou absente.
+
+    Rouge seulement si un contrôle **terminé** a échoué : une CI en cours, ou pas encore
+    démarrée, n'est pas rouge (défaut D-P4-1). `runs` : runs GitHub Actions du commit, qui
+    existent avant leurs check runs et couvrent un workflow refusé au démarrage.
+    """
+    nb_statuts = int(statut_combine.get("total_count") or 0)
+    echecs = sorted(
+        str(c.get("name", "contrôle"))
+        for c in check_runs
+        if c.get("status") == "completed" and c.get("conclusion") not in CONCLUSIONS_VERTES
+    )
+    if nb_statuts and statut_combine.get("state") in ("failure", "error"):
+        echecs.append("statut de commit")
+    if not check_runs:
+        echecs.extend(
+            str(r.get("name") or "workflow")
+            for r in runs
+            if r.get("status") == "completed" and r.get("conclusion") not in CONCLUSIONS_VERTES
+        )
+    if echecs:
+        return LectureCI(EtatCI.ROUGE, f"en échec : {', '.join(echecs)}")
+    attendus = sorted(
+        {str(c.get("name", "contrôle")) for c in check_runs if c.get("status") != "completed"}
+        | {
+            str(r.get("name") or "workflow")
+            for r in runs
+            if r.get("status", "completed") != "completed"
+        }
+    )
+    if nb_statuts and statut_combine.get("state") == "pending":
+        attendus.append("statut de commit")
+    if attendus:
+        return LectureCI(EtatCI.EN_COURS, f"encore en cours : {', '.join(attendus)}")
+    if ci_verte(check_runs, statut_combine):
+        return LectureCI(EtatCI.VERTE)
+    return LectureCI(EtatCI.ABSENTE, "aucun contrôle de CI sur le dernier commit")
+
+
 def non_verifies_du_corps(corps: str | None) -> tuple[str, ...]:
     """Éléments listés sous un titre « Non vérifié » du corps de la PR (une puce par élément)."""
     if not corps:
@@ -214,6 +274,15 @@ def verdict_sur_dernier_commit_de_code(
         any(_est_rapport(f, numero, True) for f in fichiers)
         for _, fichiers in commits[dernier_code + 1 :]
     )
+
+
+def _refus_definitif(erreur: RequestFailed) -> bool:
+    """Refus permanent d'une écriture ; une limite de débit (aussi un 403) n'en est pas un."""
+    reponse = erreur.response
+    if reponse.status_code not in STATUTS_ECRITURE_REFUSEE:
+        return False
+    limite = reponse.headers.get("x-ratelimit-remaining") == "0"
+    return not limite and "retry-after" not in reponse.headers
 
 
 class DepotGitHub:
@@ -283,10 +352,11 @@ class DepotGitHub:
     async def _comparer(self, base: str, tete: str) -> Json:
         return cast(Json, await self._requete("GET", f"/compare/{base}...{tete}"))
 
-    async def _ci(self, ref: str) -> bool:
-        checks = await self._pages(f"/commits/{ref}/check-runs")
-        statut = cast(Json, await self._requete("GET", f"/commits/{ref}/status"))
-        return ci_verte(checks, statut)
+    async def _ci(self, sha: str) -> LectureCI:
+        checks = await self._pages(f"/commits/{sha}/check-runs")
+        statut = cast(Json, await self._requete("GET", f"/commits/{sha}/status"))
+        runs = await self._pages("/actions/runs", {"head_sha": sha})
+        return lire_ci(checks, statut, runs)
 
     async def _lire(self, chemin: str, ref: str | None = None) -> tuple[str, str] | None:
         """(contenu, empreinte du blob) d'un fichier, `None` s'il est absent."""
@@ -351,10 +421,12 @@ class DepotGitHub:
             fichiers_passe = tuple(sorted({f["filename"] for f in comparaison.get("files", [])}))
         else:
             fichiers_passe = fichiers_branche
+        ci = await self.ci_branche(branche, tete)
         return FaitsPasse(
             pr_presente=pr is not None,
             pr_numero=int(pr["number"]) if pr else None,
-            ci_verte=await self._ci(tete) if tete else False,
+            ci_verte=ci.verte,
+            detail_ci=ci.detail,
             rapport_present=any(_est_rapport(f, numero, False) for f in fichiers_branche),
             fichiers_branche=fichiers_branche,
             fichiers_passe=fichiers_passe,
@@ -379,8 +451,10 @@ class DepotGitHub:
                 (str(commit["sha"]), tuple(f["filename"] for f in complet.get("files", [])))
             )
         fichiers = await self._fichiers_pr(numero_pr)
+        ci = await self._ci(sha)
         return FaitsFusion(
-            ci_verte=await self._ci(sha),
+            ci_verte=ci.verte,
+            detail_ci=ci.detail,
             verdict_sur_dernier_commit_de_code=verdict_sur_dernier_commit_de_code(
                 avec_fichiers, numero
             ),
@@ -442,15 +516,14 @@ class DepotGitHub:
             for f in fichiers
             if f.statut != "removed" and est_rapport_de(f.chemin, numero, recette=False)
         )
-        rapport = None
-        if rapports:
-            rapport = (rapports[0], await self._texte(rapports[0], tete) or "")
+        textes = [(chemin, await self._texte(chemin, tete) or "") for chemin in rapports]
         return DonneesControles(
             fichiers=tuple(fichiers),
-            tests_avant=await self._tests(base),
+            tests_avant=await self._tests_de_base(base),
             tests_apres=await self._tests(tete),
             manifestes=tuple(manifestes),
-            rapport=rapport,
+            rapport=textes[0] if textes else None,
+            autres_rapports=tuple(textes[1:]),
             modele_rapport=await self._texte(MODELE_RAPPORT, self.principale),
         )
 
@@ -471,6 +544,30 @@ class DepotGitHub:
             return ()
         contenu = await self._texte(str(brut["filename"]), tete)
         return lignes_du_contenu(contenu) if contenu is not None else ()
+
+    async def _tests_de_base(self, base: str) -> ComptageTests | str:
+        """Tests du point de divergence.
+
+        Un commit de suivi de l'Orchestrateur (journal, décision) peut n'avoir aucun
+        artefact : CI annulée par le commit suivant, ou filtrée par chemin. Il ne change
+        aucun test : on lit alors son parent. Tout autre commit sans artefact est un échec.
+        """
+        lu = await self._tests(base)
+        sha = base
+        for _ in range(COMMITS_MAIN_LUS):
+            if isinstance(lu, ComptageTests):
+                return lu
+            commit = cast(Json, await self._requete("GET", f"/commits/{sha}"))
+            fichiers = [str(f["filename"]) for f in commit.get("files", [])]
+            parents = commit.get("parents", [])
+            if not fichiers or not parents:
+                return lu
+            if not all(_FICHIERS_DE_SUIVI.match(f) for f in fichiers):
+                return lu
+            sha = str(parents[0]["sha"])
+            parent = await self._tests(sha)
+            lu = parent if isinstance(parent, ComptageTests) else lu
+        return lu
 
     async def _tests(self, sha: str) -> ComptageTests | str:
         """Tests de l'artefact JUnit du dernier run de CI du commit, ou le motif de l'absence."""
@@ -527,8 +624,82 @@ class DepotGitHub:
             raise
         return str(resultat["sha"])
 
-    async def ci_main_verte(self) -> bool:
-        return await self._ci(self.principale)
+    async def ci_branche(self, branche: str, tete: str | None = None) -> LectureCI:
+        tete = tete or await self.tete(branche)
+        if tete is None:
+            return LectureCI(EtatCI.ABSENTE, "branche absente")
+        return await self._ci(tete)
+
+    async def ci_main(self) -> LectureCI:
+        """CI du dernier commit de `main` qui en a une.
+
+        Un commit récent sans aucun contrôle attend sa CI : on ne juge pas `main` sur son
+        parent (il peut être le commit rouge qu'une réparation vient de corriger).
+        """
+        commits = await self._requete(
+            "GET", "/commits", params={"sha": self.principale, "per_page": COMMITS_MAIN_LUS}
+        )
+        lecture = LectureCI(EtatCI.ABSENTE, "aucun contrôle de CI sur `main`")
+        for commit in cast(list[Json], commits):
+            ci = await self._ci(str(commit["sha"]))
+            if ci.etat is not EtatCI.ABSENTE:
+                return ci
+            date = commit.get("commit", {}).get("committer", {}).get("date")
+            if date is not None:
+                age = datetime.now(UTC) - datetime.fromisoformat(str(date).replace("Z", "+00:00"))
+                if age < DELAI_DEMARRAGE_CI:
+                    return LectureCI(EtatCI.EN_COURS, "CI pas encore démarrée")
+        return lecture
+
+    async def lister_dossier_main(self, dossier: str) -> tuple[str, ...]:
+        try:
+            entrees = await self._requete(
+                "GET", f"/contents/{dossier.rstrip('/')}", params={"ref": self.principale}
+            )
+        except RequestFailed as erreur:
+            if self._absent(erreur):
+                return ()
+            raise
+        return tuple(
+            sorted(str(e["path"]) for e in cast(list[Json], entrees) if e.get("type") == "file")
+        )
+
+    async def publier_non_verifies(
+        self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Commentaire marqué de l'Orchestrateur, créé ou remis à jour, puis relu (RG-10).
+
+        Sans PR, ou si GitHub refuse définitivement l'écriture, rien n'est publié : la liste
+        rendue est vide et la règle reste en échec. Une erreur passagère remonte (Temporal
+        relance l'activité).
+        """
+        pr = await self._pr(branche, etat="open")
+        if pr is None:
+            return ()
+        numero, corps = int(pr["number"]), rendre_commentaire(passe_id, elements)
+        existant = await self._commentaire_marque(numero, marque_non_verifies(passe_id))
+        try:
+            if existant is None:
+                await self.commenter(numero, corps)
+            elif existant.get("body") != corps:
+                await self._requete(
+                    "PATCH", f"/issues/comments/{int(existant['id'])}", json={"body": corps}
+                )
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise
+        relu = await self._commentaire_marque(numero, marque_non_verifies(passe_id))
+        return lire_commentaire(str(relu.get("body") or "")) if relu is not None else ()
+
+    async def _commentaire_marque(self, numero: int, marque: str) -> Json | None:
+        """Commentaire de l'Orchestrateur qui commence par la marque ; `None` s'il n'existe pas."""
+        for commentaire in await self._pages(f"/issues/{numero}/comments"):
+            auteur = commentaire.get("user", {}).get("login")
+            if auteur == self.login_orchestrateur and str(commentaire.get("body") or "").startswith(
+                marque
+            ):
+                return commentaire
+        return None
 
     async def lire_dossier_main(self, dossier: str) -> dict[str, str]:
         return await self.lire_dossier(self.principale, dossier)
@@ -676,7 +847,7 @@ class DepotGitHub:
             if not branche.startswith("session/"):
                 continue
             sha = str(pr["head"]["sha"])
-            etats[branche] = f"{sha}:{pr.get('draft')}:{await self._ci(sha)}"
+            etats[branche] = f"{sha}:{pr.get('draft')}:{(await self._ci(sha)).verte}"
         return etats
 
 
