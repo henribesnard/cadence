@@ -14,6 +14,60 @@
 | PR | aucune (décision du porteur : pas de PR tant que le pilote n'a pas tourné) |
 | Durée approximative | 2 h 15, dont environ 1 h d'attente de la décision du porteur |
 
+## Récapitulatif des défauts à corriger (passes 1 à 3, mis à jour le 2026-12-22)
+
+Gravité : **bloquant** (empêche le pilote ou un usage réel), **majeur** (fausse une information ou impose un contournement), **mineur** (confort, clarté). Le détail de chaque défaut est dans la section de la passe indiquée. Les **exigences du porteur sur les quotas** ne sont pas des défauts : elles sont à part, en fin de rapport, pour une session d'évolution distincte.
+
+### Pilotage et adaptateurs (passe 3)
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| D-P3-4 | **bloquant** | Aucun adaptateur réel ne peut conclure une passe de planification : `cli_abonnement.py` et `moteur_neutre.py` passent toujours le compte rendu par `vers_interface`, qui refuse `type_passe: planification`. | Projet piloté par l'API avec un catalogue réel, puis « Lancer la planification » : la passe de critique finit en `ECHEC` (« type de passe « planification » hors de la machine à états »), même si l'agent a poussé `sessions/critique.yaml`. |
+| D-P3-3 | majeur | Un échec permanent de `demarrer_passe` (422 : dépôt hors de l'installation de l'App « Agents ») est relancé indéfiniment, une fois par minute, sans escalade ; la passe reste `EN_COURS`. | Retirer le dépôt du projet de l'installation « Agents », lancer une passe : 34 tentatives en 35 min dans le journal du worker, rien dans l'interface. |
+| D-P3-5 | majeur | Le gabarit de planification renvoie à `AGENTS.md` et `docs/FORMAT-PLAN.md`, absents du dépôt produit avant la première planification. | Première planification sur un dépôt qui ne contient que `spec/` : la critique signale les deux fichiers manquants. |
+| D-P3-1 | majeur | `passe.agent_id` reste vide alors que l'entrée du catalogue existe : le lien passe → agent ne passe que par le nom du modèle (indicateurs par modèle, écrans). | `select agent_id, modele from passe` après n'importe quelle passe réelle. |
+| D-P3-2 | mineur | Sélection : à coût et niveau égaux, les candidats non retenus sont présentés comme `PLUS_CHER` ; la `justification` ne les cite pas. | Catalogue de modèles jamais évalués : `modele.choisi` montre trois écarts `PLUS_CHER` à 2,00 €, égal au coût du modèle retenu. |
+| D-P3-6 | mineur | Coût d'une passe d'abonnement en échec absent de la passe (`cout_eur` 0, jetons vides) alors que `cout` porte la consommation (`usd_cli`). | Passe de planification de la passe 3 : `passe.cout_eur` = 0, `cout.quantite` = 0,3551 `usd_cli`. |
+
+### Réserves de la recette de la correction #34
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| R1 | majeur (avant tout usage hors pilote) | Le worker enregistre toujours `AdaptateurSimule` sur un `FauxDepot`, même avec GitHub actif ; une ligne `simule` au catalogue échappe au contrôle d'accès et de budget (`ADAPTATEURS_SANS_ACCES`). | `cadence-demo` sur l'organisation de production, puis une passe : elle « réussit » dans un dépôt fictif. |
+| R2 | mineur | La planification et le webhook ne transmettent pas les `reglages` du projet (heure du récapitulatif). | Régler l'heure du récapitulatif, lancer la planification : l'entrée du workflow porte la valeur par défaut. |
+| R3 | mineur | `ROLES_ADAPTATEUR.get(…, frozenset(Role))` donne tous les rôles à un adaptateur inconnu ; `choix.adaptateur or entree.adaptateur` transmettrait `"catalogue"` comme nom d'adaptateur. | Lecture du code (`activites_selection.py`) ; non observé en exécution. |
+| R4 | mineur | Sans gitleaks ni osv-scanner sur le `PATH`, `test_adaptateur_api.py` échoue par délai dépassé (60 s) au lieu de nommer l'outil manquant. | Retirer gitleaks du `PATH`, lancer le test. |
+
+### Interface web (passe 3)
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| I7 | majeur | Aucun bouton pour créer un projet. | Base vide, interface connectée : aucun écran ne mène à `POST /projets`. |
+| I9 | majeur | Aucun écran pour déclarer la spécification, alors que « Lancer la planification » exige qu'elle le soit (409). | Projet sans spécification : écran du plan, « Lancer la planification » refusé, aucun moyen de la déclarer. |
+| I10 | majeur | Ni l'adaptateur ni l'accès d'une passe ne sont affichés ; `modele.choisi` apparaît comme « Événement « modele.choisi » » ; `modele_choisi` forcé à `null` (Sessions) ; libellés d'adaptateurs inconnus (`claude_code`, `vibe`). | Lancer une passe réelle, ouvrir Journal, Sessions et Agents. |
+| I5 | majeur | Lettre « O » du secret TOTP affichée comme un zéro (`font-mono`) : secret mal saisi, codes toujours refusés. | Inscription au second facteur avec un secret qui contient un « O ». |
+| I1 | majeur | Pas de QR code pour le second facteur : seulement le secret en texte et un lien `otpauth://`. | Première connexion, écran « Activer le second facteur ». |
+| I3 | mineur | L'étape du second facteur expire après 5 min sans compte à rebours ni bouton pour recommencer. | Attendre 5 min après le rappel GitHub, saisir un code : « Connexion GitHub requise avant le second facteur ». |
+| I6 | mineur | Session révoquée pendant le second facteur : l'écran garde le secret obsolète. | Changer `CADENCE_API_CLE_SESSION` pendant l'inscription, puis saisir un code. |
+| I2 | mineur | Refus pour état OAuth incohérent présenté comme « GitHub n'a pas confirmé votre identité ». | Ouvrir `/api/auth/rappel` sans paramètre. |
+| I4 | mineur | « Code incorrect ou expiré » sans aide ni nombre d'essais restants. | Saisir un code faux. |
+| I8 | mineur | Sans projet, tous les menus mènent au même écran vide, sans indication. | Base vide, parcourir le menu. |
+
+### Autres défauts déjà consignés (passe 2)
+
+| Réf. | Gravité | Défaut | Reproduction |
+| --- | --- | --- | --- |
+| P2-8 | majeur | `cadence-api` ne permet pas de régler la racine `/api` attendue par le relais de Vite : l'adresse de retour OAuth devient `http://localhost:5173/auth/rappel`, non relayée. | `make api` + `VITE_API_URL=/api pnpm dev`, puis connexion. |
+| P2-2 | majeur | Le contrat de l'artefact JUnit `junit` (RG-08) n'est transmis ni aux agents (`AGENTS.md`) ni au porteur. | Dépôt produit sans artefact `junit` : tout contrôle RG-08 échoue. |
+| P2-3 | majeur | Les Apps n'ont pas la permission `workflows` : aucun agent ne peut créer la CI du dépôt produit. | Un agent pousse `.github/workflows/ci.yml` : GitHub refuse. |
+| P2-4 | majeur | Adaptateur `simule` actif en production (FauxDepot alors que GitHub est lu) : voir R1. | — |
+| P2-5 | mineur | Coût d'une passe simulée imputé au budget réel du projet. | Passe 2 : 0,10 € imputés. |
+| P2-6 | mineur | Grille tarifaire : emplacement de la grille réelle à décider ; pas de champs `source` ni `taux`. | `test_grille_du_depot_valide_et_sans_tarif_invente`. |
+| P2-7 | mineur | Changer `CADENCE_DEV_POSTGRES_PORT` impose de réécrire `CADENCE_DATABASE_URL`. | — |
+| P2-9 | mineur | Cadence ne distingue pas une clé Vibe d'une clé Studio (conformité § 3.5). | Déclarer une clé Vibe comme accès `cle_api` : acceptée. |
+
+Corrigé : P2-1 (adaptateur `simule` transmis par l'API), par #34.
+
 ## État à la fin de la session
 
 **Bloquée.** Le pilote réel ne peut pas tourner dans l'environnement cloud. Le proxy de la plateforme refuse les routes `/app/*` de l'API GitHub. Sans elles, les GitHub Apps « Orchestrateur » et « Agents » n'obtiennent aucun jeton d'installation. Rien n'a été lancé sur le dépôt bac à sable. Hors un essai Claude, aucune dépense.
@@ -394,3 +448,28 @@ Exigences exprimées par le porteur le 22/12, à traiter dans une session d'évo
 5. **Un suivi par accès et par modèle**.
    - *Existant* : les enveloppes sont par projet et par accès (`Depense.acces`). Le coût par modèle n'est exposé que dans les indicateurs (S-25 : coût par session fusionnée, validation par modèle).
    - *Écart* : aucune enveloppe ni jauge **par modèle**. Par exemple, il est impossible de limiter Opus à part de Sonnet sur le même abonnement, alors que Claude annonce une limite propre à Opus (« Opus limit ») : `Depense` ne porte pas le modèle.
+
+### État à la fin de la passe 3 (bloquée) et procédure de reprise
+
+**Bloquée** le 22/12 sur D-P3-4, décision du porteur : arrêt, sans réponse à l'escalade. État conservé :
+
+- projet « Carnet de notes » (`01a29c8c-d8de-73e4-a9f3-5f12c7032e7f`), base `cadence_pilote3` ;
+- workflow `planification-01a29c8c-…` en attente de la réponse à l'escalade TECHNIQUE `01a29cb5-51c9-…`, file `pilote-s26-p3` ;
+- passe n° 1 de planification en `ECHEC` ; `sessions/critique.yaml` poussé sur `plan/v1` du dépôt bac à sable ;
+- dépenses : 0,3551 `usd_cli` sur l'abonnement Claude, aucune sur Studio ni sur Vibe.
+
+**Procédure de reprise** (passe 4, poste du porteur), une fois la correction de D-P3-4 fusionnée (si possible avec D-P3-5) :
+
+1. Synchroniser : `git fetch origin`, puis intégrer `main` dans `session/26-pilote-reel` ; `cd backend && uv sync --frozen` ; `make migrer` si la correction ajoute une migration.
+2. Ouvrir la passe 4 dans le journal de `ROADMAP.md` sur `main`.
+3. Démarrer la pile avec la même configuration (`set -a; . ~/cadence-secrets/pilote.env; set +a`) :
+   - `make infra-up`, qui retrouve les volumes `cadence_postgres` et `cadence_temporal` ;
+   - la terminaison TLS (`docker start cadence-pilote-tls`, ou le `docker run` de la passe 2 ; le volume `cadence-pilote-tls-donnees` garde la même autorité) ;
+   - `make passerelle-up` ;
+   - le worker (`uv run python -m cadence.pilotage.worker`), **sur le nouveau code** ;
+   - l'API de l'interface (`~/cadence-pilote/api_interface.py`) et celle de service (`~/cadence-pilote/api_service_8001.py`) ;
+   - `VITE_API_URL=/api pnpm dev` dans `web/`.
+4. Vérifier : `/api/sante` 200 ; jetons des deux Apps (201) et dépôts accessibles (bac à sable seulement) ; passerelle joignable en HTTPS depuis `cadence-sortie` ; catalogue de 5 modèles sans `simule`. Relire le taux BCE du jour et régénérer la grille et la passerelle s'il a changé.
+5. **Ne pas recréer de projet.** Dans l'interface, le porteur répond à l'escalade « La passe critique du planificateur a échoué » par **« Relancer la passe du planificateur »**. La planification reprend dans le même workflow (passe de critique n° 2), avec le code corrigé des activités. Temporal rejoue l'historique du workflow : la correction ne doit pas changer le code des workflows de planification sans les gardes de version prévues (`workflow.patched`). Sinon, l'escalade est à abandonner et la planification à relancer.
+6. Supprimer `sessions/critique.yaml` de `plan/v1` n'est pas nécessaire : la nouvelle passe le réécrit sur la même branche.
+7. Suivre la suite du parcours : critique, questions du porteur (escalades), plan, approbation dans l'interface, sessions, recettes et fusions. Arrêt si le total dépasse 15 €.
