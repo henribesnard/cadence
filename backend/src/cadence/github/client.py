@@ -49,6 +49,7 @@ from cadence.github.faits import (
 )
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
 from cadence.github.non_verifies import (
+    deja_listes,
     lire_commentaire,
     marque_non_verifies,
     rendre_commentaire,
@@ -669,15 +670,27 @@ class DepotGitHub:
     ) -> tuple[str, ...]:
         """Commentaire marqué de l'Orchestrateur, créé ou remis à jour, puis relu (RG-10).
 
-        Sans PR, ou si GitHub refuse définitivement l'écriture, rien n'est publié : la liste
-        rendue est vide et la règle reste en échec. Une erreur passagère remonte (Temporal
-        relance l'activité).
+        Les éléments que l'agent a déjà listés à l'identique sous « Non vérifié » dans la PR
+        n'y sont pas répétés (D-P5-3) ; s'ils y sont tous, aucun commentaire. Rend ce qui se
+        lit vraiment dans la PR, corps et commentaire.
+
+        Sans PR, ou si GitHub refuse définitivement l'écriture, rien n'est publié : seuls les
+        éléments du corps sont rendus et la règle reste en échec pour les autres. Une erreur
+        passagère remonte (Temporal relance l'activité).
         """
         pr = await self._pr(branche, etat="open")
         if pr is None:
             return ()
-        numero, corps = int(pr["number"]), rendre_commentaire(passe_id, elements)
-        existant = await self._commentaire_marque(numero, marque_non_verifies(passe_id))
+        numero, marque = int(pr["number"]), marque_non_verifies(passe_id)
+        du_corps = deja_listes(non_verifies_du_corps(pr.get("body")))
+        listes = tuple(e for e in elements if e in du_corps)
+        existant = await self._commentaire_marque(numero, marque)
+        # Ce qu'un commentaire publié (activité relancée) listait déjà y reste.
+        deja = lire_commentaire(str(existant.get("body") or "")) if existant is not None else ()
+        a_publier = tuple(e for e in elements if e not in du_corps or e in deja)
+        if not a_publier:
+            return listes
+        corps = rendre_commentaire(passe_id, a_publier)
         try:
             if existant is None:
                 await self.commenter(numero, corps)
@@ -688,8 +701,9 @@ class DepotGitHub:
         except RequestFailed as erreur:
             if not _refus_definitif(erreur):
                 raise
-        relu = await self._commentaire_marque(numero, marque_non_verifies(passe_id))
-        return lire_commentaire(str(relu.get("body") or "")) if relu is not None else ()
+        relu = await self._commentaire_marque(numero, marque)
+        publies = lire_commentaire(str(relu.get("body") or "")) if relu is not None else ()
+        return tuple(dict.fromkeys((*listes, *publies)))
 
     async def _commentaire_marque(self, numero: int, marque: str) -> Json | None:
         """Commentaire de l'Orchestrateur qui commence par la marque ; `None` s'il n'existe pas."""
