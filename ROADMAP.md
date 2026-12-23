@@ -99,7 +99,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
-| 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 31 | Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code (fichier de session à écrire une fois les corrections fusionnées) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 
 ## Jalons humains
@@ -492,6 +492,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 Demande du porteur : corriger dès que possible tous les défauts identifiés, puis faire recetter Cadence de bout en bout sur son poste, sur un projet plus complexe, par GitHub Copilot dans VS Code (tous les écrans, réponses aux escalades, rapport commité). Corrections réparties en deux sessions parallèles : [`sessions/correction-essai-livraison.md`](sessions/correction-essai-livraison.md) (DP-1, DP-3 à DP-9, DP-11, DP-12, réserves de S-29 et de #42) et S-30 (DP-2, DP-10, exigences sur les quotas).
 
+### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-23 13:05 | Correction transverse | Claude Code / CLOUD | branche `session/correction-essai-livraison` | en cours | DP-1, DP-3 à DP-9, DP-11, DP-12, réserves de S-29 (R1 à R4) et de #42 (R1 à R4), inventaire des défauts du pilote réel. | `rapports/correction-essai-livraison.md` |
+
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
@@ -501,3 +507,9 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 | 2 | 2026-12-23 02:25 → 03:42 | Correction n° 1 | Claude Code / CLOUD | #41 (564d9e5) | terminée, à recetter | D1 à D7 corrigés avec test : après un refus de la vérification finale, le porteur choisit de poser le tag et d'essayer, ou de corriger d'abord ; rien n'est écrit ni planifié avant sa réponse. Cause de l'essai instable D6 trouvée (minuterie d'essai) ; celle de `3-coupure` non reproduite. Reporté : retrait de `retours-NN.md` après un plan rejeté puis une validation. | [rapport](rapports/29-cloture-projet.md) |
 | 2 | 2026-12-23 03:43 → 04:30 | Recette n° 2 | Claude Code / CLOUD | #41 (564d9e5), d8146e1 | VALIDÉE AVEC RÉSERVES | D1 à D7 corrigés, rejoués sur la pile réelle depuis cinq projets terminés par le code de #39, dans les deux branches du choix : rien n'est écrit ni planifié avant la réponse du porteur. 179 historiques rejoués sans écart, migrations sans perte, essais instables verts sous charge (12/12 et 14/14). Réserves non bloquantes : R1 validation avec commentaire suspendue mais mal expliquée hors de l'écran « Livraison », R2 `retours-NN.md` conservé, R3 défaut compté deux fois, R4 commentaire de « Repartir du code actuel » non repris, R5 procédure des secrets corrigée dans le rapport de recette. | [rapport](rapports/29-cloture-projet.recette.md) |
 | — | 2026-12-23 04:30 | Fusion | Claude Code / CLOUD (agent de recette) | #41 → e8e303a (squash) | fusionnée | PR #41 fusionnée. 27 n'attend plus que H02. **Au porteur** : suivre la « Procédure définitive » à la fin du rapport de recette (secrets à renouveler, mise à jour du poste, livraison de « Carnet de notes »). Suites : R1 à R4. | [rapport](rapports/29-cloture-projet.recette.md) |
+
+### S-30 — Quotas et consommation par accès et par modèle
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-23 13:06 | Développement | Claude Code / CLOUD | — | en cours | — | — |
