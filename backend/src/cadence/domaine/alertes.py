@@ -61,8 +61,11 @@ class RegistreAlertes[Cle: Hashable]:
     _soumises: dict[Cle, tuple[Alerte, ...]] = field(default_factory=dict)
     _sans_reponse: list[Cle] = field(default_factory=list)
     _repondues: set[str] = field(default_factory=set)
-    _ecartees: list[str] = field(default_factory=list)
+    _ecartees: dict[str, Alerte] = field(default_factory=dict)
     _confirmees: set[str] = field(default_factory=set)
+    secret_reel_inconnu: bool = False
+    """« Secret réel » répondu à une alerte sans empreinte : on ne sait pas lequel. Dans le
+    doute, plus aucun secret ne s'écarte dans cette session."""
 
     def soumettre(self, escalade_id: Cle, alertes: Iterable[Alerte]) -> None:
         """Une escalade Sécurité s'ouvre et nomme ces alertes."""
@@ -80,29 +83,29 @@ class RegistreAlertes[Cle: Hashable]:
         faux_positif = option_retenue(decision, OPTION_FAUX_POSITIF)
         for alerte in self._soumises[escalade_id]:
             if not alerte.empreinte:
+                self.secret_reel_inconnu |= reel
                 continue
             self._repondues.add(alerte.empreinte)
             if (reel and alerte.secret) or (dependance and not alerte.secret):
                 self._confirmees.add(alerte.objet)
             if faux_positif:
-                if alerte.empreinte not in self._ecartees:
-                    self._ecartees.append(alerte.empreinte)
+                self._ecartees.setdefault(alerte.empreinte, alerte)
             else:
-                prefixe = alerte.objet + SEPARATEUR
-                self._ecartees = [
-                    e for e in self._ecartees if not (e + SEPARATEUR).startswith(prefixe)
-                ]
+                self._ecartees = {
+                    e: a for e, a in self._ecartees.items() if a.objet != alerte.objet
+                }
         return True
 
     def est_confirmee(self, alerte: Alerte) -> bool:
+        """Déclarée réelle, ou peut-être : elle ne s'écarte pas."""
+        if alerte.secret and self.secret_reel_inconnu:
+            return True
         return bool(alerte.empreinte) and alerte.objet in self._confirmees
 
     @property
     def ecartees(self) -> tuple[str, ...]:
         """Empreintes que les contrôles suivants ne soulèvent plus."""
-        return tuple(
-            e for e in self._ecartees if e.partition(SEPARATEUR)[0] not in self._confirmees
-        )
+        return tuple(e for e, a in self._ecartees.items() if not self.est_confirmee(a))
 
     def retablies(self, ecartees_par_le_controle: Iterable[Alerte]) -> tuple[Alerte, ...]:
         """Alertes tues par le dernier contrôle, que le porteur n'écarte plus depuis."""

@@ -21,6 +21,7 @@ from cadence.controles.outils import (
     fuites_du_rapport,
     lire_osv,
     rechercher_secrets,
+    valeur_comparable,
 )
 
 # Extrait de la sortie JSON d'osv-scanner 2.7.1 (format de `internal/output/__snapshots__`).
@@ -180,6 +181,16 @@ def test_l_empreinte_reunit_les_lignes_qui_portent_la_meme_valeur(tmp_path: Path
     autres = {f.empreinte.partition(":")[0] for f in fuites(b"autre")}
     assert not autres & set(objets)
     assert all(f.empreinte == "" for f in fuites(b""))
+
+
+@pytest.mark.parametrize(
+    "valeur",
+    ["AB\r\nCD", "  AB\n  CD\n", "AB\\nCD", "AB\\r\\nCD", "AB\\\\nCD", "AB CD", "\tAB\n\tCD"],
+)
+def test_la_presentation_d_une_valeur_ne_la_change_pas(valeur: str) -> None:
+    """B6 de la recette n° 4 de #42."""
+    assert valeur_comparable(valeur) == valeur_comparable("AB\nCD") == "ABCD"
+    assert valeur_comparable("AB\nCE") != "ABCD"
 
 
 def test_une_copie_de_la_ligne_ecartee_est_une_autre_alerte(tmp_path: Path) -> None:

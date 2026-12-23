@@ -2,6 +2,7 @@
 
 import pytest
 
+from aides.secrets_factices import fausse_cle_privee
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.pilotage import worker
 
@@ -45,6 +46,16 @@ def test_controles_apres_passe_configurables() -> None:
     assert "cle_empreintes" not in repr(defaut)
     with pytest.raises(ConfigurationInvalide, match="CADENCE_CONTROLES_PLAFOND_DIFF"):
         charger_configuration({**COMPLET, "CADENCE_CONTROLES_PLAFOND_DIFF": "0"})
+
+
+def test_cle_des_empreintes_de_secrets_stable_avec_l_app_orchestrateur() -> None:
+    """Un redémarrage du worker ne fait pas oublier les réponses (ADR 0013 § 8)."""
+    environnement = {**COMPLET, "CADENCE_GITHUB_ORCH_PRIVATE_KEY": fausse_cle_privee()}
+    cles = {
+        worker.parametres_controles(charger_configuration(environnement)).cle_empreintes
+        for _ in range(2)
+    }
+    assert len(cles) == 1
 
 
 def test_valeurs_facultatives_surchargees() -> None:

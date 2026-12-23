@@ -7,6 +7,7 @@ Les exécutables sont ceux du `PATH`, ou ceux de `CADENCE_CONTROLES_GITLEAKS` et
 
 import os
 
+from aides.secrets_factices import fausse_cle_privee
 from cadence.adaptateurs.simule import faux_secret
 from cadence.controles.modele import Manifeste, Paquet
 from cadence.controles.outils import Outils, analyser_dependances, rechercher_secrets
@@ -55,6 +56,30 @@ async def test_meme_valeur_sur_des_lignes_differentes() -> None:
     assert len(fuites) == 3 and len({f.empreinte for f in fuites}) == 3
     assert len({f.empreinte.partition(":")[0] for f in fuites}) == 1
     assert secret not in repr(fuites)
+
+
+async def test_meme_cle_privee_presentee_autrement() -> None:
+    """B6 de la recette n° 4 de #42 : indentée, CRLF, dans une chaîne JSON ou un `.env`."""
+    cle = fausse_cle_privee().splitlines()
+    formes = {
+        "nue.pem": cle,
+        "crlf.pem": [f"{ligne}\r" for ligne in cle],
+        "bloc.yaml": ["cle: |", *(f"    {ligne}" for ligne in cle)],
+        "onglets.txt": [f"\t{ligne}" for ligne in cle],
+        "compte.json": ['{"cle": "' + "\\n".join(cle) + '\\n"}'],
+        "app.env": ['CLE="' + "\\r\\n".join(cle) + '"'],
+    }
+    fichiers = [(nom, tuple(enumerate(lignes, start=1))) for nom, lignes in formes.items()]
+    fuites = await rechercher_secrets(fichiers, OUTILS, CLE)
+    assert {f.fichier for f in fuites if f.regle == "private-key"} == set(formes)
+    assert len({f.empreinte.partition(":")[0] for f in fuites}) == 1
+    assert len({f.empreinte for f in fuites}) == len(formes)  # l'emplacement, lui, est exact
+    autre = await rechercher_secrets(
+        [("nue.pem", tuple(enumerate(fausse_cle_privee("autre").splitlines(), start=1)))],
+        OUTILS,
+        CLE,
+    )
+    assert autre[0].empreinte.partition(":")[0] != fuites[0].empreinte.partition(":")[0]
 
 
 async def test_l_agent_ne_peut_pas_desactiver_gitleaks() -> None:

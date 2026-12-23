@@ -82,6 +82,25 @@ def test_alerte_sans_detail_attend_sa_propre_reponse() -> None:
     assert not r.sans_reponse and r.ecartees == ("x:1",)
 
 
+@pytest.mark.parametrize("ordre", [((A, REEL), (B, FAUX)), ((B, FAUX), (A, REEL))])
+def test_secret_reel_sur_une_alerte_sans_empreinte(ordre: tuple[tuple[UUID, str], ...]) -> None:
+    """R1 de la recette n° 4 de #42 : on ne sait pas quel secret est réel, aucun ne s'écarte."""
+    r = registre(a=(), b=(X, FAILLE))
+    for escalade, reponse in ordre:
+        r.repondre(escalade, reponse)
+    assert r.ecartees == (FAILLE.empreinte,)  # une vulnérabilité n'est pas un secret
+    assert r.est_confirmee(X) and r.est_confirmee(Y) and not r.est_confirmee(FAILLE)
+    assert r.retablies((X, FAILLE)) == (X,)
+
+
+@pytest.mark.parametrize("ordre", [((A, DEP), (B, FAUX)), ((B, FAUX), (A, DEP))])
+def test_dependance_vulnerable_l_emporte_aussi(ordre: tuple[tuple[UUID, str], ...]) -> None:
+    r = registre(a=(FAILLE,), b=(FAILLE,))
+    for escalade, reponse in ordre:
+        r.repondre(escalade, reponse)
+    assert not r.ecartees and r.est_confirmee(FAILLE)
+
+
 def test_escalade_en_attente_dont_les_alertes_sont_jugees_ailleurs() -> None:
     r = registre(a=(X,), b=(X, Y), c=(Y,))
     r.repondre(B, REEL)

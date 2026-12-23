@@ -19,6 +19,7 @@ import contextlib
 import json
 import os
 import posixpath
+import re
 import signal
 import tempfile
 from collections import Counter
@@ -159,6 +160,15 @@ async def rechercher_secrets(
         )
 
 
+def valeur_comparable(valeur: str) -> str:
+    """La valeur trouvée, sans ce que sa présentation y ajoute : blancs et `\\n` écrits.
+
+    Une clé privée tient sur plusieurs lignes : gitleaks rend aussi l'indentation d'un bloc
+    YAML, les fins de ligne, ou les échappements d'une chaîne JSON ou d'un `.env`.
+    """
+    return re.sub(r"\\+[rnt]?|\s+", "", valeur)
+
+
 def fuites_du_rapport(
     rapport: list[dict[str, Any]],
     arbre: Path,
@@ -190,7 +200,7 @@ def fuites_du_rapport(
         textes = [connues[n] for n in range(debut, max(debut, fin) + 1) if n in connues]
         empreinte = ""
         if cle and textes and valeur:
-            objet = empreinte_a_cle(cle, valeur)
+            objet = empreinte_a_cle(cle, valeur_comparable(valeur))
             lieu = empreinte_a_cle(cle, objet, fichier, regle, *textes)
             empreinte = f"{objet}{SEPARATEUR}{empreinte_a_cle(cle, lieu, str(copies[lieu]))}"
             copies[lieu] += 1

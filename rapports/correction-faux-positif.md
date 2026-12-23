@@ -159,3 +159,29 @@ Non essayé : les relances de 24 h et 72 h d'une escalade ouverte ; `EscaladeWor
 - Unitaires : 1565 réussis. Intégration pilotage : 169 réussis, 0 échec. `ruff`, `mypy`, `lint-imports`, gitleaks : propres.
 
 Prochaine étape : recette n° 4, par un agent qui n'a ni développé ni corrigé.
+
+## Correction n° 4
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 4 (`rapports/correction-faux-positif.recette.md`, recette n° 4) |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD` |
+
+- **B6 (majeur), corrigé.** La valeur est comparée sans blancs ni `\n`, `\r`, `\t` écrits littéralement ; l'emplacement garde le texte exact. Vrai gitleaks : une même clé factice nue, indentée par espaces ou tabulations, en CRLF, dans une chaîne JSON et dans un `.env` donne une seule valeur et six emplacements.
+- **R1, corrigé.** « Secret réel » répondu à une alerte sans empreinte : plus aucun secret ne s'écarte dans la session, que « Faux positif vérifié » soit donné avant ou après. Règle volontairement large, le secret visé étant inconnu ; les vulnérabilités ne sont pas concernées. L'escalade l'explique et ne propose plus l'option.
+- **Workflows.** Aucune commande ajoutée, retirée ou déplacée ; les 32 historiques se rejouent sans écart.
+
+| Essai nouveau | Sur `1807e9d` |
+| --- | --- |
+| `test_meme_cle_privee_presentee_autrement` (vrai gitleaks) | échoue |
+| `test_cle_privee_indentee_autrement_est_la_meme` (deux ordres de réponse, deux ordres de fichier) | échoue, 4 cas sur 4 |
+| `test_secret_reel_sur_une_alerte_de_l_ancien_code` (deux ordres) | échoue, 2 cas sur 2 |
+
+**ADR 0013 § 8 relue.** Trois promesses n'avaient pas d'essai, elles en ont un : « Secret réel » répondu pendant une passe la bloque (`test_secret_reel_repondu_pendant_une_passe_la_bloque`), « Dépendance vulnérable » l'emporte dans les deux ordres, la clé des empreintes survit à un redémarrage. Limites ajoutées : changement de clé, valeur concaténée ou commentée ligne à ligne, escalade de plus de 20 alertes, `securite.reponse_trop_tardive` parfois écrit à tort (R2 de la recette n° 4, non corrigé car hors de cette passe).
+
+### Vérifications
+
+- Unitaires : 1577 réussis. Intégration pilotage : 176 réussis, 0 échec. `ruff`, `mypy`, `lint-imports`, gitleaks : propres.
+
+Prochaine étape : recette n° 5, par un agent qui n'a ni développé ni corrigé.

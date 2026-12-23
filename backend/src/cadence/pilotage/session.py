@@ -1033,6 +1033,12 @@ class SessionWorkflow:
             if confirmees
             else None
         )
+        if confirmees and self._alertes.secret_reel_inconnu:
+            details = (
+                "Vous avez répondu « Secret réel » à une alerte antérieure à une mise à jour de "
+                "Cadence, qui ne dit pas de quel secret il s'agit : dans cette session, « Faux "
+                f"positif vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
+            )
         options: tuple[str, ...] = (
             f"{OPTION_SECRET_REEL} : le révoquer, nettoyer l'historique de la branche, "
             "puis reprendre",

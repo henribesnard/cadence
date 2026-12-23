@@ -31,12 +31,14 @@ from aides.pilotage import (
     passes,
     repondre_a_la_session,
 )
+from aides.secrets_factices import fausse_cle_privee
 from cadence.adaptateurs.simule import Comportement, Scenario, contenu_rapport, faux_secret
-from cadence.controles.modele import NomControle
+from cadence.controles.modele import BilanControles, NomControle
 from cadence.controles.presentation import TYPE_EVENEMENT
 from cadence.domaine.escalades import options_lettrees
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.client import DepotGitHub, creer_client
+from cadence.github.faux_depot import depots_simules
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe
 from cadence.persistance.repositories import PasseRepository, SessionRepository
@@ -346,6 +348,155 @@ async def test_secret_reel_vaut_pour_la_meme_valeur_sur_une_autre_ligne(
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     assert await alertes(fabrique, projet_id) == [True, True, True, False]
     assert not any(faux_secret() in texte for texte in contenus.values())
+
+
+class ControlesObserves:
+    """Les vrais contrôles après passe, avec un crochet avant et après chacun d'eux."""
+
+    def __init__(self, banc: Banc) -> None:
+        self.reels = ActivitesControles(banc.fabrique, depots_simules(banc.depot))
+        self.passe = 0
+        self.avant: Callable[[int], None] = lambda _n: None
+        self.sans_empreinte: tuple[int, ...] = ()
+        """Passes dont le résultat est rendu comme par l'ancien code, sans les alertes."""
+        self.retenue: tuple[int, asyncio.Event, asyncio.Event] | None = None
+        """(passe, « contrôles faits », « rendre le résultat »)."""
+        banc.remplacements = (*banc.remplacements, self.activite())
+
+    def activite(self) -> Callable[..., Any]:
+        @activity.defn(name="controler_passe")
+        async def controler_passe(demande: DemandeControles) -> BilanControles:
+            self.passe += 1
+            passe = self.passe
+            self.avant(passe)
+            bilan = await self.reels.controler_passe(demande)
+            if self.retenue is not None and self.retenue[0] == passe:
+                self.retenue[1].set()
+                await self.retenue[2].wait()
+            if passe in self.sans_empreinte:
+                resultats = tuple(replace(r, alertes=()) for r in bilan.resultats)
+                bilan = replace(bilan, resultats=resultats)
+            return bilan
+
+        return controler_passe
+
+
+def sans_faux_positif(escalade: Escalade) -> bool:
+    return not any(o.startswith(FAUX_POSITIF) for o in escalade.options)
+
+
+NUE = fausse_cle_privee()
+INDENTEE = "cle: |\n" + "".join(f"    {ligne}\n" for ligne in NUE.splitlines())
+
+
+@pytest.mark.parametrize(("premiere", "seconde"), [(NUE, INDENTEE), (INDENTEE, NUE)])
+@pytest.mark.parametrize("ordre", [(FAUX_POSITIF, REEL), (REEL, FAUX_POSITIF)])
+async def test_cle_privee_indentee_autrement_est_la_meme(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    premiere: str,
+    seconde: str,
+    ordre: tuple[str, str],
+) -> None:
+    """B6 de la recette n° 4 de #42 : même clé dans deux fichiers, présentée autrement."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique)
+    suivi, controles = Alertes(env, fabrique, projet_id), ControlesObserves(banc)
+    un, deux = "src/socle/module_1.py", "src/socle/module_2.py"
+
+    def contenus() -> dict[str, str]:
+        return banc.depot.branche("session/01-socle").contenus
+
+    def avant(passe: int) -> None:
+        if passe == 1:
+            contenus()[un] = premiere
+        elif passe == 2:
+            if ordre[0] == REEL:
+                contenus()[un] = "VALEUR = 1\n"
+            contenus()[deux] = seconde
+
+    controles.avant = avant
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await suivi.repondre(await suivi.numero(1), ordre[0])
+        alerte = await suivi.numero(2)
+        assert "module_2.py" in alerte.question
+        if ordre[0] == FAUX_POSITIF:
+            # Seul le fichier déclaré réel est nettoyé : l'autre alerte de nouveau.
+            contenus()[deux] = "VALEUR = 2\n"
+            await suivi.repondre(alerte, REEL)
+            alerte = await suivi.numero(3)
+            assert "module_1.py" in alerte.question
+        assert sans_faux_positif(alerte)
+        contenus().update({un: "VALEUR = 1\n", deux: "VALEUR = 2\n"})
+        await suivi.repondre(alerte, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+@pytest.mark.parametrize("ordre", [(FAUX_POSITIF, REEL), (REEL, FAUX_POSITIF)])
+async def test_secret_reel_sur_une_alerte_de_l_ancien_code(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    ordre: tuple[str, str],
+) -> None:
+    """R1 de la recette n° 4 de #42 : la première alerte, sans empreinte, est déclarée réelle ;
+    la seconde, pour la même ligne, est déclarée fausse, avant ou après."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    # L'agent laisse le secret en place, à la passe de correction aussi.
+    scenario = Scenario({("01", t, 1): Comportement.SECRET for t in (D, TypePasse.CORRECTION)})
+    banc = Banc(env.client, fabrique, scenario)
+    suivi, controles = Alertes(env, fabrique, projet_id), ControlesObserves(banc)
+    controles.sans_empreinte = (1,)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        ancienne = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        recente = await suivi.numero(2)
+        if ordre[0] == FAUX_POSITIF:
+            await suivi.repondre(recente, FAUX_POSITIF)
+            await suivi.transition("A_FUSIONNER/ConditionsFusionEvaluees/en-attente")
+            await suivi.repondre(ancienne, REEL)
+            derniere = await suivi.numero(3)
+            await suivi.transition("A_FUSIONNER/ConditionsFusionEvaluees/alerte-retablie")
+        else:
+            await suivi.repondre(ancienne, REEL)
+            assert sans_faux_positif(await suivi.numero(3))
+            await suivi.repondre(recente, FAUX_POSITIF)
+            derniere = await suivi.numero(4)
+        assert "module_1.py" in derniere.question and sans_faux_positif(derniere)
+        assert "ne dit pas de quel secret" in (derniere.contexte or "")
+        banc.depot.branche("session/01-socle").contenus["src/socle/module_1.py"] = "x = 1\n"
+        await suivi.repondre(derniere, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+async def test_secret_reel_repondu_pendant_une_passe_la_bloque(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Contrôles faits avec l'alerte écartée, puis « Secret réel » avant la fin de la passe."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    suivi, controles = Alertes(env, fabrique, projet_id), ControlesObserves(banc)
+    faits, rendre = asyncio.Event(), asyncio.Event()
+    controles.retenue = (3, faits, rendre)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        await suivi.repondre(await suivi.numero(2), FAUX_POSITIF)
+        async with asyncio.timeout(DELAI_MAX):
+            await faits.wait()
+        await suivi.repondre(premiere, REEL)
+        rendre.set()
+        troisieme = await suivi.numero(3)
+        assert "encore dans la PR et plus écarté(s)" in troisieme.question
+        assert sans_faux_positif(troisieme)
+        banc.depot.branche("session/01-socle").contenus["src/socle/module_1.py"] = "x = 1\n"
+        await suivi.repondre(troisieme, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
 
 
 async def test_reponse_recue_pendant_la_fusion_est_au_journal(
