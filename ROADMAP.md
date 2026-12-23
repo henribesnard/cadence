@@ -497,6 +497,7 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-23 13:05 → 14:25 | Correction transverse | Claude Code / CLOUD | #44, branche `session/correction-essai-livraison` | terminée, à recetter | DP-1, DP-3 à DP-9, DP-11 et DP-12 corrigés, avec les réserves de S-29 et de #42 (R1 à R4). Périmètre d'une session élargi sur réponse du porteur, courriel immédiat pour ce qui arrête le travail, PR du plan ouverte par l'Orchestrateur si besoin. 19 historiques de `main` rejoués, quatre projets en attente repris réellement. Inventaire du pilote complet : P2-9 reporté, D-P4-6 limité volontairement. CI verte. Aucun agent réel lancé. | `rapports/correction-essai-livraison.md` (sur la branche) |
+| 1 | 2026-12-23 14:27 | Recette n° 1 | Claude Code / CLOUD | #44 (8d15b64) | en cours | — | — |
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
