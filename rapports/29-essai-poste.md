@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), itération terminée (sessions 06 à 09 fusionnées) ; livraison 2 : tag `v0.2.0` posé, en essai, validation en attente (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), **Étapes 1 à 10 terminées : projet « Carnet de notes » clôturé** (livraison 2, `v0.2.0`, validée le 2026-12-23 à 20:43). Test des courriels non réalisé (DP-7 confirmé une troisième fois) (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -55,7 +55,7 @@
 
 **Bilan de l'itération** (plan approuvé à 10:41, dernière fusion à 13:14, 2 h 33) : 4 sessions fusionnées sur 4, 11 passes de session (dont 3 bloquées), 5 escalades (1 « Aucun modèle disponible », 4 conflits de plan DP-12, dont une due au décalage entre la réponse et la poussée), 2 interventions manuelles sur `main` du bac à sable, aucune session de réparation, aucune alerte de secret, aucun `TMPRL1100`. `projet.termine` à 13:14:28 ; livraison 2 ouverte automatiquement à 13:14:29 sur `fe60f44`, vérification finale lancée à 13:14:35 (Vibe `mistral-large-4-0`).
 
-Consommation de l'itération (de l'approbation du plan à la dernière fusion) : `claude-abonnement` 7,1891 `usd_cli` (10,1027 depuis l'envoi des retours, planification comprise) ; `mistral-vibe` 5 851 460 jetons. Fenêtres à 13:15 : `claude-abonnement` 19,6928 / 30 `usd_cli` sur 7 jours ; `mistral-vibe` 8 227 846 / 50 000 000 jetons sur le mois.
+Consommation de la livraison 2 : vérification finale 1 135 353 jetons Vibe, 0 `usd_cli`. Consommation de l'itération (de l'approbation du plan à la dernière fusion) : `claude-abonnement` 7,1891 `usd_cli` (10,1027 depuis l'envoi des retours, planification comprise) ; `mistral-vibe` 5 851 460 jetons. Fenêtres à 13:15 : `claude-abonnement` 19,6928 / 30 `usd_cli` sur 7 jours ; `mistral-vibe` 8 227 846 / 50 000 000 jetons sur le mois.
 
 ### Plan v2 (lu sur `plan/v2`, avant la PR)
 
@@ -91,6 +91,10 @@ Questions à réponse par défaut de la critique (Q13 à Q19) :
 | `mistral-studio` | plafond 15 € / mois | 0 | 0 |
 
 | 10. Livraison 2 | Ouverte automatiquement à 13:14:29 à la fin du projet, sur `fe60f44`. Vérification finale (Vibe `mistral-large-4-0`, 13:14:35–13:24:05) : **VALIDÉE**, 0 défaut, 10 points de guide, 1 135 353 jetons. Escalade « Quel nom donner à la livraison 2 du projet ? », recommandation `v0.2.0` (cohérente avec la version 0.2.0 du produit) : réponse A à 15:34:36 ; `tag.pose` à 15:34:48. Contrôle GitHub : `v0.2.0` → `fe60f44e8fae957baa7ba5597359d6ec2b1bbe63` ; `v0.1.0` inchangé → `9274fc8`. Clôture `EN_ESSAI` ; escalade « Validez-vous la livraison v0.2.0 ? » ouverte | test des courriels pas fait avant la réponse au tag (heure du récapitulatif non changée) ; toujours possible tant que la validation attend |
+
+| 10. Essais de la livraison 2 | Clone d'essai du porteur (`~/essai-carnet`) passé sur `v0.2.0` et réinstallé (`uv pip install -e`, le venv n'a pas `pip`) : `carnet 0.2.0`, fichier non suivi du porteur intact. Script d'essai des 4 retours dans un carnet jetable (`CARNET_FICHIER` vers un dossier `mktemp`), rejoué par l'agent : retour 1 refus code 1 (chemin direct et lien symbolique), notes lisibles ; retour 2 30 notes sur 30, `.notes.json.lock` créé ; retour 3 écriture coupée par `ulimit -f 4` : code 1, destination intacte, aucun temporaire ; retour 4 `1. a / 2. b / 3. c`, `supprimer 2` → `1. a / 2. c`, numéro 9 code 1, `abc` code 2, carnet inchangé. Restes en anglais : « File too large » (réserve N3 de la 08) et `usage:` / `error:` d'`argparse` | aucun écart aux retours |
+| 10. Validation | Réponse A « Valider la livraison : le projet est clôturé », sans commentaire, à 20:43:24 ; décision consignée (commit `635a46b`) ; `projet.cloture` à 20:43:36, état `CLOTUREE`, tag `v0.2.0` ; projet `CLOTURE` en base ; `ClotureWorkflow` terminé ; aucune escalade ouverte, aucun workflow en cours, aucun `TMPRL1100` | aucun |
+| Test des courriels | Heure du récapitulatif jamais changée dans Réglages (toujours 08:00, aucun événement de réglage) ; le récapitulatif de la clôture portait les deux escalades de la livraison 2 (tag et validation) et a été **annulé** à 20:43:37 avec la clôture, sans envoi. Bilan : 0 événement `notification.*` et 0 message dans Mailpit depuis le 22/12, pour 19 escalades | **test non réalisé** ; troisième annulation constatée (DP-7) ; la chaîne SMTP réelle reste non vérifiée |
 
 ### Vérification finale (étape 7)
 
@@ -137,6 +141,7 @@ Chiffre vérifié en base avant la modification : `SUM(cout.quantite)` = 9,5901 
 | 08:20 | ≈ +1 s | non |
 | 08:27 | ≈ +1,5 s (mesure sur trois requêtes) | non |
 | 08:41 | ≈ −0,3 s | non |
+| 20:43 | ≈ +0,6 s (WSL démarré à 08:14:50, sans interruption) | non |
 
 ## Défauts et remarques
 
@@ -163,4 +168,4 @@ Décision du porteur (10:50) : la reconfiguration SMTP prévue est remplacée pa
 
 ## Prochaine étape
 
-Point avec le porteur avant l'étape 7, puis étapes 7 à 10 après son accord.
+Procédure terminée. Non vérifié : l'envoi réel d'un courriel d'escalade (DP-7) ; à refaire quand DP-7 et DP-8 seront corrigés. Suites : défauts DP-1 à DP-12 ; suites proposées par le planificateur (verrou sous Windows, numéro dans `chercher`, guide de test de la livraison 2, spécification à jour pour le retour 4) ; réserves des sessions 06 à 09 (N1, N2 de la 07 et de la 09, N3).
