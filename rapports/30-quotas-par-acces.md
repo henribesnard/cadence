@@ -44,7 +44,7 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 
 ## Écarts par rapport au prompt de session
 
-- **Pas de pourcentage publié pour Vibe.** `/usage` existe, mais la CLI appelle alors `console.mistral.ai` avec la clé. Cadence n'envoie le jeton qu'à `api.mistral.ai` ; ouvrir un second domaine est une décision du porteur.
+- **Pourcentage de Vibe non lu.** Vibe l'affiche avec `/usage`, mais la CLI appelle alors `console.mistral.ai` avec la clé. Cadence n'envoie le jeton qu'à `api.mistral.ai` ; ouvrir un second domaine est une décision du porteur.
 - **Tests existants modifiés parce que l'exigence a changé** : `test_texte_escalade_quota_glissant` (texte de l'escalade), « un écran pas encore branché » (Coûts l'est désormais), « Sans test possible » (devenu « Non testé »), compte des jauges de la Vue d'ensemble limité aux budgets, révision de base attendue (0013).
 
 ## Non vérifié / hypothèses
@@ -64,7 +64,39 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 ## Suites proposées
 
 - Relevé publié pour Vibe, si le porteur accepte `console.mistral.ai` comme second domaine officiel.
-- `budget.lancements_refuses` est écrit au journal à chaque tour de garde pendant une longue attente. C'était déjà le cas sur `main` ; à dédoublonner.
+
+## Correction n° 1 (passe 2, recette n° 1 refusée)
+
+| Point | Réponse |
+| --- | --- |
+| **D1** (bloquant) | Corrigé. Reproduit d'abord : avec le code de `main`, deux passes de planification partent sur un accès à 15 € sur 15 € (`planification_proposee.json`). La planification attend maintenant la reprise, sans passe ni question. |
+| **D2** (majeur) | Corrigé. Reproduit : `cloture_question.json`. La vérification finale attend, l'écran Livraison dit jusqu'à quand, puis elle part seule. |
+| **D3** (bloquant) | Corrigé à l'écran et dans la documentation : Vibe affiche son usage avec `/usage`, Cadence ne le lit pas, parce que la clé serait envoyée à `console.mistral.ai`. Ce domaine reste fermé. |
+| **R1** | Corrigé : un chiffre publié dit quand il a été lu. |
+| **R2** | Corrigé : unité différente de celle de l'outil signalée, avec quoi changer. |
+| **R3** | Corrigé : lien vers la documentation du SDK Python (lue le 2026-12-23). |
+| **R4** | Non corrigé, raison : la minuterie est déjà posée par l'ancien code ; la raccourcir demanderait un signal à chaque projet au moment de la mise à jour. Retard de 5 min au plus, une seule fois ; enregistrer un réglage relance aussitôt. Dit dans `docs/DEVELOPPEMENT.md`. |
+| **R5** | Corrigé : un refus identique au précédent n'est plus répété. |
+| **R6** | Dit à l'écran des limites et dans l'ADR 0011. Le suivi reste par projet : additionner les projets demanderait un accès partagé entre eux, qui n'existe pas dans le modèle de données. |
+| **R7** | `main` n'avait que des commits de journal à la fin de cette passe. La PR #44 était encore ouverte. |
+
+**Tous les chemins qui lancent une passe**
+
+| Chemin | Garde sur un accès arrêté |
+| --- | --- |
+| Développement, recette, correction, mise à jour, réparation, relances | Déjà conforme : aucun créneau accordé par `ordonnancer`, nouvelle lecture juste avant le lancement (`_selection_avant_lancement`), réveil à la reprise |
+| Critique, plan, plan différentiel | **Corrigé** : même code pour les trois, `_choisir_modele` de `planification.py` |
+| Vérification finale | **Corrigé** : `_modele_disponible` de `cloture.py` |
+| Test d'un abonnement | **Corrigé** : refusé (409) avec l'heure de reprise, avant tout appel. Il n'est pas relancé seul : c'est un geste du porteur |
+| Test d'une clé d'API | Sans objet : une lecture, aucun appel de modèle |
+
+Trouvé en vérifiant ces chemins, et corrigé : un quota épuisé **pendant** une passe hors session posait une question au lieu d'attendre ; déclarer un nouvel accès ne réveillait pas ce qui attendait.
+
+**Tests** : `test_acces_arrete.py` (12 cas : les cas (a) et (b) de D1, D2, arrêt entre la critique et le plan, limite relevée, budget total épuisé, quota épuisé en cours de passe, et vrai Temporal avec worker redémarré pendant l'attente), `test_consommation.py`, `test_quotas.py`, `acces.spec.ts`. Trois historiques produits par le code de `main` sont rejoués dans `test_rejeu_historiques.py`.
+
+**Reprise réelle, `main` → branche** (vrai Temporal, migration 0013) : une planification et une livraison, chacune en attente d'une réponse sur un accès arrêté. Après la réponse, les deux attendent ; worker arrêté puis relancé pendant l'attente ; elles repartent seules 0,4 s et 0,3 s après l'heure annoncée. Aucune erreur de rejeu.
+
+**Test existant modifié** : `test_budget_epuise_puis_releve` (bout en bout) constatait un tour de plus par la répétition du refus, que R5 supprime. Il provoque ce tour en baissant le plafond à 0,49 € ; ses vérifications sont inchangées.
 
 ## Prochaine étape
 

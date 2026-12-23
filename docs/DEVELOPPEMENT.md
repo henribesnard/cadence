@@ -87,12 +87,14 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 ```bash
 uv run pytest tests/unitaires/domaine/test_quotas.py tests/unitaires/domaine/test_fenetres.py tests/unitaires/adaptateurs/test_forfait.py --no-cov
-uv run pytest tests/integration/pilotage/test_quotas_par_acces.py tests/integration/api/test_consommation.py
+uv run pytest tests/integration/pilotage/test_quotas_par_acces.py tests/integration/pilotage/test_acces_arrete.py tests/integration/api/test_consommation.py
 ```
 
 - Règles et sources officielles : [`adr/0011-budgets-et-couts.md`](adr/0011-budgets-et-couts.md) § 10.
-- **Mettre à jour un poste** : arrêter le worker, `make migrer` (révision 0013, quotas existants inchangés), reconstruire `cadence-passe-claude-code` **et** `cadence-passe-vibe` (`infra/README.md`), relancer l'API et le worker. Un projet en attente reprend seul.
+- **Mettre à jour un poste** : arrêter le worker, `make migrer` (révision 0013, quotas existants inchangés), reconstruire `cadence-passe-claude-code` **et** `cadence-passe-vibe` (`infra/README.md`), relancer l'API et le worker. Un projet en attente reprend seul ; la première reprise peut avoir jusqu'à 5 min de retard (minuterie déjà posée par l'ancien code), sauf si un réglage est enregistré entre-temps.
 - Sans image reconstruite, une passe Claude Code ne publie pas de pourcentage et le test d'un abonnement échoue : il a besoin du mode essai de `cadence-preparer-depot`.
+- Vibe affiche son usage avec `/usage` ; Cadence ne le lit pas, car la clé serait envoyée à `console.mistral.ai`.
+- Un accès arrêté ne lance rien, planification et vérification finale comprises : l'écran du plan ou de la livraison dit jusqu'à quand.
 - Tester un abonnement : Réglages → Accès → Gérer → « Tester l'abonnement ». Le jeton testé est celui du worker ; l'appel consomme un peu de forfait.
 - Parcours web : `serveur_e2e forfait <accès> <taux> --minutes 90` publie un relevé fictif.
 
