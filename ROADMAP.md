@@ -99,7 +99,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
-| 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | 🟡 En recette | #43 |
 | 31 | Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code (fichier de session à écrire une fois les corrections fusionnées) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 
 ## Jalons humains
@@ -514,4 +514,4 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-23 13:06 | Développement | Claude Code / CLOUD | — | en cours | — | — |
+| 1 | 2026-12-23 13:06 → 14:55 | Développement | Claude Code / CLOUD | #43 (d2aae54) | terminée, à recetter | Limites par accès et par modèle (pourcentage, quantité ou euros ; 5 heures, semaine, mois) avec seuil d'arrêt réglable, reprise automatique à l'heure affichée, heure du fournisseur prioritaire. Jauge par accès dans la Vue d'ensemble et Coûts, chaque chiffre dit « Publié », « Estimé » ou « Non mesuré ». Test volontaire d'un abonnement par sa CLI officielle. P2-9 : clé d'abonnement refusée comme clé d'API. Reprise réelle ancien worker → migration 0013 → nouveau worker essayée. **Non vérifié** : vrais abonnements du porteur ; pas de pourcentage publié pour Vibe (second domaine Mistral, décision du porteur). Images `passe-claude-code` et `passe-vibe` à reconstruire sur le poste. | `rapports/30-quotas-par-acces.md` |
