@@ -87,7 +87,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #30 |
 
-## Phase F — Mise en service (sessions 24 à 28)
+## Phase F — Mise en service (sessions 24 à 31)
 
 Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et le premier vrai projet (Ma petite école, depuis sa seule spécification).
 
@@ -99,6 +99,8 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
+| 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 31 | Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code (fichier de session à écrire une fois les corrections fusionnées) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -485,6 +487,10 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 5 | 2026-12-23 11:11 | Correction n° 4 | Claude Code / CLOUD | #42 | terminée, à recetter | B6 et R1 corrigés, essais dans les deux ordres de réponse ; ADR 0013 § 8 relue. | `rapports/correction-faux-positif.md` |
 | 5 | 2026-12-23 11:49 → 12:49 | Recette n° 5 | Claude Code / CLOUD | #42 (94c0b38), 34c42ea | VALIDÉE AVEC RÉSERVES | B6 et R1 corrigés, vérifiés de bout en bout dans les deux ordres de réponse ; 16 reprises réelles de sessions de `main` sur 16, 127 historiques rejoués sans écart, aucune valeur de secret exposée, CI 8/8. Réserves mineures : R1 texte inexact après « Secret réel » à plus de 20 alertes, R2 `securite.reponse_trop_tardive` parfois écrit à tort, R3 gitleaks non arrêté à l'annulation (antérieur), R4 répondre aux alertes ouvertes avant de renouveler la clé de l'App « Orchestrateur ». | [rapport](rapports/correction-faux-positif.recette.md) |
 | — | 2026-12-23 12:49 | Fusion | Claude Code / CLOUD (agent de recette) | #42 → d816f35 (squash) | fusionnée | PR #42 fusionnée. Aucune session débloquée : 27 n'attend que H02. **Au porteur** : le poste peut être mis à jour avec `main` ; une alerte Sécurité ouverte à ce moment-là sera reposée une fois. Suites : R1 à R4. | [rapport](rapports/correction-faux-positif.recette.md) |
+
+### Modification du plan — S-30, S-31 et correction « essai de livraison » (2026-12-23)
+
+Demande du porteur : corriger dès que possible tous les défauts identifiés, puis faire recetter Cadence de bout en bout sur son poste, sur un projet plus complexe, par GitHub Copilot dans VS Code (tous les écrans, réponses aux escalades, rapport commité). Corrections réparties en deux sessions parallèles : [`sessions/correction-essai-livraison.md`](sessions/correction-essai-livraison.md) (DP-1, DP-3 à DP-9, DP-11, DP-12, réserves de S-29 et de #42) et S-30 (DP-2, DP-10, exigences sur les quotas).
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
