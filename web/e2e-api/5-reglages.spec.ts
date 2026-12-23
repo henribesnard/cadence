@@ -311,6 +311,7 @@ test("390 px : réglages lisibles et ajout d'un accès au téléphone", async ({
   await dialogue.getByLabel("Clé ou jeton").fill("jeton-e2e-abonnement-123456");
   await sansDebordement(page);
   await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
-  await expect(ligneAcces(page, "vibe-e2e")).toContainText("Sans test possible");
+  // Session 30 : un abonnement se teste à la demande du porteur, plus jamais « sans test ».
+  await expect(ligneAcces(page, "vibe-e2e")).toContainText("Non testé");
   await sansDebordement(page);
 });

@@ -70,6 +70,7 @@ test("1 280 px : limites, test, arrêt à 80 % et reprise annoncée en direct", 
   await mois.getByRole("button", { name: "Affiner la limite 3" }).click();
   await mois.getByLabel("Modèle concerné").click();
   await page.getByRole("option", { name: "modele-s30-b" }).click();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await mois.getByLabel("Dernier renouvellement").fill("2026-11-03T09:00");
   await capturer(page, "30-limites", false);
   await dialogue.getByRole("button", { name: "Enregistrer les limites" }).click();

@@ -410,7 +410,7 @@ const apiFictive = {
         message:
           resultat === "VALIDE"
             ? "Clé acceptée par le fournisseur."
-            : "Ce type d'accès n'a pas de test documenté : la clé est enregistrée sans test.",
+            : "Jeton enregistré, sans appel au fournisseur.",
       };
     }),
 

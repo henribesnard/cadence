@@ -76,8 +76,11 @@ class VerificateurHttp:
         if point is None:
             return Verification(
                 ResultatVerification.NON_TESTABLE,
-                "Ce type d'accès n'a pas de test documenté : la clé est enregistrée sans test. "
-                "Elle sera éprouvée à la première passe.",
+                "Jeton enregistré, sans appel au fournisseur. « Tester l'abonnement » éprouve "
+                "celui du serveur de Cadence, le seul que les passes utilisent."
+                if type_acces == "abonnement"
+                else "Ce fournisseur n'a pas de test documenté : la clé est enregistrée sans "
+                "test. Elle sera éprouvée à la première passe.",
             )
         try:
             async with httpx.AsyncClient(transport=self.transport, timeout=DELAI) as client:

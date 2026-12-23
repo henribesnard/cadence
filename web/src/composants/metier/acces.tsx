@@ -102,7 +102,9 @@ export function EtatCle({ acces }: { acces: AccesModeles }) {
       )}
     >
       {ICONES_VERIFICATION[acces.verification]}
-      {LIBELLES_VERIFICATION[acces.verification]}
+      {acces.type === "ABONNEMENT" && acces.verification === "NON_TESTABLE"
+        ? "Non testé"
+        : LIBELLES_VERIFICATION[acces.verification]}
       {acces.verifie_le ? (
         <span className="font-normal text-muted-foreground">
           · <DateRelative iso={acces.verifie_le} />
@@ -557,15 +559,20 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                 <KeyRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               )}
               <div className="min-w-0 flex-1 basis-40">
-                <p className="truncate font-mono text-sm">{a.nom}</p>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <p className="min-w-0 truncate font-mono text-sm">{a.nom}</p>
+                  <EtatCle acces={a} />
+                </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {a.fournisseur} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
                   {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
                 </p>
                 <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
-              </div>
-              <div className="flex min-w-0 flex-col items-start gap-0.5 sm:items-end">
-                <EtatCle acces={a} />
+                {a.verification !== null &&
+                a.verification !== "VALIDE" &&
+                a.verification_detail !== null ? (
+                  <p className="text-xs text-muted-foreground">{a.verification_detail}</p>
+                ) : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button

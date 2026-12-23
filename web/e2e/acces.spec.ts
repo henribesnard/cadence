@@ -80,6 +80,8 @@ for (const [largeur, hauteur] of [
       await troisieme.getByRole("button", { name: "Affiner la limite 3" }).click();
       await troisieme.getByLabel("Modèle concerné").click();
       await page.getByRole("option", { name: "claude-sonnet" }).click();
+      // La liste se ferme en fondu : l'analyse porte sur le formulaire, une fois la liste partie.
+      await expect(page.getByRole("listbox")).toHaveCount(0);
       expect(await analyserAccessibilite(page)).toEqual([]);
       await sansDebordement(page);
       await dialogue.getByRole("button", { name: "Enregistrer les limites" }).click();
