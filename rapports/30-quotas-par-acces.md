@@ -1,0 +1,71 @@
+# Rapport de fin de session — [S-30] Quotas et consommation par accès et par modèle
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/30-quotas-par-acces.md` |
+| Type | Développement |
+| Date | 2026-12-23 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker) |
+| Secrets utilisés | aucun |
+| Branche | `session/30-quotas-par-acces` |
+| Commit de départ | `e7b035c` |
+| Dernier commit | voir la PR |
+| PR | #43 |
+
+## État à la fin de la session
+
+Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnements du porteur.
+
+## Ce qui a été fait
+
+- **Limites par accès** : pourcentage du forfait ou quantité pour un abonnement, euros pour une clé d'API ; seuil d'arrêt réglable ; fenêtres de 5 heures, d'une semaine ou d'un mois, ancrables sur le renouvellement ; limite propre à un modèle.
+- **Arrêt et reprise** : l'accès s'arrête à son seuil, les autres continuent, et `ProjetWorkflow` se réveille à l'heure de reprise. Événements `acces.arrete` et `acces.repris` au journal, sous `workflow.patched`.
+- **Heure du fournisseur d'abord** : lue dans les messages des CLI ; illisible ou passée, la fenêtre réglée sert de repli.
+- **Pourcentage** : publié par Claude Code, sinon estimé sur un forfait déclaré ou étalonné, sinon « Non mesuré ».
+- **Test d'un abonnement** : un appel minimal de la CLI officielle, à la demande, consommation annoncée avant et enregistrée après.
+- **Interface** : jauge par accès dans la Vue d'ensemble et Coûts, formulaire des limites avec valeurs proposées, euros masqués s'ils ne servent pas. L'écran Coûts est maintenant branché sur l'API (il ne l'était pas).
+- **Données** : migration 0013. Spécification, ADR 0011 § 10, 0017, 0018, `docs/DESIGN.md` et `docs/DEVELOPPEMENT.md` à jour.
+
+## Critères d'acceptation
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| 1. Arrêt à 80 %, autres accès libres, reprise seule à l'heure affichée | ✅ | `test_quotas_par_acces.py` (temps simulé, et vrai Temporal avec worker redémarré pendant l'attente) |
+| 2. L'heure de la CLI remplace la règle | ✅ | `test_forfait.py`, `test_quotas.py`, `test_fenetres.py` : messages documentés et constatés, fuseaux, changement d'heure |
+| 3. Une limite sur un modèle n'arrête pas les autres | ✅ | `test_une_limite_sur_un_modele_laisse_les_autres_modeles` |
+| 4. RG-07 inchangée pour les clés à l'usage | ✅ | `test_budgets.py` et `test_quotas.py` |
+| 5. Quotas du poste : même effet après migration | ✅ | `test_migrations.py` (0012 → 0013 → 0012, avec les trois quotas du poste) |
+| 6. Le test distingue valide, refusée, épuisé, injoignable, sans secret | ✅ | `test_cli_abonnement.py` (images et proxy réels, CLI simulée), `test_quotas_par_acces.py` |
+| 7. Réglages, Vue d'ensemble et Coûts sous Playwright, 1 280 px et mobile | ✅ | `web/e2e/acces.spec.ts`, `web/e2e-api/7-quotas-par-acces.spec.ts` |
+
+**Projet en attente, ancien worker → nouveau worker.** Essai réel : code de `main`, base en 0012, vrai Temporal, deux projets en attente d'un abonnement (limite de 50 millions de jetons atteinte ; épuisement signalé). Worker arrêté, migration 0013, nouveau worker. Quotas inchangés en base ; le projet au quota signalé est reparti seul 0,5 s après l'heure annoncée ; l'autre a continué d'attendre, puis est reparti après le relèvement de sa limite. Les deux sont allés à leur terme. L'historique de `main` correspondant est aussi rejoué dans `test_rejeu_historiques.py`.
+
+## Écarts par rapport au prompt de session
+
+- **Pas de pourcentage publié pour Vibe.** `/usage` existe, mais la CLI appelle alors `console.mistral.ai` avec la clé. Cadence n'envoie le jeton qu'à `api.mistral.ai` ; ouvrir un second domaine est une décision du porteur.
+- **Tests existants modifiés parce que l'exigence a changé** : `test_texte_escalade_quota_glissant` (texte de l'escalade), « un écran pas encore branché » (Coûts l'est désormais), « Sans test possible » (devenu « Non testé »), compte des jauges de la Vue d'ensemble limité aux budgets, révision de base attendue (0013).
+
+## Non vérifié / hypothèses
+
+- `non vérifié` : pourcentages et messages d'épuisement avec de vrais abonnements. Essais faits avec les vraies CLI face à un faux serveur local et un jeton factice.
+- `unifiedWindows` (Claude Code 2.1.346) n'est pas documenté. C'est le seul champ qui donne le pourcentage quand tout va bien ; s'il disparaît, l'écran affiche une estimation ou « Non mesuré ».
+- La consommation annoncée avant un test (≈ 0,02 $ indicatifs, ≈ 8 500 jetons) vient des mesures du porteur du 2026-12-23.
+- Une passe déjà lancée se termine : elle peut dépasser le seuil d'un abonnement. Un seuil à 80 % laisse cette marge.
+
+## Problèmes rencontrés
+
+- Dans ce conteneur, `pip` échoue pendant la construction des images (certificat du proxy). Images de passe des CLI construites avec une copie adaptée hors dépôt ; les 5 tests d'intégration du moteur neutre n'ont pas pu tourner ici et reposent sur la CI.
+
+## Suites proposées
+
+- Relevé publié pour Vibe, si le porteur accepte `console.mistral.ai` comme second domaine officiel.
+- `budget.lancements_refuses` est écrit au journal à chaque tour de garde pendant une longue attente. C'était déjà le cas sur `main` ; à dédoublonner.
+
+## Prochaine étape
+
+Lancer la recette :
+
+> Récupère la branche de la PR #43 (`git fetch origin && git checkout session/30-quotas-par-acces && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/30-quotas-par-acces.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/30-quotas-par-acces.recette.md`, et fusionne la PR si tu la valides.
+
+Sur le poste, après la fusion : arrêter le worker, `make migrer`, reconstruire les images `cadence-passe-claude-code` et `cadence-passe-vibe`, puis relancer l'API et le worker (`docs/DEVELOPPEMENT.md`).
