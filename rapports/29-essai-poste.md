@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 proposé dans la PR #9 du bac à sable, approbation en attente du porteur (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 (PR #9) approuvé à 10:41 ; sessions 06 à 09 en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -41,6 +41,13 @@
 | 9. Plan v2 | Passe 2 (`claude-opus-5-5`, 1,7987 `usd_cli`) terminée `BLOQUEE` à 09:59:48 : plan complet poussé sur `plan/v2` (`680d03f`), mais PR `[PLAN]` non ouverte (« Le conteneur n'a ni gh ni jeton d'API GitHub (GET /user : 403) »). Escalade « Qui ouvre la PR ? » : A l'orchestrateur ou le porteur ouvre la PR ; B une nouvelle passe ouvre la PR | **écart** : blocage déjà vu en passe 5 (D-P5-5), corrigé par #40 pour les sessions seulement (DP-6) |
 
 | 9. PR du plan | Réponse B du porteur à 10:36:06, avec une consigne en commentaire : accès déjà posé, ne pas utiliser `/user`, vérifier `GET /repos/…` (200), ne pas réécrire le plan, ouvrir la PR par `curl -X POST …/pulls`, garder une PR existante, poster le compte rendu par `…/issues/NUMERO/comments`. Passe 3 (`claude-opus-5-5`, 0,3092 `usd_cli`) terminée à 10:37:51 ; contrôle du plan valide (9 sessions, 06 à 09 ajoutées, aucune modifiée ni abandonnée) ; PR #9 « [PLAN] Carnet de notes (version 2) » ouverte par l'App « Agents », tête `680d03f` (plan non réécrit), compte rendu posté, CI verte ; escalade « Approuvez-vous le plan proposé dans la PR [PLAN] #9 ? » | contournement de DP-6 par la consigne du porteur : une passe de plus |
+
+| 9. Approbation | Option A « Approuver le plan tel qu'il est dans la PR [PLAN] », sans commentaire, à 10:41:47 ; décision consignée (commit `e0d8832`) ; contrôle du plan valide | aucun |
+
+### Sessions de l'itération
+
+| Session | Passes | Agents / modèles | Consommation | Issue |
+| --- | --- | --- | --- | --- |
 
 ### Plan v2 (lu sur `plan/v2`, avant la PR)
 
