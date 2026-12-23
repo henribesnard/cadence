@@ -483,6 +483,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 4 | 2026-12-23 10:15 | Correction n° 3 | Claude Code / CLOUD | #42 | terminée, à recetter | B4 et B5 corrigés, R1 au journal et dans l'ADR, R2 dans l'ADR ; reprise réelle d'une session de `main` par le nouveau worker vérifiée. | `rapports/correction-faux-positif.md` |
 | 4 | 2026-12-23 10:56 → 11:12 | Recette n° 4 | Claude Code / CLOUD | #42 (1807e9d), 444cd98 | REFUSÉE | B4 corrigé : 14 situations de `main` reprises par le worker de la PR sur le vrai serveur, 117 historiques rejoués sans écart. B5 corrigé pour les secrets d'une ligne. Aucune valeur de secret exposée par le retrait de `--redact`. B6 majeur : une clé privée déclarée « Secret réel » est fusionnée si la même clé, indentée autrement (YAML), avait été écartée ailleurs. **Garder le code de `main` sur le poste** d'ici là. Correction n° 4 à lancer sur #42 (B6 et R1). | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-faux-positif/rapports/correction-faux-positif.recette.md) |
 | 5 | 2026-12-23 11:11 | Correction n° 4 | Claude Code / CLOUD | #42 | terminée, à recetter | B6 et R1 corrigés, essais dans les deux ordres de réponse ; ADR 0013 § 8 relue. | `rapports/correction-faux-positif.md` |
+| 5 | 2026-12-23 11:49 | Recette n° 5 | Claude Code / CLOUD | #42 (94c0b38) | en cours | | |
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
