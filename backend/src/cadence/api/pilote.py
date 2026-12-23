@@ -9,11 +9,12 @@ des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 import uuid
 from typing import Any, Protocol
 
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowUpdateFailedError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
+from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.github import Accuse, recevoir_livraison
 from cadence.pilotage.planification import (
@@ -22,20 +23,25 @@ from cadence.pilotage.planification import (
     approuver_plan,
 )
 from cadence.pilotage.projet import ProjetWorkflow
-from cadence.pilotage.regles import id_planification, id_projet, id_session
+from cadence.pilotage.regles import id_cloture, id_planification, id_projet, id_session
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
+    EntreeCloture,
     EntreePlanification,
     EntreeProjet,
     PlanApprouveResultat,
     ReponseEscalade,
 )
 
+SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
+"""Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
+
 
 class Pilote(Protocol):
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
-        """Envoie un signal au `ProjetWorkflow` ; `False` s'il ne tourne pas."""
+        """Envoie un signal au `ProjetWorkflow` (et à la livraison en cours, pour
+        `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu."""
         ...
 
     async def signaler_session(
@@ -52,6 +58,14 @@ class Pilote(Protocol):
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         """Démarre le `ProjetWorkflow` ; `False` s'il tourne déjà."""
+        ...
+
+    async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
+        """Démarre `ClotureWorkflow` (session 29) ; `False` si une livraison est déjà ouverte."""
+        ...
+
+    async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
+        """Pourquoi ce nom de tag serait refusé à la livraison en cours ; `None` s'il convient."""
         ...
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
@@ -89,7 +103,37 @@ class PiloteTemporal:
         return True
 
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
-        return await self._signaler(id_projet(projet_id), signal, arguments)
+        transmis = await self._signaler(id_projet(projet_id), signal, arguments)
+        if signal in SIGNAUX_COMMUNS:
+            cloture = await self._signaler(id_cloture(projet_id), signal, arguments)
+            transmis = transmis or cloture
+        return transmis
+
+    async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
+        try:
+            await self.client.start_workflow(
+                ClotureWorkflow.run,
+                entree,
+                id=id_cloture(entree.projet_id),
+                task_queue=self.file_de_taches,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            )
+        except WorkflowAlreadyStartedError:
+            return False
+        return True
+
+    async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
+        try:
+            refus: str | None = await self.client.get_workflow_handle(
+                id_cloture(projet_id)
+            ).execute_update("verifier_tag", nom)
+        except WorkflowUpdateFailedError as echec:
+            return str(echec.cause) if echec.cause else "Le nom du tag n'a pas pu être vérifié."
+        except RPCError as erreur:
+            if erreur.status is RPCStatusCode.NOT_FOUND:
+                return "Aucune livraison n'attend de tag."
+            raise
+        return refus
 
     async def signaler_session(
         self, projet_id: uuid.UUID, numero: str, signal: str, *arguments: Any

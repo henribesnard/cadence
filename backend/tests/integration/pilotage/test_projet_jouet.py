@@ -195,8 +195,12 @@ async def test_projet_jouet_cinq_sessions(
 
     # 6. Blocage : une escalade de l'agent, répondue et consignée (RG-11).
     async with fabrique() as bd:
-        escalades = list(await bd.scalars(select(Escalade).where(Escalade.projet_id == projet_id)))
+        toutes = list(await bd.scalars(select(Escalade).where(Escalade.projet_id == projet_id)))
         decisions = list(await bd.scalars(select(Decision)))
+    # La clôture (session 29) peut déjà poser sa question de livraison : une au plus, ouverte.
+    livraison = [e for e in toutes if e.categorie == "LIVRAISON"]
+    escalades = [e for e in toutes if e.categorie != "LIVRAISON"]
+    assert [e.etat for e in livraison] in ([], ["OUVERTE"])
     assert [(e.categorie, e.etat) for e in escalades] == [("DECISION_PRODUIT", "REPONDUE")]
     assert escalades[0].reponse == "Retenir le comportement A."
     assert escalades[0].id in {d.escalade_id for d in decisions}

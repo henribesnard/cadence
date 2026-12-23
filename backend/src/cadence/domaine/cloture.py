@@ -10,7 +10,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from cadence.domaine.escalades import option_retenue
+from cadence.domaine.escalades import option_retenue, options_lettrees
 from cadence.domaine.etats.modele import Etat
 
 DOSSIER_LIVRAISONS = "livraisons"
@@ -203,6 +203,15 @@ def choix_retenu(decision: str) -> Choix | None:
     return next((c for libelle, c in _CHOIX if option_retenue(decision, libelle)), None)
 
 
+def lettre_de(options: Sequence[str], choix: Choix) -> str | None:
+    """Lettre de l'option qui porte ce choix dans une question ; `None` si elle ne le propose
+    pas."""
+    for lettre, option in options_lettrees(options):
+        if choix_retenu(f"Option {lettre} : {option}") is choix:
+            return lettre
+    return None
+
+
 def commentaire_de(decision: str, options: Sequence[str]) -> str:
     """Commentaire joint à l'option choisie (texte écrit par `texte_decision`)."""
     for option in options:
@@ -388,6 +397,7 @@ __all__ = [
     "commentaire_de",
     "completer_guide",
     "fichier_retours",
+    "lettre_de",
     "lire_version",
     "motif_non_ouvrable",
     "options_tag",

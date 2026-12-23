@@ -2,10 +2,13 @@
 
 C'est l'état du projet réel du porteur : base au schéma 0011 remplie par l'ancien code
 (`aides.historiques_projet_termine`), projet resté en `EXECUTION`, `ProjetWorkflow` achevé.
-La base est migrée comme le fera la mise à jour, puis la clôture démarre.
+La base est migrée comme le fera la mise à jour, puis le porteur prépare la livraison depuis
+l'interface (API de production).
 """
 
 import asyncio
+import contextlib
+import dataclasses
 import json
 import subprocess
 import sys
@@ -13,14 +16,23 @@ import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from temporalio.testing import WorkflowEnvironment
 
-from aides.cloture import attendre_question, demarrer_cloture, etat_projet, repondre
+from aides.api import application_de_test, client_http, configuration_api, connecter
+from aides.cloture import REGLAGES, attendre_question, etat_projet, repondre
 from aides.historiques_passe_4 import attendre
 from aides.pilotage import Banc, etats_sessions, evenements
+from cadence.api.pilote import PiloteTemporal
+from cadence.persistance.modeles import Utilisateur
+from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
+    CATALOGUE_ORGANISATION,
+    EntreeCloture,
+)
 from integration.conftest import environnement_integration
 
 RACINE_BACKEND = Path(__file__).resolve().parents[3]
@@ -70,6 +82,32 @@ async def base_d_avant() -> AsyncIterator[str]:
         await _executer(administration, f'DROP DATABASE "{nom}" WITH (FORCE)')
 
 
+class PiloteEssai(PiloteTemporal):
+    """Comme en production, avec les durées d'essai et les agents simulés."""
+
+    async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
+        assert entree.adaptateur == CATALOGUE_ORGANISATION
+        return await super().demarrer_cloture(
+            dataclasses.replace(entree, reglages=REGLAGES, adaptateur=ADAPTATEUR_SIMULE)
+        )
+
+
+@contextlib.asynccontextmanager
+async def api_du_porteur(
+    banc: Banc, fabrique: Fabrique, organisation: uuid.UUID
+) -> AsyncIterator[httpx.AsyncClient]:
+    application = application_de_test(
+        configuration_api(environnement_integration(), organisation),
+        fabrique,
+        PiloteEssai(banc.client, banc.file, None),
+    )
+    async with fabrique() as bd, bd.begin():
+        bd.add(Utilisateur(organisation_id=organisation, login="porteur", role="ADMIN"))
+    async with client_http(application) as client:
+        await connecter(client, "porteur")
+        yield client
+
+
 async def charger(url: str, contenu: str) -> None:
     moteur = create_async_engine(url)
     try:
@@ -99,7 +137,17 @@ async def test_projet_termine_avant_la_session_29_entre_en_cloture(
         for chemin, contenu in depot["fichiers_main"].items():
             banc.depot.ecrire_sur_main(chemin, contenu)
         async with banc.worker():
-            await demarrer_cloture(banc, projet_id, organisation)
+            async with api_du_porteur(banc, fabrique, organisation) as api:
+                projet = (await api.get(f"/projets/{projet_id}")).json()
+                assert projet["plan_execute"] is True and projet["cloture_etat"] is None
+                assert (await api.get(f"/projets/{projet_id}/cloture")).json()["ouvrable"]
+                reponse = await api.post(f"/projets/{projet_id}/cloture")
+                assert reponse.json() == {"demarree": True}, reponse.text
+                await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
+                encore = await api.post(f"/projets/{projet_id}/cloture")
+                assert encore.status_code == 409
+                lue = (await api.get(f"/projets/{projet_id}/cloture")).json()
+                assert [p["type"] for p in lue["passes"]] == ["RECETTE_FINALE"]
             question = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
             assert await etat_projet(fabrique, projet_id) == "EN_VALIDATION"
             assert question.rapport is not None

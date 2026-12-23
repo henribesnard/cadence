@@ -456,6 +456,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/cloture": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Livraison du projet */
+    get: operations["lire_projets__projet_id__cloture_get"];
+    put?: never;
+    /**
+     * Préparer la livraison du projet
+     * @description Pour un projet dont le plan est exécuté : vérification finale, rapport et guide de test.
+     *     Cadence le fait d'elle-même à la fin d'un plan ; cette route sert aux projets terminés
+     *     avant cette version.
+     */
+    post: operations["preparer_projets__projet_id__cloture_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/cloture/decision": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Décider : tag, retours ou validation
+     * @description Répond à la question ouverte de la livraison, comme le ferait l'écran Escalades (mêmes
+     *     droits, même décision consignée). Ce qui serait refusé l'est tout de suite, avec la raison ;
+     *     `ClotureWorkflow` recontrôle au moment d'agir.
+     */
+    post: operations["decider_projets__projet_id__cloture_decision_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/cloture/essais/{point}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Résultat d'un point du guide de test */
+    put: operations["noter_essai_projets__projet_id__cloture_essais__point__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/cloture/retours": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ajouter un défaut ou une amélioration
+     * @description Brouillon : rien n'est transmis avant l'envoi des retours.
+     */
+    post: operations["ajouter_retour_projets__projet_id__cloture_retours_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/cloture/retours/{retour_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Modifier un retour */
+    put: operations["modifier_retour_projets__projet_id__cloture_retours__retour_id__put"];
+    post?: never;
+    /** Supprimer un retour */
+    delete: operations["supprimer_retour_projets__projet_id__cloture_retours__retour_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/evenements": {
     parameters: {
       query?: never;
@@ -1124,6 +1224,35 @@ export interface components {
        */
       valeur: string;
     };
+    /** ClotureDemarree */
+    ClotureDemarree: {
+      /**
+       * Demarree
+       * @description `false` : une livraison est déjà en préparation.
+       */
+      demarree: boolean;
+    };
+    /** ClotureLue */
+    ClotureLue: {
+      courante: components["schemas"]["LivraisonLue"] | null;
+      /**
+       * Motif
+       * @description Pourquoi elle ne peut pas l'être.
+       */
+      motif: string | null;
+      /**
+       * Ouvrable
+       * @description La livraison peut être préparée maintenant.
+       */
+      ouvrable: boolean;
+      /**
+       * Passes
+       * @description Vérifications finales de la livraison courante.
+       */
+      passes: components["schemas"]["PasseLue"][];
+      /** Precedentes */
+      precedentes: components["schemas"]["LivraisonResumee"][];
+    };
     /** Code2FA */
     Code2FA: {
       /**
@@ -1131,6 +1260,28 @@ export interface components {
        * @description Code à 6 chiffres.
        */
       code: string;
+    };
+    /** CoutLivraisonLu */
+    CoutLivraisonLu: {
+      /** Consommation */
+      consommation: string;
+      /** Cout Eur */
+      cout_eur: string;
+      /** Fournisseur */
+      fournisseur: string;
+    };
+    /** DecisionCloture */
+    DecisionCloture: {
+      /**
+       * Choix
+       * @enum {string}
+       */
+      choix: "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+      /**
+       * Tag
+       * @description Nom du tag, avec le choix `TAG` ; sinon le nom proposé.
+       */
+      tag?: string | null;
     };
     /** DecisionLue */
     DecisionLue: {
@@ -1214,6 +1365,14 @@ export interface components {
       reponse: string | null;
       /** Session Id */
       session_id: string | null;
+    };
+    /** EssaiEntree */
+    EssaiEntree: {
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "CONFORME" | "DEFAUT" | "NON_TESTE";
     };
     /** EtatConnexion */
     EtatConnexion: {
@@ -1340,6 +1499,92 @@ export interface components {
       leve_par: string | null;
       /** Libelle */
       libelle: string;
+    };
+    /**
+     * LivraisonLue
+     * @description Livraison en cours : ce que montre l'écran « Livraison ».
+     */
+    LivraisonLue: {
+      /** Commit Sha */
+      commit_sha: string;
+      /**
+       * Cree Le
+       * Format: date-time
+       */
+      cree_le: string;
+      /**
+       * Escalade Id
+       * @description Question ouverte ; `null` si Cadence n'attend rien du porteur.
+       */
+      escalade_id: string | null;
+      /** Essais */
+      essais: {
+        [key: string]: "CONFORME" | "DEFAUT" | "NON_TESTE";
+      };
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat:
+        | "RECETTE_FINALE"
+        | "TAG_A_CHOISIR"
+        | "EN_ESSAI"
+        | "EN_ITERATION"
+        | "CLOTUREE"
+        | "ITEREE"
+        | "REMPLACEE";
+      /** Guide */
+      guide: components["schemas"]["PointGuideLu"][];
+      /**
+       * Message
+       * @description Dernier refus ou incident à montrer au porteur.
+       */
+      message: string | null;
+      /** Numero */
+      numero: number;
+      rapport: components["schemas"]["RapportLivraisonLu"] | null;
+      /** Retours */
+      retours: components["schemas"]["RetourLu"][];
+      /** Tag */
+      tag: string | null;
+      /** Tag Pose Le */
+      tag_pose_le: string | null;
+      /** Tag Pose Par */
+      tag_pose_par: string | null;
+      /** Tag Propose */
+      tag_propose: string | null;
+      /** Terminee Le */
+      terminee_le: string | null;
+      /** Valide Par */
+      valide_par: string | null;
+    };
+    /** LivraisonResumee */
+    LivraisonResumee: {
+      /** Commit Sha */
+      commit_sha: string;
+      /**
+       * Cree Le
+       * Format: date-time
+       */
+      cree_le: string;
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat:
+        | "RECETTE_FINALE"
+        | "TAG_A_CHOISIR"
+        | "EN_ESSAI"
+        | "EN_ITERATION"
+        | "CLOTUREE"
+        | "ITEREE"
+        | "REMPLACEE";
+      /** Numero */
+      numero: number;
+      /** Tag */
+      tag: string | null;
+      /** Terminee Le */
+      terminee_le: string | null;
     };
     /** ModeleImpose */
     ModeleImpose: {
@@ -1641,6 +1886,28 @@ export interface components {
        */
       demarree: boolean;
     };
+    /** PointGuideLu */
+    PointGuideLu: {
+      /** Actions */
+      actions: string[];
+      /** Attendu */
+      attendu: string;
+      /** Code */
+      code: string;
+      /** Commandes */
+      commandes: string[];
+      /**
+       * Des Criteres
+       * @description Tiré des critères du plan : la vérification finale n'a pas décrit ce point.
+       */
+      des_criteres: boolean;
+      /** Fonctionnalite */
+      fonctionnalite: string;
+      /** Preparation */
+      preparation: string | null;
+      /** Sessions */
+      sessions: string[];
+    };
     /** ProjetCreation */
     ProjetCreation: {
       /** Budget Mensuel Eur */
@@ -1673,6 +1940,21 @@ export interface components {
     ProjetDetail: {
       /** Arret Urgence */
       arret_urgence: boolean;
+      /**
+       * Cloture Etat
+       * @description Où en est la dernière livraison ; `null` si aucune (session 29).
+       */
+      cloture_etat?:
+        | (
+            | "RECETTE_FINALE"
+            | "TAG_A_CHOISIR"
+            | "EN_ESSAI"
+            | "EN_ITERATION"
+            | "CLOTUREE"
+            | "ITEREE"
+            | "REMPLACEE"
+          )
+        | null;
       /** Cout Total Eur */
       cout_total_eur: string;
       /**
@@ -1708,6 +1990,12 @@ export interface components {
       nom: string;
       /** Pause */
       pause: boolean;
+      /**
+       * Plan Execute
+       * @description Toutes les sessions du plan sont fusionnées ou abandonnées : il n'y a plus rien à lancer.
+       * @default false
+       */
+      plan_execute: boolean;
       /** Sessions Par Etat */
       sessions_par_etat: {
         [key: string]: number;
@@ -1719,6 +2007,21 @@ export interface components {
     ProjetLu: {
       /** Arret Urgence */
       arret_urgence: boolean;
+      /**
+       * Cloture Etat
+       * @description Où en est la dernière livraison ; `null` si aucune (session 29).
+       */
+      cloture_etat?:
+        | (
+            | "RECETTE_FINALE"
+            | "TAG_A_CHOISIR"
+            | "EN_ESSAI"
+            | "EN_ITERATION"
+            | "CLOTUREE"
+            | "ITEREE"
+            | "REMPLACEE"
+          )
+        | null;
       /**
        * Cree Le
        * Format: date-time
@@ -1748,6 +2051,12 @@ export interface components {
       nom: string;
       /** Pause */
       pause: boolean;
+      /**
+       * Plan Execute
+       * @description Toutes les sessions du plan sont fusionnées ou abandonnées : il n'y a plus rien à lancer.
+       * @default false
+       */
+      plan_execute: boolean;
     };
     /** QuotaSaisi */
     QuotaSaisi: {
@@ -1766,6 +2075,41 @@ export interface components {
       nb: number;
       /** Unite */
       unite: string;
+    };
+    /** RapportLivraisonLu */
+    RapportLivraisonLu: {
+      /** Abandonnees */
+      abandonnees: number;
+      /** Commit */
+      commit: string;
+      /** Cout Eur */
+      cout_eur: string;
+      /** Couts */
+      couts: components["schemas"]["CoutLivraisonLu"][];
+      /** Livrees */
+      livrees: number;
+      /** Non Verifies */
+      non_verifies: string[];
+      /** Plan Version */
+      plan_version: number | null;
+      recette: components["schemas"]["RecetteFinaleLue"];
+      /** Reserves */
+      reserves: string[];
+      /** Sessions */
+      sessions: components["schemas"]["SessionLivreeLue"][];
+      /** Specification */
+      specification: string;
+    };
+    /** RecetteFinaleLue */
+    RecetteFinaleLue: {
+      /** Independante */
+      independante: boolean;
+      /** Modele */
+      modele: string | null;
+      /** Motif Absence */
+      motif_absence: string | null;
+      /** Verdict */
+      verdict: string | null;
     };
     /**
      * Reglages
@@ -1823,6 +2167,65 @@ export interface components {
       choix?: string | null;
       /** Commentaire */
       commentaire?: string | null;
+    };
+    /** RetourEntree */
+    RetourEntree: {
+      /**
+       * Attendu
+       * @description Ce qui doit se passer une fois le retour traité.
+       * @default
+       */
+      attendu: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Nature
+       * @enum {string}
+       */
+      nature: "DEFAUT" | "AMELIORATION";
+      /**
+       * Point
+       * @description Point du guide de test où le défaut a été constaté.
+       */
+      point?: string | null;
+      /** Titre */
+      titre: string;
+    };
+    /** RetourLu */
+    RetourLu: {
+      /** Attendu */
+      attendu: string;
+      /** Auteur */
+      auteur: string | null;
+      /** Description */
+      description: string;
+      /**
+       * Envoye Le
+       * @description `null` : brouillon, encore modifiable.
+       */
+      envoye_le: string | null;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Nature
+       * @enum {string}
+       */
+      nature: "DEFAUT" | "AMELIORATION";
+      /**
+       * Origine
+       * @enum {string}
+       */
+      origine: "PORTEUR" | "RECETTE_FINALE";
+      /** Point */
+      point: string | null;
+      /** Titre */
+      titre: string;
     };
     /** Sante */
     Sante: {
@@ -1908,6 +2311,25 @@ export interface components {
        * Format: uuid
        */
       projet_id: string;
+    };
+    /** SessionLivreeLue */
+    SessionLivreeLue: {
+      /** Cout Eur */
+      cout_eur: string;
+      /** Criteres */
+      criteres: string[];
+      /** Etat */
+      etat: string;
+      /** Nom */
+      nom: string;
+      /** Numero */
+      numero: string;
+      /** Passes */
+      passes: number;
+      /** Pr */
+      pr: number | null;
+      /** Recettes Refusees */
+      recettes_refusees: number;
     };
     /** SessionLue */
     SessionLue: {
@@ -2910,6 +3332,238 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["EtatPilotage"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_projets__projet_id__cloture_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClotureLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preparer_projets__projet_id__cloture_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClotureDemarree"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  decider_projets__projet_id__cloture_decision_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionCloture"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DecisionLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  noter_essai_projets__projet_id__cloture_essais__point__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        point: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EssaiEntree"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ajouter_retour_projets__projet_id__cloture_retours_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RetourEntree"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RetourLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  modifier_retour_projets__projet_id__cloture_retours__retour_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        retour_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RetourEntree"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RetourLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  supprimer_retour_projets__projet_id__cloture_retours__retour_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        retour_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {
