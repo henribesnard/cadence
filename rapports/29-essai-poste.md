@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 poussé mais PR non ouverte : passe de planification bloquée (DP-6), escalade en attente du porteur (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 proposé dans la PR #9 du bac à sable, approbation en attente du porteur (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -39,6 +39,8 @@
 | 9. Planification | Critique (passe 1, `claude-opus-5-5`, 0,8057 `usd_cli`) terminée à 09:17 : 10 manques, 6 hypothèses, 4 contradictions ; Q12 bloquante, Q13 à Q19 à réponse par défaut. Escalade Q12 (décision produit, retour 4 : position ou identifiant stable) : réponse A du porteur à 09:53 (position dans l'ordre de saisie, recalculée, sans migration), décision consignée (commit `3b033cc`). Rédaction du plan (passe 2, `claude-opus-5-5`) lancée à 09:53:39 | aucun |
 
 | 9. Plan v2 | Passe 2 (`claude-opus-5-5`, 1,7987 `usd_cli`) terminée `BLOQUEE` à 09:59:48 : plan complet poussé sur `plan/v2` (`680d03f`), mais PR `[PLAN]` non ouverte (« Le conteneur n'a ni gh ni jeton d'API GitHub (GET /user : 403) »). Escalade « Qui ouvre la PR ? » : A l'orchestrateur ou le porteur ouvre la PR ; B une nouvelle passe ouvre la PR | **écart** : blocage déjà vu en passe 5 (D-P5-5), corrigé par #40 pour les sessions seulement (DP-6) |
+
+| 9. PR du plan | Réponse B du porteur à 10:36:06, avec une consigne en commentaire : accès déjà posé, ne pas utiliser `/user`, vérifier `GET /repos/…` (200), ne pas réécrire le plan, ouvrir la PR par `curl -X POST …/pulls`, garder une PR existante, poster le compte rendu par `…/issues/NUMERO/comments`. Passe 3 (`claude-opus-5-5`, 0,3092 `usd_cli`) terminée à 10:37:51 ; contrôle du plan valide (9 sessions, 06 à 09 ajoutées, aucune modifiée ni abandonnée) ; PR #9 « [PLAN] Carnet de notes (version 2) » ouverte par l'App « Agents », tête `680d03f` (plan non réécrit), compte rendu posté, CI verte ; escalade « Approuvez-vous le plan proposé dans la PR [PLAN] #9 ? » | contournement de DP-6 par la consigne du porteur : une passe de plus |
 
 ### Plan v2 (lu sur `plan/v2`, avant la PR)
 
@@ -69,7 +71,7 @@ Questions à réponse par défaut de la critique (Q13 à Q19) :
 
 | Accès | Quota | Consommé dans la fenêtre | Euros |
 | --- | --- | --- | --- |
-| `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 à 09:15 ; 12,1945 à 10:00 (critique 0,8057 + plan bloqué 1,7987) | 0 |
+| `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 à 09:15 ; 12,1945 à 10:00 (critique 0,8057 + plan bloqué 1,7987) ; 12,5037 à 10:38 (+ ouverture de la PR 0,3092) | 0 |
 | `mistral-vibe` | 50 000 000 `jetons` / mois civil | 2 376 386 (vérification finale) | 0 |
 | `mistral-studio` | plafond 15 € / mois | 0 | 0 |
 
