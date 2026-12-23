@@ -57,6 +57,7 @@ from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     ChangementCloture,
     ClotureOuverte,
+    CommentaireLivraison,
     ConsigneRecetteFinale,
     DemandeTag,
     EcritureEvenement,
@@ -423,7 +424,9 @@ class ActivitesCloture:
                     "defauts": len(bilan.defauts),
                 },
             )
-            return RapportEtabli(cloture.tag_propose, len(bilan.defauts))
+            return RapportEtabli(
+                cloture.tag_propose, tuple(self._masquer(d.titre) for d in bilan.defauts)
+            )
 
     def _point_json(self, point: Any) -> dict[str, Any]:
         return {
@@ -695,6 +698,28 @@ class ActivitesCloture:
 
     # --- Retours -----------------------------------------------------------------------------
 
+    @activity.defn(name="noter_commentaire")
+    async def noter_commentaire(self, demande: CommentaireLivraison) -> None:
+        """Commentaire écrit en répondant hors de l'écran « Livraison » : un retour du porteur,
+        modifiable tant qu'il n'est pas envoyé. L'identifiant rend l'écriture idempotente."""
+        ref, texte = demande.ref, self._masquer(demande.texte.strip())
+        async with self.fabrique() as bd, bd.begin():
+            cloture = await self._cloture(bd, ref, verrou=True)
+            if await bd.get(LigneRetour, ref.evenement_id) is not None:
+                return
+            bd.add(
+                LigneRetour(
+                    id=ref.evenement_id,
+                    organisation_id=ref.organisation_id,
+                    projet_id=ref.projet_id,
+                    cloture_id=cloture.id,
+                    nature=NatureRetour.AMELIORATION.value,
+                    titre=texte.splitlines()[0][:120],
+                    description=texte,
+                    auteur=demande.auteur,
+                )
+            )
+
     @activity.defn(name="envoyer_retours")
     async def envoyer_retours(self, envoi: EnvoiRetours) -> RetoursEnvoyes:
         """Écrit les retours dans la spécification et en déclare la nouvelle version.
@@ -709,23 +734,6 @@ class ActivitesCloture:
                 ligne.envoye_le = ref.horodatage
             await bd.flush()
             tous = await self._envoyes(bd, cloture)
-            if not tous and envoi.commentaire.strip():
-                # Réponse donnée hors de l'écran « Livraison », avec un simple texte.
-                texte = self._masquer(envoi.commentaire.strip())
-                bd.add(
-                    LigneRetour(
-                        organisation_id=ref.organisation_id,
-                        projet_id=ref.projet_id,
-                        cloture_id=cloture.id,
-                        nature=NatureRetour.AMELIORATION.value,
-                        titre=texte.splitlines()[0][:120],
-                        description=texte,
-                        auteur=envoi.auteur,
-                        envoye_le=ref.horodatage,
-                    )
-                )
-                await bd.flush()
-                tous = await self._envoyes(bd, cloture)
             if not tous:
                 return RetoursEnvoyes(0)
             derniere = await self._derniere_specification(bd, ref)
@@ -829,6 +837,7 @@ class ActivitesCloture:
             self.poser_tag,
             self.changer_etat_cloture,
             self.refus_validation,
+            self.noter_commentaire,
             self.envoyer_retours,
         ]
 

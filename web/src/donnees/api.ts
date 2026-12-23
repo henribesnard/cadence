@@ -147,6 +147,8 @@ const apiFictive = {
         specification: null,
         plan_execute: false,
         cloture_etat: null,
+        cloture_question: false,
+        cloture_refusee: false,
       };
       jeu.projets.push(projet);
       return projet;
@@ -490,6 +492,8 @@ function avancerLivraison(): void {
   const projet = jeu.projets[0];
   if (!projet || !courante) return;
   projet.cloture_etat = courante.etat;
+  projet.cloture_question = courante.escalade_id !== null;
+  projet.cloture_refusee = courante.rapport?.recette.verdict === "REFUSEE";
   projet.etat = courante.etat === "CLOTUREE" ? "CLOTURE" : "EN_VALIDATION";
   if (courante.escalade_id === null) {
     for (const e of jeu.escalades) if (e.categorie === "LIVRAISON") e.etat = "REPONDUE";

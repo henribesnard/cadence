@@ -104,6 +104,12 @@ class ProjetLu(Lecture):
     cloture_etat: EtatCloture | None = Field(
         default=None, description="Où en est la dernière livraison ; `null` si aucune (session 29)."
     )
+    cloture_question: bool = Field(
+        default=False, description="La livraison attend une réponse du porteur."
+    )
+    cloture_refusee: bool = Field(
+        default=False, description="La vérification finale de cette livraison a refusé le produit."
+    )
 
 
 class SpecificationLue(Lecture):

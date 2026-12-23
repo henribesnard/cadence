@@ -159,6 +159,8 @@ const PROJET_PRINCIPAL: Projet = {
   heure_recapitulatif: "08:00",
   plan_execute: false,
   cloture_etat: null,
+  cloture_question: false,
+  cloture_refusee: false,
 };
 
 const PROJET_SECONDAIRE: Projet = {
@@ -177,6 +179,8 @@ const PROJET_SECONDAIRE: Projet = {
   heure_recapitulatif: "08:00",
   plan_execute: false,
   cloture_etat: null,
+  cloture_question: false,
+  cloture_refusee: false,
 };
 
 interface Gabarit {
@@ -891,7 +895,11 @@ export const CATEGORIES_NOTIFICATION: CategorieNotification[] = [
   { categorie: "BUDGET", libelle: "Budget", immediat: true },
   { categorie: "SECURITE", libelle: "Sécurité", immediat: true },
   { categorie: "CHOIX_TECHNIQUE", libelle: "Choix technique structurant", immediat: false },
-  { categorie: "LIVRAISON", libelle: "Livraison", immediat: false },
+  {
+    categorie: "LIVRAISON",
+    libelle: "Livraison",
+    immediat: false,
+  },
 ];
 
 const REGLAGES: ReglagesFictifs = {
@@ -1117,12 +1125,15 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
   const etapes = {
     termine: ["EXECUTION", null],
     version: ["EN_VALIDATION", "TAG_A_CHOISIR"],
+    refusee: ["EN_VALIDATION", "TAG_A_CHOISIR"],
+    correction: ["EN_VALIDATION", "EN_ITERATION"],
+    echec: ["RECETTE_FINALE", "RECETTE_FINALE"],
     essais: ["EN_VALIDATION", "EN_ESSAI"],
     iteration: ["EN_VALIDATION", "EN_ITERATION"],
     cloture: ["CLOTURE", "CLOTUREE"],
   } as const;
   const [etat, cloture_etat] = etapes[scenario];
-  const attente = scenario === "version" || scenario === "essais";
+  const attente = ["version", "refusee", "echec", "essais"].includes(scenario);
   return {
     ...base,
     projets: [
@@ -1136,6 +1147,8 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
         cout_mois_eur: 7.42,
         etat,
         cloture_etat,
+        cloture_question: attente,
+        cloture_refusee: scenario === "refusee" || scenario === "correction",
         plan_execute: true,
       },
       PROJET_SECONDAIRE,
@@ -1149,12 +1162,16 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
             id: "es-livraison",
             projet_id: PROJET_PRINCIPAL.id,
             session_numero: null,
-            categorie: "LIVRAISON",
+            categorie: scenario === "echec" ? "CHOIX_TECHNIQUE" : "LIVRAISON",
             titre:
-              scenario === "version"
-                ? "Livraison 1 : quel nom de version poser sur le code livré ?"
-                : "Livraison 1 (v1.0.0) : validez-vous le produit ?",
-            contexte: ["Les 5 sessions du plan sont terminées et le produit a été vérifié."],
+              scenario === "essais"
+                ? "Livraison 1 (v1.0.0) : validez-vous le produit ?"
+                : scenario === "version"
+                  ? "Livraison 1 : quel nom de version poser sur le code livré ?"
+                  : scenario === "refusee"
+                    ? "La vérification finale a refusé le produit : l'essayer ou le corriger d'abord ?"
+                    : "La vérification finale du produit n'a pas abouti : que faire ?",
+            contexte: ["Les 5 sessions du plan sont terminées."],
             question: "Votre décision sur la livraison",
             options: [],
             recommandation: "",

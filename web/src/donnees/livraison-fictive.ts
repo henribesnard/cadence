@@ -21,6 +21,9 @@ import { refusNomVersion } from "@/lib/livraison";
 export const SCENARIOS_LIVRAISON = [
   "termine",
   "version",
+  "refusee",
+  "correction",
+  "echec",
   "essais",
   "iteration",
   "cloture",
@@ -132,6 +135,32 @@ const RESERVE: Retour = {
   envoye_le: null,
 };
 
+/** Refus de la vérification finale : ce que le porteur lit avant de choisir. */
+const DEFAUTS_BLOQUANTS: Retour[] = [
+  {
+    id: "re-perte",
+    nature: "DEFAUT",
+    origine: "RECETTE_FINALE",
+    titre: "Exporter vers le fichier du carnet efface toutes les notes",
+    description:
+      "Étapes : uv run carnet exporter carnet.json\nObtenu : « Export terminé », toutes les notes ont disparu\nGravité : bloquant",
+    attendu: "La commande refuse et les notes restent intactes.",
+    point: null,
+    envoye_le: null,
+  },
+  {
+    id: "re-critere",
+    nature: "DEFAUT",
+    origine: "RECETTE_FINALE",
+    titre: "Critère C2 non atteint",
+    description:
+      "Étapes : contrôle du critère par la vérification finale\nObtenu : 20 ajouts lancés ensemble ne laissent que 7 notes\nGravité : bloquant",
+    attendu: "Le critère C2 est atteint.",
+    point: null,
+    envoye_le: null,
+  },
+];
+
 const RETOURS: Retour[] = [
   {
     id: "re-export",
@@ -177,12 +206,16 @@ const PASSE: Passe = {
 
 function livraison(scenario: ScenarioLivraison): Livraison | null {
   if (scenario === "termine") return null;
-  const taguee = scenario !== "version";
+  const refusee = scenario === "refusee" || scenario === "correction";
+  const taguee = scenario === "essais" || scenario === "iteration" || scenario === "cloture";
   return {
     numero: 1,
     etat: (
       {
         version: "TAG_A_CHOISIR",
+        refusee: "TAG_A_CHOISIR",
+        correction: "EN_ITERATION",
+        echec: "RECETTE_FINALE",
         essais: "EN_ESSAI",
         iteration: "EN_ITERATION",
         cloture: "CLOTUREE",
@@ -195,24 +228,37 @@ function livraison(scenario: ScenarioLivraison): Livraison | null {
     tag_pose_par: taguee ? "humain:porteur" : null,
     cree_le: ilYA(60 * 4),
     terminee_le: scenario === "cloture" ? ilYA(20) : null,
-    message: null,
-    escalade_id: scenario === "version" || scenario === "essais" ? "es-livraison" : null,
+    message: scenario === "echec" ? "Le quota de l'abonnement est épuisé." : null,
+    escalade_id: ["version", "refusee", "echec", "essais"].includes(scenario)
+      ? "es-livraison"
+      : null,
     valide_par: scenario === "cloture" ? "humain:porteur" : null,
-    rapport: RAPPORT,
-    guide: GUIDE,
-    essais:
-      scenario === "version"
-        ? {}
-        : scenario === "cloture"
-          ? Object.fromEntries(GUIDE.map((p) => [p.code, "CONFORME" as const]))
-          : { T1: "CONFORME", T2: "CONFORME", T4: "DEFAUT" },
+    rapport:
+      scenario === "echec"
+        ? null
+        : refusee
+          ? { ...RAPPORT, recette: { ...RAPPORT.recette, verdict: "REFUSEE" } }
+          : RAPPORT,
+    guide: scenario === "echec" ? [] : GUIDE,
+    essais: !taguee
+      ? {}
+      : scenario === "cloture"
+        ? Object.fromEntries(GUIDE.map((p) => [p.code, "CONFORME" as const]))
+        : { T1: "CONFORME", T2: "CONFORME", T4: "DEFAUT" },
     retours:
-      scenario === "version" || scenario === "cloture"
-        ? [RESERVE]
-        : [RESERVE, ...RETOURS].map((r) => ({
-            ...r,
-            envoye_le: scenario === "iteration" ? ilYA(12) : null,
-          })),
+      scenario === "echec"
+        ? []
+        : refusee
+          ? DEFAUTS_BLOQUANTS.map((r) => ({
+              ...r,
+              envoye_le: scenario === "correction" ? ilYA(12) : null,
+            }))
+          : scenario === "version" || scenario === "cloture"
+            ? [RESERVE]
+            : [RESERVE, ...RETOURS].map((r) => ({
+                ...r,
+                envoye_le: scenario === "iteration" ? ilYA(12) : null,
+              })),
   };
 }
 

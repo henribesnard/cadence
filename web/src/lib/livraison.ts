@@ -29,7 +29,7 @@ const SITUATIONS: Partial<Record<EtatLivraison, Situation>> = {
   },
   EN_ESSAI: { libelle: "Livré, à vous d'essayer", ton: "alerte", vivant: false, lancements: false },
   EN_ITERATION: {
-    libelle: "Retours en préparation",
+    libelle: "Itération en préparation",
     ton: "actif",
     vivant: true,
     lancements: true,
@@ -38,7 +38,10 @@ const SITUATIONS: Partial<Record<EtatLivraison, Situation>> = {
 
 /** Où en est le projet, d'un coup d'œil : un plan exécuté n'est jamais « en cours ». */
 export function situationProjet(
-  p: Pick<Projet, "etat" | "marche" | "plan_execute" | "cloture_etat">,
+  p: Pick<
+    Projet,
+    "etat" | "marche" | "plan_execute" | "cloture_etat" | "cloture_question" | "cloture_refusee"
+  >,
 ): Situation {
   if (p.etat === "CLOTURE") {
     return { libelle: "Clôturé", ton: "succes", vivant: false, lancements: false };
@@ -51,6 +54,22 @@ export function situationProjet(
   }
   if (!p.plan_execute) {
     return { libelle: "En cours", ton: "succes", vivant: true, lancements: true };
+  }
+  if (p.cloture_etat === "RECETTE_FINALE" && p.cloture_question) {
+    return {
+      libelle: "Vérification finale interrompue",
+      ton: "alerte",
+      vivant: false,
+      lancements: false,
+    };
+  }
+  if (p.cloture_etat === "TAG_A_CHOISIR" && p.cloture_refusee) {
+    return {
+      libelle: "Défauts trouvés, à vous de choisir",
+      ton: "alerte",
+      vivant: false,
+      lancements: false,
+    };
   }
   return (
     (p.cloture_etat === null ? undefined : SITUATIONS[p.cloture_etat]) ?? {
@@ -70,25 +89,47 @@ export function phraseVerification(l: Pick<Livraison, "rapport">): string {
     case "VALIDEE_AVEC_RESERVES":
       return "Le produit est vérifié, avec des réserves.";
     case "REFUSEE":
-      return "La vérification finale a relevé des défauts, qui ne sont pas corrigés.";
+      return "La vérification finale a refusé le produit : ses défauts ne sont pas corrigés.";
     default:
       return "Le produit complet n'a pas été vérifié.";
   }
 }
 
+export interface EtapeLivraison {
+  libelle: string;
+  /** « sautée » : dépassée sans avoir eu lieu ; jamais présentée comme faite. */
+  statut: "faite" | "sautee" | "active" | "a_venir";
+}
+
+/** Des retours envoyés viennent-ils du porteur, ou seulement de la vérification finale ? */
+export function retoursDuPorteur(l: Pick<Livraison, "retours">): boolean {
+  return l.retours.some((r) => r.origine === "PORTEUR");
+}
+
 /** Les quatre étapes du parcours, telles qu'elles se sont passées pour cette livraison. */
-export function etapesLivraison(l: Pick<Livraison, "etat" | "tag">): string[] {
-  const iteration = l.etat === "EN_ITERATION";
-  return [
-    "Vérification finale",
-    l.tag !== null ? `Version ${l.tag}` : iteration ? "Sans nom de version" : "Nom de version",
-    "Vos essais",
-    iteration ? "Retours en préparation" : "Validation",
+export function etapesLivraison(
+  l: Pick<Livraison, "etat" | "tag" | "essais" | "retours" | "rapport">,
+): EtapeLivraison[] {
+  const rang = etapeCourante(l);
+  const verifiee = (l.rapport?.recette.verdict ?? null) !== null;
+  const essayee =
+    Object.values(l.essais).some((r) => r !== "NON_TESTE") ||
+    (l.tag !== null && retoursDuPorteur(l));
+  const etapes: [fait: string, saute: string, eu_lieu: boolean][] = [
+    ["Vérification finale", "Sans vérification finale", verifiee],
+    [l.tag === null ? "Nom de version" : `Version ${l.tag}`, "Sans nom de version", l.tag !== null],
+    ["Vos essais", "Sans essai noté", essayee],
+    [l.etat === "EN_ITERATION" ? "Itération en préparation" : "Validation", "", true],
   ];
+  return etapes.map(([fait, saute, euLieu], i) => {
+    if (i > rang) return { libelle: fait, statut: "a_venir" };
+    if (i === rang) return { libelle: fait, statut: "active" };
+    return euLieu ? { libelle: fait, statut: "faite" } : { libelle: saute, statut: "sautee" };
+  });
 }
 
 /** Rang de l'étape en cours (0 à 3) ; 4 quand tout est fait. */
-export function etapeCourante(l: Pick<Livraison, "etat" | "tag">): number {
+export function etapeCourante(l: Pick<Livraison, "etat">): number {
   switch (l.etat) {
     case "RECETTE_FINALE":
       return 0;

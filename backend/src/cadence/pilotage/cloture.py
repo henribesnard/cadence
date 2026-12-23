@@ -57,11 +57,11 @@ with workflow.unsafe.imports_passed_through():
         id_recapitulatif_cloture,
     )
     from cadence.pilotage.types import (
-        ACTEUR_ORCHESTRATEUR,
         BilanRecetteFinale,
         ChangementCloture,
         ChoixModele,
         ClotureOuverte,
+        CommentaireLivraison,
         ContexteChoix,
         DecisionConsignee,
         DemandeSelection,
@@ -109,6 +109,7 @@ class ClotureWorkflow:
         """Dernier signal de pause ou d'arrêt ; `None` : l'état lu en base à l'ouverture."""
         self._tag_propose = ""
         self._verdict: str | None = None
+        self._defauts: tuple[str, ...] = ()
         self._tag: str | None = None
         self._refus: str | None = None
         """Pourquoi la dernière réponse n'a pas eu d'effet, montré avec la question rouverte."""
@@ -237,11 +238,9 @@ class ClotureWorkflow:
         )
         self._tag_propose = etabli.tag_propose
         self._verdict = bilan.verdict
-        await self._activite("publier_livraison", self._ref())
-        if bilan.verdict == Verdict.REFUSEE.value and etabli.retours:
-            # Étape 6 : les défauts bloquants deviennent des sessions de correction ; le
-            # porteur approuve leur plan comme tout autre.
-            await self._iterer(ACTEUR_ORCHESTRATEUR)
+        self._defauts = etabli.defauts
+        # Même refusé par la vérification finale, le produit attend le choix du porteur : rien
+        # n'est écrit sur `main` ni planifié avant sa réponse.
         while True:
             etat = await (self._choisir_tag() if self._tag is None else self._valider())
             if etat is not None:
@@ -377,14 +376,19 @@ class ClotureWorkflow:
     async def _choisir_tag(self) -> EtatCloture | None:
         ouverte = self._ouverte
         assert ouverte is not None  # noqa: S101 (ouverte au début de `_derouler`)
-        options = options_tag(self._tag_propose, ouverte.commit)
+        refusee = self._verdict == Verdict.REFUSEE.value
+        options = options_tag(self._tag_propose, ouverte.commit, refusee)
         decision = await self._demander(
             EtatCloture.TAG_A_CHOISIR,
             CategorieEscalade.LIVRAISON,
-            f"Quel nom donner à la livraison {ouverte.numero} du projet ?",
+            "La vérification finale a refusé le produit : l'essayer ou le corriger d'abord ?"
+            if refusee
+            else f"Quel nom donner à la livraison {ouverte.numero} du projet ?",
             f"Le plan est entièrement exécuté. {phrase_verification(self._verdict)} "
-            f"Le tag marquera le commit {ouverte.commit[:7]} ; vous essayerez le produit ensuite.",
-            "Aucun tag n'est posé sans votre accord.",
+            + (f"Défauts relevés : {' ; '.join(self._defauts)}. " if refusee else "")
+            + f"Le tag marquera le commit {ouverte.commit[:7]} ; "
+            "vous essayerez le produit ensuite.",
+            "Aucun tag n'est posé et aucune correction n'est lancée sans votre accord.",
             options,
             options[0],
         )
@@ -393,7 +397,8 @@ class ClotureWorkflow:
             await self._changer(EtatCloture.REMPLACEE, "cloture.remplacee")
             return EtatCloture.REMPLACEE
         if retenu is Choix.RETOURS:
-            await self._iterer(decision.auteur, commentaire_de(decision.texte, options))
+            await self._noter(decision, options)
+            await self._iterer(decision.auteur)
         elif retenu in (Choix.TAG, Choix.AUTRE_TAG):
             nom = (
                 self._tag_propose
@@ -401,6 +406,8 @@ class ClotureWorkflow:
                 else commentaire_de(decision.texte, options)
             )
             self._occupe = True
+            if retenu is Choix.TAG:
+                await self._noter(decision, options)
             self._refus = await self._activite(
                 "poser_tag",
                 DemandeTag(self._ref(), nom, decision.auteur),
@@ -427,6 +434,7 @@ class ClotureWorkflow:
         )
         retenu = choix_retenu(decision.texte)
         if retenu is Choix.VALIDER:
+            await self._noter(decision, OPTIONS_VALIDATION_LIVRAISON)
             self._refus = await self._activite(
                 "refus_validation",
                 self._ref(),
@@ -441,9 +449,8 @@ class ClotureWorkflow:
                 )
                 return EtatCloture.CLOTUREE
         elif retenu is Choix.RETOURS:
-            await self._iterer(
-                decision.auteur, commentaire_de(decision.texte, OPTIONS_VALIDATION_LIVRAISON)
-            )
+            await self._noter(decision, OPTIONS_VALIDATION_LIVRAISON)
+            await self._iterer(decision.auteur)
         else:
             self._refus = self._sans_option(decision)
         return None
@@ -457,18 +464,27 @@ class ClotureWorkflow:
 
     # --- Itération ----------------------------------------------------------------------------
 
-    async def _iterer(self, auteur: str, commentaire: str = "") -> None:
+    async def _noter(self, decision: DecisionConsignee, options: Sequence[str]) -> None:
+        """Le commentaire joint à une réponse devient toujours un retour du porteur."""
+        commentaire = commentaire_de(decision.texte, options)
+        if commentaire:
+            await self._activite(
+                "noter_commentaire", CommentaireLivraison(self._ref(), decision.auteur, commentaire)
+            )
+
+    async def _iterer(self, auteur: str) -> None:
         """Retours écrits dans la spécification puis planification différentielle. Ne rend la
         main que si rien n'est envoyé ou si le plan n'est pas retenu : un plan approuvé met fin
         à la clôture (`run`)."""
         self._occupe = True
         envoi: RetoursEnvoyes = await self._activite(
-            "envoyer_retours", EnvoiRetours(self._ref(), auteur, commentaire), RetoursEnvoyes
+            "envoyer_retours", EnvoiRetours(self._ref(), auteur), RetoursEnvoyes
         )
         if envoi.nombre == 0:
             self._occupe = False
             self._refus = MOTIF_AUCUN_RETOUR
             return
+        await self._activite("publier_livraison", self._ref())
         self._rejetee = False
         await self._changer(EtatCloture.EN_ITERATION, "cloture.iteration", acteur=auteur)
         handle = await self._planifier(envoi.version)

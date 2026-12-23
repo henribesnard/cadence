@@ -104,6 +104,8 @@ describe("conversion des réponses de l'API", () => {
         escalades_ouvertes: 1,
         sessions_par_etat: {},
         plan_execute: false,
+        cloture_question: false,
+        cloture_refusee: false,
       },
       {
         budget_total_eur: "300.00",

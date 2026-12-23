@@ -1955,6 +1955,18 @@ export interface components {
             | "REMPLACEE"
           )
         | null;
+      /**
+       * Cloture Question
+       * @description La livraison attend une réponse du porteur.
+       * @default false
+       */
+      cloture_question: boolean;
+      /**
+       * Cloture Refusee
+       * @description La vérification finale de cette livraison a refusé le produit.
+       * @default false
+       */
+      cloture_refusee: boolean;
       /** Cout Total Eur */
       cout_total_eur: string;
       /**
@@ -2022,6 +2034,18 @@ export interface components {
             | "REMPLACEE"
           )
         | null;
+      /**
+       * Cloture Question
+       * @description La livraison attend une réponse du porteur.
+       * @default false
+       */
+      cloture_question: boolean;
+      /**
+       * Cloture Refusee
+       * @description La vérification finale de cette livraison a refusé le produit.
+       * @default false
+       */
+      cloture_refusee: boolean;
       /**
        * Cree Le
        * Format: date-time

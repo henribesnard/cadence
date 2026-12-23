@@ -17,9 +17,29 @@ const EXECUTE = {
   marche: "EN_COURS",
   plan_execute: true,
   cloture_etat: null,
+  cloture_question: false,
+  cloture_refusee: false,
 } as const;
 
 describe("situation d'un projet", () => {
+  it("une réponse attendue se voit : vérification interrompue ou refusée (D1, D4)", () => {
+    const interrompue = situationProjet({
+      ...EXECUTE,
+      cloture_etat: "RECETTE_FINALE",
+      cloture_question: true,
+    });
+    expect(interrompue).toMatchObject({
+      libelle: "Vérification finale interrompue",
+      vivant: false,
+    });
+    const refusee = situationProjet({
+      ...EXECUTE,
+      cloture_etat: "TAG_A_CHOISIR",
+      cloture_question: true,
+      cloture_refusee: true,
+    });
+    expect(refusee.libelle).toBe("Défauts trouvés, à vous de choisir");
+  });
   it("un plan exécuté n'est jamais « en cours » et ne propose aucun lancement", () => {
     for (const cloture_etat of [null, "TAG_A_CHOISIR", "EN_ESSAI", "REMPLACEE"] as const) {
       const s = situationProjet({ ...EXECUTE, cloture_etat });
@@ -116,16 +136,46 @@ describe("vérification finale", () => {
 describe("étapes", () => {
   it("suivent l'état de la livraison", () => {
     const rangs = ["RECETTE_FINALE", "TAG_A_CHOISIR", "EN_ESSAI", "EN_ITERATION", "CLOTUREE"].map(
-      (etat) => etapeCourante({ etat: etat as "EN_ESSAI", tag: null }),
+      (etat) => etapeCourante({ etat: etat as "EN_ESSAI" }),
     );
     expect(rangs).toEqual([0, 1, 2, 3, 4]);
   });
-  it("disent la version posée, ou qu'aucune ne l'a été", () => {
-    expect(etapesLivraison({ etat: "EN_ESSAI", tag: "v1.0.0" })[1]).toBe("Version v1.0.0");
-    expect(etapesLivraison({ etat: "EN_ITERATION", tag: null }).slice(1)).toEqual([
-      "Sans nom de version",
-      "Vos essais",
-      "Retours en préparation",
+  const base = {
+    etat: "EN_ITERATION",
+    tag: null,
+    essais: {},
+    retours: [],
+    rapport: null,
+  } as unknown as Livraison;
+  const recette = (verdict: string) =>
+    ({ recette: { verdict } }) as unknown as NonNullable<Livraison["rapport"]>;
+  const retour = (origine: string) => ({ origine }) as unknown as Livraison["retours"][number];
+
+  it("une étape qui n'a pas eu lieu n'est jamais dite faite (recette n° 1, D1)", () => {
+    const sansChoix = { ...base, rapport: recette("REFUSEE"), retours: [retour("RECETTE_FINALE")] };
+    expect(etapesLivraison(sansChoix)).toEqual([
+      { libelle: "Vérification finale", statut: "faite" },
+      { libelle: "Sans nom de version", statut: "sautee" },
+      { libelle: "Sans essai noté", statut: "sautee" },
+      { libelle: "Itération en préparation", statut: "active" },
     ]);
+    expect(etapesLivraison(base)[0]).toEqual({
+      libelle: "Sans vérification finale",
+      statut: "sautee",
+    });
+  });
+  it("les essais comptent dès qu'un point est noté, ou qu'un retour suit le tag", () => {
+    const essais = (l: Partial<Livraison>) => etapesLivraison({ ...base, ...l })[2]?.statut;
+    expect(essais({ tag: "v1.0.0" })).toBe("sautee");
+    expect(essais({ tag: "v1.0.0", essais: { T1: "NON_TESTE" } })).toBe("sautee");
+    expect(essais({ tag: "v1.0.0", essais: { T1: "CONFORME" } })).toBe("faite");
+    expect(essais({ tag: "v1.0.0", retours: [retour("PORTEUR")] })).toBe("faite");
+    expect(essais({ tag: "v1.0.0", retours: [retour("RECETTE_FINALE")] })).toBe("sautee");
+  });
+  it("disent la version posée", () => {
+    expect(etapesLivraison({ ...base, etat: "EN_ESSAI", tag: "v1.0.0" })[1]).toEqual({
+      libelle: "Version v1.0.0",
+      statut: "faite",
+    });
   });
 });

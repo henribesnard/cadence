@@ -2546,6 +2546,18 @@
             "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
             "title": "Cloture Etat"
           },
+          "cloture_question": {
+            "default": false,
+            "description": "La livraison attend une réponse du porteur.",
+            "title": "Cloture Question",
+            "type": "boolean"
+          },
+          "cloture_refusee": {
+            "default": false,
+            "description": "La vérification finale de cette livraison a refusé le produit.",
+            "title": "Cloture Refusee",
+            "type": "boolean"
+          },
           "cout_total_eur": {
             "title": "Cout Total Eur",
             "type": "string"
@@ -2667,6 +2679,18 @@
             ],
             "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
             "title": "Cloture Etat"
+          },
+          "cloture_question": {
+            "default": false,
+            "description": "La livraison attend une réponse du porteur.",
+            "title": "Cloture Question",
+            "type": "boolean"
+          },
+          "cloture_refusee": {
+            "default": false,
+            "description": "La vérification finale de cette livraison a refusé le produit.",
+            "title": "Cloture Refusee",
+            "type": "boolean"
           },
           "cree_le": {
             "format": "date-time",

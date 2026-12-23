@@ -77,6 +77,8 @@ export function versProjet(
     specification: detail.specification ? versSpecification(detail.specification) : null,
     plan_execute: detail.plan_execute,
     cloture_etat: detail.cloture_etat ?? null,
+    cloture_question: detail.cloture_question,
+    cloture_refusee: detail.cloture_refusee,
   };
 }
 

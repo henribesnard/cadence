@@ -153,7 +153,7 @@ def phrase_verification(verdict: str | None) -> str:
         case "VALIDEE_AVEC_RESERVES":
             return "Le produit a été vérifié dans son ensemble, avec des réserves."
         case "REFUSEE":
-            return "La vérification finale a relevé des défauts, qui ne sont pas corrigés."
+            return "La vérification finale a refusé le produit : ses défauts ne sont pas corrigés."
         case _:
             return "Le produit n'a pas été vérifié dans son ensemble."
 
@@ -163,15 +163,21 @@ def phrase_verification(verdict: str | None) -> str:
 OPTION_POSER = "Poser le tag"
 OPTION_AUTRE_NOM = "Poser un autre nom de tag"
 OPTION_RETOURS = "Envoyer mes retours"
+OPTION_CORRIGER = "Corriger d'abord"
 OPTION_ACTUALISER = "Repartir du code actuel de main"
 OPTION_VALIDER = "Valider la livraison"
 
 
-def options_tag(nom: str, commit: str) -> tuple[str, ...]:
+def options_tag(nom: str, commit: str, refusee: bool = False) -> tuple[str, ...]:
+    """`refusee` : la vérification finale a refusé le produit ; le porteur choisit d'essayer
+    cette version ou de faire corriger d'abord."""
     return (
-        f"{OPTION_POSER} {nom} sur le commit livré {commit[:7]}",
+        f"{OPTION_POSER} {nom} sur le commit livré {commit[:7]}"
+        + (" et essayer : vous enverrez tous les retours ensemble" if refusee else ""),
         f"{OPTION_AUTRE_NOM} (écrivez-le en commentaire, par exemple v1.0.0)",
-        f"{OPTION_RETOURS} sans poser de tag : une itération commence",
+        f"{OPTION_CORRIGER} : un plan de correction vous est proposé, aucun tag n'est posé"
+        if refusee
+        else f"{OPTION_RETOURS} sans poser de tag : une itération commence",
         f"{OPTION_ACTUALISER} : la vérification finale recommence",
     )
 
@@ -203,6 +209,7 @@ _CHOIX: tuple[tuple[str, Choix], ...] = (
     (OPTION_AUTRE_NOM, Choix.AUTRE_TAG),
     (OPTION_POSER, Choix.TAG),
     (OPTION_RETOURS, Choix.RETOURS),
+    (OPTION_CORRIGER, Choix.RETOURS),
     (OPTION_ACTUALISER, Choix.ACTUALISER),
     (OPTION_VALIDER, Choix.VALIDER),
     (OPTION_RELANCER_RECETTE, Choix.RELANCER_RECETTE),
@@ -361,15 +368,19 @@ def rendre_retours(numero: int, version: str | None, commit: str, retours: Seque
     lignes = [
         f"# Retours sur la {livraison}",
         "",
-        f"Retours constatés sur le commit `{commit[:7]}`, à traiter par de nouvelles sessions. "
-        "Ils complètent la spécification et priment sur elle en cas d'écart.",
+        f"Constatés sur le commit `{commit[:7]}`, à traiter par de nouvelles sessions.",
+        "",
+        "- Origine « porteur » : demande du porteur, qui complète la spécification et prime sur "
+        "elle en cas d'écart.",
+        "- Origine « vérification finale » : constat d'un agent, transmis avec l'accord du "
+        "porteur. Il signale un écart à la spécification et ne la modifie pas.",
         "",
     ]
     for rang, r in enumerate(retours, start=1):
         lignes += [f"## Retour {rang} — {_une_ligne(r.titre)}", ""]
         lignes.append(f"- Nature : {_LIBELLE_NATURE[r.nature]}")
-        if r.origine is OrigineRetour.RECETTE_FINALE:
-            lignes.append("- Origine : vérification finale de Cadence")
+        du_porteur = r.origine is OrigineRetour.PORTEUR
+        lignes.append(f"- Origine : {'porteur' if du_porteur else 'vérification finale'}")
         if r.point:
             lignes.append(f"- Point du guide de test : {r.point}")
         if r.attendu.strip():
@@ -387,6 +398,17 @@ def retour_du_defaut(defaut: DefautConstate) -> Retour:
         f"Étapes : {defaut.etapes}\nObtenu : {defaut.obtenu}\nGravité : {defaut.gravite}",
         defaut.attendu,
         origine=OrigineRetour.RECETTE_FINALE,
+    )
+
+
+def defaut_du_critere(code: str, preuve: str) -> DefautConstate:
+    """Critère bloquant non atteint : la raison d'un refus est un défaut comme un autre."""
+    return DefautConstate(
+        titre=f"Critère {code} non atteint",
+        etapes="contrôle du critère par la vérification finale",
+        attendu=f"Le critère {code} est atteint.",
+        obtenu=preuve,
+        gravite="bloquant",
     )
 
 
@@ -409,6 +431,7 @@ __all__ = [
     "choix_retenu",
     "commentaire_de",
     "completer_guide",
+    "defaut_du_critere",
     "fichier_retours",
     "lettre_de",
     "lire_version",

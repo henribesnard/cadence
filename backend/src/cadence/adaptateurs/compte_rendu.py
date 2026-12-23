@@ -31,7 +31,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from cadence.adaptateurs.interface import BesoinHumain, CompteRendu, EssaiHorsChecklist
-from cadence.domaine.cloture import DefautConstate, PointGuide
+from cadence.domaine.cloture import DefautConstate, PointGuide, defaut_du_critere
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
 from cadence.notifications.masquage import masquer
 
@@ -394,6 +394,11 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
             DefautConstate(d.titre, d.etapes, d.attendu, d.obtenu, d.gravite)
             for d in cr.defauts
             if cr.type_passe == "recette_finale"
+        )
+        + tuple(
+            defaut_du_critere(c.code, c.preuve)
+            for c in cr.criteres
+            if cr.type_passe == "recette_finale" and c.bloquant and not c.atteint
         ),
         guide=tuple(
             PointGuide(

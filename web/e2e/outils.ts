@@ -38,6 +38,9 @@ export const ECRANS = [
   { id: "18-livraison-essais", chemin: "/livraison?scenario=essais", titre: "Livraison" },
   { id: "19-livraison-iteration", chemin: "/livraison?scenario=iteration", titre: "Livraison" },
   { id: "20-livraison-cloturee", chemin: "/livraison?scenario=cloture", titre: "Livraison" },
+  { id: "21-livraison-refusee", chemin: "/livraison?scenario=refusee", titre: "Livraison" },
+  { id: "22-livraison-correction", chemin: "/livraison?scenario=correction", titre: "Livraison" },
+  { id: "23-livraison-interrompue", chemin: "/livraison?scenario=echec", titre: "Livraison" },
 ] as const;
 
 export function url(chemin: string, parametres = "latence=0"): string {

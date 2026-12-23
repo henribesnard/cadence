@@ -999,8 +999,8 @@ class EtablissementRapport:
 @dataclass(frozen=True)
 class RapportEtabli:
     tag_propose: str
-    retours: int
-    """Retours enregistrés depuis les défauts de la recette finale."""
+    defauts: tuple[str, ...] = ()
+    """Titres des défauts de la recette finale, enregistrés comme retours."""
 
 
 @dataclass(frozen=True)
@@ -1029,8 +1029,15 @@ class ChangementCloture:
 class EnvoiRetours:
     ref: RefCloture
     auteur: str
-    commentaire: str = ""
-    """Texte de la réponse : il devient un retour si aucun n'est enregistré."""
+
+
+@dataclass(frozen=True)
+class CommentaireLivraison:
+    """Commentaire joint à une réponse du porteur : `ref.evenement_id` identifie le retour."""
+
+    ref: RefCloture
+    auteur: str
+    texte: str
 
 
 @dataclass(frozen=True)

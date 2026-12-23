@@ -5,6 +5,7 @@
  * L'écran n'applique rien lui-même : chaque décision répond à la question ouverte par Cadence,
  * qui la recontrôle ; l'état affiché est toujours celui du serveur.
  */
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   CircleCheck,
@@ -51,11 +52,13 @@ import { messageDErreur } from "@/donnees/erreurs";
 import {
   useActionLivraison,
   useAgents,
+  DECISION_LIVRAISON,
   useDeciderLivraison,
   useLivraison,
   useProjet,
 } from "@/donnees/requetes";
 import type {
+  ChoixLivraison,
   EtatLivraison,
   Livraison,
   LivraisonResumee,
@@ -72,11 +75,12 @@ import {
   bilanEssais,
   refusNomVersion,
   phraseVerification,
+  retoursDuPorteur,
   RETOUR_VIDE,
   type BilanEssais,
 } from "@/lib/livraison";
 
-type Decision = ReturnType<typeof useDeciderLivraison>;
+type Decider = (choix: ChoixLivraison, tag?: string) => void;
 
 function LienCommit({ projet, sha }: { projet: Projet; sha: string }) {
   return (
@@ -156,6 +160,7 @@ function EnvoyerRetours({
   duPorteur,
   principal,
   sansTag,
+  refusee = false,
   bloque,
   onEnvoyer,
 }: {
@@ -164,6 +169,8 @@ function EnvoyerRetours({
   duPorteur: boolean;
   principal: boolean;
   sansTag: boolean;
+  /** La vérification finale a refusé le produit : le choix est « Corriger d'abord ». */
+  refusee?: boolean;
   bloque: boolean;
   onEnvoyer: () => void;
 }) {
@@ -172,7 +179,12 @@ function EnvoyerRetours({
       bouton={
         <Button type="button" variant={principal ? "default" : "outline"} disabled={bloque}>
           <Send aria-hidden="true" />
-          {duPorteur ? "Envoyer mes retours" : "Faire corriger les réserves"} ({nombre})
+          {refusee
+            ? "Corriger d'abord"
+            : duPorteur
+              ? "Envoyer mes retours"
+              : "Faire corriger les réserves"}{" "}
+          ({nombre})
         </Button>
       }
       titre={`Envoyer ${pluriel(nombre, "retour")} ?`}
@@ -206,6 +218,8 @@ function EtapeVersion({
   const [nom, setNom] = useState(livraison.tag_propose ?? "");
   const [tente, setTente] = useState(false);
   const refus = tente ? refusNomVersion(nom.trim()) : null;
+  const refusee = livraison.rapport?.recette.verdict === "REFUSEE";
+  const defauts = refusee ? livraison.retours.filter((r) => r.origine === "RECETTE_FINALE") : [];
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
     setTente(true);
@@ -213,7 +227,13 @@ function EtapeVersion({
   };
   return (
     <CarteEtape
-      titre="Choisissez le nom de la version"
+      titre={
+        refusee
+          ? defauts.length > 0
+            ? `La vérification finale a trouvé ${pluriel(defauts.length, "défaut")}`
+            : "La vérification finale a refusé le produit"
+          : "Choisissez le nom de la version"
+      }
       attendu
       pied={
         <>
@@ -223,6 +243,7 @@ function EtapeVersion({
               duPorteur={bilan.duPorteur > 0}
               principal={false}
               sansTag
+              refusee={refusee}
               bloque={bloque}
               onEnvoyer={() => {
                 decider("RETOURS");
@@ -246,11 +267,40 @@ function EtapeVersion({
         </>
       }
     >
-      <p>
-        {phraseVerification(livraison)} Cadence va marquer ce code (commit{" "}
-        <LienCommit projet={projet} sha={livraison.commit_sha} />) d'un nom de version (un tag) pour
-        que vous essayiez exactement celui-là. Ce n'est pas encore votre validation.
-      </p>
+      {refusee ? (
+        <>
+          <ul aria-label="Défauts trouvés" className="space-y-2">
+            {defauts.map((d) => (
+              <li key={d.id} className="rounded-lg border bg-card p-3">
+                <p className="font-medium break-words">{d.titre}</p>
+                <p className="mt-1 break-words whitespace-pre-line text-muted-foreground">
+                  {d.description}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p>Rien n'est lancé ni écrit dans le dépôt avant votre choix :</p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              <strong className="font-semibold">Poser le tag et essayer</strong> : Cadence marque ce
+              code (commit <LienCommit projet={projet} sha={livraison.commit_sha} />) d'un nom de
+              version. Vous l'essayez avec le guide, ajoutez vos retours, puis envoyez le tout
+              ensemble.
+            </li>
+            <li>
+              <strong className="font-semibold">Corriger d'abord</strong> : Cadence prépare un plan
+              pour ces défauts, que vous approuverez. Aucun tag n'est posé ; vous essayerez la
+              version corrigée.
+            </li>
+          </ul>
+        </>
+      ) : (
+        <p>
+          {phraseVerification(livraison)} Cadence va marquer ce code (commit{" "}
+          <LienCommit projet={projet} sha={livraison.commit_sha} />) d'un nom de version (un tag)
+          pour que vous essayiez exactement celui-là. Ce n'est pas encore votre validation.
+        </p>
+      )}
       <form onSubmit={envoyer} noValidate className="flex flex-wrap items-end gap-2 pt-1">
         <div className="w-full space-y-1.5 sm:w-56">
           <Label htmlFor={id}>Nom de version</Label>
@@ -270,6 +320,7 @@ function EtapeVersion({
         <Button type="submit" disabled={bloque} className="w-full sm:w-auto">
           <Tag aria-hidden="true" />
           Poser le tag {nom.trim()}
+          {refusee ? " et essayer" : ""}
         </Button>
         <p
           id={`${id}-aide`}
@@ -425,10 +476,15 @@ function EtapeVerification({
   );
 }
 
-function EtapeIteration() {
+function EtapeIteration({ livraison }: { livraison: Livraison }) {
+  const duPorteur = retoursDuPorteur(livraison);
   return (
     <CarteEtape
-      titre="Vos retours sont en préparation"
+      titre={
+        duPorteur
+          ? "Vos retours sont en préparation"
+          : "La correction des défauts trouvés est en préparation"
+      }
       pied={
         <Button asChild>
           <Link to="/plan/approbation">
@@ -439,9 +495,15 @@ function EtapeIteration() {
       }
     >
       <p>
-        Cadence prépare les sessions qui traiteront vos retours. Vous approuverez ce plan avant tout
-        lancement ; les sessions déjà terminées ne changent pas. Une fois ce plan exécuté, une
-        nouvelle livraison vous sera proposée.
+        Cadence prépare les sessions qui traiteront{" "}
+        {duPorteur ? "vos retours" : "les défauts relevés par la vérification finale"}. Vous
+        approuverez ce plan avant tout lancement ; les sessions déjà terminées ne changent pas. Une
+        fois ce plan exécuté, une nouvelle livraison vous sera proposée.
+      </p>
+      <p className="text-muted-foreground">
+        Vous avez changé d'avis ? Rejetez ce plan quand il vous est proposé : vous reviendrez{" "}
+        {livraison.tag === null ? "au choix du nom de version" : "à vos essais"}, avec les mêmes
+        retours, de nouveau modifiables.
       </p>
     </CarteEtape>
   );
@@ -611,7 +673,7 @@ const ISSUES: Record<EtatLivraison, string> = {
   RECETTE_FINALE: "En vérification",
   TAG_A_CHOISIR: "Version à choisir",
   EN_ESSAI: "En essai",
-  EN_ITERATION: "Retours en préparation",
+  EN_ITERATION: "Itération en préparation",
   CLOTUREE: "Validée",
   ITEREE: "Retours traités ensuite",
   REMPLACEE: "Reprise sur un code plus récent",
@@ -648,15 +710,8 @@ function etapeEnCours(
   l: Livraison,
   bilan: BilanEssais,
   bloque: boolean,
-  decision: Decision,
+  decider: Decider,
 ): ReactNode {
-  const decider = (choix: Parameters<Decision["mutate"]>[0]["choix"], tag?: string) => {
-    decision.mutate({
-      choix,
-      question: l.escalade_id ?? "",
-      ...(tag === undefined ? {} : { tag }),
-    });
-  };
   switch (l.etat) {
     case "RECETTE_FINALE":
       return <EtapeVerification livraison={l} bloque={bloque} decider={decider} />;
@@ -674,7 +729,7 @@ function etapeEnCours(
     case "EN_ESSAI":
       return <EtapeEssais livraison={l} bilan={bilan} bloque={bloque} decider={decider} />;
     case "EN_ITERATION":
-      return <EtapeIteration />;
+      return <EtapeIteration livraison={l} />;
     case "CLOTUREE":
       return <EtapeCloture projet={projet} livraison={l} />;
     default:
@@ -713,6 +768,14 @@ function LivraisonOuverte({
   const transmise =
     decision.isSuccess && l.escalade_id !== null && decision.variables.question === l.escalade_id;
   const bloque = decision.isPending || transmise || l.escalade_id === null;
+  const client = useQueryClient();
+  const decider: Decider = (choix, tag) => {
+    // Un double clic arrive avant que les boutons soient désactivés : une seule réponse part.
+    if (l.escalade_id === null || client.isMutating({ mutationKey: DECISION_LIVRAISON }) > 0) {
+      return;
+    }
+    decision.mutate({ choix, question: l.escalade_id, ...(tag === undefined ? {} : { tag }) });
+  };
   // Pendant l'enregistrement, le choix du porteur s'affiche tout de suite.
   const resultatDe = (code: string): ResultatEssai =>
     essai.isPending && essai.variables.point === code
@@ -751,7 +814,7 @@ function LivraisonOuverte({
           <span className="min-w-0 break-words">{l.message}</span>
         </p>
       ) : null}
-      {etapeEnCours(projet, l, bilan, bloque, decision)}
+      {etapeEnCours(projet, l, bilan, bloque, decider)}
       {transmise ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Hourglass aria-hidden="true" className="size-4" />

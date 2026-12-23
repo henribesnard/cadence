@@ -73,6 +73,10 @@ export interface Projet {
   plan_execute: boolean;
   /** Où en est la dernière livraison ; `null` si aucune. */
   cloture_etat: EtatLivraison | null;
+  /** La livraison attend une réponse du porteur. */
+  cloture_question: boolean;
+  /** La vérification finale de cette livraison a refusé le produit. */
+  cloture_refusee: boolean;
 }
 
 /** Décision « Accepter un modèle de niveau inférieur pour tout le projet » (révocable). */

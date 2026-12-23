@@ -50,7 +50,7 @@ import type {
   Retour,
   SaisieRetour,
 } from "@/donnees/types";
-import { etapeCourante, etapesLivraison } from "@/lib/livraison";
+import { etapesLivraison } from "@/lib/livraison";
 import { cn } from "@/lib/utils";
 
 /** Bouton « Copier » d'une commande ; dit qu'elle est copiée. */
@@ -84,15 +84,14 @@ export function Commande({ texte }: { texte: string }) {
 
 /** Les quatre étapes d'une livraison, celle en cours mise en avant. */
 export function EtapesLivraison({ livraison }: { livraison: Livraison }) {
-  const rang = etapeCourante(livraison);
   return (
     <ol
       aria-label="Étapes de la livraison"
       className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4"
     >
-      {etapesLivraison(livraison).map((libelle, i) => {
-        const faite = i < rang;
-        const active = i === rang;
+      {etapesLivraison(livraison).map(({ libelle, statut }, i) => {
+        const faite = statut === "faite";
+        const active = statut === "active";
         return (
           <li
             key={i}
@@ -112,7 +111,7 @@ export function EtapesLivraison({ livraison }: { livraison: Livraison }) {
                   active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
-                {i + 1}
+                {statut === "sautee" ? "–" : i + 1}
               </span>
             )}
             <span
@@ -123,6 +122,7 @@ export function EtapesLivraison({ livraison }: { livraison: Livraison }) {
             >
               {libelle}
               {faite ? <span className="sr-only"> : fait</span> : null}
+              {statut === "sautee" ? <span className="sr-only"> : étape passée</span> : null}
             </span>
           </li>
         );
@@ -552,9 +552,10 @@ const ACCUEIL: Record<EtatLivraison | "AUCUNE", { titre: string; texte: string; 
       action: "Ouvrir le guide de test",
     },
     EN_ITERATION: {
-      titre: "Vos retours sont en préparation",
-      texte: "Cadence prépare les sessions qui les traiteront ; vous approuverez ce plan.",
-      action: "Suivre vos retours",
+      titre: "L'itération est en préparation",
+      texte:
+        "Cadence prépare un plan pour les retours envoyés ; rien ne démarre sans votre accord.",
+      action: "Suivre l'itération",
     },
     CLOTUREE: {
       titre: "Projet clôturé",
@@ -573,9 +574,27 @@ const ACCUEIL: Record<EtatLivraison | "AUCUNE", { titre: string; texte: string; 
     },
   };
 
+const ACCUEIL_INTERROMPUE = {
+  titre: "La vérification finale n'a pas abouti",
+  texte: "Relancez-la, ou continuez sans elle : Cadence attend votre réponse.",
+  action: "Choisir la suite",
+};
+
+const ACCUEIL_REFUSEE = {
+  titre: "La vérification finale a trouvé des défauts",
+  texte: "Essayez cette version, ou faites-la corriger d'abord : à vous de choisir.",
+  action: "Voir les défauts et choisir",
+};
+
+function accueil(p: Projet) {
+  if (p.cloture_etat === "RECETTE_FINALE" && p.cloture_question) return ACCUEIL_INTERROMPUE;
+  if (p.cloture_etat === "TAG_A_CHOISIR" && p.cloture_refusee) return ACCUEIL_REFUSEE;
+  return ACCUEIL[p.cloture_etat ?? "AUCUNE"];
+}
+
 /** Vue d'ensemble d'un plan exécuté : où en est la livraison et ce qu'on attend du porteur. */
 export function CarteLivraison({ projet }: { projet: Projet }) {
-  const { titre, texte, action } = ACCUEIL[projet.cloture_etat ?? "AUCUNE"];
+  const { titre, texte, action } = accueil(projet);
   return (
     <section
       aria-labelledby="titre-livraison"

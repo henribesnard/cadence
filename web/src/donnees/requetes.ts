@@ -331,10 +331,14 @@ export function useActionLivraison<A = void, R = unknown>(
   });
 }
 
+/** Clé de la réponse à une question de livraison : une seule à la fois. */
+export const DECISION_LIVRAISON = ["decision-livraison"] as const;
+
 export function useDeciderLivraison() {
   const client = useQueryClient();
   const { projetId } = useProjetCourant();
   return useMutation({
+    mutationKey: DECISION_LIVRAISON,
     mutationFn: ({ choix, tag }: { choix: ChoixLivraison; tag?: string; question: string }) =>
       api.deciderLivraison(projetId, choix, tag),
     onSettled: async () => {

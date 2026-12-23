@@ -278,8 +278,8 @@ function SectionDifferentiel({ differentiel }: { differentiel: DifferentielPlan 
   return (
     <Section titre="Changements par rapport au plan en vigueur">
       <p className="text-sm text-muted-foreground">
-        La spécification a changé : ce plan remplace le plan approuvé. Les sessions fusionnées ne
-        sont jamais modifiées.
+        La spécification a changé (ou reçu des retours de livraison) : ce plan remplace le plan
+        approuvé. Les sessions fusionnées ne sont jamais modifiées.
       </p>
       {enAttente.length > 0 ? (
         <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte">
@@ -483,7 +483,7 @@ function description(plan: PlanCourant): string {
       return "Le planificateur travaille. Aucune session ne démarre avant votre approbation du plan.";
     case "PROPOSE":
       return plan.differentiel
-        ? "La spécification a changé. Relisez les changements du plan, puis approuvez la PR [PLAN] ou rejetez-la depuis l'escalade."
+        ? "La spécification a changé, ou des retours de livraison sont à traiter. Relisez les changements du plan, puis approuvez la PR [PLAN] ou rejetez-la depuis l'escalade."
         : "Relisez la critique et le plan, puis approuvez la PR [PLAN]. Aucune session ne démarre avant.";
     case "APPROUVE":
       return `Approuvé${plan.approuve_par ? ` par ${plan.approuve_par}` : ""} : les sessions suivent le plan.`;

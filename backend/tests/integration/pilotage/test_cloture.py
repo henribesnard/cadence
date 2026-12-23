@@ -7,6 +7,7 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import Client
@@ -228,14 +229,27 @@ async def _projet_termine(fabrique: Fabrique) -> tuple[uuid.UUID, uuid.UUID]:
     return projet_id, organisation
 
 
-async def test_le_silence_ne_decide_rien(env: WorkflowEnvironment, fabrique: Fabrique) -> None:
-    """Dix jours de silence à chaque question : des rappels, aucun tag, aucune validation."""
-    banc = Banc(env.client, fabrique)
+@pytest.mark.parametrize(
+    ("comportement", "question_du_tag"),
+    [
+        (Comportement.SUCCES, "Quel nom donner"),
+        (Comportement.REFUSEE, "a refusé le produit"),
+    ],
+)
+async def test_le_silence_ne_decide_rien(
+    env: WorkflowEnvironment,
+    fabrique: Fabrique,
+    comportement: Comportement,
+    question_du_tag: str,
+) -> None:
+    """Dix jours de silence à chaque question : des rappels, aucun tag, aucune validation, et
+    aucune correction lancée d'office quand la vérification finale a refusé le produit."""
+    banc = Banc(env.client, fabrique, Scenario({("", TypePasse.RECETTE_FINALE, 1): comportement}))
     projet_id, organisation = await _projet_termine(fabrique)
     async with banc.worker():
         await demarrer_cloture(banc, projet_id, organisation)
         for etat, question in (
-            ("TAG_A_CHOISIR", "Quel nom donner"),
+            ("TAG_A_CHOISIR", question_du_tag),
             ("EN_ESSAI", "Validez-vous la livraison"),
         ):
             posee = await attendre_question(fabrique, projet_id, etat)
@@ -244,6 +258,9 @@ async def test_le_silence_ne_decide_rien(env: WorkflowEnvironment, fabrique: Fab
             encore = await attendre_question(fabrique, projet_id, etat)
             assert encore.escalade_id == posee.escalade_id
             assert banc.depot.tags == tags
+            if etat == "TAG_A_CHOISIR":  # rien d'écrit sur `main` avant la réponse
+                assert not [c for c in banc.depot.fichiers_main if "livraisons/" in c]
+            assert not [c for c in banc.depot.fichiers_main if "retours-" in c]
             assert await etat_projet(fabrique, projet_id) == "EN_VALIDATION"
             # Rappels du § 2.6 envoyés par courriel, la question restant la même.
             rappels = [c for c in banc.notifieur.courriels if question in c.corps]
@@ -272,10 +289,18 @@ async def test_redemarrage_du_worker_pendant_l_attente(client: Client, fabrique:
     assert (types.count("tag.pose"), types.count("projet.cloture")) == (1, 1)
 
 
-async def test_recette_finale_refusee_devient_une_iteration(
+async def _question(fabrique: Fabrique, escalade_id: uuid.UUID | None) -> Escalade:
+    async with fabrique() as bd:
+        escalade = await bd.get(Escalade, escalade_id)
+        assert escalade is not None
+        return escalade
+
+
+async def test_recette_finale_refusee_corriger_d_abord(
     env: WorkflowEnvironment, fabrique: Fabrique
 ) -> None:
-    """Étape 6 : les défauts de la recette finale deviennent des sessions, après approbation."""
+    """D1 : un refus ne décide rien. Rien n'est écrit ni planifié avant la réponse du porteur ;
+    s'il choisit de corriger, les défauts deviennent des sessions, sans tag."""
     banc = Banc(
         env.client,
         fabrique,
@@ -283,12 +308,50 @@ async def test_recette_finale_refusee_devient_une_iteration(
     )
     async with banc.worker():
         projet_id, _ = await executer_le_plan(banc)
+        premiere = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
+        ecrits = [c for c in banc.depot.fichiers_main if "livraisons/" in c or "retours-" in c]
+        assert ecrits == [] and banc.depot.tags == {}
+        escalade = await _question(fabrique, premiere.escalade_id)
+        assert "Défaut simulé du produit entier" in str(escalade.contexte)
+        assert "refusé" in escalade.question
+        assert "Corriger d'abord" in str(escalade.options[2])
+
+        await repondre(banc, premiere, "C")
         await attendre(lambda: _est_livraison(fabrique, projet_id, "EN_ITERATION"))
-        assert "Défaut simulé du produit entier" in banc.depot.fichiers_main["spec/retours-01.md"]
+        ecrit = banc.depot.fichiers_main["spec/retours-01.md"]
+        assert "Défaut simulé du produit entier" in ecrit
+        assert "- Origine : vérification finale" in ecrit and "- Origine : porteur" not in ecrit
+        assert "livraisons/01/rapport.md" in banc.depot.fichiers_main
         await approuver_le_plan_propose(banc, projet_id)
         seconde = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR", numero=2)
     assert seconde.tag_propose == "v1.0.0" and banc.depot.tags == {}
     assert "05" in await etats_sessions(fabrique, projet_id)
+
+
+async def test_recette_finale_refusee_poser_le_tag_et_essayer(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """D1, D3 : tag malgré le refus, puis envoi depuis « Escalades ». Les défauts relevés, le
+    commentaire du tag et celui de l'envoi partent ensemble, chacun avec son origine."""
+    banc = Banc(
+        env.client,
+        fabrique,
+        Scenario({("", TypePasse.RECETTE_FINALE, 1): Comportement.REFUSEE}),
+    )
+    async with banc.worker():
+        projet_id, _ = await executer_le_plan(banc)
+        premiere = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
+        await repondre(banc, premiere, "A", "Prévoir aussi un mode silencieux")
+        essai = await attendre_question(fabrique, projet_id, "EN_ESSAI")
+        assert banc.depot.tags == {"v1.0.0": essai.commit_sha}
+        assert "spec/retours-01.md" not in banc.depot.fichiers_main
+        await repondre(banc, essai, "B", "Ajouter aussi une commande supprimer")
+        await attendre(lambda: _est_livraison(fabrique, projet_id, "EN_ITERATION"))
+        ecrit = banc.depot.fichiers_main["spec/retours-01.md"]
+    assert ecrit.count("## Retour ") == 3
+    for texte in ("Défaut simulé du produit", "un mode silencieux", "une commande supprimer"):
+        assert texte in ecrit
+    assert ecrit.count("- Origine : porteur") == 2
 
 
 async def test_recette_finale_en_echec_demande_au_porteur(
@@ -309,12 +372,12 @@ async def test_recette_finale_en_echec_demande_au_porteur(
         )
         await repondre(banc, seconde, "B")
         question = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
+        await repondre(banc, question, "A")
+        await attendre_question(fabrique, projet_id, "EN_ESSAI")
     assert question.rapport is not None
     assert question.rapport["recette"]["motif_absence"]
-    async with fabrique() as bd:
-        escalade = await bd.get(Escalade, question.escalade_id)
-        assert escalade is not None
-        assert "n'a pas été vérifié" in str(escalade.contexte)
+    escalade = await _question(fabrique, question.escalade_id)
+    assert "n'a pas été vérifié" in str(escalade.contexte)
     assert all(p["des_criteres"] and p["attendu"] for p in question.guide)
     assert len(question.guide) == 4
     assert "n'a pas abouti" in banc.depot.fichiers_main["livraisons/01/rapport.md"]

@@ -42,6 +42,63 @@ test("nom de version : contrôlé, puis posé après accord", async ({ page }) =
   await expect(page.getByText("git fetch --tags && git checkout v1.2.0")).toBeVisible();
 });
 
+test("vérification refusée : le porteur choisit avant toute action (recette n° 1, D1)", async ({
+  page,
+}) => {
+  await ouvrir(page, "refusee");
+  await expect(
+    page.getByRole("heading", { name: "La vérification finale a trouvé 2 défauts" }),
+  ).toBeVisible();
+  const defauts = page.getByRole("list", { name: "Défauts trouvés" });
+  await expect(defauts).toContainText("Exporter vers le fichier du carnet efface toutes les notes");
+  await expect(defauts).toContainText("20 ajouts lancés ensemble ne laissent que 7 notes");
+  await expect(page.getByText("Rien n'est lancé ni écrit dans le dépôt")).toBeVisible();
+  await expect(
+    page.getByRole("banner").getByText("Défauts trouvés, à vous de choisir"),
+  ).toBeVisible();
+  await expect(page.getByText("Vos retours sont en préparation")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Corriger d'abord (2)" }).click();
+  const accord = page.getByRole("alertdialog");
+  await expect(accord).toContainText("Aucun nom de version ne sera posé");
+  await accord.getByRole("button", { name: "Envoyer" }).click();
+  await expect(
+    page.getByRole("heading", { name: "La correction des défauts trouvés est en préparation" }),
+  ).toBeVisible();
+  const etapes = page.getByRole("list", { name: "Étapes de la livraison" });
+  await expect(etapes).toContainText("Sans nom de version : étape passée");
+  await expect(etapes).toContainText("Sans essai noté : étape passée");
+});
+
+test("vérification refusée : poser le tag et essayer garde les défauts trouvés", async ({
+  page,
+}) => {
+  await ouvrir(page, "refusee");
+  await page.getByRole("button", { name: "Poser le tag v1.0.0 et essayer" }).click();
+  await expect(page.getByRole("heading", { name: "À vous d'essayer" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Retours/ })).toContainText("2");
+});
+
+test("vérification sans résultat : la vue d'ensemble dit qu'une réponse est attendue (D4)", async ({
+  page,
+}) => {
+  await ouvrir(page, "echec", "/");
+  await expect(
+    page.getByRole("heading", { name: "La vérification finale n'a pas abouti" }),
+  ).toBeVisible();
+  await expect(page.getByText("Vous n'avez rien à faire")).toHaveCount(0);
+  await expect(page.getByRole("banner").getByText("Vérification finale interrompue")).toBeVisible();
+});
+
+test("double clic sur « Poser le tag » : une seule réponse, aucun refus affiché (D5)", async ({
+  page,
+}) => {
+  await ouvrir(page, "version");
+  await page.getByRole("button", { name: "Poser le tag v1.0.0" }).dblclick();
+  await expect(page.getByRole("heading", { name: "À vous d'essayer" })).toBeVisible();
+  await expect(page.getByText("Décision non appliquée")).toHaveCount(0);
+});
+
 test("essais : un défaut se décrit, un retour s'ajoute, puis tout part", async ({ page }) => {
   await ouvrir(page, "version");
   await page.getByRole("button", { name: "Poser le tag v1.0.0" }).click();
