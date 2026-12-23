@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 
+import { PastilleSituation } from "@/composants/metier/situation";
 import { Button } from "@/composants/ui/button";
 import {
   DropdownMenu,
@@ -106,6 +107,7 @@ export function SelecteurProjet({ replie = false }: { replie?: boolean }) {
             <span className="min-w-0 flex-1">
               <span className="block truncate">{p.nom}</span>
               <span className="block truncate text-xs text-muted-foreground">{p.depot}</span>
+              <PastilleSituation projet={p} className="mt-1" />
             </span>
             {p.id === courant?.id ? <Check aria-hidden="true" /> : null}
           </DropdownMenuItem>

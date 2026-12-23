@@ -13,6 +13,11 @@
 import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
+import {
+  creerLivraisonFictive,
+  estScenarioLivraison,
+  type EtatLivraisonFictif,
+} from "./livraison-fictive";
 import { MODE_API } from "./mode";
 import { creerPlanFictif } from "./plan-fictif";
 import type {
@@ -36,6 +41,10 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  ChoixLivraison,
+  LivraisonProjet,
+  ResultatEssai,
+  SaisieRetour,
   Notifications,
   Passe,
   PlanCourant,
@@ -66,7 +75,9 @@ function lireStockage(cle: string): string | null {
 
 export function scenarioCourant(): Scenario {
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
-  return valeur === "extreme" || valeur === "vide" ? valeur : "nominal";
+  return valeur === "extreme" || valeur === "vide" || estScenarioLivraison(valeur)
+    ? valeur
+    : "nominal";
 }
 
 export function changerScenario(scenario: Scenario): void {
@@ -82,11 +93,13 @@ export function changerScenario(scenario: Scenario): void {
 
 let jeu: JeuDeDonnees = creerJeu(scenarioCourant());
 let planFictif: PlanCourant | null = creerPlanFictif(scenarioCourant());
+let livraisonFictive: EtatLivraisonFictif = creerLivraisonFictive(scenarioCourant());
 
 /** Réinitialise les données (tests). */
 export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
   planFictif = creerPlanFictif(scenario);
+  livraisonFictive = creerLivraisonFictive(scenario);
 }
 
 export { ErreurApi };
@@ -132,6 +145,8 @@ const apiFictive = {
         recettes_max: saisie.recettes_max,
         heure_recapitulatif: "08:00",
         specification: null,
+        plan_execute: false,
+        cloture_etat: null,
       };
       jeu.projets.push(projet);
       return projet;
@@ -281,7 +296,11 @@ const apiFictive = {
     repondre<CoutJournalier[]>(() => (projetId === jeu.projets[0]?.id ? jeu.couts : [])),
   lireIndicateurs: (projetId: string) =>
     repondre<Indicateurs>(() =>
-      projetId === jeu.projets[0]?.id ? INDICATEURS_FICTIFS : INDICATEURS_VIDES,
+      projetId !== jeu.projets[0]?.id
+        ? INDICATEURS_VIDES
+        : jeu.projets[0].plan_execute
+          ? INDICATEURS_LIVRAISON
+          : INDICATEURS_FICTIFS,
     ),
 
   lirePlan: () => repondre<PlanCourant | null>(() => planFictif),
@@ -433,7 +452,49 @@ const apiFictive = {
       projet.marche = "ARRETE";
       return { signal_transmis: true };
     }),
+
+  lireLivraison: () => repondre<LivraisonProjet>(() => livraisonFictive.lire()),
+
+  preparerLivraison: () =>
+    repondre<PlanificationLancee>(() => {
+      livraisonFictive.preparer();
+      avancerLivraison();
+      return { demarree: true };
+    }),
+
+  noterEssai: (_projetId: string, point: string, resultat: ResultatEssai) =>
+    repondre(() => {
+      livraisonFictive.noter(point, resultat);
+    }),
+
+  enregistrerRetour: (_projetId: string, retourId: string | null, saisie: SaisieRetour) =>
+    repondre(() => {
+      livraisonFictive.enregistrer(retourId, saisie);
+    }),
+
+  supprimerRetour: (_projetId: string, retourId: string) =>
+    repondre(() => {
+      livraisonFictive.supprimer(retourId);
+    }),
+
+  deciderLivraison: (_projetId: string, choix: ChoixLivraison, tag?: string) =>
+    repondre(() => {
+      livraisonFictive.decider(choix, tag);
+      avancerLivraison();
+    }),
 };
+
+/** Reporte l'étape de la livraison sur le projet et sa question ouverte (maquettes). */
+function avancerLivraison(): void {
+  const { courante } = livraisonFictive.lire();
+  const projet = jeu.projets[0];
+  if (!projet || !courante) return;
+  projet.cloture_etat = courante.etat;
+  projet.etat = courante.etat === "CLOTUREE" ? "CLOTURE" : "EN_VALIDATION";
+  if (courante.escalade_id === null) {
+    for (const e of jeu.escalades) if (e.categorie === "LIVRAISON") e.etat = "REPONDUE";
+  }
+}
 
 /** Plafond par passe des maquettes (absent du type `Projet`). */
 const plafondsPasse = new Map<string, number | null>();
@@ -449,6 +510,15 @@ const INDICATEURS_FICTIFS: Indicateurs = {
     { modele: "mistral-large", premieres_recettes: 3, validees: 3, taux: 1 },
     { modele: "qwen3-coder", premieres_recettes: 4, validees: 2, taux: 0.5 },
   ],
+};
+
+/** Indicateurs du projet terminé des maquettes de livraison (session 29). */
+const INDICATEURS_LIVRAISON: Indicateurs = {
+  sessions_fusionnees: 5,
+  cout_total_eur: 7.42,
+  cout_par_session_fusionnee_eur: 1.48,
+  passes_par_session: 2.4,
+  par_modele: [{ modele: "devstral-medium", premieres_recettes: 5, validees: 4, taux: 0.8 }],
 };
 
 const INDICATEURS_VIDES: Indicateurs = {

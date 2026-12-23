@@ -4,6 +4,7 @@
  * `nominal`, `extreme` (200 sessions, titres très longs, budget dépassé) et `vide`.
  */
 import { dans, ilYA } from "./horloge";
+import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
   Agent,
   CoutJournalier,
@@ -18,7 +19,7 @@ import type {
   Session,
 } from "./types";
 
-export type Scenario = "nominal" | "extreme" | "vide";
+export type Scenario = "nominal" | "extreme" | "vide" | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -156,6 +157,8 @@ const PROJET_PRINCIPAL: Projet = {
   parallelisme_max: 3,
   recettes_max: 3,
   heure_recapitulatif: "08:00",
+  plan_execute: false,
+  cloture_etat: null,
 };
 
 const PROJET_SECONDAIRE: Projet = {
@@ -172,6 +175,8 @@ const PROJET_SECONDAIRE: Projet = {
   parallelisme_max: 2,
   recettes_max: 3,
   heure_recapitulatif: "08:00",
+  plan_execute: false,
+  cloture_etat: null,
 };
 
 interface Gabarit {
@@ -1090,7 +1095,84 @@ function jeuVide(): JeuDeDonnees {
   };
 }
 
+const GABARITS_CARNET: Gabarit[] = [
+  ["01", "Ajouter une note", 2],
+  ["02", "Lister les notes", 4],
+  ["03", "Rechercher dans les notes", 6],
+  ["04", "Exporter le carnet", 9],
+  ["05", "Afficher la version", 11],
+].map(([numero, nom, pr], i) => ({
+  numero: String(numero),
+  nom: String(nom),
+  phase: "",
+  etat: "FUSIONNEE" as const,
+  pr: Number(pr),
+  complexite: 1 as const,
+  dependances: i === 0 ? [] : ["01"],
+}));
+
+/** Projet dont le plan est entièrement exécuté (session 29), à chaque étape de sa livraison. */
+function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
+  const base = jeuNominal();
+  const etapes = {
+    termine: ["EXECUTION", null],
+    version: ["EN_VALIDATION", "TAG_A_CHOISIR"],
+    essais: ["EN_VALIDATION", "EN_ESSAI"],
+    iteration: ["EN_VALIDATION", "EN_ITERATION"],
+    cloture: ["CLOTURE", "CLOTUREE"],
+  } as const;
+  const [etat, cloture_etat] = etapes[scenario];
+  const attente = scenario === "version" || scenario === "essais";
+  return {
+    ...base,
+    projets: [
+      {
+        ...PROJET_PRINCIPAL,
+        nom: "Carnet de notes",
+        depot: "exemple/carnet-de-notes",
+        budget_total_eur: 60,
+        budget_mensuel_eur: 60,
+        cout_engage_eur: 7.42,
+        cout_mois_eur: 7.42,
+        etat,
+        cloture_etat,
+        plan_execute: true,
+      },
+      PROJET_SECONDAIRE,
+    ],
+    sessions: GABARITS_CARNET.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i)),
+    passes: [],
+    jalons: [],
+    escalades: attente
+      ? [
+          {
+            id: "es-livraison",
+            projet_id: PROJET_PRINCIPAL.id,
+            session_numero: null,
+            categorie: "LIVRAISON",
+            titre:
+              scenario === "version"
+                ? "Livraison 1 : quel nom de version poser sur le code livré ?"
+                : "Livraison 1 (v1.0.0) : validez-vous le produit ?",
+            contexte: ["Les 5 sessions du plan sont terminées et le produit a été vérifié."],
+            question: "Votre décision sur la livraison",
+            options: [],
+            recommandation: "",
+            bloque: "La suite de la livraison.",
+            echeance: null,
+            etat: "OUVERTE",
+            cree_le: ilYA(60 * 3),
+            reponse: null,
+            repondu_le: null,
+          },
+        ]
+      : [],
+    evenements: base.evenements.slice(0, 0),
+  };
+}
+
 export function creerJeu(scenario: Scenario): JeuDeDonnees {
+  if (estScenarioLivraison(scenario)) return jeuLivraison(scenario);
   switch (scenario) {
     case "extreme":
       return jeuExtreme();

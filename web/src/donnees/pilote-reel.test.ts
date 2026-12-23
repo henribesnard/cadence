@@ -167,6 +167,7 @@ describe("I7 et I9 : projet et spécification", () => {
     arret_urgence: false,
     cree_le: "2026-12-22T08:00:00Z",
     sessions_par_etat: {},
+    plan_execute: false,
     escalades_ouvertes: 0,
     cout_total_eur: "0",
     specification: {

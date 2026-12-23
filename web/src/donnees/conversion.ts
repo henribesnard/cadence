@@ -16,6 +16,8 @@ import type {
   EtatSession,
   Evenement,
   Jalon,
+  Livraison,
+  LivraisonProjet,
   Notifications,
   Passe,
   ChangementSessionPlan,
@@ -73,6 +75,8 @@ export function versProjet(
       ? { le: detail.niveau_inferieur.le, par: detail.niveau_inferieur.par ?? null }
       : null,
     specification: detail.specification ? versSpecification(detail.specification) : null,
+    plan_execute: detail.plan_execute,
+    cloture_etat: detail.cloture_etat ?? null,
   };
 }
 
@@ -517,7 +521,39 @@ export function resumerEvenement(
     case "projet.demarre":
       return "Pilotage du projet démarré.";
     case "projet.termine":
-      return "Projet terminé.";
+      return "Plan exécuté : toutes les sessions sont terminées.";
+    case "projet.cloture":
+      return "Livraison validée : le projet est clôturé.";
+    case "livraison.preparee":
+      return "Préparation de la livraison demandée.";
+    case "livraison.essai":
+      return `Guide de test, point ${texte(donnees.point)} : ${libelleEssai(donnees.resultat)}.`;
+    case "livraison.retour_ajoute":
+      return `${donnees.nature === "AMELIORATION" ? "Amélioration notée" : "Défaut noté"} : ${phrase([texte(donnees.titre)])}`;
+    case "livraison.retour_modifie":
+      return `Retour modifié : ${phrase([texte(donnees.titre)])}`;
+    case "livraison.retour_supprime":
+      return `Retour supprimé : ${phrase([texte(donnees.titre)])}`;
+    case "cloture.ouverte":
+      return "Plan exécuté : la vérification finale du produit commence.";
+    case "cloture.recette_relancee":
+      return "Vérification finale relancée.";
+    case "cloture.rapport_etabli":
+      return "Rapport de livraison et guide de test prêts.";
+    case "cloture.en_attente":
+      return "La livraison attend votre décision.";
+    case "cloture.iteration":
+      return "Retours reçus : une itération se prépare.";
+    case "cloture.iteree":
+      return "Plan d'itération approuvé : une nouvelle livraison suivra.";
+    case "cloture.remplacee":
+      return "Livraison reprise depuis le code actuel.";
+    case "retours.envoyes":
+      return "Vos retours sont écrits dans le dépôt du projet.";
+    case "tag.pose":
+      return `Tag ${texte(donnees.tag)} posé sur le code livré.`;
+    case "tag.refuse":
+      return `Tag non posé : ${phrase([texte(donnees.motif)])}`;
     case "projet.pause":
       return "Projet mis en pause.";
     case "projet.reprise":
@@ -614,6 +650,11 @@ export function resumerEvenement(
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+function libelleEssai(valeur: unknown): string {
+  if (valeur === "CONFORME") return "conforme";
+  return valeur === "DEFAUT" ? "défaut constaté" : "non testé";
 }
 
 /** Motifs réunis en une phrase, avec un seul point final. */
@@ -899,5 +940,39 @@ export function versIndicateurs(lus: S["IndicateursLus"]): Indicateurs {
       validees: t.validees,
       taux: versNombre(t.taux) ?? 0,
     })),
+  };
+}
+
+// --- Livraison (session 29) -----------------------------------------------------------------
+
+function versLivraison(lue: S["LivraisonLue"]): Livraison {
+  const { rapport } = lue;
+  return {
+    ...lue,
+    rapport: rapport
+      ? {
+          ...rapport,
+          cout_eur: versNombre(rapport.cout_eur) ?? 0,
+          recette: {
+            ...rapport.recette,
+            verdict: rapport.recette.verdict as ValeurVerdict | null,
+          },
+          sessions: rapport.sessions.map((s) => ({
+            ...s,
+            cout_eur: versNombre(s.cout_eur) ?? 0,
+          })),
+          couts: rapport.couts.map((c) => ({ ...c, cout_eur: versNombre(c.cout_eur) ?? 0 })),
+        }
+      : null,
+  };
+}
+
+export function versLivraisonProjet(lue: S["ClotureLue"]): LivraisonProjet {
+  return {
+    ouvrable: lue.ouvrable,
+    motif: lue.motif,
+    courante: lue.courante ? versLivraison(lue.courante) : null,
+    precedentes: lue.precedentes,
+    passes: lue.passes.map((p) => versPasse(p, "")),
   };
 }

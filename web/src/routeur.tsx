@@ -19,6 +19,7 @@ import { EcranEscalade } from "@/ecrans/escalade";
 import { EcranEscalades } from "@/ecrans/escalades";
 import { EcranFicheSession } from "@/ecrans/fiche-session";
 import { EcranJournal } from "@/ecrans/journal";
+import { EcranLivraison } from "@/ecrans/livraison";
 import { EcranNouveauProjet } from "@/ecrans/nouveau-projet";
 import { EcranNonTrouve } from "@/ecrans/non-trouve";
 import { EcranPlan } from "@/ecrans/plan";
@@ -176,6 +177,13 @@ const ficheSession = createRoute({
   staticData: { titre: "Fiche de session" },
 });
 
+const livraison = createRoute({
+  getParentRoute: () => application,
+  path: "/livraison",
+  component: EcranLivraison,
+  staticData: { titre: "Livraison" },
+});
+
 const escalades = createRoute({
   getParentRoute: () => application,
   path: "/escalades",
@@ -248,6 +256,7 @@ const arbre = racine.addChildren([
     plan,
     approbationPlan,
     sessions.addChildren([listeSessions, ficheSession]),
+    livraison,
     escalades.addChildren([listeEscalades, escalade]),
     agents,
     couts,

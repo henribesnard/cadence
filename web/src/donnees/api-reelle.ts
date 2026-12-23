@@ -22,6 +22,7 @@ import {
   versEvenement,
   versIndicateurs,
   versJalon,
+  versLivraisonProjet,
   versNotifications,
   versPasse,
   versPlan,
@@ -50,6 +51,10 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  ChoixLivraison,
+  LivraisonProjet,
+  ResultatEssai,
+  SaisieRetour,
   Notifications,
   Passe,
   PlanCourant,
@@ -98,6 +103,11 @@ async function lire<T>(
     throw new ErreurApi(messageErreur(response.status, error), response.status, motivee);
   }
   return data;
+}
+
+/** Appel dont la réponse n'a pas de corps utile (204) : seul un refus compte. */
+async function executer(appel: Promise<{ error?: unknown; response: Response }>): Promise<void> {
+  await lire(appel.then(({ error, response }) => ({ data: true, error, response })));
 }
 
 interface DetailsProjet {
@@ -501,6 +511,10 @@ async function arreterUrgence(projetId: string): Promise<ActionTransmise> {
   );
 }
 
+function chemin(projetId: string) {
+  return { params: { path: { projet_id: projetId } } };
+}
+
 function nonBranche(): never {
   throw new ErreurApi("Cet écran n'est pas encore relié au serveur de Cadence.", 501);
 }
@@ -585,6 +599,48 @@ export const apiReelle: SourceDonnees = {
   imposerModele,
   enregistrerNotifications,
   arreterUrgence,
+
+  lireLivraison: async (projetId: string): Promise<LivraisonProjet> =>
+    versLivraisonProjet(await lire(client.GET("/projets/{projet_id}/cloture", chemin(projetId)))),
+
+  preparerLivraison: async (projetId: string): Promise<PlanificationLancee> =>
+    lire(client.POST("/projets/{projet_id}/cloture", chemin(projetId))),
+
+  noterEssai: (projetId: string, point: string, resultat: ResultatEssai) =>
+    executer(
+      client.PUT("/projets/{projet_id}/cloture/essais/{point}", {
+        params: { path: { projet_id: projetId, point } },
+        body: { resultat },
+      }),
+    ),
+
+  enregistrerRetour: (projetId: string, retourId: string | null, saisie: SaisieRetour) =>
+    executer(
+      retourId === null
+        ? client.POST("/projets/{projet_id}/cloture/retours", {
+            ...chemin(projetId),
+            body: saisie,
+          })
+        : client.PUT("/projets/{projet_id}/cloture/retours/{retour_id}", {
+            params: { path: { projet_id: projetId, retour_id: retourId } },
+            body: saisie,
+          }),
+    ),
+
+  supprimerRetour: (projetId: string, retourId: string) =>
+    executer(
+      client.DELETE("/projets/{projet_id}/cloture/retours/{retour_id}", {
+        params: { path: { projet_id: projetId, retour_id: retourId } },
+      }),
+    ),
+
+  deciderLivraison: (projetId: string, choix: ChoixLivraison, tag?: string) =>
+    executer(
+      client.POST("/projets/{projet_id}/cloture/decision", {
+        ...chemin(projetId),
+        body: { choix, ...(tag === undefined ? {} : { tag }) },
+      }),
+    ),
 
   lirePlan: async (projetId: string): Promise<PlanCourant | null> => {
     try {

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { PastilleSituation } from "@/composants/metier/situation";
 import { Touche } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
@@ -35,31 +36,13 @@ import type { Scenario } from "@/donnees/fictives";
 import { CLE_MOI, deconnecter, lireMoi } from "@/donnees/connexion";
 import { MODE_API } from "@/donnees/mode";
 import { useChangerMarche, useEvenements, useProjet } from "@/donnees/requetes";
-import type { MarcheProjet } from "@/donnees/types";
 import { formaterRelatif } from "@/lib/format";
+import { situationProjet } from "@/lib/livraison";
 import { useTheme, type ChoixTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 import { LienCatalogue, LiensNavigation, Logo, SelecteurProjet } from "./barre-laterale";
 import { useRaccourcis } from "./raccourcis";
-
-const MARCHES: Record<MarcheProjet, { libelle: string; classes: string; point: string }> = {
-  EN_COURS: {
-    libelle: "En cours",
-    classes: "bg-etat-succes-fond text-etat-succes-texte border-etat-succes/40",
-    point: "bg-etat-succes animate-pulsation-lente",
-  },
-  EN_PAUSE: {
-    libelle: "En pause",
-    classes: "bg-etat-alerte-fond text-etat-alerte-texte border-etat-alerte/40",
-    point: "bg-etat-alerte",
-  },
-  ARRETE: {
-    libelle: "Arrêté",
-    classes: "bg-etat-critique-fond text-etat-critique-texte border-etat-critique/40",
-    point: "bg-etat-critique",
-  },
-};
 
 /** Fil d'Ariane construit à partir des `staticData.titre` des routes. */
 function FilAriane() {
@@ -111,33 +94,30 @@ function EtatGlobal() {
   const { data: projet } = useProjet();
   const marche = useChangerMarche();
   if (!projet) return null;
-  const m = MARCHES[projet.marche];
+  const situation = situationProjet(projet);
   const enPause = projet.marche !== "EN_COURS";
   return (
     <div className="flex items-center gap-3">
-      <span
-        className={cn(
-          "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium md:inline-flex",
-          m.classes,
-        )}
-      >
-        <span aria-hidden="true" className={cn("size-1.5 rounded-full", m.point)} />
-        Projet {m.libelle.toLowerCase()}
-      </span>
-      <div className="flex items-center gap-2">
-        <Switch
-          id="interrupteur-pause"
-          aria-label={enPause ? "Reprendre les lancements du projet" : "Mettre le projet en pause"}
-          checked={!enPause}
-          disabled={projet.marche === "ARRETE" || marche.isPending}
-          onCheckedChange={(actif) => {
-            marche.mutate(!actif);
-          }}
-        />
-        <span aria-hidden="true" className="hidden text-sm text-muted-foreground xl:inline">
-          {enPause ? "En pause" : "Lancements actifs"}
-        </span>
-      </div>
+      <PastilleSituation projet={projet} className="hidden md:inline-flex" prefixe />
+      {/* Plan exécuté, rien à lancer : pas d'interrupteur qui laisserait croire le contraire. */}
+      {situation.lancements ? (
+        <div className="flex items-center gap-2">
+          <Switch
+            id="interrupteur-pause"
+            aria-label={
+              enPause ? "Reprendre les lancements du projet" : "Mettre le projet en pause"
+            }
+            checked={!enPause}
+            disabled={projet.marche === "ARRETE" || marche.isPending}
+            onCheckedChange={(actif) => {
+              marche.mutate(!actif);
+            }}
+          />
+          <span aria-hidden="true" className="hidden text-sm text-muted-foreground xl:inline">
+            {enPause ? "En pause" : "Lancements actifs"}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -195,6 +175,11 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   nominal: "Projet en cours (nominal)",
   extreme: "Données extrêmes (200 sessions)",
   vide: "Projet vide",
+  termine: "Livraison : plan exécuté",
+  version: "Livraison : nom de version",
+  essais: "Livraison : essais en cours",
+  iteration: "Livraison : retours envoyés",
+  cloture: "Livraison : projet clôturé",
 };
 
 function EnTeteCompte() {

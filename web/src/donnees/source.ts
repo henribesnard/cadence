@@ -10,6 +10,10 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  ChoixLivraison,
+  LivraisonProjet,
+  ResultatEssai,
+  SaisieRetour,
   Passe,
   Indicateurs,
   PlanCourant,
@@ -116,4 +120,17 @@ export interface SourceDonnees {
   ) => Promise<Notifications>;
   /** Arrêt d'urgence : plus aucun lancement jusqu'à la reprise (`changerMarche`). */
   arreterUrgence: (projetId: string) => Promise<ActionTransmise>;
+  /** Livraison du projet : tag, guide de test, retours et rapport (session 29). */
+  lireLivraison: (projetId: string) => Promise<LivraisonProjet>;
+  preparerLivraison: (projetId: string) => Promise<PlanificationLancee>;
+  noterEssai: (projetId: string, point: string, resultat: ResultatEssai) => Promise<void>;
+  /** Ajoute un retour, ou modifie le brouillon `retourId`. */
+  enregistrerRetour: (
+    projetId: string,
+    retourId: string | null,
+    saisie: SaisieRetour,
+  ) => Promise<void>;
+  supprimerRetour: (projetId: string, retourId: string) => Promise<void>;
+  /** Répond à la question ouverte de la livraison ; un refus revient avec sa raison. */
+  deciderLivraison: (projetId: string, choix: ChoixLivraison, tag?: string) => Promise<void>;
 }

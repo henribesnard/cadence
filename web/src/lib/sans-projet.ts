@@ -9,6 +9,8 @@ const EXPLICATIONS: Record<string, string> = {
     "Les sessions du plan apparaîtront ici avec leur état, le modèle choisi pour chaque passe et leur coût.",
   "/escalades":
     "Les décisions que les agents vous demandent (questions, accès, jalons, budget) arriveront ici.",
+  "/livraison":
+    "Une fois toutes les sessions terminées, vous choisirez ici le nom de la version, suivrez le guide de test et enverrez vos retours.",
   "/couts": "Les coûts du projet, par jour et par modèle, apparaîtront ici.",
   "/journal":
     "Le journal consignera chaque événement du projet : passes, choix de modèle, recettes, décisions.",
