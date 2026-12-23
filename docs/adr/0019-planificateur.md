@@ -23,6 +23,8 @@ La passe de planification est une passe ordinaire : même `PasseWorkflow` (promp
 
 Le gabarit `prompts/planification.md.j2` a deux étapes (`critique`, `plan`). Le modèle est choisi par `domaine.selection` (rôle `PLANIFICATION` : meilleur niveau disponible, S-21) ; le catalogue simulé a un planificateur `simule-planificateur`.
 
+**La PR du plan** (DP-6) : les gabarits de planification reçoivent la même consigne GitHub que ceux de session (outils de l'image, jeton d'App). Si le plan complet est poussé sans PR, l'Orchestrateur ouvre la PR `[PLAN]` lui-même, sans nouvelle passe. Une question de l'agent est alors écartée seulement si elle porte sur un accès ou sur l'ouverture de la PR ; une question de produit est toujours posée. Refus de GitHub : escalade avec le motif, « réessayer » ne relance que l'ouverture. Commandes nouvelles derrière `workflow.patched`.
+
 ### 3. Rapport de critique structuré : `sessions/critique.yaml`
 
 Un **besoin humain** déclaré par le planificateur dans son compte rendu suit le même chemin qu'une passe de session : escalade, suspension, puis la décision consignée (RG-11) est remise à chaque passe suivante par `EntreePasse.decisions` et rendue dans la section « Décisions consignées » du prompt (correction n° 1, D1).

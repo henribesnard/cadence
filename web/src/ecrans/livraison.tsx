@@ -261,7 +261,7 @@ function EtapeVersion({
               </Button>
             }
             titre="Repartir du code actuel ?"
-            consequence="La livraison recommence sur le dernier code du dépôt : nouvelle vérification finale, nouveau guide. Utile seulement si le code a changé depuis. Vos essais et vos retours non envoyés ne sont pas repris."
+            consequence="La livraison recommence sur le dernier code du dépôt : nouvelle vérification finale, nouveau guide. Utile seulement si le code a changé depuis. Vos retours non envoyés sont gardés ; vos essais sont à refaire."
             confirmer="Recommencer la livraison"
             onConfirmer={() => {
               decider("ACTUALISER");
