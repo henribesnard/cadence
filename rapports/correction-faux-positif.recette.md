@@ -631,3 +631,100 @@ Le dossier est en `0700` et le rapport en `0644` à l'intérieur : lisible du se
 Garder le code de `main` sur le poste du porteur. Correction de B6 et R1 sur la même branche, par un autre agent :
 
 > Récupère la branche de la PR #42 (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après la recette n° 4 de `rapports/correction-faux-positif.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+## Recette n° 5
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 5, ciblée sur la différence `444cd98..94c0b38` |
+| PR | #42 |
+| Commit recetté | `94c0b38` (dernier commit de la PR au moment de la recette) |
+| Date | 2026-12-23 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker, PostgreSQL et Temporal du compose de développement) |
+| Secrets utilisés | aucun ; variables `CADENCE_*` retirées de l'environnement des commandes |
+| Agent de recette | Même session que la recette n° 4 ; elle n'a ni développé ni corrigé |
+| Durée approximative | 20 min |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
+
+### État à la fin de la session
+
+B6 et R1 sont corrigés, reproduits en échec sur `1807e9d` et conformes sur `94c0b38`. Aucune régression sur B1 à B5 ni M1. Les réserves sont des limites écrites dans l'ADR 0013 § 8 et deux textes à préciser.
+
+### Commandes rejouées
+
+| Commande (depuis `backend/`) | Résultat |
+| --- | --- |
+| `ruff check`, `ruff format --check`, `lint-imports`, `mypy` | propres (297 fichiers typés) |
+| `pytest tests/unitaires` | 1 577 réussis, dont les 32 historiques |
+| `pytest` pilotage et contrôles, en trois lots | 183 réussis (28, 80 et 75) |
+| `pytest tests/bout_en_bout` | 9 réussis |
+| gitleaks 8.30.1 sur les commits de la PR | aucune fuite |
+| CI de la PR sur `94c0b38` | 8/8 verts |
+
+Checklist commune : inchangée depuis la recette n° 4, conforme. Aucun essai retiré ni affaibli : la différence n'en ajoute que de nouveaux. La PR ne modifie ni `ROADMAP.md` ni `README.md`.
+
+### B6 : même clé privée, présentée autrement
+
+Vrai gitleaks, clé privée factice tirée à chaque essai.
+
+| Vérification | Résultat |
+| --- | --- |
+| Nue, indentée (2 formes), CRLF, JSON, JSON échappé deux fois, `.env` (`\n` et `\r\n`), chaîne à triples guillemets | une seule valeur |
+| Autre clé ; même clé avec un seul caractère changé | autre valeur, jamais écartée |
+| Même fichier : clé réindentée, passée en CRLF | nouvelle alerte : « Faux positif » reste limité au texte exact |
+| Même fichier : clé seulement décalée | toujours écartée, exigé par la session |
+
+De bout en bout, dans les deux ordres de réponse : nue et YAML, YAML et nue, JSON et nue, CRLF et `.env`, plus les jetons et secrets génériques de la recette n° 4, soit 16 sessions. Après « Secret réel », l'autre fichier alerte de nouveau à chaque fois et « Faux positif vérifié » n'est plus proposé. Aucune fusion avec la valeur.
+
+Le retrait des blancs ne peut pas faire écarter un autre secret : l'écart porte sur l'emplacement, calculé sur le texte exact. Deux valeurs confondues par ce retrait ne feraient qu'étendre un « Secret réel ».
+
+### R1 : « Secret réel » sur une alerte sans empreinte
+
+Session bloquée par le worker de `main`, reprise par celui de la PR, vrai serveur Temporal.
+
+| Ordre | Obtenu |
+| --- | --- |
+| « Faux positif » sur l'alerte récente, puis « Secret réel » sur l'ancienne | la PR repart en correction ; tant que la ligne est là, l'alerte revient ; fusion une fois la ligne retirée |
+| « Secret réel » sur l'ancienne, puis « Faux positif » sur la récente | l'alerte revient ; fusion une fois la ligne retirée |
+
+**Issue pour le porteur** : retirer la ligne ou abandonner. L'escalade dit pourquoi l'option n'est plus proposée et nomme le fichier. Elle est claire, sauf après une escalade de plus de 20 alertes (réserve R1 ci-dessous).
+
+### Non-régression
+
+- **Workflows** : la différence ne touche dans `session.py` que le texte d'une escalade. Aucune commande ajoutée, retirée ou déplacée.
+- **Reprises réelles** : les 14 situations de la recette n° 4, refaites, finissent de la même façon ; avec les deux de R1, 16 sur 16.
+- **Rejeu** : 127 historiques neufs de `main`, aucun écart.
+- **Valeurs** : 307 historiques décodés, base entière et courriels, aucune valeur de secret.
+- **Portée de « Faux positif vérifié »** (B1, M1) : neuf cas de la recette n° 4, mêmes résultats.
+
+### Limites de l'ADR 0013 § 8
+
+| Limite | Avis |
+| --- | --- |
+| Clé de l'App changée pendant qu'une alerte est ouverte | acceptable : geste rare du porteur, et la question est reposée ; il faut en plus deux réponses contraires pour qu'un secret passe |
+| Valeur encodée, découpée, concaténée ou commentée ligne à ligne | acceptable : chaque forme lève sa propre alerte ; seul le lien entre elles manque |
+| Escalade de plus de 20 alertes | acceptable : l'effet est trop prudent, jamais trop permissif |
+| `securite.reponse_trop_tardive` parfois écrit à tort | acceptable : la réponse est bien appliquée, seul le journal est inexact |
+
+Aucune fusion silencieuse reproduite dans un usage ordinaire.
+
+### Réserves et suites proposées
+
+- **R1 (mineur)** : après « Secret réel » à une escalade de plus de 20 alertes, l'explication parle à tort d'une alerte « antérieure à une mise à jour de Cadence ». Lu dans le code. Suite : un texte propre à ce cas, ou ne pas étendre l'effet aux alertes que la passe suivante nommera de toute façon.
+- **R2 (mineur)** : ne pas écrire `securite.reponse_trop_tardive` pour une réponse déjà prise en compte.
+- **R3 (mineur, antérieur à la PR)** : gitleaks n'est pas arrêté quand l'activité est annulée.
+- **R4 (documentation)** : rappeler dans la procédure de renouvellement de la clé de l'App « Orchestrateur » de répondre d'abord aux alertes Sécurité ouvertes.
+- Suites déjà proposées : compléter RG-04 dans la spécification ; libellés des nouveaux événements dans le journal de l'interface.
+
+### Écarts par rapport au prompt de session
+
+- Suites API, base, bac à sable, CLI d'abonnement, moteur neutre et interface non rejouées en local : la différence n'y touche pas, elles sont vertes en CI (les deux premières l'étaient aussi en local à la recette n° 4).
+
+### Non vérifié / hypothèses
+
+- Durées réelles (1 h, 24 h, 72 h) : raccourcies dans les reprises.
+
+### Prochaine étape
+
+Fusion de la PR. **Au porteur** : le poste peut être mis à jour avec `main` ; une alerte Sécurité ouverte à ce moment-là sera reposée une fois.
