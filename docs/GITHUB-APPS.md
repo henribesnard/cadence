@@ -31,7 +31,7 @@ Ce document permet au porteur de projet de créer les deux Apps et le dépôt ba
    | Administration | Read and write | Créer les rulesets à l'initialisation d'un projet |
    | Checks | Read-only | Lire l'état de la CI (check runs) |
    | Commit statuses | Read-only | Lire les statuts de commit (CI externes) |
-   | Contents | Read and write | Créer les branches, écrire sur `main`, fusionner |
+   | Contents | Read and write | Créer les branches et les tags de version (session 29), écrire sur `main`, fusionner |
    | Issues | Read and write | Labels, commentaires, issues d'escalade |
    | Metadata | Read-only | Obligatoire (imposé par GitHub) |
    | Pull requests | Read and write | Lire et fusionner les PR, les sortir du brouillon |
@@ -126,6 +126,8 @@ Puis, dans `ROADMAP.md`, passez le jalon H01 à « ✅ Levé » (ou signalez-le 
 - **Fusion** : par squash, en transmettant la tête vérifiée (`sha`) : si un commit arrive entre la vérification et la fusion, GitHub refuse (409) et rien n'est fusionné.
 - **Escalades par issue** : Cadence ouvre une issue `orchestrateur:escalade` ; répondez par un commentaire `/choix B` (suivi, si vous voulez, d'une explication). Seuls les comptes de `CADENCE_GITHUB_AUTEURS_AUTORISES` sont écoutés ; les autres commandes sont ignorées et journalisées.
 
+- **Tags** : créés par `POST /repos/{owner}/{repo}/git/refs`, après accord du porteur ; Cadence ne déplace ni ne supprime jamais un tag. Aucune permission à ajouter : « Contents » en écriture suffit selon la documentation (relue le 2026-12-22), qui cite aussi « Workflows » pour cette route sans dire quand.
+
 ## Non vérifié
 
 Vérifié le 2026-12-08 dans la documentation REST de GitHub : paramètres et codes de la fusion (`sha`, 405, 409), champs des rulesets (`bypass_actors` de type `Integration`, `~DEFAULT_BRANCH`, `~ALL`, types de règles), en-têtes et signature des webhooks, durée d'une heure des jetons d'installation, absence de relivraison automatique. **Non vérifié** (les pages consultées ne le précisent pas, essai réel requis, H01) :
@@ -133,4 +135,5 @@ Vérifié le 2026-12-08 dans la documentation REST de GitHub : paramètres et co
 - la permission exacte exigée par chaque route (en particulier Administration pour créer un ruleset, Contents ou Pull requests pour fusionner) ;
 - que la règle `update` de `cadence-main` bloque aussi la fusion d'une PR par un acteur hors contournement ;
 - les libellés exacts des écrans de création d'App (ils changent souvent) ;
+- la création d'un tag sur un dépôt réel, et le cas où GitHub exigerait la permission « Workflows » ;
 - le texte exact du refus de GitHub lorsqu'une App sans permission Workflows pousse un fichier sous `.github/workflows/` (constaté au pilote réel, non relu dans la documentation).

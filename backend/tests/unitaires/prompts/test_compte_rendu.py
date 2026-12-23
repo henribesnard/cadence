@@ -92,6 +92,21 @@ def test_recette_refusee_traduite() -> None:
     assert interface.reserves == ()
 
 
+def test_recette_finale_guide_et_defauts_traduits() -> None:
+    """Session 29 : seuls cette passe et son verdict portent un guide et des défauts détaillés."""
+    guide = [{"fonctionnalite": "Moyenne", "attendu": "2", "preparation": " ", "actions": ["x"]}]
+    finale = modifie(RECETTE, type_passe="recette_finale", guide=guide)
+    interface = vers_interface(valider(finale))
+    assert interface.type_passe is TypePasse.RECETTE_FINALE
+    assert interface.verdict is Verdict.REFUSEE
+    assert [d.titre for d in interface.defauts] == ["Liste vide"]
+    [point] = interface.guide
+    assert (point.fonctionnalite, point.preparation, point.actions) == ("Moyenne", None, ("x",))
+    assert vers_interface(valider(RECETTE)).defauts == ()
+    assert champs_fautifs(modifie(RECETTE, guide=guide)) == {"guide"}
+    assert champs_fautifs(modifie(finale, verdict=None)) == {"verdict"}
+
+
 def test_compte_rendu_invalide_liste_tous_les_champs_fautifs() -> None:
     donnees = {
         "type_passe": "inconnu",

@@ -39,7 +39,7 @@ from cadence.domaine.etats.modele import TypePasse
 from cadence.github.faux_depot import depots_simules
 from cadence.github.journal import VerrouProjet
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Retour, Session
+from cadence.persistance.modeles import Escalade, Retour, Session
 from cadence.pilotage.activites_cloture import ActivitesCloture
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.regles import id_cloture
@@ -311,6 +311,10 @@ async def test_recette_finale_en_echec_demande_au_porteur(
         question = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
     assert question.rapport is not None
     assert question.rapport["recette"]["motif_absence"]
+    async with fabrique() as bd:
+        escalade = await bd.get(Escalade, question.escalade_id)
+        assert escalade is not None
+        assert "n'a pas été vérifié" in str(escalade.contexte)
     assert all(p["des_criteres"] and p["attendu"] for p in question.guide)
     assert len(question.guide) == 4
     assert "n'a pas abouti" in banc.depot.fichiers_main["livraisons/01/rapport.md"]

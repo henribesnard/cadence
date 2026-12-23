@@ -37,6 +37,7 @@ with workflow.unsafe.imports_passed_through():
         choix_retenu,
         commentaire_de,
         options_tag,
+        phrase_verification,
     )
     from cadence.domaine.escalades import normaliser_options
     from cadence.domaine.etats.modele import (
@@ -107,6 +108,7 @@ class ClotureWorkflow:
         self._arret: bool | None = None
         """Dernier signal de pause ou d'arrêt ; `None` : l'état lu en base à l'ouverture."""
         self._tag_propose = ""
+        self._verdict: str | None = None
         self._tag: str | None = None
         self._refus: str | None = None
         """Pourquoi la dernière réponse n'a pas eu d'effet, montré avec la question rouverte."""
@@ -234,6 +236,7 @@ class ClotureWorkflow:
             "etablir_rapport", EtablissementRapport(self._ref(), bilan), RapportEtabli
         )
         self._tag_propose = etabli.tag_propose
+        self._verdict = bilan.verdict
         await self._activite("publier_livraison", self._ref())
         if bilan.verdict == Verdict.REFUSEE.value and etabli.retours:
             # Étape 6 : les défauts bloquants deviennent des sessions de correction ; le
@@ -379,7 +382,7 @@ class ClotureWorkflow:
             EtatCloture.TAG_A_CHOISIR,
             CategorieEscalade.LIVRAISON,
             f"Quel nom donner à la livraison {ouverte.numero} du projet ?",
-            "Le plan est entièrement exécuté et le produit a été vérifié dans son ensemble. "
+            f"Le plan est entièrement exécuté. {phrase_verification(self._verdict)} "
             f"Le tag marquera le commit {ouverte.commit[:7]} ; vous essayerez le produit ensuite.",
             "Aucun tag n'est posé sans votre accord.",
             options,

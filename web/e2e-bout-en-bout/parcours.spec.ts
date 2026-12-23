@@ -143,3 +143,79 @@ test("vue d'ensemble en direct, réponse à l'escalade, projet mené à terme", 
     expect(transitions.at(-1)).toBe("A_FUSIONNER/ConditionsFusionEvaluees/fusion");
   }).toPass({ timeout: 30_000 });
 });
+
+/** Répond à la fenêtre de confirmation ouverte. */
+async function confirmer(page: Page, bouton: string): Promise<void> {
+  await page.getByRole("alertdialog").getByRole("button", { name: bouton }).click();
+}
+
+/**
+ * Suite du même projet (session 29) : le plan exécuté mène à la livraison. Tag, un défaut et une
+ * amélioration, itération approuvée, nouveau tag, validation ; tout passe par l'interface.
+ */
+test("livraison : tag, retours, itération, nouveau tag, clôture", async ({ page }) => {
+  await page.goto("/");
+  const entete = page.getByRole("banner");
+  await expect(entete.getByText("Livré, version à choisir")).toBeVisible({ timeout: 60_000 });
+  await expect(entete.getByRole("switch")).toHaveCount(0);
+  await page.getByRole("main").getByRole("link", { name: "Choisir le nom de version" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Livraison" })).toBeVisible();
+  await marquer(page);
+
+  // Nom refusé par le serveur ou l'écran, puis nom proposé.
+  await expect(page.getByLabel("Nom de version")).toHaveValue("v1.0.0");
+  await page.getByLabel("Nom de version").fill("finale");
+  await page.getByRole("button", { name: /^Poser le tag/ }).click();
+  await expect(page.getByRole("alert")).toContainText("Écrivez trois nombres");
+  await page.getByLabel("Nom de version").fill("v1.0.0");
+  await capturer(page, "05-livraison-version");
+  await page.getByRole("button", { name: "Poser le tag v1.0.0" }).click();
+  await expect(page.getByRole("heading", { name: "À vous d'essayer" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText("git fetch --tags && git checkout v1.0.0")).toBeVisible();
+
+  // Un défaut constaté sur le premier point du guide, une amélioration.
+  const points = page.getByRole("list", { name: "Points du guide de test" });
+  await points.getByRole("radio", { name: "Défaut" }).first().click();
+  const saisie = page.getByRole("dialog", { name: "Ajouter un retour" });
+  await saisie.getByLabel("En une phrase").fill("Exporter sur le carnet détruit les notes");
+  await saisie.getByLabel("Ce que vous attendez").fill("La commande refuse d'écrire sur le carnet");
+  await saisie.getByRole("button", { name: "Enregistrer le retour" }).click();
+  await expect(saisie).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Retours/ }).click();
+  await page.getByRole("button", { name: "Ajouter un retour" }).click();
+  await saisie.getByRole("radio", { name: /Amélioration/ }).click();
+  await saisie.getByLabel("En une phrase").fill("Garder les champs inconnus d'une note");
+  await saisie.getByRole("button", { name: "Enregistrer le retour" }).click();
+  await expect(saisie).toHaveCount(0);
+  await capturer(page, "06-livraison-retours");
+  await page.getByRole("button", { name: "Envoyer mes retours (2)" }).click();
+  await confirmer(page, "Envoyer");
+  await expect(page.getByRole("heading", { name: "Vos retours sont en préparation" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(await toujoursMarquee(page), "l'écran n'a pas été rechargé").toBe(true);
+
+  // Le plan de l'itération attend l'accord du porteur.
+  await page.getByRole("link", { name: "Voir le plan de l'itération" }).click();
+  await page.getByRole("button", { name: "Approuver le plan" }).click({ timeout: 60_000 });
+  await capturer(page, "07-livraison-plan-iteration");
+  await confirmer(page, "Approuver et lancer");
+  await expect(page.getByText(/^Plan approuvé/)).toBeVisible({ timeout: 30_000 });
+
+  // Itération menée à terme : nouvelle livraison, version mineure proposée, validation.
+  await page.goto("/livraison");
+  await expect(page.getByText("Livraison 2 de")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByLabel("Nom de version")).toHaveValue("v1.1.0", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Poser le tag v1.1.0" }).click();
+  await page.getByRole("button", { name: "Valider la livraison" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("alertdialog")).toContainText("non testé");
+  await confirmer(page, "Valider et clôturer");
+  await expect(page.getByRole("heading", { name: "Projet clôturé en version v1.1.0" })).toBeVisible(
+    { timeout: 30_000 },
+  );
+  await expect(entete.getByText("Clôturé")).toBeVisible();
+  await expect(page.getByText("Livraisons précédentes")).toBeVisible();
+  await capturer(page, "08-livraison-cloturee");
+});

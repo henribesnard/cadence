@@ -145,6 +145,19 @@ def refus_du_nom(nom: str, existants: Mapping[str, str], commit: str) -> str | N
     return None
 
 
+def phrase_verification(verdict: str | None) -> str:
+    """Ce que la recette finale a donné ; `None` : elle n'a pas abouti."""
+    match verdict:
+        case "VALIDEE":
+            return "Le produit a été vérifié dans son ensemble."
+        case "VALIDEE_AVEC_RESERVES":
+            return "Le produit a été vérifié dans son ensemble, avec des réserves."
+        case "REFUSEE":
+            return "La vérification finale a relevé des défauts, qui ne sont pas corrigés."
+        case _:
+            return "Le produit n'a pas été vérifié dans son ensemble."
+
+
 # --- Questions posées au porteur (escalades « Livraison ») --------------------------------------
 
 OPTION_POSER = "Poser le tag"
@@ -401,6 +414,7 @@ __all__ = [
     "lire_version",
     "motif_non_ouvrable",
     "options_tag",
+    "phrase_verification",
     "plan_execute",
     "proposer_tag",
     "refus_de_validation",

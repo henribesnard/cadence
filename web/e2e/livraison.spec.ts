@@ -110,6 +110,14 @@ test("la question de livraison mène à l'écran Livraison", async ({ page }) =>
   await attendreEcran(page, "Livraison");
 });
 
+test("arrivée par le lien d'un courriel : la question renvoie à l'écran Livraison", async ({
+  page,
+}) => {
+  await page.goto(url("/escalades/es-livraison", "latence=0&scenario=essais"));
+  await page.getByRole("link", { name: "Ouvrir la livraison" }).click();
+  await attendreEcran(page, "Livraison");
+});
+
 test("plan en cours : l'écran dit quand la livraison commencera", async ({ page }) => {
   await page.goto(url("/livraison", "latence=0&scenario=nominal"));
   await expect(page.getByText("Rien à livrer pour l'instant")).toBeVisible();

@@ -62,6 +62,20 @@ export function situationProjet(
   );
 }
 
+/** Ce que la vérification finale a donné, sans jamais dire « vérifié » à tort. */
+export function phraseVerification(l: Pick<Livraison, "rapport">): string {
+  switch (l.rapport?.recette.verdict) {
+    case "VALIDEE":
+      return "Le produit est vérifié.";
+    case "VALIDEE_AVEC_RESERVES":
+      return "Le produit est vérifié, avec des réserves.";
+    case "REFUSEE":
+      return "La vérification finale a relevé des défauts, qui ne sont pas corrigés.";
+    default:
+      return "Le produit complet n'a pas été vérifié.";
+  }
+}
+
 /** Les quatre étapes du parcours, telles qu'elles se sont passées pour cette livraison. */
 export function etapesLivraison(l: Pick<Livraison, "etat" | "tag">): string[] {
   const iteration = l.etat === "EN_ITERATION";

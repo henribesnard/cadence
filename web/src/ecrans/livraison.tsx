@@ -71,6 +71,7 @@ import {
   actionEssais,
   bilanEssais,
   refusNomVersion,
+  phraseVerification,
   RETOUR_VIDE,
   type BilanEssais,
 } from "@/lib/livraison";
@@ -236,7 +237,7 @@ function EtapeVersion({
               </Button>
             }
             titre="Repartir du code actuel ?"
-            consequence="Si le dépôt a changé depuis, la livraison recommence sur le dernier code : nouvelle vérification finale, nouveau guide. Vos essais et vos retours non envoyés ne sont pas repris."
+            consequence="La livraison recommence sur le dernier code du dépôt : nouvelle vérification finale, nouveau guide. Utile seulement si le code a changé depuis. Vos essais et vos retours non envoyés ne sont pas repris."
             confirmer="Recommencer la livraison"
             onConfirmer={() => {
               decider("ACTUALISER");
@@ -246,7 +247,7 @@ function EtapeVersion({
       }
     >
       <p>
-        Le produit est vérifié. Cadence va marquer ce code (commit{" "}
+        {phraseVerification(livraison)} Cadence va marquer ce code (commit{" "}
         <LienCommit projet={projet} sha={livraison.commit_sha} />) d'un nom de version (un tag) pour
         que vous essayiez exactement celui-là. Ce n'est pas encore votre validation.
       </p>

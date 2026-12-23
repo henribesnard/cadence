@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { PointGuide, Retour } from "@/donnees/types";
+import type { Livraison, PointGuide, Retour } from "@/donnees/types";
 
 import {
   actionEssais,
   bilanEssais,
   etapeCourante,
   etapesLivraison,
+  phraseVerification,
   refusNomVersion,
   situationProjet,
 } from "./livraison";
@@ -98,6 +99,17 @@ describe("essais", () => {
     const b = bilanEssais({ guide, essais: {}, retours: [retour({ origine: "RECETTE_FINALE" })] });
     expect(b.brouillons).toHaveLength(1);
     expect(actionEssais(b)).toBe("VALIDER");
+  });
+});
+
+describe("vérification finale", () => {
+  it("ne dit « vérifié » que si le verdict est favorable", () => {
+    const phrase = (verdict: "VALIDEE" | "REFUSEE" | null) =>
+      phraseVerification({ rapport: { recette: { verdict } } as Livraison["rapport"] });
+    expect(phrase("VALIDEE")).toBe("Le produit est vérifié.");
+    expect(phrase("REFUSEE")).toContain("défauts");
+    expect(phrase(null)).toContain("n'a pas été vérifié");
+    expect(phraseVerification({ rapport: null })).toContain("n'a pas été vérifié");
   });
 });
 

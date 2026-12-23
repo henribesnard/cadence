@@ -126,7 +126,7 @@ const RESERVE: Retour = {
   nature: "DEFAUT",
   origine: "RECETTE_FINALE",
   titre: "Un texte qui commence par un tiret est refusé",
-  description: "Étapes : uv run carnet ajouter -x\nObtenu : « option inconnue »\nGravité : MINEUR",
+  description: "Étapes : uv run carnet ajouter -x\nObtenu : « option inconnue »\nGravité : mineur",
   attendu: "La note « -x » est ajoutée, ou le message explique comment l'écrire.",
   point: null,
   envoye_le: null,
