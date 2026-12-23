@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, plan de l'itération en préparation (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan de l'itération en rédaction (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -35,6 +35,8 @@
 
 | 8. Essais du guide | Notés par le porteur dans l'interface, de 09:10 à 09:11 : T1 à T6 « conforme » (T1 et T5 brièvement marqués « défaut » puis corrigés) ; T7 et T8 non notés | aucun |
 | 9. Retours | 4 retours envoyés à 09:14 en répondant B (« Envoyer mes retours : une itération commence ») à « Validez-vous la livraison v0.1.0 ? » : les 3 défauts de la vérification finale et 1 amélioration du porteur (« Pouvoir supprimer une note par son numéro »). `spec/retours-01.md` écrit dans le bac à sable (commit `6a03a43`), avec l'origine de chaque retour ; spécification version 2. Clôture `EN_ITERATION` ; planification démarrée (branche `plan/v2`), passe `PLANIFICATION` confiée à `claude-opus-5-5` (Claude Code) | choix du porteur : P3 à P7 du tableau de la procédure non saisis ; P1 et P2 sont couverts par les retours 1 et 2 |
+
+| 9. Planification | Critique (passe 1, `claude-opus-5-5`, 0,8057 `usd_cli`) terminée à 09:17 : 10 manques, 6 hypothèses, 4 contradictions ; Q12 bloquante, Q13 à Q19 à réponse par défaut. Escalade Q12 (décision produit, retour 4 : position ou identifiant stable) : réponse A du porteur à 09:53 (position dans l'ordre de saisie, recalculée, sans migration), décision consignée (commit `3b033cc`). Rédaction du plan (passe 2, `claude-opus-5-5`) lancée à 09:53:39 | aucun |
 
 ### Consommation par accès (09:15)
 
@@ -97,7 +99,7 @@ Chiffre vérifié en base avant la modification : `SUM(cout.quantite)` = 9,5901 
 | DP-1 | Procédure | mineur | L'étape 6 de la « Procédure définitive » (`rapports/29-cloture-projet.recette.md`) demande « Tester la clé » pour `claude-abonnement`. Un accès par abonnement répond toujours `NON_TESTABLE` (« Sans test possible »), par construction (`adaptateurs/verification_acces.py`) : le résultat attendu est impossible, et le porteur croit à une clé en échec | Ne demander le test que pour les clés d'API ; pour les abonnements, annoncer « Sans test possible » comme attendu et renvoyer à DP-2 |
 | DP-3 | Procédure | mineur | L'étape 7 annonce un refus probable si l'agent trouve P1 ou P2 ; il les trouve, les classe « majeur » et valide avec réserves. Rien d'anormal dans Cadence (aucun critère bloquant en échec), mais l'attendu de la procédure était faux | Décrire l'issue selon les critères bloquants, pas selon les défauts attendus |
 | DP-4 | Produit | mineur | « Livraison » propose le tag `v1.0.0` alors que le produit annonce la version `0.1.0` (`carnet --version` → `carnet 0.1.0`, constaté par la vérification finale). `proposer_tag` (`backend/src/cadence/domaine/cloture.py`) renvoie `v1.0.0` dès qu'aucun tag n'existe, sans lire la version déclarée par le projet (constaté par le porteur) | Partir de la version déclarée par le projet (`pyproject.toml`, `package.json`…), ou au moins signaler l'écart sur l'écran et dans la question |
-| DP-5 | Produit (interface) | mineur | Le guide de test affiche les accents graves du Markdown (`` `carnet --version` ``) au lieu de les mettre en forme comme du code : les champs « préparation » et « attendu » sont rendus en texte brut (`web/src/composants/metier/livraison.tsx`) (constaté par le porteur) | Rendre le code en ligne des textes du guide (sous-ensemble Markdown sûr, sans HTML), comme les commandes déjà affichées en police à chasse fixe |
+| DP-5 | Produit (interface) | mineur | Le guide de test et les escalades affichent les accents graves du Markdown. Guide de test : les accents graves du Markdown (`` `carnet --version` ``) au lieu de les mettre en forme comme du code : les champs « préparation » et « attendu » sont rendus en texte brut (`web/src/composants/metier/livraison.tsx`) (constaté par le porteur). **Même défaut dans les escalades** : le titre, la question et les options affichent les accents graves (ex. Q12, `` `carnet lister` ``, `` `## Note N` ``), rendus en texte brut (`web/src/composants/metier/escalades.tsx`) (constaté par le porteur) | Rendre le code en ligne (sous-ensemble Markdown sûr, sans HTML) partout où un texte d'agent est affiché : guide de test, titre, question et options des escalades |
 | DP-2 | Produit | majeur | Réglages ne permet pas de vérifier un accès par abonnement (Claude Code, Vibe) avant la première passe : une clé mal recopiée n'apparaît qu'en pleine passe, par exemple pendant la vérification finale d'une livraison | Un test volontaire, déclenché par le porteur, par un appel minimal de la CLI dans son image officielle, avec sa consommation annoncée avant (ici environ 0,02 `usd_cli` pour Claude Code, environ 8 500 jetons pour Vibe) et enregistrée dans `cout` |
 
 - Remarque : `~/cadence-secrets/.env.save`, copie laissée par un éditeur, contient les nouvelles valeurs ; à supprimer par le porteur.
