@@ -470,6 +470,12 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 1 | 2026-12-22 23:25 → 2026-12-23 00:10 | Recette n° 1 | Claude Code / CLOUD | #40 (bae4661), 4a48889 | VALIDÉE AVEC RÉSERVES | Projet de 5 sessions avec le catalogue du pilote jamais évalué : une seule escalade de niveau, révocation effective. Recette sans essai refaite sans boucle sans fin, verdict REFUSÉE jamais retardé. Migration 0011 aller et retour sur base peuplée, 32 historiques de `main` rejoués sans écart. Backend 1 483 + 326, bout en bout 8/8, Vitest 177, Playwright 67 + 83 + 2, CI 8/8. Réserves : R1 le niveau d'un recetteur ne monte plus avec les résultats réels, écart à `spec` § 3.5, point 2, **à décider par le porteur** ; R2 « Faux positif vérifié » n'empêche pas la même alerte de revenir. | [rapport](rapports/correction-pilote-passe-5.recette.md) |
 | — | 2026-12-23 00:10 | Fusion | Claude Code / CLOUD (agent de recette) | #40 → ba18baa (squash) | fusionnée | PR #40 fusionnée ; **session 29 débloquée**. 27 attend 29 et H02. | [rapport](rapports/correction-pilote-passe-5.recette.md) |
 
+### Correction transverse — « Faux positif vérifié » (S-16, R2 de #40)
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-23 07:07 | Correction transverse | Claude Code / CLOUD | — | en cours | Demande du porteur : une alerte Sécurité déclarée fausse ne revient plus à chaque passe. | — |
+
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
