@@ -3,8 +3,9 @@
 Code pur, sans entrée-sortie. Il décide :
 
 - quelles **enveloppes** s'appliquent à un projet (plafond total, plafond mensuel, plafond
-  mensuel en euros d'un accès `cle_api`, quotas d'un accès `abonnement`) et ce qui y est
-  consommé, à partir des dépenses enregistrées ;
+  mensuel en euros d'un accès `cle_api`, limites par fenêtre et par modèle d'un accès) et ce
+  qui y est consommé, à partir des dépenses enregistrées et des relevés du fournisseur ;
+- quels accès sont **arrêtés** à leur seuil et quand ils **reprennent** (session 30) ;
 - quels **seuils** (par défaut 80 % et 100 %) sont franchis, et lesquels le sont pour la
   première fois (une seule escalade par seuil franchi) ;
 - si une passe peut **démarrer** (RG-07 et « à 100 %, aucune passe ne démarre sur le
@@ -25,12 +26,16 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.fenetres import Fenetre as Fenetre
+from cadence.domaine.fenetres import bornes, duree_glissante, liberation
 
 CENT = Decimal(100)
 SEUILS_DEFAUT: tuple[Decimal, ...] = (Decimal(80), Decimal(100))
 """`spec` § 4.4 : seuils d'alerte par défaut, en pourcentage du plafond."""
 EUR = "EUR"
 """Unité des enveloppes en euros ; les quotas d'abonnement ont leur propre unité."""
+POURCENT = "%"
+"""Unité des enveloppes d'un forfait suivi en pourcentage (session 30)."""
 
 
 class BudgetInvalide(ValueError):
@@ -46,27 +51,45 @@ class TypeAcces(StrEnum):
     """Jeton d'abonnement d'une CLI officielle : budget en quota."""
 
 
-class Fenetre(StrEnum):
-    """Période sur laquelle une limite est comptée."""
+class ModeQuota(StrEnum):
+    """Ce que compte une limite d'accès (session 30)."""
 
-    HEURE = "HEURE"
-    """Glissante : les `nb` dernières heures."""
-    SEMAINE = "SEMAINE"
-    """Glissante : les `7 * nb` derniers jours."""
-    MOIS = "MOIS"
-    """Mois civil en cours, dans le fuseau du porteur."""
+    QUANTITE = "QUANTITE"
+    """Une quantité mesurée passe par passe (euros, jetons, `usd_cli`…) contre une limite."""
+    FORFAIT = "FORFAIT"
+    """Un pourcentage du forfait : publié par le fournisseur, sinon estimé sur l'allocation
+    déclarée ou étalonnée par le porteur, sinon « non mesuré »."""
+
+
+@dataclass(frozen=True)
+class Etalon:
+    """« À cet instant, mon fournisseur affichait `taux` % » : relevé fait par le porteur."""
+
+    taux: Decimal
+    instant: datetime
 
 
 @dataclass(frozen=True)
 class LimiteQuota:
-    """Une limite d'un abonnement : allocation, requêtes, limite horaire ou hebdomadaire."""
+    """Une limite d'un accès sur une fenêtre : quantité ou pourcentage du forfait."""
 
     unite: str
-    """Unité rapportée par la CLI (ex. `requetes`, `allocation_eur`)."""
-    limite: Decimal
+    """Unité rapportée par la CLI (ex. `requetes`, `usd_cli`) ou `EUR` pour une clé d'API.
+    Vide pour un forfait sans allocation déclarée."""
+    limite: Decimal | None
+    """Quantité à ne pas dépasser ; pour un forfait, allocation déclarée (facultative)."""
     fenetre: Fenetre = Fenetre.MOIS
     nb: int = 1
     """Nombre d'unités de fenêtre (ex. 5 pour une limite sur 5 heures glissantes)."""
+    mode: ModeQuota = ModeQuota.QUANTITE
+    arret: Decimal = CENT
+    """Seuil d'arrêt, en pourcentage de la limite : l'accès ne lance plus rien au-delà."""
+    ancre: datetime | None = None
+    """Un renouvellement connu (date et heure locales du porteur, sans fuseau) : la fenêtre
+    repart de là. Absente : semaine glissante, mois civil."""
+    modele: str | None = None
+    """Limite propre à un modèle de l'accès ; `None` : tout l'accès."""
+    etalon: Etalon | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +104,10 @@ class Acces:
     plafond_mensuel_eur: Decimal | None = None
     """Accès `cle_api` seulement : plafond mensuel en euros (`spec` § 3.9, 4.4)."""
     quotas: tuple[LimiteQuota, ...] = ()
-    """Accès `abonnement` seulement : limites du forfait."""
+    """Limites par fenêtre et par modèle : en unité du forfait ou en pourcentage pour un
+    abonnement, en euros pour une clé d'API (en plus du plafond mensuel)."""
+    arret_pct: Decimal = CENT
+    """Seuil d'arrêt du plafond mensuel d'une clé d'API, en pourcentage."""
 
 
 @dataclass(frozen=True)
@@ -154,26 +180,70 @@ def verifier_saisie(plafonds: PlafondsProjet) -> None:
 def _verifier_acces(acces: Acces) -> None:
     if not acces.nom.strip():
         raise BudgetInvalide("Un accès doit porter un nom.")
+    if not 0 < acces.arret_pct <= CENT or any(not 0 < q.arret <= CENT for q in acces.quotas):
+        raise BudgetInvalide(
+            f"Le seuil d'arrêt de l'accès « {acces.nom} » est un pourcentage entre 1 et 100."
+        )
     if acces.type_acces is TypeAcces.CLE_API:
-        if acces.quotas:
+        if any(q.unite != EUR or q.mode is not ModeQuota.QUANTITE for q in acces.quotas):
             raise BudgetInvalide(
                 f"L'accès « {acces.nom} » est une clé d'API : son budget est en euros, "
                 "pas en quota."
             )
         if acces.plafond_mensuel_eur is not None and acces.plafond_mensuel_eur < 0:
             raise BudgetInvalide(f"Le plafond de l'accès « {acces.nom} » est négatif.")
-        return
-    if acces.plafond_mensuel_eur is not None:
+    elif acces.plafond_mensuel_eur is not None:
         raise BudgetInvalide(
             f"L'accès « {acces.nom} » est un abonnement : son budget est un quota, "
             "pas un montant en euros."
         )
     for quota in acces.quotas:
-        if not quota.unite.strip() or quota.limite < 0 or quota.nb < 1:
+        forfait = quota.mode is ModeQuota.FORFAIT
+        if (
+            quota.nb < 1
+            or (quota.limite is None and not forfait)
+            or (quota.limite is not None and (quota.limite < 0 or not quota.unite.strip()))
+        ):
             raise BudgetInvalide(f"Quota invalide pour l'accès « {acces.nom} ».")
-    cles = [(q.unite, q.fenetre, q.nb) for q in acces.quotas]
+    cles = [
+        ("" if q.mode is ModeQuota.FORFAIT else q.unite, q.mode, q.fenetre, q.nb, q.modele)
+        for q in acces.quotas
+    ]
     if len(set(cles)) != len(cles):
         raise BudgetInvalide(f"L'accès « {acces.nom} » déclare deux fois le même quota.")
+
+
+def verifier_acces_saisi(acces: Acces, maintenant: datetime) -> None:
+    """Contrôle d'un accès saisi par le porteur, plus strict que `verifier_plafonds`.
+
+    Il ne porte que sur l'accès modifié : un accès plus ancien, accepté avant ces règles, ne
+    bloque pas l'enregistrement des autres réglages.
+    """
+    _verifier_acces(acces)
+    for quota in acces.quotas:
+        if quota.modele is not None and quota.modele not in acces.modeles:
+            raise BudgetInvalide(
+                f"Le modèle « {quota.modele} » n'est pas servi par l'accès « {acces.nom} »."
+            )
+        if acces.type_acces is TypeAcces.ABONNEMENT and quota.unite == EUR:
+            raise BudgetInvalide(
+                f"L'accès « {acces.nom} » est un abonnement : ses limites ne sont pas en euros."
+            )
+        if quota.limite is not None and quota.limite <= 0:
+            raise BudgetInvalide("Une limite doit être supérieure à zéro.")
+        if quota.ancre is not None and quota.fenetre is Fenetre.HEURE:
+            raise BudgetInvalide(
+                "Une fenêtre en heures est glissante : elle n'a pas de date de renouvellement."
+            )
+        if quota.fenetre is Fenetre.MOIS and quota.nb != 1:
+            raise BudgetInvalide("Une fenêtre mensuelle couvre un seul mois.")
+        if quota.etalon is not None:
+            if quota.mode is not ModeQuota.FORFAIT:
+                raise BudgetInvalide("Seule une limite en pourcentage s'étalonne.")
+            if not 0 <= quota.etalon.taux <= CENT:
+                raise BudgetInvalide("Le pourcentage affiché est compris entre 0 et 100.")
+            if quota.etalon.instant > maintenant + timedelta(minutes=5):
+                raise BudgetInvalide("Le pourcentage affiché ne peut pas être relevé plus tard.")
 
 
 def acces_du_modele(
@@ -208,12 +278,43 @@ class Depense:
     montant_eur: Decimal
     acces: str | None = None
     quantite: Decimal | None = None
+    """`None` : la passe a consommé l'accès sans rapporter de quantité (« non mesurée »)."""
     unite: str | None = None
+    modele: str | None = None
+    mesuree: bool = True
+    """Montant en euros mesuré (sinon estimé)."""
+
+
+@dataclass(frozen=True)
+class ReleveForfait:
+    """Consommation d'un forfait **publiée par le fournisseur** à travers sa CLI officielle."""
+
+    acces: str
+    fenetre: Fenetre
+    nb: int
+    taux: Decimal
+    """Pourcentage consommé (0 à 100, parfois plus)."""
+    instant: datetime
+    reinitialisation: datetime | None = None
+    famille: str | None = None
+    """Famille de modèles visée (ex. `opus`) ; `None` : tous les modèles de l'accès."""
+
+    def vise(self, modele: str | None) -> bool:
+        """Le relevé répond-il à une limite sur `modele` (`None` : tout l'accès) ?"""
+        if modele is None or self.famille is None:
+            return modele is None and self.famille is None
+        return de_la_famille(modele, self.famille)
+
+
+def de_la_famille(modele: str, famille: str) -> bool:
+    return famille.lower() in modele.lower()
 
 
 DELAI_REPRISE_QUOTA = timedelta(hours=1)
 """Quota épuisé sans date de reprise donnée par la CLI : l'accès est tenu pour épuisé
 pendant ce délai, après quoi une passe peut repartir (et le signaler de nouveau)."""
+REPRISE_MAX = timedelta(days=45)
+"""Reprise annoncée au-delà : tenue pour illisible (un forfait se renouvelle chaque mois)."""
 UNITE_QUOTA_EPUISE = "quota_epuise"
 
 
@@ -228,24 +329,54 @@ class SignalementQuota:
     instant: datetime
     reprise: datetime | None = None
     message: str = ""
+    modele: str | None = None
+    """Modèle de la passe."""
+    famille: str | None = None
+    """Famille de modèles visée par la limite ; `None` : tout l'accès."""
+    fenetre: Fenetre | None = None
+    nb: int = 1
+    forfait: bool = False
+    """Forfait épuisé pour de bon : sans date annoncée, la fenêtre configurée sert de repli.
+    `False` : simple limite de débit, ou signalement antérieur à la session 30."""
+
+    @property
+    def reprise_lisible(self) -> bool:
+        return (
+            self.reprise is not None and self.instant < self.reprise <= self.instant + REPRISE_MAX
+        )
 
     @property
     def fin(self) -> datetime:
         """Fin de l'épuisement : reprise annoncée, sinon `DELAI_REPRISE_QUOTA` après."""
-        if self.reprise is not None and self.reprise > self.instant:
+        if self.reprise is not None and self.reprise_lisible:
             return self.reprise
         return self.instant + DELAI_REPRISE_QUOTA
 
+    def fin_reglee(self, quotas: Iterable[LimiteQuota], fuseau: tzinfo) -> datetime:
+        """Heure du fournisseur d'abord ; à défaut, prochain renouvellement réglé par le
+        porteur pour cette fenêtre (le plus proche) ; à défaut, `fin`."""
+        if self.reprise_lisible or not self.forfait:
+            return self.fin
+        fins = [
+            fin
+            for q in quotas
+            if (q.ancre is not None or q.mode is ModeQuota.FORFAIT)
+            and self.fenetre in (None, q.fenetre)
+            and (self.fenetre is not q.fenetre or self.nb == q.nb)
+            and (fin := bornes(q.fenetre, q.nb, self.instant, fuseau, q.ancre).fin) is not None
+        ]
+        return min(fins, default=self.fin)
 
-def debut_fenetre(fenetre: Fenetre, nb: int, maintenant: datetime, fuseau: tzinfo) -> datetime:
+
+def debut_fenetre(
+    fenetre: Fenetre,
+    nb: int,
+    maintenant: datetime,
+    fuseau: tzinfo,
+    ancre: datetime | None = None,
+) -> datetime:
     """Début de la période en cours (inclus), dans le fuseau de `maintenant`."""
-    if fenetre is Fenetre.HEURE:
-        return maintenant - timedelta(hours=nb)
-    if fenetre is Fenetre.SEMAINE:
-        return maintenant - timedelta(days=7 * nb)
-    local = maintenant.astimezone(fuseau)
-    debut = datetime(local.year, local.month, 1, tzinfo=fuseau)
-    return debut.astimezone(maintenant.tzinfo)
+    return bornes(fenetre, nb, maintenant, fuseau, ancre).debut.astimezone(maintenant.tzinfo)
 
 
 def debut_mois_suivant(maintenant: datetime, fuseau: tzinfo) -> date:
@@ -276,6 +407,19 @@ class Perimetre(StrEnum):
     """Quota d'un abonnement épuisé, signalé par sa CLI officielle (session 20)."""
 
 
+class SourceMesure(StrEnum):
+    """D'où vient la consommation d'une enveloppe : l'écran le dit toujours."""
+
+    MESURE = "MESURE"
+    """Somme de ce que les passes ont rapporté."""
+    ESTIME = "ESTIME"
+    """Calculée sur une allocation déclarée ou étalonnée, ou sur des coûts estimés."""
+    PUBLIE = "PUBLIE"
+    """Pourcentage publié par le fournisseur."""
+    NON_MESURE = "NON_MESURE"
+    """Rien ne permet de la connaître : jamais affichée comme 0."""
+
+
 @dataclass(frozen=True)
 class Enveloppe:
     """Un plafond appliqué, et ce qui y est déjà consommé sur sa période."""
@@ -289,11 +433,30 @@ class Enveloppe:
     """`None` : l'enveloppe couvre tout le projet ; sinon, les passes de cet accès."""
     fenetre: Fenetre | None = None
     nb: int = 1
+    arret: Decimal = CENT
+    """Seuil d'arrêt, en pourcentage de la limite."""
+    source: SourceMesure = SourceMesure.MESURE
+    non_mesurees: int = 0
+    """Passes de la période dont la consommation n'est pas connue."""
+    cible: str | None = None
+    """Modèle ou famille de modèles visé, tel qu'affiché."""
+    modeles: tuple[str, ...] | None = None
+    """Modèles concernés ; `None` : tous ceux de l'accès."""
+    reinitialisation: datetime | None = None
+    """Fin de la période, ou libération d'une fenêtre glissante atteinte ; `None` : inconnue."""
+    quantite: Decimal | None = None
+    """Forfait : quantité mesurée par les passes sur la période, dans `unite_quantite`."""
+    allocation: Decimal | None = None
+    """Forfait : allocation déclarée ou étalonnée qui sert à l'estimation."""
+    unite_quantite: str | None = None
+    ancree: bool = False
 
     @property
     def cle(self) -> str:
         """Identifiant stable de l'enveloppe sur sa période (dédoublonnage des escalades)."""
         parties = [self.perimetre.value, self.acces or "projet", self.unite]
+        if self.cible is not None:
+            parties.append(f"modele:{self.cible}")
         if self.fenetre is not None and self.fenetre is not Fenetre.MOIS:
             parties.append(f"{self.nb}{self.fenetre.value}")
         parties.append(self.periode)
@@ -307,15 +470,23 @@ class Enveloppe:
         return self.consomme * CENT / self.limite
 
     @property
-    def atteinte(self) -> bool:
-        """100 % du plafond : plus aucune passe ne démarre sur ce périmètre."""
-        return self.consomme >= self.limite
+    def plafond(self) -> Decimal:
+        """Ce qui ne doit pas être dépassé : la limite ramenée au seuil d'arrêt."""
+        return self.limite * self.arret / CENT
 
-    def concerne(self, acces: str | None) -> bool:
-        return self.acces is None or self.acces == acces
+    @property
+    def atteinte(self) -> bool:
+        """Seuil d'arrêt atteint : plus aucune passe ne démarre sur ce périmètre."""
+        return self.consomme >= self.plafond
+
+    def concerne(self, acces: str | None, modele: str | None = None) -> bool:
+        if self.acces is not None and self.acces != acces:
+            return False
+        return self.modeles is None or modele in self.modeles
 
     @property
     def libelle(self) -> str:
+        modele = f", modèle {self.cible}" if self.cible is not None else ""
         match self.perimetre:
             case Perimetre.PROJET_TOTAL:
                 return "plafond total du projet"
@@ -323,16 +494,27 @@ class Enveloppe:
                 return f"plafond mensuel du projet ({self.periode})"
             case Perimetre.ACCES_MENSUEL:
                 return f"plafond mensuel de l'accès « {self.acces} » ({self.periode})"
+            case Perimetre.QUOTA if self.unite == POURCENT:
+                return f"forfait de l'abonnement « {self.acces} » ({_duree(self)}{modele})"
+            case Perimetre.QUOTA if self.unite == EUR:
+                return f"plafond de l'accès « {self.acces} » ({_duree(self)}{modele})"
             case Perimetre.QUOTA:
-                return f"quota « {self.unite} » de l'abonnement « {self.acces} » ({_duree(self)})"
+                return (
+                    f"quota « {self.unite} » de l'abonnement « {self.acces} » "
+                    f"({_duree(self)}{modele})"
+                )
             case Perimetre.QUOTA_EPUISE:
-                return f"quota de l'abonnement « {self.acces} » (épuisé, signalé par sa CLI)"
+                return (
+                    f"quota de l'abonnement « {self.acces} » (épuisé, signalé par sa CLI{modele})"
+                )
 
 
 def _duree(enveloppe: Enveloppe) -> str:
     match enveloppe.fenetre:
         case Fenetre.HEURE:
             return f"{enveloppe.nb} h glissante(s)"
+        case Fenetre.SEMAINE if enveloppe.ancree:
+            return f"{enveloppe.nb} semaine(s) depuis le {enveloppe.periode}"
         case Fenetre.SEMAINE:
             return f"{enveloppe.nb} semaine(s) glissante(s)"
         case _:
@@ -345,34 +527,52 @@ def _somme(depenses: Iterable[Depense], depuis: datetime | None = None) -> Decim
     )
 
 
+def _source_eur(depenses: Iterable[Depense], depuis: datetime | None = None) -> SourceMesure:
+    """Un montant en euros est dit estimé dès qu'une de ses dépenses l'est."""
+    estimee = any(
+        not d.mesuree and d.montant_eur > 0 and (depuis is None or d.instant >= depuis)
+        for d in depenses
+    )
+    return SourceMesure.ESTIME if estimee else SourceMesure.MESURE
+
+
 def enveloppes(
     plafonds: PlafondsProjet,
     depenses: Sequence[Depense],
     maintenant: datetime,
     fuseau: tzinfo,
     signalements: Sequence[SignalementQuota] = (),
+    releves: Sequence[ReleveForfait] = (),
 ) -> tuple[Enveloppe, ...]:
     """Toutes les enveloppes du projet, avec leur consommation à `maintenant`.
 
     Un quota épuisé signalé par une CLI et pas encore échu donne une enveloppe atteinte
     (`QUOTA_EPUISE`) sur son accès : aucune passe n'y démarre (RG-07), une escalade Budget
-    est levée (une par signalement) et la sélection écarte l'accès (`acces_epuises`).
+    est levée (une par signalement) et la sélection écarte l'accès (`quota_epuise`).
     """
     resultat: list[Enveloppe] = []
-    mois = debut_fenetre(Fenetre.MOIS, 1, maintenant, fuseau)
+    mois = bornes(Fenetre.MOIS, 1, maintenant, fuseau)
     id_mois = periode(Fenetre.MOIS, maintenant, fuseau)
     if plafonds.total_eur is not None:
         resultat.append(
-            Enveloppe(Perimetre.PROJET_TOTAL, plafonds.total_eur, _somme(depenses), "total")
+            Enveloppe(
+                Perimetre.PROJET_TOTAL,
+                plafonds.total_eur,
+                _somme(depenses),
+                "total",
+                source=_source_eur(depenses),
+            )
         )
     if plafonds.mensuel_eur is not None:
         resultat.append(
             Enveloppe(
                 Perimetre.PROJET_MENSUEL,
                 plafonds.mensuel_eur,
-                _somme(depenses, mois),
+                _somme(depenses, mois.debut),
                 id_mois,
                 fenetre=Fenetre.MOIS,
+                source=_source_eur(depenses, mois.debut),
+                reinitialisation=mois.fin,
             )
         )
     for acces in plafonds.acces:
@@ -382,55 +582,348 @@ def enveloppes(
                 Enveloppe(
                     Perimetre.ACCES_MENSUEL,
                     acces.plafond_mensuel_eur,
-                    _somme(siennes, mois),
+                    _somme(siennes, mois.debut),
                     id_mois,
                     acces=acces.nom,
                     fenetre=Fenetre.MOIS,
+                    arret=acces.arret_pct,
+                    source=_source_eur(siennes, mois.debut),
+                    reinitialisation=mois.fin,
                 )
             )
+        siens = [r for r in releves if r.acces == acces.nom]
         for quota in acces.quotas:
-            depuis = debut_fenetre(quota.fenetre, quota.nb, maintenant, fuseau)
-            consomme = sum(
-                (
-                    d.quantite
-                    for d in siennes
-                    if d.unite == quota.unite and d.quantite is not None and d.instant >= depuis
-                ),
-                Decimal(0),
-            )
-            resultat.append(
-                Enveloppe(
-                    Perimetre.QUOTA,
-                    quota.limite,
-                    consomme,
-                    periode(quota.fenetre, maintenant, fuseau),
-                    unite=quota.unite,
-                    acces=acces.nom,
-                    fenetre=quota.fenetre,
-                    nb=quota.nb,
+            du_modele = [d for d in siennes if quota.modele in (None, d.modele)]
+            if quota.mode is ModeQuota.FORFAIT:
+                resultat.append(
+                    _enveloppe_forfait(acces, quota, du_modele, siens, maintenant, fuseau)
                 )
-            )
-        en_cours = [sig for sig in signalements if sig.acces == acces.nom and sig.fin > maintenant]
-        if en_cours:
-            fin = max(sig.fin for sig in en_cours)
-            resultat.append(
-                Enveloppe(
-                    Perimetre.QUOTA_EPUISE,
-                    Decimal(1),
-                    Decimal(1),
-                    f"jusqu'au {fin.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')}",
-                    unite=UNITE_QUOTA_EPUISE,
-                    acces=acces.nom,
-                )
-            )
+            else:
+                resultat.append(_enveloppe_quantite(acces, quota, du_modele, maintenant, fuseau))
+        resultat.extend(_enveloppes_epuisees(acces, signalements, maintenant, fuseau))
     return tuple(resultat)
 
 
+def _base_quota(
+    acces: Acces, quota: LimiteQuota, maintenant: datetime, fuseau: tzinfo
+) -> Enveloppe:
+    """Enveloppe d'un quota, sans sa consommation."""
+    ancree = quota.ancre is not None and quota.fenetre is not Fenetre.HEURE
+    debut = bornes(quota.fenetre, quota.nb, maintenant, fuseau, quota.ancre).debut
+    return Enveloppe(
+        Perimetre.QUOTA,
+        quota.limite if quota.limite is not None else Decimal(0),
+        Decimal(0),
+        debut.astimezone(fuseau).strftime("%Y-%m-%d")
+        if ancree
+        else periode(quota.fenetre, maintenant, fuseau),
+        unite=quota.unite,
+        acces=acces.nom,
+        fenetre=quota.fenetre,
+        nb=quota.nb,
+        arret=quota.arret,
+        cible=quota.modele,
+        modeles=(quota.modele,) if quota.modele is not None else None,
+        ancree=ancree,
+    )
+
+
+def _mesures(
+    depenses: Iterable[Depense], unite: str, depuis: datetime, en_euros: bool
+) -> tuple[list[tuple[datetime, Decimal]], int]:
+    """Quantités de la période dans `unite`, et nombre de passes sans quantité connue."""
+    mesures: list[tuple[datetime, Decimal]] = []
+    inconnues = 0
+    for d in depenses:
+        if d.instant < depuis:
+            continue
+        if en_euros:
+            mesures.append((d.instant, d.montant_eur))
+        elif d.quantite is not None and d.unite == unite:
+            mesures.append((d.instant, d.quantite))
+        else:
+            inconnues += 1
+    return mesures, inconnues
+
+
+def _total(mesures: Iterable[tuple[datetime, Decimal]]) -> Decimal:
+    return sum((q for _, q in mesures), Decimal(0))
+
+
+def _fin_ou_liberation(
+    quota: LimiteQuota,
+    fin: datetime | None,
+    mesures: Sequence[tuple[datetime, Decimal]],
+    plafond: Decimal,
+) -> datetime | None:
+    """Fin d'une fenêtre civile ou ancrée ; fenêtre glissante atteinte : sa libération."""
+    duree = duree_glissante(quota.fenetre, quota.nb)
+    if fin is not None or duree is None or _total(mesures) < plafond:
+        return fin
+    return liberation(mesures, plafond, duree)
+
+
+def _enveloppe_quantite(
+    acces: Acces,
+    quota: LimiteQuota,
+    depenses: Sequence[Depense],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> Enveloppe:
+    base = _base_quota(acces, quota, maintenant, fuseau)
+    fenetre = bornes(quota.fenetre, quota.nb, maintenant, fuseau, quota.ancre)
+    en_euros = acces.type_acces is TypeAcces.CLE_API
+    mesures, inconnues = _mesures(depenses, quota.unite, fenetre.debut, en_euros)
+    consomme = _total(mesures)
+    source = SourceMesure.NON_MESURE if inconnues and not mesures else SourceMesure.MESURE
+    if en_euros:
+        source = _source_eur(depenses, fenetre.debut)
+    return replace(
+        base,
+        consomme=consomme,
+        source=source,
+        non_mesurees=inconnues,
+        reinitialisation=_fin_ou_liberation(quota, fenetre.fin, mesures, base.plafond),
+    )
+
+
+def _enveloppe_forfait(
+    acces: Acces,
+    quota: LimiteQuota,
+    depenses: Sequence[Depense],
+    releves: Sequence[ReleveForfait],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> Enveloppe:
+    """Pourcentage du forfait : publié, sinon estimé, sinon non mesuré (jamais inventé)."""
+    fenetre = bornes(quota.fenetre, quota.nb, maintenant, fuseau, quota.ancre)
+    unite = quota.unite or _derniere_unite(depenses)
+    base = replace(_base_quota(acces, quota, maintenant, fuseau), limite=CENT, unite=POURCENT)
+    siens = [
+        r
+        for r in releves
+        if (r.fenetre, r.nb) == (quota.fenetre, quota.nb)
+        and r.vise(quota.modele)
+        and r.instant <= maintenant
+    ]
+    dernier = max(siens, key=lambda r: (r.instant, r.taux), default=None)
+    debut = fenetre.debut
+    if dernier is not None:
+        fin = dernier.reinitialisation
+        if fin is not None and fin > maintenant:
+            local = fin.astimezone(fuseau)
+            mesures, inconnues = _mesures(depenses, unite, debut, False)
+            return replace(
+                base,
+                consomme=dernier.taux,
+                source=SourceMesure.PUBLIE,
+                reinitialisation=fin,
+                periode=base.periode
+                if quota.fenetre is Fenetre.HEURE
+                else f"jusqu'au {local.strftime('%Y-%m-%d')}",
+                quantite=_total(mesures) if mesures else None,
+                unite_quantite=unite or None,
+            )
+        if fin is None and dernier.instant >= debut:
+            return replace(
+                base,
+                consomme=dernier.taux,
+                source=SourceMesure.PUBLIE,
+                reinitialisation=fenetre.fin,
+            )
+        # Relevé échu : le fournisseur a réinitialisé, on ne compte que ce qui suit.
+        debut = max(debut, fin) if fin is not None else debut
+    mesures, inconnues = _mesures(depenses, unite, debut, False)
+    allocation = quota.limite or _allocation_etalonnee(quota, depenses, unite, fuseau)
+    etalon = quota.etalon
+    if etalon is not None and debut <= etalon.instant <= maintenant:
+        apres = [m for m in mesures if m[0] > etalon.instant]
+        parts = [(etalon.instant, etalon.taux)]
+        inconnues = sum(
+            1
+            for d in depenses
+            if d.instant > etalon.instant and (d.quantite is None or d.unite != unite)
+        )
+        if allocation is not None:
+            parts += [(i, q * CENT / allocation) for i, q in apres]
+        else:
+            inconnues += len(apres)
+    elif allocation is not None and (mesures or not inconnues):
+        parts = [(i, q * CENT / allocation) for i, q in mesures]
+    else:
+        return replace(
+            base,
+            source=SourceMesure.NON_MESURE,
+            non_mesurees=inconnues + len(mesures),
+            reinitialisation=fenetre.fin,
+            quantite=_total(mesures) if mesures else None,
+            unite_quantite=unite or None,
+        )
+    return replace(
+        base,
+        consomme=_total(parts),
+        source=SourceMesure.ESTIME,
+        non_mesurees=inconnues,
+        reinitialisation=_fin_ou_liberation(quota, fenetre.fin, parts, base.plafond),
+        quantite=_total(mesures) if mesures else None,
+        allocation=allocation,
+        unite_quantite=unite or None,
+    )
+
+
+def _derniere_unite(depenses: Iterable[Depense]) -> str:
+    """Unité rapportée par la dernière passe mesurée (une CLI n'en rapporte qu'une)."""
+    mesurees = [d for d in depenses if d.quantite is not None and d.unite]
+    derniere = max(mesurees, key=lambda d: d.instant, default=None)
+    return (derniere.unite or "") if derniere is not None else ""
+
+
+def _allocation_etalonnee(
+    quota: LimiteQuota, depenses: Iterable[Depense], unite: str, fuseau: tzinfo
+) -> Decimal | None:
+    """Allocation déduite du relevé du porteur : ce que Cadence avait mesuré à cet instant,
+    rapporté au pourcentage affiché. `None` si rien n'avait été mesuré."""
+    etalon = quota.etalon
+    if etalon is None or etalon.taux <= 0:
+        return None
+    debut = bornes(quota.fenetre, quota.nb, etalon.instant, fuseau, quota.ancre).debut
+    mesures, _ = _mesures((d for d in depenses if d.instant <= etalon.instant), unite, debut, False)
+    consomme = _total(mesures)
+    return consomme * CENT / etalon.taux if consomme > 0 else None
+
+
+def _enveloppes_epuisees(
+    acces: Acces,
+    signalements: Iterable[SignalementQuota],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> list[Enveloppe]:
+    """Une enveloppe atteinte par portée (tout l'accès, ou une famille de modèles)."""
+    fins: dict[str | None, tuple[datetime, frozenset[str]]] = {}
+    for sig in signalements:
+        if sig.acces != acces.nom:
+            continue
+        fin = sig.fin_reglee(acces.quotas, fuseau)
+        if fin <= maintenant:
+            continue
+        famille = sig.famille
+        modeles = frozenset(
+            m for m in acces.modeles if famille is not None and de_la_famille(m, famille)
+        )
+        if not modeles:
+            # Famille inconnue de l'accès : par prudence, tout l'accès est tenu pour épuisé.
+            famille = None
+        connue = fins.get(famille)
+        fins[famille] = (max(fin, connue[0]) if connue else fin, modeles)
+    return [
+        Enveloppe(
+            Perimetre.QUOTA_EPUISE,
+            Decimal(1),
+            Decimal(1),
+            f"jusqu'au {fin.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')}",
+            unite=UNITE_QUOTA_EPUISE,
+            acces=acces.nom,
+            source=SourceMesure.PUBLIE,
+            cible=famille,
+            modeles=tuple(sorted(modeles)) if famille is not None else None,
+            reinitialisation=fin,
+        )
+        for famille, (fin, modeles) in sorted(fins.items(), key=lambda f: f[0] or "")
+    ]
+
+
 def acces_epuises(liste: Iterable[Enveloppe]) -> frozenset[str]:
-    """Accès dont le quota est épuisé (signalé par une CLI) : à écarter par la sélection
-    (bascule vers un autre accès, `spec` § 3.5, session 21)."""
+    """Accès dont tout le quota est épuisé (signalé par une CLI)."""
     return frozenset(
-        e.acces for e in liste if e.perimetre is Perimetre.QUOTA_EPUISE and e.acces is not None
+        e.acces
+        for e in liste
+        if e.perimetre is Perimetre.QUOTA_EPUISE and e.acces is not None and e.modeles is None
+    )
+
+
+def quota_epuise(liste: Iterable[Enveloppe], acces: str | None, modele: str | None) -> bool:
+    """Le couple (accès, modèle) est épuisé d'après sa CLI : à écarter par la sélection
+    (bascule vers un autre accès, `spec` § 3.5, session 21)."""
+    return any(e.perimetre is Perimetre.QUOTA_EPUISE and e.concerne(acces, modele) for e in liste)
+
+
+# --- Arrêt et reprise d'un accès (session 30) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class ArretAcces:
+    """Un accès (ou un de ses modèles) qui ne lance plus rien, et quand il reprendra."""
+
+    acces: str
+    cible: str | None
+    """Modèle ou famille de modèles ; `None` : tout l'accès."""
+    enveloppe: Enveloppe
+    """Limite atteinte qui se libère le plus tard : c'est elle qui fixe la reprise."""
+    nb_limites: int = 1
+
+    @property
+    def reprise(self) -> datetime | None:
+        return self.enveloppe.reinitialisation
+
+    @property
+    def cle(self) -> str:
+        return self.acces if self.cible is None else f"{self.acces}/{self.cible}"
+
+
+def arrets(liste: Iterable[Enveloppe]) -> tuple[ArretAcces, ...]:
+    """Accès et modèles arrêtés. Plusieurs fenêtres atteintes : la reprise est la plus tardive
+    (une reprise inconnue l'emporte, elle dépend du porteur)."""
+    groupes: dict[tuple[str, str | None], list[Enveloppe]] = {}
+    for e in liste:
+        if e.acces is not None and e.atteinte:
+            groupes.setdefault((e.acces, e.cible), []).append(e)
+
+    def tardive(e: Enveloppe) -> tuple[bool, datetime]:
+        return e.reinitialisation is None, e.reinitialisation or datetime.min.replace(tzinfo=UTC)
+
+    return tuple(
+        ArretAcces(acces, cible, max(groupe, key=tardive), len(groupe))
+        for (acces, cible), groupe in sorted(
+            groupes.items(), key=lambda g: (g[0][0], g[0][1] or "")
+        )
+    )
+
+
+def prochaine_reprise(liste: Iterable[Enveloppe], maintenant: datetime) -> datetime | None:
+    """Prochain instant où une limite atteinte se libère : l'ordonnancement s'y réveille."""
+    return min(
+        (
+            e.reinitialisation
+            for e in liste
+            if e.atteinte and e.reinitialisation is not None and e.reinitialisation > maintenant
+        ),
+        default=None,
+    )
+
+
+def releves_sans_limite(
+    plafonds: PlafondsProjet, releves: Iterable[ReleveForfait], maintenant: datetime
+) -> tuple[ReleveForfait, ...]:
+    """Derniers relevés publiés, encore valables, qu'aucune limite en pourcentage ne suit :
+    pour information, ils n'arrêtent rien."""
+    suivis = {
+        (a.nom, q.fenetre, q.nb, q.modele)
+        for a in plafonds.acces
+        for q in a.quotas
+        if q.mode is ModeQuota.FORFAIT
+    }
+    derniers: dict[tuple[str, Fenetre, int, str | None], ReleveForfait] = {}
+    for r in sorted(releves, key=lambda r: (r.instant, r.taux)):
+        derniers[(r.acces, r.fenetre, r.nb, r.famille)] = r
+    return tuple(
+        r
+        for _, r in sorted(derniers.items(), key=lambda d: (*d[0][:3], d[0][3] or ""))
+        if r.reinitialisation is not None
+        and r.reinitialisation > maintenant
+        and not any(
+            (nom, fenetre, nb) == (r.acces, r.fenetre, r.nb) and r.vise(modele)
+            for nom, fenetre, nb, modele in suivis
+        )
     )
 
 
@@ -438,40 +931,48 @@ def acces_epuises(liste: Iterable[Enveloppe]) -> frozenset[str]:
 
 
 def enveloppe_bloquante(
-    liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal
+    liste: Iterable[Enveloppe],
+    acces: str | None,
+    cout_estime_eur: Decimal,
+    modele: str | None = None,
 ) -> Enveloppe | None:
     """Première enveloppe qui interdit de lancer la passe, ou `None` si elle peut partir.
 
-    Une enveloppe concernée (projet, ou accès de la passe) bloque quand elle est atteinte
-    (100 %) ou, pour une enveloppe en euros, quand le coût engagé plus le coût estimé de la
-    passe la dépasserait (RG-07). Les autres accès ne sont pas concernés.
+    Une enveloppe concernée (projet, accès de la passe, ou son modèle) bloque quand son seuil
+    d'arrêt est atteint ou, pour une enveloppe en euros, quand le coût engagé plus le coût
+    estimé de la passe le dépasserait (RG-07). Les autres accès ne sont pas concernés.
     """
     for enveloppe in liste:
-        if not enveloppe.concerne(acces):
+        if not enveloppe.concerne(acces, modele):
             continue
         if enveloppe.atteinte:
             return enveloppe
-        if enveloppe.unite == EUR and enveloppe.consomme + cout_estime_eur > enveloppe.limite:
+        if enveloppe.unite == EUR and enveloppe.consomme + cout_estime_eur > enveloppe.plafond:
             return enveloppe
     return None
 
 
 def reserver(
-    liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal
+    liste: Iterable[Enveloppe],
+    acces: str | None,
+    cout_estime_eur: Decimal,
+    modele: str | None = None,
 ) -> tuple[Enveloppe, ...]:
     """Enveloppes après l'engagement du coût estimé d'une passe lancée dans le même tour."""
     return tuple(
         replace(e, consomme=e.consomme + cout_estime_eur)
-        if e.concerne(acces) and e.unite == EUR
+        if e.concerne(acces, modele) and e.unite == EUR
         else e
         for e in liste
     )
 
 
-def enveloppe_la_plus_serree(liste: Iterable[Enveloppe], acces: str | None) -> Enveloppe | None:
+def enveloppe_la_plus_serree(
+    liste: Iterable[Enveloppe], acces: str | None, modele: str | None = None
+) -> Enveloppe | None:
     """Enveloppe en euros concernée qui laisse la plus petite marge (pour la garde RG-07)."""
-    candidates = [e for e in liste if e.concerne(acces) and e.unite == EUR]
-    return min(candidates, key=lambda e: (e.limite - e.consomme, e.cle), default=None)
+    candidates = [e for e in liste if e.concerne(acces, modele) and e.unite == EUR]
+    return min(candidates, key=lambda e: (e.plafond - e.consomme, e.cle), default=None)
 
 
 def plafond_passe_depasse(cout_eur: Decimal, plafond_eur: Decimal | None) -> bool:
@@ -498,15 +999,17 @@ def seuils_franchis(
     """Seuils atteints ou dépassés, pour chaque enveloppe.
 
     Un quota épuisé signalé par une CLI (`QUOTA_EPUISE`) n'a pas de progression : seul son
-    plus haut seuil compte (une seule escalade par signalement).
+    plus haut seuil compte (une seule escalade par signalement). Un seuil d'arrêt réglé sous
+    la limite est aussi un seuil d'alerte : un accès ne s'arrête jamais en silence.
     """
     ordonnes = sorted(set(seuils))
-    return tuple(
-        SeuilFranchi(e, s)
-        for e in liste
-        for s in (ordonnes[-1:] if e.perimetre is Perimetre.QUOTA_EPUISE else ordonnes)
-        if e.taux >= s
-    )
+
+    def de_l_enveloppe(e: Enveloppe) -> list[Decimal]:
+        if e.perimetre is Perimetre.QUOTA_EPUISE:
+            return ordonnes[-1:]
+        return sorted({*ordonnes, e.arret}) if e.arret < CENT else ordonnes
+
+    return tuple(SeuilFranchi(e, s) for e in liste for s in de_l_enveloppe(e) if e.taux >= s)
 
 
 @dataclass(frozen=True)
@@ -672,6 +1175,8 @@ def nombre_fr(valeur: Decimal, decimales: int) -> str:
 
 def montant_fr(valeur: Decimal, unite: str = EUR) -> str:
     """« 1 234,50 € », ou « 3,00 requetes » pour un quota."""
+    if unite == POURCENT:
+        return pourcentage_fr(valeur)
     return f"{nombre_fr(valeur, 2)}{ESPACE_INSECABLE}{'€' if unite == EUR else unite}"
 
 
@@ -694,7 +1199,7 @@ def texte_escalade(
     périodique) ; basculer sur un autre accès qui a encore du budget ; sinon ne rien changer.
     """
     env = franchi.enveloppe
-    atteinte = franchi.seuil >= CENT
+    atteinte = env.atteinte
     seuil = pourcentage_fr(franchi.seuil)
     question = f"{seuil} du {env.libelle} atteint : que faire ?"
     contexte = (
@@ -702,8 +1207,13 @@ def texte_escalade(
         f"({pourcentage_fr(env.taux)}).\n"
         f"Seuil d'alerte franchi : {seuil}."
     )
+    if env.arret < CENT:
+        contexte += f"\nSeuil d'arrêt : {pourcentage_fr(env.arret)}."
+    if env.source is SourceMesure.ESTIME and env.unite == POURCENT:
+        contexte += "\nPourcentage estimé à partir de l'allocation que vous avez déclarée."
     if env.perimetre is Perimetre.QUOTA_EPUISE:
-        question = f"Quota de l'abonnement « {env.acces} » épuisé : que faire ?"
+        modele = f" (modèles {env.cible})" if env.cible is not None else ""
+        question = f"Quota de l'abonnement « {env.acces} »{modele} épuisé : que faire ?"
         contexte = (
             "La CLI officielle de cet abonnement a signalé un quota épuisé pendant une passe.\n"
             f"L'accès est tenu pour épuisé {env.periode} (heure UTC)."
@@ -712,10 +1222,13 @@ def texte_escalade(
         portee = "Aucune nouvelle passe ne démarre sur le projet"
     else:
         portee = f"Aucune nouvelle passe ne démarre sur l'accès « {env.acces} »"
+        if env.cible is not None:
+            portee += f" avec {env.cible}"
     bloque = (
         f"{portee} ; les passes en cours se terminent."
         if atteinte
-        else "Rien n'est bloqué pour l'instant : les passes continuent jusqu'à 100 %."
+        else "Rien n'est bloqué pour l'instant : les passes continuent jusqu'à "
+        f"{pourcentage_fr(env.arret)}."
     )
     options = _options(env, atteinte, autres, acces, maintenant, fuseau)
     recommandation = options[1] if atteinte and len(options) > 2 else options[-1]
@@ -731,20 +1244,26 @@ def _options(
     fuseau: tzinfo,
 ) -> list[str]:
     """Options d'une escalade Budget (`spec` § 4.4)."""
-    # La limite d'un quota d'abonnement ne se change pas dans l'interface : ne pas la proposer.
-    options = (
-        [f"Relever la limite dans Réglages ({montant_fr(env.limite)} aujourd'hui)"]
-        if env.unite == EUR
-        else []
-    )
+    options = [f"Relever la limite dans Réglages ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
+    if env.unite == POURCENT:
+        options = (
+            [f"Relever le seuil d'arrêt dans Réglages ({pourcentage_fr(env.arret)} aujourd'hui)"]
+            if env.arret < CENT
+            else []
+        )
     if env.perimetre is Perimetre.QUOTA_EPUISE:
         options = [f"Attendre la reprise de l'abonnement ({env.periode}, heure UTC)"]
-    elif env.fenetre is Fenetre.MOIS:
+    elif env.reinitialisation is not None and env.unite != EUR and atteinte:
+        reprise = env.reinitialisation.astimezone(fuseau)
+        options.append(
+            f"Attendre la reprise automatique (le {reprise.strftime('%d/%m/%Y à %H:%M')})"
+        )
+    elif env.fenetre is Fenetre.MOIS and not env.ancree:
         suivant = debut_mois_suivant(maintenant, fuseau)
         options.append(f"Attendre la période suivante (le {suivant.strftime('%d/%m/%Y')})")
     elif env.fenetre is not None:
         options.append("Attendre que la fenêtre glissante libère du quota")
-    bloquees = {e.acces for e in autres if e.acces is not None and e.atteinte}
+    bloquees = {e.acces for e in autres if e.acces is not None and e.atteinte and e.modeles is None}
     disponibles = sorted(
         a.nom for a in acces if a.nom != env.acces and a.nom not in bloquees and a.modeles
     )
@@ -771,6 +1290,7 @@ class BesoinPasse:
     numero: str
     acces: str | None
     estime_eur: Decimal
+    modele: str | None = None
 
 
 @dataclass(frozen=True)
@@ -799,7 +1319,7 @@ def marges_insuffisantes(
     """
     par_cle: dict[str, tuple[Enveloppe, list[BesoinPasse]]] = {}
     for besoin in besoins:
-        env = enveloppe_bloquante(liste, besoin.acces, besoin.estime_eur)
+        env = enveloppe_bloquante(liste, besoin.acces, besoin.estime_eur, besoin.modele)
         if env is not None and not env.atteinte:
             par_cle.setdefault(env.cle, (env, []))[1].append(besoin)
     return tuple(
@@ -821,11 +1341,11 @@ def texte_marge(
 ) -> TexteEscaladeBudget:
     """Escalade Budget d'une marge insuffisante : mêmes options qu'un seuil franchi."""
     env = marge.enveloppe
-    restant = max(env.limite - env.consomme, Decimal(0))
+    restant = max(env.plafond - env.consomme, Decimal(0))
     sessions = ", ".join(marge.numeros)
     question = f"Marge du {env.libelle} insuffisante pour lancer une passe : que faire ?"
     contexte = (
-        f"Il reste {montant_fr(restant)} sur {montant_fr(env.limite)} "
+        f"Il reste {montant_fr(restant)} sur {montant_fr(env.plafond)} "
         f"(consommé : {pourcentage_fr(env.taux)}).\n"
         f"Prochaine passe estimée jusqu'à {montant_fr(marge.estime_max_eur)} "
         f"(session(s) {sessions})."
