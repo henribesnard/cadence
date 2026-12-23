@@ -166,6 +166,10 @@ Chiffre vérifié en base avant la modification : `SUM(cout.quantite)` = 9,5901 
 
 Décision du porteur (10:50) : la reconfiguration SMTP prévue est remplacée par un test réel, sans changement de code ni redémarrage. Quand la livraison 2 attendra sa réponse (la phase ne change pas avant), le porteur réglera dans Réglages l'« Heure du récapitulatif quotidien » quelques minutes plus tard ; contrôle attendu : un événement `notification.envoyee` (canal courriel) et un message dans Mailpit, avant sa réponse.
 
+## Fin de l'essai
+
+Contrôle final le 2026-12-23 à 20:46 : projet « Carnet de notes » `CLOTURE` ; aucune escalade ouverte ; aucune passe en cours ; aucun workflow en cours dans Temporal (toutes files confondues) ; aucun événement après `projet.cloture`. Test des courriels : **non réalisé** (heure du récapitulatif jamais changée, récapitulatif annulé avec la clôture) ; 0 événement `notification.*` et 0 message dans Mailpit sur tout l'essai. Worker, API, interface et infrastructure laissés démarrés, sans changement.
+
 ## Prochaine étape
 
 Procédure terminée. Non vérifié : l'envoi réel d'un courriel d'escalade (DP-7) ; à refaire quand DP-7 et DP-8 seront corrigés. Suites : défauts DP-1 à DP-12 ; suites proposées par le planificateur (verrou sous Windows, numéro dans `chercher`, guide de test de la livraison 2, spécification à jour pour le retour 4) ; réserves des sessions 06 à 09 (N1, N2 de la 07 et de la 09, N3).
