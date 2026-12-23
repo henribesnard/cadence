@@ -14,7 +14,7 @@
 
 ## État à la fin de la session
 
-Terminé et prêt pour la recette. La procédure pour le poste du porteur est à la fin de ce rapport.
+Correction n° 1 terminée après une recette refusée : voir « Correction n° 1 » ci-dessous. Les sections qui la précèdent décrivent la première passe. La procédure pour le poste du porteur est à la fin de ce rapport.
 
 ## Ce qui a été fait
 
@@ -96,11 +96,52 @@ Recette de #41 dans une nouvelle session `CLOUD`, puis essai par le porteur avec
 
 ---
 
+## Correction n° 1
+
+Après la recette n° 1 (`REFUSÉE`), le 2026-12-23. Environnement `CLOUD`, aucun secret utilisé : les variables `CADENCE_TEST_*` ont été retirées des commandes. Commit de départ : `ca3a9f5` ; commits `2b26f95`, `56c2ef6`, puis celui de ce rapport.
+
+| # | Correction | Essai |
+| --- | --- | --- |
+| D1 | Un refus ne lance plus rien. La question propose « Poser le tag … et essayer » ou « Corriger d'abord », avec la liste des défauts et l'effet de chaque choix. Rapport, guide et retours ne sont écrits sur `main` qu'après la réponse. Les défauts trouvés partent avec les retours du porteur, chacun avec son origine ; seules les demandes du porteur priment sur la spécification. Une étape qui n'a pas eu lieu est dite telle, jamais « faite ». | `test_recette_finale_refusee_corriger_d_abord`, `test_recette_finale_refusee_poser_le_tag_et_essayer`, `test_le_silence_ne_decide_rien` (dix jours sans réponse après un refus), `lib/livraison.test.ts`, `e2e/livraison.spec.ts` ; le parcours complet sur la pile réelle commence désormais par un refus |
+| D2 | Chaque critère bloquant non atteint devient un défaut, avec sa preuve, au rapport et parmi les retours. | `test_refus_motive_par_un_critere_bloquant_sans_defaut` |
+| D3 | Le commentaire joint à une réponse devient toujours un retour, quelle que soit l'option. Joint à une validation, il la suspend jusqu'à ce qu'il soit envoyé ou supprimé. | `test_recette_finale_refusee_poser_le_tag_et_essayer` |
+| D4 | La vue d'ensemble et l'en-tête disent qu'une réponse est attendue. L'API expose `cloture_question` et `cloture_refusee` sur le projet. | `test_projet_dit_ce_que_la_livraison_attend`, `e2e/livraison.spec.ts` |
+| D5 | Une seule réponse part, même en double clic. | Double clic dans `e2e/livraison.spec.ts` et sur la pile réelle |
+| D6 | Cause trouvée, voir ci-dessous. | 14 passages simultanés sur 14 |
+| D7 | Procédure reprise ci-dessous. | Sauvegarde et restauration essayées en recette ; remplacement des secrets essayé ici avec des valeurs factices |
+
+### Tests instables
+
+- **`test_recette_finale_en_echec_demande_au_porteur`** : échec reproduit sous charge (5 sur 10, puis 6 sur 14). Le réglage d'essai armait un tour de garde d'une seconde. Quand un signal l'annule à l'instant où il expire, le serveur Temporal **de test** rejette la tâche (« invalid history builder state for action ») et le workflow ne repart plus : c'est l'état lu dans les historiques bloqués. Le tour de garde des essais passe à 15 s et l'attente qui couvre tout un plan est bornée à 120 s. Assertions inchangées. Ce rejet n'a jamais été vu sur un vrai serveur Temporal.
+- **`e2e-api/3-coupure`** : l'échec de la recette **n'a pas été reproduit** en 9 passages sous charge ; sa cause reste une hypothèse (un processus de l'API en cours de démarrage échappe à un signal d'arrêt unique). L'arrêt est maintenant redemandé jusqu'à ce que l'API reste muette deux fois de suite, avec une borne de 30 s, sur une connexion neuve à chaque contrôle.
+
+### Reporté
+
+- **`retours-NN.md` reste dans la spécification** si le porteur rejette le plan puis valide sans rien renvoyer. Il n'est désormais écrit qu'avec son accord, et un constat d'agent n'y prime plus sur la spécification. Le retirer à la clôture créerait une nouvelle version de la spécification, donc une planification sur un projet clos : à traiter à part.
+
+### Commandes exécutées
+
+| Commande | Résultat |
+| --- | --- |
+| `ruff`, `mypy` (294 fichiers) | sans erreur |
+| Tests unitaires et d'architecture | 1 537 passés |
+| Intégration : API et contrôles / pilotage | 91 / 158 passés |
+| `tests/bout_en_bout` (clôture et scénarios) | 8 passés |
+| Web : lint, typage, Vitest | sans erreur, 199 passés |
+| `test:e2e` / `test:e2e:api` / `test:e2e:bout-en-bout` | 114 / 83 / 3 passés |
+| Suites qui construisent des images Docker | non rejouées ici : vérifiées par la CI |
+
+### Non vérifié
+
+Inchangé : tag sur un dépôt GitHub réel, guide écrit par un vrai agent, données réelles du porteur. Les pages de renouvellement des secrets chez les fournisseurs n'ont pas été ouvertes.
+
+---
+
 ## Procédure pour le poste du porteur
 
-À suivre du début à la fin, une fois #41 fusionnée. Elle part du poste laissé à la fin de la passe 5 (code de #39) et comprend les étapes de #40. Commandes en Bash. N'afficher aucun secret : ni `set -x`, ni `env`, ni `printenv`.
+À suivre du début à la fin, **une fois #41 recettée et fusionnée**. Version unique et complète : elle remplace celle du rapport de recette. Elle part du poste laissé à la fin de la passe 5 (code de #39) et comprend les étapes de #40.
 
-**À ne pas faire** : recréer le projet, terminer un workflow dans Temporal, lancer `docker compose down -v`.
+Commandes en Bash. N'afficher aucun secret : ni `set -x`, ni `env`, ni `printenv`, ni `docker inspect`, ni `docker compose config`. Ne pas recréer le projet, ne pas terminer un workflow dans Temporal, ne pas lancer `docker compose down -v`.
 
 ### 1. Arrêter Cadence et sauvegarder
 
@@ -119,11 +160,65 @@ for v in postgres temporal; do
 done
 ```
 
-Attendu : un nombre de fichiers de plusieurs milliers pour `postgres`, d'au moins 2 pour `temporal`. Sinon, s'arrêter là.
+Attendu : plus de 1 000 fichiers pour `postgres`, au moins 2 pour `temporal`, aucune erreur. Sinon, s'arrêter là.
 
-### 2. Mettre le code et les images à jour
+### 2. Remplacer les secrets d'essai à renouveler
 
-À la racine du dépôt :
+Leurs valeurs ont été affichées dans une session de développement. Les fichiers visés sont `~/cadence-secrets/pilote.env`, les autres fichiers de ce dossier et le fichier des clés de la passerelle, désigné par `CADENCE_PASSERELLE_FICHIER_CLES`.
+
+**a.** Dans le terminal de l'étape 1, coller ces fonctions. La saisie est masquée et aucune valeur n'est affichée ; seuls les noms des fichiers modifiés le sont.
+
+```bash
+remplacer() {  # remplacer NOM… : saisie masquée, dans chaque fichier qui définit ces noms
+  local valeur; read -rsp "Nouvelle valeur pour $* : " valeur; echo
+  printf '%s' "$valeur" | ecrire_secret "$@"
+}
+remplacer_cle() {  # remplacer_cle FICHIER.pem NOM… : clé privée, en base64 sur une ligne
+  local pem=$1; shift
+  base64 < "$pem" | tr -d '\n' | ecrire_secret "$@"
+}
+ecrire_secret() {
+  python3 -c '
+import os, pathlib, re, shlex, sys
+valeur, noms = sys.stdin.read().strip(), sys.argv[1:]
+if not valeur: sys.exit("valeur vide : rien n a été changé")
+fichiers = {p.resolve() for p in (pathlib.Path.home() / "cadence-secrets").iterdir() if p.is_file()}
+cles = os.environ.get("CADENCE_PASSERELLE_FICHIER_CLES")
+if cles: fichiers.add(pathlib.Path(cles).expanduser().resolve())
+total = 0
+for p in sorted(fichiers):
+    try: texte = p.read_text()
+    except (UnicodeDecodeError, FileNotFoundError): continue
+    motif = r"(?m)^((?:export )?(?:%s)=).*$" % "|".join(map(re.escape, noms))
+    neuf, n = re.subn(motif, lambda m: m[1] + shlex.quote(valeur), texte)
+    if n:
+        tmp = p.with_name(p.name + ".nouveau")
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(neuf)
+        os.replace(tmp, p); total += n; print("remplacée dans", p.name, ":", n)
+if not total: sys.exit("nom introuvable : rien n a été changé")
+' "$@"
+}
+```
+
+**b.** Créer chaque nouvelle valeur, puis la remplacer. Un nom absent des fichiers est ignoré.
+
+| Secret | Où le créer | Commande |
+| --- | --- | --- |
+| Jeton Claude Code | `claude setup-token` | `remplacer CADENCE_TEST_CLAUDE_OAUTH_TOKEN CADENCE_CLAUDE_CODE_JETON` |
+| Clé Mistral **Studio** (pas la clé Vibe) | Console Mistral | `remplacer CADENCE_TEST_MISTRAL_STUDIO_KEY CADENCE_PASSERELLE_CLE_MISTRAL_STUDIO` |
+| Clé de l'App « Orchestrateur » | Page de l'App → **Generate a private key** | `remplacer_cle <fichier.pem> CADENCE_TEST_GH_ORCH_APP_PRIVATE_KEY CADENCE_GITHUB_ORCH_PRIVATE_KEY` |
+| Clé de l'App « Agents » | Page de l'App → **Generate a private key** | `remplacer_cle <fichier.pem> CADENCE_TEST_GH_APP_PRIVATE_KEY CADENCE_GITHUB_AGENTS_PRIVATE_KEY` |
+| Secret des webhooks | Valeur longue au hasard ; la même sur la page de l'App si son webhook est actif | `remplacer CADENCE_TEST_GH_WEBHOOK_SECRET CADENCE_GITHUB_WEBHOOK_SECRET` |
+
+Supprimer ensuite les deux fichiers `.pem`. Remplacer aussi les variables `CADENCE_TEST_*` de l'environnement cloud qui les porte.
+
+**c.** Recharger les variables dans ce terminal (`set -a; . ~/cadence-secrets/pilote.env; set +a; unset CADENCE_AGENT_SIMULE`).
+
+**d.** Révoquer aussitôt les **anciennes** valeurs : supprimer les anciennes clés chez GitHub et Mistral, et l'ancien jeton Claude. Cadence est arrêté : rien ne s'interrompt.
+
+### 3. Mettre le code et les images à jour
+
+Dans le même terminal, à la racine du dépôt :
 
 ```bash
 git fetch origin && git checkout main && git pull origin main
@@ -134,11 +229,11 @@ docker build -t "$CADENCE_VIBE_IMAGE" -f infra/images/passe-vibe/Dockerfile infr
 docker run --rm --entrypoint sh "$CADENCE_VIBE_IMAGE" -c "python --version; uv --version"
 ```
 
-Attendu : Python 3.12.16 et uv 0.13.13. L'image Vibe est celle qui change (#40) ; l'autre est reconstruite par sûreté.
+Attendu : Python 3.12.16 et uv 0.13.13.
 
-### 3. Redémarrer l'infrastructure et lire l'état
+### 4. Redémarrer l'infrastructure et lire l'état
 
-Dans **chaque terminal** utilisé à partir d'ici, depuis `backend/`, recharger les variables :
+Dans **chaque terminal** utilisé à partir d'ici, depuis `backend/` :
 
 ```bash
 set -a; . ~/cadence-secrets/pilote.env; set +a
@@ -162,7 +257,7 @@ $T postgres psql -U cadence -d cadence_pilote3 \
   -c "SELECT nom, type_acces, quotas FROM acces ORDER BY nom"
 ```
 
-Attendu : projet « Carnet de notes » en `EXECUTION`, sessions 01 à 05 `FUSIONNEE`, R1 et R2 `ABANDONNEE`, aucune escalade ouverte, aucun `ProjetWorkflow` en cours (un `RecapitulatifWorkflow` peut rester). **Si l'état lu est différent, s'arrêter et le consigner.**
+Attendu : « Carnet de notes » en `EXECUTION`, sessions 01 à 05 `FUSIONNEE`, R1 et R2 `ABANDONNEE`, aucune escalade ouverte, aucun `ProjetWorkflow` en cours (un `RecapitulatifWorkflow` peut rester). **Si « À CORRIGER » s'affiche ou si l'état est différent, s'arrêter et le consigner.**
 
 Si `docker start cadence-pilote-tls` répond « network … not found » :
 
@@ -172,25 +267,22 @@ docker network connect cadence_default cadence-pilote-tls
 docker start cadence-pilote-tls
 ```
 
-### 4. Migrer la base
+### 5. Migrer la base
 
 ```bash
 make migrer
 $T postgres psql -U cadence -d cadence_pilote3 -Atc "SELECT version_num FROM alembic_version"
 ```
 
-Attendu : `0012` (la migration 0011 de #40 et la 0012 de cette session passent ensemble).
+Attendu : `0012`.
 
-**Quota Vibe en jetons (#40).** Regarder la colonne `quotas` lue à l'étape 3 pour l'accès Vibe :
-
-- `[]` : aucun quota déclaré, rien à faire ;
-- un quota en `usd_cli` : il ne compte plus les passes Vibe. Le remplacer par une limite mensuelle en jetons, à choisir par le porteur :
+Regarder la colonne `quotas` lue à l'étape 4 pour l'accès Vibe. `[]` : rien à faire. Un quota en `usd_cli` ne compte plus les passes Vibe ; le remplacer par une limite mensuelle en jetons, à choisir :
 
 ```bash
 $T postgres psql -U cadence -d cadence_pilote3 -c "UPDATE acces SET quotas = '[{\"unite\": \"jetons\", \"limite\": \"<nombre de jetons>\", \"fenetre\": \"MOIS\", \"nb\": 1}]' WHERE nom = '<nom de l''accès Vibe>'"
 ```
 
-### 5. Démarrer Cadence
+### 6. Démarrer Cadence
 
 Trois terminaux, variables chargées dans chacun :
 
@@ -200,26 +292,26 @@ uv run cadence-api --racine /api              # terminal 2, depuis backend/
 VITE_API_URL=/api pnpm dev                    # terminal 3, depuis web/
 ```
 
-Attendu : « Worker de pilotage démarré (file de tâches pilote-s26-p3). », sans erreur `TMPRL1100`. Ouvrir <http://localhost:5173> et **se reconnecter une fois** (GitHub, puis second facteur) : l'ancienne session ne se prolonge pas (#40).
+Attendu : « Worker de pilotage démarré (file de tâches pilote-s26-p3). », sans erreur `TMPRL1100`. Ouvrir <http://localhost:5173> et se reconnecter une fois (GitHub, puis second facteur).
 
-### 6. Ouvrir la livraison
+### 7. Ouvrir la livraison
 
-1. L'en-tête et la liste des projets disent **« Plan exécuté »**, plus « En cours ».
-2. Menu **Livraison** → **Préparer la livraison**. L'écran passe à « Vérification finale en cours ». L'exclusion de `mistral-large-4` faite en passe 5 reste en place : Vibe devrait être retenu.
-3. Attendre « Choisissez le nom de la version ». Selon le verdict :
-   - favorable : continuer à l'étape 7 ;
-   - **refusé** : l'écran passe directement à « Vos retours sont en préparation ». C'est probable si l'agent trouve P1 ou P2. Aller à l'étape 8, point 3 ; le premier tag viendra après l'itération. Pour l'obtenir avant, ou pour ajouter d'abord vos propres retours, rejeter ce plan : l'écran revient au nom de version, les retours sont conservés et modifiables ;
-   - sans verdict : « Relancer la vérification » ou « Continuer sans ».
+1. L'en-tête et la liste des projets disent « Plan exécuté ».
+2. Menu **Livraison** → **Préparer la livraison**, puis attendre la fin de la vérification.
+3. Selon le résultat :
+   - **favorable** : passer à l'étape 8 ;
+   - **refusé** (probable si l'agent trouve P1 ou P2) : l'en-tête dit « Défauts trouvés, à vous de choisir » et l'écran « La vérification finale a trouvé N défauts », avec leur liste. Rien n'est encore écrit dans le dépôt ni planifié. Passer à l'étape 8 : **Poser le tag v1.0.0 et essayer** suit l'ordre voulu et garde ces défauts parmi vos retours. (**Corriger d'abord** prépare tout de suite un plan pour ces seuls défauts, sans tag.)
+   - **sans résultat** (« Vérification finale interrompue ») : « Relancer la vérification » ou « Continuer sans vérification ».
 
-### 7. Poser le tag et essayer
+### 8. Poser le tag et essayer
 
-1. Garder `v1.0.0` ou écrire un autre nom, puis **Poser le tag**. La CI de `main` doit être verte, sinon l'écran dit pourquoi rien n'est posé.
-2. Contrôler sur GitHub : le tag est sur le commit affiché dans l'écran.
-3. Dans un clone du dépôt bac à sable, lancer la commande affichée (`git fetch --tags && git checkout v1.0.0`), puis suivre l'onglet **Guide de test** et noter chaque point.
+1. Garder `v1.0.0` ou écrire un autre nom, puis **Poser le tag** (« … et essayer » après un refus). La CI du commit livré doit être verte ; sinon, l'écran dit pourquoi rien n'est posé.
+2. Contrôler sur GitHub que le tag est sur le commit affiché.
+3. Dans un clone du dépôt bac à sable, lancer `git fetch --tags && git checkout v1.0.0`, suivre l'onglet **Guide de test** et noter chaque point.
 
-### 8. Envoyer les retours
+### 9. Envoyer les retours
 
-1. Onglet **Retours** → **Ajouter un retour**. Saisir les défauts de `rapports/26-pilote-reel.recette.md`, sans refaire ceux que la vérification finale a déjà relevés :
+1. Onglet **Retours** → **Ajouter un retour**. Les défauts de la vérification y sont déjà, marqués « Relevé par la vérification finale » ; ils sont modifiables. Saisir ceux de ce tableau qui manquent. La reproduction de chacun est dans `rapports/26-pilote-reel.recette.md`.
 
 | # | Nature | En une phrase | Ce que vous attendez |
 | --- | --- | --- | --- |
@@ -231,29 +323,32 @@ Attendu : « Worker de pilotage démarré (file de tâches pilote-s26-p3). », s
 | P6 | Défaut | Un texte comme `-x` est refusé avec un message trompeur | Note ajoutée, ou aide claire ; `--` expliqué dans le guide |
 | P7 | Amélioration | `ajouter` efface les champs inconnus d'une note | Champs conservés |
 
-   La reproduction de chacun est dans le même rapport : la copier dans « Ce que vous avez fait et obtenu ».
+2. **Envoyer mes retours**, puis confirmer. `retours-01.md` apparaît dans le dossier `spec/` du dépôt, avec l'origine de chaque retour.
+3. **Voir le plan de l'itération** : seulement des sessions ajoutées, numérotées à la suite. L'approuver, ou le rejeter depuis « Escalades » pour revenir à vos essais, avec les mêmes retours, de nouveau modifiables.
+4. Les sessions se déroulent comme en passe 5. Si « Aucun modèle disponible » s'affiche, choisir l'accord pour tout le projet.
 
-2. **Envoyer mes retours**, puis confirmer. Le fichier `retours-01.md` apparaît dans le dossier `spec/` du dépôt.
-3. **Voir le plan de l'itération** : seules des sessions ajoutées, numérotées à la suite ; les cinq premières n'ont pas changé. L'approuver, ou le rejeter depuis « Escalades » pour revenir aux essais avec les retours conservés.
-4. Les sessions se déroulent comme en passe 5. Une question « Aucun modèle disponible » peut venir pour une session de complexité 2 ou 3 : choisir l'accord **pour tout le projet**, il n'est demandé qu'une fois.
+### 10. Nouveau tag et clôture
 
-### 9. Nouveau tag et clôture
-
-1. À la fin, l'écran affiche « Livraison 2 » et propose `v1.1.0` (ou `v1.0.1` si tous les retours étaient des défauts). Si aucun tag n'a été posé avant l'itération, c'est `v1.0.0` qui est proposé. Poser ce tag.
-2. Refaire les essais P1 à P7. `v1.0.0`, s'il a été posé, n'a pas bougé.
-3. **Valider la livraison** : l'en-tête dit « Clôturé ». Sans cette action, le projet attend sans limite de durée, avec un rappel à 24 h et à 72 h.
+1. « Livraison 2 » propose `v1.1.0`, ou `v1.0.1` si tous les retours étaient des défauts. Poser ce tag.
+2. Refaire les essais P1 à P7. Vérifier que `v1.0.0` n'a pas bougé.
+3. **Valider la livraison** : l'en-tête dit « Clôturé ». Sans cette action, le projet attend, avec un rappel à 24 h et à 72 h.
 
 ### Si quelque chose bloque
 
 | Constat | Que faire |
 | --- | --- |
 | `TMPRL1100` dans le journal du worker | Arrêter le worker, ne rien terminer dans Temporal, consigner l'erreur entière |
-| « Préparer la livraison » est absent | L'écran dit pourquoi ; vérifier l'état lu à l'étape 3 |
-| Tag refusé, réponse 403 | Vérifier « Contents : Read and write » sur l'App « Orchestrateur » et les règles du dépôt sur les tags. Si GitHub cite « workflows », le consigner : c'est le point non vérifié |
+| « Préparer la livraison » est absent | L'écran dit pourquoi ; vérifier l'état lu à l'étape 4 |
+| Tag refusé, réponse 403 | Vérifier « Contents : Read and write » sur l'App « Orchestrateur » et les règles du dépôt sur les tags. Si GitHub cite « workflows », le consigner |
 | Tag refusé, CI | Attendre ou corriger la CI du commit livré, puis reposer le tag |
-| Revenir à l'état d'avant | Voir ci-dessous |
 
-**Revenir à la sauvegarde.** Elle remplace la base et Temporal par leur état de l'étape 1 ; tout ce qui a été fait depuis dans Cadence est perdu, mais pas ce qui est sur GitHub. Arrêter worker, API et interface, puis depuis `backend/` :
+**Revenir à l'état de l'étape 1.** Tout ce qui a été fait depuis dans Cadence est perdu, mais pas ce qui est sur GitHub. Arrêter worker, API et interface, puis depuis `backend/`, variables chargées :
+
+```bash
+ls -l ~/cadence-sauvegardes/avant-s29-postgres.tgz ~/cadence-sauvegardes/avant-s29-temporal.tgz
+```
+
+Si les deux fichiers sont listés, et seulement dans ce cas :
 
 ```bash
 docker compose -f ../infra/docker-compose.dev.yml --profile passerelle stop
@@ -261,6 +356,11 @@ for v in postgres temporal; do
   docker run --rm -v cadence_$v:/v -v ~/cadence-sauvegardes:/s:ro postgres:16.16 \
     sh -c "find /v -mindepth 1 -delete && tar -xzf /s/avant-s29-$v.tgz -C /v"
 done
-(cd .. && git checkout 615aef8 && cd backend && uv sync --frozen)
-make infra-up
+cd .. && git checkout 615aef8
+(cd backend && uv sync --frozen)
+(cd web && pnpm install --frozen-lockfile)
+docker build -t "$CADENCE_VIBE_IMAGE" -f infra/images/passe-vibe/Dockerfile infra/images
+cd backend && make infra-up && docker start cadence-pilote-tls && make passerelle-up
 ```
+
+Ne **pas** lancer `make migrer`. Reprendre à l'étape 6 ; les secrets remplacés restent en place. Pour revenir plus tard au code à jour : `git checkout main`, puis l'étape 3.
