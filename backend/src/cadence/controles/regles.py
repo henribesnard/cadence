@@ -8,7 +8,6 @@ Un fait indisponible (artefact JUnit absent, outil en erreur) fait **échouer** 
 Cadence ne laisse pas avancer une PR qu'il n'a pas pu vérifier.
 """
 
-import fnmatch
 import posixpath
 import re
 from collections.abc import Collection, Iterable, Sequence
@@ -27,6 +26,7 @@ from cadence.controles.modele import (
 )
 from cadence.domaine.alertes import Alerte
 from cadence.domaine.etats.gardes import est_rapport_de, fichiers_interdits
+from cadence.domaine.perimetre import dans_zone
 
 PLAFOND_DIFF_DEFAUT = 5000
 """Lignes ajoutées plus supprimées au-delà desquelles une PR est jugée trop grosse."""
@@ -87,7 +87,6 @@ TITRES_RAPPORT_DEFAUT: tuple[str, ...] = (
 )
 """Titres de `rapports/MODELE.md` de Cadence, quand le dépôt du projet n'en a pas."""
 
-_JOKERS = re.compile(r"[*?\[]")
 _TITRE_2 = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 
 
@@ -169,20 +168,6 @@ def chemins_touches(
     return tuple(sorted(chemins))
 
 
-def dans_zone(chemin: str, zone: str) -> bool:
-    """Le chemin appartient à la zone déclarée (`docs/FORMAT-PLAN.md`).
-
-    - `dossier/` : tout fichier sous ce dossier ;
-    - motif à jokers (`src/**`, `docs/*.md`) : `fnmatch`, où `*` traverse aussi les `/` ;
-    - sinon : ce fichier exactement.
-    """
-    if _JOKERS.search(zone):
-        return fnmatch.fnmatchcase(chemin, zone)
-    if zone.endswith("/"):
-        return chemin.startswith(zone)
-    return chemin == zone
-
-
 def est_manifeste(chemin: str) -> bool:
     """Fichier de dépendances lu par osv-scanner (d'après son nom)."""
     return posixpath.basename(chemin) in NOMS_MANIFESTES
@@ -218,13 +203,37 @@ def controle_plan_et_journal(fichiers: Sequence[FichierModifie], numero: str) ->
     return _reussi(nom, "aucun fichier de plan ou de journal modifié")
 
 
+def _sans_parametre(identifiant: str) -> str:
+    """`classe::nom[valeur]` → `classe::nom` : adapter la valeur d'un cas n'efface pas le test."""
+    return identifiant.split("[", 1)[0]
+
+
+def _disparus_des_fichiers(
+    avant: ComptageTests, apres: ComptageTests, fichiers: Sequence[str]
+) -> list[str]:
+    """Tests de ces fichiers qui ne s'exécutent plus. L'artefact JUnit nomme le module
+    (`tests.test_export::…`) ou le chemin : le nom du fichier suffit à les reconnaître."""
+    noms = [posixpath.splitext(posixpath.basename(f))[0] for f in fichiers]
+    presents = {_sans_parametre(i) for i in apres.identifiants}
+    return sorted(
+        {
+            nom
+            for i in avant.identifiants
+            if (nom := _sans_parametre(i)) not in presents and any(n in nom for n in noms)
+        }
+    )
+
+
 def controle_nombre_de_tests(
-    avant: ComptageTests | str, apres: ComptageTests | str
+    avant: ComptageTests | str, apres: ComptageTests | str, autorises: Sequence[str] = ()
 ) -> ResultatControle:
     """RG-08 : le nombre de tests exécutés ne baisse pas (artefact JUnit de la CI).
 
     Un test renommé ne compte pas comme une baisse ; un test supprimé ou marqué `skipped`,
     si. Les tests disparus sont nommés dans les détails.
+
+    `autorises` : fichiers que le porteur a autorisés en plus des zones (DP-12). Leurs tests
+    s'adaptent sans changer de nom : aucun ne disparaît, même remplacé par un autre.
     """
     nom = NomControle.NOMBRE_DE_TESTS
     if isinstance(apres, str):
@@ -238,6 +247,13 @@ def controle_nombre_de_tests(
         if apres.ignores > avant.ignores:
             details.insert(0, f"tests ignorés : {avant.ignores} avant, {apres.ignores} après")
         return _echec(nom, f"RG-08 : {resume}", details)
+    if retires := _disparus_des_fichiers(avant, apres, autorises):
+        return _echec(
+            nom,
+            f"RG-08 : {len(retires)} test(s) disparu(s) d'un fichier autorisé par le porteur ; "
+            "un test s'y adapte, sans être supprimé, ignoré ni renommé",
+            [f"disparu ou ignoré : {t}" for t in retires],
+        )
     return _reussi(nom, resume)
 
 
@@ -385,13 +401,14 @@ def evaluer(
     analyse: AnalyseDependances | str,
     plafond_diff: int = PLAFOND_DIFF_DEFAUT,
     alertes_ecartees: Collection[str] = (),
+    fichiers_autorises: Sequence[str] = (),
 ) -> BilanControles:
     """Tous les contrôles après passe, dans l'ordre de `NomControle`."""
     return BilanControles(
         (
             controle_perimetre(donnees.fichiers, zones, numero),
             controle_plan_et_journal(donnees.fichiers, numero),
-            controle_nombre_de_tests(donnees.tests_avant, donnees.tests_apres),
+            controle_nombre_de_tests(donnees.tests_avant, donnees.tests_apres, fichiers_autorises),
             controle_secrets(fuites, alertes_ecartees),
             controle_dependances(bool(donnees.manifestes), analyse, alertes_ecartees),
             controle_taille_du_diff(donnees.fichiers, plafond_diff),

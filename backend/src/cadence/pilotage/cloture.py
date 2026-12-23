@@ -93,6 +93,10 @@ MOTIF_PLAN_NON_RETENU = (
 )
 
 
+PATCH_RECAPITULATIF_EN_DERNIER = "cloture-recapitulatif-en-dernier"
+"""Version (`workflow.patched`) : une livraison déjà close se rejoue telle quelle."""
+
+
 @workflow.defn(name="ClotureWorkflow")
 class ClotureWorkflow:
     @workflow.init
@@ -570,6 +574,7 @@ class ClotureWorkflow:
                 signal_reponse="escalade_resolue",
                 recapitulatif_workflow_id=id_recapitulatif_cloture(entree.projet_id),
                 reglages=entree.reglages,
+                suspend=True,
             ),
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
@@ -593,6 +598,12 @@ class ClotureWorkflow:
 
     async def _fermer_enfants(self) -> None:
         """Récapitulatif et questions encore ouvertes : sans objet, annulés."""
+        if self._escalades and workflow.patched(PATCH_RECAPITULATIF_EN_DERNIER):
+            # Les questions d'abord : le dernier récapitulatif les compte (DP-7).
+            for escalade in self._escalades:
+                if not escalade.done():
+                    escalade.cancel()
+            await asyncio.gather(*self._escalades, return_exceptions=True)
         enfants = [self._recapitulatif, *self._escalades]
         for handle in enfants:
             if not handle.done():

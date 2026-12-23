@@ -26,6 +26,7 @@ from cadence.github.faits import (
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    PrRefusee,
     TagRefuse,
 )
 
@@ -127,6 +128,8 @@ class FauxDepot:
         self.tags: dict[str, str] = {}
         """Tags posés (nom → commit) ; jamais déplacés."""
         self.tag_refuse: str | None = None
+        self.pr_refusee: str | None = None
+        """Motif du refus que GitHub oppose à l'ouverture d'une PR par l'Orchestrateur."""
         """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
         """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
@@ -406,6 +409,12 @@ class DepotSimule:
             self.depot.tags[nom] = sha
             self.depot._suivant("tag", nom)
         return self.depot.tags[nom]
+
+    async def ouvrir_pr(self, branche: str, titre: str, corps: str) -> int:
+        if self.depot.pr_refusee is not None:
+            raise PrRefusee(self.depot.pr_refusee)
+        self.depot.creer_branche(branche)
+        return self.depot.ouvrir_pr(branche)
 
     async def publier_non_verifies(
         self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]

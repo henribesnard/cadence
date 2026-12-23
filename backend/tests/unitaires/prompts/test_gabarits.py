@@ -425,7 +425,88 @@ def test_ouverture_de_la_pr_avec_les_outils_de_l_image() -> None:
     assert "https://api.github.com/repos/exemple/jouet` rend `200`" in premiere
     # Passe suivante : la PR existe, on ne la recrée pas.
     suivante = rendre(Gabarit.DEVELOPPEMENT, CONTEXTE_SESSION).texte
-    assert "-X POST" not in suivante and "-X PATCH" in suivante
+    assert "@/tmp/pr.json" not in suivante and "-X PATCH" in suivante
+    assert re.findall(r"-X POST .*", suivante) == [
+        "-X POST -H 'Accept: application/vnd.github+json' --data @/tmp/compte-rendu.json "
+        "https://api.github.com/repos/exemple/jouet/issues/NUMERO/comments"
+    ]
+
+
+@pytest.mark.parametrize("etape", ["critique", "plan"])
+@pytest.mark.parametrize("differentiel", [False, True])
+def test_la_planification_ouvre_sa_pr_avec_les_outils_de_l_image(
+    etape: Literal["critique", "plan"], differentiel: bool
+) -> None:
+    """DP-6 : le planificateur cherchait `gh`, puis testait `/user` et se croyait sans accès."""
+    texte = rendre(
+        Gabarit.PLANIFICATION,
+        ContextePlanification(
+            projet_nom="L'atelier « Jouet »",
+            depot="exemple/jouet",
+            branche="plan/v2",
+            etape=etape,
+            differentiel=differentiel,
+            titre_pr="[PLAN] L'atelier « Jouet » (version 2)",
+        ),
+    ).texte
+    assert "le client `gh` n'est pas installé" in texte
+    assert "N'utilise pas `https://api.github.com/user`" in texte
+    assert "head=exemple:plan/v2" in texte
+    assert '"head": "plan/v2", "base": "main", "draft": True' in texte
+    assert "`[PLAN] L'atelier « Jouet » (version 2)` dans `/tmp/pr-titre.txt`" in texte
+    assert "--data @/tmp/pr.json https://api.github.com/repos/exemple/jouet/pulls" in texte
+    assert "l'Orchestrateur ouvrira la pull request" in texte
+    # Le titre vient du projet : jamais dans une commande, où une apostrophe la casserait.
+    assert not any("atelier" in ligne for ligne in texte.splitlines() if "python3 -c" in ligne)
+    assert "\n\n\n" not in texte
+
+
+@pytest.mark.parametrize(
+    "gabarit",
+    [
+        Gabarit.PLANIFICATION,
+        Gabarit.DEVELOPPEMENT,
+        Gabarit.RECETTE,
+        Gabarit.CORRECTION,
+        Gabarit.MISE_A_JOUR,
+    ],
+)
+def test_toute_passe_qui_publie_sait_joindre_github(gabarit: Gabarit) -> None:
+    """DP-6 : tous les gabarits qui demandent un commentaire donnent la commande."""
+    texte = rendre(gabarit, CONTEXTES[gabarit]).texte
+    assert "le client `gh` n'est pas installé" in texte
+    assert "/issues/NUMERO/comments" in texte
+    finale = rendre(Gabarit.RECETTE_FINALE, CONTEXTES[Gabarit.RECETTE_FINALE]).texte
+    assert "sans rien publier ailleurs" in finale and "/comments" not in finale
+
+
+ELARGI = CONTEXTE_SESSION.model_copy(
+    update={"zones": ("src/**", "tests/test_a.py"), "fichiers_autorises": ("tests/test_a.py",)}
+)
+
+
+def test_perimetre_elargi_dit_au_developpeur_et_au_recetteur() -> None:
+    """DP-12 : le fichier autorisé s'adapte sans être affaibli ; la recette le vérifie."""
+    for gabarit in (Gabarit.DEVELOPPEMENT, Gabarit.CORRECTION):
+        texte = rendre(gabarit, ELARGI).texte
+        assert "autorisés en plus, pour cette session seulement : `tests/test_a.py`" in texte
+        assert "ni supprimé, ni ignoré, ni affaibli (RG-08)" in texte
+        assert "git fetch origin main" in texte and "sans rebase" in texte
+        assert "`fichiers_hors_zones`" in texte
+    recette = rendre(Gabarit.RECETTE, ELARGI).texte
+    assert "a élargi le périmètre de cette session à : `tests/test_a.py`" in recette
+    assert "défaut bloquant : verdict `REFUSÉE`" in recette
+    assert "fichiers_hors_zones" not in recette
+    ordinaire = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
+    assert "élargi" not in ordinaire
+
+
+def test_le_plan_declare_les_tests_existants_a_adapter() -> None:
+    """DP-12 : critique et plan cherchent les tests que chaque session devra adapter."""
+    for etape in ("critique", "plan"):
+        contexte = CONTEXTES[Gabarit.PLANIFICATION].model_copy(update={"etape": etape})
+        texte = rendre(Gabarit.PLANIFICATION, contexte).texte
+        assert "fige" in texte and "tests et la documentation" in texte
 
 
 @pytest.mark.parametrize("image", ["passe-vibe", "passe-claude-code", "passe-openhands"])

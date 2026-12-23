@@ -78,6 +78,9 @@ class BesoinHumainAgent(_Schema):
     options: Annotated[list[Texte], Field(min_length=2, max_length=4)]
     """`spec` § 2.6 : 2 à 4 options, avec leurs conséquences."""
     recommandation: Texte
+    fichiers_hors_zones: list[Texte] = Field(default_factory=list)
+    """Fichiers à modifier que les zones de la session excluent : Cadence propose au porteur de
+    les autoriser (DP-12)."""
 
 
 class Defaut(_Schema):
@@ -378,7 +381,13 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
         criteres_atteints=tuple(c.code for c in cr.criteres if c.atteint),
         non_verifie=tuple(cr.non_verifie),
         besoins_humains=tuple(
-            BesoinHumain(b.categorie, b.question, tuple(b.options), b.recommandation)
+            BesoinHumain(
+                b.categorie,
+                b.question,
+                tuple(b.options),
+                b.recommandation,
+                tuple(b.fichiers_hors_zones),
+            )
             for b in cr.besoins_humains
         ),
         verdict=_VERDICTS[cr.verdict] if cr.verdict else None,

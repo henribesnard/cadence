@@ -150,6 +150,8 @@ class ContexteSession(_Commun):
     """Recette : risques, limites et « non vérifié » déclarés par le développeur."""
     zones: tuple[str, ...] = ()
     """Zones de fichiers déclarées : le contrôle de périmètre refuse le reste."""
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés à ce périmètre par le porteur, pour cette session (DP-12)."""
 
 
 class ReponsePrompt(_Contexte):
@@ -165,6 +167,8 @@ class ContextePlanification(_Commun):
 
     branche: str = Field(min_length=1)
     etape: Literal["critique", "plan"] = "plan"
+    titre_pr: str | None = None
+    """Titre de la PR du plan (`domaine.planification.titre_pr_plan`) ; `[PLAN] projet` sinon."""
     dossier_specification: str = "spec/"
     version_specification: str | None = None
     critique: str = "sessions/critique.yaml"

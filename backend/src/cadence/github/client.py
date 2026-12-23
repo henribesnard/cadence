@@ -46,6 +46,7 @@ from cadence.github.faits import (
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    PrRefusee,
     TagRefuse,
 )
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
@@ -595,6 +596,33 @@ class DepotGitHub:
                 except JUnitInvalide as erreur:
                     return str(erreur)
         return f"aucun artefact « {self.artefact_junit} » pour le commit {sha[:7]}"
+
+    async def ouvrir_pr(self, branche: str, titre: str, corps: str) -> int:
+        """PR ouverte de la branche, ou nouvelle PR en brouillon : `POST …/pulls` refuse une
+        seconde PR pour la même branche, la relecture couvre une activité rejouée."""
+        pr = await self._pr(branche, etat="open")
+        if pr is not None:
+            return int(pr["number"])
+        demande = {
+            "title": titre,
+            "head": branche,
+            "base": self.principale,
+            "body": corps,
+            "draft": True,
+        }
+        try:
+            return int((await self._requete("POST", "/pulls", json=demande))["number"])
+        except RequestFailed as erreur:
+            pr = await self._pr(branche, etat="open")
+            if pr is not None:
+                return int(pr["number"])
+            if _refus_definitif(erreur):
+                raise PrRefusee(
+                    f"GitHub refuse l'ouverture de la pull request de {branche} (réponse "
+                    f"{erreur.response.status_code}). Vérifiez que l'App « Orchestrateur » a la "
+                    "permission « Pull requests : Read and write »."
+                ) from None
+            raise
 
     async def passer_pr_prete(self, branche: str) -> None:
         """Sort la PR du brouillon (GraphQL : l'API REST n'offre pas cette opération)."""

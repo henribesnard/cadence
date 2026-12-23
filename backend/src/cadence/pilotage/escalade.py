@@ -29,7 +29,12 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.client import Client, WorkflowUpdateFailedError
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    FailureError,
+    is_cancelled_exception,
+)
 from temporalio.service import RPCError, RPCStatusCode
 
 with workflow.unsafe.imports_passed_through():
@@ -38,8 +43,8 @@ with workflow.unsafe.imports_passed_through():
         ModeEnvoi,
         Reponse,
         ReponseInvalide,
+        mode_envoi,
         prochaine_relance,
-        regle,
         texte_decision,
         valider_reponse,
         verifier_options,
@@ -62,6 +67,11 @@ with workflow.unsafe.imports_passed_through():
         ReponseEscalade,
         VueEscalade,
     )
+
+PATCH_ENVOI_FINAL = "recapitulatif-envoi-final"
+"""Version (`workflow.patched`) : un récapitulatif déjà arrêté se rejoue tel quel."""
+
+ENVOI_FINAL_MAX = timedelta(minutes=5)
 
 MOTIF_ANNULATION_PARENT = "sans objet : la session ou le projet est terminé"
 
@@ -158,19 +168,22 @@ class EscaladeWorkflow:
                 str(erreur), type="EscaladeInvalide", non_retryable=True
             ) from None
         cree_le = workflow.now()
-        envoi = regle(entree.categorie).envoi
+        # `suspend` absent : escalade ouverte par une version antérieure, règle de sa catégorie.
+        envoi = mode_envoi(entree.categorie, entree.suspend)
         try:
             await self._activite(
                 "creer_escalade",
                 EcritureEscalade(entree, self._nouvel_id(), cree_le, envoi.value),
             )
             self._creee = True
-            if envoi is ModeEnvoi.IMMEDIAT:
-                await self._notifier(cree_le, rang=0)
-            else:
-                await self._confier_au_recapitulatif()
+            if envoi is ModeEnvoi.IMMEDIAT or not await self._confier_au_recapitulatif():
+                await self._prevenir(cree_le)
             await self._attendre(cree_le)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, ActivityError) as erreur:
+            # Une annulation reçue pendant une activité (envoi en cours) remonte en
+            # `ActivityError` : l'escalade est close de la même façon.
+            if not is_cancelled_exception(erreur):
+                raise
             if self._decision is None and not self._reponse_en_cours:
                 self._annulation = self._annulation or MOTIF_ANNULATION_PARENT
         if self._decision is None and not self._reponse_en_cours:
@@ -207,6 +220,17 @@ class EscaladeWorkflow:
                 self._relances += 1
                 await self._notifier(cree_le, rang=self._relances)
 
+    async def _prevenir(self, cree_le: Any) -> None:
+        """Première notification. Une courte attente regroupe les questions ouvertes ensemble
+        (l'activité annonce en un seul message celles qui ne l'ont pas encore été)."""
+        attente = self._entree.reglages.regroupement_escalades
+        if self._entree.suspend is not None and attente > timedelta(0):
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(self._close, timeout=attente)
+            if self._close():
+                return  # déjà répondue ou sans objet
+        await self._notifier(cree_le, rang=0)
+
     async def _notifier(self, cree_le: Any, rang: int) -> None:
         await self._activite(
             "notifier_escalade",
@@ -217,17 +241,26 @@ class EscaladeWorkflow:
                 maintenant=workflow.now(),
                 rang=rang,
                 prochaine_relance=prochaine_relance(cree_le, rang) if rang else None,
+                regrouper=rang == 0 and self._entree.suspend is not None,
             ),
             result_type=bool,
         )
 
-    async def _confier_au_recapitulatif(self) -> None:
+    async def _confier_au_recapitulatif(self) -> bool:
+        """`False` si aucun récapitulatif ne peut la prendre : elle est alors envoyée seule,
+        jamais perdue (DP-7)."""
         cible = self._entree.recapitulatif_workflow_id
         if cible is None:
-            return
-        await workflow.get_external_workflow_handle(cible).signal(
-            "a_recapituler", self._entree.escalade_id
-        )
+            return self._entree.suspend is None  # version antérieure : aucun envoi, comme avant
+        try:
+            await workflow.get_external_workflow_handle(cible).signal(
+                "a_recapituler", self._entree.escalade_id
+            )
+        except FailureError as erreur:  # récapitulatif terminé entre-temps
+            if is_cancelled_exception(erreur):
+                raise
+            return False
+        return True
 
     def _nouvel_id(self) -> uuid.UUID:
         self._sequence += 1
@@ -251,6 +284,8 @@ class RecapitulatifWorkflow:
         self._sequence = 0
         self._heure = entree.reglages.heure_recapitulatif
         self._heure_changee = False
+        self._envoi: tuple[uuid.UUID, tuple[uuid.UUID, ...]] | None = None
+        """Envoi commencé : (événement, escalades). Repris tel quel s'il est interrompu."""
 
     @workflow.signal(name="heure_recapitulatif")
     def heure_recapitulatif(self, heure: time) -> None:
@@ -274,6 +309,22 @@ class RecapitulatifWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeRecapitulatif) -> None:
+        try:
+            await self._boucle(entree)
+        except BaseException as erreur:
+            # Changement de phase ou fin du projet : ce qui attendait l'heure du récapitulatif
+            # part maintenant (DP-7). Envoi borné : une panne du serveur de courriel ne retient
+            # pas la phase suivante, et l'échec est consigné.
+            if (
+                is_cancelled_exception(erreur)
+                and self._nouvelles
+                and workflow.patched(PATCH_ENVOI_FINAL)
+            ):
+                with contextlib.suppress(ActivityError):
+                    await self._envoyer(entree, limite=ENVOI_FINAL_MAX)
+            raise
+
+    async def _boucle(self, entree: EntreeRecapitulatif) -> None:
         reglages = entree.reglages
         while True:
             maintenant = workflow.now()
@@ -295,22 +346,31 @@ class RecapitulatifWorkflow:
                 continue
             if not self._nouvelles:
                 continue
-            lot, self._nouvelles = tuple(self._nouvelles), []
+            await self._envoyer(entree)
+
+    async def _envoyer(self, entree: EntreeRecapitulatif, limite: timedelta | None = None) -> None:
+        lot = tuple(self._nouvelles)
+        if self._envoi is None or self._envoi[1] != lot:
             self._sequence += 1
-            await workflow.execute_activity(
-                "envoyer_recapitulatif",
-                DemandeRecapitulatif(
-                    evenement_id=nouvel_id(self._sequence),
-                    projet_id=entree.projet_id,
-                    organisation_id=entree.organisation_id,
-                    nouvelles=lot,
-                    maintenant=workflow.now(),
-                    fuseau=reglages.fuseau,
-                ),
-                result_type=int,
-                start_to_close_timeout=COURTE,
-                retry_policy=RELANCES,
-            )
+            self._envoi = (nouvel_id(self._sequence), lot)
+        await workflow.execute_activity(
+            "envoyer_recapitulatif",
+            DemandeRecapitulatif(
+                evenement_id=self._envoi[0],
+                projet_id=entree.projet_id,
+                organisation_id=entree.organisation_id,
+                nouvelles=lot,
+                maintenant=workflow.now(),
+                fuseau=entree.reglages.fuseau,
+            ),
+            result_type=int,
+            start_to_close_timeout=COURTE,
+            schedule_to_close_timeout=limite,
+            retry_policy=RELANCES,
+        )
+        # Retirées seulement une fois annoncées : une annulation pendant l'envoi ne perd rien.
+        self._envoi = None
+        self._nouvelles = [e for e in self._nouvelles if e not in lot]
 
 
 # --- Côté client (API, tests) -----------------------------------------------------------

@@ -35,6 +35,12 @@ class Depot(Protocol):
 
     async def passer_pr_prete(self, branche: str) -> None: ...
 
+    async def ouvrir_pr(self, branche: str, titre: str, corps: str) -> int:
+        """Numéro de la PR ouverte de la branche, créée en brouillon s'il n'y en a pas (DP-6).
+
+        Idempotent. Lève `PrRefusee` si le dépôt refuse définitivement."""
+        ...
+
     async def fusionner(self, branche: str, sha: str | None, titre: str) -> str:
         """Fusion par squash avec la tête vérifiée ; lève `FusionRefusee` sans rien fusionner."""
         ...

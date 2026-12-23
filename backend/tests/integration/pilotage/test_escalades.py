@@ -280,8 +280,8 @@ async def test_blocage_escalade_relances_reponse_puis_reprise(
         handle = await banc.demarrer(projet_id, organisation, REGLAGES_LENTS)
         await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id, "01")))
         [escalade] = await escalades_ouvertes(fabrique, projet_id, "01")
-        # Décision produit : pas de courriel immédiat, elle part au récapitulatif.
-        assert sujets(banc) == []
+        # DP-8 : la session est arrêtée, le porteur est prévenu tout de suite.
+        await attendre(lambda: len(sujets(banc)) == 1)
         await env.sleep(timedelta(hours=73))
         await attendre(lambda: len(sujets(banc)) >= 3)
         bloquee = await handle.query(ProjetWorkflow.vues)
@@ -291,14 +291,12 @@ async def test_blocage_escalade_relances_reponse_puis_reprise(
     # Pendant tout ce temps la session est restée bloquée : rien décidé par le silence.
     assert [v.etat for v in bloquee] == [Etat.BLOQUEE]
     assert bilan.etats == {"01": Etat.FUSIONNEE}
-    # Courriels : un récapitulatif (le premier 8 h du matin) et deux relances.
-    recapitulatifs = [s for s in sujets(banc) if "Récapitulatif" in s]
-    relances = [s for s in sujets(banc) if "Relance n°" in s]
-    assert len(recapitulatifs) == 1 and len(relances) == 2
-    recapitulatif = next(c for c in notifieur(banc).courriels if "Récapitulatif" in c.sujet)
-    assert escalade.question in recapitulatif.corps
-    assert f"http://tableau.exemple.test/escalades/{escalade.id}" in recapitulatif.corps
-    assert recapitulatif.destinataires == ("porteur@exemple.test",)
+    # Courriels : l'ouverture, puis deux relances ; rien de plus au récapitulatif de 8 h.
+    assert [("Relance n°" in s) for s in sujets(banc)] == [False, True, True]
+    ouverture = notifieur(banc).courriels[0]
+    assert escalade.question in ouverture.corps
+    assert f"http://tableau.exemple.test/escalades/{escalade.id}" in ouverture.corps
+    assert ouverture.destinataires == ("porteur@exemple.test",)
     # La décision est consignée (base et dépôt) avant la reprise de la session.
     [consignee] = await journal_de(fabrique, projet_id, "decision.consignee")
     reprise = next(
@@ -354,7 +352,7 @@ def demande(categorie: C, question: str) -> DemandeEscalade:
     )
 
 
-async def test_securite_et_budget_immediats_les_autres_regroupes(
+async def test_les_escalades_qui_suspendent_sont_immediates_les_autres_regroupees(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
     projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
@@ -370,8 +368,17 @@ async def test_securite_et_budget_immediats_les_autres_regroupes(
             (C.BUDGET, "Relever le budget de 200 € ?"),
         ]:
             await handle.signal(ProjetWorkflow.escalader, demande(categorie, question))
-        await attendre(lambda: len(sujets(banc)) == 2)
-        immediats = sujets(banc)
+        urgentes = {
+            "Approuver le plan ?",
+            "Révoquer la clé poussée ?",
+            "Relever le budget de 200 € ?",
+        }
+
+        def annoncees() -> set[str]:
+            return {q for q in urgentes for c in notifieur(banc).courriels if q in c.corps}
+
+        await attendre(lambda: annoncees() == urgentes)
+        immediats = list(notifieur(banc).courriels)
         # Jusqu'au récapitulatif (8 h, heure de Paris), rien d'autre ne part.
         while not any("Récapitulatif" in s for s in sujets(banc)):
             await env.sleep(timedelta(minutes=30))
@@ -384,16 +391,19 @@ async def test_securite_et_budget_immediats_les_autres_regroupes(
                 await repondre_escalade(env.client, projet_id, escalade.id, ReponseEscalade("A"))
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
-    assert sorted(s.split("] ")[1].split(" : ")[0] for s in immediats) == ["Budget", "Sécurité"]
+    # Chaque question urgente une seule fois, seule ou regroupée ; aucune autre avec elles.
+    for question in urgentes:
+        assert sum(question in c.corps for c in immediats) == 1
+    assert not any("Question produit 1 ?" in c.corps for c in immediats)
     recapitulatifs = [c for c in courriels if "Récapitulatif" in c.sujet]
     assert len(recapitulatifs) == 1
-    assert recapitulatifs[0].sujet.endswith(": 3 questions pour vous")
+    assert recapitulatifs[0].sujet.endswith(": 2 questions pour vous")
     corps = recapitulatifs[0].corps
-    for question in ("Approuver le plan ?", "Question produit 1 ?", "PostgreSQL ou SQLite ?"):
+    for question in ("Question produit 1 ?", "PostgreSQL ou SQLite ?"):
         assert question in corps
     # Les urgentes, déjà envoyées, ne sont rappelées qu'en « toujours en attente ».
     nouvelles = corps.split("Toujours en attente")[0]
-    assert "Révoquer la clé" not in nouvelles and "Relever le budget" not in nouvelles
+    assert not any(question in nouvelles for question in urgentes)
     assert "Toujours en attente de votre réponse" in corps
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     # Fin du projet : les escalades restées ouvertes sont annulées.

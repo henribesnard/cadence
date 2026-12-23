@@ -93,6 +93,15 @@ def rendre_escalade(fiche: FicheEscalade, secrets: Sequence[str] = ()) -> tuple[
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
+def rendre_groupe(
+    projet: str, fiches: Sequence[FicheEscalade], lien: str, secrets: Sequence[str] = ()
+) -> tuple[str, str]:
+    """Plusieurs questions urgentes ouvertes ensemble, en un seul courriel : (sujet, corps)."""
+    corps = _ENVIRONNEMENT.get_template("groupe.txt.j2").render(fiches=list(fiches), lien=lien)
+    sujet = f"[Cadence · {projet}] {len(fiches)} questions attendent votre décision"
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
 def rendre_relance(
     fiche: FicheEscalade,
     rang: int,
@@ -120,19 +129,24 @@ def rendre_recapitulatif(
     en_attente: Sequence[FicheEscalade],
     lien_escalades: str,
     secrets: Sequence[str] = (),
+    closes: Sequence[str] = (),
 ) -> tuple[str, str]:
-    """Récapitulatif quotidien des escalades non urgentes : (sujet, corps)."""
+    """Récapitulatif quotidien des escalades non urgentes : (sujet, corps).
+
+    `closes` : questions devenues sans objet avant d'avoir été annoncées."""
     corps = _ENVIRONNEMENT.get_template("recapitulatif.txt.j2").render(
         projet=projet,
         jour=jour,
         nouvelles=list(nouvelles),
         en_attente=list(en_attente),
         lien_escalades=lien_escalades,
+        closes=list(closes),
     )
-    nombre = len(nouvelles)
+    nombre = len(nouvelles) or len(closes)
+    suite = "pour vous" if nouvelles else "sans objet"
     sujet = (
         f"[Cadence · {projet}] Récapitulatif du {jour} : "
-        f"{nombre} question{'s' if nombre > 1 else ''} pour vous"
+        f"{nombre} question{'s' if nombre > 1 else ''} {suite}"
     )
     return masquer(sujet, secrets), masquer(corps, secrets)
 

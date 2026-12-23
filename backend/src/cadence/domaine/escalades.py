@@ -92,6 +92,15 @@ def regle(categorie: CategorieEscalade) -> RegleCategorie:
     return REGLES[categorie]
 
 
+def mode_envoi(categorie: CategorieEscalade, suspend: bool | None = None) -> ModeEnvoi:
+    """Quand prévenir le porteur : tout de suite si la question arrête le projet, la
+    planification, la livraison ou une session (`spec` § 2.6), ou si sa catégorie l'exige ; le
+    récapitulatif quotidien garde le reste. `suspend` à `None` : règle de la catégorie seule."""
+    if suspend or REGLES[categorie].envoi is ModeEnvoi.IMMEDIAT:
+        return ModeEnvoi.IMMEDIAT
+    return ModeEnvoi.RECAPITULATIF
+
+
 def suspend_les_lancements(categorie: CategorieEscalade) -> bool:
     """Une escalade de projet de cette catégorie interdit tout nouveau lancement (§ 2.6)."""
     return REGLES[categorie].effet in (Effet.AUCUN_NOUVEAU_LANCEMENT, Effet.PROJET_EN_VALIDATION)
