@@ -475,3 +475,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-23 00:11 → 01:59 | Développement | Claude Code / CLOUD | #41 (02abeeb) | terminée, à recetter | Un plan exécuté mène à la livraison : vérification finale, tag posé après accord, guide de test, retours, itération par la planification différentielle, nouveau tag, clôture. Un projet terminé avant la session y entre sans être recréé. Migration 0012, aucune permission GitHub nouvelle. Non vérifié : tag sur un dépôt réel. | [rapport](rapports/29-cloture-projet.md) |
+| 1 | 2026-12-23 02:00 → | Recette n° 1 | Claude Code / CLOUD | #41 (02abeeb) | en cours | Recette en cours. | rapports/29-cloture-projet.recette.md |
