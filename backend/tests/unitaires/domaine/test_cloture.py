@@ -97,6 +97,11 @@ def test_reponses_du_porteur() -> None:
         assert choix_retenu(_decision(OPTIONS_VALIDATION_LIVRAISON, lettre, None)) is attendu
     for lettre, attendu in zip("AB", (Choix.RELANCER_RECETTE, Choix.SANS_RECETTE), strict=True):
         assert choix_retenu(_decision(OPTIONS_RECETTE_EN_ECHEC, lettre, None)) is attendu
+    apres_refus = options_tag("v1.0.0", COMMIT, refusee=True)
+    assert "Corriger d'abord" in apres_refus[2] and "essayer" in apres_refus[0]
+    for lettre, attendu in zip("ABCD", attendus, strict=True):
+        assert choix_retenu(_decision(apres_refus, lettre, None)) is attendu
+        assert commentaire_de(_decision(apres_refus, lettre, "note"), apres_refus) == "note"
     assert choix_retenu(_decision(options, None, "Poser le tag, oui")) is None
     assert choix_retenu("Valider la livraison") is None
 
@@ -132,12 +137,16 @@ def test_retours_ecrits_puis_lus_par_le_planificateur() -> None:
         COMMIT,
         [
             Retour(D, "Exporter\n# détruit", "# Titre\nDétail", "le carnet reste\nintact", "T3"),
-            Retour(A, "Garder les champs"),
+            Retour(A, "Garder les champs", origine=OrigineRetour.RECETTE_FINALE),
         ],
     )
     assert "## Retour 1 — Exporter # détruit" in texte
     assert "\\# Titre" in texte  # un titre du porteur ne devient pas une section
     assert "- Point du guide de test : T3" in texte
+    # Le constat d'un agent n'est jamais présenté comme une demande du porteur.
+    premier, second = texte.split("## Retour ")[1:]
+    assert "- Origine : porteur" in premier
+    assert "- Origine : vérification finale" in second
     fichiers = {"spec/SPECIFICATION.md": "## E1 — Un\n", "spec/retours-01.md": texte}
     exigences = lire_exigences(fichiers)
     assert [(e.code, e.titre) for e in exigences[-2:]] == [

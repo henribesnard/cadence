@@ -37,7 +37,11 @@ REGLAGES = replace(
     intervalle_ci=timedelta(milliseconds=50),
     demarrage_ci_max=timedelta(milliseconds=200),
     intervalle_fusion=timedelta(milliseconds=200),
-    intervalle_ordonnancement=timedelta(seconds=1),
+    # Tour de garde assez long pour ne jamais expirer à l'instant où un signal l'annule : le
+    # serveur de temps simulé rejette alors la tâche (« invalid history builder state for
+    # action ») et le workflow ne repart plus. Avec 1 s, un essai sur deux échouait sous charge.
+    # Assez court pour qu'une fin de projet remarquée au tour suivant tienne dans les attentes.
+    intervalle_ordonnancement=timedelta(seconds=15),
 )
 """Minuteries courtes, en temps réel : les essais attendent des conditions."""
 
@@ -89,7 +93,8 @@ async def attendre_question(
     fabrique: Fabrique, projet_id: uuid.UUID, etat: str, numero: int = 1, sauf: Any = None
 ) -> Cloture:
     """Attend que la livraison `numero` pose sa question dans cet état ; `sauf` : question
-    précédente, à laquelle on vient de répondre."""
+    précédente, à laquelle on vient de répondre. Une seule attente peut couvrir l'exécution
+    de tout un plan : sa borne laisse la place à une machine chargée."""
     trouvee: list[Cloture] = []
 
     async def prete() -> bool:
@@ -106,7 +111,7 @@ async def attendre_question(
         trouvee.append(cloture)
         return True
 
-    await attendre(prete)
+    await attendre(prete, delai=120)
     return trouvee[-1]
 
 

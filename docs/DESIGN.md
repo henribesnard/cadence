@@ -59,9 +59,11 @@ Une seule source : `situationProjet` (`web/src/lib/livraison.ts`). Un plan exéc
 | Sessions à mener | En cours |
 | Plan exécuté, livraison pas commencée | Plan exécuté |
 | Recette finale | En vérification finale |
+| Recette finale sans résultat, réponse attendue | Vérification finale interrompue |
+| Recette finale refusée, réponse attendue | Défauts trouvés, à vous de choisir |
 | Nom de version attendu | Livré, version à choisir |
 | Essais du porteur | Livré, à vous d'essayer |
-| Retours envoyés | Retours en préparation |
+| Retours envoyés | Itération en préparation |
 | Livraison validée | Clôturé |
 
 Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé.
@@ -74,7 +76,7 @@ Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé.
 - **Plan** : graphe des sessions (couleurs d'état, chemin critique surligné, jalons humains en losanges), filtrable ; clic → fiche en panneau latéral.
 - **Fiche de session** : en-tête (état, PR, complexité, modèle choisi et pourquoi) ; frise des passes (agent, modèle, durée, coût, verdict) ; défauts de recette ; liens vers fichiers de session, rapports, PR ; actions (relancer, changer de modèle, abandonner).
 - **Escalade** : contexte en trois lignes, options en cartes avec conséquences, recommandation mise en avant, champ de réponse libre, échéance.
-- **Livraison** (session 29, ADR 0022) : quatre étapes en tête ; une carte dit ce qui se passe et porte la seule action principale ; onglets Guide de test (un résultat par point), Retours et Rapport. Poser un tag, envoyer des retours et valider restent des décisions du porteur.
+- **Livraison** (session 29, ADR 0022) : quatre étapes en tête (une étape qui n'a pas eu lieu est dite telle, jamais « faite ») ; une carte dit ce qui se passe et porte la seule action principale ; onglets Guide de test (un résultat par point), Retours et Rapport. Poser un tag, envoyer des retours et valider restent des décisions du porteur.
 - **Réglages** : budgets et seuils, accès (noms des clés et abonnements, jamais les valeurs), modèles exclus ou imposés, notifications par catégorie, parallélisme, arrêt d'urgence.
 
 ## Validation

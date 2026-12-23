@@ -150,17 +150,29 @@ async function confirmer(page: Page, bouton: string): Promise<void> {
 }
 
 /**
- * Suite du même projet (session 29) : le plan exécuté mène à la livraison. Tag, un défaut et une
- * amélioration, itération approuvée, nouveau tag, validation ; tout passe par l'interface.
+ * Suite du même projet (session 29) : le plan exécuté mène à la livraison. La vérification finale
+ * refuse le produit ; le porteur choisit de poser le tag et d'essayer, ajoute un défaut et une
+ * amélioration, approuve l'itération, pose un nouveau tag et valide. Tout passe par l'interface.
  */
 test("livraison : tag, retours, itération, nouveau tag, clôture", async ({ page }) => {
   await page.goto("/");
   const entete = page.getByRole("banner");
-  await expect(entete.getByText("Livré, version à choisir")).toBeVisible({ timeout: 60_000 });
+  await expect(entete.getByText("Défauts trouvés, à vous de choisir")).toBeVisible({
+    timeout: 60_000,
+  });
   await expect(entete.getByRole("switch")).toHaveCount(0);
-  await page.getByRole("main").getByRole("link", { name: "Choisir le nom de version" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Voir les défauts et choisir" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Livraison" })).toBeVisible();
   await marquer(page);
+
+  // Rien n'est décidé à la place du porteur : les défauts sont montrés, le choix lui revient.
+  await expect(
+    page.getByRole("heading", { name: "La vérification finale a trouvé 1 défaut" }),
+  ).toBeVisible();
+  await expect(page.getByRole("list", { name: "Défauts trouvés" })).toContainText(
+    "Défaut simulé du produit entier",
+  );
+  await expect(page.getByRole("button", { name: "Corriger d'abord (1)" })).toBeEnabled();
 
   // Nom refusé par le serveur ou l'écran, puis nom proposé.
   await expect(page.getByLabel("Nom de version")).toHaveValue("v1.0.0");
@@ -169,10 +181,11 @@ test("livraison : tag, retours, itération, nouveau tag, clôture", async ({ pag
   await expect(page.getByRole("alert")).toContainText("Écrivez trois nombres");
   await page.getByLabel("Nom de version").fill("v1.0.0");
   await capturer(page, "05-livraison-version");
-  await page.getByRole("button", { name: "Poser le tag v1.0.0" }).click();
+  await page.getByRole("button", { name: "Poser le tag v1.0.0 et essayer" }).dblclick();
   await expect(page.getByRole("heading", { name: "À vous d'essayer" })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(page.getByText("Décision non appliquée")).toHaveCount(0);
   await expect(page.getByText("git fetch --tags && git checkout v1.0.0")).toBeVisible();
 
   // Un défaut constaté sur le premier point du guide, une amélioration.
@@ -190,7 +203,7 @@ test("livraison : tag, retours, itération, nouveau tag, clôture", async ({ pag
   await saisie.getByRole("button", { name: "Enregistrer le retour" }).click();
   await expect(saisie).toHaveCount(0);
   await capturer(page, "06-livraison-retours");
-  await page.getByRole("button", { name: "Envoyer mes retours (2)" }).click();
+  await page.getByRole("button", { name: "Envoyer mes retours (3)" }).click();
   await confirmer(page, "Envoyer");
   await expect(page.getByRole("heading", { name: "Vos retours sont en préparation" })).toBeVisible({
     timeout: 30_000,

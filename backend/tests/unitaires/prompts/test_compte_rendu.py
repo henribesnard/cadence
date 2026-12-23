@@ -99,7 +99,10 @@ def test_recette_finale_guide_et_defauts_traduits() -> None:
     interface = vers_interface(valider(finale))
     assert interface.type_passe is TypePasse.RECETTE_FINALE
     assert interface.verdict is Verdict.REFUSEE
-    assert [d.titre for d in interface.defauts] == ["Liste vide", "Critère C2 non atteint"]
+    assert [d.titre for d in interface.defauts] == [
+        "Liste vide",
+        next(c["preuve"] for c in RECETTE["criteres"] if c["code"] == "C2"),
+    ]
     [point] = interface.guide
     assert (point.fonctionnalite, point.preparation, point.actions) == ("Moyenne", None, ("x",))
     assert vers_interface(valider(RECETTE)).defauts == ()
@@ -164,7 +167,7 @@ def test_refus_motive_par_un_critere_bloquant_sans_defaut() -> None:
     )
     interface = vers_interface(valider(donnees))
     assert [(d.titre, d.obtenu, d.gravite) for d in interface.defauts] == [
-        ("Critère C1 non atteint", "20 ajouts, 7 notes", "bloquant")
+        ("20 ajouts, 7 notes", "20 ajouts, 7 notes", "bloquant")
     ]
     assert interface.reserves == ("C2 : aide incomplète",)
 

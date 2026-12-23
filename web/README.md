@@ -41,7 +41,7 @@ Pour Playwright, installer une fois le navigateur (`pnpm exec playwright install
 
 - **Catalogue** des composants et jetons : `/catalogue` (lien en bas de la barre latérale).
 - **Jeu de données** : menu du compte (en haut à droite) → « Données de démonstration » : projet nominal, données extrêmes (200 sessions, titres très longs, budget dépassé) ou projet vide.
-- **Paramètres d'URL** : `?scenario=nominal|extreme|vide`, ou `termine|version|essais|iteration|cloture` pour les étapes d'une livraison, `?latence=<ms>` (300 par défaut, pour voir les squelettes), `?erreur=1` (écrans d'erreur).
+- **Paramètres d'URL** : `?scenario=nominal|extreme|vide`, ou `termine|version|refusee|correction|echec|essais|iteration|cloture` pour les étapes d'une livraison, `?latence=<ms>` (300 par défaut, pour voir les squelettes), `?erreur=1` (écrans d'erreur).
 - **Clavier** : Ctrl/⌘ K (palette), `?` (raccourcis), `g` puis une lettre (navigation).
 
 ## Organisation

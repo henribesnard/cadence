@@ -152,7 +152,7 @@ const DEFAUTS_BLOQUANTS: Retour[] = [
     id: "re-critere",
     nature: "DEFAUT",
     origine: "RECETTE_FINALE",
-    titre: "Critère C2 non atteint",
+    titre: "20 ajouts lancés ensemble ne laissent que 7 notes",
     description:
       "Étapes : contrôle du critère par la vérification finale\nObtenu : 20 ajouts lancés ensemble ne laissent que 7 notes\nGravité : bloquant",
     attendu: "Le critère C2 est atteint.",

@@ -9,7 +9,11 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
-from cadence.domaine.cloture import OPTIONS_VALIDATION_LIVRAISON, options_tag
+from cadence.domaine.cloture import (
+    OPTIONS_RECETTE_EN_ECHEC,
+    OPTIONS_VALIDATION_LIVRAISON,
+    options_tag,
+)
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Cloture, Escalade, Plan, Projet, Session
 from cadence.pilotage.types import CATALOGUE_ORGANISATION
@@ -194,3 +198,24 @@ async def test_projet_d_une_autre_organisation(
     assert (await admin.post(inconnu)).status_code == 404
     async with fabrique() as bd:
         assert await bd.scalar(select(Cloture.id).where(Cloture.commit_sha == "z" * 40)) is None
+
+
+async def test_projet_dit_ce_que_la_livraison_attend(
+    admin: httpx.AsyncClient, fabrique: Fabrique, projet_id: uuid.UUID
+) -> None:
+    """D1, D4 : une réponse attendue et un refus se lisent sur le projet, hors de l'écran."""
+
+    async def lu() -> tuple[bool, bool]:
+        projet = (await admin.get(f"/projets/{projet_id}")).json()
+        return projet["cloture_question"], projet["cloture_refusee"]
+
+    assert await lu() == (False, False)
+    await ouvrir(fabrique, projet_id, "RECETTE_FINALE", OPTIONS_RECETTE_EN_ECHEC)
+    assert await lu() == (True, False)
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Cloture)
+            .where(Cloture.projet_id == projet_id)
+            .values(etat="TAG_A_CHOISIR", rapport={"recette": {"verdict": "REFUSEE"}})
+        )
+    assert await lu() == (True, True)
