@@ -72,12 +72,13 @@ Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé.
 
 - **Barre latérale** repliable : Vue d'ensemble, Plan, Sessions, Livraison, Escalades (badge), Agents et modèles, Coûts, Journal, Réglages. Sélecteur de projet en tête.
 - **Barre supérieure** : fil d'Ariane, état global du projet (tableau ci-dessous), interrupteur de pause quand il y a quelque chose à lancer, palette de commandes, notifications, compte.
-- **Vue d'ensemble** : escalades en attente ; avancement (sessions fusionnées / total, barre segmentée par état) ; passes en cours avec agent, modèle, durée et coût en direct ; budget consommé avec seuils ; activité récente.
+- **Vue d'ensemble** : escalades en attente ; avancement (sessions fusionnées / total, barre segmentée par état) ; passes en cours avec agent, modèle, durée et coût en direct ; une jauge par accès (la plus proche de son arrêt), puis les euros s'ils servent ; activité récente.
 - **Plan** : graphe des sessions (couleurs d'état, chemin critique surligné, jalons humains en losanges), filtrable ; clic → fiche en panneau latéral.
 - **Fiche de session** : en-tête (état, PR, complexité, modèle choisi et pourquoi) ; frise des passes (agent, modèle, durée, coût, verdict) ; défauts de recette ; liens vers fichiers de session, rapports, PR ; actions (relancer, changer de modèle, abandonner).
 - **Escalade** : contexte en trois lignes, options en cartes avec conséquences, recommandation mise en avant, champ de réponse libre, échéance.
 - **Livraison** (session 29, ADR 0022) : quatre étapes en tête (une étape qui n'a pas eu lieu est dite telle, jamais « faite ») ; une carte dit ce qui se passe et porte la seule action principale ; onglets Guide de test (un résultat par point), Retours et Rapport. Poser un tag, envoyer des retours et valider restent des décisions du porteur.
-- **Réglages** : budgets et seuils, accès (noms des clés et abonnements, jamais les valeurs), modèles exclus ou imposés, notifications par catégorie, parallélisme, arrêt d'urgence.
+- **Coûts** (session 30) : consommation par accès d'abord (unité, consommé, seuil d'arrêt, limite, remise à zéro, détail par modèle), puis les euros seulement si une clé d'API sert. Chaque chiffre porte sa source : « Mesuré », « Publié », « Estimé » ou « Non mesuré » ; un inconnu n'est jamais affiché 0. Un accès arrêté dit son heure de reprise.
+- **Réglages** : budgets et seuils, accès (noms des clés et abonnements, jamais les valeurs), limites de chaque accès (valeurs proposées, options avancées repliées), test volontaire d'un abonnement, modèles exclus ou imposés, notifications par catégorie, parallélisme, arrêt d'urgence.
 
 ## Validation
 

@@ -937,7 +937,7 @@ const REGLAGES: ReglagesFictifs = {
       cle_enregistree: true,
       verification: "VALIDE",
       verification_detail: "Clé acceptée par le fournisseur.",
-      verifie_le: "2026-12-12T09:12:00Z",
+      verifie_le: "2026-12-05T09:12:00Z",
     },
     {
       id: "ac-openrouter",
@@ -965,7 +965,7 @@ const REGLAGES: ReglagesFictifs = {
       cle_enregistree: true,
       verification: "VALIDE",
       verification_detail: "La CLI officielle a répondu avec ce jeton.",
-      verifie_le: "2026-12-10T17:40:00Z",
+      verifie_le: "2026-12-06T17:40:00Z",
     },
     {
       id: "ac-vibe",

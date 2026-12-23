@@ -192,7 +192,8 @@ test("budgets sans plafond : la vue d'ensemble n'annonce aucune suspension", asy
   await expect(budget).toContainText("Aucun plafond fixé : ce budget ne suspend aucun lancement.");
   await expect(budget).not.toContainText("Budget atteint");
   await expect(budget).not.toContainText("sur 0");
-  await expect(budget.getByRole("meter")).toHaveCount(0);
+  // Les jauges des accès (session 30) gardent leurs propres limites.
+  await expect(budget.getByRole("meter", { name: /Total du projet|Ce mois-ci/ })).toHaveCount(0);
   await sansDebordement(page);
   await capturer(page, "vue-ensemble-sans-plafond");
 

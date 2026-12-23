@@ -83,6 +83,19 @@ $T postgres psql -U cadence -d cadence \
 
 Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a changé, relancer l'API et le worker, et relire l'état avec les mêmes commandes.
 
+## Quotas et consommation par accès (session 30)
+
+```bash
+uv run pytest tests/unitaires/domaine/test_quotas.py tests/unitaires/domaine/test_fenetres.py tests/unitaires/adaptateurs/test_forfait.py --no-cov
+uv run pytest tests/integration/pilotage/test_quotas_par_acces.py tests/integration/api/test_consommation.py
+```
+
+- Règles et sources officielles : [`adr/0011-budgets-et-couts.md`](adr/0011-budgets-et-couts.md) § 10.
+- **Mettre à jour un poste** : arrêter le worker, `make migrer` (révision 0013, quotas existants inchangés), reconstruire `cadence-passe-claude-code` **et** `cadence-passe-vibe` (`infra/README.md`), relancer l'API et le worker. Un projet en attente reprend seul.
+- Sans image reconstruite, une passe Claude Code ne publie pas de pourcentage et le test d'un abonnement échoue : il a besoin du mode essai de `cadence-preparer-depot`.
+- Tester un abonnement : Réglages → Accès → Gérer → « Tester l'abonnement ». Le jeton testé est celui du worker ; l'appel consomme un peu de forfait.
+- Parcours web : `serveur_e2e forfait <accès> <taux> --minutes 90` publie un relevé fictif.
+
 ## GitHub (session 14)
 
 ```bash

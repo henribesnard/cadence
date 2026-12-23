@@ -562,72 +562,72 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                   {a.fournisseur} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
                   {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
                 </p>
+                <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
               </div>
               <div className="flex min-w-0 flex-col items-start gap-0.5 sm:items-end">
                 <EtatCle acces={a} />
-                <span className="chiffres text-xs text-muted-foreground sm:text-right">
-                  {resumerLimites(a)}
-                </span>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setDialogue({ type: "limites", acces: a });
-                }}
-              >
-                <Gauge aria-hidden="true" />
-                Limites<span className="sr-only"> de l'accès {a.nom}</span>
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">
-                    <Ellipsis aria-hidden="true" />
-                    Gérer<span className="sr-only"> l'accès {a.nom}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {a.type === "ABONNEMENT" ? (
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDialogue({ type: "limites", acces: a });
+                  }}
+                >
+                  <Gauge aria-hidden="true" />
+                  Limites<span className="sr-only"> de l'accès {a.nom}</span>
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="outline" size="sm">
+                      <Ellipsis aria-hidden="true" />
+                      Gérer<span className="sr-only"> l'accès {a.nom}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {a.type === "ABONNEMENT" ? (
+                      <DropdownMenuItem
+                        disabled={essai.isPending}
+                        onSelect={() => {
+                          setDialogue({ type: "essayer", acces: a });
+                        }}
+                      >
+                        <CircleCheck aria-hidden="true" />
+                        Tester l'abonnement
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        disabled={!a.cle_enregistree || test.isPending}
+                        onSelect={() => void tester(a)}
+                      >
+                        <CircleCheck aria-hidden="true" />
+                        Tester la clé
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem
-                      disabled={essai.isPending}
                       onSelect={() => {
-                        setDialogue({ type: "essayer", acces: a });
+                        setDialogue({ type: "remplacer", acces: a });
                       }}
                     >
-                      <CircleCheck aria-hidden="true" />
-                      Tester l'abonnement
+                      <KeyRound aria-hidden="true" />
+                      {a.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"}
                     </DropdownMenuItem>
-                  ) : (
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      disabled={!a.cle_enregistree || test.isPending}
-                      onSelect={() => void tester(a)}
+                      variant="destructive"
+                      disabled={!a.cle_enregistree}
+                      onSelect={() => {
+                        setDialogue({ type: "revoquer", acces: a });
+                      }}
                     >
-                      <CircleCheck aria-hidden="true" />
-                      Tester la clé
+                      <ShieldOff aria-hidden="true" />
+                      Révoquer la clé
                     </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setDialogue({ type: "remplacer", acces: a });
-                    }}
-                  >
-                    <KeyRound aria-hidden="true" />
-                    {a.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={!a.cle_enregistree}
-                    onSelect={() => {
-                      setDialogue({ type: "revoquer", acces: a });
-                    }}
-                  >
-                    <ShieldOff aria-hidden="true" />
-                    Révoquer la clé
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </li>
           ))}
         </ul>

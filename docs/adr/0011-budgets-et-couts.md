@@ -70,6 +70,50 @@ Le coût courant vient de la capacité facultative `MesureCoutCourant` d'un adap
 - **Montants en français (R1).** `montant_fr`, `pourcentage_fr` : virgule décimale, arrondi au plus proche (`ROUND_HALF_UP`), espace fine insécable pour les milliers et avant « % », espace insécable avant l'unité, comme `Intl.NumberFormat("fr-FR")` de l'interface.
 - **Masquage (R3).** Les noms d'accès sont masqués (`notifications.masquage.masquer`) dès leur lecture par `etat_budget`, avant le calcul des clés : clés, textes, journal et dédoublonnage restent cohérents. Les données de `budget.seuil_franchi` sont masquées elles aussi.
 
+### 10. Quotas et consommation par accès et par modèle (session 30)
+
+Exigences du porteur du 2026-12-21 : un mode par accès, un seuil d'arrêt réglable, des fenêtres de 5 heures, d'une semaine et d'un mois avec reprise automatique, l'heure du fournisseur avant la règle configurée, un suivi par modèle.
+
+**Une limite** (`domaine.budgets.LimiteQuota`, rangée dans `acces.quotas`) compte une **quantité** (`QUANTITE`) ou un **pourcentage du forfait** (`FORFAIT`) sur une fenêtre, pour tout l'accès ou pour un seul modèle. Elle a son seuil d'arrêt (`arret`), distinct de la limite et des seuils d'alerte du projet. Une clé d'API garde son plafond mensuel, avec un seuil d'arrêt (`acces.arret_pct`), et peut porter d'autres limites en euros. RG-07 s'applique au plafond ramené au seuil : consommé + estimé ne le dépasse jamais.
+
+**D'où vient un pourcentage**, dans cet ordre ; l'écran dit toujours lequel :
+
+| Source | Quand | Affichage |
+| --- | --- | --- |
+| `PUBLIE` | La CLI officielle a publié le pourcentage de cette fenêtre, pas encore échu | « Publié » |
+| `ESTIME` | Consommation mesurée, rapportée au forfait déclaré ou déduit du pourcentage que le porteur a relevé chez son fournisseur (étalon) | « Estimé », avec le calcul |
+| `NON_MESURE` | Ni relevé, ni forfait déclaré, ni étalon | « Non mesuré », jamais 0 |
+
+Sans pourcentage, un accès s'arrête quand même : à l'annonce d'épuisement de sa CLI.
+
+**Fenêtres** (`domaine.fenetres`). Les heures sont glissantes. Une semaine est glissante, ou ancrée sur un renouvellement connu. Un mois est civil, ou ancré. L'ancre est une heure locale du porteur : « lundi 9 h » reste 9 h au changement d'heure ; le 31 devient le dernier jour des mois courts. Une fenêtre glissante atteinte se libère quand assez de consommation en est sortie : l'heure est calculée sur les passes enregistrées.
+
+**Arrêt et reprise.** Un accès arrêté ne bloque que ses passes ; les passes en cours se terminent. Plusieurs fenêtres atteintes : la reprise est la plus tardive. `ProjetWorkflow` se réveille à l'heure de reprise (délai de `workflow.wait_condition`, donc une minuterie Temporal durable), sans attendre le tour de garde. Les arrêts et reprises sont au journal (`acces.arrete`, `acces.repris`), dédoublonnés en relisant ce journal, comme les seuils (§ 4). Ces commandes sont sous `workflow.patched("projet-reprise-des-acces")`.
+
+**Heure du fournisseur d'abord.** L'heure annoncée remplace la règle configurée. Illisible, passée, ou à plus de 45 jours, elle est ignorée : la prochaine fin de fenêtre réglée par le porteur sert de repli, sinon le délai d'une heure de l'ADR 0017. Jamais une erreur.
+
+#### Ce que publient les CLI officielles
+
+Vérifié le 2026-12-23 dans les documentations et avec les versions épinglées, face à un faux serveur local, avec un jeton factice.
+
+| | Claude Code 2.1.346 | Mistral Vibe 3.2.3 |
+| --- | --- | --- |
+| Pourcentage | Évènement `rate_limit_event` de `--output-format stream-json` : `status`, `resetsAt`, `utilization` (0 à 1), type de fenêtre `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` ([SDK](https://code.claude.com/docs/en/agent-sdk/typescript)) | Aucun dans le mode non interactif. Voir ci-dessous |
+| Épuisement | « You've hit your session limit · resets 3:45pm », « weekly limit · resets Mon 12:00am », « Opus limit… » ([erreurs](https://code.claude.com/docs/en/errors)) ; constaté : « You've hit your 5-hour limit · resets 2:06pm (UTC) », « … resets Dec 26, 11:26pm (UTC) » | HTTP 402, export `model_billing_denied` ; constaté pour une limite de dépense : « … It resets on 2027-01-01. » |
+| Fenêtres | 5 heures, semaine, et semaine par famille de modèles | Mois, et semaine Vibe pour Pro et Max ; remise à zéro à 00:00 UTC ([abonnements](https://docs.mistral.ai/admin/billing-usage/subscriptions)) |
+| Clé refusée | `api_error_status: 401` | `invalid_api_key` |
+
+- **Claude Code, champ non documenté.** Quand tout va bien (`status: allowed`), le pourcentage n'est présent que dans `unifiedWindows`, un champ constaté mais non documenté. Il est lu s'il est là et bien formé ; sinon l'accès retombe sur l'estimation ou « non mesuré ». Une mise à jour de la CLI peut le retirer sans casser une passe.
+- **Vibe, relevé écarté.** La commande `/usage` de Vibe donne un pourcentage, mais en appelant `console.mistral.ai` avec la clé. Cadence ne pose le jeton que vers `api.mistral.ai` (ADR 0017 § 4). Ouvrir un second domaine au jeton est une décision du porteur. D'ici là, le pourcentage de Vibe est estimé ou non mesuré.
+
+#### Tester un abonnement (DP-2)
+
+`EssaiAccesWorkflow` : un appel minimal de la CLI officielle dans son image, derrière le proxy, seulement à la demande du porteur ; la consommation est annoncée avant et enregistrée après (`cout`, sans passe). Verdict : valide, clé refusée, quota épuisé, service injoignable, ou non testable (CLI absente du worker). Le jeton testé est celui du worker, le seul que les passes utilisent. Un seul test à la fois par accès (identifiant du workflow).
+
+#### Données (migration 0013)
+
+`acces.arret_pct` (100 par défaut), `acces.verification_detail`, `cout.modele`, table `releve_forfait`. Les limites existantes ne sont pas réécrites : un champ nouveau absent vaut l'effet d'avant (quantité, arrêt à 100 %, tout l'accès, sans ancre). Retour arrière : une limite est ramenée à son seuil d'arrêt, jamais plus permissive ; celles que l'ancien code lirait mal (pourcentage, modèle) sont retirées.
+
 ## Conséquences
 
 - Le budget d'un projet sans plafond n'est pas limité (enveloppes absentes).
@@ -82,5 +126,6 @@ Le coût courant vient de la capacité facultative `MesureCoutCourant` d'un adap
 
 ## Non vérifié
 
-- Unités et fenêtres réelles des quotas de chaque abonnement (Vibe, Claude, Copilot…) : à relever avec les adaptateurs (session 20).
+- Pourcentages publiés et messages d'épuisement avec les vrais abonnements du porteur : essais de la session 30 faits face à un faux serveur (§ 10).
+- Fenêtres et unités des abonnements sans adaptateur (Copilot, Codex…).
 - Comportement à l'échelle : `etat_budget` relit toutes les lignes `cout` du projet à chaque tour ; suffisant pour quelques milliers de passes, à agréger en SQL si besoin.

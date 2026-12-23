@@ -121,7 +121,7 @@ function ChampChoix({
         <SelectTrigger id={id} aria-describedby={`${id}-aide`} className="w-full bg-card">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent aria-label={libelle}>
           {options.map(([v, texte]) => (
             <SelectItem key={v} value={v}>
               {texte}

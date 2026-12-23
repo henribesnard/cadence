@@ -25,7 +25,7 @@ La règle « Ne pas réinventer » impose de réutiliser : la table `agent` (cat
 - avec un contexte suffisant ;
 - avec l'appel d'outils pour le moteur neutre ;
 - rattachés à un accès déclaré du projet ;
-- dont l'accès n'a pas son quota épuisé (`acces_epuises`) ;
+- dont l'accès n'a pas son quota épuisé, pour ce modèle, et n'est pas à son seuil d'arrêt (`quota_epuise`, `enveloppe_bloquante` ; ADR 0011 § 10) ;
 - dont aucune enveloppe ne bloque la passe (`enveloppe_bloquante`, RG-07).
 
 Pour la recette, le modèle n'a ni développé ni corrigé la session, il est de niveau au moins égal au développeur, et il vient d'un autre fournisseur si l'un d'eux convient (RG-02). Après deux échecs techniques, le modèle de la passe précédente est écarté (RG-06).

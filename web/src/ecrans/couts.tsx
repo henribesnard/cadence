@@ -92,7 +92,7 @@ export function EcranCouts() {
     return ligne;
   });
   const total30 = depensesDepuis(couts.data, debut30);
-  const mois = depensesDepuis(couts.data, `${aujourdHui.slice(0, 7)}-01`);
+  const mois = p.cout_mois_eur ?? depensesDepuis(couts.data, `${aujourdHui.slice(0, 7)}-01`);
   const fusionnees = sessions.filter((s) => s.etat === "FUSIONNEE");
   const coutFusionnees = fusionnees.reduce((t, s) => t + s.cout_eur, 0);
   const plusCheres = sessionsLesPlusConsommatrices(sessions);
