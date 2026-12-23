@@ -298,6 +298,16 @@ class QuotaSaisi(BaseModel):
     etalon: EtalonSaisi | None = None
 
 
+OrigineCle = Annotated[
+    Literal["CONSOLE", "OUTIL"] | None,
+    Field(
+        description="Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` "
+        "(console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil "
+        "officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé."
+    ),
+]
+
+
 class AccesCreation(BaseModel):
     nom: NomAcces
     fournisseur: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]
@@ -308,10 +318,12 @@ class AccesCreation(BaseModel):
     plafond_mensuel_eur: Montant | None = None
     arret_pct: SeuilArret = Decimal(100)
     quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
+    origine_cle: OrigineCle = None
     valeur: ValeurSecrete
 
 
 class CleSaisie(BaseModel):
+    origine_cle: OrigineCle = None
     valeur: ValeurSecrete
 
 

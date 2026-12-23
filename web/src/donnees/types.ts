@@ -436,12 +436,17 @@ export interface VerificationCle {
 }
 
 /** Saisie d'un nouvel accès : la valeur part une seule fois vers l'API, puis est oubliée. */
+/** Console d'API du fournisseur, ou outil officiel d'un abonnement (Vibe, Claude Code). */
+export type OrigineCle = "CONSOLE" | "OUTIL";
+
 export interface SaisieAcces {
   nom: string;
   fournisseur: string;
   type: TypeAcces;
   modeles: string[];
   plafond_mensuel_eur: number | null;
+  /** Déclarée par le porteur pour une clé d'API ; `null` : pas encore, ou abonnement. */
+  origine_cle: OrigineCle | null;
   valeur: string;
 }
 

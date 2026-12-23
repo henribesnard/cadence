@@ -102,6 +102,21 @@ async def _reference(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef
     return ref
 
 
+def _verifier_origine(type_acces: str, origine: str | None) -> None:
+    """La clé d'un abonnement ne s'utilise que dans l'outil officiel de son éditeur (`spec`
+    § 3.5). Aucun format documenté ne la distingue d'une clé d'API : le porteur déclare son
+    origine, et une clé d'outil est refusée avant d'être enregistrée."""
+    if type_acces != "cle_api" or origine == "CONSOLE":
+        return
+    raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "Indiquez d'où vient cette clé : console d'API du fournisseur ou outil d'abonnement."
+        if origine is None
+        else "Une clé d'abonnement (Vibe, Claude Code) ne s'utilise que dans l'outil officiel : "
+        "déclarez un accès de type abonnement.",
+    )
+
+
 @routeur.post(
     "/projets/{projet_id}/acces",
     status_code=201,
@@ -121,6 +136,7 @@ async def creer_acces(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Une clé d'API se règle en euros, pas en quotas.",
         )
+    _verifier_origine(corps.type_acces, corps.origine_cle)
     acces = Acces(
         organisation_id=ctx.organisation_id,
         projet_id=projet_id,
@@ -148,7 +164,12 @@ async def creer_acces(
         admin,
         "acces.cree",
         projet_id,
-        {"acces": acces.nom, "fournisseur": acces.fournisseur, "type_acces": acces.type_acces},
+        {
+            "acces": acces.nom,
+            "fournisseur": acces.fournisseur,
+            "type_acces": acces.type_acces,
+            "origine_cle": corps.origine_cle,
+        },
         cible=str(acces.id),
     )
     return await acces_lu(bd, ctx, acces)
@@ -169,6 +190,7 @@ async def enregistrer_cle(
     coffre = _coffre(ctx)
     await projet_ou_404(bd, ctx, projet_id)
     acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    _verifier_origine(acces.type_acces, corps.origine_cle)
     ref = await _reference(bd, ctx, acces)
     await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
     acces.verification = None
@@ -181,7 +203,7 @@ async def enregistrer_cle(
         admin,
         "acces.cle_enregistree",
         projet_id,
-        {"acces": acces.nom},
+        {"acces": acces.nom, "origine_cle": corps.origine_cle},
         cible=str(acces.id),
     )
     return await acces_lu(bd, ctx, acces)

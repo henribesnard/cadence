@@ -74,6 +74,22 @@
             "title": "Nom",
             "type": "string"
           },
+          "origine_cle": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CONSOLE",
+                  "OUTIL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.",
+            "title": "Origine Cle"
+          },
           "plafond_mensuel_eur": {
             "anyOf": [
               {
@@ -604,6 +620,22 @@
       },
       "CleSaisie": {
         "properties": {
+          "origine_cle": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CONSOLE",
+                  "OUTIL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.",
+            "title": "Origine Cle"
+          },
           "valeur": {
             "description": "Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.",
             "format": "password",

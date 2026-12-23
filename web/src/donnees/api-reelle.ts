@@ -68,6 +68,7 @@ import type {
   Reglages,
   ReglagesBudget,
   ReglagesLimites,
+  OrigineCle,
   SaisieAcces,
   SaisieProjet,
   Session,
@@ -421,6 +422,7 @@ async function ajouterAcces(projetId: string, saisie: SaisieAcces): Promise<Acce
               : null,
           arret_pct: "100",
           quotas: [],
+          origine_cle: saisie.type === "CLE_API" ? saisie.origine_cle : null,
           valeur: saisie.valeur,
         },
       }),
@@ -436,12 +438,13 @@ async function remplacerCle(
   projetId: string,
   accesId: string,
   valeur: string,
+  origine: OrigineCle | null,
 ): Promise<AccesModeles> {
   return versAcces(
     await lire(
       client.PUT("/projets/{projet_id}/acces/{acces_id}/cle", {
         ...cheminAcces(projetId, accesId),
-        body: { valeur },
+        body: { valeur, origine_cle: origine },
       }),
     ),
   );

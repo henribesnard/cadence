@@ -35,7 +35,7 @@ Aucun schéma de réponse ne lit `secret_valeur` ; les erreurs de validation (42
 | Mistral (`cle_api`) | `GET https://api.mistral.ai/v1/models`, `Authorization: Bearer` | docs.mistral.ai, « List Models » |
 | OpenRouter (`cle_api`) | `GET https://openrouter.ai/api/v1/key`, `Authorization: Bearer` ; 401 si l'authentification échoue | openrouter.ai, « Get current API key » |
 
-**Non vérifié** : le code renvoyé par Mistral pour une clé invalide (la documentation ne publie que 200) ; 401 et 403 sont lus comme « clé refusée », tout autre code comme « fournisseur injoignable ». Les abonnements (Vibe, Claude Code) n'ont pas de point de lecture documenté : résultat `NON_TESTABLE` à l'enregistrement, jamais une réponse devinée. Depuis la session 30, le porteur peut les tester volontairement par leur CLI officielle (ADR 0011 § 10) : le jeton testé est celui du worker, pas celui du coffre.
+**Non vérifié** : le code renvoyé par Mistral pour une clé invalide (la documentation ne publie que 200) ; 401 et 403 sont lus comme « clé refusée », tout autre code comme « fournisseur injoignable ». Les abonnements (Vibe, Claude Code) n'ont pas de point de lecture documenté : résultat `NON_TESTABLE` à l'enregistrement, jamais une réponse devinée. Depuis la session 30, le porteur peut les tester volontairement par leur CLI officielle (ADR 0011 § 10) : le jeton testé est celui du worker, pas celui du coffre. L'origine d'une clé d'API est aussi déclarée à la saisie ; une clé d'abonnement y est refusée (P2-9, `spec` § 3.5).
 
 ### 4. Réglages transmis au pilotage par Temporal
 

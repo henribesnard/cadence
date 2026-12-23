@@ -52,9 +52,21 @@ import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
 import { useActionReglages, useEssaiAcces } from "@/donnees/requetes";
-import type { AccesModeles, ResultatVerification, SaisieAcces, TypeAcces } from "@/donnees/types";
+import type {
+  AccesModeles,
+  OrigineCle,
+  ResultatVerification,
+  SaisieAcces,
+  TypeAcces,
+} from "@/donnees/types";
 import { resumerLimites } from "@/lib/acces";
-import { LIBELLES_VERIFICATION, erreursAcces, lireModeles, lireMontant } from "@/lib/reglages";
+import {
+  LIBELLES_VERIFICATION,
+  erreurOrigine,
+  erreursAcces,
+  lireModeles,
+  lireMontant,
+} from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
 const FOURNISSEURS = ["mistral", "openrouter", "anthropic"];
@@ -173,12 +185,60 @@ function LigneRetour({ retour }: { retour: Retour | null }) {
   );
 }
 
+/** Origine d'une clé d'API, déclarée par le porteur : une clé d'abonnement est refusée. */
+function ChampOrigine({
+  valeur,
+  onChange,
+  erreur,
+}: {
+  valeur: OrigineCle | null;
+  onChange: (o: OrigineCle) => void;
+  erreur: string | null | undefined;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="space-y-2" aria-describedby={`${id}-aide`}>
+      <legend className="text-sm font-medium">Origine de la clé</legend>
+      <RadioGroup
+        value={valeur ?? ""}
+        onValueChange={(v) => {
+          onChange(v as OrigineCle);
+        }}
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+      >
+        {(
+          [
+            ["CONSOLE", "Console d'API (ex. Mistral Studio)"],
+            ["OUTIL", "Outil d'abonnement (Vibe, Claude Code)"],
+          ] as const
+        ).map(([v, libelle]) => (
+          <Label
+            key={v}
+            className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
+          >
+            <RadioGroupItem value={v} />
+            {libelle}
+          </Label>
+        ))}
+      </RadioGroup>
+      <p
+        id={`${id}-aide`}
+        className={cn("text-xs", erreur ? "text-etat-critique-texte" : "text-muted-foreground")}
+      >
+        {erreur ??
+          "Une clé d'abonnement ne sert que dans son outil officiel : elle est refusée ici."}
+      </p>
+    </fieldset>
+  );
+}
+
 const SAISIE_VIDE: SaisieAcces = {
   nom: "",
   fournisseur: "mistral",
   type: "CLE_API",
   modeles: [],
   plafond_mensuel_eur: null,
+  origine_cle: null,
   valeur: "",
 };
 
@@ -373,6 +433,18 @@ function DialogueAjout({
               ) : null}
             </div>
           ) : null}
+          {saisie.type === "CLE_API" ? (
+            <ChampOrigine
+              valeur={saisie.origine_cle}
+              onChange={(origine_cle) => {
+                setSaisie({ ...saisie, origine_cle });
+              }}
+              erreur={
+                erreurs.origine_cle ??
+                (saisie.origine_cle === "OUTIL" ? erreurOrigine("CLE_API", "OUTIL") : null)
+              }
+            />
+          ) : null}
           <ChampCle
             id={`${id}-cle`}
             valeur={saisie.valeur}
@@ -418,21 +490,24 @@ function DialogueRemplacer({
 }) {
   const id = useId();
   const [valeur, setValeur] = useState("");
+  const [origine, setOrigine] = useState<OrigineCle | null>(null);
   const [tente, setTente] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const remplacement = useActionReglages((projetId, v: string) =>
-    api.remplacerCle(projetId, acces.id, v),
+    api.remplacerCle(projetId, acces.id, v, origine),
   );
   const test = useActionReglages((projetId: string) => api.testerCle(projetId, acces.id));
   const erreur =
     tente && valeur.trim().length < 8 ? "Collez la clé ou le jeton complet." : undefined;
+
+  const refusOrigine = erreurOrigine(acces.type, origine);
 
   const envoyer = async (e: SubmitEvent) => {
     e.preventDefault();
     // Dialogue en portail : sans cela, React remonte l'envoi au formulaire de l'écran.
     e.stopPropagation();
     setTente(true);
-    if (valeur.trim().length < 8) return;
+    if (refusOrigine !== null || valeur.trim().length < 8) return;
     try {
       await remplacement.mutateAsync(valeur);
     } catch (err) {
@@ -469,6 +544,13 @@ function DialogueRemplacer({
               L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle.
             </DialogDescription>
           </DialogHeader>
+          {acces.type === "CLE_API" ? (
+            <ChampOrigine
+              valeur={origine}
+              onChange={setOrigine}
+              erreur={tente || origine === "OUTIL" ? refusOrigine : null}
+            />
+          ) : null}
           <ChampCle id={`${id}-cle`} valeur={valeur} onChange={setValeur} erreur={erreur} />
           {refus ? (
             <p role="alert" className="text-sm text-etat-critique-texte">

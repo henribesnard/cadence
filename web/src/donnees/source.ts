@@ -21,6 +21,7 @@ import type {
   Notifications,
   Reglages,
   ReglagesBudget,
+  OrigineCle,
   SaisieAcces,
   SaisieProjet,
   SpecificationDeclaree,
@@ -105,7 +106,12 @@ export interface SourceDonnees {
   /** Budgets, seuils, parallélisme et heure du récapitulatif ; refus expliqué en français. */
   enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<ReglagesBudget>;
   ajouterAcces: (projetId: string, saisie: SaisieAcces) => Promise<AccesModeles>;
-  remplacerCle: (projetId: string, accesId: string, valeur: string) => Promise<AccesModeles>;
+  remplacerCle: (
+    projetId: string,
+    accesId: string,
+    valeur: string,
+    origine: OrigineCle | null,
+  ) => Promise<AccesModeles>;
   testerCle: (projetId: string, accesId: string) => Promise<VerificationCle>;
   revoquerCle: (projetId: string, accesId: string) => Promise<AccesModeles>;
   /** Limites, plafond et seuils d'arrêt d'un accès ; refus expliqué en français. */

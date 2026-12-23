@@ -9,9 +9,11 @@ import type {
   AbonnementNotification,
   CanalNotification,
   CategorieEscalade,
+  OrigineCle,
   ReglagesBudget,
   ResultatVerification,
   SaisieAcces,
+  TypeAcces,
 } from "@/donnees/types";
 
 /** Seuils proposés à l'écran, en pourcentage du plafond ; 100 % est toujours actif. */
@@ -69,6 +71,17 @@ export const MOTIF_NOM_ACCES = /^[a-z0-9][a-z0-9_.-]{0,99}$/;
 export const MOTIF_FOURNISSEUR = /^[a-z0-9][a-z0-9_-]{0,49}$/;
 export const LONGUEUR_MIN_CLE = 8;
 
+/**
+ * Une clé d'abonnement ne sert que dans l'outil officiel de son éditeur (spec § 3.5). Rien ne
+ * la distingue d'une clé d'API : le porteur dit d'où elle vient.
+ */
+export function erreurOrigine(type: TypeAcces, origine: OrigineCle | null): string | null {
+  if (type !== "CLE_API" || origine === "CONSOLE") return null;
+  return origine === null
+    ? "Indiquez d'où vient cette clé."
+    : "Cette clé ne s'utilise que dans l'outil officiel de l'abonnement : déclarez un accès de type « Abonnement ».";
+}
+
 /** Erreurs de saisie d'un nouvel accès, par champ (vide : saisie acceptable). */
 export function erreursAcces(saisie: SaisieAcces): Partial<Record<keyof SaisieAcces, string>> {
   const erreurs: Partial<Record<keyof SaisieAcces, string>> = {};
@@ -78,6 +91,8 @@ export function erreursAcces(saisie: SaisieAcces): Partial<Record<keyof SaisieAc
   if (!MOTIF_FOURNISSEUR.test(saisie.fournisseur)) {
     erreurs.fournisseur = "Choisissez ou saisissez un fournisseur (ex. mistral).";
   }
+  const origine = erreurOrigine(saisie.type, saisie.origine_cle);
+  if (origine !== null) erreurs.origine_cle = origine;
   if (saisie.valeur.trim().length < LONGUEUR_MIN_CLE) {
     erreurs.valeur = `Collez la clé ou le jeton complet (${LONGUEUR_MIN_CLE} caractères au moins).`;
   }

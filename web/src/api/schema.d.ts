@@ -1111,6 +1111,11 @@ export interface components {
       modeles: string[];
       /** Nom */
       nom: string;
+      /**
+       * Origine Cle
+       * @description Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.
+       */
+      origine_cle?: ("CONSOLE" | "OUTIL") | null;
       /** Plafond Mensuel Eur */
       plafond_mensuel_eur?: number | string | null;
       /**
@@ -1316,6 +1321,11 @@ export interface components {
     };
     /** CleSaisie */
     CleSaisie: {
+      /**
+       * Origine Cle
+       * @description Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.
+       */
+      origine_cle?: ("CONSOLE" | "OUTIL") | null;
       /**
        * Valeur
        * Format: password

@@ -25,6 +25,7 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 - **Pourcentage** : publié par Claude Code, sinon estimé sur un forfait déclaré ou étalonné, sinon « Non mesuré ».
 - **Test d'un abonnement** : un appel minimal de la CLI officielle, à la demande, consommation annoncée avant et enregistrée après.
 - **Interface** : jauge par accès dans la Vue d'ensemble et Coûts, formulaire des limites avec valeurs proposées, euros masqués s'ils ne servent pas. L'écran Coûts est maintenant branché sur l'API (il ne l'était pas).
+- **P2-9 du pilote réel** (ajouté au périmètre en cours de passe, à la demande de la session qui pilote les travaux) : à l'ajout et au remplacement d'une clé d'API, le porteur déclare son origine. Une clé d'abonnement (Vibe, Claude Code) est refusée avant d'être enregistrée, et l'écran renvoie vers le type « Abonnement ». L'origine déclarée est au journal. Aucune migration : les accès existants gardent leur effet, leur origine n'est demandée qu'au prochain remplacement. Test : `test_cle_d_abonnement_refusee_comme_cle_d_api`.
 - **Données** : migration 0013. Spécification, ADR 0011 § 10, 0017, 0018, `docs/DESIGN.md` et `docs/DEVELOPPEMENT.md` à jour.
 
 ## Critères d'acceptation
@@ -51,11 +52,13 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 - `non vérifié` : pourcentages et messages d'épuisement avec de vrais abonnements. Essais faits avec les vraies CLI face à un faux serveur local et un jeton factice.
 - `unifiedWindows` (Claude Code 2.1.346) n'est pas documenté. C'est le seul champ qui donne le pourcentage quand tout va bien ; s'il disparaît, l'écran affiche une estimation ou « Non mesuré ».
 - La consommation annoncée avant un test (≈ 0,02 $ indicatifs, ≈ 8 500 jetons) vient des mesures du porteur du 2026-12-23.
+- L'origine d'une clé est déclarative : rien de documenté ne permet de la contrôler. Une clé Vibe déjà enregistrée comme clé d'API, ou déclarée à tort, n'est pas détectée.
 - Une passe déjà lancée se termine : elle peut dépasser le seuil d'un abonnement. Un seuil à 80 % laisse cette marge.
 
 ## Problèmes rencontrés
 
 - Dans ce conteneur, `pip` échoue pendant la construction des images (certificat du proxy). Images de passe des CLI construites avec une copie adaptée hors dépôt ; les 5 tests d'intégration du moteur neutre n'ont pas pu tourner ici et reposent sur la CI.
+- Les tests qui ajoutent ou remplacent une clé d'API déclarent maintenant son origine (exigence nouvelle).
 - La suite complète a montré qu'un accès pouvait repartir jusqu'à une minute avant l'heure affichée : fenêtre glissante libérée à la seconde, affichage arrondi à la minute. Corrigé, avec un test (`test_une_depense_compte_jusqu_a_l_heure_de_reprise_affichee`).
 
 ## Suites proposées
