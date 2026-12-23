@@ -914,6 +914,29 @@
         "title": "DecisionLue",
         "type": "object"
       },
+      "DepensesDuJour": {
+        "description": "Dépenses en euros d'une journée (fuseau du budget), par fournisseur ; un abonnement\nn'en a pas.",
+        "properties": {
+          "jour": {
+            "format": "date",
+            "title": "Jour",
+            "type": "string"
+          },
+          "par_fournisseur": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Par Fournisseur",
+            "type": "object"
+          }
+        },
+        "required": [
+          "jour",
+          "par_fournisseur"
+        ],
+        "title": "DepensesDuJour",
+        "type": "object"
+      },
       "EcartModeleLu": {
         "properties": {
           "detail": {
@@ -6266,6 +6289,66 @@
           }
         },
         "summary": "Jauges, arrêts et suivi par modèle de chaque accès",
+        "tags": [
+          "consommation"
+        ]
+      }
+    },
+    "/projets/{projet_id}/couts": {
+      "get": {
+        "description": "Seuls les jours et les fournisseurs qui ont coûté des euros ; vide si le projet ne\ntravaille qu'avec des abonnements.",
+        "operationId": "lire_couts_projets__projet_id__couts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "jours",
+            "required": false,
+            "schema": {
+              "default": 31,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Jours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DepensesDuJour"
+                  },
+                  "title": "Response Lire Couts Projets  Projet Id  Couts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dépenses en euros, jour par jour",
         "tags": [
           "consommation"
         ]

@@ -6,7 +6,7 @@ second facteur est enregistré, sans jamais le rendre.
 """
 
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -404,6 +404,14 @@ class ConsommationAcces(BaseModel):
     publies: list[ForfaitPublie]
     arrets: list[ArretLu]
     par_modele: list[ConsommationModele]
+
+
+class DepensesDuJour(BaseModel):
+    """Dépenses en euros d'une journée (fuseau du budget), par fournisseur ; un abonnement
+    n'en a pas."""
+
+    jour: date
+    par_fournisseur: dict[str, Decimal]
 
 
 class SecretLu(Lecture):

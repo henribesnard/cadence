@@ -6,11 +6,13 @@ applique.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
-from sqlalchemy import select
+from fastapi import APIRouter, Query
+from sqlalchemy import Date, cast, func, select
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep
 from cadence.api.metriques import FUSEAU_BUDGET
@@ -20,6 +22,7 @@ from cadence.api.schemas import (
     ArretLu,
     ConsommationAcces,
     ConsommationModele,
+    DepensesDuJour,
     ForfaitPublie,
     JaugeLue,
 )
@@ -33,7 +36,7 @@ from cadence.domaine.budgets import (
     suivi_par_modele,
 )
 from cadence.domaine.fenetres import Fenetre, bornes
-from cadence.persistance.modeles import Acces
+from cadence.persistance.modeles import Acces, Cout
 from cadence.pilotage.activites_budget import ActivitesBudget
 
 routeur = APIRouter(tags=["consommation"])
@@ -137,3 +140,33 @@ async def lire_consommation(
         for a in donnees.plafonds.acces
         if a.nom in par_id
     ]
+
+
+@routeur.get("/projets/{projet_id}/couts", summary="Dépenses en euros, jour par jour")
+async def lire_couts(
+    projet_id: uuid.UUID,
+    bd: BdDep,
+    ctx: CtxDep,
+    _: ConnecteDep,
+    jours: Annotated[int, Query(ge=1, le=366)] = 31,
+) -> list[DepensesDuJour]:
+    """Seuls les jours et les fournisseurs qui ont coûté des euros ; vide si le projet ne
+    travaille qu'avec des abonnements."""
+    await projet_ou_404(bd, ctx, projet_id)
+    aujourd_hui = datetime.now(ZoneInfo(FUSEAU_BUDGET)).date()
+    jour = cast(func.timezone(FUSEAU_BUDGET, Cout.cree_le), Date).label("jour")
+    lignes = await bd.execute(
+        select(jour, Cout.fournisseur, func.sum(Cout.montant_eur))
+        .where(
+            Cout.organisation_id == ctx.organisation_id,
+            Cout.projet_id == projet_id,
+            Cout.montant_eur > 0,
+            jour > aujourd_hui - timedelta(days=jours),
+        )
+        .group_by(jour, Cout.fournisseur)
+        .order_by(jour, Cout.fournisseur)
+    )
+    par_jour: dict[date, dict[str, Decimal]] = {}
+    for le, fournisseur, total in lignes:
+        par_jour.setdefault(le, {})[fournisseur] = total
+    return [DepensesDuJour(jour=le, par_fournisseur=d) for le, d in par_jour.items()]

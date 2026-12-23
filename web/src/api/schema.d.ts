@@ -596,6 +596,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/couts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Dépenses en euros, jour par jour
+     * @description Seuls les jours et les fournisseurs qui ont coûté des euros ; vide si le projet ne
+     *     travaille qu'avec des abonnements.
+     */
+    get: operations["lire_couts_projets__projet_id__couts_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/evenements": {
     parameters: {
       query?: never;
@@ -1417,6 +1438,22 @@ export interface components {
       escalade_id: string;
       /** Fichier */
       fichier: string;
+    };
+    /**
+     * DepensesDuJour
+     * @description Dépenses en euros d'une journée (fuseau du budget), par fournisseur ; un abonnement
+     *     n'en a pas.
+     */
+    DepensesDuJour: {
+      /**
+       * Jour
+       * Format: date
+       */
+      jour: string;
+      /** Par Fournisseur */
+      par_fournisseur: {
+        [key: string]: string;
+      };
     };
     /** EcartModeleLu */
     EcartModeleLu: {
@@ -3957,6 +3994,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ConsommationAcces"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_couts_projets__projet_id__couts_get: {
+    parameters: {
+      query?: {
+        jours?: number;
+      };
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DepensesDuJour"][];
         };
       };
       /** @description Validation Error */

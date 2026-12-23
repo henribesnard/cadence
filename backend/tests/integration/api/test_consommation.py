@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -279,3 +280,31 @@ async def test_essai_demande_suivi_et_reserve_a_l_administrateur(
         assert await bd.scalar(select(Acces.nom).where(Acces.id == cle)) == "api"
     refus: httpx.Response = await admin.post(f"/projets/{projet}/acces/{cle}/essai")
     assert refus.status_code == 409
+
+
+async def test_depenses_par_jour_en_euros(
+    connexion: Connexion,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    projet: uuid.UUID,
+) -> None:
+    """Le jour est celui du porteur (Europe/Paris) ; un abonnement ne coûte rien en euros."""
+    client = await connexion("relecteur", role="RELECTEUR")
+    acces = await declarer(fabrique, organisation, projet)
+    await depenser(fabrique, organisation, projet, acces, "0.42")
+    lu = await client.get(f"/projets/{projet}/couts")
+    assert (lu.status_code, lu.json()) == (200, [])
+
+    await depenser(fabrique, organisation, projet, acces, "1", montant="1.25")
+    await depenser(fabrique, organisation, projet, acces, "1", montant="0.50")
+    await depenser(fabrique, organisation, projet, acces, "1", montant="9")
+    async with fabrique() as bd, bd.begin():
+        # 23 h 30 UTC : déjà le lendemain à Paris.
+        hier = datetime.now(UTC).replace(hour=23, minute=30) - timedelta(days=5)
+        await bd.execute(update(Cout).where(Cout.montant_eur == 9).values(cree_le=hier))
+    jours = (await client.get(f"/projets/{projet}/couts")).json()
+    assert [(j["jour"], {f: D(m) for f, m in j["par_fournisseur"].items()}) for j in jours] == [
+        ((hier + timedelta(days=1)).date().isoformat(), {"x": D(9)}),
+        (datetime.now(ZoneInfo("Europe/Paris")).date().isoformat(), {"x": D("1.75")}),
+    ]
+    assert len((await client.get(f"/projets/{projet}/couts?jours=2")).json()) == 1
