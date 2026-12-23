@@ -261,10 +261,14 @@ Vrai serveur Temporal, ancien worker, migration 0013, puis nouveau worker. Neuf 
 
 Quotas identiques en base avant et après. 19 historiques rejoués sans écart dans chaque cas. Limite de l'essai : le dépôt simulé de `e8e303a` n'a pas un champ ajouté par #44, donc la planification de l'avant-dernier cas n'a pas été suivie jusqu'au plan depuis cette version. Le cas « livraison à itérer » couvre ce parcours.
 
-### Deux tests instables, jugés
+### Trois tests instables, jugés
 
 - **`test_ci_rouge_sur_main_session_de_reparation`** : la raison donnée tient. En retardant la lecture du budget jusqu'à la fusion de la réparation, la session `R2` en trop apparaît 3 fois sur 3 sur la branche **et** 3 fois sur 3 sur `main`. C'est un vrai défaut de Cadence, antérieur à cette PR et sans perte : une réparation inutile (réserve 2).
 - **`test_abandon_pendant_une_passe_et_transition_interdite`** : échoué une fois dans ma suite. Relancé sous charge, il échoue aussi sur `main` (2 fois sur 54). Le journal montre le refus du serveur Temporal de test déjà documenté dans `tests/aides/cloture.py` (« invalid history builder state for action »). Ce n'est pas une régression.
+- **`test_livraison_iteration_puis_cloture`** (bout en bout) : échoué une fois en CI, sur le commit `5a2a607` qui n'ajoute que ce rapport. Le test répond à la question du tag et reçoit « La livraison n'attend pas de décision pour le moment ».
+  - **Cause** : `ClotureWorkflow` lance `EscaladeWorkflow`, puis écrit l'état de la livraison sans attendre que l'escalade soit en base. L'écran peut donc montrer la question un instant trop tôt.
+  - **Preuve** : en retardant la création de l'escalade de 1,5 s, le message apparaît à coup sûr, sur la branche comme sur `main` (`3d4f9a0`). Sans retard, la question est visible avant l'escalade 129 fois sur 180 sur la branche et 125 fois sur 180 sur `main`, avec un écart médian d'environ 10 ms et 216 ms au plus.
+  - **Portée** : passager. La même réponse est acceptée dès que l'escalade existe, et la livraison continue. La PR a déplacé ce passage dans `_poser` sans en changer l'ordre : elle ne l'introduit pas et rien n'indique qu'elle l'élargisse (réserve 5).
 
 ### Checklist spécifique
 
@@ -287,6 +291,7 @@ La checklist commune est conforme : périmètre, secrets, journal, `organisation
 2. Session de réparation en trop : relire la CI de `main` juste avant de la créer. Défaut déjà présent sur `main`.
 3. Première reprise après la mise à jour : jusqu'à 5 min de retard. Enregistrer un réglage relance aussitôt.
 4. Le test d'un abonnement est refusé dès qu'un seul de ses modèles est arrêté.
+5. Livraison : une réponse envoyée dans la fraction de seconde où la question apparaît peut être refusée ; il suffit de recommencer. Défaut déjà présent sur `main`. Attendre que l'escalade soit créée avant de montrer la question (sous `workflow.patched`), et faire attendre l'escalade ouverte par le test de bout en bout, comme le fait déjà `attendre_question`.
 
 ### Non vérifié
 
