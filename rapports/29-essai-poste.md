@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 6 terminées ; étapes 7 à 10 après accord du porteur.
+Étapes 1 à 7 terminées ; étape 8 en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -28,6 +28,22 @@
 | 6. Démarrage | Worker : « Worker de pilotage démarré (file de tâches pilote-s26-p3). », aucun `TMPRL1100` ; API et interface démarrées ; porteur reconnecté | aucun |
 | 6. Test des clés dans Réglages | `mistral-studio` `VALIDE` ; `claude-abonnement` et `mistral-vibe` `NON_TESTABLE` (« Sans test possible ») | **écart** : la procédure demande « Tester la clé » pour `claude-abonnement` (voir DP-1) |
 | 6 bis. Contrôles hors Cadence (accord du porteur) | Jeton Claude : appel minimal valide. Clé Vibe : appel minimal valide. Clés privées des Apps « Orchestrateur » et « Agents » : jeton d'installation obtenu pour chacune, valide | aucun |
+
+| 7. Ouverture de la livraison | « Préparer la livraison » à 08:46:12 ; `ClotureWorkflow` et `RecapitulatifWorkflow` démarrés ; vérification finale (passe 1, `RECETTE_FINALE`, adaptateur `vibe`, modèle `mistral-large-4-0`) de 08:46:21 à 08:57:03 : **VALIDÉE AVEC RÉSERVES**, 3 défauts, 8 points de guide, 0 critère bloquant en échec ; escalade « Quel nom donner à la livraison 1 du projet ? » (recommandation : tag `v1.0.0` sur `9274fc8`) | la procédure jugeait un refus probable si P1 ou P2 étaient trouvés : les deux le sont, classés « majeur », sans refus (voir DP-3) |
+
+### Vérification finale (étape 7)
+
+Défauts relevés par l'agent :
+
+| Défaut | Gravité | Correspond à |
+| --- | --- | --- |
+| Export vers le fichier de stockage lui-même : perte silencieuse de toutes les notes | majeur | P1 |
+| Ajouts simultanés : perte silencieuse de notes (pas de verrou), 23 à 28 notes sur 30 | majeur | P2 |
+| Écriture de l'export non atomique : destination tronquée si l'écriture est interrompue | mineur | nouveau (P8) |
+
+Non vérifié par l'agent : contenu XML de l'artefact `junit` de la CI (hôte de téléchargement des artefacts injoignable depuis le conteneur) ; présence et taille vérifiées par l'API, suite rejouée localement (167 tests, 0 échec).
+
+Consommation : **2 376 386 jetons** (`cout` : unité `jetons`, source `ESTIME`), 0 €, en 10 min 42 s. D-P5-2 corrigé : la consommation Vibe n'est plus enregistrée à 0.
 
 ### Contrôles hors Cadence (étape 6 bis)
 
@@ -66,6 +82,7 @@ Chiffre vérifié en base avant la modification : `SUM(cout.quantite)` = 9,5901 
 | # | Nature | Gravité | Description | Suggestion |
 | --- | --- | --- | --- | --- |
 | DP-1 | Procédure | mineur | L'étape 6 de la « Procédure définitive » (`rapports/29-cloture-projet.recette.md`) demande « Tester la clé » pour `claude-abonnement`. Un accès par abonnement répond toujours `NON_TESTABLE` (« Sans test possible »), par construction (`adaptateurs/verification_acces.py`) : le résultat attendu est impossible, et le porteur croit à une clé en échec | Ne demander le test que pour les clés d'API ; pour les abonnements, annoncer « Sans test possible » comme attendu et renvoyer à DP-2 |
+| DP-3 | Procédure | mineur | L'étape 7 annonce un refus probable si l'agent trouve P1 ou P2 ; il les trouve, les classe « majeur » et valide avec réserves. Rien d'anormal dans Cadence (aucun critère bloquant en échec), mais l'attendu de la procédure était faux | Décrire l'issue selon les critères bloquants, pas selon les défauts attendus |
 | DP-2 | Produit | majeur | Réglages ne permet pas de vérifier un accès par abonnement (Claude Code, Vibe) avant la première passe : une clé mal recopiée n'apparaît qu'en pleine passe, par exemple pendant la vérification finale d'une livraison | Un test volontaire, déclenché par le porteur, par un appel minimal de la CLI dans son image officielle, avec sa consommation annoncée avant (ici environ 0,02 `usd_cli` pour Claude Code, environ 8 500 jetons pour Vibe) et enregistrée dans `cout` |
 
 - Remarque : `~/cadence-secrets/.env.save`, copie laissée par un éditeur, contient les nouvelles valeurs ; à supprimer par le porteur.
