@@ -80,6 +80,8 @@ class Branche:
     non_verifies_pr: tuple[str, ...] = ()
     contenus: dict[str, str] = field(default_factory=dict)
     """Dernier contenu connu des fichiers poussés avec leur texte (contrôles après passe)."""
+    supprimes: set[str] = field(default_factory=set)
+    """Fichiers de `main` que la branche retire."""
     repare_main: bool = False
     """La branche porte le correctif d'une CI rouge sur `main` (session de réparation)."""
 
@@ -118,7 +120,8 @@ class FauxDepot:
         self.sha_main = self._sha("main", 0)
         self.branches: dict[str, Branche] = {}
         self.fichiers_main: dict[str, str] = {}
-        """Fichiers commités directement sur `main` par l'Orchestrateur (décisions, journal)."""
+        """Contenu connu de `main` : fichiers des branches fusionnées et commits directs de
+        l'Orchestrateur (décisions, journal)."""
         self.journal: list[tuple[int, str, str]] = []
         self.instantanes: dict[str, dict[str, str]] = {}
         """Contenu de `main` à chaque fusion (empreinte → fichiers), pour relire un commit."""
@@ -128,9 +131,9 @@ class FauxDepot:
         self.tags: dict[str, str] = {}
         """Tags posés (nom → commit) ; jamais déplacés."""
         self.tag_refuse: str | None = None
+        """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.pr_refusee: str | None = None
         """Motif du refus que GitHub oppose à l'ouverture d'une PR par l'Orchestrateur."""
-        """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
         """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
 
@@ -172,15 +175,21 @@ class FauxDepot:
         ci_verte: bool = True,
         contenus: Mapping[str, str] | None = None,
         repare_main: bool = False,
+        supprimes: tuple[str, ...] = (),
     ) -> Commit:
         """Ajoute un commit sur la branche ; la CI de la tête prend la valeur donnée.
 
         `contenus` : texte de certains des fichiers poussés (lu par les contrôles après passe).
+        `supprimes` : fichiers retirés par le commit.
         `repare_main` : le commit corrige la panne de la CI de `main` (RG-12).
         """
         branche = self.creer_branche(nom)
         branche.repare_main = branche.repare_main or repare_main
         branche.contenus.update(contenus or {})
+        branche.supprimes = (branche.supprimes - set(fichiers)) | set(supprimes)
+        for chemin in supprimes:
+            branche.contenus.pop(chemin, None)
+        fichiers = tuple(dict.fromkeys((*fichiers, *supprimes)))
         sequence = self._suivant("commit", nom)
         commit = Commit(
             self._sha(nom, sequence, auteur, fichiers), auteur, fichiers, passe_id, sequence
@@ -232,7 +241,11 @@ class FauxDepot:
             branche.sha_fusion = self._sha("main", sequence, nom)
             self.sha_main = branche.sha_fusion
             # Squash : instantané du contenu fusionné, relisible à l'empreinte de la fusion.
-            self.instantanes[branche.sha_fusion] = {**self.fichiers_main, **branche.contenus}
+            # Comme sur GitHub, `main` contient ensuite les fichiers de la branche.
+            self.fichiers_main.update(branche.contenus)
+            for chemin in branche.supprimes:
+                self.fichiers_main.pop(chemin, None)
+            self.instantanes[branche.sha_fusion] = dict(self.fichiers_main)
             self.nb_tests_main = max(self.nb_tests_main, branche.nb_tests)
             # RG-12 : seule la fusion d'un correctif à CI verte rend `main` verte ; une autre
             # fusion (PR `[PLAN]`, session ordinaire) laisse la panne en place.
@@ -276,6 +289,8 @@ class FauxDepot:
             vus = self.instantanes[nom]
         else:
             vus = {**self.fichiers_main, **(branche.contenus if branche is not None else {})}
+            for retire in branche.supprimes if branche is not None else ():
+                vus.pop(retire, None)
         return {
             chemin: texte
             for chemin, texte in sorted(vus.items())

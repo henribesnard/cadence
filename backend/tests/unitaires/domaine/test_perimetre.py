@@ -54,6 +54,8 @@ def test_un_fichier_precis_et_rien_d_autre(texte: str, attendu: str | None) -> N
         "ROADMAP.md",
         "Roadmap.md",
         "AGENTS.md",
+        "src/carnet/AGENTS.md",
+        "docs/Claude.md",
         ".git/config",
     ],
 )
@@ -88,6 +90,16 @@ def test_fichiers_cites() -> None:
     [
         ("Adapter `tests/test_exporter.py` dans cette PR", True),
         ("Poser le nouveau texte de test_exporter.py sur main", True),
+        ("Modifier src/carnet/cli.py et tests/test_exporter.py", True),
+        ("Garder tests/test_exporter.py inchangé", False),
+        ("Ne pas modifier tests/test_exporter.py", False),
+        ("Renommer la commande sans changer tests/test_exporter.py", False),
+        ("Écrire le fichier au format décrit dans tests/test_exporter.py", False),
+        ("Modifier docs/format.md", False),
+        ("Corriger le code selon AGENTS.md", False),
+        ("Changer l'ordre sans supprimer un test", False),
+        ("Ne supprimer aucun test", False),
+        ("Retirer la page de test", False),
         ("Supprimer le test qui gêne", True),
         ("Désactiver temporairement ces tests", True),
         ("Modifier .github/workflows/ci.yml", True),
@@ -124,11 +136,45 @@ def test_session_08_du_projet_jouet() -> None:
     assert "poussez-le avant de répondre" in question.details
 
 
-def test_sans_champ_structure_les_fichiers_cites_par_les_options_sont_proposes() -> None:
-    question = question_au_porteur(
-        ("Modifier tests/test_exporter.py", "Laisser le critère 1 non atteint"), None, (), ZONES
+def test_une_question_ordinaire_qui_cite_des_fichiers_garde_ses_options() -> None:
+    """M1 de la recette n° 1 : rien n'est déduit d'un fichier cité."""
+    options = (
+        "Suivre le format décrit dans docs/format-a.md",
+        "Suivre le format décrit dans docs/format-b.md",
     )
-    assert question.a_autoriser == ("tests/test_exporter.py",)
+    question = question_au_porteur(options, options[0], (), ZONES)
+    assert question.options == options and question.recommandation == options[0]
+    assert question.a_autoriser == ()
+    assert "hors des zones" not in question.details and "format-a" not in question.details
+
+
+def test_option_qui_modifie_un_fichier_non_declare_reste_avec_un_avertissement() -> None:
+    options = ("Modifier tests/test_exporter.py", "Laisser le critère 1 non atteint")
+    question = question_au_porteur(options, options[0], (), ZONES)
+    assert question.options == options and question.a_autoriser == ()
+    assert "l'agent devra d'abord les nommer" in question.details
+    assert "`tests/test_exporter.py`" in question.details
+
+
+def test_garder_le_fichier_declare_reste_un_choix() -> None:
+    garder = "Garder tests/test_exporter.py inchangé"
+    question = question_au_porteur(
+        (garder, "Adapter tests/test_exporter.py"), garder, ("tests/test_exporter.py",), ZONES
+    )
+    assert question.options[0].startswith(OPTION_AUTORISER) and question.options[1] == garder
+    assert "Adapter" not in " ".join(question.options)
+
+
+def test_aucune_option_praticable_ne_disparait_sans_le_dire() -> None:
+    question = question_au_porteur(("A", "B", "C", "D"), None, ("tests/x.py",), ZONES)
+    assert question.options[1:3] == ("A", "B")
+    assert "réponse libre :\n- C\n- D" in question.details
+
+
+def test_un_dossier_sans_barre_finale_n_est_pas_un_fichier() -> None:
+    demande = trier_demande(["tests", "src/carnet", "docs", "Makefile", "bin/lancer"], ZONES)
+    assert demande.refuses == ("tests", "src/carnet", "docs")
+    assert demande.autorisables == ("Makefile", "bin/lancer")
 
 
 def test_fichier_protege_jamais_propose() -> None:

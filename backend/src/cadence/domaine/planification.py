@@ -139,6 +139,13 @@ def blocage_apres_le_plan(besoins: Sequence[tuple[str, str]]) -> bool:
     )
 
 
+def plan_ecrit(fichiers_passe: Iterable[str]) -> bool:
+    """La passe a poussé des fichiers du plan. La branche part de `main`, qui porte déjà le plan
+    en vigueur : un plan valide sur la branche ne prouve pas que la passe l'a écrit. La critique
+    seule n'est pas un plan."""
+    return any(f.startswith("sessions/") and f != "sessions/critique.yaml" for f in fichiers_passe)
+
+
 OPTIONS_PLAN_REFUSE = (
     "Relancer le planificateur avec la liste des erreurs à corriger",
     "Abandonner cette version du plan (aucun plan n'est proposé)",
@@ -413,6 +420,7 @@ __all__ = [
     "critere_testable",
     "hypotheses_retenues",
     "option_choisie",
+    "plan_ecrit",
     "recette_verifiable",
     "rejet_demande",
     "resumer",

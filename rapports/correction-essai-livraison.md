@@ -109,6 +109,25 @@ Les images Docker des passes ne se construisent pas dans ce conteneur (réseau a
 
 `rapports/29-essai-poste.md`, commit `0a509b8` : aucun défaut au-delà de DP-12.
 
+## Correction n° 1 (passe 2, 2026-12-23) — recette n° 1 refusée
+
+Point de départ : `d113dc2`. B1 a d'abord été reproduit en échec sur le code recetté, avec deux cas voisins.
+
+| Réf. | État | Correction | Test |
+| --- | --- | --- | --- |
+| B1 | corrigé | Le plan d'un planificateur bloqué n'est proposé que si **cette passe** a poussé des fichiers du plan et si le plan change celui en vigueur. Sinon, sa question est posée, comme sur `main` | `test_iteration_sans_plan_ecrit_la_question_est_posee` : `SECRET_OU_ACCES` et `TECHNIQUE`, passe qui n'écrit rien, seulement la critique, ou recopie le plan en vigueur ; les deux retours deviennent des sessions |
+| B1, cas voisins | corrigés | Première planification : plan déjà présent sur `main`, ou ancienne branche `plan/v1`, ne passent plus pour l'œuvre de la passe. Un plan identique au plan en vigueur, rendu par une passe terminée, est annoncé : l'approuver ne traiterait aucun retour | `test_premiere_planification_sans_plan_ecrit` (trois cas) |
+| B1, second effet | corrigé | Ce que le planificateur signale est montré avec le plan, que la PR soit déjà ouverte ou non, y compris après un refus d'approbation. S'il pose plusieurs questions, les suivantes figurent dans le contexte | `test_iteration_plan_ecrit_et_pr_deja_ouverte_le_signalement_est_montre` |
+| M1 | corrigé | Seuls les fichiers du champ `fichiers_hors_zones` sont proposés à l'autorisation. Une option n'est écartée que si elle dit modifier un fichier déclaré ou protégé, ou retirer un test ; sinon elle reste, avec un avertissement si besoin. Une option qui ne tient plus dans les quatre lettres est citée. ADR 0023 accordé | `test_une_question_ordinaire_qui_cite_des_fichiers_garde_ses_options`, `test_garder_le_fichier_declare_reste_un_choix`, `test_options_que_les_controles_rejetteraient` |
+| m1 | corrigé | `AGENTS.md` et `CLAUDE.md` protégés dans tout sous-dossier | `test_chemins_jamais_autorises` |
+| m2 | corrigé | Un dossier usuel ou parent d'une zone, écrit sans `/`, est refusé. Un nom inconnu sans extension reste admis (`Makefile`, `bin/lancer`) : sans effet si c'est un dossier | `test_un_dossier_sans_barre_finale_n_est_pas_un_fichier` |
+| m3 | reporté, consigne renforcée | Le compte de tests vient du total du projet, et réduire un `parametrize` peut être légitime : le code ne peut pas trancher. La recette de session doit maintenant comparer les cas de chaque fichier de tests autorisé et refuser un cas retiré | consigne `prompts/recette.md.j2` |
+| m4 | corrigé | Un 422 n'accuse plus les droits : il invite à vérifier la branche et ses commits | `test_pr_refusee_par_un_422_n_accuse_pas_les_droits` |
+
+**Faux dépôt.** `FauxDepot.fusionner` porte maintenant les fichiers sur `main`, comme GitHub, et l'agent simulé retire les fichiers des sessions abandonnées. Deux tests ont suivi : `test_faux_depot_fusion_porte_les_fichiers_sur_main` figeait l'ancien écart ; `test_contenu_du_fichier_de_decision_sans_secret` cherche toujours les secrets dans tous les fichiers, et n'exige le masque que dans ceux que Cadence écrit.
+
+**Projets en cours.** Aucune commande de workflow ajoutée ni déplacée par rapport à `main` : la récupération du plan, déjà derrière `workflow.patched`, est demandée moins souvent. Les historiques se rejouent et les quatre reprises réelles ont été refaites, jusqu'à la clôture.
+
 ## Suites proposées
 
 - P2-9, avec l'écran des accès de la session 30.

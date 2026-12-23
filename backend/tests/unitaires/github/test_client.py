@@ -791,6 +791,14 @@ async def test_pr_refusee_dit_quelle_permission_verifier(banc: Banc) -> None:
         await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps")
 
 
+async def test_pr_refusee_par_un_422_n_accuse_pas_les_droits(banc: Banc) -> None:
+    banc.serveur.pousser("plan/v2", {"sessions/04-tri.md": "s"})
+    banc.serveur.refus_pr = (422, {"message": "Validation Failed"})
+    with pytest.raises(PrRefusee, match="apporte au moins un commit") as refus:
+        await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps")
+    assert "permission" not in str(refus.value)
+
+
 async def test_fichiers_lus_a_une_reference(banc: Banc) -> None:
     sha = banc.serveur.pousser("main", {"pyproject.toml": "a"})
     banc.serveur.pousser("main", {"pyproject.toml": "b"})

@@ -617,10 +617,18 @@ class DepotGitHub:
             if pr is not None:
                 return int(pr["number"])
             if _refus_definitif(erreur):
+                statut = erreur.response.status_code
                 raise PrRefusee(
-                    f"GitHub refuse l'ouverture de la pull request de {branche} (réponse "
-                    f"{erreur.response.status_code}). Vérifiez que l'App « Orchestrateur » a la "
-                    "permission « Pull requests : Read and write »."
+                    f"GitHub refuse l'ouverture de la pull request de {branche} "
+                    f"(réponse {statut}). "
+                    + (
+                        "Ce n'est pas un problème de droits : la demande elle-même est refusée. "
+                        f"Vérifiez que la branche existe et apporte au moins un commit absent de "
+                        f"« {self.principale} »."
+                        if statut == 422
+                        else "Vérifiez que l'App « Orchestrateur » a la permission "
+                        "« Pull requests : Read and write »."
+                    )
                 ) from None
             raise
 

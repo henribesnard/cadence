@@ -416,8 +416,22 @@ class AdaptateurSimule:
                 cycle=passe.comportement is Comportement.PLAN_CYCLIQUE,
                 non_testable=passe.comportement is Comportement.PLAN_NON_TESTABLE,
             )
+        # Un plan complet remplace le précédent : les sessions abandonnées perdent leurs fichiers.
+        retires = (
+            sorted(
+                set(depot.lire_dossier(ordre.branche, "sessions"))
+                - {*contenus, "sessions/critique.yaml"}
+            )
+            if "sessions/plan.yaml" in contenus
+            else ()
+        )
         commit = depot.pousser(
-            ordre.branche, ordre.agent, tuple(sorted(contenus)), ordre.passe_id, contenus=contenus
+            ordre.branche,
+            ordre.agent,
+            tuple(sorted(contenus)),
+            ordre.passe_id,
+            contenus=contenus,
+            supprimes=tuple(retires),
         )
         if passe.comportement is not Comportement.PLAN_SANS_PR:
             depot.ouvrir_pr(ordre.branche)

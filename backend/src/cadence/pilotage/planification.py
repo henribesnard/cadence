@@ -80,6 +80,7 @@ with workflow.unsafe.imports_passed_through():
         approbation_demandee,
         blocage_apres_le_plan,
         hypotheses_retenues,
+        plan_ecrit,
         rejet_demande,
         titre_pr_plan,
     )
@@ -527,7 +528,11 @@ class PlanificationWorkflow:
                 escalade_id = await self._escalader(
                     CategorieEscalade.DECISION_PRODUIT,
                     besoin.question,
-                    "Le planificateur s'est déclaré bloqué.",
+                    "\n".join(
+                        ["Le planificateur s'est déclaré bloqué."]
+                        + (["Il signale aussi :"] if besoins[1:] else [])
+                        + [f"- {b.question}" for b in besoins[1:]]
+                    ),
                     "La planification est suspendue jusqu'à votre réponse.",
                     besoin.options,
                     besoin.recommandation,
@@ -551,36 +556,40 @@ class PlanificationWorkflow:
         return compte_rendu is not None and compte_rendu.etat is not EtatCompteRendu.TERMINEE
 
     async def _plan_deja_pousse(self, issue: IssuePasse) -> bool:
-        """L'agent se dit bloqué par un accès ou par l'ouverture de sa PR, mais le plan poussé
-        passe tous les contrôles : une nouvelle passe ne ferait que le réécrire."""
+        """L'agent se dit bloqué par un accès ou par l'ouverture de sa PR, mais le plan qu'il a
+        poussé **pendant cette passe** change le plan en vigueur et passe tous les contrôles :
+        une nouvelle passe ne ferait que le réécrire. Sinon, sa question est posée."""
         compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
         besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
         # Numéro de passe : une réponse `patched` lue pendant un rejeu vaut pour toute la vie
         # du workflow, elle ne doit pas s'étendre à la passe suivante.
-        if not blocage_apres_le_plan([(b.categorie, b.question) for b in besoins]) or (
-            not workflow.patched(f"{PATCH_PR_PLAN}-{self._nb_passes}")
+        if (
+            not blocage_apres_le_plan([(b.categorie, b.question) for b in besoins])
+            or not plan_ecrit(issue.faits.fichiers_passe if issue.faits is not None else ())
+            or not workflow.patched(f"{PATCH_PR_PLAN}-{self._nb_passes}")
         ):
             return False
         verifie: PlanVerifie = await self._activite("verifier_plan", self._lecture(), PlanVerifie)
-        if verifie.valide:
-            self._verifie = verifie
-        return verifie.valide
+        if not verifie.valide or (verifie.differentiel is not None and verifie.differentiel.vide):
+            return False
+        self._verifie = verifie
+        return True
 
     async def _pr_du_plan(self, issue: IssuePasse) -> int | None:
         """PR du plan valide ; ouverte par l'Orchestrateur si l'agent ne l'a pas fait."""
         numero = issue.faits.pr_numero if issue.faits is not None else None
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
+        self._signale_par_le_planificateur = tuple(b.question for b in besoins)
         if numero is not None or not workflow.patched(PATCH_PR_PLAN):
             return numero
         entree, plan = self._entree, self._plan
         assert plan is not None  # noqa: S101 (ouvert au début de `run`)
-        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
-        besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
         corps = "Plan écrit par l'agent planificateur, pull request ouverte par Cadence."
         if besoins:
             corps += "\n\nCe que le planificateur a signalé :\n\n" + "\n".join(
                 f"- {b.question}" for b in besoins
             )
-            self._signale_par_le_planificateur = tuple(b.question for b in besoins)
         while True:
             try:
                 ouverte: int = await self._activite(
@@ -625,16 +634,17 @@ class PlanificationWorkflow:
             "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
             "Relisez la critique et le plan à l'écran Plan ou dans la PR."
         )
-        if self._signale_par_le_planificateur:
-            contexte += (
-                "\nCadence a ouvert la PR à la place du planificateur, qui signalait :\n"
-                + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
-            )
         differentiel = self._verifie.differentiel if self._verifie is not None else None
         if differentiel is not None:
             contexte += "\n" + resumer_differentiel(differentiel)
         if refus is not None:
             contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+        if self._signale_par_le_planificateur:
+            contexte += (
+                "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez qu'il "
+                "est complet ; il signalait :\n"
+                + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
+            )
         return await self._escalader(
             CategorieEscalade.VALIDATION_PLAN,
             f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",

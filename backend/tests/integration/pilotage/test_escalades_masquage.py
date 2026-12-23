@@ -50,6 +50,7 @@ FRAGMENTS = ("Ab1Ab1", "ab1ab1", "secrete-factice", "secrete_factice")
 class Sorties:
     decisions: list[DecisionConsignee]
     fichiers: dict[str, str]
+    fusionnes: set[str]
     escalades: list[Escalade]
     lignes_decision: list[Decision]
     journal: list[str]
@@ -116,6 +117,7 @@ async def scenario(env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncS
     return Sorties(
         decisions=decisions,
         fichiers=dict(banc.depot.fichiers_main),
+        fusionnes={c for b in banc.depot.branches.values() for c in b.contenus},
         escalades=escalades,
         lignes_decision=lignes_decision,
         journal=journal,
@@ -140,9 +142,11 @@ async def test_contenu_du_fichier_de_decision_sans_secret(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
     sorties = await scenario(env, fabrique)
-    for contenu in sorties.fichiers.values():
+    for chemin, contenu in sorties.fichiers.items():
         assert sans_secret(contenu)
-        assert MASQUE in contenu
+        # Les fichiers fusionnés par la session n'ont rien à masquer ; ceux de Cadence, si.
+        assert MASQUE in contenu or chemin in sorties.fusionnes
+    assert not sorties.fusionnes & {d.fichier for d in sorties.decisions}
 
 
 async def test_base_sans_secret(
