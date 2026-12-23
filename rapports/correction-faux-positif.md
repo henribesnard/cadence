@@ -72,3 +72,44 @@ Recette par un autre agent :
 - Aucune commande de workflow ne change ; les 26 historiques se rejouent sans écart.
 
 Prochaine étape : recette n° 2, par un agent qui n'a ni développé ni corrigé.
+
+## Correction n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 2 (`rapports/correction-faux-positif.recette.md`, recette n° 2) |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD` |
+
+- **B3 (bloquant), corrigé.** « Secret réel » l'emporte dans les deux ordres de réponse, pour le secret et ses copies dans d'autres fichiers ; « Faux positif vérifié » n'est plus proposé quand toutes les alertes nommées sont déjà déclarées réelles. Si la réponse arrive après les contrôles, la fin de passe se bloque ou la PR repart en correction au lieu de fusionner. Essais : `test_secret_reel_l_emporte_quel_que_soit_l_ordre` (deux ordres), `test_secret_reel_repondu_avant_la_fusion_renvoie_en_correction`.
+- **B2 (bloquant), corrigé.** Une alerte sans réponse reste ouverte et retient la fusion, même si la ligne a disparu ; le porteur est prévenu de l'attente et de sa cause. Sa réponse, à ce moment-là, n'ouvre plus d'escalade « transition interdite ». À l'abandon, l'escalade est close avec un motif explicite. Essais : `test_alerte_sans_reponse_reste_ouverte_et_retient_la_fusion`, `test_abandon_avec_une_alerte_sans_reponse_le_dit`.
+- **M1 (mineur), corrigé.** Une copie de la même ligne dans le même fichier est une autre alerte ; une ligne décalée reste la même. Essai : `test_une_copie_de_la_ligne_ecartee_est_une_autre_alerte`. Limite restante dans l'ADR 0013 § 8.
+- Les quatre essais d'intégration de B2 et B3 échouent avec le code de `4bcb153`.
+- **Combinaisons.** Les règles sont dans `domaine/alertes.py`, code pur ; `test_trois_alertes_reponses_croisees` (Hypothesis) couvre trois alertes, tous les ordres et toutes les réponses.
+- **Projets en cours.** Commandes nouvelles sous `workflow.patched`. 28 historiques rejoués sans écart, dont deux nouveaux produits par le code de `main` (`3088183`) : alerte ouverte pendant l'attente de fusion, puis réponse tardive.
+
+**Essai existant modifié.** `test_une_autre_reponse_n_ecarte_pas_l_alerte` répondait « Secret réel », puis « Faux positif vérifié » pour le même secret, et attendait la fusion. C'est ce que B3 interdit. Il vérifie maintenant que la seconde alerte ne propose plus « Faux positif vérifié » et que la fusion n'a lieu qu'une fois la ligne retirée.
+
+### Test instable `test_escalade_budget_suspend_les_lancements`
+
+Cause vérifiée, et c'est celle que la recette suspectait. Le test saute 12 h, soit deux fois la minuterie de garde de 6 h du projet. Quand la réponse arrive juste avant l'expiration de cette minuterie, le serveur de test à temps accéléré ne termine jamais la tâche de workflow déjà démarrée. L'historique bloqué finit sur `WorkflowTaskStarted`. En visant exprès cette coïncidence (20 essais par écart) :
+
+| Réponse visée avant l'expiration | Blocages |
+| --- | --- |
+| 30 ms | 0/20 |
+| 60 ms | 3/20 (signal reçu 1, 5 et 6 ms avant l'expiration) |
+| 100 ms | 0/20 |
+| 1 h | 0/20 |
+
+Le saut passe à 15 h : toujours deux tours de garde sans lancement, et la réponse tombe à 3 h du suivant. Aucune assertion, aucun délai et aucune relance n'ont changé. Taux d'échec, 6 exécutions en parallèle sur 4 cœurs : **9 échecs sur 150 avant, 0 sur 150 après**.
+
+### Vérifications
+
+- Unitaires : 1560 réussis. Intégration pilotage : 167 réussis, 0 échec. `ruff`, `mypy`, `lint-imports`, gitleaks : propres.
+
+### Suites proposées
+
+- Compléter RG-04 dans `spec/SPECIFICATION.md` : pas de fusion tant qu'une alerte Sécurité est sans réponse (la règle n'est écrite que dans l'ADR 0013).
+- Libellé du nouvel événement `securite.reponse_hors_blocage` dans le journal de l'interface.
+
+Prochaine étape : recette n° 3, par un agent qui n'a ni développé ni corrigé.
