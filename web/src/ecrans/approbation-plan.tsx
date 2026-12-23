@@ -37,6 +37,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/composants/ui/alert-dialog";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
@@ -86,7 +87,9 @@ function Message({ etat, texte }: { etat: "succes" | "erreur"; texte: string }) 
       ) : (
         <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       )}
-      <span>{texte}</span>
+      <span>
+        <TexteAgent>{texte}</TexteAgent>
+      </span>
     </p>
   );
 }
@@ -103,7 +106,7 @@ function ListeCritique({ titre, elements }: { titre: string; elements: string[] 
         <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
           {elements.map((e) => (
             <li key={e} className="break-words">
-              {e}
+              <TexteAgent>{e}</TexteAgent>
             </li>
           ))}
         </ul>
@@ -127,7 +130,9 @@ function Question({ question }: { question: QuestionCritique }) {
           <Badge variant="outline">À défaut, hypothèse retenue</Badge>
         )}
       </div>
-      <p className="mt-1.5 text-sm font-medium break-words">{question.texte}</p>
+      <p className="mt-1.5 text-sm font-medium break-words">
+        <TexteAgent>{question.texte}</TexteAgent>
+      </p>
       {question.bloquante && question.reponse ? (
         <p className="mt-1 flex items-start gap-1.5 text-sm">
           <CircleCheck
@@ -136,18 +141,22 @@ function Question({ question }: { question: QuestionCritique }) {
           />
           <span>
             <span className="font-medium">Réponse retenue : </span>
-            {question.reponse}
+            <TexteAgent>{question.reponse}</TexteAgent>
           </span>
         </p>
       ) : question.bloquante ? (
         <p className="mt-1 text-sm text-muted-foreground">
           Posée au porteur en escalade : le plan n&apos;est écrit qu&apos;après sa réponse.
-          {question.recommandation ? ` Recommandation : ${question.recommandation}.` : ""}
+          {question.recommandation ? (
+            <TexteAgent>{` Recommandation : ${question.recommandation}.`}</TexteAgent>
+          ) : null}
         </p>
       ) : (
         <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
           <Lightbulb aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>Hypothèse : {question.hypothese}</span>
+          <span>
+            Hypothèse : <TexteAgent>{question.hypothese}</TexteAgent>
+          </span>
         </p>
       )}
     </li>
@@ -202,7 +211,7 @@ function SectionControle({ plan }: { plan: PlanCourant }) {
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
             {plan.erreurs.map((e) => (
               <li key={e} className="break-words">
-                {e}
+                <TexteAgent>{e}</TexteAgent>
               </li>
             ))}
           </ul>
@@ -249,7 +258,9 @@ function LigneChangement({ changement }: { changement: ChangementSessionPlan }) 
         <span className="chiffres text-sm font-semibold text-muted-foreground">
           {changement.numero}
         </span>
-        <span className="min-w-0 text-sm font-medium break-words">{changement.titre}</span>
+        <span className="min-w-0 text-sm font-medium break-words">
+          <TexteAgent>{changement.titre}</TexteAgent>
+        </span>
         {changement.etat ? <BadgeEtat etat={changement.etat} taille="sm" /> : null}
         {changement.mise_en_attente ? (
           <Badge className="border-transparent bg-etat-alerte-fond text-etat-alerte-texte">
@@ -262,7 +273,7 @@ function LigneChangement({ changement }: { changement: ChangementSessionPlan }) 
         <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           {changement.details.map((d) => (
             <li key={d} className="break-words">
-              {d}
+              <TexteAgent>{d}</TexteAgent>
             </li>
           ))}
         </ul>

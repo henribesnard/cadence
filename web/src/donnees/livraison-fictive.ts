@@ -51,7 +51,7 @@ const GUIDE: PointGuide[] = [
     code: "T2",
     fonctionnalite: "Lister les notes",
     preparation: null,
-    actions: ["Affichez la liste des notes."],
+    actions: ["Affichez la liste avec `carnet lister`."],
     commandes: ["uv run carnet lister"],
     attendu: "Les deux notes apparaissent dans l'ordre d'ajout, avec leur date.",
     sessions: ["02"],
@@ -122,6 +122,7 @@ const RAPPORT: RapportLivraison = {
   ],
   reserves: ["Session 03 : la recherche ne traite qu'un mot à la fois."],
   non_verifies: ["Le comportement sous Windows n'a pas été vérifié."],
+  version_declaree: { version: "0.2.0", fichier: "pyproject.toml" },
 };
 
 const RESERVE: Retour = {

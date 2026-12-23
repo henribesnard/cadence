@@ -19,6 +19,7 @@ import type {
   PlanCourant,
   Projet,
   Notifications,
+  NotificationsProjet,
   Reglages,
   ReglagesBudget,
   SaisieAcces,
@@ -113,6 +114,8 @@ export interface SourceDonnees {
   exclureModele: (agentId: string, exclu: boolean) => Promise<Agent>;
   /** Modèle imposé à une session (`null` : sélection automatique). */
   imposerModele: (projetId: string, numero: string, agentId: string | null) => Promise<Session>;
+  /** Canaux qui préviennent le porteur de ce projet, tels que constatés. */
+  lireNotificationsProjet: (projetId: string) => Promise<NotificationsProjet>;
   /** Mes canaux de notification par catégorie (propres au compte, sans projet). */
   lireNotifications: () => Promise<Notifications>;
   enregistrerNotifications: (

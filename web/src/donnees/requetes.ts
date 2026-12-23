@@ -20,6 +20,7 @@ export const cles = {
   passes: (id: string) => ["projets", id, "passes"] as const,
   escalades: (id: string, etat?: EtatEscalade) =>
     ["projets", id, "escalades", etat ?? "toutes"] as const,
+  notificationsProjet: (id: string) => ["projets", id, "notifications"] as const,
   escalade: (id: string) => ["escalades", id] as const,
   jalons: (id: string) => ["projets", id, "jalons"] as const,
   agents: ["agents"] as const,
@@ -177,6 +178,16 @@ export function useEscalades(etat?: EtatEscalade) {
 
 export function useEscalade(id: string) {
   return useQuery({ queryKey: cles.escalade(id), queryFn: () => api.lireEscalade(id) });
+}
+
+/** Ce que Cadence peut promettre sur ses notifications, relu avec les escalades. */
+export function useNotificationsProjet() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.notificationsProjet(projetId),
+    queryFn: () => api.lireNotificationsProjet(projetId),
+    enabled: projetId !== "",
+  });
 }
 
 export function useAgents() {

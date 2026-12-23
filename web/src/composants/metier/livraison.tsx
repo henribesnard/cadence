@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -179,17 +180,23 @@ export function CartePointGuide({
     >
       <h3 id={`${id}-titre`} className="flex items-baseline gap-2 text-[15px] font-semibold">
         <span className="chiffres text-sm text-muted-foreground">{point.code}</span>
-        <span className="min-w-0 break-words">{point.fonctionnalite}</span>
+        <span className="min-w-0 break-words">
+          <TexteAgent>{point.fonctionnalite}</TexteAgent>
+        </span>
       </h3>
       <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="min-w-0 space-y-2 text-sm">
           <h4 className="text-xs font-semibold text-muted-foreground">À faire</h4>
-          {point.preparation ? <p className="break-words">{point.preparation}</p> : null}
+          {point.preparation ? (
+            <p className="break-words">
+              <TexteAgent>{point.preparation}</TexteAgent>
+            </p>
+          ) : null}
           {point.actions.length > 0 ? (
             <ol className="list-decimal space-y-1 pl-5">
               {point.actions.map((a) => (
                 <li key={a} className="break-words">
-                  {a}
+                  <TexteAgent>{a}</TexteAgent>
                 </li>
               ))}
             </ol>
@@ -206,7 +213,9 @@ export function CartePointGuide({
         </div>
         <div className="min-w-0 space-y-2 text-sm">
           <h4 className="text-xs font-semibold text-muted-foreground">À constater</h4>
-          <p className="break-words whitespace-pre-line">{point.attendu}</p>
+          <p className="break-words whitespace-pre-line">
+            <TexteAgent>{point.attendu}</TexteAgent>
+          </p>
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3">
@@ -458,16 +467,18 @@ export function ListeRetours({
                 <span className="text-muted-foreground">Relevé par la vérification finale</span>
               ) : null}
             </div>
-            <h3 className="mt-2 text-sm font-semibold break-words">{r.titre}</h3>
+            <h3 className="mt-2 text-sm font-semibold break-words">
+              <TexteAgent>{r.titre}</TexteAgent>
+            </h3>
             {r.description ? (
               <p className="mt-1 text-sm break-words whitespace-pre-line text-muted-foreground">
-                {r.description}
+                <TexteAgent>{r.description}</TexteAgent>
               </p>
             ) : null}
             {r.attendu ? (
               <p className="mt-2 text-sm break-words">
                 <span className="font-medium">Attendu : </span>
-                {r.attendu}
+                <TexteAgent>{r.attendu}</TexteAgent>
               </p>
             ) : null}
             {modifiable && r.envoye_le === null ? (
@@ -494,7 +505,8 @@ export function ListeRetours({
                     <AlertDialogHeader>
                       <AlertDialogTitle>Supprimer ce retour ?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        « {r.titre} » ne sera pas transmis. Cette suppression est définitive.
+                        « <TexteAgent>{r.titre}</TexteAgent> » ne sera pas transmis. Cette
+                        suppression est définitive.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -608,6 +620,11 @@ export function CarteLivraison({ projet }: { projet: Projet }) {
           {titre}
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">{texte}</p>
+        {projet.cloture_message ? (
+          <p className="mt-2 text-sm break-words whitespace-pre-line text-etat-alerte-texte">
+            <TexteAgent>{projet.cloture_message}</TexteAgent>
+          </p>
+        ) : null}
       </div>
       <Button asChild className="shrink-0">
         <Link to="/livraison">{action}</Link>
