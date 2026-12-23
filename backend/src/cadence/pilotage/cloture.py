@@ -38,6 +38,7 @@ with workflow.unsafe.imports_passed_through():
         commentaire_de,
         options_tag,
         phrase_verification,
+        validation_commentee,
     )
     from cadence.domaine.escalades import normaliser_options
     from cadence.domaine.etats.modele import (
@@ -95,6 +96,8 @@ MOTIF_PLAN_NON_RETENU = (
 
 PATCH_RECAPITULATIF_EN_DERNIER = "cloture-recapitulatif-en-dernier"
 """Version (`workflow.patched`) : une livraison déjà close se rejoue telle quelle."""
+PATCH_COMMENTAIRE_ACTUALISER = "cloture-commentaire-actualiser"
+"""Le commentaire joint à « Repartir du code actuel » est noté (R4 de la recette S-29)."""
 
 
 @workflow.defn(name="ClotureWorkflow")
@@ -114,6 +117,7 @@ class ClotureWorkflow:
         self._tag_propose = ""
         self._verdict: str | None = None
         self._defauts: tuple[str, ...] = ()
+        self._ecart_version: str | None = None
         self._tag: str | None = None
         self._refus: str | None = None
         """Pourquoi la dernière réponse n'a pas eu d'effet, montré avec la question rouverte."""
@@ -243,6 +247,7 @@ class ClotureWorkflow:
         self._tag_propose = etabli.tag_propose
         self._verdict = bilan.verdict
         self._defauts = etabli.defauts
+        self._ecart_version = etabli.ecart_version
         # Même refusé par la vérification finale, le produit attend le choix du porteur : rien
         # n'est écrit sur `main` ni planifié avant sa réponse.
         while True:
@@ -391,13 +396,18 @@ class ClotureWorkflow:
             f"Le plan est entièrement exécuté. {phrase_verification(self._verdict)} "
             + (f"Défauts relevés : {' ; '.join(self._defauts)}. " if refusee else "")
             + f"Le tag marquera le commit {ouverte.commit[:7]} ; "
-            "vous essayerez le produit ensuite.",
+            "vous essayerez le produit ensuite."
+            + (f"\n{self._ecart_version}" if self._ecart_version else ""),
             "Aucun tag n'est posé et aucune correction n'est lancée sans votre accord.",
             options,
             options[0],
         )
         retenu = choix_retenu(decision.texte)
         if retenu is Choix.ACTUALISER:
+            if commentaire_de(decision.texte, options) and workflow.patched(
+                PATCH_COMMENTAIRE_ACTUALISER
+            ):
+                await self._noter(decision, options)
             await self._changer(EtatCloture.REMPLACEE, "cloture.remplacee")
             return EtatCloture.REMPLACEE
         if retenu is Choix.RETOURS:
@@ -452,6 +462,9 @@ class ClotureWorkflow:
                     acteur=decision.auteur,
                 )
                 return EtatCloture.CLOTUREE
+            commentaire = commentaire_de(decision.texte, OPTIONS_VALIDATION_LIVRAISON)
+            if commentaire:
+                self._refus = validation_commentee(commentaire)
         elif retenu is Choix.RETOURS:
             await self._noter(decision, OPTIONS_VALIDATION_LIVRAISON)
             await self._iterer(decision.auteur)

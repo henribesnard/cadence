@@ -110,6 +110,10 @@ class ProjetLu(Lecture):
     cloture_refusee: bool = Field(
         default=False, description="La vérification finale de cette livraison a refusé le produit."
     )
+    cloture_message: str | None = Field(
+        default=None,
+        description="Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.",
+    )
 
 
 class SpecificationLue(Lecture):
@@ -473,6 +477,11 @@ class RecetteFinaleLue(BaseModel):
     motif_absence: str | None
 
 
+class VersionDeclareeLue(BaseModel):
+    version: str
+    fichier: str
+
+
 class SessionLivreeLue(BaseModel):
     numero: str
     nom: str
@@ -498,6 +507,9 @@ class RapportLivraisonLu(BaseModel):
     abandonnees: int
     cout_eur: Decimal
     recette: RecetteFinaleLue
+    version_declaree: VersionDeclareeLue | None = Field(
+        default=None, description="Version que le produit annonce lui-même (DP-4)."
+    )
     sessions: list[SessionLivreeLue]
     couts: list[CoutLivraisonLu]
     reserves: list[str]
@@ -655,6 +667,10 @@ class DecisionLue(BaseModel):
     fichier: str
     commit: str
     auteur: str
+    suite: str | None = Field(
+        default=None,
+        description="Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.",
+    )
 
 
 # --- Journal et flux -------------------------------------------------------------------------

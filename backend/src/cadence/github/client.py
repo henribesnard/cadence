@@ -20,7 +20,7 @@ courant, jamais une réponse mise en cache.
 import base64
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -808,6 +808,10 @@ class DepotGitHub:
                 if lu is not None:
                     fichiers[str(entree["path"])] = lu[0]
         return fichiers
+
+    async def lire_fichiers(self, chemins: Sequence[str], ref: str | None = None) -> dict[str, str]:
+        lus = {chemin: await self._lire(chemin, ref) for chemin in chemins}
+        return {chemin: lu[0] for chemin, lu in lus.items() if lu is not None}
 
     async def _dernier_commit(self, chemin: str) -> str:
         commits = await self._requete(

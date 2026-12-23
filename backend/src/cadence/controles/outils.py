@@ -87,11 +87,14 @@ async def _executer(arguments: Sequence[str], dossier: Path, delai_s: float) -> 
     try:
         sortie, _ = await asyncio.wait_for(processus.communicate(), delai_s)
     except TimeoutError:
-        # Tout le groupe de processus : un sous-processus de l'outil ne survit pas.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(processus.pid, signal.SIGKILL)
-        await processus.wait()
         raise OutilEnErreur(f"{posixpath.basename(arguments[0])} : délai dépassé") from None
+    finally:
+        # Délai dépassé ou activité annulée : l'outil ne finit pas seul. Tout le groupe de
+        # processus : un sous-processus de l'outil ne survit pas.
+        if processus.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(processus.pid, signal.SIGKILL)
+            await processus.wait()
     return processus.returncode or 0, sortie
 
 

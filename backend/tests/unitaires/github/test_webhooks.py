@@ -15,6 +15,7 @@ from cadence.github.commandes import (
     marque_escalade,
 )
 from cadence.github.webhooks import (
+    MESSAGE_RETRAIT,
     ApprobationParRevue,
     EtatDepotChange,
     Ignoree,
@@ -268,3 +269,17 @@ def test_poussee_sur_la_branche_par_defaut() -> None:
     assert isinstance(supprimee, Ignoree) and "suppression" in supprimee.motif
     illisible = traduire(livraison("push", {"ref": "refs/heads/main"}), ORCH)
     assert isinstance(illisible, Ignoree) and "sans liste de fichiers" in illisible.motif
+
+
+def test_retrait_des_retours_ne_replanifie_pas() -> None:
+    """R2 (S-29) : le commit de Cadence qui retire des retours abandonnés ne compte pas."""
+
+    def commit(message: str, chemin: str) -> dict[str, Any]:
+        return {"message": message, "added": [], "modified": [chemin], "removed": []}
+
+    retrait = commit(f"{MESSAGE_RETRAIT} spec/retours-01.md", "spec/retours-01.md")
+    charge = {"ref": "refs/heads/main", "before": "a" * 40, "after": "b" * 40}
+    assert isinstance(traduire(livraison("push", {**charge, "commits": [retrait]}), ORCH), Ignoree)
+    melange = [retrait, commit("Nouvelle exigence", "spec/a.md")]
+    lue = traduire(livraison("push", {**charge, "commits": melange}), ORCH)
+    assert isinstance(lue, PousseeBrancheParDefaut) and lue.chemins == ("spec/a.md",)

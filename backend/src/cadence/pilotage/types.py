@@ -1035,6 +1035,8 @@ class RapportEtabli:
     tag_propose: str
     defauts: tuple[str, ...] = ()
     """Titres des défauts de la recette finale, enregistrés comme retours."""
+    ecart_version: str | None = None
+    """Le tag proposé ne dit pas la version que le produit annonce (DP-4)."""
 
 
 @dataclass(frozen=True)

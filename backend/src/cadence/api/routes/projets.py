@@ -120,13 +120,15 @@ async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) ->
             "cloture_etat": etat,
             "cloture_question": escalade_id is not None,
             "cloture_refusee": verdict == "REFUSEE",
+            "cloture_message": message if escalade_id is not None else None,
         }
-        for projet_id, etat, escalade_id, verdict in await bd.execute(
+        for projet_id, etat, escalade_id, verdict, message in await bd.execute(
             select(
                 Cloture.projet_id,
                 Cloture.etat,
                 Cloture.escalade_id,
                 Cloture.rapport["recette"]["verdict"].as_string(),
+                Cloture.message,
             )
             .where(Cloture.organisation_id == org, Cloture.projet_id.in_(ids))
             .order_by(Cloture.numero)

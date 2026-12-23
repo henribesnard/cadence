@@ -24,7 +24,7 @@ from cadence.controles.modele import (
     ResultatControle,
     Vulnerabilite,
 )
-from cadence.domaine.alertes import Alerte
+from cadence.domaine.alertes import SUFFIXE_NON_NOMMEES, Alerte
 from cadence.domaine.etats.gardes import est_rapport_de, fichiers_interdits
 from cadence.domaine.perimetre import dans_zone
 
@@ -125,7 +125,7 @@ def _alerte(
     """
     nommees = tuple(alertes[:DETAILS_MAX])
     if reste := len(alertes) - len(nommees):
-        nommees += (Alerte("", f"{nom.libelle} : {reste} autre(s) alerte(s) non nommée(s)"),)
+        nommees += (Alerte("", f"{nom.libelle} : {reste} {SUFFIXE_NON_NOMMEES}"),)
     return ResultatControle(
         nom,
         False,

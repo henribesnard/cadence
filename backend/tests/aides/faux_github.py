@@ -163,6 +163,7 @@ class FauxGitHub:
         self.telechargements: list[httpx.Request] = []
         """Requêtes reçues par l'hôte de stockage des artefacts."""
         self.refus_commentaires: tuple[int, dict[str, str]] | None = None
+        self.refus_pr: tuple[int, dict[str, str]] | None = None
         """Code et en-têtes du refus opposé à toute écriture de commentaire."""
         self._numeros = itertools.count(1)
         self._seq = itertools.count(1)
@@ -361,6 +362,7 @@ class FauxGitHub:
             (r"/tags", "GET", self._list_tags),
             (r"/compare/([^.]+)\.\.\.(.+)", "GET", self._compare),
             (r"/pulls", "GET", self._list_prs),
+            (r"/pulls", "POST", self._create_pr),
             (r"/pulls/(\d+)", "GET", self._get_pr),
             (r"/pulls/(\d+)/files", "GET", self._pr_files),
             (r"/pulls/(\d+)/commits", "GET", self._pr_commits),
@@ -543,6 +545,17 @@ class FauxGitHub:
         if params.get("state", "open") != "all":
             prs = [p for p in prs if p.etat == params.get("state", "open")]
         return 200, self._page([self._pr_json(p) for p in prs], params)
+
+    async def _create_pr(self, compte: str, b: Any, _p: Any) -> tuple[int, Any]:
+        if self.refus_pr is not None:
+            return self.refus_pr
+        if b["head"] not in self.refs or any(
+            p.branche == b["head"] and p.etat == "open" for p in self.prs.values()
+        ):
+            return 422, {"message": "Validation Failed"}
+        numero = self.ouvrir_pr(b["head"], b["body"], compte)
+        self.prs[numero].titre, self.prs[numero].brouillon = b["title"], b["draft"]
+        return 201, self._pr_json(self.prs[numero])
 
     def _pr(self, numero: str) -> FaussePR:
         pr = self.prs.get(int(numero))

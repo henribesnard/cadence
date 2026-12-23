@@ -29,6 +29,13 @@ def _liste(elements: Sequence[Any], vide: str) -> list[str]:
     return [f"- {_cellule(e)}" for e in elements] or [vide]
 
 
+def _ligne_version(declaree: Mapping[str, str] | None) -> list[str]:
+    if declaree is None:
+        return []
+    version, fichier = declaree["version"], declaree["fichier"]
+    return [f"| Version annoncée par le produit | {version} (`{fichier}`) |"]
+
+
 def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> str:
     recette = rapport["recette"]
     lignes = [
@@ -38,6 +45,7 @@ def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> 
         "| --- | --- |",
         f"| Commit livré | `{rapport['commit']}` |",
         f"| Tag | {tag or 'pas encore posé'} |",
+        *_ligne_version(rapport.get("version_declaree")),
         f"| Plan | version {rapport['plan_version']} |",
         f"| Spécification | {_cellule(rapport['specification'])} |",
         f"| Sessions | {rapport['livrees']} livrées, {rapport['abandonnees']} abandonnées |",

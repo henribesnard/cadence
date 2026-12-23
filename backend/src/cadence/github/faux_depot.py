@@ -14,7 +14,7 @@ global croissant : l'ordre réel des opérations reste lisible dans `journal`.
 
 import hashlib
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from cadence.controles.diff import lignes_du_contenu
@@ -444,6 +444,10 @@ class DepotSimule:
 
     async def lire_dossier(self, branche: str, dossier: str) -> dict[str, str]:
         return self.depot.lire_dossier(branche, dossier)
+
+    async def lire_fichiers(self, chemins: Sequence[str], ref: str | None = None) -> dict[str, str]:
+        vus = self.depot.instantanes.get(ref or "", self.depot.fichiers_main)
+        return {c: vus[c] for c in chemins if c in vus}
 
     async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:
         return self.depot.ecrire_sur_main(chemin, contenu)

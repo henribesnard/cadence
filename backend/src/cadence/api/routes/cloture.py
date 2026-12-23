@@ -31,6 +31,7 @@ from cadence.api.schemas import (
 from cadence.domaine.cloture import (
     ETATS_OUVERTS,
     MOTIF_AUCUN_RETOUR,
+    VALIDATION_SUSPENDUE,
     Choix,
     EtatCloture,
     lettre_de,
@@ -201,7 +202,9 @@ async def noter_essai(
     cloture = await _en_attente(bd, ctx, projet_id)
     if point not in {p["code"] for p in cloture.guide}:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Point du guide de test introuvable.")
-    cloture.essais = {**cloture.essais, point: corps.resultat}
+    brouillons = [r for r in await _retours(bd, cloture) if r.envoye_le is None]
+    avant, cloture.essais = cloture.essais, {**cloture.essais, point: corps.resultat}
+    _relire_message(cloture, avant, brouillons, brouillons)
     await consigner(
         bd,
         ctx,
@@ -210,6 +213,17 @@ async def noter_essai(
         projet_id,
         {"livraison": cloture.numero, "point": point, "resultat": corps.resultat},
     )
+
+
+def _relire_message(
+    cloture: Cloture, essais_avant: dict[str, str], avant: list[Retour], apres: list[Retour]
+) -> None:
+    """Un refus de valider dont la cause a disparu ne reste pas affiché (réserve R1, S-29).
+    Tout autre message (tag refusé, plan non retenu…) est gardé."""
+    message = cloture.message or ""
+    refus = refus_de_validation(essais_avant, [retour_du_domaine(r) for r in avant])
+    if message.startswith(VALIDATION_SUSPENDUE) or (refus is not None and message == refus):
+        cloture.message = refus_de_validation(cloture.essais, [retour_du_domaine(r) for r in apres])
 
 
 def _controler_point(cloture: Cloture, corps: RetourEntree) -> None:
@@ -295,7 +309,9 @@ async def supprimer_retour(
     cloture = await _en_attente(bd, ctx, projet_id)
     retour = await _brouillon(bd, cloture, retour_id)
     await consigner(bd, ctx, admin, "livraison.retour_supprime", projet_id, {"titre": retour.titre})
+    avant = [r for r in await _retours(bd, cloture) if r.envoye_le is None]
     await bd.delete(retour)
+    _relire_message(cloture, cloture.essais, avant, [r for r in avant if r.id != retour_id])
 
 
 @routeur.post(

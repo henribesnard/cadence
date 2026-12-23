@@ -371,3 +371,39 @@ def test_risques_et_essais_traduits_et_facultatifs() -> None:
     assert vers_interface(valider(RECETTE)).essais == ()
     dev = {"type_passe": "developpement", "etat": "terminée", "risques": ["réécriture entière"]}
     assert vers_interface(valider(dev)).risques == ("réécriture entière",)
+
+
+def test_un_defaut_et_son_critere_comptes_une_seule_fois() -> None:
+    """R3 (S-29) : cité par l'agent, le critère n'ajoute pas un second défaut ; sinon, son
+    texte dit ce qui est attendu."""
+    criteres = [
+        {"code": "C1", "atteint": False, "preuve": "7 notes sur 20", "texte": "Rien ne se perd."},
+        {"code": "C10", "atteint": False, "preuve": "aide absente", "texte": "L'aide s'affiche."},
+    ]
+    defaut = {
+        "titre": "Notes perdues",
+        "etapes": "20 ajouts simultanés",
+        "attendu": "20 notes",
+        "obtenu": "7 notes",
+        "gravite": "bloquant",
+    }
+
+    def constates(**ajout: str) -> list[tuple[str, str]]:
+        donnees = modifie(
+            RECETTE,
+            type_passe="recette_finale",
+            verdict="REFUSÉE",
+            criteres=criteres,
+            defauts=[{**defaut, **ajout}],
+        )
+        return [(d.titre, d.attendu) for d in vers_interface(valider(donnees)).defauts]
+
+    aide = ("aide absente", "L'aide s'affiche.")
+    assert constates(critere="C1") == [("Notes perdues", "20 notes"), aide]
+    assert constates(titre="Notes perdues (C1)") == [("Notes perdues (C1)", "20 notes"), aide]
+    assert constates(critere="C1, C10") == [("Notes perdues", "20 notes")]
+    assert constates() == [
+        ("Notes perdues", "20 notes"),
+        ("7 notes sur 20", "Rien ne se perd."),
+        aide,
+    ]

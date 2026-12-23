@@ -147,6 +147,8 @@ PATCH_REPONSE_TROP_TARDIVE = "session-reponse-trop-tardive"
 motif de clôture explicite, relectures arrêtées, réponse reçue trop tard. Demandées seulement
 quand la règle change la suite, et numérotées si elle peut servir plusieurs fois : la réponse
 de `patched` est mémorisée, un seul nom suivrait l'ancien code jusqu'à la fin de la session."""
+PATCH_REPONSE_PRISE_EN_COMPTE = "session-reponse-prise-en-compte"
+"""Une réponse appliquée avant l'appel de fusion n'est plus dite trop tardive (R2 de #42)."""
 PATCH_ESSAIS_RECETTE = "session-essais-recette"
 """Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
 cette consigne n'est pas jugée dessus."""
@@ -169,6 +171,8 @@ class _Arrivee:
     """Réponse du porteur à une escalade, pour l'événement `ReponseHumaine`."""
     alerte: bool = False
     """La décision répond à une alerte Sécurité d'un contrôle après passe."""
+    prise_en_compte: bool = False
+    """Reçue avant l'appel de fusion : les conditions de fusion en ont tenu compte."""
     a_partager: bool = False
     """Répondue ici : une décision « pour tout le projet » est à transmettre aux autres."""
     reprise: bool = False
@@ -876,6 +880,8 @@ class SessionWorkflow:
         titre = f"[S-{self._entree.numero}] {self._entree.nom}"
         if self._pr_numero is not None:
             titre += f" (#{self._pr_numero})"
+        for arrivee in self._file:
+            arrivee.prise_en_compte = True
         try:
             self._sha_fusion = await self._activite(
                 "fusionner",
@@ -1084,10 +1090,16 @@ class SessionWorkflow:
             else None
         )
         if confirmees and self._alertes.secret_reel_inconnu:
+            cause = (
+                "à une escalade qui comptait trop d'alertes pour les nommer toutes, sans que l'on "
+                "sache laquelle est visée"
+                if self._alertes.parmi_les_non_nommees
+                else "à une alerte antérieure à une mise à jour de Cadence, qui ne dit pas de quel "
+                "secret il s'agit"
+            )
             details = (
-                "Vous avez répondu « Secret réel » à une alerte antérieure à une mise à jour de "
-                "Cadence, qui ne dit pas de quel secret il s'agit : dans cette session, « Faux "
-                f"positif vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
+                f"Vous avez répondu « Secret réel » {cause} : dans cette session, « Faux positif "
+                f"vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
             )
         options: tuple[str, ...] = (
             f"{OPTION_SECRET_REEL} : le révoquer, nettoyer l'historique de la branche, "
@@ -1152,7 +1164,12 @@ class SessionWorkflow:
     async def _consigner_reponses_trop_tardives(self) -> None:
         """Réponses à une alerte reçues pendant la fusion ou la fin : le journal le dit."""
         for arrivee in self._file:
-            if arrivee.alerte and workflow.patched(PATCH_REPONSE_TROP_TARDIVE):
+            if not arrivee.alerte:
+                continue
+            # Reçue avant l'appel de fusion : `_selon_les_alertes` l'a déjà appliquée.
+            if arrivee.prise_en_compte and workflow.patched(PATCH_REPONSE_PRISE_EN_COMPTE):
+                continue
+            if workflow.patched(PATCH_REPONSE_TROP_TARDIVE):
                 await self._journaliser(
                     "securite.reponse_trop_tardive",
                     arrivee.acteur,

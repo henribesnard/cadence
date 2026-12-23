@@ -1,6 +1,7 @@
 """Escalades : file à traiter, fiche et réponse du porteur (`spec` § 2.6, 2.7)."""
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from cadence.api.schemas import (
     EtatEscalade,
     ReponseEscaladeEntree,
 )
+from cadence.domaine.cloture import Choix, lettre_de, validation_commentee
 from cadence.persistance.modeles import Decision, Escalade
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import ReponseEscalade
@@ -81,6 +83,15 @@ async def obtenir(escalade_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
     return _lue(escalade, fichiers.get(escalade.id), ctx)
 
 
+def _suite(options: list[Any], corps: ReponseEscaladeEntree) -> str | None:
+    """Un commentaire joint à « Valider la livraison » suspend la validation : le dire là où
+    le porteur répond (réserve R1 de la recette S-29)."""
+    commentaire = (corps.commentaire or "").strip()
+    if not commentaire or lettre_de([str(o) for o in options], Choix.VALIDER) != corps.choix:
+        return None
+    return validation_commentee(commentaire)
+
+
 @routeur.post("/escalades/{escalade_id}/reponse", summary="Répondre à une escalade")
 async def repondre(
     escalade_id: uuid.UUID,
@@ -144,4 +155,5 @@ async def repondre(
         fichier=decision.fichier,
         commit=decision.commit,
         auteur=decision.auteur,
+        suite=_suite(escalade.options, corps),
     )

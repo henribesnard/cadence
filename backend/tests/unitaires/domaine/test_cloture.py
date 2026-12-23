@@ -12,9 +12,12 @@ from cadence.domaine.cloture import (
     PointGuide,
     Retour,
     SessionLivree,
+    Version,
+    VersionDeclaree,
     choix_retenu,
     commentaire_de,
     completer_guide,
+    ecart_de_version,
     lire_version,
     motif_non_ouvrable,
     options_tag,
@@ -22,6 +25,8 @@ from cadence.domaine.cloture import (
     refus_de_validation,
     refus_du_nom,
     rendre_retours,
+    validation_commentee,
+    version_declaree,
 )
 from cadence.domaine.escalades import Reponse, texte_decision
 from cadence.domaine.etats.modele import Etat
@@ -154,3 +159,63 @@ def test_retours_ecrits_puis_lus_par_le_planificateur() -> None:
         ("E3", "Garder les champs"),
     ]
     assert exigences[-2].criteres == ("le carnet reste intact",)
+
+
+# --- Version déclarée par le produit (DP-4) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fichiers", "attendu"),
+    [
+        ({"pyproject.toml": '[project]\nversion = "0.1.0"\n'}, ("0.1.0", "pyproject.toml")),
+        ({"pyproject.toml": '[tool.poetry]\nversion = "2.0.1"\n'}, ("2.0.1", "pyproject.toml")),
+        ({"package.json": '{"version": "1.4.0"}'}, ("1.4.0", "package.json")),
+        ({"Cargo.toml": '[package]\nversion = "0.3.0"\n'}, ("0.3.0", "Cargo.toml")),
+        # Un fichier sans version (calculée, illisible, valeur par défaut) laisse la place.
+        (
+            {
+                "pyproject.toml": '[project]\ndynamic = ["version"]\n',
+                "package.json": '{"version": "1.4.0"}',
+            },
+            ("1.4.0", "package.json"),
+        ),
+        ({"pyproject.toml": "[project\n", "package.json": "[]"}, None),
+        ({"package.json": '{"version": "0.0.0"}'}, None),
+        ({"pyproject.toml": '[project]\nversion = "1.0.0rc1"\n'}, None),
+        ({"Cargo.toml": "[package]\nversion = {workspace = true}\n"}, None),
+        ({}, None),
+    ],
+)
+def test_version_declaree(fichiers: dict[str, str], attendu: tuple[str, str] | None) -> None:
+    lue = version_declaree(fichiers)
+    assert (lue and (str(lue.version), lue.fichier)) == attendu
+
+
+@pytest.mark.parametrize(
+    ("existants", "natures", "declaree", "attendu", "ecart"),
+    [
+        ((), (), (0, 1, 0), "v0.1.0", False),
+        (("v0.1.0",), (A,), (0, 2, 0), "v0.2.0", False),  # le produit a avancé sa version
+        (("0.1.0",), (D,), (0, 2, 0), "0.2.0", False),
+        (("v0.1.0",), (D,), (0, 1, 0), "v0.1.1", True),  # il ne l'a pas fait : on le dit
+        (("v1.0.0",), (A,), (0, 1, 0), "v1.1.0", True),
+    ],
+)
+def test_tag_propose_depuis_la_version_declaree(
+    existants: tuple[str, ...],
+    natures: tuple[NatureRetour, ...],
+    declaree: tuple[int, int, int],
+    attendu: str,
+    ecart: bool,
+) -> None:
+    lue = VersionDeclaree(Version(*declaree), "pyproject.toml")
+    nom = proposer_tag(existants, natures, lue)
+    assert nom == attendu
+    assert (ecart_de_version(nom, lue) is not None) is ecart
+    assert ecart_de_version(nom, None) is None
+
+
+def test_validation_commentee_dit_quoi_faire() -> None:
+    texte = validation_commentee("Merci,\ntout est bon " + "x" * 200)
+    assert "« Merci, tout est bon" in texte and "…" in texte and "\n" not in texte
+    assert "supprimez-le" in texte and "envoyez vos retours" in texte

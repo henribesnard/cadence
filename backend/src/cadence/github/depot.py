@@ -6,7 +6,7 @@ appellent des activités qui reçoivent l'une ou l'autre à la création du work
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from cadence.controles.modele import DonneesControles
@@ -94,6 +94,10 @@ class Depot(Protocol):
         """Fichiers d'un dossier à une référence (branche ou empreinte de commit), chemin →
         contenu, non récursif ; vide si la référence ou le dossier n'existe pas
         (planificateur, session 22)."""
+        ...
+
+    async def lire_fichiers(self, chemins: Sequence[str], ref: str | None = None) -> dict[str, str]:
+        """Contenu de ces fichiers à une référence (sinon `main`), sans ceux qui manquent."""
         ...
 
     async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:
