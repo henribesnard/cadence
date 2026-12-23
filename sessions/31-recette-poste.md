@@ -4,7 +4,7 @@
 | --- | --- |
 | Phase | F — Mise en service |
 | Dépend de | 30, correction transverse « essai de livraison » |
-| Environnement | `POSTE` (WSL2, Docker Desktop, VS Code ouvert sur `~/cadence` dans WSL, GitHub Copilot en mode agent avec les outils du navigateur intégré) |
+| Environnement | `POSTE` (Windows, WSL2 Ubuntu, Docker Desktop, VS Code ouvert dans un **dossier de travail vide**, GitHub Copilot en mode agent avec les outils du navigateur intégré) |
 | Secrets | fichiers du poste ; **aucun n'est lu ni affiché par l'agent** |
 | Branche | `session/31-recette-poste` (rapport seulement) |
 | Rapport | `rapports/31-recette-poste.md` |
@@ -18,6 +18,20 @@ Tu es l'agent de recette. Tu conduis un **projet nouveau, plus complexe que « C
 ## À lire d'abord
 
 `README.md`, `spec/SPECIFICATION.md` § 2, `docs/DEVELOPPEMENT.md` (« Reprendre un projet en attente », « Mettre à jour et exploiter un poste », « Quotas et consommation par accès »), `docs/GITHUB-APPS.md`, `docs/FORMAT-PLAN.md`, `docs/DESIGN.md`, `rapports/30-quotas-par-acces.recette.md` (recette n° 2 : procédure de mise à jour), `rapports/correction-essai-livraison.recette.md`, et `rapports/29-essai-poste.md` sur la branche `origin/session/29-essai-poste`.
+
+## Où se trouve quoi
+
+Ton dossier de travail est vide, et c'est voulu. Tout le reste existe déjà dans Ubuntu (WSL) :
+
+| Élément | Emplacement | Ce que tu en fais |
+| --- | --- | --- |
+| Dépôt Cadence | `~/cadence` | Tu le mets à jour et tu lances Cadence depuis là. Pas de second clone : les services et les données y sont liés |
+| Variables et clés | `~/cadence-secrets/` | Chargées par les commandes de l'étape 1, **jamais lues, copiées ni déplacées**, surtout pas vers Windows ou ton dossier de travail |
+| Configuration du poste | `~/cadence-pilote/` | Utilisée telle quelle |
+| Données de Cadence | volumes Docker `cadence_postgres` et `cadence_temporal` | Sauvegardées, jamais supprimées |
+| Ton journal, tes captures, le projet d'essai | `~/cadence-recette/` | Tu le crées s'il manque |
+
+**Toutes les commandes s'exécutent dans Ubuntu, en Bash.** Vérifie-le d'abord avec `uname -a`. Si ton terminal est PowerShell, ouvre Ubuntu dans le terminal (`wsl -d <nom donné par wsl -l -v>`) et restes-y ; n'exécute pas Cadence sous Windows. Les adresses `localhost` sont les mêmes des deux côtés. Un fichier `.env` trouvé dans un dossier Windows n'est pas celui de Cadence : ne l'ouvre pas.
 
 ## Règles
 
@@ -37,15 +51,20 @@ Dès le début, tiens `~/cadence-recette/journal.md` : heure, action, attendu, c
 
 Une surveillance se fait par lecture espacée (toutes les 3 à 5 minutes), pas en continu. Une passe dure souvent 10 à 30 minutes.
 
-## Étape 1 — Mettre le poste à jour
+## Étape 1 — Récupérer la dernière version, reconstruire, démarrer
 
-1. `git status` dans `~/cadence` : si un fichier est modifié ou un commit n'est pas poussé, arrête-toi et demande.
-2. Lis l'état de « Carnet de notes » (sessions, escalades, workflows). La livraison 2 doit être validée ou en attente de validation ; ne la valide pas à la place du porteur.
+Au départ, l'ancienne version de Cadence tourne encore et « Carnet de notes » est clôturé. Tu dois arriver à la dernière version de `main`, images Docker reconstruites. N'avance pas tant que le contrôle du point 4 n'est pas entièrement bon.
+
+0. `git -C ~/cadence fetch origin`, puis vérifie dans `origin/main:ROADMAP.md` que la session 30 est « ✅ Fusionnée ». Sinon, arrête-toi : la version à recetter n'est pas prête.
+1. `git status` dans `~/cadence` (la branche actuelle est `session/29-essai-poste`) : si un fichier est modifié ou un commit n'est pas poussé, arrête-toi et demande.
+2. Lis l'état de « Carnet de notes » (sessions, escalades, workflows). Attendu : projet `CLOTURE`, aucune escalade ouverte, aucun workflow en cours. Sinon, arrête-toi et signale-le.
 3. Suis la procédure de mise à jour de la recette n° 2 de la session 30, sauvegarde comprise, avec les particularités du poste :
    - variables, dans chaque terminal, depuis `backend/` : `set -a; . ~/cadence-secrets/pilote.env; set +a; unset CADENCE_AGENT_SIMULE` ;
    - base `cadence_pilote3` et file `pilote-s26-p3` ; vérifie-le sans afficher les variables, comme à l'étape 4 de la « Procédure définitive » de `rapports/29-cloture-projet.recette.md` ;
    - infrastructure : `make infra-up`, `docker start cadence-pilote-tls`, `make passerelle-up` ;
-   - images : utilise les noms donnés par `"$CADENCE_CLAUDE_CODE_IMAGE"` et `"$CADENCE_VIBE_IMAGE"` ;
+   - arrêt de l'ancienne version : worker, API et interface tournent dans des terminaux du porteur ; demande-lui de faire Ctrl+C dans chacun plutôt que de tuer des processus ;
+   - code : `git checkout main && git pull origin main`, puis dépendances du backend et de `web/` ;
+   - images Claude Code et Vibe **à reconstruire** : utilise les noms donnés par `"$CADENCE_CLAUDE_CODE_IMAGE"` et `"$CADENCE_VIBE_IMAGE"` ;
    - services : `uv run python -m cadence.pilotage.worker`, `uv run cadence-api --racine /api`, et dans `web/` `VITE_API_URL=/api pnpm dev`.
 4. Contrôle : `alembic current` à `0013`, aucun `TMPRL1100`, interface sur <http://localhost:5173>, Mailpit sur <http://localhost:8025>, « Carnet de notes » inchangé, ses trois limites comprises.
 5. Ouvre l'interface dans le navigateur intégré ; le porteur se connecte.
