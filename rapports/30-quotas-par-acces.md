@@ -36,7 +36,7 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 | 3. Une limite sur un modèle n'arrête pas les autres | ✅ | `test_une_limite_sur_un_modele_laisse_les_autres_modeles` |
 | 4. RG-07 inchangée pour les clés à l'usage | ✅ | `test_budgets.py` et `test_quotas.py` |
 | 5. Quotas du poste : même effet après migration | ✅ | `test_migrations.py` (0012 → 0013 → 0012, avec les trois quotas du poste) |
-| 6. Le test distingue valide, refusée, épuisé, injoignable, sans secret | ✅ | `test_cli_abonnement.py` (images et proxy réels, CLI simulée), `test_quotas_par_acces.py` |
+| 6. Le test distingue valide, refusée, épuisé, injoignable, sans secret | ✅ | `test_forfait.py` (les quatre cas), `test_cli_abonnement.py` (images et proxy réels, CLI simulée), `test_quotas_par_acces.py` |
 | 7. Réglages, Vue d'ensemble et Coûts sous Playwright, 1 280 px et mobile | ✅ | `web/e2e/acces.spec.ts`, `web/e2e-api/7-quotas-par-acces.spec.ts` |
 
 **Projet en attente, ancien worker → nouveau worker.** Essai réel : code de `main`, base en 0012, vrai Temporal, deux projets en attente d'un abonnement (limite de 50 millions de jetons atteinte ; épuisement signalé). Worker arrêté, migration 0013, nouveau worker. Quotas inchangés en base ; le projet au quota signalé est reparti seul 0,5 s après l'heure annoncée ; l'autre a continué d'attendre, puis est reparti après le relèvement de sa limite. Les deux sont allés à leur terme. L'historique de `main` correspondant est aussi rejoué dans `test_rejeu_historiques.py`.
