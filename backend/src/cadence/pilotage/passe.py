@@ -164,6 +164,7 @@ class PasseWorkflow:
                 motifs_precedents=entree.motifs_precedents,
                 risques=entree.risques,
                 zones=entree.ordre.zones,
+                recette_finale=entree.recette_finale,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,
@@ -317,6 +318,10 @@ class PasseWorkflow:
             motif = resultat.motif_echec or "échec technique de l'agent"
             await self._clore(entree, "ECHEC", resultat, motif)
             return IssuePasse(Issue.ECHEC, resultat=resultat, motif=motif)
+        if ordre.type_passe is TypePasse.RECETTE_FINALE:
+            # Session 29 : ni branche poussée ni PR, donc aucun fait à lire sur le dépôt.
+            await self._clore(entree, resultat.compte_rendu.etat.value, resultat, None)
+            return IssuePasse(Issue.TERMINEE, resultat=resultat)
         if (
             ordre.type_passe in TYPES_A_CI
             and resultat.compte_rendu.etat is EtatCompteRendu.TERMINEE

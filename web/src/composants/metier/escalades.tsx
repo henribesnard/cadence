@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
-import { estEnRetard, ICONES_CATEGORIE } from "@/lib/escalades";
+import { estEnRetard, ICONES_CATEGORIE, lienEscalade } from "@/lib/escalades";
 import { ArrowRight, CalendarClock, Sparkles } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
@@ -107,7 +107,7 @@ export function CarteEscalade({
           <span />
         )}
         <Button asChild size="sm">
-          <Link to="/escalades/$escaladeId" params={{ escaladeId: escalade.id }}>
+          <Link {...lienEscalade(escalade)}>
             Répondre
             <ArrowRight aria-hidden="true" />
             <span className="sr-only"> : {escalade.titre}</span>

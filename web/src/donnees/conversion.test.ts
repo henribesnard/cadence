@@ -103,6 +103,9 @@ describe("conversion des réponses de l'API", () => {
         cout_total_eur: "6.20",
         escalades_ouvertes: 1,
         sessions_par_etat: {},
+        plan_execute: false,
+        cloture_question: false,
+        cloture_refusee: false,
       },
       {
         budget_total_eur: "300.00",
@@ -405,6 +408,16 @@ describe("mise à jour en direct", () => {
     expect(cleDe("humain.escalade.reponse")).toContainEqual(["projets", PROJET, "escalades"]);
     expect(cleDe("humain.jalon.leve")).toContainEqual(cles.jalons(PROJET));
     expect(cleDe("humain.plan.approuve")).toContainEqual(cles.sessions(PROJET));
+    // Livraison (session 29) : l'écran, la barre supérieure et la liste des projets suivent.
+    for (const type of ["cloture.en_attente", "tag.pose", "humain.livraison.essai"]) {
+      expect(cleDe(type)).toEqual([
+        cles.journal(PROJET),
+        cles.livraison(PROJET),
+        cles.projet(PROJET),
+        cles.projets,
+      ]);
+    }
+    expect(cleDe("projet.termine")).toContainEqual(cles.livraison(PROJET));
     expect(cleDe("humain.projet.pause")).toEqual([
       cles.journal(PROJET),
       cles.projet(PROJET),

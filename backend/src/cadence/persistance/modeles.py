@@ -68,7 +68,27 @@ ETATS_SESSION = (
 )
 ETATS_JALON = ("A_FAIRE", "LEVE")
 TYPES_ACCES = ("cle_api", "abonnement")
-TYPES_PASSE = ("PLANIFICATION", "DEVELOPPEMENT", "RECETTE", "CORRECTION", "MISE_A_JOUR")
+TYPES_PASSE = (
+    "PLANIFICATION",
+    "DEVELOPPEMENT",
+    "RECETTE",
+    "CORRECTION",
+    "MISE_A_JOUR",
+    "RECETTE_FINALE",
+)
+TYPES_PASSE_PROJET = ("PLANIFICATION", "RECETTE_FINALE")
+"""Passes sans session, rattachées au plan (sessions 22 et 29)."""
+ETATS_CLOTURE = (
+    "RECETTE_FINALE",
+    "TAG_A_CHOISIR",
+    "EN_ESSAI",
+    "EN_ITERATION",
+    "CLOTUREE",
+    "ITEREE",
+    "REMPLACEE",
+)
+NATURES_RETOUR = ("DEFAUT", "AMELIORATION")
+ORIGINES_RETOUR = ("PORTEUR", "RECETTE_FINALE")
 ETATS_PASSE = ("EN_COURS", "TERMINEE", "BLOQUEE", "ECHEC", "ANNULEE")
 VALEURS_VERDICT = ("VALIDEE", "VALIDEE_AVEC_RESERVES", "REFUSEE")
 CATEGORIES_ESCALADE = (
@@ -331,10 +351,13 @@ class Passe(Base):
         CheckConstraint("cout_eur >= 0", name="cout_eur"),
         CheckConstraint("fin IS NULL OR fin >= debut", name="fin_apres_debut"),
         # Une passe de session a sa session ; une passe de planification (session 22) n'a
-        # pas de session mais le plan qu'elle écrit.
+        # pas de session mais le plan qu'elle écrit, et une recette finale (session 29) le
+        # plan exécuté qu'elle vérifie.
         CheckConstraint(
-            "(type = 'PLANIFICATION' AND session_id IS NULL AND plan_id IS NOT NULL) OR "
-            "(type <> 'PLANIFICATION' AND session_id IS NOT NULL AND plan_id IS NULL)",
+            "(type IN ('PLANIFICATION', 'RECETTE_FINALE') AND session_id IS NULL "
+            "AND plan_id IS NOT NULL) OR "
+            "(type NOT IN ('PLANIFICATION', 'RECETTE_FINALE') AND session_id IS NOT NULL "
+            "AND plan_id IS NULL)",
             name="rattachement",
         ),
     )
@@ -411,6 +434,69 @@ class Decision(Base):
     escalade_id: Mapped[uuid.UUID] = mapped_column(_fk("escalade.id"))
     fichier_adr: Mapped[str] = mapped_column(String(500))
     commit_sha: Mapped[str | None] = mapped_column(String(40))
+
+
+class Cloture(Base):
+    """Une livraison du projet (`spec` § 2.3, étapes 6 et 7 ; session 29, ADR 0022).
+
+    Ce que montre l'écran « Livraison ». Les attentes et les reprises sont portées par
+    `ClotureWorkflow` : aucune décision ne se lit dans cette table.
+    """
+
+    __tablename__ = "cloture"
+    __table_args__ = (
+        UniqueConstraint("projet_id", "numero"),
+        dans("etat", ETATS_CLOTURE),
+        CheckConstraint("numero >= 1", name="numero"),
+        CheckConstraint("(tag IS NULL) = (tag_pose_le IS NULL)", name="tag_date"),
+        CheckConstraint("etat <> 'CLOTUREE' OR valide_par IS NOT NULL", name="validation_humaine"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    plan_id: Mapped[uuid.UUID] = mapped_column(_fk("plan.id"), index=True)
+    numero: Mapped[int]
+    etat: Mapped[str] = mapped_column(String(20), server_default="RECETTE_FINALE")
+    commit_sha: Mapped[str] = mapped_column(
+        String(40), comment="Commit livré : tête de `main` à l'ouverture, jamais modifiée."
+    )
+    tag_propose: Mapped[str | None] = mapped_column(String(100))
+    tag: Mapped[str | None] = mapped_column(String(100), comment="Tag posé sur le commit livré.")
+    tag_pose_le: Mapped[datetime | None]
+    tag_pose_par: Mapped[str | None] = mapped_column(String(200))
+    message: Mapped[str | None] = mapped_column(
+        Text, comment="Dernier refus ou incident à montrer au porteur."
+    )
+    escalade_id: Mapped[uuid.UUID | None] = mapped_column(
+        comment="Question « Livraison » ouverte ; nulle si Cadence n'attend rien."
+    )
+    rapport: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    guide: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    essais: Mapped[dict[str, Any]] = mapped_column(
+        server_default=text("'{}'::jsonb"), comment="Résultat du porteur par point du guide."
+    )
+    valide_par: Mapped[str | None] = mapped_column(String(200))
+    terminee_le: Mapped[datetime | None]
+
+
+class Retour(Base):
+    """Défaut ou amélioration d'une livraison ; brouillon tant que `envoye_le` est nul."""
+
+    __tablename__ = "retour"
+    __table_args__ = (
+        dans("nature", NATURES_RETOUR),
+        dans("origine", ORIGINES_RETOUR),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
+    cloture_id: Mapped[uuid.UUID] = mapped_column(_fk("cloture.id"), index=True)
+    nature: Mapped[str] = mapped_column(String(20))
+    origine: Mapped[str] = mapped_column(String(20), server_default="PORTEUR")
+    titre: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    attendu: Mapped[str] = mapped_column(Text, server_default="")
+    point: Mapped[str | None] = mapped_column(String(10))
+    auteur: Mapped[str | None] = mapped_column(String(200))
+    envoye_le: Mapped[datetime | None]
 
 
 class Xid8(UserDefinedType[int]):

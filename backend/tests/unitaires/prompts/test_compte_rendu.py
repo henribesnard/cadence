@@ -92,6 +92,24 @@ def test_recette_refusee_traduite() -> None:
     assert interface.reserves == ()
 
 
+def test_recette_finale_guide_et_defauts_traduits() -> None:
+    """Session 29 : seuls cette passe et son verdict portent un guide et des défauts détaillés."""
+    guide = [{"fonctionnalite": "Moyenne", "attendu": "2", "preparation": " ", "actions": ["x"]}]
+    finale = modifie(RECETTE, type_passe="recette_finale", guide=guide)
+    interface = vers_interface(valider(finale))
+    assert interface.type_passe is TypePasse.RECETTE_FINALE
+    assert interface.verdict is Verdict.REFUSEE
+    assert [d.titre for d in interface.defauts] == [
+        "Liste vide",
+        next(c["preuve"] for c in RECETTE["criteres"] if c["code"] == "C2"),
+    ]
+    [point] = interface.guide
+    assert (point.fonctionnalite, point.preparation, point.actions) == ("Moyenne", None, ("x",))
+    assert vers_interface(valider(RECETTE)).defauts == ()
+    assert champs_fautifs(modifie(RECETTE, guide=guide)) == {"guide"}
+    assert champs_fautifs(modifie(finale, verdict=None)) == {"verdict"}
+
+
 def test_compte_rendu_invalide_liste_tous_les_champs_fautifs() -> None:
     donnees = {
         "type_passe": "inconnu",
@@ -136,6 +154,22 @@ def test_besoin_humain_deux_a_quatre_options(options: list[str]) -> None:
     besoin = dict(BESOIN, options=options)
     donnees = modifie(DEV, etat="bloquée", besoins_humains=[besoin])
     assert champs_fautifs(donnees) == {"besoins_humains[0].options"}
+
+
+def test_refus_motive_par_un_critere_bloquant_sans_defaut() -> None:
+    """D2 (S-29) : la raison d'un refus ne se perd pas, même sans défaut listé."""
+    criteres = [
+        {"code": "C1", "atteint": False, "bloquant": True, "preuve": "20 ajouts, 7 notes"},
+        {"code": "C2", "atteint": False, "bloquant": False, "preuve": "aide incomplète"},
+    ]
+    donnees = modifie(
+        RECETTE, type_passe="recette_finale", verdict="REFUSÉE", criteres=criteres, defauts=[]
+    )
+    interface = vers_interface(valider(donnees))
+    assert [(d.titre, d.obtenu, d.gravite) for d in interface.defauts] == [
+        ("20 ajouts, 7 notes", "20 ajouts, 7 notes", "bloquant")
+    ]
+    assert interface.reserves == ("C2 : aide incomplète",)
 
 
 def test_verdict_et_defauts_reserves_a_la_recette() -> None:

@@ -160,6 +160,7 @@ export const LIBELLES_TYPE_PASSE: Record<TypePasse, string> = {
   RECETTE: "Recette",
   CORRECTION: "Correction",
   MISE_A_JOUR: "Mise à jour",
+  RECETTE_FINALE: "Vérification finale",
 };
 
 export const LIBELLES_VERDICT: Record<ValeurVerdict, string> = {

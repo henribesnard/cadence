@@ -6,7 +6,8 @@ import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
 import { BlocIndicateurs } from "@/composants/metier/indicateurs";
-import { parUrgence } from "@/lib/escalades";
+import { CarteLivraison } from "@/composants/metier/livraison";
+import { lienEscalade, parUrgence } from "@/lib/escalades";
 import {
   EtatErreur,
   EtatVide,
@@ -105,7 +106,10 @@ export function EcranVueEnsemble() {
   const listeSessions = sessions.data;
   const avancement = calculerAvancement(listeSessions);
   const critique = cheminCritique(listeSessions);
-  const enAttente = [...(escalades.data ?? [])].sort(parUrgence);
+  // La question de livraison a sa carte, avec le parcours complet : pas deux fois la même.
+  const enAttente = [...(escalades.data ?? [])]
+    .filter((e) => !p.plan_execute || e.categorie !== "LIVRAISON")
+    .sort(parUrgence);
   const enCours = (passes.data ?? []).filter((x) => x.etat === "EN_COURS");
   const plusUrgente = enAttente[0];
 
@@ -126,13 +130,13 @@ export function EcranVueEnsemble() {
         action={
           plusUrgente ? (
             <Button asChild>
-              <Link to="/escalades/$escaladeId" params={{ escaladeId: plusUrgente.id }}>
+              <Link {...lienEscalade(plusUrgente)}>
                 <Inbox aria-hidden="true" />
                 Répondre à la plus urgente
               </Link>
             </Button>
           ) : (
-            <Button asChild>
+            <Button asChild variant={p.plan_execute ? "outline" : "default"}>
               <Link to="/plan">
                 <Network aria-hidden="true" />
                 Ouvrir le plan
@@ -142,9 +146,11 @@ export function EcranVueEnsemble() {
         }
       />
 
+      {p.plan_execute ? <CarteLivraison projet={p} /> : null}
+
       {escalades.isPending ? (
         <SqueletteCartes nombre={2} className="lg:grid-cols-2" />
-      ) : (
+      ) : p.plan_execute && enAttente.length === 0 ? null : (
         <EscaladesEnAttente escalades={enAttente} />
       )}
 
@@ -248,9 +254,11 @@ export function EcranVueEnsemble() {
               icone={Activity}
               titre="Aucune passe en cours"
               description={
-                p.marche === "EN_PAUSE"
-                  ? "Le projet est en pause : reprenez-le pour relancer les agents."
-                  : "Les prochaines passes démarreront dès qu'une session sera prête."
+                p.plan_execute
+                  ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
+                  : p.marche === "EN_PAUSE"
+                    ? "Le projet est en pause : reprenez-le pour relancer les agents."
+                    : "Les prochaines passes démarreront dès qu'une session sera prête."
               }
             />
           ) : (

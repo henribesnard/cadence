@@ -124,7 +124,9 @@ SPECIFICATION_EXEMPLE = RACINE_TESTS / "donnees" / "specification_exemple" / "SP
 
 
 async def creer_projet_a_planifier(
-    fabrique: async_sessionmaker[AsyncSession], depot: FauxDepot | None = None
+    fabrique: async_sessionmaker[AsyncSession],
+    depot: FauxDepot | None = None,
+    projet_id: uuid.UUID | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """Projet sans plan (état `CREATION`) dont la spécification d'exemple est déclarée ;
     si `depot` est donné, la spécification y est posée sur `main` (`spec/`)."""
@@ -132,7 +134,12 @@ async def creer_projet_a_planifier(
     async with fabrique() as bd, bd.begin():
         depot_projets = ProjetRepository(bd, organisation)
         projet = await depot_projets.ajouter(
-            Projet(nom="Carnet de notes", depot="exemple/projet-jouet", etat="CREATION")
+            Projet(
+                id=projet_id or uuid7(),
+                nom="Carnet de notes",
+                depot="exemple/projet-jouet",
+                etat="CREATION",
+            )
         )
         await depot_projets.ajouter_specification(
             Specification(projet_id=projet.id, version=1, commit_sha="a" * 40, chemin="spec/")

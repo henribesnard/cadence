@@ -43,3 +43,10 @@ export function estEnRetard(escalade: Escalade): boolean {
     new Date(escalade.echeance) < maintenant()
   );
 }
+
+/** Où répondre : une question de livraison se décide sur l'écran Livraison, guide sous les yeux. */
+export function lienEscalade(escalade: Pick<Escalade, "id" | "categorie">) {
+  return escalade.categorie === "LIVRAISON"
+    ? ({ to: "/livraison" } as const)
+    : ({ to: "/escalades/$escaladeId", params: { escaladeId: escalade.id } } as const);
+}

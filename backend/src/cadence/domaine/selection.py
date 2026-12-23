@@ -98,7 +98,9 @@ class Role(StrEnum):
 def role_de(type_passe: TypePasse) -> Role:
     if type_passe is TypePasse.PLANIFICATION:
         return Role.PLANIFICATION
-    return Role.RECETTE if type_passe is TypePasse.RECETTE else Role.DEVELOPPEMENT
+    if type_passe in (TypePasse.RECETTE, TypePasse.RECETTE_FINALE):
+        return Role.RECETTE
+    return Role.DEVELOPPEMENT
 
 
 # --- Catalogue ------------------------------------------------------------------------

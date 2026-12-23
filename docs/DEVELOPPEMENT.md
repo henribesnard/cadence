@@ -77,6 +77,8 @@ $T postgres psql -U cadence -d cadence \
 | Une passe `EN_COURS` et son `PasseWorkflow` | La laisser finir, ou relancer le worker : Temporal la reprend. Ne pas la terminer à la main |
 | Une escalade `OUVERTE` | Y répondre dans l'interface. La réponse vaut pour cette question, pas pour celle qu'un rapport annonçait |
 | Une session `BLOQUEE` sans escalade | Laissée bloquée par le porteur : « Reprendre la session » sur sa fiche |
+| Aucun workflow, toutes les sessions `FUSIONNEE` ou `ABANDONNEE` | Projet terminé : écran « Livraison », « Préparer la livraison » (session 29) |
+| Un `ClotureWorkflow` | Livraison en cours : elle attend le porteur sans limite de durée |
 | Aucun workflow pour un projet en cours | S'arrêter et le signaler. Ne rien recréer |
 
 Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a changé, relancer l'API et le worker, et relire l'état avec les mêmes commandes.
@@ -158,12 +160,12 @@ cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e escalade 03
 
 Le projet jouet « Carnet de notes » (`backend/tests/bout_en_bout/projet_jouet/` : spécification de cinq exigences et plan attendu) est mené de bout en bout sur la pile réelle : PostgreSQL et Temporal de développement, worker de pilotage composé comme en production (`activites_du_pilotage`, contrôles après passe avec gitleaks et osv-scanner), API HTTP réelle branchée par `PiloteTemporal`, courriels vers Mailpit. Seuls les agents (agent `simule`, choisi explicitement par `PiloteBoutEnBout` : l'API, elle, transmet toujours le catalogue de l'organisation) et GitHub (faux dépôt `FauxDepot`, celui du worker en simulation) sont remplacés ; les durées du pilotage sont raccourcies pour le temps réel (`REGLAGES_BOUT_EN_BOUT`). Les actions du porteur passent par l'API : création du projet, spécification, planification, approbation du plan, réponse aux escalades, réglages.
 
-Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe. Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface.
+Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe, livraison (`test_cloture.py` : tag, retours, itération, nouveau tag, clôture). Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface, puis mène la livraison jusqu'à la clôture.
 
 ```bash
 cd backend && make infra-up
 docker build -t cadence-passe-python:test ../infra/images/passe-python   # sinon construite au premier lancement
-uv run pytest tests/bout_en_bout --no-cov             # les sept scénarios (≈ 3 min)
+uv run pytest tests/bout_en_bout --no-cov             # tous les scénarios (≈ 4 min)
 cd ../web && pnpm test:e2e:bout-en-bout               # la pile (`bout_en_bout.serveur`) et l'interface, puis Playwright
 ```
 

@@ -14,7 +14,7 @@ import {
 import { useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
-import { ICONES_CATEGORIE } from "@/lib/escalades";
+import { ICONES_CATEGORIE, lienEscalade } from "@/lib/escalades";
 import { Touche } from "@/composants/metier/valeurs";
 import {
   CommandDialog,
@@ -87,13 +87,7 @@ export function PaletteCommandes() {
                   key={e.id}
                   value={`escalade ${e.titre}`}
                   onSelect={() => {
-                    executer(
-                      () =>
-                        void navigate({
-                          to: "/escalades/$escaladeId",
-                          params: { escaladeId: e.id },
-                        }),
-                    );
+                    executer(() => void navigate(lienEscalade(e)));
                   }}
                 >
                   <Icone aria-hidden="true" className="text-etat-critique-texte" />

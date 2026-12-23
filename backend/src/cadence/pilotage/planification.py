@@ -80,6 +80,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.projet import ProjetWorkflow
     from cadence.pilotage.regles import (
+        id_cloture,
         id_escalade,
         id_passe_planification,
         id_planification,
@@ -102,6 +103,7 @@ with workflow.unsafe.imports_passed_through():
         EtatPlanification,
         Issue,
         IssuePasse,
+        IssuePlanification,
         LecturePlanBranche,
         OuverturePlanification,
         PlanApprouveResultat,
@@ -110,6 +112,9 @@ with workflow.unsafe.imports_passed_through():
         PlanVerifie,
         RefBranche,
     )
+
+PATCH_PREVENIR_CLOTURE = "planification-previent-cloture"
+"""Version (`workflow.patched`) : les planifications déjà en cours rejouent leur historique."""
 
 PHASE_ANALYSE = "ANALYSE"
 PHASE_SUSPENDUE = "SUSPENDUE"
@@ -212,10 +217,26 @@ class PlanificationWorkflow:
                 await corps
             await self._relancer(entree)
         resultat = corps.result()
+        if (
+            self._plan is not None
+            and self._plan.differentiel
+            and workflow.patched(PATCH_PREVENIR_CLOTURE)
+        ):
+            await self._prevenir_cloture(resultat)
         if self._a_relancer(apres_validation=True):
             # Spécification reçue pendant l'approbation : nouvelle planification différentielle.
             await self._relancer(entree)
         return resultat
+
+    async def _prevenir_cloture(self, resultat: PlanApprouveResultat | None) -> None:
+        """Issue d'une planification différentielle, pour la livraison en attente (session 29) ;
+        sans effet si aucune clôture ne tourne."""
+        cloture = workflow.get_external_workflow_handle(id_cloture(self._entree.projet_id))
+        with contextlib.suppress(FailureError):
+            await cloture.signal(
+                "planification_terminee",
+                IssuePlanification(resultat is not None, resultat.version if resultat else 0),
+            )
 
     def _a_relancer(self, apres_validation: bool = False) -> bool:
         plan = self._plan

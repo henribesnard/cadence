@@ -528,6 +528,75 @@
         "title": "CleSaisie",
         "type": "object"
       },
+      "ClotureDemarree": {
+        "properties": {
+          "demarree": {
+            "description": "`false` : une livraison est déjà en préparation.",
+            "title": "Demarree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "demarree"
+        ],
+        "title": "ClotureDemarree",
+        "type": "object"
+      },
+      "ClotureLue": {
+        "properties": {
+          "courante": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivraisonLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi elle ne peut pas l'être.",
+            "title": "Motif"
+          },
+          "ouvrable": {
+            "description": "La livraison peut être préparée maintenant.",
+            "title": "Ouvrable",
+            "type": "boolean"
+          },
+          "passes": {
+            "description": "Vérifications finales de la livraison courante.",
+            "items": {
+              "$ref": "#/components/schemas/PasseLue"
+            },
+            "title": "Passes",
+            "type": "array"
+          },
+          "precedentes": {
+            "items": {
+              "$ref": "#/components/schemas/LivraisonResumee"
+            },
+            "title": "Precedentes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ouvrable",
+          "motif",
+          "courante",
+          "precedentes",
+          "passes"
+        ],
+        "title": "ClotureLue",
+        "type": "object"
+      },
       "Code2FA": {
         "properties": {
           "code": {
@@ -542,6 +611,64 @@
           "code"
         ],
         "title": "Code2FA",
+        "type": "object"
+      },
+      "CoutLivraisonLu": {
+        "properties": {
+          "consommation": {
+            "title": "Consommation",
+            "type": "string"
+          },
+          "cout_eur": {
+            "title": "Cout Eur",
+            "type": "string"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fournisseur",
+          "cout_eur",
+          "consommation"
+        ],
+        "title": "CoutLivraisonLu",
+        "type": "object"
+      },
+      "DecisionCloture": {
+        "properties": {
+          "choix": {
+            "enum": [
+              "TAG",
+              "RETOURS",
+              "ACTUALISER",
+              "VALIDER",
+              "RELANCER_RECETTE",
+              "SANS_RECETTE"
+            ],
+            "title": "Choix",
+            "type": "string"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nom du tag, avec le choix `TAG` ; sinon le nom proposé.",
+            "title": "Tag"
+          }
+        },
+        "required": [
+          "choix"
+        ],
+        "title": "DecisionCloture",
         "type": "object"
       },
       "DecisionLue": {
@@ -768,6 +895,24 @@
           "cree_le"
         ],
         "title": "EscaladeLue",
+        "type": "object"
+      },
+      "EssaiEntree": {
+        "properties": {
+          "resultat": {
+            "enum": [
+              "CONFORME",
+              "DEFAUT",
+              "NON_TESTE"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resultat"
+        ],
+        "title": "EssaiEntree",
         "type": "object"
       },
       "EtatConnexion": {
@@ -1086,6 +1231,249 @@
           "leve_le"
         ],
         "title": "JalonLu",
+        "type": "object"
+      },
+      "LivraisonLue": {
+        "description": "Livraison en cours : ce que montre l'écran « Livraison ».",
+        "properties": {
+          "commit_sha": {
+            "title": "Commit Sha",
+            "type": "string"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "escalade_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Question ouverte ; `null` si Cadence n'attend rien du porteur.",
+            "title": "Escalade Id"
+          },
+          "essais": {
+            "additionalProperties": {
+              "enum": [
+                "CONFORME",
+                "DEFAUT",
+                "NON_TESTE"
+              ],
+              "type": "string"
+            },
+            "title": "Essais",
+            "type": "object"
+          },
+          "etat": {
+            "enum": [
+              "RECETTE_FINALE",
+              "TAG_A_CHOISIR",
+              "EN_ESSAI",
+              "EN_ITERATION",
+              "CLOTUREE",
+              "ITEREE",
+              "REMPLACEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "guide": {
+            "items": {
+              "$ref": "#/components/schemas/PointGuideLu"
+            },
+            "title": "Guide",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernier refus ou incident à montrer au porteur.",
+            "title": "Message"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "integer"
+          },
+          "rapport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RapportLivraisonLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retours": {
+            "items": {
+              "$ref": "#/components/schemas/RetourLu"
+            },
+            "title": "Retours",
+            "type": "array"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "tag_pose_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Pose Le"
+          },
+          "tag_pose_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Pose Par"
+          },
+          "tag_propose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Propose"
+          },
+          "terminee_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminee Le"
+          },
+          "valide_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valide Par"
+          }
+        },
+        "required": [
+          "numero",
+          "etat",
+          "commit_sha",
+          "tag",
+          "cree_le",
+          "terminee_le",
+          "tag_propose",
+          "tag_pose_le",
+          "tag_pose_par",
+          "message",
+          "escalade_id",
+          "valide_par",
+          "rapport",
+          "guide",
+          "essais",
+          "retours"
+        ],
+        "title": "LivraisonLue",
+        "type": "object"
+      },
+      "LivraisonResumee": {
+        "properties": {
+          "commit_sha": {
+            "title": "Commit Sha",
+            "type": "string"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "RECETTE_FINALE",
+              "TAG_A_CHOISIR",
+              "EN_ESSAI",
+              "EN_ITERATION",
+              "CLOTUREE",
+              "ITEREE",
+              "REMPLACEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "integer"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "terminee_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminee Le"
+          }
+        },
+        "required": [
+          "numero",
+          "etat",
+          "commit_sha",
+          "tag",
+          "cree_le",
+          "terminee_le"
+        ],
+        "title": "LivraisonResumee",
         "type": "object"
       },
       "ModeleImpose": {
@@ -1978,6 +2366,71 @@
         "title": "PlanificationDemarree",
         "type": "object"
       },
+      "PointGuideLu": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "attendu": {
+            "title": "Attendu",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "commandes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commandes",
+            "type": "array"
+          },
+          "des_criteres": {
+            "description": "Tiré des critères du plan : la vérification finale n'a pas décrit ce point.",
+            "title": "Des Criteres",
+            "type": "boolean"
+          },
+          "fonctionnalite": {
+            "title": "Fonctionnalite",
+            "type": "string"
+          },
+          "preparation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparation"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "fonctionnalite",
+          "attendu",
+          "sessions",
+          "preparation",
+          "actions",
+          "commandes",
+          "des_criteres"
+        ],
+        "title": "PointGuideLu",
+        "type": "object"
+      },
       "ProjetCreation": {
         "properties": {
           "budget_mensuel_eur": {
@@ -2072,6 +2525,39 @@
             "title": "Arret Urgence",
             "type": "boolean"
           },
+          "cloture_etat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RECETTE_FINALE",
+                  "TAG_A_CHOISIR",
+                  "EN_ESSAI",
+                  "EN_ITERATION",
+                  "CLOTUREE",
+                  "ITEREE",
+                  "REMPLACEE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
+            "title": "Cloture Etat"
+          },
+          "cloture_question": {
+            "default": false,
+            "description": "La livraison attend une réponse du porteur.",
+            "title": "Cloture Question",
+            "type": "boolean"
+          },
+          "cloture_refusee": {
+            "default": false,
+            "description": "La vérification finale de cette livraison a refusé le produit.",
+            "title": "Cloture Refusee",
+            "type": "boolean"
+          },
           "cout_total_eur": {
             "title": "Cout Total Eur",
             "type": "string"
@@ -2127,6 +2613,12 @@
             "title": "Pause",
             "type": "boolean"
           },
+          "plan_execute": {
+            "default": false,
+            "description": "Toutes les sessions du plan sont fusionnées ou abandonnées : il n'y a plus rien à lancer.",
+            "title": "Plan Execute",
+            "type": "boolean"
+          },
           "sessions_par_etat": {
             "additionalProperties": {
               "type": "integer"
@@ -2167,6 +2659,39 @@
             "title": "Arret Urgence",
             "type": "boolean"
           },
+          "cloture_etat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RECETTE_FINALE",
+                  "TAG_A_CHOISIR",
+                  "EN_ESSAI",
+                  "EN_ITERATION",
+                  "CLOTUREE",
+                  "ITEREE",
+                  "REMPLACEE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
+            "title": "Cloture Etat"
+          },
+          "cloture_question": {
+            "default": false,
+            "description": "La livraison attend une réponse du porteur.",
+            "title": "Cloture Question",
+            "type": "boolean"
+          },
+          "cloture_refusee": {
+            "default": false,
+            "description": "La vérification finale de cette livraison a refusé le produit.",
+            "title": "Cloture Refusee",
+            "type": "boolean"
+          },
           "cree_le": {
             "format": "date-time",
             "title": "Cree Le",
@@ -2201,6 +2726,12 @@
           },
           "pause": {
             "title": "Pause",
+            "type": "boolean"
+          },
+          "plan_execute": {
+            "default": false,
+            "description": "Toutes les sessions du plan sont fusionnées ou abandonnées : il n'y a plus rien à lancer.",
+            "title": "Plan Execute",
             "type": "boolean"
           }
         },
@@ -2259,6 +2790,136 @@
           "limite"
         ],
         "title": "QuotaSaisi",
+        "type": "object"
+      },
+      "RapportLivraisonLu": {
+        "properties": {
+          "abandonnees": {
+            "title": "Abandonnees",
+            "type": "integer"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "cout_eur": {
+            "title": "Cout Eur",
+            "type": "string"
+          },
+          "couts": {
+            "items": {
+              "$ref": "#/components/schemas/CoutLivraisonLu"
+            },
+            "title": "Couts",
+            "type": "array"
+          },
+          "livrees": {
+            "title": "Livrees",
+            "type": "integer"
+          },
+          "non_verifies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Non Verifies",
+            "type": "array"
+          },
+          "plan_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Version"
+          },
+          "recette": {
+            "$ref": "#/components/schemas/RecetteFinaleLue"
+          },
+          "reserves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reserves",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLivreeLue"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "specification": {
+            "title": "Specification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "plan_version",
+          "specification",
+          "livrees",
+          "abandonnees",
+          "cout_eur",
+          "recette",
+          "sessions",
+          "couts",
+          "reserves",
+          "non_verifies"
+        ],
+        "title": "RapportLivraisonLu",
+        "type": "object"
+      },
+      "RecetteFinaleLue": {
+        "properties": {
+          "independante": {
+            "title": "Independante",
+            "type": "boolean"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "motif_absence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif Absence"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "modele",
+          "independante",
+          "motif_absence"
+        ],
+        "title": "RecetteFinaleLue",
         "type": "object"
       },
       "Reglages-Input": {
@@ -2462,6 +3123,142 @@
           }
         },
         "title": "ReponseEscaladeEntree",
+        "type": "object"
+      },
+      "RetourEntree": {
+        "properties": {
+          "attendu": {
+            "default": "",
+            "description": "Ce qui doit se passer une fois le retour traité.",
+            "maxLength": 2000,
+            "title": "Attendu",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 5000,
+            "title": "Description",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "DEFAUT",
+              "AMELIORATION"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "pattern": "^T[1-9][0-9]{0,3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Point du guide de test où le défaut a été constaté.",
+            "title": "Point"
+          },
+          "titre": {
+            "maxLength": 200,
+            "minLength": 3,
+            "pattern": "\\S",
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nature",
+          "titre"
+        ],
+        "title": "RetourEntree",
+        "type": "object"
+      },
+      "RetourLu": {
+        "properties": {
+          "attendu": {
+            "title": "Attendu",
+            "type": "string"
+          },
+          "auteur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auteur"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "envoye_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : brouillon, encore modifiable.",
+            "title": "Envoye Le"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "DEFAUT",
+              "AMELIORATION"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "origine": {
+            "enum": [
+              "PORTEUR",
+              "RECETTE_FINALE"
+            ],
+            "title": "Origine",
+            "type": "string"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nature",
+          "origine",
+          "titre",
+          "description",
+          "attendu",
+          "point",
+          "auteur",
+          "envoye_le"
+        ],
+        "title": "RetourLu",
         "type": "object"
       },
       "Sante": {
@@ -2670,6 +3467,64 @@
           "passes"
         ],
         "title": "SessionDetail",
+        "type": "object"
+      },
+      "SessionLivreeLue": {
+        "properties": {
+          "cout_eur": {
+            "title": "Cout Eur",
+            "type": "string"
+          },
+          "criteres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Criteres",
+            "type": "array"
+          },
+          "etat": {
+            "title": "Etat",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "string"
+          },
+          "passes": {
+            "title": "Passes",
+            "type": "integer"
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr"
+          },
+          "recettes_refusees": {
+            "title": "Recettes Refusees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "numero",
+          "nom",
+          "etat",
+          "pr",
+          "passes",
+          "recettes_refusees",
+          "cout_eur",
+          "criteres"
+        ],
+        "title": "SessionLivreeLue",
         "type": "object"
       },
       "SessionLue": {
@@ -4323,6 +5178,361 @@
         "summary": "Arrêt d'urgence du projet",
         "tags": [
           "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/cloture": {
+      "get": {
+        "operationId": "lire_projets__projet_id__cloture_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClotureLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Livraison du projet",
+        "tags": [
+          "livraison"
+        ]
+      },
+      "post": {
+        "description": "Pour un projet dont le plan est exécuté : vérification finale, rapport et guide de test.\nCadence le fait d'elle-même à la fin d'un plan ; cette route sert aux projets terminés\navant cette version.",
+        "operationId": "preparer_projets__projet_id__cloture_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClotureDemarree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Préparer la livraison du projet",
+        "tags": [
+          "livraison"
+        ]
+      }
+    },
+    "/projets/{projet_id}/cloture/decision": {
+      "post": {
+        "description": "Répond à la question ouverte de la livraison, comme le ferait l'écran Escalades (mêmes\ndroits, même décision consignée). Ce qui serait refusé l'est tout de suite, avec la raison ;\n`ClotureWorkflow` recontrôle au moment d'agir.",
+        "operationId": "decider_projets__projet_id__cloture_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionCloture"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Décider : tag, retours ou validation",
+        "tags": [
+          "livraison"
+        ]
+      }
+    },
+    "/projets/{projet_id}/cloture/essais/{point}": {
+      "put": {
+        "operationId": "noter_essai_projets__projet_id__cloture_essais__point__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "point",
+            "required": true,
+            "schema": {
+              "title": "Point",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EssaiEntree"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Résultat d'un point du guide de test",
+        "tags": [
+          "livraison"
+        ]
+      }
+    },
+    "/projets/{projet_id}/cloture/retours": {
+      "post": {
+        "description": "Brouillon : rien n'est transmis avant l'envoi des retours.",
+        "operationId": "ajouter_retour_projets__projet_id__cloture_retours_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetourEntree"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetourLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ajouter un défaut ou une amélioration",
+        "tags": [
+          "livraison"
+        ]
+      }
+    },
+    "/projets/{projet_id}/cloture/retours/{retour_id}": {
+      "delete": {
+        "operationId": "supprimer_retour_projets__projet_id__cloture_retours__retour_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "retour_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Retour Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Supprimer un retour",
+        "tags": [
+          "livraison"
+        ]
+      },
+      "put": {
+        "operationId": "modifier_retour_projets__projet_id__cloture_retours__retour_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "retour_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Retour Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetourEntree"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetourLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modifier un retour",
+        "tags": [
+          "livraison"
         ]
       }
     },

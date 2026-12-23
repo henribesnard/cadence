@@ -22,6 +22,8 @@ from dataclasses import dataclass
 
 import yaml
 
+from cadence.domaine.planification import critere_testable
+
 ENTETE_EXIGENCE = re.compile(r"^##\s+(?P<code>E\d+)\s+[—-]\s+(?P<titre>.+?)\s*$")
 DEPEND_DE = re.compile(r"^Dépend de\s*:\s*(?P<liste>.+)$")
 CRITERE = re.compile(r"^Critère\s*:\s*(?P<texte>.+)$")
@@ -34,6 +36,32 @@ class Exigence:
     titre: str
     depend_de: tuple[str, ...]
     criteres: tuple[str, ...]
+
+
+RETOUR = re.compile(r"^##\s+Retour\s+\d+\s+[—-]\s+(?P<titre>.+?)\s*$")
+ATTENDU = re.compile(r"^- Attendu\s*:\s*(?P<texte>.+)$")
+
+
+def lire_retours(specification: Mapping[str, str], suivante: int) -> tuple[Exigence, ...]:
+    """Retours du porteur (`retours-NN.md`, session 29) : une exigence de plus par retour,
+    numérotée après celles du plan ; les retours plus anciens gardent leur numéro."""
+    exigences: list[Exigence] = []
+    for chemin, texte in sorted(specification.items()):
+        if re.search(r"(^|/)retours-\d+\.md$", chemin) is None:
+            continue
+        for bloc in re.split(r"(?m)^(?=## Retour )", texte)[1:]:
+            entete = RETOUR.match(bloc.splitlines()[0])
+            assert entete is not None  # noqa: S101 (bloc découpé sur ce titre)
+            attendus = [a["texte"] for ligne in bloc.splitlines() if (a := ATTENDU.match(ligne))]
+            exigences.append(
+                Exigence(
+                    f"E{suivante + len(exigences)}",
+                    entete["titre"],
+                    (),
+                    tuple(a for a in attendus if critere_testable(a) is None),
+                )
+            )
+    return tuple(exigences)
 
 
 def lire_exigences(specification: Mapping[str, str]) -> tuple[Exigence, ...]:
@@ -52,7 +80,8 @@ def lire_exigences(specification: Mapping[str, str]) -> tuple[Exigence, ...]:
                 courante["cr"].append(critere["texte"].strip())  # type: ignore[attr-defined]
         if courante is not None:
             exigences.append(_exigence(courante))
-    return tuple(exigences)
+    suivante = max((int(e.code[1:]) for e in exigences), default=0) + 1
+    return (*exigences, *lire_retours(specification, suivante))
 
 
 def _exigence(brut: dict[str, object]) -> Exigence:

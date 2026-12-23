@@ -427,6 +427,14 @@ class ActivitesGitHub:
                 )
                 bd.add(existante)
                 await bd.flush()
+            elif await bd.scalar(
+                select(Plan.id).where(Plan.specification_id == existante.id).limit(1)
+            ):
+                # Commit des retours du porteur (session 29) ou livraison répétée : cette
+                # version a déjà sa planification.
+                return BilanLivraison(
+                    "ignoree", f"spécification v{existante.version} déjà planifiée"
+                )
             version = existante.version
             etats_plans = list(
                 await bd.scalars(

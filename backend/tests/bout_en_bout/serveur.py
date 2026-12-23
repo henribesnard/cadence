@@ -27,7 +27,10 @@ from cadence.persistance.modeles import Utilisateur
 BASE = "cadence_e2e_parcours"
 LOGIN_NAVIGATEUR = "navigateur-porteur"
 SCENARIO = Scenario(
-    {("03", TypePasse.DEVELOPPEMENT, 1): Comportement.BLOQUE},
+    {
+        ("03", TypePasse.DEVELOPPEMENT, 1): Comportement.BLOQUE,
+        ("", TypePasse.RECETTE_FINALE, 1): Comportement.REFUSEE,
+    },
     etats_en_cours=3,
 )
 

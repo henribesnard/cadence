@@ -23,6 +23,7 @@ Un plan est déjà approuvé et en cours d'exécution : `sessions/` sur `main` l
 
 - Sessions fusionnées ou abandonnées, à garder **identiques** (fichier de session et de recette inchangés, jamais retirés) : {{ sessions_finales | join(", ") if sessions_finales else "aucune" }}. Si la nouvelle spécification change ce qu'elles ont livré, ajoute une **nouvelle** session (nouveau numéro) qui fait l'évolution.
 - Sessions non finales, que tu peux modifier, ou abandonner en supprimant leurs deux fichiers : {{ sessions_en_cours | join(", ") if sessions_en_cours else "aucune" }}. Ne modifie une session que si la nouvelle spécification change son périmètre : chaque session modifiée en cours de travail est mise en attente jusqu'à la validation du plan.
+- Les fichiers `retours-NN.md` du dossier de la spécification sont les retours du porteur sur une livraison (défauts et améliorations). Le numéro le plus élevé est le plus récent : **chacun de ses retours est couvert par une nouvelle session**, dont les critères reprennent l'attendu et exigent un test qui reproduit le défaut. Les précédents sont déjà traités par des sessions du plan ; n'y reviens pas.
 - Une session ajoutée prend un numéro libre ; ne réutilise jamais le numéro d'une session existante pour autre chose.
 {% if etape == "critique" %}- Ta critique porte sur ce qui change dans la spécification et sur ses conséquences pour le plan en vigueur.
 {% endif %}

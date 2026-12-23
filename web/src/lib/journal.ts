@@ -88,6 +88,10 @@ export const TYPES_API_PAR_CATEGORIE: Record<CategorieJournal, readonly string[]
     "humain.reglages.*",
     "specification.*",
     "humain.specification.*",
+    "cloture.*",
+    "humain.livraison.*",
+    "tag.*",
+    "retours.*",
   ],
 };
 

@@ -88,6 +88,23 @@ export const TYPES_TEMPS_REEL = [
   "plan.approbation_refusee",
   "plan.sessions_en_attente",
   "plan.modification_transmise",
+  // Livraison (session 29) : vérification finale, tag, essais, retours et validation.
+  "projet.cloture",
+  "cloture.ouverte",
+  "cloture.recette_relancee",
+  "cloture.rapport_etabli",
+  "cloture.en_attente",
+  "cloture.iteration",
+  "cloture.iteree",
+  "cloture.remplacee",
+  "tag.pose",
+  "tag.refuse",
+  "retours.envoyes",
+  "humain.livraison.preparee",
+  "humain.livraison.essai",
+  "humain.livraison.retour_ajoute",
+  "humain.livraison.retour_modifie",
+  "humain.livraison.retour_supprime",
   // Choix du modèle d'une passe (session 21) : liste et fiche des sessions (R8).
   "modele.choisi",
   "modele.aucun_candidat",
@@ -114,10 +131,19 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     projet,
   ];
   const reglages: Invalidation = { queryKey: cles.reglages(projetId) };
+  const livraison: Invalidation = { queryKey: cles.livraison(projetId) };
+  if (
+    /^(cloture|livraison|tag|retours)\./.test(sujet) ||
+    sujet === "projet.termine" ||
+    sujet === "projet.cloture"
+  ) {
+    // La situation du projet change aussi : barre supérieure, accueil et liste des projets.
+    return [livraison, projet, { queryKey: cles.projets, exact: true }];
+  }
   if (sujet === "session.modele_impose") return [...plan, reglages];
   if (sujet.startsWith("session.")) return plan;
   // Une passe peut être celle du planificateur : le plan courant les publie aussi (R9).
-  if (sujet.startsWith("passe.")) return [...plan, { queryKey: cles.plan(projetId) }];
+  if (sujet.startsWith("passe.")) return [...plan, { queryKey: cles.plan(projetId) }, livraison];
   if (sujet.startsWith("acces.")) return [reglages];
   if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
     return [
@@ -125,6 +151,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
       { queryKey: ["escalades"] },
       { queryKey: cles.sessions(projetId) },
       projet,
+      livraison,
     ];
   }
   if (sujet.startsWith("jalon.")) {

@@ -49,12 +49,14 @@ from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessio
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
 from cadence.pilotage.activites_budget import ActivitesBudget
+from cadence.pilotage.activites_cloture import ActivitesCloture
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.bonjour import BonjourWorkflow
+from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.github import (
     ActivitesGitHub,
@@ -74,6 +76,7 @@ WORKFLOWS: Sequence[type] = (
     SessionWorkflow,
     PasseWorkflow,
     PlanificationWorkflow,
+    ClotureWorkflow,
     EscaladeWorkflow,
     RecapitulatifWorkflow,
     LivraisonGitHubWorkflow,
@@ -136,6 +139,7 @@ def activites_du_pilotage(
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou, parametres.secrets).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
+        *ActivitesCloture(fabrique, depots, verrou, parametres.secrets).toutes(),
         *ActivitesAgent(
             adaptateurs,
             (controles or ParametresControles()).artefact_junit,

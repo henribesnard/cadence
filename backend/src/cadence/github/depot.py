@@ -47,6 +47,26 @@ class Depot(Protocol):
         """CI de `main` : verte, rouge, en cours ou absente (RG-12)."""
         ...
 
+    async def tete_main(self) -> str:
+        """Commit en tête de `main`."""
+        ...
+
+    async def ci_commit(self, sha: str) -> LectureCI:
+        """CI d'un commit de `main`, lue comme celle de `main` : un commit de suivi sans CI
+        renvoie à son parent (session 29)."""
+        ...
+
+    async def tags(self) -> dict[str, str]:
+        """Tags du dépôt et commit de chacun (tag annoté déréférencé)."""
+        ...
+
+    async def creer_tag(self, nom: str, sha: str) -> str:
+        """Pose un tag léger s'il n'existe pas ; rend le commit que porte réellement le tag.
+
+        Un tag existant n'est jamais déplacé ni supprimé : l'appelant compare le commit rendu.
+        Lève `TagRefuse` si le dépôt refuse définitivement."""
+        ...
+
     async def publier_non_verifies(
         self, branche: str, passe_id: uuid.UUID, elements: tuple[str, ...]
     ) -> tuple[str, ...]:

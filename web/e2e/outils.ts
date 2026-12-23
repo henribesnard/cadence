@@ -32,6 +32,15 @@ export const ECRANS = [
     chemin: "/plan/approbation?scenario=extreme",
     titre: "Critique et approbation du plan",
   },
+  { id: "15-vue-ensemble-plan-execute", chemin: "/?scenario=essais", titre: "Carnet de notes" },
+  { id: "16-livraison-a-preparer", chemin: "/livraison?scenario=termine", titre: "Livraison" },
+  { id: "17-livraison-version", chemin: "/livraison?scenario=version", titre: "Livraison" },
+  { id: "18-livraison-essais", chemin: "/livraison?scenario=essais", titre: "Livraison" },
+  { id: "19-livraison-iteration", chemin: "/livraison?scenario=iteration", titre: "Livraison" },
+  { id: "20-livraison-cloturee", chemin: "/livraison?scenario=cloture", titre: "Livraison" },
+  { id: "21-livraison-refusee", chemin: "/livraison?scenario=refusee", titre: "Livraison" },
+  { id: "22-livraison-correction", chemin: "/livraison?scenario=correction", titre: "Livraison" },
+  { id: "23-livraison-interrompue", chemin: "/livraison?scenario=echec", titre: "Livraison" },
 ] as const;
 
 export function url(chemin: string, parametres = "latence=0"): string {

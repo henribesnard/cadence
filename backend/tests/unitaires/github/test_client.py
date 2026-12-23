@@ -31,7 +31,7 @@ from cadence.github.client import (
     rulesets,
     verdict_sur_dernier_commit_de_code,
 )
-from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee
+from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee, TagRefuse
 from cadence.github.journal import consigner_ligne
 
 B = "session/03-module"
@@ -714,3 +714,58 @@ async def test_dossier_de_main(banc: Banc) -> None:
         "sessions/01-socle.md",
         "sessions/02-notes.md",
     )
+
+
+# --- Tags (session 29) --------------------------------------------------------------------
+
+
+async def test_tag_cree_une_seule_fois_jamais_deplace(banc: Banc) -> None:
+    livre = banc.serveur.refs["main"]
+    assert await banc.depot.creer_tag("v1.0.0", livre) == livre
+    suivant = banc.serveur.pousser("main", {"src/a.py": "a"})
+    # Rejouée, l'activité retrouve le tag ; `main` a avancé, le tag ne bouge pas.
+    assert await banc.depot.creer_tag("v1.0.0", livre) == livre
+    assert await banc.depot.creer_tag("v1.0.0", suivant) == livre
+    assert await banc.depot.tags() == banc.serveur.tags == {"v1.0.0": livre}
+
+
+async def test_tag_annote_du_porteur_lu_par_son_commit(banc: Banc) -> None:
+    livre = banc.serveur.refs["main"]
+    banc.serveur.tags["v1.0.0"] = livre
+    banc.serveur.tags_annotes["v1.0.0"] = "f" * 40
+    assert await banc.depot.creer_tag("v1.0.0", livre) == livre
+
+
+async def test_tag_reponse_perdue_apres_la_creation(
+    banc: Banc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le tag apparaît entre la lecture et la création : GitHub répond 422, le tag est relu."""
+    livre = banc.serveur.refs["main"]
+    lire, lectures = banc.depot._commit_du_tag, 0
+
+    async def lire_en_retard(nom: str) -> str | None:
+        nonlocal lectures
+        lectures += 1
+        if lectures == 1:
+            banc.serveur.tags[nom] = livre
+            return None
+        return await lire(nom)
+
+    monkeypatch.setattr(banc.depot, "_commit_du_tag", lire_en_retard)
+    assert await banc.depot.creer_tag("v1.0.0", livre) == livre
+    assert lectures == 2
+
+
+async def test_tag_refuse_par_github_dit_quoi_verifier(banc: Banc) -> None:
+    banc.serveur.refus_tag = (403, {})
+    with pytest.raises(TagRefuse, match="Contents : Read and write"):
+        await banc.depot.creer_tag("v1.0.0", banc.serveur.refs["main"])
+    assert banc.serveur.tags == {}
+
+
+async def test_ci_du_commit_livre_et_non_de_la_tete(banc: Banc) -> None:
+    livre = banc.serveur.refs["main"]
+    banc.serveur.poser_check(livre, "tests")
+    banc.serveur.poser_check(banc.serveur.pousser("main", {"src/a.py": "a"}), "tests", "failure")
+    assert (await banc.depot.ci_commit(livre)).verte
+    assert (await banc.depot.ci_main()).etat is EtatCI.ROUGE

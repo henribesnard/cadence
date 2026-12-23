@@ -18,10 +18,12 @@ from cadence.prompts.gabarits import (
     ContexteEscalade,
     ContextePlanification,
     ContexteRappel,
+    ContexteRecetteFinale,
     ContexteSession,
     DecisionPrompt,
     Gabarit,
     RisquePrompt,
+    SessionLivreePrompt,
     SessionPrompt,
     rendre,
     version,
@@ -50,6 +52,20 @@ CONTEXTES = {
     Gabarit.RECETTE: CONTEXTE_SESSION,
     Gabarit.CORRECTION: CONTEXTE_SESSION,
     Gabarit.MISE_A_JOUR: CONTEXTE_SESSION,
+    Gabarit.RECETTE_FINALE: ContexteRecetteFinale(
+        projet_nom="Jouet",
+        depot="exemple/jouet",
+        commit="a" * 40,
+        sessions=(
+            SessionLivreePrompt(
+                numero="07",
+                nom="Exporter les notes",
+                fichier="sessions/07-export.md",
+                criteres=("`exporter` renvoie 0",),
+            ),
+        ),
+        retours=("Exporter sur le carnet détruit les notes",),
+    ),
     Gabarit.SYNTHESE_ESCALADE: ContexteEscalade(
         projet_nom="Jouet",
         categorie="SECRET_OU_ACCES",
@@ -121,6 +137,7 @@ def test_rendu_complet_et_propre(gabarit: Gabarit) -> None:
         (Gabarit.RECETTE, "recette"),
         (Gabarit.CORRECTION, "correction"),
         (Gabarit.MISE_A_JOUR, "mise_a_jour"),
+        (Gabarit.RECETTE_FINALE, "recette_finale"),
         (Gabarit.RAPPEL_COMPTE_RENDU, "recette"),
     ],
 )

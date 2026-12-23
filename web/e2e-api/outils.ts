@@ -63,20 +63,44 @@ export function cote_serveur_en_fond(...argumentsCommande: string[]): Promise<st
 
 async function apiRepond(): Promise<boolean> {
   try {
-    return (await fetch(`http://127.0.0.1:${PORT_API}/sante`)).ok;
+    // Connexion neuve et bornée : une connexion gardée ouverte dirait l'état d'avant.
+    const reponse = await fetch(`http://127.0.0.1:${PORT_API}/sante`, {
+      headers: { connection: "close" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    return reponse.ok;
   } catch {
     return false;
   }
 }
 
-/** Arrête le processus de l'API de test (la base et les données restent en place). */
-export async function couperApi(): Promise<void> {
+/** L'arrêt est demandé à chaque processus de l'API de test ; `false` : il n'en reste aucun. */
+function arreterProcessus(): boolean {
   try {
     execFileSync("pkill", ["-f", `serveur_e2e servir --port ${PORT_API}`]);
+    return true;
   } catch {
-    // Déjà arrêtée.
+    return false;
   }
-  await expect.poll(apiRepond, { timeout: 15_000 }).toBe(false);
+}
+
+/**
+ * Arrête l'API de test (la base et les données restent en place). La demande est répétée tant
+ * que l'API n'est pas restée muette deux fois de suite : sur une machine chargée, un processus encore en train de démarrer échappe
+ * à un signal unique et ouvre le port juste après.
+ */
+export async function couperApi(): Promise<void> {
+  let silences = 0;
+  await expect
+    .poll(
+      async () => {
+        const repondait = arreterProcessus() && (await apiRepond());
+        silences = repondait ? 0 : silences + 1;
+        return silences >= 2;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
 }
 
 /** Avant un test : l'API répond (relancée si un test précédent l'a laissée arrêtée). */

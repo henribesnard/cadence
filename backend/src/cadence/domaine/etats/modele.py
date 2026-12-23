@@ -26,7 +26,8 @@ class TypePasse(StrEnum):
     """Types de passe (`spec` § 3.3, table `passe`).
 
     `PLANIFICATION` (session 22) est une passe de projet, sans session : elle n'apparaît
-    jamais dans la machine à états d'une session (`TYPES_PASSE_SESSION`).
+    jamais dans la machine à états d'une session (`TYPES_PASSE_SESSION`). De même
+    `RECETTE_FINALE` (session 29) : recette du produit entier sur `main`, en lecture seule.
     """
 
     PLANIFICATION = "PLANIFICATION"
@@ -34,10 +35,11 @@ class TypePasse(StrEnum):
     RECETTE = "RECETTE"
     CORRECTION = "CORRECTION"
     MISE_A_JOUR = "MISE_A_JOUR"
+    RECETTE_FINALE = "RECETTE_FINALE"
 
 
 TYPES_PASSE_SESSION: tuple[TypePasse, ...] = tuple(
-    t for t in TypePasse if t is not TypePasse.PLANIFICATION
+    t for t in TypePasse if t not in (TypePasse.PLANIFICATION, TypePasse.RECETTE_FINALE)
 )
 """Types de passe d'une session (machine à états, `spec` § 2.2)."""
 

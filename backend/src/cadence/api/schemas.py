@@ -47,6 +47,21 @@ CategorieEscalade = Literal[
     "LIVRAISON",
     "TECHNIQUE",
 ]
+EtatCloture = Literal[
+    "RECETTE_FINALE",
+    "TAG_A_CHOISIR",
+    "EN_ESSAI",
+    "EN_ITERATION",
+    "CLOTUREE",
+    "ITEREE",
+    "REMPLACEE",
+]
+ChoixCloture = Literal[
+    "TAG", "RETOURS", "ACTUALISER", "VALIDER", "RELANCER_RECETTE", "SANS_RECETTE"
+]
+NatureRetour = Literal["DEFAUT", "AMELIORATION"]
+OrigineRetour = Literal["PORTEUR", "RECETTE_FINALE"]
+ResultatEssai = Literal["CONFORME", "DEFAUT", "NON_TESTE"]
 Role = Literal["ADMIN", "RELECTEUR"]
 
 # Copies des valeurs de `persistance.modeles` (vérifiées par tests/unitaires/api).
@@ -81,6 +96,20 @@ class ProjetLu(Lecture):
     pause: bool
     arret_urgence: bool
     cree_le: datetime
+    plan_execute: bool = Field(
+        default=False,
+        description="Toutes les sessions du plan sont fusionnées ou abandonnées : il n'y a plus "
+        "rien à lancer.",
+    )
+    cloture_etat: EtatCloture | None = Field(
+        default=None, description="Où en est la dernière livraison ; `null` si aucune (session 29)."
+    )
+    cloture_question: bool = Field(
+        default=False, description="La livraison attend une réponse du porteur."
+    )
+    cloture_refusee: bool = Field(
+        default=False, description="La vérification finale de cette livraison a refusé le produit."
+    )
 
 
 class SpecificationLue(Lecture):
@@ -394,6 +423,133 @@ class PasseLue(Lecture):
     )
     abonnement: bool = Field(
         default=False, description="L'accès de la passe est un abonnement, pas une clé d'API."
+    )
+
+
+# --- Livraison (session 29) -------------------------------------------------------------------
+
+
+class RetourEntree(BaseModel):
+    nature: NatureRetour
+    titre: Annotated[str, Field(min_length=3, max_length=200, pattern=r"\S")]
+    description: Annotated[str, Field(max_length=5000)] = ""
+    attendu: Annotated[str, Field(max_length=2000)] = Field(
+        default="", description="Ce qui doit se passer une fois le retour traité."
+    )
+    point: Annotated[str, Field(pattern=r"^T[1-9][0-9]{0,3}$")] | None = Field(
+        default=None, description="Point du guide de test où le défaut a été constaté."
+    )
+
+
+class RetourLu(Lecture):
+    id: uuid.UUID
+    nature: NatureRetour
+    origine: OrigineRetour
+    titre: str
+    description: str
+    attendu: str
+    point: str | None
+    auteur: str | None
+    envoye_le: datetime | None = Field(description="`null` : brouillon, encore modifiable.")
+
+
+class PointGuideLu(BaseModel):
+    code: str
+    fonctionnalite: str
+    attendu: str
+    sessions: list[str]
+    preparation: str | None
+    actions: list[str]
+    commandes: list[str]
+    des_criteres: bool = Field(
+        description="Tiré des critères du plan : la vérification finale n'a pas décrit ce point."
+    )
+
+
+class RecetteFinaleLue(BaseModel):
+    verdict: str | None
+    modele: str | None
+    independante: bool
+    motif_absence: str | None
+
+
+class SessionLivreeLue(BaseModel):
+    numero: str
+    nom: str
+    etat: str
+    pr: int | None
+    passes: int
+    recettes_refusees: int
+    cout_eur: Decimal
+    criteres: list[str]
+
+
+class CoutLivraisonLu(BaseModel):
+    fournisseur: str
+    cout_eur: Decimal
+    consommation: str
+
+
+class RapportLivraisonLu(BaseModel):
+    commit: str
+    plan_version: int | None
+    specification: str
+    livrees: int
+    abandonnees: int
+    cout_eur: Decimal
+    recette: RecetteFinaleLue
+    sessions: list[SessionLivreeLue]
+    couts: list[CoutLivraisonLu]
+    reserves: list[str]
+    non_verifies: list[str]
+
+
+class LivraisonResumee(Lecture):
+    numero: int
+    etat: EtatCloture
+    commit_sha: str
+    tag: str | None
+    cree_le: datetime
+    terminee_le: datetime | None
+
+
+class LivraisonLue(LivraisonResumee):
+    """Livraison en cours : ce que montre l'écran « Livraison »."""
+
+    tag_propose: str | None
+    tag_pose_le: datetime | None
+    tag_pose_par: str | None
+    message: str | None = Field(description="Dernier refus ou incident à montrer au porteur.")
+    escalade_id: uuid.UUID | None = Field(
+        description="Question ouverte ; `null` si Cadence n'attend rien du porteur."
+    )
+    valide_par: str | None
+    rapport: RapportLivraisonLu | None
+    guide: list[PointGuideLu]
+    essais: dict[str, ResultatEssai]
+    retours: list[RetourLu]
+
+
+class ClotureLue(BaseModel):
+    ouvrable: bool = Field(description="La livraison peut être préparée maintenant.")
+    motif: str | None = Field(description="Pourquoi elle ne peut pas l'être.")
+    courante: LivraisonLue | None
+    precedentes: list[LivraisonResumee]
+    passes: list[PasseLue] = Field(description="Vérifications finales de la livraison courante.")
+
+
+class ClotureDemarree(BaseModel):
+    demarree: bool = Field(description="`false` : une livraison est déjà en préparation.")
+
+
+class EssaiEntree(BaseModel):
+    resultat: ResultatEssai
+
+
+class DecisionCloture(BaseModel):
+    choix: ChoixCloture
+    tag: Annotated[str, Field(min_length=1, max_length=100)] | None = Field(
+        default=None, description="Nom du tag, avec le choix `TAG` ; sinon le nom proposé."
     )
 
 

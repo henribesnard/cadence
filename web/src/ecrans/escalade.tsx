@@ -1,5 +1,13 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Ban, CircleCheck, FileText, Hourglass } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  CircleCheck,
+  FileText,
+  Hourglass,
+  PackageCheck,
+} from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
@@ -204,6 +212,20 @@ export function EcranEscalade() {
           </p>
         ) : (
           <>
+            {escalade.categorie === "LIVRAISON" ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/50 bg-primary/5 p-3 text-sm">
+                <p className="min-w-0 flex-1 basis-60">
+                  Le guide de test, vos retours et cette décision sont réunis dans l'écran «
+                  Livraison ».
+                </p>
+                <Button asChild size="sm">
+                  <Link to="/livraison">
+                    <PackageCheck aria-hidden="true" />
+                    Ouvrir la livraison
+                  </Link>
+                </Button>
+              </div>
+            ) : null}
             <FormulaireReponse
               escalade={escalade}
               enCours={repondre.isPending}

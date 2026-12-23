@@ -38,10 +38,13 @@ from cadence.api.schemas import (
 )
 from cadence.domaine.budgets import Acces as AccesDomaine
 from cadence.domaine.budgets import BudgetInvalide, PlafondsProjet, verifier_saisie
+from cadence.domaine.cloture import plan_execute
+from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.domaine.plan import trouver_cycles
 from cadence.persistance.modeles import (
     Acces,
+    Cloture,
     Cout,
     Dependance,
     Escalade,
@@ -102,6 +105,44 @@ async def consigner(
     )
 
 
+async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) -> list[ProjetLu]:
+    """Projets avec leur avancement : plan entièrement exécuté, dernière livraison."""
+    org, ids = ctx.organisation_id, [p.id for p in projets]
+    etats: dict[uuid.UUID, list[Etat]] = {}
+    for projet_id, etat in await bd.execute(
+        select(Session.projet_id, Session.etat)
+        .where(Session.organisation_id == org, Session.projet_id.in_(ids))
+        .distinct()
+    ):
+        etats.setdefault(projet_id, []).append(Etat(etat))
+    clotures = {
+        projet_id: {
+            "cloture_etat": etat,
+            "cloture_question": escalade_id is not None,
+            "cloture_refusee": verdict == "REFUSEE",
+        }
+        for projet_id, etat, escalade_id, verdict in await bd.execute(
+            select(
+                Cloture.projet_id,
+                Cloture.etat,
+                Cloture.escalade_id,
+                Cloture.rapport["recette"]["verdict"].as_string(),
+            )
+            .where(Cloture.organisation_id == org, Cloture.projet_id.in_(ids))
+            .order_by(Cloture.numero)
+        )
+    }
+    return [
+        ProjetLu.model_validate(p).model_copy(
+            update={
+                "plan_execute": plan_execute(etats.get(p.id, [])),
+                **clotures.get(p.id, {}),
+            }
+        )
+        for p in projets
+    ]
+
+
 async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDetail:
     org = ctx.organisation_id
     lignes = await bd.execute(
@@ -124,7 +165,7 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     )
     specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
-        **ProjetLu.model_validate(projet).model_dump(),
+        **(await projets_lus(bd, ctx, [projet]))[0].model_dump(),
         niveau_inferieur=(
             NiveauInferieurAccepte(
                 le=projet.niveau_inferieur_accepte_le, par=projet.niveau_inferieur_accepte_par
@@ -143,9 +184,8 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
 
 @routeur.get("/projets", summary="Projets de l'organisation")
 async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
-    return [
-        ProjetLu.model_validate(p) for p in await ProjetRepository(bd, ctx.organisation_id).lister()
-    ]
+    projets = await ProjetRepository(bd, ctx.organisation_id).lister()
+    return await projets_lus(bd, ctx, list(projets))
 
 
 @routeur.post("/projets", status_code=201, summary="Créer un projet")
@@ -284,6 +324,8 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
                         select(Passe).where(
                             Passe.organisation_id == ctx.organisation_id,
                             Passe.plan_id == plan.id,
+                            # Les recettes finales du même plan sont à l'écran Livraison.
+                            Passe.type == TypePasse.PLANIFICATION.value,
                         )
                     )
                 ),

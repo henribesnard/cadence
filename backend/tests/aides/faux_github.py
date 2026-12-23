@@ -138,6 +138,12 @@ class FauxGitHub:
         self.jetons_emis: list[str] = []
         self.commits: dict[str, FauxCommit] = {}
         self.refs: dict[str, str] = {}
+        self.tags: dict[str, str] = {}
+        """Tags (nom → commit) ; un tag annoté passe par `tags_annotes`."""
+        self.tags_annotes: dict[str, str] = {}
+        """Tag annoté : nom → empreinte de l'objet tag."""
+        self.refus_tag: tuple[int, dict[str, str]] | None = None
+        """Code et en-têtes du refus opposé à la création d'un tag."""
         self.prs: dict[int, FaussePR] = {}
         self.issues: dict[int, FausseIssue] = {}
         self.labels: dict[str, str] = {}
@@ -350,6 +356,9 @@ class FauxGitHub:
         return [
             (r"/git/ref/heads/(.+)", "GET", self._get_ref),
             (r"/git/refs", "POST", self._post_ref),
+            (r"/git/ref/tags/(.+)", "GET", self._get_tag),
+            (r"/git/tags/(.+)", "GET", self._get_objet_tag),
+            (r"/tags", "GET", self._list_tags),
             (r"/compare/([^.]+)\.\.\.(.+)", "GET", self._compare),
             (r"/pulls", "GET", self._list_prs),
             (r"/pulls/(\d+)", "GET", self._get_pr),
@@ -470,11 +479,46 @@ class FauxGitHub:
         return 200, {"ref": f"refs/heads/{branche}", "object": {"sha": self.refs[branche]}}
 
     async def _post_ref(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
+        if str(corps["ref"]).startswith("refs/tags/"):
+            return self._creer_tag(str(corps["ref"]).removeprefix("refs/tags/"), str(corps["sha"]))
         branche = str(corps["ref"]).removeprefix("refs/heads/")
         if branche in self.refs:
             raise Refus(422, "Reference already exists")
         self.refs[branche] = str(corps["sha"])
         return 201, {"ref": corps["ref"], "object": {"sha": corps["sha"]}}
+
+    def _creer_tag(self, nom: str, sha: str) -> tuple[int, Any]:
+        if self.refus_tag is not None:
+            code, entetes = self.refus_tag
+            raise Refus(code, "Resource not accessible by integration", entetes)
+        if nom in self.tags:
+            raise Refus(422, "Reference already exists")
+        if sha not in self.commits:
+            raise Refus(422, "Object does not exist")
+        self.tags[nom] = sha
+        return 201, {"ref": f"refs/tags/{nom}", "object": {"type": "commit", "sha": sha}}
+
+    async def _get_tag(self, _c: str, _b: Any, _p: Any, nom: str) -> tuple[int, Any]:
+        if nom not in self.tags:
+            raise Refus(404, "Not Found")
+        annote = self.tags_annotes.get(nom)
+        objet = (
+            {"type": "tag", "sha": annote}
+            if annote is not None
+            else {"type": "commit", "sha": self.tags[nom]}
+        )
+        return 200, {"ref": f"refs/tags/{nom}", "object": objet}
+
+    async def _get_objet_tag(self, _c: str, _b: Any, _p: Any, sha: str) -> tuple[int, Any]:
+        nom = next((n for n, s in self.tags_annotes.items() if s == sha), None)
+        if nom is None:
+            raise Refus(404, "Not Found")
+        return 200, {"tag": nom, "sha": sha, "object": {"type": "commit", "sha": self.tags[nom]}}
+
+    async def _list_tags(self, _c: str, _b: Any, params: dict[str, str]) -> tuple[int, Any]:
+        return 200, self._page(
+            [{"name": n, "commit": {"sha": s}} for n, s in self.tags.items()], params
+        )
 
     async def _compare(self, _c: str, _b: Any, _p: Any, base: str, tete: str) -> tuple[int, Any]:
         sha_base = self.refs.get(base, base)

@@ -4,7 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
-import type { EtatEscalade, FiltresJournal, Notifications, SaisieProjet } from "./types";
+import type {
+  ChoixLivraison,
+  EtatEscalade,
+  FiltresJournal,
+  Notifications,
+  SaisieProjet,
+} from "./types";
 
 export const cles = {
   projets: ["projets"] as const,
@@ -26,6 +32,7 @@ export const cles = {
   indicateurs: (id: string) => ["projets", id, "indicateurs"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
   plan: (id: string) => ["projets", id, "plan"] as const,
+  livraison: (id: string) => ["projets", id, "livraison"] as const,
   notifications: ["moi", "notifications"] as const,
 };
 
@@ -292,6 +299,51 @@ export function useRepondreEscalade() {
     // montrer l'état réel publié par le serveur.
     onError: async (_erreur, variables) => {
       await client.invalidateQueries({ queryKey: cles.escalade(variables.id) });
+    },
+  });
+}
+
+/** Livraison du projet (session 29) : tag, guide de test, retours, rapport. */
+export function useLivraison() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.livraison(projetId),
+    queryFn: () => api.lireLivraison(projetId),
+    enabled: projetId !== "",
+  });
+}
+
+/** Action de l'écran Livraison ; l'état affiché est toujours relu du serveur ensuite. */
+export function useActionLivraison<A = void, R = unknown>(
+  action: (projetId: string, arguments_: A) => Promise<R>,
+) {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (arguments_: A) => action(projetId, arguments_),
+    // Refus compris : l'écran montre alors l'état réel (décision déjà prise, livraison close).
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: cles.livraison(projetId) }),
+        client.invalidateQueries({ queryKey: cles.projet(projetId), exact: true }),
+        client.invalidateQueries({ queryKey: cles.projets, exact: true }),
+      ]),
+  });
+}
+
+/** Clé de la réponse à une question de livraison : une seule à la fois. */
+export const DECISION_LIVRAISON = ["decision-livraison"] as const;
+
+export function useDeciderLivraison() {
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationKey: DECISION_LIVRAISON,
+    mutationFn: ({ choix, tag }: { choix: ChoixLivraison; tag?: string; question: string }) =>
+      api.deciderLivraison(projetId, choix, tag),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: ["projets"] });
+      await client.invalidateQueries({ queryKey: ["escalades"] });
     },
   });
 }

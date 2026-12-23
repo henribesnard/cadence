@@ -34,6 +34,7 @@ from cadence.api.pilote import Pilote, PiloteTemporal
 from cadence.api.routes import (
     administration,
     authentification,
+    cloture,
     escalades,
     journal,
     projets,
@@ -180,6 +181,7 @@ def creer_application(
         systeme,
         authentification,
         projets,
+        cloture,
         reglages,
         sessions,
         escalades,

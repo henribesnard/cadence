@@ -193,9 +193,11 @@ class ActivitesSelection:
             role=role_de(demande.type_passe),
             complexite=complexite,
             # La planification n'est pas une passe de session (`DemandeChoix.type_passe`).
-            type_passe=(
-                None if demande.type_passe is TypePasse.PLANIFICATION else demande.type_passe
-            ),
+            type_passe={
+                TypePasse.PLANIFICATION: None,
+                # Estimée comme une recette de session : même travail, mêmes modèles.
+                TypePasse.RECETTE_FINALE: TypePasse.RECETTE,
+            }.get(demande.type_passe, demande.type_passe),
             recettes_refusees=contexte_session.recettes_refusees,
             echecs_consecutifs=contexte_session.echecs_consecutifs,
             impose=impose,

@@ -196,7 +196,14 @@ class AdaptateurVibe(AdaptateurCliAbonnement):
     nom = NOM
     profil = PROFIL
     capacites = Capacites(
-        roles=frozenset({TypePasse.DEVELOPPEMENT, TypePasse.CORRECTION, TypePasse.RECETTE}),
+        roles=frozenset(
+            {
+                TypePasse.DEVELOPPEMENT,
+                TypePasse.CORRECTION,
+                TypePasse.RECETTE,
+                TypePasse.RECETTE_FINALE,
+            }
+        ),
         langages=frozenset({"python", "javascript", "typescript"}),
         execution_locale=True,
         mesure_cout=False,

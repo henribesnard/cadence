@@ -6,6 +6,7 @@ import {
   GitPullRequestArrow,
   LoaderCircle,
   Network,
+  PackageCheck,
   RefreshCw,
   TriangleExclamationPoint,
   Wrench,
@@ -31,6 +32,7 @@ const ICONES_TYPE: Record<TypePasse, typeof Code> = {
   RECETTE: ClipboardCheck,
   CORRECTION: Wrench,
   MISE_A_JOUR: RefreshCw,
+  RECETTE_FINALE: PackageCheck,
 };
 
 function ResultatPasse({ passe }: { passe: Passe }) {

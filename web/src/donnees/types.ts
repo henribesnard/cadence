@@ -32,7 +32,7 @@ export type EtatProjet =
 export type MarcheProjet = "EN_COURS" | "EN_PAUSE" | "ARRETE";
 
 export type TypePasse =
-  "PLANIFICATION" | "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR";
+  "PLANIFICATION" | "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR" | "RECETTE_FINALE";
 export type EtatPasse = "EN_COURS" | "TERMINEE" | "ECHEC";
 export type ValeurVerdict = "VALIDEE" | "VALIDEE_AVEC_RESERVES" | "REFUSEE";
 export type Gravite = "BLOQUANT" | "MINEUR";
@@ -69,6 +69,14 @@ export interface Projet {
   niveau_inferieur?: NiveauInferieur | null;
   /** Dernière spécification déclarée ; `null` : aucune ; absente : inconnue (liste). */
   specification?: SpecificationDeclaree | null;
+  /** Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer (session 29). */
+  plan_execute: boolean;
+  /** Où en est la dernière livraison ; `null` si aucune. */
+  cloture_etat: EtatLivraison | null;
+  /** La livraison attend une réponse du porteur. */
+  cloture_question: boolean;
+  /** La vérification finale de cette livraison a refusé le produit. */
+  cloture_refusee: boolean;
 }
 
 /** Décision « Accepter un modèle de niveau inférieur pour tout le projet » (révocable). */
@@ -469,5 +477,111 @@ export interface PlanCourant {
   /** Différentiel avec le plan en vigueur ; `null` pour un premier plan (session 23). */
   differentiel: DifferentielPlan | null;
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
+  passes: Passe[];
+}
+
+// --- Livraison d'un projet terminé (session 29) ---------------------------------------
+
+export type EtatLivraison =
+  | "RECETTE_FINALE"
+  | "TAG_A_CHOISIR"
+  | "EN_ESSAI"
+  | "EN_ITERATION"
+  | "CLOTUREE"
+  | "ITEREE"
+  | "REMPLACEE";
+
+export type ChoixLivraison =
+  "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+
+export type NatureRetour = "DEFAUT" | "AMELIORATION";
+export type ResultatEssai = "CONFORME" | "DEFAUT" | "NON_TESTE";
+
+/** Un point du guide de test : une fonctionnalité livrée et comment la constater. */
+export interface PointGuide {
+  code: string;
+  fonctionnalite: string;
+  attendu: string;
+  sessions: string[];
+  preparation: string | null;
+  actions: string[];
+  commandes: string[];
+  /** Tiré des critères du plan : la vérification finale n'a pas décrit ce point. */
+  des_criteres: boolean;
+}
+
+export interface SaisieRetour {
+  nature: NatureRetour;
+  titre: string;
+  description: string;
+  attendu: string;
+  point: string | null;
+}
+
+export interface Retour extends SaisieRetour {
+  id: string;
+  origine: "PORTEUR" | "RECETTE_FINALE";
+  /** `null` : brouillon, encore modifiable. */
+  envoye_le: string | null;
+}
+
+export interface SessionLivree {
+  numero: string;
+  nom: string;
+  etat: string;
+  pr: number | null;
+  passes: number;
+  recettes_refusees: number;
+  cout_eur: number;
+  criteres: string[];
+}
+
+export interface RapportLivraison {
+  livrees: number;
+  abandonnees: number;
+  cout_eur: number;
+  specification: string;
+  recette: {
+    verdict: ValeurVerdict | null;
+    modele: string | null;
+    independante: boolean;
+    motif_absence: string | null;
+  };
+  sessions: SessionLivree[];
+  couts: { fournisseur: string; cout_eur: number; consommation: string }[];
+  reserves: string[];
+  non_verifies: string[];
+}
+
+export interface LivraisonResumee {
+  numero: number;
+  etat: EtatLivraison;
+  commit_sha: string;
+  tag: string | null;
+  cree_le: string;
+  terminee_le: string | null;
+}
+
+export interface Livraison extends LivraisonResumee {
+  tag_propose: string | null;
+  tag_pose_le: string | null;
+  tag_pose_par: string | null;
+  /** Dernier refus ou incident à montrer au porteur. */
+  message: string | null;
+  /** Question ouverte ; `null` si Cadence n'attend rien du porteur. */
+  escalade_id: string | null;
+  valide_par: string | null;
+  rapport: RapportLivraison | null;
+  guide: PointGuide[];
+  essais: Record<string, ResultatEssai>;
+  retours: Retour[];
+}
+
+export interface LivraisonProjet {
+  /** La livraison peut être préparée maintenant ; sinon `motif` dit pourquoi. */
+  ouvrable: boolean;
+  motif: string | null;
+  courante: Livraison | null;
+  precedentes: LivraisonResumee[];
   passes: Passe[];
 }

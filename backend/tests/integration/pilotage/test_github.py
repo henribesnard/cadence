@@ -392,6 +392,38 @@ async def test_poussee_de_la_specification_planifie_avec_le_catalogue(banc: Banc
     assert entree.reglages.heure_recapitulatif == time(7, 45)
 
 
+async def test_poussee_d_une_version_deja_planifiee(banc: BancGitHub) -> None:
+    """Session 29 : le commit des retours est planifié par la livraison ; son webhook arrive
+    ensuite et n'ouvre pas un second plan. Revenir à l'ancien texte est un autre commit."""
+    async with banc.fabrique() as bd, bd.begin():
+        projet = await bd.get(Projet, banc.projet_id)
+        assert projet is not None
+        organisation = projet.organisation_id
+        retours = Specification(
+            organisation_id=organisation,
+            projet_id=projet.id,
+            version=1,
+            commit_sha="d" * 40,
+            chemin="spec/",
+        )
+        bd.add(retours)
+        await bd.flush()
+        await ProjetRepository(bd, organisation).ajouter_plan(
+            Plan(projet_id=projet.id, version=1, etat="PROPOSE", specification_id=retours.id)
+        )
+    async with banc.worker():
+        temoin = await banc.client.start_workflow(
+            TemoinPlanification.run, id=id_planification(banc.projet_id), task_queue=banc.file
+        )
+        await banc.livrer("push", poussee_main("d" * 40, "spec/retours-01.md"), "r-1")
+        assert await banc.bilan("r-1") == BilanLivraison(
+            "ignoree", "spécification v1 déjà planifiée"
+        )
+        await banc.livrer("push", poussee_main("e" * 40, "spec/retours-01.md"), "r-2")
+        assert (await banc.bilan("r-2")).effet == "planification"
+        assert await temoin.query("specifications", result_type=list[int]) == [2]
+
+
 async def test_poussee_sans_liste_de_fichiers_compare_la_specification(
     banc: BancGitHub,
 ) -> None:

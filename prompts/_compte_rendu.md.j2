@@ -1,7 +1,7 @@
 {#- Format du compte rendu structuré (spec § 3.5). `type_passe` est fourni par le gabarit appelant. -#}
 ## Compte rendu structuré (obligatoire)
 
-Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces deux marqueurs, et publie le même bloc en commentaire de la PR :
+Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces deux marqueurs, {% if type_passe == "recette_finale" %}sans rien publier ailleurs{% else %}et publie le même bloc en commentaire de la PR{% endif %} :
 
 <!-- orchestrateur:compte-rendu -->
 ```json
@@ -13,16 +13,21 @@ Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces 
   ],
   "non_verifie": [],
   "besoins_humains": [],
-{% if type_passe == "recette" %}
+{% if type_passe in ("recette", "recette_finale") %}
   "essais": [
     {"essai": "ce que tu as essayé hors checklist", "resultat": "ce qui s'est passé", "risque": null}
   ],
   "defauts": [],
   "verdict": "VALIDÉE",
+{% if type_passe == "recette_finale" %}
+  "guide": [
+    {"fonctionnalite": "ce que l'utilisateur peut faire", "sessions": ["01"], "preparation": null, "actions": ["ce qu'il fait, étape par étape"], "commandes": ["commande exacte"], "attendu": "ce qu'il doit constater"}
+  ],
+{% endif %}
 {% elif type_passe != "planification" %}
   "risques": [],
 {% endif %}
-  "commits": ["0123abc"]
+  "commits": [{% if type_passe != "recette_finale" %}"0123abc"{% endif %}]
 }
 ```
 <!-- /orchestrateur:compte-rendu -->
@@ -34,7 +39,7 @@ Règles du bloc :
 - `criteres` : un objet par {{ "critère de la réparation (`REP1` à `REP3`)" if session is defined and session.reparation else "critère d'acceptation" }}, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).
 - `non_verifie` : liste de textes, ce qui n'a pas pu être vérifié à la source ou par un test.
 - `besoins_humains` : objets avec `categorie` (`"DECISION_PRODUIT"`, `"SECRET_OU_ACCES"`, `"CHOIX_TECHNIQUE"`, `"SECURITE"` ou `"TECHNIQUE"`), `question`, `options` (2 à 4 textes, chacun avec sa conséquence) et `recommandation`.
-{% if type_passe == "recette" %}
+{% if type_passe in ("recette", "recette_finale") %}
 - `essais` : tes essais hors checklist, avec tes mots : `essai`, `resultat`, et `risque`, le code du risque éprouvé (`"N1"`…) ou `null`.
 - `defauts` : objets avec `titre`, `etapes`, `attendu`, `obtenu` et `gravite` (`"bloquant"`, `"majeur"` ou `"mineur"`).
 - `verdict` : `"VALIDÉE"` (tout est atteint, aucun défaut), `"VALIDÉE AVEC RÉSERVES"` (aucun critère bloquant en échec ni défaut bloquant, réserves listées en défauts) ou `"REFUSÉE"` (au moins un critère bloquant en échec ou un défaut bloquant). Une recette `bloquée` ne rend pas de verdict.
@@ -44,5 +49,10 @@ Règles du bloc :
 - `risques` : liste de textes, les limites et les risques que tu connais dans ce que tu livres (perte de données possible, cas non géré, choix fragile). Ils sont transmis au recetteur, qui les éprouvera ; en déclarer ne fait pas rejeter ta passe, en taire un qui se confirme coûte une correction.
 {% endif %}
 {% endif %}
+{% if type_passe == "recette_finale" %}
+- `guide` : un objet par point, avec `fonctionnalite`, `sessions` (numéros des sessions qui l'ont livrée), `preparation` (texte ou `null`), `actions` (liste de textes), `commandes` (liste de commandes, vide s'il n'y en a pas) et `attendu`.
+- `commits` : liste vide, cette passe ne pousse rien.
+{% else %}
 - `commits` : identifiants des commits poussés pendant la passe (7 à 40 caractères hexadécimaux).
+{% endif %}
 - Aucun autre champ. Un bloc absent ou invalide fait échouer la passe.

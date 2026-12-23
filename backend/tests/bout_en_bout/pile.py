@@ -70,6 +70,7 @@ from cadence.pilotage.activites_escalade import ParametresCourriel
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
     CATALOGUE_ORGANISATION,
+    EntreeCloture,
     EntreePlanification,
     EntreeProjet,
     Reglages,
@@ -175,6 +176,14 @@ class PiloteBoutEnBout(PiloteTemporal):
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         assert entree.adaptateur == CATALOGUE_ORGANISATION  # contrat de l'API
         return await super().demarrer_projet(
+            dataclasses.replace(
+                entree, reglages=REGLAGES_BOUT_EN_BOUT, adaptateur=ADAPTATEUR_SIMULE
+            )
+        )
+
+    async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
+        assert entree.adaptateur == CATALOGUE_ORGANISATION  # contrat de l'API
+        return await super().demarrer_cloture(
             dataclasses.replace(
                 entree, reglages=REGLAGES_BOUT_EN_BOUT, adaptateur=ADAPTATEUR_SIMULE
             )

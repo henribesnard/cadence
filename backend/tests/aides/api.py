@@ -30,6 +30,7 @@ from cadence.pilotage.github import Accuse
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
+    EntreeCloture,
     EntreePlanification,
     EntreeProjet,
     PlanApprouveResultat,
@@ -94,6 +95,17 @@ class FauxPilote:
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         self.appels.append(("demarrage", entree))
         return True
+
+    refus_tag: str | None = None
+    """Motif de refus rendu par la prochaine vérification d'un nom de tag."""
+
+    async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
+        self.appels.append(("cloture", entree))
+        return True
+
+    async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
+        self.appels.append(("verification_tag", projet_id, nom))
+        return self.refus_tag
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         self.appels.append(("livraison", entetes.get("x-github-delivery"), corps))
