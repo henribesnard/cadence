@@ -186,10 +186,10 @@ def test_libelles() -> None:
         "plafond mensuel du projet (2026-12)",
         "plafond mensuel de l'accès « mistral-studio » (2026-12)",
         "quota « requetes » de l'abonnement « vibe » (2026-12)",
-        "quota « requetes » de l'abonnement « vibe » (5 h glissante(s))",
+        "quota « requetes » de l'abonnement « vibe » (5 h glissantes)",
     ]
     semaine = Enveloppe(Perimetre.QUOTA, D(1), D(0), "glissante", "r", "v", Fenetre.SEMAINE, 2)
-    assert semaine.libelle.endswith("(2 semaine(s) glissante(s))")
+    assert semaine.libelle.endswith("(2 semaines glissantes)")
 
 
 def test_plafond_nul_atteint_d_emblee() -> None:

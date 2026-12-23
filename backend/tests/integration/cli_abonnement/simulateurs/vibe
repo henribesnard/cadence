@@ -71,11 +71,16 @@ if scenario == "quota":
              {"message": f"API error occurred: Status {statut}. Body: rate limited",
               "code": "rate_limit"})
 statut = appeler("/v1/chat/completions")
+if statut == 401:
+    exporter("config_error", 1, 0, 0.0, {"message": "Invalid API key.", "code": "invalid_api_key"})
 if statut != 200:
     exporter("infrastructure_failure", 2, 0, 0.0, {"message": f"Status {statut}", "code": None})
 if scenario == "delai":
     time.sleep(float(options["--time-limit"]))
     exporter("deadline", 3, 50, 0.002)
+if os.environ.get("CADENCE_ESSAI") == "1":
+    print(json.dumps([{"role": "assistant", "content": [{"type": "text", "text": "OK"}]}]))
+    exporter("finished", 0, 8542, 0.0)
 subprocess.run(["git", "commit", "--quiet", "--allow-empty", "-m", "Passe simulée"], check=True)
 subprocess.run(["git", "push", "--quiet", "origin", "HEAD"], check=True)
 messages = [{"role": "user", "content": [{"type": "text", "text": "ordre"}]},

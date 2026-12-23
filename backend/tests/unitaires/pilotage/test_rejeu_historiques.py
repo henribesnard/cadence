@@ -29,6 +29,10 @@ l'une prise pendant l'attente, l'autre fusionnée après une réponse tardive. `
 la même attente au-delà de `delai_alerte_fusion`, signalée puis relue (B4 de la recette n° 3 de
 #42), seule, après la réponse du porteur et après un abandon. `reprise_apres_reponse` : session
 menée à la fusion après « Faux positif vérifié ».
+
+`quota/` : code d'avant la session 30 (`aides.historiques_quota`) ; un projet et une session qui
+attendent, tour de garde après tour de garde, qu'un accès par abonnement se libère : c'est l'état
+du projet réel du porteur à la mise à jour.
 """
 
 from pathlib import Path
@@ -78,6 +82,8 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("projet_termine/session_01.json", "session-01"),
         ("projet_termine/passe_01_1.json", "passe-01-1"),
         ("projet_termine/escalade_validation.json", "escalade-validation"),
+        ("quota/projet.json", "projet"),
+        ("quota/session_en_attente.json", "session"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

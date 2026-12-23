@@ -39,6 +39,20 @@
       },
       "AccesCreation": {
         "properties": {
+          "arret_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "100",
+            "title": "Arret Pct"
+          },
           "fournisseur": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
             "title": "Fournisseur",
@@ -114,6 +128,11 @@
       "AccesLu": {
         "description": "Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée\net le résultat de son dernier test.",
         "properties": {
+          "arret_pct": {
+            "description": "Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.",
+            "title": "Arret Pct",
+            "type": "string"
+          },
           "cle_enregistree": {
             "default": false,
             "title": "Cle Enregistree",
@@ -166,7 +185,8 @@
                   "VALIDE",
                   "INVALIDE",
                   "NON_TESTABLE",
-                  "INJOIGNABLE"
+                  "INJOIGNABLE",
+                  "QUOTA_EPUISE"
                 ],
                 "type": "string"
               },
@@ -175,6 +195,17 @@
               }
             ],
             "title": "Verification"
+          },
+          "verification_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Detail"
           },
           "verifie_le": {
             "anyOf": [
@@ -196,13 +227,29 @@
           "type_acces",
           "modeles",
           "plafond_mensuel_eur",
+          "arret_pct",
           "quotas"
         ],
         "title": "AccesLu",
         "type": "object"
       },
       "AccesModification": {
+        "description": "Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.",
         "properties": {
+          "arret_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "100",
+            "title": "Arret Pct"
+          },
           "plafond_mensuel_eur": {
             "anyOf": [
               {
@@ -217,11 +264,17 @@
               }
             ],
             "title": "Plafond Mensuel Eur"
+          },
+          "quotas": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/QuotaSaisi"
+            },
+            "maxItems": 10,
+            "title": "Quotas",
+            "type": "array"
           }
         },
-        "required": [
-          "plafond_mensuel_eur"
-        ],
         "title": "AccesModification",
         "type": "object"
       },
@@ -300,6 +353,45 @@
           "exclu"
         ],
         "title": "AgentModification",
+        "type": "object"
+      },
+      "ArretLu": {
+        "description": "L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.",
+        "properties": {
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "motif": {
+            "title": "Motif",
+            "type": "string"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reprise"
+          }
+        },
+        "required": [
+          "modele",
+          "motif",
+          "reprise"
+        ],
+        "title": "ArretLu",
         "type": "object"
       },
       "AuditLu": {
@@ -613,6 +705,128 @@
         "title": "Code2FA",
         "type": "object"
       },
+      "ConsommationAcces": {
+        "properties": {
+          "acces_id": {
+            "format": "uuid",
+            "title": "Acces Id",
+            "type": "string"
+          },
+          "arrets": {
+            "items": {
+              "$ref": "#/components/schemas/ArretLu"
+            },
+            "title": "Arrets",
+            "type": "array"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "jauges": {
+            "items": {
+              "$ref": "#/components/schemas/JaugeLue"
+            },
+            "title": "Jauges",
+            "type": "array"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "par_modele": {
+            "items": {
+              "$ref": "#/components/schemas/ConsommationModele"
+            },
+            "title": "Par Modele",
+            "type": "array"
+          },
+          "publies": {
+            "items": {
+              "$ref": "#/components/schemas/ForfaitPublie"
+            },
+            "title": "Publies",
+            "type": "array"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acces_id",
+          "nom",
+          "fournisseur",
+          "type_acces",
+          "jauges",
+          "publies",
+          "arrets",
+          "par_modele"
+        ],
+        "title": "ConsommationAcces",
+        "type": "object"
+      },
+      "ConsommationModele": {
+        "description": "Suivi d'un modèle de l'accès sur le mois en cours.",
+        "properties": {
+          "appels": {
+            "title": "Appels",
+            "type": "integer"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : dépenses antérieures sans modèle connu.",
+            "title": "Modele"
+          },
+          "montant_eur": {
+            "title": "Montant Eur",
+            "type": "string"
+          },
+          "non_mesures": {
+            "title": "Non Mesures",
+            "type": "integer"
+          },
+          "quantite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantite"
+          },
+          "unite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unite"
+          }
+        },
+        "required": [
+          "modele",
+          "appels",
+          "montant_eur",
+          "quantite",
+          "unite",
+          "non_mesures"
+        ],
+        "title": "ConsommationModele",
+        "type": "object"
+      },
       "CoutLivraisonLu": {
         "properties": {
           "consommation": {
@@ -897,6 +1111,67 @@
         "title": "EscaladeLue",
         "type": "object"
       },
+      "EssaiAccesLu": {
+        "description": "Test volontaire d'un accès par abonnement (session 30).",
+        "properties": {
+          "etat": {
+            "enum": [
+              "AUCUN",
+              "EN_COURS",
+              "TERMINE",
+              "SANS_REPONSE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "resultat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VALIDE",
+                  "INVALIDE",
+                  "NON_TESTABLE",
+                  "INJOIGNABLE",
+                  "QUOTA_EPUISE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultat"
+          },
+          "verifie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifie Le"
+          }
+        },
+        "required": [
+          "etat"
+        ],
+        "title": "EssaiAccesLu",
+        "type": "object"
+      },
       "EssaiEntree": {
         "properties": {
           "resultat": {
@@ -913,6 +1188,35 @@
           "resultat"
         ],
         "title": "EssaiEntree",
+        "type": "object"
+      },
+      "EtalonSaisi": {
+        "description": "« À cet instant, mon fournisseur affichait ce pourcentage. »",
+        "properties": {
+          "instant": {
+            "format": "date-time",
+            "title": "Instant",
+            "type": "string"
+          },
+          "taux": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Taux"
+          }
+        },
+        "required": [
+          "taux",
+          "instant"
+        ],
+        "title": "EtalonSaisi",
         "type": "object"
       },
       "EtatConnexion": {
@@ -1091,6 +1395,66 @@
         "title": "EvenementLu",
         "type": "object"
       },
+      "ForfaitPublie": {
+        "description": "Pourcentage publié par le fournisseur, sans limite réglée : pour information.",
+        "properties": {
+          "famille": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Famille"
+          },
+          "fenetre": {
+            "enum": [
+              "HEURE",
+              "SEMAINE",
+              "MOIS"
+            ],
+            "title": "Fenetre",
+            "type": "string"
+          },
+          "nb": {
+            "title": "Nb",
+            "type": "integer"
+          },
+          "reinitialisation": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reinitialisation"
+          },
+          "releve_le": {
+            "format": "date-time",
+            "title": "Releve Le",
+            "type": "string"
+          },
+          "taux": {
+            "title": "Taux",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fenetre",
+          "nb",
+          "taux",
+          "releve_le",
+          "reinitialisation",
+          "famille"
+        ],
+        "title": "ForfaitPublie",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1231,6 +1595,161 @@
           "leve_le"
         ],
         "title": "JalonLu",
+        "type": "object"
+      },
+      "JaugeLue": {
+        "description": "Une limite d'un accès et ce qui y est consommé sur sa période en cours.",
+        "properties": {
+          "allocation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Forfait : allocation servant à l'estimation.",
+            "title": "Allocation"
+          },
+          "ancree": {
+            "title": "Ancree",
+            "type": "boolean"
+          },
+          "arret": {
+            "description": "Seuil d'arrêt, en pourcentage de la limite.",
+            "title": "Arret",
+            "type": "string"
+          },
+          "atteinte": {
+            "title": "Atteinte",
+            "type": "boolean"
+          },
+          "cle": {
+            "title": "Cle",
+            "type": "string"
+          },
+          "consomme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : non mesuré, jamais 0.",
+            "title": "Consomme"
+          },
+          "fenetre": {
+            "enum": [
+              "HEURE",
+              "SEMAINE",
+              "MOIS"
+            ],
+            "title": "Fenetre",
+            "type": "string"
+          },
+          "limite": {
+            "title": "Limite",
+            "type": "string"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "nb": {
+            "title": "Nb",
+            "type": "integer"
+          },
+          "non_mesurees": {
+            "description": "Passes de la période dont la consommation manque.",
+            "title": "Non Mesurees",
+            "type": "integer"
+          },
+          "quantite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Forfait : quantité mesurée sur la période.",
+            "title": "Quantite"
+          },
+          "reinitialisation": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reinitialisation"
+          },
+          "seuil": {
+            "description": "Seuil d'arrêt, dans l'unité de la jauge.",
+            "title": "Seuil",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "MESURE",
+              "ESTIME",
+              "PUBLIE",
+              "NON_MESURE"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "unite": {
+            "description": "`EUR`, `%` (part du forfait) ou unité rapportée par la CLI.",
+            "title": "Unite",
+            "type": "string"
+          },
+          "unite_quantite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unite Quantite"
+          }
+        },
+        "required": [
+          "cle",
+          "unite",
+          "consomme",
+          "limite",
+          "arret",
+          "seuil",
+          "source",
+          "non_mesurees",
+          "fenetre",
+          "nb",
+          "ancree",
+          "modele",
+          "atteinte",
+          "reinitialisation",
+          "quantite",
+          "allocation",
+          "unite_quantite"
+        ],
+        "title": "JaugeLue",
         "type": "object"
       },
       "LivraisonLue": {
@@ -2748,7 +3267,46 @@
         "type": "object"
       },
       "QuotaSaisi": {
+        "description": "Une limite d'un accès sur une fenêtre (session 30, ADR 0011 § 10).",
         "properties": {
+          "ancre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date et heure locales (fuseau du porteur) d'un renouvellement connu.",
+            "title": "Ancre"
+          },
+          "arret": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "100",
+            "description": "Seuil d'arrêt, en pourcentage de la limite.",
+            "title": "Arret"
+          },
+          "etalon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EtalonSaisi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fenetre": {
             "default": "MOIS",
             "enum": [
@@ -2767,9 +3325,37 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
+            "description": "Quantité à ne pas dépasser ; `FORFAIT` : allocation déclarée, facultative.",
             "title": "Limite"
+          },
+          "mode": {
+            "default": "QUANTITE",
+            "description": "`QUANTITE` : dans l'unité rapportée (ou `EUR` pour une clé d'API) ; `FORFAIT` : pourcentage du forfait d'un abonnement.",
+            "enum": [
+              "QUANTITE",
+              "FORFAIT"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limite propre à un modèle de l'accès ; `null` : tout l'accès.",
+            "title": "Modele"
           },
           "nb": {
             "default": 1,
@@ -2779,16 +3365,12 @@
             "type": "integer"
           },
           "unite": {
+            "default": "",
             "maxLength": 30,
-            "minLength": 1,
             "title": "Unite",
             "type": "string"
           }
         },
-        "required": [
-          "unite",
-          "limite"
-        ],
         "title": "QuotaSaisi",
         "type": "object"
       },
@@ -3949,7 +4531,8 @@
               "VALIDE",
               "INVALIDE",
               "NON_TESTABLE",
-              "INJOIGNABLE"
+              "INJOIGNABLE",
+              "QUOTA_EPUISE"
             ],
             "title": "Resultat",
             "type": "string"
@@ -4963,7 +5546,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Plafond mensuel d'un accès",
+        "summary": "Limites et seuil d'arrêt d'un accès",
         "tags": [
           "projets"
         ]
@@ -5132,6 +5715,111 @@
           }
         },
         "summary": "Tester la validité de la clé d'un accès auprès de son fournisseur",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}/essai": {
+      "get": {
+        "operationId": "lire_essai_projets__projet_id__acces__acces_id__essai_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EssaiAccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Où en est le test d'un abonnement",
+        "tags": [
+          "réglages"
+        ]
+      },
+      "post": {
+        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`.",
+        "operationId": "essayer_acces_projets__projet_id__acces__acces_id__essai_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EssaiAccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tester un abonnement par un appel minimal de sa CLI officielle",
         "tags": [
           "réglages"
         ]
@@ -5533,6 +6221,53 @@
         "summary": "Modifier un retour",
         "tags": [
           "livraison"
+        ]
+      }
+    },
+    "/projets/{projet_id}/consommation": {
+      "get": {
+        "operationId": "lire_consommation_projets__projet_id__consommation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConsommationAcces"
+                  },
+                  "title": "Response Lire Consommation Projets  Projet Id  Consommation Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Jauges, arrêts et suivi par modèle de chaque accès",
+        "tags": [
+          "consommation"
         ]
       }
     },

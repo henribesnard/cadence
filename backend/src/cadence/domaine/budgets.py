@@ -510,13 +510,14 @@ class Enveloppe:
 
 
 def _duree(enveloppe: Enveloppe) -> str:
+    nb, s = enveloppe.nb, "s" if enveloppe.nb > 1 else ""
     match enveloppe.fenetre:
         case Fenetre.HEURE:
-            return f"{enveloppe.nb} h glissante(s)"
+            return f"{nb} h glissante{s}"
         case Fenetre.SEMAINE if enveloppe.ancree:
-            return f"{enveloppe.nb} semaine(s) depuis le {enveloppe.periode}"
+            return f"{nb} semaine{s} depuis le {enveloppe.periode}"
         case Fenetre.SEMAINE:
-            return f"{enveloppe.nb} semaine(s) glissante(s)"
+            return f"{nb} semaine{s} glissante{s}"
         case _:
             return enveloppe.periode
 
@@ -924,6 +925,51 @@ def releves_sans_limite(
             (nom, fenetre, nb) == (r.acces, r.fenetre, r.nb) and r.vise(modele)
             for nom, fenetre, nb, modele in suivis
         )
+    )
+
+
+@dataclass(frozen=True)
+class SuiviModele:
+    """Consommation d'un modèle d'un accès sur une période, dans une unité."""
+
+    modele: str | None
+    appels: int
+    montant_eur: Decimal
+    quantite: Decimal | None
+    """`None` : aucune consommation rapportée (non mesurée)."""
+    unite: str | None
+    non_mesures: int
+
+
+def suivi_par_modele(
+    depenses: Iterable[Depense], acces: str, depuis: datetime
+) -> tuple[SuiviModele, ...]:
+    """Suivi par modèle à l'intérieur d'un accès, avec ou sans limite réglée. Des unités
+    différentes ne s'additionnent pas ; un appel sans quantité rejoint l'unité du modèle."""
+    groupes: dict[tuple[str | None, str | None], list[Depense]] = {}
+    unites: dict[str | None, str | None] = {}
+    siennes = sorted(
+        (d for d in depenses if d.acces == acces and d.instant >= depuis), key=lambda d: d.instant
+    )
+    for d in siennes:
+        if d.quantite is not None and d.unite:
+            unites[d.modele] = d.unite
+    for d in siennes:
+        unite = d.unite if d.quantite is not None else unites.get(d.modele)
+        groupes.setdefault((d.modele, unite), []).append(d)
+    return tuple(
+        SuiviModele(
+            modele,
+            len(groupe),
+            _somme(groupe),
+            sum(mesurees, Decimal(0)) if mesurees else None,
+            unite,
+            len(groupe) - len(mesurees),
+        )
+        for (modele, unite), groupe in sorted(
+            groupes.items(), key=lambda g: (g[0][0] or "~", g[0][1] or "")
+        )
+        for mesurees in ([d.quantite for d in groupe if d.quantite is not None],)
     )
 
 

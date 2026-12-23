@@ -226,3 +226,25 @@ class MesureCoutCourant(Protocol):
     """
 
     async def cout_courant(self, poignee: PoigneePasse) -> Decimal: ...
+
+
+class IssueEssai(StrEnum):
+    """Ce que dit l'essai d'un accès par abonnement."""
+
+    VALIDE = "VALIDE"
+    INVALIDE = "INVALIDE"
+    QUOTA_EPUISE = "QUOTA_EPUISE"
+    INJOIGNABLE = "INJOIGNABLE"
+    NON_TESTABLE = "NON_TESTABLE"
+
+
+@dataclass(frozen=True)
+class ResultatEssai:
+    """Issue d'un essai : jamais le texte brut d'une erreur, qui pourrait citer la clé."""
+
+    issue: IssueEssai
+    message: str
+    quantite: Decimal | None = None
+    unite: str | None = None
+    quota: QuotaEpuise | None = None
+    releves: tuple[RelevePublie, ...] = ()

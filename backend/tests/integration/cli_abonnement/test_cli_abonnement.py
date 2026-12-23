@@ -17,12 +17,18 @@ from typing import Any
 
 import docker
 import pytest
+from pydantic import SecretStr
 
 from aides.cli_abonnement import IMAGE_CLAUDE, IMAGE_VIBE, JETONS, BancCli
-from cadence.adaptateurs.cli_abonnement import UNITE_COUT_CLI, AdaptateurCliAbonnement
+from cadence.adaptateurs.cli_abonnement import (
+    UNITE_COUT_CLI,
+    AdaptateurCliAbonnement,
+    JetonAbonnement,
+)
 from cadence.adaptateurs.compte_rendu import en_bloc, valider
-from cadence.adaptateurs.interface import EtatPasse, OrdreDePasse, ResultatPasse
+from cadence.adaptateurs.interface import EtatPasse, IssueEssai, OrdreDePasse, ResultatPasse
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse
+from cadence.domaine.fenetres import Fenetre
 from integration.moteur_neutre.conftest import client_docker  # noqa: F401
 
 COMPTE_RENDU = {
@@ -123,6 +129,33 @@ async def test_quota_epuise(banc_cli: BancCli, agent: str) -> None:
     assert resultat.motif_echec is not None
     assert resultat.motif_echec.startswith(f"quota de l'abonnement épuisé ({agent})")
     jamais_le_vrai_jeton(resultat)
+
+
+async def test_forfait_publie_lu_dans_le_flux(banc_cli: BancCli) -> None:
+    """Session 30 : le filtre de l'image garde le taux et l'heure publiés par la CLI."""
+    resultat, _, _ = await executer(banc_cli, "claude_code", "succes")
+    (releve,) = resultat.releves
+    assert (releve.fenetre, releve.nb, releve.taux) == (Fenetre.HEURE, 5, Decimal(80))
+    assert releve.reinitialisation is not None
+    resultat, _, _ = await executer(banc_cli, "claude_code", "quota")
+    assert resultat.quota_epuise is not None and resultat.quota_epuise.forfait
+    (epuise,) = resultat.releves
+    assert epuise.taux == 100 and resultat.quota_epuise.reprise == epuise.reinitialisation
+
+
+@pytest.mark.parametrize("agent", ["vibe", "claude_code"])
+async def test_essai_d_un_acces(banc_cli: BancCli, agent: str) -> None:
+    """DP-2 : un appel minimal, sans dépôt ; une clé refusée est distinguée d'une panne."""
+    a = adaptateur(banc_cli, agent, "aucun-depot")
+    essai_id = uuid.uuid4()
+    essai = await a.essayer(essai_id, None)
+    assert essai.issue is IssueEssai.VALIDE, essai
+    assert essai.quantite == (Decimal(8542) if agent == "vibe" else Decimal("0.0245"))
+    assert banc_cli.runner()._conteneur(essai_id) is None
+    a._jeton = JetonAbonnement(agent, SecretStr("jeton-refuse-par-le-serveur"))
+    refus = await a.essayer(uuid.uuid4(), None)
+    assert refus.issue is IssueEssai.INVALIDE, refus
+    assert "jeton-refuse" not in repr(refus)
 
 
 async def _environnement_sans_le_jeton(banc: BancCli, passe_id: uuid.UUID) -> bool:

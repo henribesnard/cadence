@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
+from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatEssai, ResultatPasse
 from cadence.controles.modele import BilanControles
 from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.changement_specification import Differentiel
@@ -1190,3 +1190,30 @@ class ChoixModele:
             ],
             "en_attente_budget": self.en_attente_budget,
         }
+
+
+# --- Essai d'un accès par abonnement (session 30) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreeEssaiAcces:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    acces_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class OrdreEssai:
+    entree: EntreeEssaiAcces
+    essai_id: uuid.UUID
+    """Nom du conteneur de l'essai (idempotence)."""
+
+
+@dataclass(frozen=True)
+class ClotureEssai:
+    entree: EntreeEssaiAcces
+    resultat: ResultatEssai
+    instant: datetime
+    cout_id: uuid.UUID
+    evenement_id: uuid.UUID
+    quota_evenement_id: uuid.UUID

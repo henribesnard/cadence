@@ -1,0 +1,139 @@
+"""Consommation par accès et par modèle (session 30, ADR 0011 § 10).
+
+Une seule source de calcul : les enveloppes du domaine, celles qui arrêtent les lancements.
+La Vue d'ensemble, l'écran Coûts et les Réglages montrent donc exactement ce que le pilotage
+applique.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter
+from sqlalchemy import select
+
+from cadence.api.contexte import BdDep, ConnecteDep, CtxDep
+from cadence.api.metriques import FUSEAU_BUDGET
+from cadence.api.routes.projets import projet_ou_404
+from cadence.api.routes.systeme import grille_tarifaire
+from cadence.api.schemas import (
+    ArretLu,
+    ConsommationAcces,
+    ConsommationModele,
+    ForfaitPublie,
+    JaugeLue,
+)
+from cadence.domaine.budgets import (
+    Enveloppe,
+    Perimetre,
+    SourceMesure,
+    arrets,
+    enveloppes,
+    releves_sans_limite,
+    suivi_par_modele,
+)
+from cadence.domaine.fenetres import Fenetre, bornes
+from cadence.persistance.modeles import Acces
+from cadence.pilotage.activites_budget import ActivitesBudget
+
+routeur = APIRouter(tags=["consommation"])
+
+
+def _jauge(e: Enveloppe) -> JaugeLue:
+    fenetre = e.fenetre or Fenetre.MOIS
+    return JaugeLue(
+        cle=e.cle,
+        unite=e.unite,
+        consomme=None if e.source is SourceMesure.NON_MESURE else e.consomme,
+        limite=e.limite,
+        arret=e.arret,
+        seuil=e.plafond,
+        source=e.source.value,
+        non_mesurees=e.non_mesurees,
+        fenetre=fenetre.value,
+        nb=e.nb,
+        ancree=e.ancree,
+        modele=e.cible,
+        atteinte=e.atteinte,
+        reinitialisation=e.reinitialisation,
+        quantite=e.quantite,
+        allocation=e.allocation,
+        unite_quantite=e.unite_quantite,
+    )
+
+
+@routeur.get(
+    "/projets/{projet_id}/consommation",
+    summary="Jauges, arrêts et suivi par modèle de chaque accès",
+)
+async def lire_consommation(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+) -> list[ConsommationAcces]:
+    await projet_ou_404(bd, ctx, projet_id)
+    lignes = list(
+        await bd.scalars(
+            select(Acces)
+            .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id)
+            .order_by(Acces.nom)
+        )
+    )
+    maintenant, fuseau = datetime.now(UTC), ZoneInfo(FUSEAU_BUDGET)
+    lecteur = ActivitesBudget(
+        ctx.fabrique, grille_tarifaire(ctx.configuration.grille_tarifaire), ctx.valeurs_secretes
+    )
+    donnees = await lecteur.lire(ctx.organisation_id, projet_id, maintenant)
+    liste = enveloppes(
+        donnees.plafonds,
+        donnees.depenses,
+        maintenant,
+        fuseau,
+        donnees.signalements,
+        donnees.releves,
+    )
+    arretes = arrets(liste)
+    publies = releves_sans_limite(donnees.plafonds, donnees.releves, maintenant)
+    mois = bornes(Fenetre.MOIS, 1, maintenant, fuseau).debut
+    par_id = {a.nom: a.id for a in lignes}
+    return [
+        ConsommationAcces(
+            acces_id=par_id[a.nom],
+            nom=a.nom,
+            fournisseur=a.fournisseur,
+            type_acces=a.type_acces.value,
+            jauges=[
+                _jauge(e)
+                for e in liste
+                if e.acces == a.nom and e.perimetre is not Perimetre.QUOTA_EPUISE
+            ],
+            publies=[
+                ForfaitPublie(
+                    fenetre=r.fenetre.value,
+                    nb=r.nb,
+                    taux=r.taux,
+                    releve_le=r.instant,
+                    reinitialisation=r.reinitialisation,
+                    famille=r.famille,
+                )
+                for r in publies
+                if r.acces == a.nom
+            ],
+            arrets=[
+                ArretLu(modele=x.cible, motif=x.enveloppe.libelle, reprise=x.reprise)
+                for x in arretes
+                if x.acces == a.nom
+            ],
+            par_modele=[
+                ConsommationModele(
+                    modele=s.modele,
+                    appels=s.appels,
+                    montant_eur=s.montant_eur,
+                    quantite=s.quantite,
+                    unite=s.unite,
+                    non_mesures=s.non_mesures,
+                )
+                for s in suivi_par_modele(donnees.depenses, a.nom, mois)
+            ],
+        )
+        for a in donnees.plafonds.acces
+        if a.nom in par_id
+    ]

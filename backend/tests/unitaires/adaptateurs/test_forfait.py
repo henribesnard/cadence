@@ -17,7 +17,6 @@ from pydantic import SecretStr
 from aides.faux_runner import FauxRunner, execution
 from cadence.adaptateurs.claude_code import AdaptateurClaudeCode, lire_claude, releves_claude
 from cadence.adaptateurs.cli_abonnement import (
-    IssueEssai,
     JetonAbonnement,
     Marqueurs,
     ParametresCli,
@@ -25,7 +24,7 @@ from cadence.adaptateurs.cli_abonnement import (
     lire_marqueurs,
 )
 from cadence.adaptateurs.conteneur import AccesDepot
-from cadence.adaptateurs.interface import RelevePublie
+from cadence.adaptateurs.interface import IssueEssai, RelevePublie
 from cadence.adaptateurs.reprise import reprise_annoncee
 from cadence.adaptateurs.vibe import AdaptateurVibe, lire_vibe
 from cadence.bac_a_sable.runner import ResultatExecution, Runner

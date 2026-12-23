@@ -389,7 +389,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Plafond mensuel d'un accès */
+    /** Limites et seuil d'arrêt d'un accès */
     patch: operations["modifier_acces_projets__projet_id__acces__acces_id__patch"];
     trace?: never;
   };
@@ -426,6 +426,29 @@ export interface paths {
     put?: never;
     /** Tester la validité de la clé d'un accès auprès de son fournisseur */
     post: operations["tester_cle_projets__projet_id__acces__acces_id__cle_tester_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces/{acces_id}/essai": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Où en est le test d'un abonnement */
+    get: operations["lire_essai_projets__projet_id__acces__acces_id__essai_get"];
+    put?: never;
+    /**
+     * Tester un abonnement par un appel minimal de sa CLI officielle
+     * @description Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
+     *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
+     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`.
+     */
+    post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -551,6 +574,23 @@ export interface paths {
     post?: never;
     /** Supprimer un retour */
     delete: operations["supprimer_retour_projets__projet_id__cloture_retours__retour_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/consommation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Jauges, arrêts et suivi par modèle de chaque accès */
+    get: operations["lire_consommation_projets__projet_id__consommation_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1036,6 +1076,11 @@ export interface components {
     };
     /** AccesCreation */
     AccesCreation: {
+      /**
+       * Arret Pct
+       * @default 100
+       */
+      arret_pct: number | string;
       /** Fournisseur */
       fournisseur: string;
       /**
@@ -1071,6 +1116,11 @@ export interface components {
      */
     AccesLu: {
       /**
+       * Arret Pct
+       * @description Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.
+       */
+      arret_pct: string;
+      /**
        * Cle Enregistree
        * @default false
        */
@@ -1093,14 +1143,30 @@ export interface components {
       /** Type Acces */
       type_acces: string;
       /** Verification */
-      verification?: ("VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE") | null;
+      verification?:
+        ("VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE") | null;
+      /** Verification Detail */
+      verification_detail?: string | null;
       /** Verifie Le */
       verifie_le?: string | null;
     };
-    /** AccesModification */
+    /**
+     * AccesModification
+     * @description Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.
+     */
     AccesModification: {
+      /**
+       * Arret Pct
+       * @default 100
+       */
+      arret_pct: number | string;
       /** Plafond Mensuel Eur */
-      plafond_mensuel_eur: number | string | null;
+      plafond_mensuel_eur?: number | string | null;
+      /**
+       * Quotas
+       * @default []
+       */
+      quotas: components["schemas"]["QuotaSaisi"][];
     };
     /** ActionTransmise */
     ActionTransmise: {
@@ -1131,6 +1197,18 @@ export interface components {
     AgentModification: {
       /** Exclu */
       exclu: boolean;
+    };
+    /**
+     * ArretLu
+     * @description L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.
+     */
+    ArretLu: {
+      /** Modele */
+      modele: string | null;
+      /** Motif */
+      motif: string;
+      /** Reprise */
+      reprise: string | null;
     };
     /** AuditLu */
     AuditLu: {
@@ -1261,6 +1339,49 @@ export interface components {
        */
       code: string;
     };
+    /** ConsommationAcces */
+    ConsommationAcces: {
+      /**
+       * Acces Id
+       * Format: uuid
+       */
+      acces_id: string;
+      /** Arrets */
+      arrets: components["schemas"]["ArretLu"][];
+      /** Fournisseur */
+      fournisseur: string;
+      /** Jauges */
+      jauges: components["schemas"]["JaugeLue"][];
+      /** Nom */
+      nom: string;
+      /** Par Modele */
+      par_modele: components["schemas"]["ConsommationModele"][];
+      /** Publies */
+      publies: components["schemas"]["ForfaitPublie"][];
+      /** Type Acces */
+      type_acces: string;
+    };
+    /**
+     * ConsommationModele
+     * @description Suivi d'un modèle de l'accès sur le mois en cours.
+     */
+    ConsommationModele: {
+      /** Appels */
+      appels: number;
+      /**
+       * Modele
+       * @description `null` : dépenses antérieures sans modèle connu.
+       */
+      modele: string | null;
+      /** Montant Eur */
+      montant_eur: string;
+      /** Non Mesures */
+      non_mesures: number;
+      /** Quantite */
+      quantite: string | null;
+      /** Unite */
+      unite: string | null;
+    };
     /** CoutLivraisonLu */
     CoutLivraisonLu: {
       /** Consommation */
@@ -1366,6 +1487,23 @@ export interface components {
       /** Session Id */
       session_id: string | null;
     };
+    /**
+     * EssaiAccesLu
+     * @description Test volontaire d'un accès par abonnement (session 30).
+     */
+    EssaiAccesLu: {
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "AUCUN" | "EN_COURS" | "TERMINE" | "SANS_REPONSE";
+      /** Message */
+      message?: string | null;
+      /** Resultat */
+      resultat?: ("VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE") | null;
+      /** Verifie Le */
+      verifie_le?: string | null;
+    };
     /** EssaiEntree */
     EssaiEntree: {
       /**
@@ -1373,6 +1511,19 @@ export interface components {
        * @enum {string}
        */
       resultat: "CONFORME" | "DEFAUT" | "NON_TESTE";
+    };
+    /**
+     * EtalonSaisi
+     * @description « À cet instant, mon fournisseur affichait ce pourcentage. »
+     */
+    EtalonSaisi: {
+      /**
+       * Instant
+       * Format: date-time
+       */
+      instant: string;
+      /** Taux */
+      taux: number | string;
     };
     /** EtatConnexion */
     EtatConnexion: {
@@ -1445,6 +1596,30 @@ export interface components {
       /** Type */
       type: string;
     };
+    /**
+     * ForfaitPublie
+     * @description Pourcentage publié par le fournisseur, sans limite réglée : pour information.
+     */
+    ForfaitPublie: {
+      /** Famille */
+      famille: string | null;
+      /**
+       * Fenetre
+       * @enum {string}
+       */
+      fenetre: "HEURE" | "SEMAINE" | "MOIS";
+      /** Nb */
+      nb: number;
+      /** Reinitialisation */
+      reinitialisation: string | null;
+      /**
+       * Releve Le
+       * Format: date-time
+       */
+      releve_le: string;
+      /** Taux */
+      taux: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1499,6 +1674,73 @@ export interface components {
       leve_par: string | null;
       /** Libelle */
       libelle: string;
+    };
+    /**
+     * JaugeLue
+     * @description Une limite d'un accès et ce qui y est consommé sur sa période en cours.
+     */
+    JaugeLue: {
+      /**
+       * Allocation
+       * @description Forfait : allocation servant à l'estimation.
+       */
+      allocation: string | null;
+      /** Ancree */
+      ancree: boolean;
+      /**
+       * Arret
+       * @description Seuil d'arrêt, en pourcentage de la limite.
+       */
+      arret: string;
+      /** Atteinte */
+      atteinte: boolean;
+      /** Cle */
+      cle: string;
+      /**
+       * Consomme
+       * @description `null` : non mesuré, jamais 0.
+       */
+      consomme: string | null;
+      /**
+       * Fenetre
+       * @enum {string}
+       */
+      fenetre: "HEURE" | "SEMAINE" | "MOIS";
+      /** Limite */
+      limite: string;
+      /** Modele */
+      modele: string | null;
+      /** Nb */
+      nb: number;
+      /**
+       * Non Mesurees
+       * @description Passes de la période dont la consommation manque.
+       */
+      non_mesurees: number;
+      /**
+       * Quantite
+       * @description Forfait : quantité mesurée sur la période.
+       */
+      quantite: string | null;
+      /** Reinitialisation */
+      reinitialisation: string | null;
+      /**
+       * Seuil
+       * @description Seuil d'arrêt, dans l'unité de la jauge.
+       */
+      seuil: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "MESURE" | "ESTIME" | "PUBLIE" | "NON_MESURE";
+      /**
+       * Unite
+       * @description `EUR`, `%` (part du forfait) ou unité rapportée par la CLI.
+       */
+      unite: string;
+      /** Unite Quantite */
+      unite_quantite: string | null;
     };
     /**
      * LivraisonLue
@@ -2082,22 +2324,55 @@ export interface components {
        */
       plan_execute: boolean;
     };
-    /** QuotaSaisi */
+    /**
+     * QuotaSaisi
+     * @description Une limite d'un accès sur une fenêtre (session 30, ADR 0011 § 10).
+     */
     QuotaSaisi: {
+      /**
+       * Ancre
+       * @description Date et heure locales (fuseau du porteur) d'un renouvellement connu.
+       */
+      ancre?: string | null;
+      /**
+       * Arret
+       * @description Seuil d'arrêt, en pourcentage de la limite.
+       * @default 100
+       */
+      arret: number | string;
+      etalon?: components["schemas"]["EtalonSaisi"] | null;
       /**
        * Fenetre
        * @default MOIS
        * @enum {string}
        */
       fenetre: "HEURE" | "SEMAINE" | "MOIS";
-      /** Limite */
-      limite: number | string;
+      /**
+       * Limite
+       * @description Quantité à ne pas dépasser ; `FORFAIT` : allocation déclarée, facultative.
+       */
+      limite?: number | string | null;
+      /**
+       * Mode
+       * @description `QUANTITE` : dans l'unité rapportée (ou `EUR` pour une clé d'API) ; `FORFAIT` : pourcentage du forfait d'un abonnement.
+       * @default QUANTITE
+       * @enum {string}
+       */
+      mode: "QUANTITE" | "FORFAIT";
+      /**
+       * Modele
+       * @description Limite propre à un modèle de l'accès ; `null` : tout l'accès.
+       */
+      modele?: string | null;
       /**
        * Nb
        * @default 1
        */
       nb: number;
-      /** Unite */
+      /**
+       * Unite
+       * @default
+       */
       unite: string;
     };
     /** RapportLivraisonLu */
@@ -2539,7 +2814,7 @@ export interface components {
        * Resultat
        * @enum {string}
        */
-      resultat: "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE";
+      resultat: "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE";
       /**
        * Verifie Le
        * Format: date-time
@@ -3337,6 +3612,70 @@ export interface operations {
       };
     };
   };
+  lire_essai_projets__projet_id__acces__acces_id__essai_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EssaiAccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  essayer_acces_projets__projet_id__acces__acces_id__essai_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EssaiAccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   arret_urgence_projets__projet_id__arret_urgence_post: {
     parameters: {
       query?: never;
@@ -3588,6 +3927,37 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_consommation_projets__projet_id__consommation_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConsommationAcces"][];
+        };
       };
       /** @description Validation Error */
       422: {

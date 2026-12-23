@@ -30,7 +30,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from enum import StrEnum
 from typing import Any
 
 from pydantic import SecretStr
@@ -47,7 +46,14 @@ from cadence.adaptateurs.conteneur import (
     variables_depot,
     verifier_prompt,
 )
-from cadence.adaptateurs.interface import OrdreDePasse, QuotaEpuise, RelevePublie, ResultatPasse
+from cadence.adaptateurs.interface import (
+    IssueEssai,
+    OrdreDePasse,
+    QuotaEpuise,
+    RelevePublie,
+    ResultatEssai,
+    ResultatPasse,
+)
 from cadence.bac_a_sable.runner import (
     Limites,
     OrdreExecution,
@@ -310,28 +316,6 @@ def resume_journaux(
 PROMPT_ESSAI = "Réponds seulement : OK"
 DUREE_ESSAI = timedelta(minutes=2)
 """Limite de temps de la CLI pendant un essai ; le conteneur a une minute de plus."""
-
-
-class IssueEssai(StrEnum):
-    """Ce que dit l'essai d'un accès par abonnement."""
-
-    VALIDE = "VALIDE"
-    INVALIDE = "INVALIDE"
-    QUOTA_EPUISE = "QUOTA_EPUISE"
-    INJOIGNABLE = "INJOIGNABLE"
-    NON_TESTABLE = "NON_TESTABLE"
-
-
-@dataclass(frozen=True)
-class ResultatEssai:
-    """Issue d'un essai : jamais le texte brut d'une erreur, qui pourrait citer la clé."""
-
-    issue: IssueEssai
-    message: str
-    quantite: Decimal | None = None
-    unite: str | None = None
-    quota: QuotaEpuise | None = None
-    releves: tuple[RelevePublie, ...] = ()
 
 
 def construire_essai(

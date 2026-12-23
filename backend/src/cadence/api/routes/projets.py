@@ -1,10 +1,10 @@
 """Projets : création, spécification, approbation du plan, pilotage global et réglages."""
 
-import dataclasses
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
@@ -29,6 +29,7 @@ from cadence.api.schemas import (
     ProjetCreation,
     ProjetDetail,
     ProjetLu,
+    QuotaSaisi,
     Reglages,
     SecretLu,
     SessionLue,
@@ -37,7 +38,12 @@ from cadence.api.schemas import (
     TauxModeleLu,
 )
 from cadence.domaine.budgets import Acces as AccesDomaine
-from cadence.domaine.budgets import BudgetInvalide, PlafondsProjet, verifier_saisie
+from cadence.domaine.budgets import (
+    BudgetInvalide,
+    PlafondsProjet,
+    verifier_acces_saisi,
+    verifier_saisie,
+)
 from cadence.domaine.cloture import plan_execute
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.indicateurs import PasseVue, calculer
@@ -588,6 +594,26 @@ async def modifier_reglages(
     return corps
 
 
+def quotas_en_base(quotas: list[QuotaSaisi]) -> list[dict[str, Any]]:
+    """Limites telles que rangées : les champs facultatifs non réglés sont omis."""
+    toujours = {"unite", "limite", "fenetre", "nb"}
+    return [
+        {k: v for k, v in q.model_dump(mode="json").items() if k in toujours or k in utiles}
+        for q in quotas
+        for utiles in (q.model_dump(exclude_defaults=True).keys(),)
+    ]
+
+
+def controler_acces(plafonds: PlafondsProjet, acces: Acces) -> None:
+    """Refuse (422) un accès incohérent, seul ou avec les autres plafonds du projet."""
+    domaine = acces_du_domaine(acces)
+    try:
+        verifier_acces_saisi(domaine, datetime.now(UTC))
+    except BudgetInvalide as erreur:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erreur)) from None
+    controler_saisie(avec_acces(plafonds, domaine))
+
+
 async def acces_lu(bd: AsyncSession, ctx: Contexte, acces: Acces) -> AccesLu:
     """Un accès tel que publié : sa clé est-elle rangée au coffre ? (jamais sa valeur)."""
     enregistree = (
@@ -619,7 +645,9 @@ async def lister_acces(
     return [await acces_lu(bd, ctx, a) for a in lignes]
 
 
-@routeur.patch("/projets/{projet_id}/acces/{acces_id}", summary="Plafond mensuel d'un accès")
+@routeur.patch(
+    "/projets/{projet_id}/acces/{acces_id}", summary="Limites et seuil d'arrêt d'un accès"
+)
 async def modifier_acces(
     projet_id: uuid.UUID,
     acces_id: uuid.UUID,
@@ -638,21 +666,21 @@ async def modifier_acces(
     )
     if acces is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Accès introuvable.")
+    if not corps.model_fields_set:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Aucun réglage à changer.")
     if acces.type_acces != "cle_api" and corps.plafond_mensuel_eur is not None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Un abonnement se règle en quotas, pas en euros.",
         )
     plafonds = await plafonds_du_projet(bd, ctx, projet)
-    controler_saisie(
-        avec_acces(
-            plafonds,
-            dataclasses.replace(
-                acces_du_domaine(acces), plafond_mensuel_eur=corps.plafond_mensuel_eur
-            ),
-        )
-    )
-    acces.plafond_mensuel_eur = corps.plafond_mensuel_eur
+    if "plafond_mensuel_eur" in corps.model_fields_set:
+        acces.plafond_mensuel_eur = corps.plafond_mensuel_eur
+    if "arret_pct" in corps.model_fields_set:
+        acces.arret_pct = corps.arret_pct
+    if "quotas" in corps.model_fields_set:
+        acces.quotas = quotas_en_base(corps.quotas)
+    controler_acces(plafonds, acces)
     await bd.flush()
     await bd.refresh(acces)
     await consigner(
@@ -661,7 +689,7 @@ async def modifier_acces(
         admin,
         "acces.modifie",
         projet_id,
-        {"acces": acces.nom, "plafond_mensuel_eur": str(corps.plafond_mensuel_eur)},
+        {"acces": acces.nom, **corps.model_dump(mode="json", exclude_unset=True)},
         cible=str(acces.id),
     )
     await bd.commit()
