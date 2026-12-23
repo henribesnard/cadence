@@ -12,6 +12,7 @@ import fnmatch
 import posixpath
 import re
 from collections.abc import Collection, Iterable, Sequence
+from dataclasses import replace
 
 from cadence.controles.modele import (
     AnalyseDependances,
@@ -24,6 +25,7 @@ from cadence.controles.modele import (
     ResultatControle,
     Vulnerabilite,
 )
+from cadence.domaine.alertes import Alerte
 from cadence.domaine.etats.gardes import est_rapport_de, fichiers_interdits
 
 PLAFOND_DIFF_DEFAUT = 5000
@@ -111,30 +113,44 @@ def _echec(
 
 
 def _alerte(
-    nom: NomControle, motif: str, elements: Sequence[tuple[str, str]], mention: str = ""
+    nom: NomControle,
+    motif: str,
+    alertes: Sequence[Alerte],
+    ecartees: Sequence[Alerte],
+    autres_details: Sequence[str] = (),
 ) -> ResultatControle:
-    """Échec avec alerte Sécurité ; `elements` : (détail, empreinte ou vide).
+    """Échec avec alerte Sécurité.
 
     Seules les alertes que les détails nomment sont écartables : le porteur ne peut pas
     déclarer fausse une alerte qu'il n'a pas vue (détails limités à `DETAILS_MAX`).
     """
+    nommees = tuple(alertes[:DETAILS_MAX])
+    if reste := len(alertes) - len(nommees):
+        nommees += (Alerte("", f"{nom.libelle} : {reste} autre(s) alerte(s) non nommée(s)"),)
     return ResultatControle(
         nom,
         False,
         motif,
-        _avec_mention([detail for detail, _ in elements], mention),
+        _avec_mention(
+            [*(a.libelle for a in alertes), *autres_details], _mention_ecartees(ecartees)
+        ),
         alerte_securite=True,
-        empreintes=tuple(e for _, e in elements[:DETAILS_MAX] if e),
+        alertes=nommees,
+        ecartees=tuple(ecartees),
     )
 
 
-def _lieu(fuite: Fuite) -> str:
-    return f"{fuite.fichier}:{fuite.ligne} ({fuite.regle})"
+def _alerte_secret(fuite: Fuite) -> Alerte:
+    return Alerte(fuite.empreinte, f"{fuite.fichier}:{fuite.ligne} ({fuite.regle})")
 
 
 def _faille(v: Vulnerabilite) -> str:
     severite = v.severite if v.severite is not None else "?"
     return f"{v.paquet} : {v.identifiant} (CVSS {severite})"
+
+
+def _alerte_faille(v: Vulnerabilite) -> Alerte:
+    return Alerte(v.empreinte, _faille(v), secret=False)
 
 
 def chemins_touches(
@@ -225,14 +241,23 @@ def controle_nombre_de_tests(
     return _reussi(nom, resume)
 
 
-def _mention_ecartees(ecartees: Sequence[str]) -> str:
+def _mention_ecartees(ecartees: Sequence[Alerte]) -> str:
     """Trace lisible des alertes écartées : elles ne disparaissent jamais en silence."""
     if not ecartees:
         return ""
     return (
         f"{len(ecartees)} alerte(s) déjà écartée(s) par le porteur (faux positif vérifié) : "
-        + ", ".join(_limiter(ecartees))
+        + ", ".join(_limiter([a.libelle for a in ecartees]))
     )
+
+
+def _reussi_malgre(
+    nom: NomControle, motif: str, ecartees: Sequence[Alerte], details: Sequence[str] = ()
+) -> ResultatControle:
+    """Réussite où figurent les alertes écartées par le porteur, s'il y en a."""
+    if ecartees:
+        motif = f"{motif} ; {_mention_ecartees(ecartees)}"
+    return replace(_reussi(nom, motif, details), ecartees=tuple(ecartees))
 
 
 def controle_secrets(
@@ -245,14 +270,12 @@ def controle_secrets(
     nom = NomControle.SECRETS
     if isinstance(fuites, str):
         return _echec(nom, f"recherche impossible : {fuites}")
-    connues = [f for f in fuites if f.empreinte and f.empreinte in ecartees]
-    restantes = [f for f in fuites if f not in connues]
-    mention = _mention_ecartees([_lieu(f) for f in connues])
+    alertes = [_alerte_secret(f) for f in fuites]
+    tues = [a for a in alertes if a.empreinte and a.empreinte in ecartees]
+    restantes = [a for a in alertes if a not in tues]
     if restantes:
-        motif = f"{len(restantes)} secret(s) détecté(s) dans le diff"
-        return _alerte(nom, motif, [(_lieu(f), f.empreinte) for f in restantes], mention)
-    motif = "aucun secret détecté dans les lignes ajoutées"
-    return _reussi(nom, f"{motif} ; {mention}" if mention else motif)
+        return _alerte(nom, f"{len(restantes)} secret(s) détecté(s) dans le diff", restantes, tues)
+    return _reussi_malgre(nom, "aucun secret détecté dans les lignes ajoutées", tues)
 
 
 def controle_dependances(
@@ -275,19 +298,24 @@ def controle_dependances(
         key=lambda v: (-(v.severite or 0), v.paquet, v.identifiant),
     )
     vulnerables = [v for v in trouvees if v.empreinte not in ecartees]
-    mention = _mention_ecartees([_faille(v) for v in trouvees if v.empreinte in ecartees])
+    tues = [_alerte_faille(v) for v in trouvees if v.empreinte in ecartees]
     critiques = [v for v in vulnerables if v.severite is not None and v.severite >= SEUIL_CRITIQUE]
     liste = [f"nouvelle : {p}" for p in nouvelles]
     if vulnerables:
         motif = f"{len(vulnerables)} vulnérabilité(s) connue(s) dans les nouvelles dépendances"
         if critiques:
             motif += f", dont {len(critiques)} critique(s)"
-            # Les critiques sont en tête (tri) ; les autres se corrigent, sans être écartables.
-            nommees = [(_faille(v), v.empreinte if v in critiques else "") for v in vulnerables]
-            return _alerte(nom, motif, [*nommees, *((d, "") for d in liste)], mention)
-        return _echec(nom, motif, [*map(_faille, vulnerables), *liste], mention)
+            # Les autres vulnérabilités se corrigent : elles ne sont pas écartables.
+            autres = [_faille(v) for v in vulnerables if v not in critiques]
+            return _alerte(
+                nom, motif, [_alerte_faille(v) for v in critiques], tues, [*autres, *liste]
+            )
+        mention = _mention_ecartees(tues)
+        return replace(
+            _echec(nom, motif, [*map(_faille, vulnerables), *liste], mention), ecartees=tuple(tues)
+        )
     motif = f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité"
-    return _reussi(nom, f"{motif} ; {mention}" if mention else motif, liste)
+    return _reussi_malgre(nom, motif, tues, liste)
 
 
 def controle_taille_du_diff(

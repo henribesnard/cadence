@@ -152,6 +152,26 @@ def test_empreinte_d_une_fuite_suit_le_texte_pas_la_ligne(tmp_path: Path) -> Non
     assert "valeur" not in reference
 
 
+def test_une_copie_de_la_ligne_ecartee_est_une_autre_alerte(tmp_path: Path) -> None:
+    """M1 de la recette n° 2 de #42 : même ligne, même fichier, une occurrence de plus."""
+
+    def empreintes(*numeros: int) -> list[str]:
+        rapport = [
+            {"RuleID": "r", "File": str(tmp_path / "a.py"), "StartLine": n, "EndLine": n}
+            for n in numeros
+        ]
+        fuites = fuites_du_rapport(rapport, tmp_path, {"a.py": dict.fromkeys(numeros, "valeur")})
+        return [f.empreinte for f in fuites]
+
+    (premiere,) = empreintes(2)
+    assert empreintes(9) == [premiere]  # la ligne se décale : même alerte
+    deux = empreintes(2, 9)
+    assert deux[0] == premiere and deux[1] != premiere  # une copie : à juger
+    assert empreintes(5, 30) == deux  # les deux se décalent : rien de nouveau
+    # Où que soit la copie, elle porte le même objet : la confirmer vaut pour toutes.
+    assert len({e.partition(":")[0] for e in deux}) == 1
+
+
 # --- osv-scanner ------------------------------------------------------------------------------
 
 

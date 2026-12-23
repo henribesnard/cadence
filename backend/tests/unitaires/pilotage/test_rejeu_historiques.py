@@ -23,7 +23,9 @@ session en attente d'une réponse, projet et escalades.
 projet et sa planification pris en cours de route (`aides.historiques_projet_termine`).
 
 `faux_positif/` : code d'avant la correction « Faux positif vérifié » ; session bloquée une
-seconde fois par la même alerte de sécurité, après une première réponse (ADR 0013 § 8).
+seconde fois par la même alerte de sécurité, après une première réponse (ADR 0013 § 8). Et deux
+sessions de `main` (`3088183`) dont l'alerte reste sans réponse alors que la fusion attend la CI :
+l'une prise pendant l'attente, l'autre fusionnée après une réponse tardive.
 """
 
 from pathlib import Path
@@ -60,6 +62,8 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("passe_5/escalade_03_ouverte.json", "escalade-03"),
         ("faux_positif/session_01_alerte_bloquee.json", "session-01"),
         ("faux_positif/passe_01_1.json", "passe-01-1"),
+        ("faux_positif/session_01_fusion_en_attente.json", "session-01"),
+        ("faux_positif/session_01_reponse_tardive.json", "session-01"),
         ("projet_termine/projet.json", "projet"),
         ("projet_termine/projet_en_cours.json", "projet"),
         ("projet_termine/planification.json", "planification"),

@@ -68,6 +68,8 @@ class Comportement(StrEnum):
     """Recette validée, puis la CI de la tête de PR passe au rouge (test instable)."""
     SECRET = "SECRET"  # noqa: S105 (nom de comportement, pas un secret)
     """Le développement pousse un jeton factice (format de jeton GitHub) dans le code."""
+    SECRET_RETIRE = "SECRET_RETIRE"  # noqa: S105 (nom de comportement, pas un secret)
+    """Le développement retire de la branche les lignes qui portent le jeton factice."""
     TEST_SUPPRIME = "TEST_SUPPRIME"
     """Le développement supprime un test ; la CI reste verte (RG-08)."""
     QUOTA_EPUISE = "QUOTA_EPUISE"
@@ -309,13 +311,19 @@ class AdaptateurSimule:
         else:
             code = f"{dossier}module_{passe.rang}.py"
             test = f"{dossier}test_module_{passe.rang}.py"
-        fichiers = (code, test, rapport(ordre.session_numero))
+        fichiers: tuple[str, ...] = (code, test, rapport(ordre.session_numero))
         contenus = {
             code: f"VALEUR_{passe.rang} = {passe.rang}\n",
             rapport(ordre.session_numero): contenu_rapport(ordre.session_numero),
         }
         if passe.comportement is Comportement.SECRET:
             contenus[code] += f'JETON = "{faux_secret()}"\n'
+        if passe.comportement is Comportement.SECRET_RETIRE:
+            for chemin, texte in branche.contenus.items():
+                if faux_secret() in texte:
+                    lignes = texte.splitlines(keepends=True)
+                    contenus[chemin] = "".join(x for x in lignes if faux_secret() not in x)
+            fichiers = tuple(dict.fromkeys((*fichiers, *contenus)))
         # L'agent part de `main` à jour : il garde tous les tests et en ajoute un.
         nb_tests = max(branche.nb_tests, depot.nb_tests_main) + 1
         if passe.comportement is Comportement.TEST_SUPPRIME:

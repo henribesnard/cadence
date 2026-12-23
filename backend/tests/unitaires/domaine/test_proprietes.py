@@ -100,7 +100,13 @@ PAR_TYPE: dict[type, st.SearchStrategy[Evenement]] = {
         ).map(tuple),
     ),
     ConditionsFusionEvaluees: st.builds(
-        ConditionsFusionEvaluees, SOUVENT_VRAI, SOUVENT_VRAI, SOUVENT_VRAI, SOUVENT_FAUX
+        ConditionsFusionEvaluees,
+        SOUVENT_VRAI,
+        SOUVENT_VRAI,
+        SOUVENT_VRAI,
+        SOUVENT_FAUX,
+        alertes_sans_reponse=st.sampled_from([(), (), (), ("a.py:2",)]),
+        alertes_retablies=st.sampled_from([(), (), (), ("a.py:2",)]),
     ),
     VerdictPerime: st.builds(VerdictPerime),
     ReponseHumaine: st.builds(ReponseHumaine, SOUVENT_VRAI),
@@ -230,6 +236,7 @@ def test_rg04_fusion_seulement_depuis_a_fusionner(data: st.DataObject, depart: S
         if Fusionner() in actions:
             assert avant.etat is Etat.A_FUSIONNER
             assert isinstance(evenement, ConditionsFusionEvaluees)
+            assert not evenement.alertes_sans_reponse and not evenement.alertes_retablies
             assert apres.etat is Etat.FUSIONNEE
 
 

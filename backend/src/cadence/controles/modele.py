@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 
+from cadence.domaine.alertes import Alerte
+
 
 class NomControle(StrEnum):
     """Les contrôles après passe, dans l'ordre d'affichage."""
@@ -115,7 +117,7 @@ class Fuite:
     fichier: str
     ligne: int
     empreinte: str = ""
-    """Empreinte de la règle, du fichier et du texte signalé ; vide : jamais écartable."""
+    """Empreinte du texte signalé, puis de sa place (`outils`) ; vide : jamais écartable."""
 
 
 @dataclass(frozen=True, order=True)
@@ -165,8 +167,10 @@ class ResultatControle:
     details: tuple[str, ...] = ()
     alerte_securite: bool = False
     """Secret détecté ou vulnérabilité critique : escalade Sécurité immédiate (`spec` § 2.6)."""
-    empreintes: tuple[str, ...] = ()
+    alertes: tuple[Alerte, ...] = ()
     """Alertes **nommées dans les détails** : seules celles-là peuvent être écartées."""
+    ecartees: tuple[Alerte, ...] = ()
+    """Alertes présentes, mais tues parce que le porteur les a déclarées fausses."""
 
     @property
     def phrase(self) -> str:
@@ -209,9 +213,14 @@ class BilanControles:
         return " ; ".join(alertes) if alertes else None
 
     @property
-    def empreintes_alerte(self) -> tuple[str, ...]:
-        """Alertes soumises au porteur : « Faux positif vérifié » les écarte (ADR 0013 § 8)."""
-        return tuple(e for r in self.resultats if r.alerte_securite for e in r.empreintes)
+    def alertes(self) -> tuple[Alerte, ...]:
+        """Alertes à soumettre au porteur (ADR 0013 § 8)."""
+        return tuple(a for r in self.resultats if r.alerte_securite for a in r.alertes)
+
+    @property
+    def ecartees(self) -> tuple[Alerte, ...]:
+        """Alertes encore présentes dans la PR, tues sur réponse du porteur."""
+        return tuple(a for r in self.resultats for a in r.ecartees)
 
     def resultat(self, nom: NomControle) -> ResultatControle:
         return next(r for r in self.resultats if r.nom is nom)

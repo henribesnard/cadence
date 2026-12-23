@@ -92,6 +92,10 @@ class ConditionsFusionEvaluees:
     rapports_presents: bool
     conflit: bool
     detail_ci: str = ""
+    alertes_sans_reponse: tuple[str, ...] = ()
+    """Alertes Sécurité que le porteur n'a pas encore jugées (`spec` § 2.6) : pas de fusion."""
+    alertes_retablies: tuple[str, ...] = ()
+    """Alertes encore dans la PR, tues au dernier contrôle, que le porteur n'écarte plus."""
 
 
 @dataclass(frozen=True)

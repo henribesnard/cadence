@@ -248,8 +248,13 @@ def _refus_au_plafond(s: Session, e: VerdictRendu) -> bool:
     return _verdict(Verdict.REFUSEE)(s, e) and s.nb_recettes_refusees + 1 >= s.recettes_max
 
 
+def _fusion_alerte_retablie(_s: Session, e: ConditionsFusionEvaluees) -> bool:
+    """Le porteur est revenu sur un faux positif après le dernier contrôle : à corriger."""
+    return bool(e.alertes_retablies)
+
+
 def _fusion_conflit(_s: Session, e: ConditionsFusionEvaluees) -> bool:
-    return e.conflit
+    return e.conflit and not e.alertes_retablies
 
 
 def _fusion_ok(_s: Session, e: ConditionsFusionEvaluees) -> bool:
@@ -257,7 +262,7 @@ def _fusion_ok(_s: Session, e: ConditionsFusionEvaluees) -> bool:
 
 
 def _fusion_en_attente(_s: Session, e: ConditionsFusionEvaluees) -> bool:
-    return not e.conflit and not conditions_fusion_reunies(e)
+    return not (e.conflit or e.alertes_retablies) and not conditions_fusion_reunies(e)
 
 
 def _decision_non_consignee(_s: Session, e: ReponseHumaine) -> bool:
@@ -590,6 +595,7 @@ TABLE: tuple[Transition, ...] = (
         Etat.FUSIONNEE,
         (Fusionner(), RelacherDependantes()),
     ),
+    _t(_FUS, ConditionsFusionEvaluees, "alerte-retablie", _fusion_alerte_retablie, _COR),
     _t(
         _FUS,
         ConditionsFusionEvaluees,

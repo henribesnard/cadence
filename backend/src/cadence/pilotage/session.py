@@ -27,15 +27,20 @@ from typing import Any
 from uuid import UUID
 
 from temporalio import workflow
-from temporalio.exceptions import ActivityError, ApplicationError, ChildWorkflowError
+from temporalio.exceptions import ActivityError, ApplicationError, ChildWorkflowError, FailureError
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import OrdreDePasse
-    from cadence.domaine.escalades import (
+    from cadence.domaine.alertes import (
+        OPTION_DEPENDANCE,
         OPTION_FAUX_POSITIF,
+        OPTION_SECRET_REEL,
+        Alerte,
+        RegistreAlertes,
+    )
+    from cadence.domaine.escalades import (
         OPTION_LAISSER_BLOQUEE,
-        faux_positif_verifie,
         laisser_bloquee,
         normaliser_options,
     )
@@ -73,6 +78,7 @@ with workflow.unsafe.imports_passed_through():
         CreneauLibre,
         DependancesEvaluees,
         Evenement,
+        PasseTerminee,
         ReponseHumaine,
         VerdictPerime,
         VerdictRendu,
@@ -128,6 +134,11 @@ PATCH_ALERTE_FUSION = "session-alerte-fusion"
 PATCH_LAISSER_BLOQUEE = "session-laisser-bloquee"
 """Suffixé du rang de la réponse : une session qui avait déjà reçu cette réponse, et que
 l'ancien code avait reprise, applique la nouvelle règle à la suivante."""
+PATCH_FUSION_ALERTE = "session-fusion-alerte"
+PATCH_ALERTE_TARDIVE = "session-alerte-tardive"
+PATCH_CLORE_ALERTES = "session-clore-alertes"
+"""Alertes Sécurité (ADR 0013 § 8) : fusion retenue sans réponse, réponse reçue hors blocage,
+motif de clôture explicite. Demandées seulement quand la règle change la suite."""
 PATCH_ESSAIS_RECETTE = "session-essais-recette"
 """Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
 cette consigne n'est pas jugée dessus."""
@@ -148,6 +159,8 @@ class _Arrivee:
     donnees: dict[str, Any] = field(default_factory=dict)
     decision: DecisionConsignee | None = None
     """Réponse du porteur à une escalade, pour l'événement `ReponseHumaine`."""
+    alerte: bool = False
+    """La décision répond à une alerte Sécurité d'un contrôle après passe."""
     a_partager: bool = False
     """Répondue ici : une décision « pour tout le projet » est à transmettre aux autres."""
     reprise: bool = False
@@ -213,11 +226,15 @@ class SessionWorkflow:
         """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
         self._escalade_niveau: Any = None
         """Escalade « aucun modèle » que « pour tout le projet » résout aussi (D-P5-4)."""
-        self._alertes_soumises: dict[UUID, tuple[str, ...]] = {}
-        """Alertes nommées par chaque escalade Sécurité (empreintes), par escalade : une session
-        peut en avoir plusieurs ouvertes, une réponse ne vaut que pour la sienne."""
-        self._alertes_ecartees: tuple[str, ...] = ()
-        """Alertes déclarées fausses par le porteur : plus soulevées dans cette session."""
+        self._alertes = RegistreAlertes[UUID]()
+        """Alertes Sécurité soumises au porteur et ses réponses (règles du domaine)."""
+        self._escalades_alertes: dict[UUID, Any] = {}
+        self._alertes_tues: tuple[Alerte, ...] = ()
+        """Alertes présentes dans la PR au dernier contrôle, tues sur réponse du porteur."""
+        self._motif_alerte: str | None = None
+        self._fusion_retenue = False
+        self._nb_controles_fusion = 0
+        self._nb_alertes_tardives = 0
         self._nb_laissees = 0
         self._laissee_bloquee = False
         """Le porteur a choisi de la laisser bloquée : elle attend sa reprise (D-P5-1)."""
@@ -244,15 +261,14 @@ class SessionWorkflow:
         self._decisions.append(decision)
         if niveau_inferieur_accepte(decision.texte):
             self._niveau_inferieur = True
-        soumises = self._alertes_soumises.pop(decision.escalade_id, ())
-        if faux_positif_verifie(decision.texte):
-            self._alertes_ecartees += soumises
+        alerte = self._alertes.repondre(decision.escalade_id, decision.texte)
         self._file.append(
             _Arrivee(
                 ReponseHumaine(decision_consignee=True),
                 decision.auteur,
                 donnees={"escalade": str(decision.escalade_id), "decision": decision.fichier},
                 decision=decision,
+                alerte=alerte,
                 a_partager=a_partager,
             )
         )
@@ -356,8 +372,9 @@ class SessionWorkflow:
         for rappel in self._rappels:
             rappel.cancel()
         # Les escalades encore ouvertes sont sans objet : elles passent `ANNULEE`.
+        motivees = await self._clore_alertes()
         for escalade in self._escalades:
-            if not escalade.done():
+            if not escalade.done() and escalade not in motivees:
                 escalade.cancel()
         await asyncio.gather(*self._taches, *self._escalades, return_exceptions=True)
         return self.vue()
@@ -380,6 +397,10 @@ class SessionWorkflow:
             # Ce n'est pas une consigne : elle ferait se déclarer bloqué l'agent suivant.
             self._decisions.remove(arrivee.decision)
         avant = self._session
+        if arrivee.alerte and avant.etat is not Etat.BLOQUEE and self._alerte_tardive():
+            await self._consigner_alerte_tardive(arrivee)
+            return
+        evenement = self._selon_les_alertes(evenement)
         if isinstance(evenement, CreneauLibre):
             self._plafond_passe = evenement.plafond_passe_eur
             self._marge = (
@@ -454,6 +475,8 @@ class SessionWorkflow:
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
         )
+        if isinstance(evenement, ConditionsFusionEvaluees) and evenement.alertes_retablies:
+            self._motifs_rejet = motifs_attente_fusion(evenement)
         for action in resultat.actions:
             await self._executer(action)
         if isinstance(evenement, VerdictRendu):
@@ -461,7 +484,10 @@ class SessionWorkflow:
             await self._activite("actualiser_niveaux", self._entree.organisation_id)
         if resultat.transition.endswith("/en-attente"):
             await self._suivre_attente_fusion(evenement)
-            self._rappels.append(asyncio.create_task(self._rappel_fusion()))
+            # Signalée, une alerte sans réponse n'a plus besoin de rappel : la réponse, ou un
+            # changement de la CI, fait relire les conditions. L'attente peut durer des jours.
+            if not (self._attente_signalee and self._alertes.sans_reponse):
+                self._rappels.append(asyncio.create_task(self._rappel_fusion()))
         elif self._session.etat is not Etat.A_FUSIONNER:
             self._attente_fusion, self._attente_signalee = None, False
         await self._notifier()
@@ -686,7 +712,7 @@ class SessionWorkflow:
                 motifs_precedents=self._motifs_rejet,
                 risques=self._risques if recette else (),
                 essais_exiges=essais_exiges,
-                alertes_ecartees=self._alertes_ecartees,
+                alertes_ecartees=self._alertes.ecartees,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -730,6 +756,8 @@ class SessionWorkflow:
         if issue.faits is not None and issue.faits.pr_numero is not None:
             self._pr_numero = issue.faits.pr_numero
         self._derniere_issue = issue
+        if issue.controles is not None:
+            self._alertes_tues = issue.controles.ecartees
         fin = (
             issue,
             self._entree.numero,
@@ -850,9 +878,13 @@ class SessionWorkflow:
         ):
             self._file.insert(0, _Arrivee(VerdictPerime(), ACTEUR_ORCHESTRATEUR))
             return
-        await self._signaler_attente_fusion(motifs_attente_fusion(evenement))
+        await self._signaler_attente_fusion(
+            motifs_attente_fusion(evenement), reponse_attendue=bool(evenement.alertes_sans_reponse)
+        )
 
-    async def _signaler_attente_fusion(self, motifs: tuple[str, ...]) -> None:
+    async def _signaler_attente_fusion(
+        self, motifs: tuple[str, ...], reponse_attendue: bool = False
+    ) -> None:
         maintenant = workflow.now()
         if self._attente_fusion is None:
             self._attente_fusion = maintenant
@@ -870,9 +902,14 @@ class SessionWorkflow:
             f"La session {numero} est validée mais sa PR ne peut pas être fusionnée.",
             details="Conditions non réunies :\n" + "\n".join(f"- {m}" for m in motifs),
             bloque=(
-                f"La fusion de la session {numero} et les sessions qui en dépendent. Les "
-                "conditions sont relues régulièrement : la fusion se fera seule dès qu'elles "
-                "seront réunies, sans autre réponse de votre part."
+                f"La fusion de la session {numero} et les sessions qui en dépendent. "
+                + (
+                    "Répondez à l'escalade Sécurité encore ouverte de cette session : la fusion "
+                    "attend cette réponse, celle-ci ne la remplace pas."
+                    if reponse_attendue
+                    else "Les conditions sont relues régulièrement : la fusion se fera seule dès "
+                    "qu'elles seront réunies, sans autre réponse de votre part."
+                )
             ),
         )
 
@@ -895,7 +932,7 @@ class SessionWorkflow:
         recommandation: str | None = None,
         details: str | None = None,
         bloque: str | None = None,
-        alertes: tuple[str, ...] = (),
+        alertes: tuple[Alerte, ...] | None = None,
     ) -> Any:
         """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4) ; rend sa poignée.
 
@@ -904,8 +941,8 @@ class SessionWorkflow:
         """
         entree = self._entree
         escalade_id = self._nouvel_id()
-        if alertes:
-            self._alertes_soumises[escalade_id] = alertes
+        if alertes is not None:
+            self._alertes.soumettre(escalade_id, alertes)
         bloquante = self._session.etat is Etat.BLOQUEE
         etat_avant = self._session.etat_avant_blocage or self._session.etat
         contexte = (
@@ -945,6 +982,8 @@ class SessionWorkflow:
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
         self._escalades.append(handle)
+        if alertes is not None:
+            self._escalades_alertes[escalade_id] = handle
         return handle
 
     async def _escalader_demande_agent(self) -> None:
@@ -979,18 +1018,108 @@ class SessionWorkflow:
         """
         issue = self._derniere_issue
         controles = issue.controles if issue else None
-        motif = controles.alerte_securite if controles else None
+        alertes = controles.alertes if controles else ()
+        alertes += tuple(a for a in self._alertes_retablies() if a not in alertes)
+        confirmees = [a.libelle for a in alertes if self._alertes.est_confirmee(a)]
+        details = (
+            "Déjà déclaré(s) réel(s) dans cette session, « Faux positif vérifié » ne les écartera "
+            f"pas : {', '.join(confirmees)}"
+            if confirmees
+            else None
+        )
+        options: tuple[str, ...] = (
+            f"{OPTION_SECRET_REEL} : le révoquer, nettoyer l'historique de la branche, "
+            "puis reprendre",
+            f"{OPTION_DEPENDANCE} : la remplacer ou la mettre à jour, puis reprendre",
+        )
+        if not alertes or len(confirmees) < len(alertes):
+            options += (
+                f"{OPTION_FAUX_POSITIF} : écarter ces alertes pour cette session et reprendre",
+            )
         await self._escalader(
             CategorieEscalade.SECURITE,
-            f"Contrôle après passe : {motif or 'alerte de sécurité'}. "
+            f"Contrôle après passe : {self._motif_alerte or 'alerte de sécurité'}. "
             "La PR ne peut pas avancer tant que ce n'est pas traité.",
-            (
-                "Secret réel : le révoquer, nettoyer l'historique de la branche, puis reprendre",
-                "Dépendance vulnérable : la remplacer ou la mettre à jour, puis reprendre",
-                f"{OPTION_FAUX_POSITIF} : écarter ces alertes pour cette session et reprendre",
-            ),
-            alertes=controles.empreintes_alerte if controles else (),
+            options,
+            details=details,
+            alertes=alertes,
         )
+
+    def _alertes_retablies(self) -> tuple[Alerte, ...]:
+        return self._alertes.retablies(self._alertes_tues)
+
+    def _selon_les_alertes(self, evenement: Evenement) -> Evenement:
+        """Complète l'événement par ce que le porteur a répondu **depuis** les contrôles.
+
+        Une réponse peut arriver pendant une passe, une recette ou l'attente de fusion : la
+        fin de passe et la fusion sont jugées sur ses dernières réponses, relues ici, sans
+        rien attendre entre cette lecture et la transition.
+        """
+        retablies = tuple(a.libelle for a in self._alertes_retablies())
+        if isinstance(evenement, PasseTerminee):
+            if retablies and self._session.passe_en_cours is not TypePasse.RECETTE:
+                motif = "encore dans la PR et plus écarté(s) par le porteur : " + ", ".join(
+                    retablies
+                )
+                evenement = dataclasses.replace(
+                    evenement,
+                    alerte_securite=" ; ".join(filter(None, (evenement.alerte_securite, motif))),
+                )
+            self._motif_alerte = evenement.alerte_securite
+        elif isinstance(evenement, ConditionsFusionEvaluees):
+            attente = self._alertes.sans_reponse
+            if attente and not self._fusion_retenue:
+                # Un numéro par lecture : la règle s'applique à la première lecture faite par
+                # ce code, même si l'historique rejoué en contient d'antérieures.
+                self._nb_controles_fusion += 1
+                self._fusion_retenue = workflow.patched(
+                    f"{PATCH_FUSION_ALERTE}-{self._nb_controles_fusion}"
+                )
+            evenement = dataclasses.replace(
+                evenement,
+                alertes_sans_reponse=attente if self._fusion_retenue else (),
+                alertes_retablies=retablies,
+            )
+        return evenement
+
+    def _alerte_tardive(self) -> bool:
+        self._nb_alertes_tardives += 1
+        return workflow.patched(f"{PATCH_ALERTE_TARDIVE}-{self._nb_alertes_tardives}")
+
+    async def _consigner_alerte_tardive(self, arrivee: _Arrivee) -> None:
+        """Réponse à une alerte alors que la session avance : prise en compte, sans l'arrêter.
+
+        Le registre l'a déjà retenue ; la prochaine fin de passe ou la fusion en tient compte.
+        """
+        await self._journaliser(
+            "securite.reponse_hors_blocage",
+            arrivee.acteur,
+            {"etat": self._session.etat.value, **arrivee.donnees},
+        )
+        if self._session.etat is Etat.A_FUSIONNER:
+            self._reverifier_fusion = True
+        await self._notifier()
+
+    async def _clore_alertes(self) -> list[Any]:
+        """Fin de session : une alerte encore ouverte est close avec sa vraie raison.
+
+        Rend les escalades ainsi closes ; les autres suivent l'annulation ordinaire.
+        """
+        closes: list[Any] = []
+        for escalade_id, sans_reponse in self._alertes.escalades_en_attente:
+            escalade = self._escalades_alertes[escalade_id]
+            if escalade.done() or not workflow.patched(PATCH_CLORE_ALERTES):
+                continue
+            motif = (
+                "session terminée sans votre réponse à cette alerte : ce qu'elle signale peut "
+                "rester dans l'historique de la branche, à vérifier et à révoquer si besoin"
+                if sans_reponse
+                else "sans objet : vous avez répondu pour les mêmes alertes dans une autre escalade"
+            )
+            with contextlib.suppress(FailureError):  # close entre-temps
+                await escalade.signal("annuler", motif)
+            closes.append(escalade)
+        return closes
 
     # --- Outils ------------------------------------------------------------------------
 

@@ -8,14 +8,19 @@
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.testing import WorkflowEnvironment
 
 from aides.faux_github import FauxGitHub
 from aides.pilotage import (
+    REGLAGES_ESSAI,
     Banc,
     SessionJouet,
     creer_projet,
@@ -147,74 +152,276 @@ async def test_un_nouveau_secret_apres_un_faux_positif_alerte_encore(
     assert await alertes(fabrique, projet_id) == [True, True, False]
 
 
+async def attendre(condition: Callable[[], Awaitable[Any]]) -> Any:
+    """Attend une valeur vraie et la rend."""
+    async with asyncio.timeout(DELAI_MAX):
+        while not (valeur := await condition()):
+            await asyncio.sleep(0.05)
+    return valeur
+
+
+class Alertes:
+    """Escalades Sécurité de la session 01, dans leur ordre d'ouverture, et leurs réponses."""
+
+    def __init__(
+        self,
+        env: WorkflowEnvironment,
+        fabrique: async_sessionmaker[AsyncSession],
+        projet_id: uuid.UUID,
+    ) -> None:
+        self.env, self.fabrique, self.projet_id = env, fabrique, projet_id
+        self.vues: dict[int, uuid.UUID] = {}
+
+    async def toutes(self, categorie: str = "SECURITE") -> list[Escalade]:
+        requete = select(Escalade).where(
+            Escalade.projet_id == self.projet_id, Escalade.categorie == categorie
+        )
+        async with self.fabrique() as bd:
+            return list(await bd.scalars(requete))
+
+    async def numero(self, rang: int) -> Escalade:
+        """Attend l'ouverture de l'alerte de ce rang (la suivante de celles déjà vues)."""
+
+        async def ouverte() -> Escalade | None:
+            return next((e for e in await self.toutes() if e.id not in self.vues.values()), None)
+
+        assert rang == len(self.vues) + 1
+        escalade: Escalade = await attendre(ouverte)
+        self.vues[rang] = escalade.id
+        return escalade
+
+    async def etat(self, rang: int) -> Escalade:
+        (escalade,) = [e for e in await self.toutes() if e.id == self.vues[rang]]
+        return escalade
+
+    async def repondre(self, escalade: Escalade, libelle: str) -> None:
+        (choix,) = [c for c, t in options_lettrees(escalade.options) if t.startswith(libelle)]
+        await repondre_escalade(
+            self.env.client, self.projet_id, escalade.id, ReponseEscalade(choix)
+        )
+
+    async def reprendre_sans_repondre(self) -> None:
+        """Fait reprendre la session bloquée en laissant son alerte ouverte.
+
+        Une demande de blocage sur une session déjà bloquée ouvre une escalade Technique,
+        dont la réponse fait reprendre la session.
+        """
+        session = self.env.client.get_workflow_handle(id_session(self.projet_id, "01"))
+        await session.signal("blocage", "changement de spécification")
+
+        async def technique() -> list[Escalade]:
+            return [e for e in await self.toutes("TECHNIQUE") if e.etat == "OUVERTE"]
+
+        (escalade,) = await attendre(technique)
+        await repondre_escalade(
+            self.env.client, self.projet_id, escalade.id, ReponseEscalade(commentaire="Reprendre")
+        )
+
+    async def transition(self, suffixe: str) -> None:
+        async def vue() -> bool:
+            journal = await evenements(self.fabrique, self.projet_id)
+            return any(str(e.donnees.get("transition")).endswith(suffixe) for _, e in journal)
+
+        await attendre(vue)
+
+
+REGLAGES_ATTENTE = replace(
+    REGLAGES_ESSAI,
+    intervalle_ordonnancement=timedelta(hours=2),
+    intervalle_fusion=timedelta(minutes=10),
+    delai_alerte_fusion=timedelta(minutes=5),
+)
+"""Peu de tours pendant le saut de temps : l'essai porte sur l'attente de la réponse."""
+FAUX_POSITIF, REEL = "Faux positif vérifié", "Secret réel"
+
+
 async def test_une_reponse_n_ecarte_que_les_alertes_de_son_escalade(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
-    """B1 de la recette n° 1 de #42 : deux alertes ouvertes, réponse à la plus ancienne.
-
-    Une demande de blocage sur une session déjà bloquée ouvre une escalade Technique, dont la
-    réponse fait reprendre la session alors que sa première alerte reste ouverte.
-    """
-
-    async def alerte_n(rang: int) -> Escalade:
-        async with asyncio.timeout(DELAI_MAX):
-            while True:
-                async with fabrique() as bd:
-                    requete = select(Escalade).where(
-                        Escalade.projet_id == projet_id, Escalade.categorie == "SECURITE"
-                    )
-                    lignes = list(await bd.scalars(requete))
-                toutes = [e for e in lignes if e.id not in vues]
-                if toutes:
-                    assert len(vues) == rang - 1 and len(toutes) == 1
-                    vues.add(toutes[0].id)
-                    return toutes[0]
-                await asyncio.sleep(0.05)
-
-    async def faux_positif(escalade: Escalade) -> None:
-        await repondre_escalade(env.client, projet_id, escalade.id, ReponseEscalade("C"))
-
-    vues: set[uuid.UUID] = set()
+    """B1 de la recette n° 1 de #42 : deux alertes ouvertes, réponse à la plus ancienne."""
     projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
     scenario = Scenario({("01", D, n): Comportement.SECRET for n in (1, 2)})
     banc = Banc(env.client, fabrique, scenario)
+    suivi = Alertes(env, fabrique, projet_id)
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        premiere = await alerte_n(1)
-        session = env.client.get_workflow_handle(id_session(projet_id, "01"))
-        await session.signal("blocage", "changement de spécification")
-        async with asyncio.timeout(DELAI_MAX):
-            while len(ouvertes := await escalades_ouvertes(fabrique, projet_id, "01")) < 2:
-                await asyncio.sleep(0.05)
-        (technique,) = [e for e in ouvertes if e.categorie == "TECHNIQUE"]
-        await repondre_escalade(
-            env.client, projet_id, technique.id, ReponseEscalade(commentaire="Reprendre")
-        )
-        seconde = await alerte_n(2)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        seconde = await suivi.numero(2)
         assert "module_1.py" in seconde.question and "module_2.py" in seconde.question
         # La première alerte ne nommait que `module_1.py` : `module_2.py` reste à juger.
-        await faux_positif(premiere)
-        troisieme = await alerte_n(3)
+        await suivi.repondre(premiere, FAUX_POSITIF)
+        troisieme = await suivi.numero(3)
         assert "(src/socle/module_2.py:2 (github-pat), 1 alerte(s) déjà" in troisieme.question
-        await faux_positif(troisieme)
+        await suivi.repondre(troisieme, FAUX_POSITIF)
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     assert await alertes(fabrique, projet_id) == [True, True, True, False]
+    # La deuxième ne nommait que des alertes jugées ailleurs : close avec cette raison.
+    assert (await suivi.etat(2)).etat == "ANNULEE"
+
+
+@pytest.mark.parametrize("ordre", [(FAUX_POSITIF, REEL), (REEL, FAUX_POSITIF)])
+async def test_secret_reel_l_emporte_quel_que_soit_l_ordre(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    ordre: tuple[str, str],
+) -> None:
+    """B3 de la recette n° 2 de #42 : deux réponses contraires pour le même secret.
+
+    Le secret reste dans la PR à chaque passe : il doit alerter encore, sans que « Faux
+    positif vérifié » soit de nouveau proposé, jusqu'à ce que l'agent le retire.
+    """
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    comportements = {("01", D, 1): Comportement.SECRET}
+    banc = Banc(env.client, fabrique, Scenario(comportements))
+    suivi = Alertes(env, fabrique, projet_id)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        seconde = await suivi.numero(2)
+        assert premiere.question == seconde.question
+        await suivi.reprendre_sans_repondre()
+        troisieme = await suivi.numero(3)
+        # Les deux réponses arrivent d'abord ; la session reprend dès la première.
+        for escalade, libelle in zip((premiere, seconde), ordre, strict=True):
+            await suivi.repondre(escalade, libelle)
+        await suivi.repondre(troisieme, FAUX_POSITIF)
+        rang, nouvelle = 4, await suivi.numero(4)
+        while any(o.startswith(FAUX_POSITIF) for o in nouvelle.options):
+            # Alerte levée par une passe lancée entre les deux réponses.
+            await suivi.repondre(nouvelle, FAUX_POSITIF)
+            rang += 1
+            nouvelle = await suivi.numero(rang)
+        assert "module_1.py" in nouvelle.question
+        assert "Déjà déclaré(s) réel(s)" in (nouvelle.contexte or "")
+        # L'agent retire enfin la ligne, à la passe que cette réponse fait lancer.
+        comportements |= {("01", D, n): Comportement.SECRET_RETIRE for n in range(2, 9)}
+        await suivi.repondre(nouvelle, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    # La seule passe sans alerte est celle qui a retiré le secret.
+    resultats = await alertes(fabrique, projet_id)
+    assert resultats == [True] * rang + [False]
+    contenus = banc.depot.branche("session/01-socle").contenus
+    assert not any(faux_secret() in texte for texte in contenus.values())
+
+
+async def test_alerte_sans_reponse_reste_ouverte_et_retient_la_fusion(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """B2 de la recette n° 2 de #42 : l'agent retire la ligne, l'alerte reste à juger.
+
+    Le secret a été poussé : il est peut-être à révoquer, même s'il n'est plus dans la PR.
+    """
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario(
+        {("01", D, 1): Comportement.SECRET, ("01", D, 2): Comportement.SECRET_RETIRE}
+    )
+    banc = Banc(env.client, fabrique, scenario)
+    suivi = Alertes(env, fabrique, projet_id)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, REGLAGES_ATTENTE)
+        alerte = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        await suivi.transition("A_FUSIONNER/ConditionsFusionEvaluees/en-attente")
+        # Au-delà du délai d'attente de fusion : le porteur est prévenu une fois, avec la cause.
+        await env.sleep(timedelta(hours=3))
+        techniques = [e for e in await suivi.toutes("TECHNIQUE") if e.etat == "OUVERTE"]
+        (attente,) = techniques
+        assert "une alerte de sécurité attend votre réponse" in (attente.contexte or "")
+        assert "src/socle/module_1.py:2 (github-pat)" in (attente.contexte or "")
+        assert await etats_sessions(fabrique, projet_id) == {"01": Etat.A_FUSIONNER.value}
+        assert (await suivi.etat(1)).etat == "OUVERTE"
+        assert not banc.depot.branche("session/01-socle").fusionnee
+        await suivi.repondre(alerte, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert (await suivi.etat(1)).etat == "REPONDUE"
+    # La réponse n'a pas ouvert d'escalade « transition interdite ».
+    assert len(await suivi.toutes("TECHNIQUE")) == 2
+    types = [e.type for _, e in await evenements(fabrique, projet_id)]
+    assert types.count("securite.reponse_hors_blocage") == 1
+
+
+async def test_secret_reel_repondu_avant_la_fusion_renvoie_en_correction(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Écarté puis déclaré réel alors que la recette est passée : la PR ne fusionne pas."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario(
+        {
+            ("01", D, 1): Comportement.SECRET,
+            ("01", TypePasse.RECETTE, 1): Comportement.VALIDEE_PUIS_CI_ROUGE,
+            ("01", TypePasse.CORRECTION, 1): Comportement.SECRET_RETIRE,
+        }
+    )
+    banc = Banc(env.client, fabrique, scenario)
+    suivi = Alertes(env, fabrique, projet_id)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        seconde = await suivi.numero(2)
+        await suivi.repondre(seconde, FAUX_POSITIF)
+        await suivi.transition("A_FUSIONNER/ConditionsFusionEvaluees/en-attente")
+        await suivi.repondre(premiere, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    await suivi.transition("A_FUSIONNER/ConditionsFusionEvaluees/alerte-retablie")
+    types = [p.type for _, p in await passes(fabrique, projet_id)]
+    assert types[-3:] == ["RECETTE", "CORRECTION", "RECETTE"]
+    contenus = banc.depot.branche("session/01-socle").contenus
+    assert not any(faux_secret() in texte for texte in contenus.values())
+
+
+async def test_abandon_avec_une_alerte_sans_reponse_le_dit(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    suivi = Alertes(env, fabrique, projet_id)
+    async with banc.worker():
+        await banc.demarrer(projet_id, organisation)
+        await suivi.numero(1)
+        session = env.client.get_workflow_handle(id_session(projet_id, "01"))
+        await session.signal("abandon", "porteur")
+
+        async def close() -> bool:
+            return (await suivi.etat(1)).etat == "ANNULEE"
+
+        await attendre(close)
+        journal = await evenements(fabrique, projet_id)
+    annulations = [str(e.donnees) for _, e in journal if "annul" in e.type]
+    assert any("sans votre réponse à cette alerte" in a for a in annulations)
 
 
 async def test_une_autre_reponse_n_ecarte_pas_l_alerte(
     env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
 ) -> None:
+    """Déclaré réel, un secret laissé dans la PR alerte encore, et ne s'écarte plus (B3)."""
     projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
-    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    scenario = Scenario(
+        {("01", D, 1): Comportement.SECRET, ("01", D, 3): Comportement.SECRET_RETIRE}
+    )
+    banc = Banc(env.client, fabrique, scenario)
+    suivi = Alertes(env, fabrique, projet_id)
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        premiere = await repondre_alerte(env, fabrique, projet_id, "Secret réel")
-        seconde = await repondre_alerte(env, fabrique, projet_id, "Faux positif vérifié")
+        premiere = await suivi.numero(1)
+        await suivi.repondre(premiere, REEL)
+        seconde = await suivi.numero(2)
+        await suivi.repondre(seconde, REEL)
         await asyncio.wait_for(handle.result(), DELAI_MAX)
 
-    assert premiere == seconde
+    assert premiere.question == seconde.question
+    assert any(o.startswith(FAUX_POSITIF) for o in premiere.options)
+    assert not any(o.startswith(FAUX_POSITIF) for o in seconde.options)
     assert await alertes(fabrique, projet_id) == [True, True, False]
 
 

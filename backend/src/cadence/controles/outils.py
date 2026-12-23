@@ -19,6 +19,7 @@ import os
 import posixpath
 import signal
 import tempfile
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import resources
@@ -34,6 +35,7 @@ from cadence.controles.modele import (
     Vulnerabilite,
     empreinte_alerte,
 )
+from cadence.domaine.alertes import SEPARATEUR
 
 CODE_FUITES = 3
 """Code de sortie demandé à gitleaks quand il trouve un secret (ses erreurs rendent 1)."""
@@ -159,21 +161,34 @@ def fuites_du_rapport(
 ) -> tuple[Fuite, ...]:
     """Fuites du rapport JSON de gitleaks, chemins rendus relatifs au dépôt.
 
-    Avec `lignes` (texte analysé, par fichier et numéro), chaque fuite porte l'empreinte des
-    lignes signalées, de la première à la dernière : le numéro de ligne n'y entre pas, une
-    alerte déplacée dans son fichier reste la même ; un texte modifié en fait une autre.
+    Avec `lignes` (texte analysé, par fichier et numéro), chaque fuite porte une empreinte en
+    deux parties : ce qui est signalé (règle et texte des lignes, de la première à la
+    dernière), puis où (fichier et rang parmi les copies identiques du fichier). Le numéro de
+    ligne n'y entre pas : une alerte déplacée dans son fichier reste la même, un texte
+    modifié ou une copie de plus en font une autre.
     """
-    fuites = set()
-    for entree in rapport:
-        regle = str(entree.get("RuleID", "?"))
-        fichier = os.path.relpath(str(entree.get("File", "")), arbre).replace(os.sep, "/")
-        debut = int(entree.get("StartLine", 0))
-        fin = max(debut, int(entree.get("EndLine", debut)))
+    trouvees = {
+        (
+            os.path.relpath(str(entree.get("File", "")), arbre).replace(os.sep, "/"),
+            int(entree.get("StartLine", 0)),
+            str(entree.get("RuleID", "?")),
+            int(entree.get("EndLine", entree.get("StartLine", 0))),
+        )
+        for entree in rapport
+    }
+    fuites: dict[tuple[str, int, str], Fuite] = {}
+    copies: Counter[tuple[str, str]] = Counter()
+    for fichier, debut, regle, fin in sorted(trouvees):
         connues = (lignes or {}).get(fichier, {})
-        textes = [connues[n] for n in range(debut, fin + 1) if n in connues]
-        empreinte = empreinte_alerte("gitleaks", regle, fichier, *textes) if textes else ""
-        fuites.add(Fuite(regle, fichier, debut, empreinte))
-    return tuple(sorted(fuites, key=lambda f: (f.fichier, f.ligne, f.regle)))
+        textes = [connues[n] for n in range(debut, max(debut, fin) + 1) if n in connues]
+        empreinte = ""
+        if textes:
+            objet = empreinte_alerte("gitleaks", regle, *textes)
+            rang = copies[fichier, objet]
+            copies[fichier, objet] += 1
+            empreinte = f"{objet}{SEPARATEUR}{empreinte_alerte(fichier, str(rang))}"
+        fuites.setdefault((fichier, debut, regle), Fuite(regle, fichier, debut, empreinte))
+    return tuple(fuites.values())
 
 
 # --- osv-scanner ------------------------------------------------------------------------------
