@@ -416,7 +416,10 @@ async def test_escalade_budget_suspend_les_lancements(
             banc, projet_id, organisation, demande(C.BUDGET, "Relever le budget de 200 € ?")
         )
         await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
-        await env.sleep(timedelta(hours=12))
+        # Deux tours de garde (6 h, 12 h) sans lancement, et la réponse loin du suivant (18 h) :
+        # à 12 h, elle pouvait arriver quelques millisecondes avant l'expiration de la minuterie,
+        # et le serveur de test à temps accéléré perdait alors la tâche de workflow en cours.
+        await env.sleep(timedelta(hours=15))
         await asyncio.sleep(0.2)
         passes_en_attendant = await passes(fabrique, projet_id)
         vue_session = await env.client.get_workflow_handle(id_session(projet_id, "01")).query("vue")

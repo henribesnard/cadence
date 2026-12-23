@@ -420,6 +420,8 @@ def test_rg10_une_reformulation_n_est_pas_acceptee() -> None:
         ({"verdict_sur_dernier_commit_de_code": False}, "après le verdict"),
         ({"rapports_presents": False}, "un rapport de la session"),
         ({"conflit": True}, "en conflit"),
+        ({"alertes_sans_reponse": ("a.py:2 (r)",)}, "attend votre réponse : a.py:2 (r)"),
+        ({"alertes_retablies": ("a.py:2 (r)",)}, "n'écartez plus : a.py:2 (r)"),
     ],
 )
 def test_motifs_d_attente_de_fusion(champs: dict[str, object], extrait: str) -> None:

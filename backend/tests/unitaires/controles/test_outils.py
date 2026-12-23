@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from cadence.controles.modele import Manifeste, Paquet, Vulnerabilite
+from cadence.controles.modele import Fuite, Manifeste, Paquet, Vulnerabilite
 from cadence.controles.outils import (
     OutilEnErreur,
     Outils,
@@ -21,6 +21,7 @@ from cadence.controles.outils import (
     fuites_du_rapport,
     lire_osv,
     rechercher_secrets,
+    valeur_comparable,
 )
 
 # Extrait de la sortie JSON d'osv-scanner 2.7.1 (format de `internal/output/__snapshots__`).
@@ -74,21 +75,26 @@ def faux_gitleaks(dossier: Path, code: int, rapport: list[dict[str, object]]) ->
     )
 
 
+CLE = b"cle-factice"
+
+
 async def test_gitleaks_arguments_imposes_et_fuites_lues(tmp_path: Path) -> None:
     rapport = [
-        {"RuleID": "github-pat", "File": "ARBRE/src/a.py", "StartLine": 12, "Secret": "REDACTED"},
-        {"RuleID": "aws", "File": "ARBRE/b.env", "StartLine": 1, "Secret": "REDACTED"},
+        {"RuleID": "github-pat", "File": "ARBRE/src/a.py", "StartLine": 12, "Secret": "valeur-1"},
+        {"RuleID": "aws", "File": "ARBRE/b.env", "StartLine": 1, "Secret": "valeur-2"},
     ]
     outils = Outils(gitleaks=faux_gitleaks(tmp_path, 3, rapport))
     fuites = await rechercher_secrets(
-        [("src/a.py", ((12, "x"),)), ("b.env", ((1, "y"),)), ("vide.py", ())], outils
+        [("src/a.py", ((12, "x"),)), ("b.env", ((1, "y"),)), ("vide.py", ())], outils, CLE
     )
+    # La valeur sert à l'empreinte et ne sort pas du module.
+    assert all(f.empreinte for f in fuites) and "valeur" not in repr(fuites)
     assert [(f.fichier, f.ligne, f.regle) for f in fuites] == [
         ("b.env", 1, "aws"),
         ("src/a.py", 12, "github-pat"),
     ]
     arguments = (tmp_path / "arguments.txt").read_text()
-    for option in ("--config", "--ignore-gitleaks-allow", "--redact", "--exit-code 3"):
+    for option in ("--config", "--ignore-gitleaks-allow", "--exit-code 3"):
         assert option in arguments
     assert "gitleaks.toml" in arguments
 
@@ -132,6 +138,80 @@ def test_chemin_normalise() -> None:
 def test_fuites_du_rapport_dedoublonnees(tmp_path: Path) -> None:
     entree = {"RuleID": "r", "File": str(tmp_path / "a.py"), "StartLine": 2}
     assert len(fuites_du_rapport([entree, entree], tmp_path)) == 1
+
+
+def test_empreinte_d_une_fuite_suit_le_texte_pas_la_ligne(tmp_path: Path) -> None:
+    def empreinte(debut: int, *textes: str, fichier: str = "a.py", regle: str = "r") -> str:
+        fin = debut + len(textes) - 1
+        entree: dict[str, Any] = {"RuleID": regle, "File": str(tmp_path / fichier)}
+        entree |= {"StartLine": debut, "EndLine": fin, "Secret": "\n".join(textes)}
+        lignes = {fichier: dict(enumerate(textes, start=debut))}
+        (fuite,) = fuites_du_rapport([entree], tmp_path, lignes, CLE)
+        return fuite.empreinte
+
+    reference = empreinte(2, "debut", "valeur", "fin")
+    assert empreinte(40, "debut", "valeur", "fin") == reference
+    # Une clé sur plusieurs lignes : seul le milieu change, ce n'est plus la même alerte.
+    assert empreinte(2, "debut", "autre", "fin") != reference
+    assert empreinte(2, "debut", "valeur", "fin", fichier="b.py") != reference
+    assert empreinte(2, "debut", "valeur", "fin", regle="s") != reference
+    assert "valeur" not in reference
+
+
+def test_l_empreinte_reunit_les_lignes_qui_portent_la_meme_valeur(tmp_path: Path) -> None:
+    """B5 de la recette n° 3 de #42 : la valeur, pas la ligne, dit de quel secret il s'agit."""
+
+    def fuites(cle: bytes) -> tuple[Fuite, ...]:
+        lignes = {"a.py": {1: "JETON = v1"}, "b.py": {1: "  ACCES = v1", 2: "x = v1, v2"}}
+        rapport = [
+            {"RuleID": regle, "File": str(tmp_path / f), "StartLine": n, "Secret": valeur}
+            for f, n, regle, valeur in (
+                ("a.py", 1, "r", "v1"),
+                ("b.py", 1, "autre-regle", "v1"),
+                ("b.py", 2, "r", "v1"),
+                ("b.py", 2, "r", "v2"),  # deux secrets sur une ligne : deux alertes
+            )
+        ]
+        return fuites_du_rapport(rapport, tmp_path, lignes, cle)
+
+    objets = [f.empreinte.partition(":")[0] for f in fuites(CLE)]
+    assert objets[0] == objets[1] == objets[2] != objets[3]
+    assert len({f.empreinte for f in fuites(CLE)}) == 4
+    # Une autre clé donne une autre empreinte : sans elle, rien à vérifier par essais.
+    autres = {f.empreinte.partition(":")[0] for f in fuites(b"autre")}
+    assert not autres & set(objets)
+    assert all(f.empreinte == "" for f in fuites(b""))
+
+
+@pytest.mark.parametrize(
+    "valeur",
+    ["AB\r\nCD", "  AB\n  CD\n", "AB\\nCD", "AB\\r\\nCD", "AB\\\\nCD", "AB CD", "\tAB\n\tCD"],
+)
+def test_la_presentation_d_une_valeur_ne_la_change_pas(valeur: str) -> None:
+    """B6 de la recette n° 4 de #42."""
+    assert valeur_comparable(valeur) == valeur_comparable("AB\nCD") == "ABCD"
+    assert valeur_comparable("AB\nCE") != "ABCD"
+
+
+def test_une_copie_de_la_ligne_ecartee_est_une_autre_alerte(tmp_path: Path) -> None:
+    """M1 de la recette n° 2 de #42 : même ligne, même fichier, une occurrence de plus."""
+
+    def empreintes(*numeros: int) -> list[str]:
+        rapport = [
+            {"RuleID": "r", "File": str(tmp_path / "a.py"), "StartLine": n, "Secret": "valeur"}
+            for n in numeros
+        ]
+        lignes = {"a.py": dict.fromkeys(numeros, "x = valeur")}
+        fuites = fuites_du_rapport(rapport, tmp_path, lignes, CLE)
+        return [f.empreinte for f in fuites]
+
+    (premiere,) = empreintes(2)
+    assert empreintes(9) == [premiere]  # la ligne se décale : même alerte
+    deux = empreintes(2, 9)
+    assert deux[0] == premiere and deux[1] != premiere  # une copie : à juger
+    assert empreintes(5, 30) == deux  # les deux se décalent : rien de nouveau
+    # Où que soit la copie, elle porte le même objet : la confirmer vaut pour toutes.
+    assert len({e.partition(":")[0] for e in deux}) == 1
 
 
 # --- osv-scanner ------------------------------------------------------------------------------

@@ -5,8 +5,13 @@ Les données (`DonneesControles`) sont lues sur le dépôt par `Depot.donnees_co
 `regles.evaluer`, enregistrés dans le journal et affichés tels quels.
 """
 
+import hashlib
+import hmac
+import json
 from dataclasses import dataclass
 from enum import StrEnum
+
+from cadence.domaine.alertes import Alerte
 
 
 class NomControle(StrEnum):
@@ -97,13 +102,33 @@ class DonneesControles:
 # --- Résultats des outils -----------------------------------------------------------------
 
 
+def empreinte_alerte(*parties: str) -> str:
+    """Identité d'une alerte, pour reconnaître celle que le porteur a déjà écartée.
+
+    Un condensat : il circule entre activités et workflows sans porter le texte signalé.
+    """
+    return hashlib.sha256(json.dumps(parties).encode()).hexdigest()
+
+
+def empreinte_a_cle(cle: bytes, *parties: str) -> str:
+    """Comme `empreinte_alerte`, pour un texte secret : HMAC-SHA256.
+
+    Un simple condensat d'un secret court se retrouve en essayant les valeurs possibles ; sans
+    la clé, qui n'est ni en base ni dans l'historique de Temporal, ces essais ne disent rien.
+    """
+    message = b"cadence-alerte-secret:" + json.dumps(parties).encode()
+    return hmac.new(cle, message, hashlib.sha256).hexdigest()
+
+
 @dataclass(frozen=True)
 class Fuite:
-    """Secret trouvé par gitleaks ; jamais sa valeur (`--redact`), seulement où et quoi."""
+    """Secret trouvé par gitleaks ; jamais sa valeur, seulement où et quoi."""
 
     regle: str
     fichier: str
     ligne: int
+    empreinte: str = ""
+    """Empreinte de la valeur, puis de sa place (`outils`) ; vide : jamais écartable."""
 
 
 @dataclass(frozen=True, order=True)
@@ -124,6 +149,11 @@ class Vulnerabilite:
     identifiant: str
     severite: float | None
     """Score CVSS le plus élevé du groupe (`max_severity`), `None` s'il est inconnu."""
+
+    @property
+    def empreinte(self) -> str:
+        p = self.paquet
+        return empreinte_alerte("osv", p.ecosysteme, p.nom, p.version, self.identifiant)
 
 
 @dataclass(frozen=True)
@@ -148,6 +178,10 @@ class ResultatControle:
     details: tuple[str, ...] = ()
     alerte_securite: bool = False
     """Secret détecté ou vulnérabilité critique : escalade Sécurité immédiate (`spec` § 2.6)."""
+    alertes: tuple[Alerte, ...] = ()
+    """Alertes **nommées dans les détails** : seules celles-là peuvent être écartées."""
+    ecartees: tuple[Alerte, ...] = ()
+    """Alertes présentes, mais tues parce que le porteur les a déclarées fausses."""
 
     @property
     def phrase(self) -> str:
@@ -188,6 +222,16 @@ class BilanControles:
         """
         alertes = [r.phrase for r in self.resultats if r.alerte_securite]
         return " ; ".join(alertes) if alertes else None
+
+    @property
+    def alertes(self) -> tuple[Alerte, ...]:
+        """Alertes à soumettre au porteur (ADR 0013 § 8)."""
+        return tuple(a for r in self.resultats if r.alerte_securite for a in r.alertes)
+
+    @property
+    def ecartees(self) -> tuple[Alerte, ...]:
+        """Alertes encore présentes dans la PR, tues sur réponse du porteur."""
+        return tuple(a for r in self.resultats for a in r.ecartees)
 
     def resultat(self, nom: NomControle) -> ResultatControle:
         return next(r for r in self.resultats if r.nom is nom)

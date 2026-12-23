@@ -201,6 +201,8 @@ def conditions_fusion_reunies(faits: ConditionsFusionEvaluees) -> bool:
         and faits.verdict_sur_dernier_commit_de_code
         and faits.rapports_presents
         and not faits.conflit
+        and not faits.alertes_sans_reponse
+        and not faits.alertes_retablies
     )
 
 
@@ -215,4 +217,13 @@ def motifs_attente_fusion(faits: ConditionsFusionEvaluees) -> tuple[str, ...]:
         motifs.append("un rapport de la session (développement ou recette) manque dans la PR")
     if faits.conflit:
         motifs.append("la PR est en conflit avec `main`")
+    if faits.alertes_sans_reponse:
+        motifs.append(
+            "une alerte de sécurité attend votre réponse : " + ", ".join(faits.alertes_sans_reponse)
+        )
+    if faits.alertes_retablies:
+        motifs.append(
+            "la PR contient encore ce que vous n'écartez plus : "
+            + ", ".join(faits.alertes_retablies)
+        )
     return tuple(motifs)

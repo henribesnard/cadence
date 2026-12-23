@@ -21,6 +21,14 @@ session en attente d'une réponse, projet et escalades.
 
 `projet_termine/` : un projet mené à son terme par le code d'avant la session 29, et le même
 projet et sa planification pris en cours de route (`aides.historiques_projet_termine`).
+
+`faux_positif/` : code d'avant la correction « Faux positif vérifié » ; session bloquée une
+seconde fois par la même alerte de sécurité, après une première réponse (ADR 0013 § 8). Et deux
+sessions de `main` (`3088183`) dont l'alerte reste sans réponse alors que la fusion attend la CI :
+l'une prise pendant l'attente, l'autre fusionnée après une réponse tardive. `attente_signalee*` :
+la même attente au-delà de `delai_alerte_fusion`, signalée puis relue (B4 de la recette n° 3 de
+#42), seule, après la réponse du porteur et après un abandon. `reprise_apres_reponse` : session
+menée à la fusion après « Faux positif vérifié ».
 """
 
 from pathlib import Path
@@ -55,6 +63,14 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("passe_5/passe_02_2_recette.json", "passe-02-2"),
         ("passe_5/escalade_01_repondue.json", "escalade-01"),
         ("passe_5/escalade_03_ouverte.json", "escalade-03"),
+        ("faux_positif/session_01_alerte_bloquee.json", "session-01"),
+        ("faux_positif/passe_01_1.json", "passe-01-1"),
+        ("faux_positif/session_01_fusion_en_attente.json", "session-01"),
+        ("faux_positif/session_01_reponse_tardive.json", "session-01"),
+        ("faux_positif/session_01_attente_signalee.json", "session-01"),
+        ("faux_positif/session_01_attente_signalee_repondue.json", "session-01"),
+        ("faux_positif/session_01_attente_signalee_abandon.json", "session-01"),
+        ("faux_positif/session_01_reprise_apres_reponse.json", "session-01"),
         ("projet_termine/projet.json", "projet"),
         ("projet_termine/projet_en_cours.json", "projet"),
         ("projet_termine/planification.json", "planification"),

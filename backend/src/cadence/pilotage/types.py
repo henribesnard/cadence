@@ -407,6 +407,8 @@ class EntreePasse:
     """Pourquoi la passe précédente a été rejetée ; transmis à l'agent dans son prompt."""
     risques: tuple[str, ...] = ()
     """Recette : risques et limites déclarés par le développeur, à éprouver un par un."""
+    alertes_ecartees: tuple[str, ...] = ()
+    """Empreintes des alertes déclarées fausses par le porteur (ADR 0013 § 8)."""
     essais_exiges: bool = False
     """Recette : le prompt exige des essais hors checklist, leur absence la rejette. Faux pour
     une passe lancée avant cette règle."""
@@ -548,6 +550,8 @@ class DemandeControles:
     depot: str
     branche: str
     zones: tuple[str, ...] = ()
+    alertes_ecartees: tuple[str, ...] = ()
+    """Empreintes des alertes déclarées fausses par le porteur pour la session."""
 
 
 @dataclass(frozen=True)

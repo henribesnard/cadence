@@ -175,6 +175,44 @@ def test_secret_detecte_echoue_avec_alerte() -> None:
     assert resultat.details == ("src/a.py:3 (github-pat)",)
 
 
+def empreintes_de(resultat: ResultatControle) -> tuple[str, ...]:
+    """Empreintes des alertes que le porteur peut écarter."""
+    return tuple(a.empreinte for a in resultat.alertes if a.empreinte)
+
+
+def test_faux_positif_ecarte_reussit_et_reste_mentionne() -> None:
+    fuite = Fuite("github-pat", "src/a.py", 3, "e1")
+    assert empreintes_de(controle_secrets((fuite,))) == ("e1",)
+    resultat = controle_secrets((fuite,), ("e1",))
+    assert resultat.reussi and not resultat.alerte_securite and not resultat.alertes
+    assert "1 alerte(s) déjà écartée(s) par le porteur" in resultat.motif
+    assert "src/a.py:3 (github-pat)" in resultat.motif
+
+
+def test_un_faux_positif_ecarte_ne_masque_pas_un_autre_secret() -> None:
+    fuites = (Fuite("r", "src/a.py", 3, "e1"), Fuite("r", "src/a.py", 9, "e2"))
+    resultat = controle_secrets(fuites, ("e1",))
+    assert resultat.alerte_securite and empreintes_de(resultat) == ("e2",)
+    # À juger d'abord, déjà écarté à la fin (R1 de la recette n° 1 de #42).
+    assert resultat.motif == "1 secret(s) détecté(s) dans le diff"
+    assert resultat.details[0] == "src/a.py:9 (r)" and len(resultat.details) == 2
+    assert "déjà écartée(s) par le porteur" in resultat.details[1]
+    assert "src/a.py:3 (r)" in resultat.details[1]
+
+
+def test_une_alerte_sans_empreinte_n_est_jamais_ecartable() -> None:
+    resultat = controle_secrets((Fuite("r", "src/a.py", 3),), ("",))
+    assert resultat.alerte_securite and empreintes_de(resultat) == ()
+
+
+def test_seules_les_alertes_montrees_au_porteur_sont_ecartables() -> None:
+    fuites = [Fuite("r", "src/a.py", n, f"e{n}") for n in range(DETAILS_MAX + 2)]
+    resultat = controle_secrets(fuites)
+    assert empreintes_de(resultat) == tuple(f"e{n}" for n in range(DETAILS_MAX))
+    suite = controle_secrets(fuites, empreintes_de(resultat))
+    assert suite.alerte_securite and len(empreintes_de(suite)) == 2
+
+
 def test_recherche_impossible_echoue_sans_alerte() -> None:
     resultat = controle_secrets("gitleaks introuvable")
     assert not resultat.reussi and not resultat.alerte_securite
@@ -212,6 +250,24 @@ def test_nouvelle_dependance_critique_declenche_l_alerte() -> None:
     resultat = controle_dependances(True, analyse)
     assert resultat.alerte_securite and "dont 1 critique(s)" in resultat.motif
     assert resultat.details[1] == "PyPI pyyaml 5.3 : X (CVSS ?)"
+
+
+def test_vulnerabilite_critique_ecartee_et_autres_toujours_refusees() -> None:
+    critique = Vulnerabilite(YAML_5, "GHSA-8q59-q68h-6hv4", 9.8)
+    moyenne = Vulnerabilite(YAML_5, "X", 5.0)
+    seule = AnalyseDependances(frozenset(), frozenset({YAML_5}), (critique,))
+    deux = AnalyseDependances(frozenset(), frozenset({YAML_5}), (critique, moyenne))
+    empreintes = empreintes_de(controle_dependances(True, deux))
+    assert empreintes == (critique.empreinte,)  # la vulnérabilité moyenne n'est pas écartable
+    ecartee = controle_dependances(True, seule, empreintes)
+    assert ecartee.reussi and "écartée(s) par le porteur" in ecartee.motif
+    reste = controle_dependances(True, deux, empreintes)
+    assert not reste.reussi and not reste.alerte_securite
+    assert "déjà écartée(s) par le porteur" in reste.details[-1]
+    # Une autre version du même paquet est une autre alerte.
+    autre = Vulnerabilite(YAML_6, critique.identifiant, 9.8)
+    analyse = AnalyseDependances(frozenset(), frozenset({YAML_6}), (autre,))
+    assert controle_dependances(True, analyse, empreintes).alerte_securite
 
 
 def test_vulnerabilite_deja_presente_sur_la_base_non_imputee() -> None:

@@ -466,6 +466,13 @@ CAS: list[Cas] = [
         FUS,
     ),
     Cas(
+        "A_FUSIONNER/ConditionsFusionEvaluees/alerte-retablie",
+        session(FUS, derniere_passe=TypePasse.RECETTE),
+        # Avant le conflit : inutile de mettre à jour une PR à corriger.
+        fusion(alertes_retablies=("a.py:2 (r)",), conflit=True),
+        COR,
+    ),
+    Cas(
         "A_FUSIONNER/VerdictPerime/nouvelle-recette",
         session(FUS, derniere_passe=TypePasse.RECETTE),
         VerdictPerime(),
