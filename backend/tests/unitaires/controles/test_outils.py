@@ -134,6 +134,24 @@ def test_fuites_du_rapport_dedoublonnees(tmp_path: Path) -> None:
     assert len(fuites_du_rapport([entree, entree], tmp_path)) == 1
 
 
+def test_empreinte_d_une_fuite_suit_le_texte_pas_la_ligne(tmp_path: Path) -> None:
+    def empreinte(debut: int, *textes: str, fichier: str = "a.py", regle: str = "r") -> str:
+        fin = debut + len(textes) - 1
+        entree: dict[str, Any] = {"RuleID": regle, "File": str(tmp_path / fichier)}
+        entree |= {"StartLine": debut, "EndLine": fin}
+        lignes = {fichier: dict(enumerate(textes, start=debut))}
+        (fuite,) = fuites_du_rapport([entree], tmp_path, lignes)
+        return fuite.empreinte
+
+    reference = empreinte(2, "debut", "valeur", "fin")
+    assert empreinte(40, "debut", "valeur", "fin") == reference
+    # Une clé sur plusieurs lignes : seul le milieu change, ce n'est plus la même alerte.
+    assert empreinte(2, "debut", "autre", "fin") != reference
+    assert empreinte(2, "debut", "valeur", "fin", fichier="b.py") != reference
+    assert empreinte(2, "debut", "valeur", "fin", regle="s") != reference
+    assert "valeur" not in reference
+
+
 # --- osv-scanner ------------------------------------------------------------------------------
 
 

@@ -32,7 +32,9 @@ from temporalio.workflow import ParentClosePolicy
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import OrdreDePasse
     from cadence.domaine.escalades import (
+        OPTION_FAUX_POSITIF,
         OPTION_LAISSER_BLOQUEE,
+        faux_positif_verifie,
         laisser_bloquee,
         normaliser_options,
     )
@@ -210,6 +212,10 @@ class SessionWorkflow:
         """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
         self._escalade_niveau: Any = None
         """Escalade « aucun modèle » que « pour tout le projet » résout aussi (D-P5-4)."""
+        self._alertes_soumises: tuple[str, ...] = ()
+        """Alertes de l'escalade Sécurité en attente de réponse (empreintes)."""
+        self._alertes_ecartees: tuple[str, ...] = ()
+        """Alertes déclarées fausses par le porteur : plus soulevées dans cette session."""
         self._nb_laissees = 0
         self._laissee_bloquee = False
         """Le porteur a choisi de la laisser bloquée : elle attend sa reprise (D-P5-1)."""
@@ -236,6 +242,10 @@ class SessionWorkflow:
         self._decisions.append(decision)
         if niveau_inferieur_accepte(decision.texte):
             self._niveau_inferieur = True
+        if faux_positif_verifie(decision.texte):
+            self._alertes_ecartees += self._alertes_soumises
+        # Une réponse vaut pour l'escalade ouverte, jamais pour une alerte ultérieure.
+        self._alertes_soumises = ()
         self._file.append(
             _Arrivee(
                 ReponseHumaine(decision_consignee=True),
@@ -675,6 +685,7 @@ class SessionWorkflow:
                 motifs_precedents=self._motifs_rejet,
                 risques=self._risques if recette else (),
                 essais_exiges=essais_exiges,
+                alertes_ecartees=self._alertes_ecartees,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -963,7 +974,9 @@ class SessionWorkflow:
         fichier et la ligne ; osv-scanner, le paquet et l'identifiant de la vulnérabilité.
         """
         issue = self._derniere_issue
-        motif = issue.controles.alerte_securite if issue and issue.controles else None
+        controles = issue.controles if issue else None
+        motif = controles.alerte_securite if controles else None
+        self._alertes_soumises = controles.empreintes_alerte if controles else ()
         await self._escalader(
             CategorieEscalade.SECURITE,
             f"Contrôle après passe : {motif or 'alerte de sécurité'}. "
@@ -971,7 +984,7 @@ class SessionWorkflow:
             (
                 "Secret réel : le révoquer, nettoyer l'historique de la branche, puis reprendre",
                 "Dépendance vulnérable : la remplacer ou la mettre à jour, puis reprendre",
-                "Faux positif vérifié : reprendre la session",
+                f"{OPTION_FAUX_POSITIF} : écarter ces alertes pour cette session et reprendre",
             ),
         )
 

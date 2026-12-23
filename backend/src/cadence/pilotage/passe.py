@@ -378,6 +378,7 @@ class PasseWorkflow:
                     depot=ordre.depot,
                     branche=ordre.branche,
                     zones=ordre.zones,
+                    alertes_ecartees=entree.alertes_ecartees,
                 ),
                 result_type=BilanControles,
                 start_to_close_timeout=DUREE_CONTROLES,

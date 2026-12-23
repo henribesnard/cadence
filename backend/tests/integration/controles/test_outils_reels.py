@@ -33,6 +33,15 @@ async def test_gitleaks_trouve_le_secret_factice_a_sa_ligne() -> None:
     assert [(f.fichier, f.ligne, f.regle) for f in fuites] == [("src/config.py", 8, "github-pat")]
 
 
+async def test_empreinte_stable_quand_la_ligne_se_deplace() -> None:
+    secret = f'JETON = "{faux_secret()}"'
+    avant = await rechercher_secrets([("src/a.py", ((8, secret),))], OUTILS)
+    apres = await rechercher_secrets([("src/a.py", ((1, "x = 1"), (30, secret)))], OUTILS)
+    autre = await rechercher_secrets([("src/a.py", ((8, secret + "  # x"),))], OUTILS)
+    assert avant[0].empreinte and avant[0].empreinte == apres[0].empreinte
+    assert autre[0].empreinte != avant[0].empreinte
+
+
 async def test_l_agent_ne_peut_pas_desactiver_gitleaks() -> None:
     """Commentaire `gitleaks:allow`, `.gitleaks.toml` et `.gitleaksignore` de la PR : sans effet."""
     fichiers = [

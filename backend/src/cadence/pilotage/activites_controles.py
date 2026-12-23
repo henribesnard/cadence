@@ -78,6 +78,7 @@ class ActivitesControles:
             fuites,
             analyse,
             self.parametres.plafond_diff,
+            demande.alertes_ecartees,
         )
         await self._enregistrer(demande, bilan)
         return bilan

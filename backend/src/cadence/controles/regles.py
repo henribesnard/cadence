@@ -11,7 +11,7 @@ Cadence ne laisse pas avancer une PR qu'il n'a pas pu vérifier.
 import fnmatch
 import posixpath
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from cadence.controles.modele import (
     AnalyseDependances,
@@ -22,6 +22,7 @@ from cadence.controles.modele import (
     Fuite,
     NomControle,
     ResultatControle,
+    Vulnerabilite,
 )
 from cadence.domaine.etats.gardes import est_rapport_de, fichiers_interdits
 
@@ -98,10 +99,33 @@ def _reussi(nom: NomControle, motif: str, details: Sequence[str] = ()) -> Result
     return ResultatControle(nom, True, motif, _limiter(details))
 
 
-def _echec(
-    nom: NomControle, motif: str, details: Sequence[str] = (), alerte: bool = False
-) -> ResultatControle:
-    return ResultatControle(nom, False, motif, _limiter(details), alerte)
+def _echec(nom: NomControle, motif: str, details: Sequence[str] = ()) -> ResultatControle:
+    return ResultatControle(nom, False, motif, _limiter(details))
+
+
+def _alerte(nom: NomControle, motif: str, elements: Sequence[tuple[str, str]]) -> ResultatControle:
+    """Échec avec alerte Sécurité ; `elements` : (détail, empreinte ou vide).
+
+    Seules les alertes que les détails nomment sont écartables : le porteur ne peut pas
+    déclarer fausse une alerte qu'il n'a pas vue (détails limités à `DETAILS_MAX`).
+    """
+    return ResultatControle(
+        nom,
+        False,
+        motif,
+        _limiter([detail for detail, _ in elements]),
+        alerte_securite=True,
+        empreintes=tuple(e for _, e in elements[:DETAILS_MAX] if e),
+    )
+
+
+def _lieu(fuite: Fuite) -> str:
+    return f"{fuite.fichier}:{fuite.ligne} ({fuite.regle})"
+
+
+def _faille(v: Vulnerabilite) -> str:
+    severite = v.severite if v.severite is not None else "?"
+    return f"{v.paquet} : {v.identifiant} (CVSS {severite})"
 
 
 def chemins_touches(
@@ -192,25 +216,43 @@ def controle_nombre_de_tests(
     return _reussi(nom, resume)
 
 
-def controle_secrets(fuites: Sequence[Fuite] | str) -> ResultatControle:
-    """Recherche de secrets (gitleaks) sur les lignes ajoutées ; un secret → alerte Sécurité."""
+def _mention_ecartees(ecartees: Sequence[str]) -> str:
+    """Trace lisible des alertes écartées : elles ne disparaissent jamais en silence."""
+    if not ecartees:
+        return ""
+    return (
+        f" ; {len(ecartees)} alerte(s) écartée(s) par le porteur (faux positif vérifié) : "
+        + ", ".join(_limiter(ecartees))
+    )
+
+
+def controle_secrets(
+    fuites: Sequence[Fuite] | str, ecartees: Collection[str] = ()
+) -> ResultatControle:
+    """Recherche de secrets (gitleaks) sur les lignes ajoutées ; un secret → alerte Sécurité.
+
+    `ecartees` : empreintes des alertes déclarées fausses par le porteur pour cette session.
+    """
     nom = NomControle.SECRETS
     if isinstance(fuites, str):
         return _echec(nom, f"recherche impossible : {fuites}")
-    if fuites:
-        details = [f"{f.fichier}:{f.ligne} ({f.regle})" for f in fuites]
-        return _echec(nom, f"{len(fuites)} secret(s) détecté(s) dans le diff", details, True)
-    return _reussi(nom, "aucun secret détecté dans les lignes ajoutées")
+    connues = [f for f in fuites if f.empreinte and f.empreinte in ecartees]
+    restantes = [f for f in fuites if f not in connues]
+    mention = _mention_ecartees([_lieu(f) for f in connues])
+    if restantes:
+        motif = f"{len(restantes)} secret(s) détecté(s) dans le diff{mention}"
+        return _alerte(nom, motif, [(_lieu(f), f.empreinte) for f in restantes])
+    return _reussi(nom, f"aucun secret détecté dans les lignes ajoutées{mention}")
 
 
 def controle_dependances(
-    manifestes_modifies: bool, analyse: AnalyseDependances | str
+    manifestes_modifies: bool, analyse: AnalyseDependances | str, ecartees: Collection[str] = ()
 ) -> ResultatControle:
     """Nouvelles dépendances listées et vérifiées (osv-scanner).
 
     Échec si une nouvelle dépendance a une vulnérabilité connue ; alerte Sécurité si l'une
     d'elles est critique (CVSS ≥ 9). Les vulnérabilités déjà présentes sur la base ne sont
-    pas imputées à la passe.
+    pas imputées à la passe, ni celles que le porteur a écartées (`ecartees`).
     """
     nom = NomControle.DEPENDANCES
     if not manifestes_modifies:
@@ -218,22 +260,24 @@ def controle_dependances(
     if isinstance(analyse, str):
         return _echec(nom, f"analyse impossible : {analyse}")
     nouvelles = sorted(analyse.paquets_apres - analyse.paquets_avant)
-    vulnerables = sorted(
+    trouvees = sorted(
         (v for v in analyse.vulnerabilites if v.paquet in set(nouvelles)),
         key=lambda v: (-(v.severite or 0), v.paquet, v.identifiant),
     )
+    vulnerables = [v for v in trouvees if v.empreinte not in ecartees]
+    mention = _mention_ecartees([_faille(v) for v in trouvees if v.empreinte in ecartees])
     critiques = [v for v in vulnerables if v.severite is not None and v.severite >= SEUIL_CRITIQUE]
     liste = [f"nouvelle : {p}" for p in nouvelles]
     if vulnerables:
-        details = [
-            f"{v.paquet} : {v.identifiant} (CVSS {v.severite if v.severite is not None else '?'})"
-            for v in vulnerables
-        ]
         motif = f"{len(vulnerables)} vulnérabilité(s) connue(s) dans les nouvelles dépendances"
         if critiques:
             motif += f", dont {len(critiques)} critique(s)"
-        return _echec(nom, motif, [*details, *liste], alerte=bool(critiques))
-    return _reussi(nom, f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité", liste)
+            # Les critiques sont en tête (tri) ; les autres se corrigent, sans être écartables.
+            nommees = [(_faille(v), v.empreinte if v in critiques else "") for v in vulnerables]
+            return _alerte(nom, motif + mention, [*nommees, *((d, "") for d in liste)])
+        return _echec(nom, motif + mention, [*map(_faille, vulnerables), *liste])
+    motif = f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité{mention}"
+    return _reussi(nom, motif, liste)
 
 
 def controle_taille_du_diff(
@@ -302,6 +346,7 @@ def evaluer(
     fuites: Sequence[Fuite] | str,
     analyse: AnalyseDependances | str,
     plafond_diff: int = PLAFOND_DIFF_DEFAUT,
+    alertes_ecartees: Collection[str] = (),
 ) -> BilanControles:
     """Tous les contrôles après passe, dans l'ordre de `NomControle`."""
     return BilanControles(
@@ -309,8 +354,8 @@ def evaluer(
             controle_perimetre(donnees.fichiers, zones, numero),
             controle_plan_et_journal(donnees.fichiers, numero),
             controle_nombre_de_tests(donnees.tests_avant, donnees.tests_apres),
-            controle_secrets(fuites),
-            controle_dependances(bool(donnees.manifestes), analyse),
+            controle_secrets(fuites, alertes_ecartees),
+            controle_dependances(bool(donnees.manifestes), analyse, alertes_ecartees),
             controle_taille_du_diff(donnees.fichiers, plafond_diff),
             _controle_des_rapports(donnees),
         ),

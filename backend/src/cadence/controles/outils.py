@@ -19,14 +19,21 @@ import os
 import posixpath
 import signal
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from cadence.controles.diff import texte_positionne
-from cadence.controles.modele import AnalyseDependances, Fuite, Manifeste, Paquet, Vulnerabilite
+from cadence.controles.modele import (
+    AnalyseDependances,
+    Fuite,
+    Manifeste,
+    Paquet,
+    Vulnerabilite,
+    empreinte_alerte,
+)
 
 CODE_FUITES = 3
 """Code de sortie demandé à gitleaks quand il trouve un secret (ses erreurs rendent 1)."""
@@ -138,19 +145,34 @@ async def rechercher_secrets(
             return ()
         if code != CODE_FUITES:
             raise OutilEnErreur(f"gitleaks a échoué (code {code})")
-        return fuites_du_rapport(json.loads(rapport.read_text(encoding="utf-8")), arbre)
-
-
-def fuites_du_rapport(rapport: list[dict[str, Any]], arbre: Path) -> tuple[Fuite, ...]:
-    """Fuites du rapport JSON de gitleaks, chemins rendus relatifs au dépôt."""
-    fuites = {
-        Fuite(
-            regle=str(entree.get("RuleID", "?")),
-            fichier=os.path.relpath(str(entree.get("File", "")), arbre).replace(os.sep, "/"),
-            ligne=int(entree.get("StartLine", 0)),
+        return fuites_du_rapport(
+            json.loads(rapport.read_text(encoding="utf-8")),
+            arbre,
+            {chemin_sur(chemin): dict(lignes) for chemin, lignes in a_lire},
         )
-        for entree in rapport
-    }
+
+
+def fuites_du_rapport(
+    rapport: list[dict[str, Any]],
+    arbre: Path,
+    lignes: Mapping[str, Mapping[int, str]] | None = None,
+) -> tuple[Fuite, ...]:
+    """Fuites du rapport JSON de gitleaks, chemins rendus relatifs au dépôt.
+
+    Avec `lignes` (texte analysé, par fichier et numéro), chaque fuite porte l'empreinte des
+    lignes signalées, de la première à la dernière : le numéro de ligne n'y entre pas, une
+    alerte déplacée dans son fichier reste la même ; un texte modifié en fait une autre.
+    """
+    fuites = set()
+    for entree in rapport:
+        regle = str(entree.get("RuleID", "?"))
+        fichier = os.path.relpath(str(entree.get("File", "")), arbre).replace(os.sep, "/")
+        debut = int(entree.get("StartLine", 0))
+        fin = max(debut, int(entree.get("EndLine", debut)))
+        connues = (lignes or {}).get(fichier, {})
+        textes = [connues[n] for n in range(debut, fin + 1) if n in connues]
+        empreinte = empreinte_alerte("gitleaks", regle, fichier, *textes) if textes else ""
+        fuites.add(Fuite(regle, fichier, debut, empreinte))
     return tuple(sorted(fuites, key=lambda f: (f.fichier, f.ligne, f.regle)))
 
 

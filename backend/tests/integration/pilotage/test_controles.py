@@ -23,17 +23,19 @@ from aides.pilotage import (
     etats_sessions,
     evenements,
     passes,
+    repondre_a_la_session,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario, contenu_rapport, faux_secret
 from cadence.controles.modele import NomControle
 from cadence.controles.presentation import TYPE_EVENEMENT
+from cadence.domaine.escalades import options_lettrees
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.client import DepotGitHub, creer_client
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 from cadence.pilotage.activites_controles import ActivitesControles
-from cadence.pilotage.types import DemandeControles
+from cadence.pilotage.types import DemandeControles, ReponseEscalade
 
 DELAI_MAX = 60.0
 D = TypePasse.DEVELOPPEMENT
@@ -81,6 +83,81 @@ async def test_secret_factice_declenche_l_escalade_securite(
     textes += [str(c) for c in banc.notifieur.courriels]
     assert banc.notifieur.courriels, "escalade Sécurité envoyée immédiatement"
     assert not any(secret in t for t in textes)
+
+
+async def repondre_alerte(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    projet_id: uuid.UUID,
+    libelle: str,
+) -> str:
+    """Attend l'alerte de la session 01, y répond par l'option donnée ; rend sa question."""
+    await attendre_bloquee(fabrique, projet_id)
+    escalade = (await escalades_ouvertes(fabrique, projet_id, "01"))[-1]
+    assert escalade.categorie == "SECURITE"
+    (choix,) = [c for c, texte in options_lettrees(escalade.options) if texte.startswith(libelle)]
+    await repondre_a_la_session(env.client, fabrique, projet_id, "01", ReponseEscalade(choix))
+    return escalade.question
+
+
+async def alertes(fabrique: async_sessionmaker[AsyncSession], projet_id: uuid.UUID) -> list[bool]:
+    """Pour chaque passe contrôlée, dans l'ordre : alerte Sécurité ou non."""
+    journal = await evenements(fabrique, projet_id)
+    return [bool(e.donnees["alerte_securite"]) for _, e in journal if e.type == TYPE_EVENEMENT]
+
+
+async def test_faux_positif_verifie_ne_revient_pas_a_la_passe_suivante(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Réserve R2 de la recette de #40 : la ligne signalée reste dans la PR, l'alerte non."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await repondre_alerte(env, fabrique, projet_id, "Faux positif vérifié")
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await alertes(fabrique, projet_id) == [True, False]
+    journal = await evenements(fabrique, projet_id)
+    dernier = [e for _, e in journal if e.type == TYPE_EVENEMENT][-1]
+    (secrets,) = [c for c in dernier.donnees["resultats"] if c["nom"] == "secrets"]
+    assert "écartée(s) par le porteur" in secrets["motif"]
+    assert "src/socle/module_1.py:2 (github-pat)" in secrets["motif"]
+
+
+async def test_un_nouveau_secret_apres_un_faux_positif_alerte_encore(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", D, n): Comportement.SECRET for n in (1, 2)})
+    banc = Banc(env.client, fabrique, scenario)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await repondre_alerte(env, fabrique, projet_id, "Faux positif vérifié")
+        question = await repondre_alerte(env, fabrique, projet_id, "Faux positif vérifié")
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert "1 secret(s) détecté(s)" in question
+    assert "(src/socle/module_2.py:2 (github-pat))" in question
+    # Les deux décisions restent acquises.
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await alertes(fabrique, projet_id) == [True, True, False]
+
+
+async def test_une_autre_reponse_n_ecarte_pas_l_alerte(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await repondre_alerte(env, fabrique, projet_id, "Secret réel")
+        seconde = await repondre_alerte(env, fabrique, projet_id, "Faux positif vérifié")
+        await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert premiere == seconde
+    assert await alertes(fabrique, projet_id) == [True, True, False]
 
 
 async def test_test_supprime_echoue_au_controle_rg08_malgre_la_ci_verte(

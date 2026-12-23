@@ -21,6 +21,9 @@ session en attente d'une réponse, projet et escalades.
 
 `projet_termine/` : un projet mené à son terme par le code d'avant la session 29, et le même
 projet et sa planification pris en cours de route (`aides.historiques_projet_termine`).
+
+`faux_positif/` : code d'avant la correction « Faux positif vérifié » ; session bloquée une
+seconde fois par la même alerte de sécurité, après une première réponse (ADR 0013 § 8).
 """
 
 from pathlib import Path
@@ -55,6 +58,8 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("passe_5/passe_02_2_recette.json", "passe-02-2"),
         ("passe_5/escalade_01_repondue.json", "escalade-01"),
         ("passe_5/escalade_03_ouverte.json", "escalade-03"),
+        ("faux_positif/session_01_alerte_bloquee.json", "session-01"),
+        ("faux_positif/passe_01_1.json", "passe-01-1"),
         ("projet_termine/projet.json", "projet"),
         ("projet_termine/projet_en_cours.json", "projet"),
         ("projet_termine/planification.json", "planification"),

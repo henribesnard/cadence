@@ -218,6 +218,14 @@ def laisser_bloquee(decision: str) -> bool:
     return option_retenue(decision, OPTION_LAISSER_BLOQUEE)
 
 
+OPTION_FAUX_POSITIF = "Faux positif vérifié"
+"""Début de l'option qui écarte, pour la session, les alertes nommées par l'escalade."""
+
+
+def faux_positif_verifie(decision: str) -> bool:
+    return option_retenue(decision, OPTION_FAUX_POSITIF)
+
+
 # --- Fichier de décision ----------------------------------------------------------------
 
 DOSSIER_DECISIONS = "decisions"

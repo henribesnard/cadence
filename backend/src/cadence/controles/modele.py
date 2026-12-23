@@ -5,6 +5,8 @@ Les données (`DonneesControles`) sont lues sur le dépôt par `Depot.donnees_co
 `regles.evaluer`, enregistrés dans le journal et affichés tels quels.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -97,6 +99,14 @@ class DonneesControles:
 # --- Résultats des outils -----------------------------------------------------------------
 
 
+def empreinte_alerte(*parties: str) -> str:
+    """Identité d'une alerte, pour reconnaître celle que le porteur a déjà écartée.
+
+    Un condensat : il circule entre activités et workflows sans porter le texte signalé.
+    """
+    return hashlib.sha256(json.dumps(parties).encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class Fuite:
     """Secret trouvé par gitleaks ; jamais sa valeur (`--redact`), seulement où et quoi."""
@@ -104,6 +114,8 @@ class Fuite:
     regle: str
     fichier: str
     ligne: int
+    empreinte: str = ""
+    """Empreinte de la règle, du fichier et du texte signalé ; vide : jamais écartable."""
 
 
 @dataclass(frozen=True, order=True)
@@ -124,6 +136,11 @@ class Vulnerabilite:
     identifiant: str
     severite: float | None
     """Score CVSS le plus élevé du groupe (`max_severity`), `None` s'il est inconnu."""
+
+    @property
+    def empreinte(self) -> str:
+        p = self.paquet
+        return empreinte_alerte("osv", p.ecosysteme, p.nom, p.version, self.identifiant)
 
 
 @dataclass(frozen=True)
@@ -148,6 +165,8 @@ class ResultatControle:
     details: tuple[str, ...] = ()
     alerte_securite: bool = False
     """Secret détecté ou vulnérabilité critique : escalade Sécurité immédiate (`spec` § 2.6)."""
+    empreintes: tuple[str, ...] = ()
+    """Alertes **nommées dans les détails** : seules celles-là peuvent être écartées."""
 
     @property
     def phrase(self) -> str:
@@ -188,6 +207,11 @@ class BilanControles:
         """
         alertes = [r.phrase for r in self.resultats if r.alerte_securite]
         return " ; ".join(alertes) if alertes else None
+
+    @property
+    def empreintes_alerte(self) -> tuple[str, ...]:
+        """Alertes soumises au porteur : « Faux positif vérifié » les écarte (ADR 0013 § 8)."""
+        return tuple(e for r in self.resultats if r.alerte_securite for e in r.empreintes)
 
     def resultat(self, nom: NomControle) -> ResultatControle:
         return next(r for r in self.resultats if r.nom is nom)

@@ -60,6 +60,16 @@ Un fait indisponible (artefact absent, outil en erreur) fait **échouer** le con
 
 Le bilan est enregistré dans le journal, en ajout seul, comme événement `passe.controles` (rattaché à la passe et à la session) : `reussi`, `en_echec`, `alerte_securite`, puis un objet par contrôle (`nom`, `libelle`, `reussi`, `motif`, `details`, `alerte_securite`). `PasseRepository.controles(passe_id)` le relit ; `presentation.en_markdown` le présente en français (tableau de bord à venir, issue ou commentaire GitHub). Aucune table ni migration : la session ne dépend pas de la migration 0005 de la session 08.
 
+### 8. « Faux positif vérifié » : l'alerte est écartée pour la session
+
+Réserve R2 de la recette de la PR #40 : la réponse « Faux positif vérifié » relançait la passe, mais la ligne signalée restait dans la PR et l'alerte revenait à chaque passe.
+
+- **Identité d'une alerte.** Secret : règle, fichier et texte des lignes signalées (de `StartLine` à `EndLine`, vérifié avec gitleaks 8.30.1 sur une clé privée de plusieurs lignes), sans le numéro de ligne. Vulnérabilité : paquet, version et identifiant. Seul un condensat SHA-256 circule entre activités et workflows, jamais le texte. Les empreintes intégrées de gitleaks (`.gitleaksignore`) ne conviennent pas : elles contiennent le numéro de ligne, qui change d'une passe à l'autre.
+- **Portée.** La session seule, tenue par `SessionWorkflow`, et seulement les alertes **nommées** par l'escalade : au-delà de `DETAILS_MAX`, les suivantes sont soumises à la passe d'après. Un texte modifié, un autre fichier, une autre version de paquet ou un nouveau secret lèvent une nouvelle alerte.
+- **Qui décide.** L'option choisie par le porteur en réponse à l'escalade Sécurité. Un commentaire libre, une autre option ou une option de même texte proposée par un agent n'écartent rien. La PR ne peut toujours pas désactiver un contrôle.
+- **Trace.** Le contrôle nomme à chaque passe les alertes écartées. Une vulnérabilité non critique d'une nouvelle dépendance fait toujours échouer le contrôle : elle se corrige, elle ne s'écarte pas.
+- **Projets en cours.** Aucune commande de workflow ne change. Une alerte levée par le code précédent ne porte pas d'empreinte : y répondre ne l'écarte pas, elle revient une dernière fois à la passe suivante, puis plus.
+
 ## Conséquences
 
 - Le worker a besoin de `gitleaks` et d'`osv-scanner` (variables `CADENCE_CONTROLES_GITLEAKS` et `CADENCE_CONTROLES_OSV_SCANNER`, par défaut sur le `PATH`). Leur absence fait échouer les contrôles concernés, donc les passes : elle se voit tout de suite.
