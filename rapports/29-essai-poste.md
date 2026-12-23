@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 7 terminées, tag de l'étape 8 posé ; essais du guide en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, plan de l'itération en préparation (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -32,6 +32,17 @@
 | 7. Ouverture de la livraison | « Préparer la livraison » à 08:46:12 ; `ClotureWorkflow` et `RecapitulatifWorkflow` démarrés ; vérification finale (passe 1, `RECETTE_FINALE`, adaptateur `vibe`, modèle `mistral-large-4-0`) de 08:46:21 à 08:57:03 : **VALIDÉE AVEC RÉSERVES**, 3 défauts, 8 points de guide, 0 critère bloquant en échec ; escalade « Quel nom donner à la livraison 1 du projet ? » (recommandation : tag `v1.0.0` sur `9274fc8`) | la procédure jugeait un refus probable si P1 ou P2 étaient trouvés : les deux le sont, classés « majeur », sans refus (voir DP-3) |
 
 | 8. Tag | Réponse du porteur à 09:00:56 : option B « Poser un autre nom de tag » avec `v0.1.0` en commentaire (choix motivé par DP-4) ; décision consignée dans le bac à sable (`decisions/2026-12-23-quel-nom-donner-a-la-livraison-1-du-projet.md`, commit `583ab16`) ; `tag.pose` à 09:01:06. Contrôle GitHub : `refs/tags/v0.1.0` existe, tag léger, pointe sur `9274fc86bbb75c6d83e6474462aab338b4f300ba` ; aucun `v1.0.0`. Clôture `EN_ESSAI`, escalade « Validez-vous la livraison v0.1.0 ? » ouverte. Le commentaire portant le nom du tag n'est pas devenu un retour : seuls les 3 défauts de la vérification finale sont dans `retour`, origine `RECETTE_FINALE`, non envoyés | aucun ; la suite de la procédure cite `v1.0.0`, lire `v0.1.0` |
+
+| 8. Essais du guide | Notés par le porteur dans l'interface, de 09:10 à 09:11 : T1 à T6 « conforme » (T1 et T5 brièvement marqués « défaut » puis corrigés) ; T7 et T8 non notés | aucun |
+| 9. Retours | 4 retours envoyés à 09:14 en répondant B (« Envoyer mes retours : une itération commence ») à « Validez-vous la livraison v0.1.0 ? » : les 3 défauts de la vérification finale et 1 amélioration du porteur (« Pouvoir supprimer une note par son numéro »). `spec/retours-01.md` écrit dans le bac à sable (commit `6a03a43`), avec l'origine de chaque retour ; spécification version 2. Clôture `EN_ITERATION` ; planification démarrée (branche `plan/v2`), passe `PLANIFICATION` confiée à `claude-opus-5-5` (Claude Code) | choix du porteur : P3 à P7 du tableau de la procédure non saisis ; P1 et P2 sont couverts par les retours 1 et 2 |
+
+### Consommation par accès (09:15)
+
+| Accès | Quota | Consommé dans la fenêtre | Euros |
+| --- | --- | --- | --- |
+| `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 (passe 5 de S-26 ; planification en cours non encore comptée) | 0 |
+| `mistral-vibe` | 50 000 000 `jetons` / mois civil | 2 376 386 (vérification finale) | 0 |
+| `mistral-studio` | plafond 15 € / mois | 0 | 0 |
 
 ### Vérification finale (étape 7)
 
@@ -58,7 +69,7 @@ Faits parce que Réglages ne peut pas éprouver un accès par abonnement (DP-2).
 | App « Orchestrateur » | Jeton d'installation demandé avec la clé lue par `charger_configuration()` | valide |
 | App « Agents » | Idem | valide |
 
-Première mesure réelle de Vibe : un appel d'un seul tour coûte déjà environ 8 500 jetons, presque tous pour le prompt système de la CLI. Ce n'est pas une passe : la limite de 50 000 000 jetons reste à ajuster après la première passe Vibe réelle. Ces appels ne sont pas enregistrés dans `cout` : ils n'entrent pas dans les quotas de Cadence.
+Mesure d'appui de Vibe : un appel d'un seul tour coûte déjà environ 8 500 jetons, presque tous pour le prompt système de la CLI. Ce n'est pas une passe : la première passe réelle, la vérification finale, a consommé 2 376 386 jetons. Proposition au porteur : garder 50 000 000 jetons par mois (environ 21 passes de cette taille ; itération estimée à 10–20 M), à réajuster après l'itération ; plafond de l'abonnement Vibe non vérifié. Ces appels ne sont pas enregistrés dans `cout` : ils n'entrent pas dans les quotas de Cadence.
 
 Note : un premier essai des clés des Apps a échoué (`MalformedFraming`) parce que la variable contient la clé PEM en base64 sur une ligne, forme admise et normalisée par la configuration de Cadence (`docs/GITHUB-APPS.md` § 5) ; refait avec `charger_configuration()`. Ce n'est pas un défaut de Cadence.
 
