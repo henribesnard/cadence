@@ -35,6 +35,8 @@ from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 from cadence.pilotage.activites_controles import ActivitesControles
+from cadence.pilotage.escalade import repondre_escalade
+from cadence.pilotage.regles import id_session
 from cadence.pilotage.types import DemandeControles, ReponseEscalade
 
 DELAI_MAX = 60.0
@@ -139,10 +141,66 @@ async def test_un_nouveau_secret_apres_un_faux_positif_alerte_encore(
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
     assert "1 secret(s) détecté(s)" in question
-    assert "(src/socle/module_2.py:2 (github-pat))" in question
+    assert "(src/socle/module_2.py:2 (github-pat), 1 alerte(s) déjà écartée(s)" in question
     # Les deux décisions restent acquises.
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     assert await alertes(fabrique, projet_id) == [True, True, False]
+
+
+async def test_une_reponse_n_ecarte_que_les_alertes_de_son_escalade(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """B1 de la recette n° 1 de #42 : deux alertes ouvertes, réponse à la plus ancienne.
+
+    Une demande de blocage sur une session déjà bloquée ouvre une escalade Technique, dont la
+    réponse fait reprendre la session alors que sa première alerte reste ouverte.
+    """
+
+    async def alerte_n(rang: int) -> Escalade:
+        async with asyncio.timeout(DELAI_MAX):
+            while True:
+                async with fabrique() as bd:
+                    requete = select(Escalade).where(
+                        Escalade.projet_id == projet_id, Escalade.categorie == "SECURITE"
+                    )
+                    lignes = list(await bd.scalars(requete))
+                toutes = [e for e in lignes if e.id not in vues]
+                if toutes:
+                    assert len(vues) == rang - 1 and len(toutes) == 1
+                    vues.add(toutes[0].id)
+                    return toutes[0]
+                await asyncio.sleep(0.05)
+
+    async def faux_positif(escalade: Escalade) -> None:
+        await repondre_escalade(env.client, projet_id, escalade.id, ReponseEscalade("C"))
+
+    vues: set[uuid.UUID] = set()
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", D, n): Comportement.SECRET for n in (1, 2)})
+    banc = Banc(env.client, fabrique, scenario)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await alerte_n(1)
+        session = env.client.get_workflow_handle(id_session(projet_id, "01"))
+        await session.signal("blocage", "changement de spécification")
+        async with asyncio.timeout(DELAI_MAX):
+            while len(ouvertes := await escalades_ouvertes(fabrique, projet_id, "01")) < 2:
+                await asyncio.sleep(0.05)
+        (technique,) = [e for e in ouvertes if e.categorie == "TECHNIQUE"]
+        await repondre_escalade(
+            env.client, projet_id, technique.id, ReponseEscalade(commentaire="Reprendre")
+        )
+        seconde = await alerte_n(2)
+        assert "module_1.py" in seconde.question and "module_2.py" in seconde.question
+        # La première alerte ne nommait que `module_1.py` : `module_2.py` reste à juger.
+        await faux_positif(premiere)
+        troisieme = await alerte_n(3)
+        assert "(src/socle/module_2.py:2 (github-pat), 1 alerte(s) déjà" in troisieme.question
+        await faux_positif(troisieme)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await alertes(fabrique, projet_id) == [True, True, True, False]
 
 
 async def test_une_autre_reponse_n_ecarte_pas_l_alerte(

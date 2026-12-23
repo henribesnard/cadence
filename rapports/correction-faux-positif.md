@@ -57,3 +57,18 @@ Aucun.
 Recette par un autre agent :
 
 > Récupère la branche `session/correction-faux-positif` (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-faux-positif.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-faux-positif.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (`rapports/correction-faux-positif.recette.md`) |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD` |
+
+- **B1 (bloquant), corrigé.** `SessionWorkflow` retient les alertes par escalade et n'écarte que celles de l'escalade répondue (`DecisionConsignee.escalade_id`). Essai : `test_une_reponse_n_ecarte_que_les_alertes_de_son_escalade`, deux alertes ouvertes, réponse à la plus ancienne ; il échoue avec le code refusé. La seconde escalade y est obtenue par une demande de blocage sur la session déjà bloquée, sans ralentir d'activité.
+- **R1 (mineur), corrigé.** Les alertes déjà écartées sont nommées à la fin, après celles que le porteur doit juger.
+- **R2 (existant, hors PR), non traité.** Une alerte restée ouverte quand une autre réponse fait reprendre la session n'est ni annulée ni signalée. Suite proposée. Y répondre plus tard n'écarte que ce qu'elle nomme.
+- Aucune commande de workflow ne change ; les 26 historiques se rejouent sans écart.
+
+Prochaine étape : recette n° 2, par un agent qui n'a ni développé ni corrigé.

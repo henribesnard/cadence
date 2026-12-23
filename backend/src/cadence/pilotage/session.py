@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from temporalio import workflow
 from temporalio.exceptions import ActivityError, ApplicationError, ChildWorkflowError
@@ -212,8 +213,9 @@ class SessionWorkflow:
         """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
         self._escalade_niveau: Any = None
         """Escalade « aucun modèle » que « pour tout le projet » résout aussi (D-P5-4)."""
-        self._alertes_soumises: tuple[str, ...] = ()
-        """Alertes de l'escalade Sécurité en attente de réponse (empreintes)."""
+        self._alertes_soumises: dict[UUID, tuple[str, ...]] = {}
+        """Alertes nommées par chaque escalade Sécurité (empreintes), par escalade : une session
+        peut en avoir plusieurs ouvertes, une réponse ne vaut que pour la sienne."""
         self._alertes_ecartees: tuple[str, ...] = ()
         """Alertes déclarées fausses par le porteur : plus soulevées dans cette session."""
         self._nb_laissees = 0
@@ -242,10 +244,9 @@ class SessionWorkflow:
         self._decisions.append(decision)
         if niveau_inferieur_accepte(decision.texte):
             self._niveau_inferieur = True
+        soumises = self._alertes_soumises.pop(decision.escalade_id, ())
         if faux_positif_verifie(decision.texte):
-            self._alertes_ecartees += self._alertes_soumises
-        # Une réponse vaut pour l'escalade ouverte, jamais pour une alerte ultérieure.
-        self._alertes_soumises = ()
+            self._alertes_ecartees += soumises
         self._file.append(
             _Arrivee(
                 ReponseHumaine(decision_consignee=True),
@@ -894,6 +895,7 @@ class SessionWorkflow:
         recommandation: str | None = None,
         details: str | None = None,
         bloque: str | None = None,
+        alertes: tuple[str, ...] = (),
     ) -> Any:
         """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4) ; rend sa poignée.
 
@@ -902,6 +904,8 @@ class SessionWorkflow:
         """
         entree = self._entree
         escalade_id = self._nouvel_id()
+        if alertes:
+            self._alertes_soumises[escalade_id] = alertes
         bloquante = self._session.etat is Etat.BLOQUEE
         etat_avant = self._session.etat_avant_blocage or self._session.etat
         contexte = (
@@ -976,7 +980,6 @@ class SessionWorkflow:
         issue = self._derniere_issue
         controles = issue.controles if issue else None
         motif = controles.alerte_securite if controles else None
-        self._alertes_soumises = controles.empreintes_alerte if controles else ()
         await self._escalader(
             CategorieEscalade.SECURITE,
             f"Contrôle après passe : {motif or 'alerte de sécurité'}. "
@@ -986,6 +989,7 @@ class SessionWorkflow:
                 "Dépendance vulnérable : la remplacer ou la mettre à jour, puis reprendre",
                 f"{OPTION_FAUX_POSITIF} : écarter ces alertes pour cette session et reprendre",
             ),
+            alertes=controles.empreintes_alerte if controles else (),
         )
 
     # --- Outils ------------------------------------------------------------------------

@@ -180,7 +180,7 @@ def test_faux_positif_ecarte_reussit_et_reste_mentionne() -> None:
     assert controle_secrets((fuite,)).empreintes == ("e1",)
     resultat = controle_secrets((fuite,), ("e1",))
     assert resultat.reussi and not resultat.alerte_securite and not resultat.empreintes
-    assert "1 alerte(s) écartée(s) par le porteur" in resultat.motif
+    assert "1 alerte(s) déjà écartée(s) par le porteur" in resultat.motif
     assert "src/a.py:3 (github-pat)" in resultat.motif
 
 
@@ -188,8 +188,11 @@ def test_un_faux_positif_ecarte_ne_masque_pas_un_autre_secret() -> None:
     fuites = (Fuite("r", "src/a.py", 3, "e1"), Fuite("r", "src/a.py", 9, "e2"))
     resultat = controle_secrets(fuites, ("e1",))
     assert resultat.alerte_securite and resultat.empreintes == ("e2",)
-    assert resultat.details == ("src/a.py:9 (r)",)
-    assert resultat.motif.startswith("1 secret(s) détecté(s)")
+    # À juger d'abord, déjà écarté à la fin (R1 de la recette n° 1 de #42).
+    assert resultat.motif == "1 secret(s) détecté(s) dans le diff"
+    assert resultat.details[0] == "src/a.py:9 (r)" and len(resultat.details) == 2
+    assert "déjà écartée(s) par le porteur" in resultat.details[1]
+    assert "src/a.py:3 (r)" in resultat.details[1]
 
 
 def test_une_alerte_sans_empreinte_n_est_jamais_ecartable() -> None:
@@ -255,6 +258,7 @@ def test_vulnerabilite_critique_ecartee_et_autres_toujours_refusees() -> None:
     assert ecartee.reussi and "écartée(s) par le porteur" in ecartee.motif
     reste = controle_dependances(True, deux, empreintes)
     assert not reste.reussi and not reste.alerte_securite
+    assert "déjà écartée(s) par le porteur" in reste.details[-1]
     # Une autre version du même paquet est une autre alerte.
     autre = Vulnerabilite(YAML_6, critique.identifiant, 9.8)
     analyse = AnalyseDependances(frozenset(), frozenset({YAML_6}), (autre,))

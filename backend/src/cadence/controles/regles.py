@@ -99,11 +99,20 @@ def _reussi(nom: NomControle, motif: str, details: Sequence[str] = ()) -> Result
     return ResultatControle(nom, True, motif, _limiter(details))
 
 
-def _echec(nom: NomControle, motif: str, details: Sequence[str] = ()) -> ResultatControle:
-    return ResultatControle(nom, False, motif, _limiter(details))
+def _avec_mention(details: Sequence[str], mention: str) -> tuple[str, ...]:
+    """Détails limités, puis ce que le porteur a déjà écarté : jamais mêlé à ce qu'il juge."""
+    return (*_limiter(details), *([mention] if mention else []))
 
 
-def _alerte(nom: NomControle, motif: str, elements: Sequence[tuple[str, str]]) -> ResultatControle:
+def _echec(
+    nom: NomControle, motif: str, details: Sequence[str] = (), mention: str = ""
+) -> ResultatControle:
+    return ResultatControle(nom, False, motif, _avec_mention(details, mention))
+
+
+def _alerte(
+    nom: NomControle, motif: str, elements: Sequence[tuple[str, str]], mention: str = ""
+) -> ResultatControle:
     """Échec avec alerte Sécurité ; `elements` : (détail, empreinte ou vide).
 
     Seules les alertes que les détails nomment sont écartables : le porteur ne peut pas
@@ -113,7 +122,7 @@ def _alerte(nom: NomControle, motif: str, elements: Sequence[tuple[str, str]]) -
         nom,
         False,
         motif,
-        _limiter([detail for detail, _ in elements]),
+        _avec_mention([detail for detail, _ in elements], mention),
         alerte_securite=True,
         empreintes=tuple(e for _, e in elements[:DETAILS_MAX] if e),
     )
@@ -221,7 +230,7 @@ def _mention_ecartees(ecartees: Sequence[str]) -> str:
     if not ecartees:
         return ""
     return (
-        f" ; {len(ecartees)} alerte(s) écartée(s) par le porteur (faux positif vérifié) : "
+        f"{len(ecartees)} alerte(s) déjà écartée(s) par le porteur (faux positif vérifié) : "
         + ", ".join(_limiter(ecartees))
     )
 
@@ -240,9 +249,10 @@ def controle_secrets(
     restantes = [f for f in fuites if f not in connues]
     mention = _mention_ecartees([_lieu(f) for f in connues])
     if restantes:
-        motif = f"{len(restantes)} secret(s) détecté(s) dans le diff{mention}"
-        return _alerte(nom, motif, [(_lieu(f), f.empreinte) for f in restantes])
-    return _reussi(nom, f"aucun secret détecté dans les lignes ajoutées{mention}")
+        motif = f"{len(restantes)} secret(s) détecté(s) dans le diff"
+        return _alerte(nom, motif, [(_lieu(f), f.empreinte) for f in restantes], mention)
+    motif = "aucun secret détecté dans les lignes ajoutées"
+    return _reussi(nom, f"{motif} ; {mention}" if mention else motif)
 
 
 def controle_dependances(
@@ -274,10 +284,10 @@ def controle_dependances(
             motif += f", dont {len(critiques)} critique(s)"
             # Les critiques sont en tête (tri) ; les autres se corrigent, sans être écartables.
             nommees = [(_faille(v), v.empreinte if v in critiques else "") for v in vulnerables]
-            return _alerte(nom, motif + mention, [*nommees, *((d, "") for d in liste)])
-        return _echec(nom, motif + mention, [*map(_faille, vulnerables), *liste])
-    motif = f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité{mention}"
-    return _reussi(nom, motif, liste)
+            return _alerte(nom, motif, [*nommees, *((d, "") for d in liste)], mention)
+        return _echec(nom, motif, [*map(_faille, vulnerables), *liste], mention)
+    motif = f"{len(nouvelles)} nouvelle(s) dépendance(s), sans vulnérabilité"
+    return _reussi(nom, f"{motif} ; {mention}" if mention else motif, liste)
 
 
 def controle_taille_du_diff(
