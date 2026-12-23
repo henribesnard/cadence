@@ -345,8 +345,8 @@ async def modifier_notifications(
 ) -> NotificationsLues:
     """Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres
     canaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement
-    (session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,
-    les autres sont regroupées dans le récapitulatif quotidien."""
+    (session 25). Une question qui arrête le travail, et toute escalade Budget ou Sécurité,
+    est envoyée aussitôt ; les autres sont regroupées dans le récapitulatif quotidien."""
     paires = sorted({(a.categorie, a.canal) for a in corps.abonnements})
     if any(canal == CANAL_COURRIEL for _, canal in paires) and not corps.courriel:
         raise HTTPException(

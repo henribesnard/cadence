@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.journal import masquer_modele
+from cadence.api.notifications import notifications_du_projet
 from cadence.api.passes import passes_lues
 from cadence.api.pilote import ApprobationRefusee
 from cadence.api.schemas import (
@@ -21,6 +22,7 @@ from cadence.api.schemas import (
     IndicateursLus,
     JalonLu,
     NiveauInferieurAccepte,
+    NotificationsProjet,
     PasseLue,
     PlanApprouve,
     PlanDetail,
@@ -216,6 +218,15 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
 @routeur.get("/projets/{projet_id}", summary="Accueil d'un projet")
 async def obtenir(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> ProjetDetail:
     return await _detail(bd, ctx, await projet_ou_404(bd, ctx, projet_id))
+
+
+@routeur.get(
+    "/projets/{projet_id}/notifications", summary="Canaux qui préviennent le porteur, constatés"
+)
+async def lire_notifications_du_projet(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+) -> NotificationsProjet:
+    return await notifications_du_projet(bd, ctx, await projet_ou_404(bd, ctx, projet_id))
 
 
 @routeur.post(

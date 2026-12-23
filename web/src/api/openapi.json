@@ -368,6 +368,29 @@
         "title": "AuditLu",
         "type": "object"
       },
+      "CanalProjet": {
+        "properties": {
+          "canal": {
+            "enum": [
+              "COURRIEL",
+              "MOBILE",
+              "WEBHOOK",
+              "ISSUE_GITHUB"
+            ],
+            "title": "Canal",
+            "type": "string"
+          },
+          "etat": {
+            "$ref": "#/components/schemas/EtatCanal"
+          }
+        },
+        "required": [
+          "canal",
+          "etat"
+        ],
+        "title": "CanalProjet",
+        "type": "object"
+      },
       "CategorieNotification": {
         "properties": {
           "categorie": {
@@ -689,6 +712,18 @@
           "fichier": {
             "title": "Fichier",
             "type": "string"
+          },
+          "suite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.",
+            "title": "Suite"
           }
         },
         "required": [
@@ -721,6 +756,49 @@
           "detail"
         ],
         "title": "EcartModeleLu",
+        "type": "object"
+      },
+      "EnvoiConstate": {
+        "description": "Dernier envoi d'un canal pour une escalade, lu dans le journal.",
+        "properties": {
+          "canal": {
+            "enum": [
+              "COURRIEL",
+              "MOBILE",
+              "WEBHOOK",
+              "ISSUE_GITHUB"
+            ],
+            "title": "Canal",
+            "type": "string"
+          },
+          "le": {
+            "format": "date-time",
+            "title": "Le",
+            "type": "string"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi l'envoi n'a pas abouti.",
+            "title": "Motif"
+          },
+          "resultat": {
+            "$ref": "#/components/schemas/ResultatEnvoi"
+          }
+        },
+        "required": [
+          "canal",
+          "resultat",
+          "le",
+          "motif"
+        ],
+        "title": "EnvoiConstate",
         "type": "object"
       },
       "EscaladeLue": {
@@ -804,6 +882,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "notification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationEscaladeLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "options": {
             "items": {},
@@ -914,6 +1002,29 @@
         ],
         "title": "EssaiEntree",
         "type": "object"
+      },
+      "EtatAnnonce": {
+        "description": "Où en est l'annonce d'une escalade au porteur.",
+        "enum": [
+          "ENVOYEE",
+          "EN_COURS",
+          "PREVUE",
+          "ECHOUEE",
+          "NON_CONFIGUREE",
+          "AUCUNE"
+        ],
+        "title": "EtatAnnonce",
+        "type": "string"
+      },
+      "EtatCanal": {
+        "description": "Un canal peut-il prévenir le porteur ?",
+        "enum": [
+          "PRET",
+          "EN_ECHEC",
+          "NON_CONFIGURE"
+        ],
+        "title": "EtatCanal",
+        "type": "string"
       },
       "EtatConnexion": {
         "properties": {
@@ -1551,6 +1662,62 @@
         "title": "NiveauInferieurAccepte",
         "type": "object"
       },
+      "NotificationEscaladeLue": {
+        "description": "Quand et par où le porteur est prévenu, tel que constaté (DP-9).",
+        "properties": {
+          "canaux": {
+            "description": "Canaux configurés pour sa catégorie.",
+            "items": {
+              "enum": [
+                "COURRIEL",
+                "MOBILE",
+                "WEBHOOK",
+                "ISSUE_GITHUB"
+              ],
+              "type": "string"
+            },
+            "title": "Canaux",
+            "type": "array"
+          },
+          "envois": {
+            "items": {
+              "$ref": "#/components/schemas/EnvoiConstate"
+            },
+            "title": "Envois",
+            "type": "array"
+          },
+          "etat": {
+            "$ref": "#/components/schemas/EtatAnnonce"
+          },
+          "immediate": {
+            "description": "La question arrête le travail : envoyée tout de suite.",
+            "title": "Immediate",
+            "type": "boolean"
+          },
+          "prevue_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Récapitulatif qui doit l'annoncer.",
+            "title": "Prevue Le"
+          }
+        },
+        "required": [
+          "etat",
+          "immediate",
+          "prevue_le",
+          "canaux",
+          "envois"
+        ],
+        "title": "NotificationEscaladeLue",
+        "type": "object"
+      },
       "NotificationsLues": {
         "properties": {
           "abonnements": {
@@ -1586,6 +1753,38 @@
           "categories"
         ],
         "title": "NotificationsLues",
+        "type": "object"
+      },
+      "NotificationsProjet": {
+        "description": "Ce que Cadence peut promettre de vrai sur ses notifications (DP-11).",
+        "properties": {
+          "canaux": {
+            "items": {
+              "$ref": "#/components/schemas/CanalProjet"
+            },
+            "title": "Canaux",
+            "type": "array"
+          },
+          "categories_sans_canal": {
+            "description": "Catégories d'escalade qu'aucun canal prêt ne couvre.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories Sans Canal",
+            "type": "array"
+          },
+          "heure_recapitulatif": {
+            "format": "time",
+            "title": "Heure Recapitulatif",
+            "type": "string"
+          }
+        },
+        "required": [
+          "canaux",
+          "categories_sans_canal",
+          "heure_recapitulatif"
+        ],
+        "title": "NotificationsProjet",
         "type": "object"
       },
       "NotificationsSaisie": {
@@ -2546,6 +2745,18 @@
             "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
             "title": "Cloture Etat"
           },
+          "cloture_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.",
+            "title": "Cloture Message"
+          },
           "cloture_question": {
             "default": false,
             "description": "La livraison attend une réponse du porteur.",
@@ -2679,6 +2890,18 @@
             ],
             "description": "Où en est la dernière livraison ; `null` si aucune (session 29).",
             "title": "Cloture Etat"
+          },
+          "cloture_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.",
+            "title": "Cloture Message"
           },
           "cloture_question": {
             "default": false,
@@ -2855,6 +3078,17 @@
           "specification": {
             "title": "Specification",
             "type": "string"
+          },
+          "version_declaree": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionDeclareeLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version que le produit annonce lui-même (DP-4)."
           }
         },
         "required": [
@@ -3124,6 +3358,16 @@
         },
         "title": "ReponseEscaladeEntree",
         "type": "object"
+      },
+      "ResultatEnvoi": {
+        "description": "Résultat d'un envoi, d'après son événement `notification.*`.",
+        "enum": [
+          "ENVOYEE",
+          "ECHOUEE",
+          "NON_ENVOYEE"
+        ],
+        "title": "ResultatEnvoi",
+        "type": "string"
       },
       "RetourEntree": {
         "properties": {
@@ -3967,6 +4211,24 @@
         ],
         "title": "VerificationLue",
         "type": "object"
+      },
+      "VersionDeclareeLue": {
+        "properties": {
+          "fichier": {
+            "title": "Fichier",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "fichier"
+        ],
+        "title": "VersionDeclareeLue",
+        "type": "object"
       }
     }
   },
@@ -4617,7 +4879,7 @@
         ]
       },
       "put": {
-        "description": "Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres\ncanaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement\n(session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,\nles autres sont regroupées dans le récapitulatif quotidien.",
+        "description": "Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres\ncanaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement\n(session 25). Une question qui arrête le travail, et toute escalade Budget ou Sécurité,\nest envoyée aussitôt ; les autres sont regroupées dans le récapitulatif quotidien.",
         "operationId": "modifier_notifications_moi_notifications_put",
         "requestBody": {
           "content": {
@@ -6074,6 +6336,49 @@
           }
         },
         "summary": "Révoquer le niveau de modèle inférieur accepté pour tout le projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/notifications": {
+      "get": {
+        "operationId": "lire_notifications_du_projet_projets__projet_id__notifications_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsProjet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Canaux qui préviennent le porteur, constatés",
         "tags": [
           "projets"
         ]
