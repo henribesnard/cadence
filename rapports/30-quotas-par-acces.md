@@ -56,6 +56,7 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 ## Problèmes rencontrés
 
 - Dans ce conteneur, `pip` échoue pendant la construction des images (certificat du proxy). Images de passe des CLI construites avec une copie adaptée hors dépôt ; les 5 tests d'intégration du moteur neutre n'ont pas pu tourner ici et reposent sur la CI.
+- La suite complète a montré qu'un accès pouvait repartir jusqu'à une minute avant l'heure affichée : fenêtre glissante libérée à la seconde, affichage arrondi à la minute. Corrigé, avec un test (`test_une_depense_compte_jusqu_a_l_heure_de_reprise_affichee`).
 
 ## Suites proposées
 

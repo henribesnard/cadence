@@ -102,3 +102,18 @@ def test_liberation_d_une_fenetre_glissante() -> None:
 def test_minute_suivante_est_strictement_apres() -> None:
     assert minute_suivante(utc(2026, 1, 1, 8, 0)) == utc(2026, 1, 1, 8, 1)
     assert minute_suivante(utc(2026, 1, 1, 8, 0, 59)) == utc(2026, 1, 1, 8, 1)
+
+
+@pytest.mark.parametrize("secondes", [0, 1, 13, 59])
+def test_une_depense_compte_jusqu_a_l_heure_de_reprise_affichee(secondes: int) -> None:
+    """Un tour de garde tombé entre la libération exacte et la minute affichée ne lance rien."""
+    depense = datetime(2026, 12, 23, 13, 10, secondes, 658000, tzinfo=UTC)
+    reprise = liberation([(depense, Decimal(1))], Decimal(1), timedelta(hours=5))
+    assert reprise is not None
+
+    def comptee(instant: datetime) -> bool:
+        return depense >= bornes(Fenetre.HEURE, 5, instant, UTC).debut
+
+    assert comptee(depense + timedelta(hours=5))
+    assert comptee(reprise - timedelta(microseconds=1))
+    assert not comptee(reprise)

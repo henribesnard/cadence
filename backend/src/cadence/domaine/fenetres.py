@@ -72,7 +72,9 @@ def bornes(
     instant = maintenant.astimezone(UTC)
     glissante = duree_glissante(fenetre, nb)
     if glissante is not None and (ancre is None or fenetre is Fenetre.HEURE):
-        return Bornes(instant - glissante)
+        # À la minute, comme `liberation` : une dépense compte jusqu'à l'heure de reprise
+        # affichée, jamais quelques secondes de moins.
+        return Bornes((instant - glissante).replace(second=0, microsecond=0))
     local = instant.astimezone(fuseau).replace(tzinfo=None)
     origine = ancre.replace(tzinfo=None) if ancre is not None else datetime(local.year, 1, 1)
 

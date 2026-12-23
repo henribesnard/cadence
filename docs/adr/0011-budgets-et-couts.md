@@ -86,7 +86,7 @@ Exigences du porteur du 2026-12-21 : un mode par accès, un seuil d'arrêt régl
 
 Sans pourcentage, un accès s'arrête quand même : à l'annonce d'épuisement de sa CLI.
 
-**Fenêtres** (`domaine.fenetres`). Les heures sont glissantes. Une semaine est glissante, ou ancrée sur un renouvellement connu. Un mois est civil, ou ancré. L'ancre est une heure locale du porteur : « lundi 9 h » reste 9 h au changement d'heure ; le 31 devient le dernier jour des mois courts. Une fenêtre glissante atteinte se libère quand assez de consommation en est sortie : l'heure est calculée sur les passes enregistrées.
+**Fenêtres** (`domaine.fenetres`). Les heures sont glissantes. Une semaine est glissante, ou ancrée sur un renouvellement connu. Un mois est civil, ou ancré. L'ancre est une heure locale du porteur : « lundi 9 h » reste 9 h au changement d'heure ; le 31 devient le dernier jour des mois courts. Une fenêtre glissante atteinte se libère quand assez de consommation en est sortie : l'heure est calculée sur les passes enregistrées. Elle compte à la minute : une dépense compte jusqu'à l'heure affichée, jamais quelques secondes de moins.
 
 **Arrêt et reprise.** Un accès arrêté ne bloque que ses passes ; les passes en cours se terminent. Plusieurs fenêtres atteintes : la reprise est la plus tardive. `ProjetWorkflow` se réveille à l'heure de reprise (délai de `workflow.wait_condition`, donc une minuterie Temporal durable), sans attendre le tour de garde. Les arrêts et reprises sont au journal (`acces.arrete`, `acces.repris`), dédoublonnés en relisant ce journal, comme les seuils (§ 4). Ces commandes sont sous `workflow.patched("projet-reprise-des-acces")`.
 
