@@ -98,6 +98,10 @@ Trouvé en vérifiant ces chemins, et corrigé : un quota épuisé **pendant** u
 
 **Test existant modifié** : `test_budget_epuise_puis_releve` (bout en bout) constatait un tour de plus par la répétition du refus, que R5 supprime. Il provoque ce tour en baissant le plafond à 0,49 € ; ses vérifications sont inchangées.
 
+**Suite d'intégration locale** : 377 tests réussis, 1 échec, 22 erreurs. Les 22 erreurs sont des images que ce conteneur ne peut pas construire (certificat du proxy) ; la CI les couvre. L'échec, `test_ci_rouge_sur_main_session_de_reparation` : une session de réparation `R2` créée en trop, une fois. Relancé 20 fois sur la branche et 16 fois sur `main` : aucun échec. Cause probable, à la lecture : `ProjetWorkflow._tour` lit l'état de la CI de `main` puis celui du budget ; si la réparation est fusionnée entre les deux, il décide sur une lecture périmée. Ce code est le même sur `main` et n'a pas été touché ici.
+
+**Suite proposée** : relire l'état de la CI juste avant de créer une session de réparation.
+
 ## Prochaine étape
 
 Lancer la recette :
