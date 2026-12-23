@@ -25,6 +25,9 @@ import type {
   SaisieProjet,
   SpecificationDeclaree,
   AccesModeles,
+  ConsommationAcces,
+  EssaiAcces,
+  ReglagesLimites,
   Session,
   VerificationCle,
 } from "./types";
@@ -105,11 +108,17 @@ export interface SourceDonnees {
   remplacerCle: (projetId: string, accesId: string, valeur: string) => Promise<AccesModeles>;
   testerCle: (projetId: string, accesId: string) => Promise<VerificationCle>;
   revoquerCle: (projetId: string, accesId: string) => Promise<AccesModeles>;
-  modifierPlafondAcces: (
+  /** Limites, plafond et seuils d'arrêt d'un accès ; refus expliqué en français. */
+  reglerLimites: (
     projetId: string,
     accesId: string,
-    plafond: number | null,
+    reglages: ReglagesLimites,
   ) => Promise<AccesModeles>;
+  /** Teste un abonnement par sa CLI officielle : consomme un peu de forfait. */
+  essayerAcces: (projetId: string, accesId: string) => Promise<EssaiAcces>;
+  lireEssai: (projetId: string, accesId: string) => Promise<EssaiAcces>;
+  /** Jauges, arrêts et suivi par modèle de chaque accès. */
+  lireConsommation: (projetId: string) => Promise<ConsommationAcces[]>;
   exclureModele: (agentId: string, exclu: boolean) => Promise<Agent>;
   /** Modèle imposé à une session (`null` : sélection automatique). */
   imposerModele: (projetId: string, numero: string, agentId: string | null) => Promise<Session>;

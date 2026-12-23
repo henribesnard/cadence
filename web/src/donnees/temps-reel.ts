@@ -64,6 +64,12 @@ export const TYPES_TEMPS_REEL = [
   "humain.acces.cle_enregistree",
   "humain.acces.cle_testee",
   "humain.acces.cle_revoquee",
+  // Quotas par accès (session 30) : arrêts, reprises et tests d'abonnement.
+  "humain.acces.essai_demande",
+  "acces.arrete",
+  "acces.repris",
+  "acces.quota_epuise",
+  "acces.teste",
   "humain.session.modele_impose",
   "humain.jalon.leve",
   "humain.escalade.reponse",
@@ -131,6 +137,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     projet,
   ];
   const reglages: Invalidation = { queryKey: cles.reglages(projetId) };
+  const consommation: Invalidation[] = [
+    { queryKey: cles.consommation(projetId) },
+    { queryKey: cles.couts(projetId) },
+  ];
   const livraison: Invalidation = { queryKey: cles.livraison(projetId) };
   if (
     /^(cloture|livraison|tag|retours)\./.test(sujet) ||
@@ -143,8 +153,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   if (sujet === "session.modele_impose") return [...plan, reglages];
   if (sujet.startsWith("session.")) return plan;
   // Une passe peut être celle du planificateur : le plan courant les publie aussi (R9).
-  if (sujet.startsWith("passe.")) return [...plan, { queryKey: cles.plan(projetId) }, livraison];
-  if (sujet.startsWith("acces.")) return [reglages];
+  if (sujet.startsWith("passe.")) {
+    return [...plan, ...consommation, { queryKey: cles.plan(projetId) }, livraison];
+  }
+  if (sujet.startsWith("acces.")) return [reglages, ...consommation];
   if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
     return [
       { queryKey: ["projets", projetId, "escalades"] },
@@ -170,7 +182,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [planCourant, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet.startsWith("modele.")) return plan;
-  if (/^(budget|projet|reglages|niveau_inferieur)\./.test(sujet)) {
+  if (/^(budget|reglages)\./.test(sujet)) {
+    return [projet, { queryKey: cles.projets, exact: true }, reglages, ...consommation];
+  }
+  if (/^(projet|niveau_inferieur)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages];
   }
   return [projet];

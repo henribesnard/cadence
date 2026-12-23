@@ -3,6 +3,7 @@ import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide
 import { useEffect, useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
+import { ResumeAcces } from "@/composants/metier/consommation";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
 import { BlocIndicateurs } from "@/composants/metier/indicateurs";
@@ -19,6 +20,7 @@ import { DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
   useAgents,
+  useConsommation,
   useEscalades,
   useEvenements,
   useIndicateurs,
@@ -28,6 +30,8 @@ import {
 } from "@/donnees/requetes";
 import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
+import { eurosUtiles } from "@/lib/acces";
+import { cn } from "@/lib/utils";
 import { calculerAvancement, cheminCritique } from "@/lib/plan";
 
 /** Durée d'une passe en cours, recalculée toutes les 15 s (sans relire l'API). */
@@ -88,6 +92,7 @@ export function EcranVueEnsemble() {
   const agents = useAgents();
   const evenements = useEvenements();
   const indicateurs = useIndicateurs();
+  const consommation = useConsommation();
 
   if (projet.isError || sessions.isError) {
     return (
@@ -104,6 +109,8 @@ export function EcranVueEnsemble() {
 
   const p = projet.data;
   const listeSessions = sessions.data;
+  const acces = consommation.data ?? [];
+  const euros = consommation.data === undefined || eurosUtiles(p, acces);
   const avancement = calculerAvancement(listeSessions);
   const critique = cheminCritique(listeSessions);
   // La question de livraison a sa carte, avec le parcours complet : pas deux fois la même.
@@ -222,6 +229,7 @@ export function EcranVueEnsemble() {
 
         <Section
           titre="Budget"
+          className="lg:row-span-2"
           action={
             <Button asChild variant="ghost" size="sm">
               <Link to="/couts">
@@ -230,8 +238,26 @@ export function EcranVueEnsemble() {
             </Button>
           }
         >
-          <div className="space-y-5">
-            {p.cout_mois_eur === null ? null : (
+          {consommation.isError ? (
+            <p className="text-sm text-muted-foreground">
+              La consommation des accès n'a pas pu être chargée.
+            </p>
+          ) : consommation.data === undefined ? (
+            <SqueletteCartes nombre={1} className="grid-cols-1" />
+          ) : acces.length > 0 ? (
+            <ul aria-label="Consommation par accès" className="divide-y">
+              {acces.map((a) => (
+                <ResumeAcces key={a.acces_id} acces={a} />
+              ))}
+            </ul>
+          ) : null}
+          <div className={cn("space-y-5", acces.length > 0 && "mt-4 border-t pt-4")}>
+            {!euros ? (
+              <p className="text-xs text-muted-foreground">
+                Aucune dépense en euros : le projet n'utilise que des abonnements.
+              </p>
+            ) : null}
+            {!euros || p.cout_mois_eur === null ? null : (
               <JaugeBudget
                 libelle="Ce mois-ci"
                 consomme={p.cout_mois_eur}
@@ -239,12 +265,14 @@ export function EcranVueEnsemble() {
                 seuils={p.seuils_alerte_pct}
               />
             )}
-            <JaugeBudget
-              libelle="Total du projet"
-              consomme={p.cout_engage_eur}
-              plafond={p.budget_total_eur}
-              seuils={p.seuils_alerte_pct}
-            />
+            {euros ? (
+              <JaugeBudget
+                libelle="Total du projet"
+                consomme={p.cout_engage_eur}
+                plafond={p.budget_total_eur}
+                seuils={p.seuils_alerte_pct}
+              />
+            ) : null}
           </div>
         </Section>
 

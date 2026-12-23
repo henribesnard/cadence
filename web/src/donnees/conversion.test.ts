@@ -9,9 +9,12 @@ import {
   modelesParRole,
   resumerEvenement,
   depuisBudget,
+  depuisLimite,
   depuisNotifications,
   versAcces,
   versBudget,
+  versConsommationAcces,
+  versLimite,
   versDefaut,
   versEscalade,
   versEvenement,
@@ -320,6 +323,40 @@ describe("conversion des réponses de l'API", () => {
     );
     expect(resumerEvenement("humain.projet.pause", {}, null)).toBe("Projet mis en pause.");
     expect(resumerEvenement("humain.jalon.leve", { jalon: "H1" }, null)).toBe("Jalon H1 levé.");
+    expect(
+      resumerEvenement(
+        "acces.arrete",
+        {
+          acces: "claude",
+          modele: null,
+          consomme: "85.00",
+          arret: "80",
+          unite: "%",
+          reprise: "2026-12-07T14:05:00Z",
+        },
+        null,
+      ),
+    ).toMatch(
+      /^Accès « claude » arrêté : 85\s% consommés, arrêt réglé à 80\s% ; reprise prévue le 7 déc\.,? 15:05\.$/,
+    );
+    expect(
+      resumerEvenement("acces.arrete", { acces: "vibe", modele: "m", unite: "quota_epuise" }, null),
+    ).toBe("Accès « vibe » arrêté pour le modèle m : quota épuisé d'après le fournisseur.");
+    expect(resumerEvenement("acces.repris", { acces: "claude", modele: null }, null)).toBe(
+      "Accès « claude » repris : les lancements continuent.",
+    );
+    expect(
+      resumerEvenement(
+        "acces.teste",
+        { acces: "claude", resultat: "VALIDE", quantite: "0.0245", unite: "usd_cli" },
+        null,
+      ),
+    ).toMatch(
+      /^Abonnement « claude » testé par sa CLI officielle : valide \(0,02\s\$ indicatifs\)\.$/,
+    );
+    expect(resumerEvenement("acces.teste", { acces: "vibe", resultat: "QUOTA_EPUISE" }, null)).toBe(
+      "Abonnement « vibe » testé par sa CLI officielle : valide, mais quota épuisé.",
+    );
     expect(resumerEvenement("inconnu.type", {}, "02")).toBe(
       "Événement « inconnu.type » (session 02).",
     );
@@ -426,6 +463,11 @@ describe("mise à jour en direct", () => {
     ]);
     // Session 13 : les réglages sont relus quand un accès, une clé ou un modèle imposé change.
     expect(cleDe("humain.acces.cle_revoquee")).toContainEqual(cles.reglages(PROJET));
+    // Session 30 : arrêts, reprises, passes et réglages changent les jauges des accès.
+    for (const type of ["acces.arrete", "acces.repris", "passe.terminee", "budget.seuil_franchi"]) {
+      expect(cleDe(type)).toContainEqual(cles.consommation(PROJET));
+      expect(TYPES_TEMPS_REEL).toContain(type);
+    }
     expect(cleDe("humain.session.modele_impose")).toContainEqual(cles.sessions(PROJET));
     expect(cleDe("humain.session.modele_impose")).toContainEqual(cles.reglages(PROJET));
     expect(cleDe("budget.seuil_franchi")).toContainEqual(cles.projet(PROJET));
@@ -578,13 +620,89 @@ describe("réglages (session 13)", () => {
       type_acces: "abonnement",
       modeles: ["devstral"],
       plafond_mensuel_eur: null,
+      arret_pct: "100.00",
       quotas: [],
       cle_enregistree: true,
       verification: "NON_TESTABLE",
       verifie_le: "2026-12-14T10:00:00Z",
     });
-    expect(acces).toMatchObject({ type: "ABONNEMENT", cle_enregistree: true });
+    expect(acces).toMatchObject({ type: "ABONNEMENT", cle_enregistree: true, arret_pct: 100 });
     expect(Object.keys(acces)).not.toContain("valeur");
+  });
+
+  it("relit une limite d'avant la session 30 avec les valeurs du domaine", () => {
+    const ancienne = versLimite({ unite: "usd_cli", limite: "30", fenetre: "SEMAINE", nb: 1 });
+    expect(ancienne).toEqual({
+      mode: "QUANTITE",
+      unite: "usd_cli",
+      limite: 30,
+      fenetre: "SEMAINE",
+      nb: 1,
+      arret: 100,
+      ancre: null,
+      modele: null,
+      etalon: null,
+    });
+    expect(depuisLimite(ancienne)).toMatchObject({ limite: "30.00", arret: "100", ancre: null });
+    const reglee = versLimite({
+      mode: "FORFAIT",
+      unite: "",
+      limite: null,
+      fenetre: "MOIS",
+      nb: 1,
+      arret: "80",
+      ancre: "2026-12-03T09:00:00",
+      etalon: { taux: "42.5", instant: "2026-12-10T08:00:00Z" },
+    });
+    expect(reglee).toMatchObject({
+      limite: null,
+      ancre: "2026-12-03T09:00",
+      etalon: { taux: 42.5, instant: "2026-12-10T08:00:00Z" },
+    });
+  });
+
+  it("garde « non mesuré » distinct de zéro dans les jauges", () => {
+    const acces = versConsommationAcces({
+      acces_id: "a1",
+      nom: "vibe",
+      fournisseur: "mistral",
+      type_acces: "abonnement",
+      jauges: [
+        {
+          cle: "c",
+          unite: "%",
+          consomme: null,
+          limite: "100",
+          arret: "80",
+          seuil: "80",
+          source: "NON_MESURE",
+          non_mesurees: 3,
+          fenetre: "MOIS",
+          nb: 1,
+          ancree: false,
+          modele: null,
+          atteinte: false,
+          reinitialisation: null,
+          quantite: null,
+          allocation: null,
+          unite_quantite: null,
+        },
+      ],
+      publies: [],
+      arrets: [],
+      par_modele: [
+        {
+          modele: "m",
+          appels: 3,
+          montant_eur: "0",
+          quantite: null,
+          unite: null,
+          non_mesures: 3,
+        },
+      ],
+    });
+    expect(acces.jauges[0]).toMatchObject({ consomme: null, seuil: 80, source: "NON_MESURE" });
+    expect(acces.par_modele[0]?.quantite).toBeNull();
   });
 
   it("traduit canaux et catégories des notifications", () => {

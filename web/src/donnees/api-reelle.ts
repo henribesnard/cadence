@@ -6,23 +6,27 @@
  * Branché par la session 11 : vue d'ensemble, plan et coquille (projets, escalades ouvertes,
  * pause) ; par la session 12 : sessions et abandon, escalades et réponse, journal et export ;
  * par la session 13 : réglages (budgets, accès et clés, modèles, notifications, arrêt
- * d'urgence). Les écrans encore à brancher (agents, coûts) répondent par une erreur explicite.
+ * d'urgence) ; par la session 30 : coûts et consommation par accès.
  */
 import { creerClientApi, type Schemas } from "@/api/client";
 
 import { clientRequetes } from "./client-requetes";
 import {
   depuisBudget,
+  depuisLimite,
   depuisSaisieProjet,
   depuisNotifications,
   versAcces,
   versAgent,
   versBudget,
+  versConsommationAcces,
+  versCoutJournalier,
   versEscalade,
   versEvenement,
   versIndicateurs,
   versJalon,
   versLivraisonProjet,
+  versMontant,
   versNotifications,
   versPasse,
   versPlan,
@@ -45,8 +49,10 @@ import { debutPeriode, nomExportJournal, typesApi } from "@/lib/journal";
 import type {
   AccesModeles,
   Agent,
+  ConsommationAcces,
   CoutJournalier,
   Escalade,
+  EssaiAcces,
   EtatEscalade,
   Evenement,
   FiltresJournal,
@@ -61,6 +67,7 @@ import type {
   Projet,
   Reglages,
   ReglagesBudget,
+  ReglagesLimites,
   SaisieAcces,
   SaisieProjet,
   Session,
@@ -412,6 +419,7 @@ async function ajouterAcces(projetId: string, saisie: SaisieAcces): Promise<Acce
             saisie.type === "CLE_API" && saisie.plafond_mensuel_eur !== null
               ? saisie.plafond_mensuel_eur.toFixed(2)
               : null,
+          arret_pct: "100",
           quotas: [],
           valeur: saisie.valeur,
         },
@@ -453,17 +461,41 @@ async function revoquerCle(projetId: string, accesId: string): Promise<AccesMode
   );
 }
 
-async function modifierPlafondAcces(
+async function reglerLimites(
   projetId: string,
   accesId: string,
-  plafond: number | null,
+  reglages: ReglagesLimites,
 ): Promise<AccesModeles> {
   return versAcces(
     await lire(
       client.PATCH("/projets/{projet_id}/acces/{acces_id}", {
         ...cheminAcces(projetId, accesId),
-        body: { plafond_mensuel_eur: plafond === null ? null : plafond.toFixed(2) },
+        body: {
+          plafond_mensuel_eur: versMontant(reglages.plafond_mensuel_eur),
+          arret_pct: String(reglages.arret_pct),
+          quotas: reglages.limites.map(depuisLimite),
+        },
       }),
+    ),
+  );
+}
+
+function versEssai(e: Schemas["EssaiAccesLu"]): EssaiAcces {
+  return { etat: e.etat, resultat: e.resultat ?? null, message: e.message ?? null };
+}
+
+async function essayerAcces(projetId: string, accesId: string): Promise<EssaiAcces> {
+  return versEssai(
+    await lire(
+      client.POST("/projets/{projet_id}/acces/{acces_id}/essai", cheminAcces(projetId, accesId)),
+    ),
+  );
+}
+
+async function lireEssai(projetId: string, accesId: string): Promise<EssaiAcces> {
+  return versEssai(
+    await lire(
+      client.GET("/projets/{projet_id}/acces/{acces_id}/essai", cheminAcces(projetId, accesId)),
     ),
   );
 }
@@ -513,10 +545,6 @@ async function arreterUrgence(projetId: string): Promise<ActionTransmise> {
 
 function chemin(projetId: string) {
   return { params: { path: { projet_id: projetId } } };
-}
-
-function nonBranche(): never {
-  throw new ErreurApi("Cet écran n'est pas encore relié au serveur de Cadence.", 501);
 }
 
 export const apiReelle: SourceDonnees = {
@@ -578,7 +606,14 @@ export const apiReelle: SourceDonnees = {
   listerJournal,
   exporterJournal,
 
-  listerCouts: (): Promise<CoutJournalier[]> => Promise.resolve(nonBranche()),
+  listerCouts: async (projetId: string): Promise<CoutJournalier[]> =>
+    (await lire(client.GET("/projets/{projet_id}/couts", chemin(projetId)))).map(
+      versCoutJournalier,
+    ),
+  lireConsommation: async (projetId: string): Promise<ConsommationAcces[]> =>
+    (await lire(client.GET("/projets/{projet_id}/consommation", chemin(projetId)))).map(
+      versConsommationAcces,
+    ),
   lireIndicateurs: async (projetId: string) =>
     versIndicateurs(
       await lire(
@@ -594,7 +629,9 @@ export const apiReelle: SourceDonnees = {
   remplacerCle,
   testerCle,
   revoquerCle,
-  modifierPlafondAcces,
+  reglerLimites,
+  essayerAcces,
+  lireEssai,
   exclureModele,
   imposerModele,
   enregistrerNotifications,

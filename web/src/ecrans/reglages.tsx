@@ -649,8 +649,8 @@ function FormulaireReglages({
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                Le seuil de 100 % est toujours actif. Les plafonds des clés se règlent dans « Accès
-                ».
+                Le seuil de 100 % est toujours actif. Les limites de chaque accès se règlent dans «
+                Accès ».
               </p>
             </fieldset>
           </div>
@@ -686,7 +686,7 @@ function FormulaireReglages({
         <Bloc
           id="acces"
           titre="Accès"
-          description="Clés d'API et abonnements. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
+          description="Clés d'API et abonnements, chacun avec ses limites. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
         >
           <ListeAcces acces={reglages.acces} />
         </Bloc>

@@ -110,6 +110,18 @@ export function formaterPourcent(ratio: number): string {
   return normaliser(pourcents.format(ratio));
 }
 
+/** Pourcentage déjà sur 100 : « 80 % », « 42,5 % ». */
+export function formaterTaux(pourcentage: number): string {
+  return `${normaliser(decimaux.format(pourcentage))}${ESPACE_FINE_INSECABLE}%`;
+}
+
+/** Quantité d'une limite d'accès : euros, part du forfait ou unité rapportée par la CLI. */
+export function formaterQuantite(valeur: number, unite: string): string {
+  if (unite === "EUR") return formaterEuros(valeur);
+  if (unite === "%") return formaterTaux(valeur);
+  return formaterConsommationCourte(valeur, unite);
+}
+
 /** Durée lisible : « 45 s », « 12 min », « 1 h 12 », « 2 j 3 h ». */
 export function formaterDuree(millisecondes: number): string {
   const secondes = Math.max(0, Math.round(millisecondes / 1000));

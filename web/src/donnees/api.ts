@@ -13,6 +13,7 @@
 import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
+import { consommationFictive } from "./consommation-fictive";
 import {
   creerLivraisonFictive,
   estScenarioLivraison,
@@ -33,6 +34,9 @@ import { incoherenceBudget } from "@/lib/reglages";
 import { maintenant } from "./horloge";
 import type {
   AccesModeles,
+  ConsommationAcces,
+  EssaiAcces,
+  ReglagesLimites,
   Agent,
   CoutJournalier,
   Indicateurs,
@@ -371,8 +375,11 @@ const apiFictive = {
         type: saisie.type,
         modeles: saisie.modeles,
         plafond_mensuel_eur: saisie.type === "CLE_API" ? saisie.plafond_mensuel_eur : null,
+        arret_pct: 100,
+        limites: [],
         cle_enregistree: true,
         verification: null,
+        verification_detail: null,
         verifie_le: null,
       };
       jeu.reglages.acces.push(acces);
@@ -416,10 +423,35 @@ const apiFictive = {
       }),
     ),
 
-  modifierPlafondAcces: (_projetId: string, accesId: string, plafond: number | null) =>
-    repondre<AccesModeles>(() =>
-      Object.assign(accesFictif(accesId), { plafond_mensuel_eur: plafond }),
-    ),
+  reglerLimites: (_projetId: string, accesId: string, reglages: ReglagesLimites) =>
+    repondre<AccesModeles>(() => Object.assign(accesFictif(accesId), structuredClone(reglages))),
+
+  essayerAcces: (_projetId: string, accesId: string) =>
+    repondre<EssaiAcces>(() => {
+      const resultat = {
+        resultat: "VALIDE",
+        message: "La CLI officielle a répondu avec ce jeton.",
+      } as const;
+      Object.assign(accesFictif(accesId), {
+        verification: resultat.resultat,
+        verification_detail: resultat.message,
+        verifie_le: maintenant().toISOString(),
+      });
+      return { etat: "TERMINE", ...resultat };
+    }),
+
+  lireEssai: (_projetId: string, accesId: string) =>
+    repondre<EssaiAcces>(() => {
+      const acces = accesFictif(accesId);
+      return {
+        etat: acces.verification === null ? "AUCUN" : "TERMINE",
+        resultat: acces.verification,
+        message: acces.verification_detail,
+      };
+    }),
+
+  lireConsommation: () =>
+    repondre<ConsommationAcces[]>(() => consommationFictive(jeu.reglages.acces)),
 
   exclureModele: (agentId: string, exclu: boolean) =>
     repondre<Agent>(() => {

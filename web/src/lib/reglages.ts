@@ -106,6 +106,7 @@ export const LIBELLES_VERIFICATION: Record<ResultatVerification, string> = {
   VALIDE: "Clé valide",
   INVALIDE: "Clé refusée",
   NON_TESTABLE: "Sans test possible",
+  QUOTA_EPUISE: "Valide, quota épuisé",
   INJOIGNABLE: "Fournisseur injoignable",
 };
 

@@ -8,6 +8,10 @@ import type { components } from "@/api/schema";
 import type {
   Indicateurs,
   AccesModeles,
+  ConsommationAcces,
+  CoutJournalier,
+  FenetreLimite,
+  LimiteAcces,
   Agent,
   CanalNotification,
   CategorieEscalade,
@@ -37,7 +41,13 @@ import type {
   ValeurVerdict,
 } from "./types";
 import { ETATS_SESSION } from "./types";
-import { LIBELLES_TYPE_PASSE } from "@/lib/format";
+import {
+  formaterConsommationCourte,
+  formaterDateCourte,
+  formaterQuantite,
+  formaterTaux,
+  LIBELLES_TYPE_PASSE,
+} from "@/lib/format";
 import { ETATS } from "@/lib/etats";
 
 type S = components["schemas"];
@@ -406,6 +416,9 @@ const TYPES_EVENEMENT: Record<string, TypeEvenement> = {
   "humain.jalon.leve": "JALON_LEVE",
   "budget.seuil_franchi": "BUDGET_SEUIL",
   "budget.seuil_retabli": "BUDGET_SEUIL",
+  "acces.arrete": "ACCES_ARRETE",
+  "acces.quota_epuise": "ACCES_ARRETE",
+  "acces.repris": "ACCES_REPRIS",
   "passe.controles": "CI",
   "decision.consignee": "ESCALADE_REPONDUE",
   "escalade.annulee": "ESCALADE_ANNULEE",
@@ -636,7 +649,21 @@ export function resumerEvenement(
     case "acces.cree":
       return `Accès ${nomAcces(donnees)}déclaré, clé enregistrée.`;
     case "acces.modifie":
-      return `Plafond de l'accès ${nomAcces(donnees)}modifié.`;
+      return `Limites de l'accès ${nomAcces(donnees)}modifiées.`;
+    case "acces.essai_demande":
+      return `Test de l'abonnement ${nomAcces(donnees)}demandé.`;
+    case "acces.teste":
+      return `Abonnement ${nomAcces(donnees)}testé par sa CLI officielle : ${resultatTest(donnees.resultat)}${
+        typeof donnees.quantite === "string"
+          ? ` (${formaterConsommationCourte(versNombre(donnees.quantite), texteOuNul(donnees.unite))})`
+          : ""
+      }.`;
+    case "acces.arrete":
+      return `Accès ${nomAcces(donnees)}arrêté${modeleVise(donnees)} : ${resumerArret(donnees)}${repriseAnnoncee(donnees)}.`;
+    case "acces.repris":
+      return `Accès ${nomAcces(donnees)}repris${modeleVise(donnees)} : les lancements continuent.`;
+    case "acces.quota_epuise":
+      return `Quota de l'accès ${nomAcces(donnees)}épuisé d'après le fournisseur${familleVisee(donnees)}${repriseAnnoncee(donnees)}.`;
     case "acces.cle_enregistree":
       return `Clé de l'accès ${nomAcces(donnees)}remplacée.`;
     case "acces.cle_testee":
@@ -683,8 +710,35 @@ function nomAcces(donnees: Record<string, unknown>): string {
   return typeof donnees.acces === "string" ? `« ${donnees.acces} » ` : "";
 }
 
+function modeleVise(donnees: Record<string, unknown>): string {
+  return typeof donnees.modele === "string" ? ` pour le modèle ${donnees.modele}` : "";
+}
+
+/** Famille de modèles visée par le message du fournisseur, sinon tout l'abonnement. */
+function familleVisee(donnees: Record<string, unknown>): string {
+  return typeof donnees.famille === "string" ? ` pour les modèles « ${donnees.famille} »` : "";
+}
+
+function repriseAnnoncee(donnees: Record<string, unknown>): string {
+  return typeof donnees.reprise === "string"
+    ? ` ; reprise prévue le ${formaterDateCourte(donnees.reprise)}`
+    : "";
+}
+
+/** « 85 % consommés, arrêt réglé à 80 % » ; sans chiffre si la CLI a signalé l'épuisement. */
+function resumerArret(donnees: Record<string, unknown>): string {
+  const consomme = versNombre(texteOuNul(donnees.consomme));
+  const arret = versNombre(texteOuNul(donnees.arret));
+  const unite = texteOuNul(donnees.unite);
+  if (consomme === null || arret === null || unite === null || unite === "quota_epuise") {
+    return "quota épuisé d'après le fournisseur";
+  }
+  return `${formaterQuantite(consomme, unite)} consommés, arrêt réglé à ${formaterTaux(arret)}`;
+}
+
 const RESULTATS_TEST: Record<string, string> = {
   VALIDE: "valide",
+  QUOTA_EPUISE: "valide, mais quota épuisé",
   INVALIDE: "refusée par le fournisseur",
   NON_TESTABLE: "sans test possible",
   INJOIGNABLE: "fournisseur injoignable",
@@ -865,9 +919,84 @@ export function versAcces(a: S["AccesLu"]): AccesModeles {
     type: a.type_acces === "abonnement" ? "ABONNEMENT" : "CLE_API",
     modeles: a.modeles,
     plafond_mensuel_eur: versNombre(a.plafond_mensuel_eur),
+    arret_pct: versNombre(a.arret_pct) ?? 100,
+    limites: a.quotas.map(versLimite),
     cle_enregistree: a.cle_enregistree,
     verification: a.verification ?? null,
+    verification_detail: a.verification_detail ?? null,
     verifie_le: a.verifie_le ?? null,
+  };
+}
+
+const FENETRES: readonly FenetreLimite[] = ["HEURE", "SEMAINE", "MOIS"];
+
+/** Limite telle que rangée : les champs non réglés manquent (valeurs du domaine). */
+export function versLimite(brute: unknown): LimiteAcces {
+  const q = (brute ?? {}) as Record<string, unknown>;
+  const nombre = (v: unknown) =>
+    typeof v === "string" || typeof v === "number" ? Number(v) : null;
+  const etalon = (q.etalon ?? {}) as Record<string, unknown>;
+  return {
+    mode: q.mode === "FORFAIT" ? "FORFAIT" : "QUANTITE",
+    unite: texteOuNul(q.unite) ?? "",
+    limite: nombre(q.limite),
+    fenetre: FENETRES.find((f) => f === q.fenetre) ?? "MOIS",
+    nb: nombre(q.nb) ?? 1,
+    arret: nombre(q.arret) ?? 100,
+    ancre: texteOuNul(q.ancre)?.slice(0, 16) ?? null,
+    modele: texteOuNul(q.modele),
+    etalon:
+      typeof etalon.instant === "string"
+        ? { taux: nombre(etalon.taux) ?? 0, instant: etalon.instant }
+        : null,
+  };
+}
+
+export function depuisLimite(l: LimiteAcces): S["QuotaSaisi"] {
+  return {
+    mode: l.mode,
+    unite: l.unite,
+    limite: versMontant(l.limite),
+    fenetre: l.fenetre,
+    nb: l.nb,
+    arret: String(l.arret),
+    ancre: l.ancre,
+    modele: l.modele,
+    etalon: l.etalon ? { taux: String(l.etalon.taux), instant: l.etalon.instant } : null,
+  };
+}
+
+export function versConsommationAcces(c: S["ConsommationAcces"]): ConsommationAcces {
+  return {
+    acces_id: c.acces_id,
+    nom: c.nom,
+    fournisseur: c.fournisseur,
+    type: c.type_acces === "abonnement" ? "ABONNEMENT" : "CLE_API",
+    jauges: c.jauges.map((j) => ({
+      ...j,
+      consomme: versNombre(j.consomme),
+      limite: Number(j.limite),
+      arret: Number(j.arret),
+      seuil: Number(j.seuil),
+      quantite: versNombre(j.quantite),
+      allocation: versNombre(j.allocation),
+    })),
+    publies: c.publies.map((p) => ({ ...p, taux: Number(p.taux) })),
+    arrets: c.arrets,
+    par_modele: c.par_modele.map((m) => ({
+      ...m,
+      montant_eur: Number(m.montant_eur),
+      quantite: versNombre(m.quantite),
+    })),
+  };
+}
+
+export function versCoutJournalier(c: S["DepensesDuJour"]): CoutJournalier {
+  return {
+    jour: c.jour,
+    par_fournisseur: Object.fromEntries(
+      Object.entries(c.par_fournisseur).map(([f, m]) => [f, Number(m)]),
+    ),
   };
 }
 
