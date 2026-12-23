@@ -176,11 +176,16 @@ async def test_budget_epuise_puis_releve(url_base: str) -> None:
         projet_id = await pile.creer_projet_jouet(budget_total_eur="0.50")
 
         # Point fixe attendu sur des faits, jamais sur un délai (`_budget_a_l_arret`) ; puis
-        # un tour de plus, constaté par son refus journalisé, ne change rien.
+        # un tour de plus, constaté par son refus journalisé, ne change rien. Un refus n'est
+        # journalisé que s'il change (session 30, R5) : baisser le plafond en provoque un.
         journal = await attendre(
             lambda: _budget_a_l_arret(pile), message="toutes les sessions refusées pour budget"
         )
         refus = compter(journal, "budget.lancements_refuses")
+        reglages = await pile.api("GET", f"/projets/{projet_id}/reglages")
+        await pile.api(
+            "PUT", f"/projets/{projet_id}/reglages", json={**reglages, "budget_total_eur": "0.49"}
+        )
         suite = await attendre(
             lambda: _apres_refus(pile, refus), message="tour d'ordonnancement suivant"
         )
@@ -200,7 +205,6 @@ async def test_budget_epuise_puis_releve(url_base: str) -> None:
         assert compter(journal, "budget.seuil_franchi") == 2
 
         # Le porteur relève le plafond dans les réglages : le pilotage repart aussitôt.
-        reglages = await pile.api("GET", f"/projets/{projet_id}/reglages")
         await pile.api(
             "PUT", f"/projets/{projet_id}/reglages", json={**reglages, "budget_total_eur": "10"}
         )

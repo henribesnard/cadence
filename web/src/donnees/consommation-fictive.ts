@@ -35,6 +35,9 @@ const MESURES: Record<string, Record<string, Mesure>> = {
 };
 
 const UNITES: Record<string, string> = { "claude-code": "usd_cli", vibe: "jetons" };
+/** Texte du serveur (`adaptateurs/notes_forfait.py`). */
+const NOTE_VIBE =
+  "Vibe affiche ce pourcentage avec sa commande /usage, mais Cadence ne le lit pas : votre clé serait envoyée à console.mistral.ai. Relevez-le vous-même dans Réglages (« Affiner »), ou déclarez votre forfait.";
 const FIN_DU_MOIS = "2026-12-31T23:00:00Z";
 
 function jauge(acces: AccesModeles, l: LimiteAcces): JaugeAcces {
@@ -62,6 +65,8 @@ function jauge(acces: AccesModeles, l: LimiteAcces): JaugeAcces {
     quantite: m?.quantite ?? null,
     allocation: m?.allocation ?? null,
     unite_quantite: forfait ? (UNITES[acces.nom] ?? null) : null,
+    releve_le: m?.source === "PUBLIE" ? ilYA(12) : null,
+    unite_rapportee: null,
   };
 }
 
@@ -125,6 +130,7 @@ export function consommationFictive(acces: AccesModeles[]): ConsommationAcces[] 
         unite,
         non_mesures: a.nom === "vibe" ? 2 : 0,
       })),
+      note_forfait: a.nom === "vibe" ? NOTE_VIBE : null,
     };
   });
 }

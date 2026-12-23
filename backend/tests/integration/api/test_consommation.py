@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aides.api import FauxPilote
 from cadence.api.pilote import EtatEssai
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Cout, Projet, ReleveForfait
+from cadence.persistance.modeles import Acces, Cout, Evenement, Plan, Projet, ReleveForfait
 from integration.api.conftest import Connexion
 
 D = Decimal
@@ -134,6 +134,10 @@ async def test_jauges_mesurees_estimees_publiees_et_non_mesurees(
     semaine, cinq_heures, mois_opus = lu_claude["jauges"]
     assert (D(semaine["consomme"]), semaine["source"]) == (D(15), "MESURE")
     assert (D(cinq_heures["consomme"]), cinq_heures["source"]) == (D(81), "PUBLIE")
+    # R1 : quand le pourcentage publié a été lu.
+    lu_le = datetime.fromisoformat(cinq_heures["releve_le"])
+    assert timedelta(0) <= datetime.now(UTC) - lu_le < timedelta(minutes=1)
+    assert semaine["releve_le"] is None and mois_opus["releve_le"] is None
     assert cinq_heures["atteinte"] is True and D(cinq_heures["seuil"]) == 80
     assert (D(mois_opus["consomme"]), mois_opus["source"]) == (D(24), "ESTIME")
     assert mois_opus["modele"] == "opus-x" and D(mois_opus["allocation"]) == 50
@@ -308,3 +312,132 @@ async def test_depenses_par_jour_en_euros(
         (datetime.now(ZoneInfo("Europe/Paris")).date().isoformat(), {"x": D("1.75")}),
     ]
     assert len((await client.get(f"/projets/{projet}/couts?jours=2")).json()) == 1
+
+
+async def test_forfait_montre_par_vibe_et_unite_differente(
+    connexion: Connexion,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    projet: uuid.UUID,
+) -> None:
+    """D3 : Vibe montre un pourcentage que Cadence ne lit pas, et l'API dit pourquoi ; R2 :
+    une limite dans une autre unité que celle de la CLI est signalée."""
+    vibe = await declarer(
+        fabrique,
+        organisation,
+        projet,
+        nom="vibe",
+        fournisseur="mistral",
+        modeles=["devstral"],
+        quotas=[
+            {"mode": "FORFAIT", "fenetre": "MOIS", "nb": 1, "unite": "jetons", "limite": "9"},
+            {"unite": "requetes", "limite": "9", "fenetre": "SEMAINE", "nb": 1},
+            {"unite": "usd_cli", "limite": "9", "fenetre": "SEMAINE", "nb": 1},
+        ],
+    )
+    await declarer(
+        fabrique,
+        organisation,
+        projet,
+        nom="zapi",
+        fournisseur="mistral",
+        type_acces="cle_api",
+        modeles=[],
+        plafond_mensuel_eur=D(5),
+    )
+    await depenser(fabrique, organisation, projet, vibe, "2", modele="devstral")
+    admin = await connexion("porteur")
+    lu, cle = (await admin.get(f"/projets/{projet}/consommation")).json()
+    assert "/usage" in lu["note_forfait"] and "console.mistral.ai" in lu["note_forfait"]
+    assert cle["note_forfait"] is None
+    par_unite = {(j["source"], j["unite_rapportee"]) for j in lu["jauges"]}
+    assert par_unite == {("NON_MESURE", "usd_cli"), ("MESURE", None)}
+
+
+async def test_essai_refuse_sur_un_acces_arrete(
+    connexion: Connexion,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    projet: uuid.UUID,
+    pilote: FauxPilote,
+) -> None:
+    """D1 : le test d'un abonnement est aussi un appel ; aucun au-delà du seuil réglé, même si
+    un seul des modèles est arrêté (le worker choisit celui qu'il essaie)."""
+    quota = {"unite": "usd_cli", "limite": "10", "fenetre": "HEURE", "nb": 5, "arret": "80"}
+    acces_id = await declarer(fabrique, organisation, projet, quotas=[quota])
+    await depenser(fabrique, organisation, projet, acces_id, "8")
+    admin = await connexion("porteur")
+    url = f"/projets/{projet}/acces/{acces_id}/essai"
+    refus = await admin.post(url)
+    assert refus.status_code == 409
+    assert "Reprise automatique le " in refus.json()["detail"]
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Acces).where(Acces.id == acces_id).values(quotas=[{**quota, "modele": "opus-x"}])
+        )
+    assert (await admin.post(url)).status_code == 409
+    assert [a for a in pilote.appels if a[0] == "essai"] == []
+    releve = await admin.patch(
+        f"/projets/{projet}/acces/{acces_id}", json={"quotas": [{**quota, "arret": "90"}]}
+    )
+    assert releve.status_code == 200, releve.text
+    assert (await admin.post(url)).status_code == 202
+
+
+async def test_un_nouvel_acces_previent_le_pilotage(
+    connexion: Connexion, projet: uuid.UUID, pilote: FauxPilote
+) -> None:
+    admin = await connexion("porteur")
+    cree = await admin.post(
+        f"/projets/{projet}/acces",
+        json={
+            "nom": "secours",
+            "fournisseur": "mistral",
+            "type_acces": "cle_api",
+            "origine_cle": "CONSOLE",
+            "modeles": ["devstral"],
+            "valeur": "valeur-factice-de-test",
+        },
+    )
+    assert cree.status_code == 201, cree.text
+    assert [a[2] for a in pilote.appels if a[0] == "projet"] == ["reglages_modifies"]
+
+
+async def test_plan_en_attente_d_un_acces(
+    connexion: Connexion,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    projet: uuid.UUID,
+) -> None:
+    """L'écran du plan dit ce que la planification attend, et plus rien une fois repartie."""
+    reprise = datetime.now(UTC) + timedelta(hours=3)
+
+    async def journaliser(type_: str, donnees: dict[str, Any]) -> None:
+        async with fabrique() as bd, bd.begin():
+            bd.add(
+                Evenement(
+                    organisation_id=organisation,
+                    projet_id=projet,
+                    acteur="orchestrateur",
+                    type=type_,
+                    donnees={"plan_version": 1, **donnees},
+                )
+            )
+
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Plan(organisation_id=organisation, projet_id=projet, version=1, etat="EN_PREPARATION")
+        )
+    admin = await connexion("porteur")
+    url = f"/projets/{projet}/plan"
+    await journaliser("planification.demarree", {})
+    assert (await admin.get(url)).json()["attente"] is None
+    await journaliser(
+        "planification.en_attente_acces",
+        {"message": "Limite atteinte : forfait.", "reprise": reprise.isoformat()},
+    )
+    attente = (await admin.get(url)).json()["attente"]
+    assert attente["message"] == "Limite atteinte : forfait."
+    assert datetime.fromisoformat(attente["reprise"]) == reprise
+    await journaliser("planification.acces_disponible", {})
+    assert (await admin.get(url)).json()["attente"] is None

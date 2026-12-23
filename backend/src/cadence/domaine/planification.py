@@ -116,6 +116,12 @@ OPTIONS_PASSE_EN_ECHEC = (
 )
 """Escalade technique : passe du planificateur en échec ou rapport illisible."""
 
+OPTIONS_SANS_ACCES = (
+    "Réessayer maintenant (après avoir relevé une limite)",
+    "Abandonner cette planification (aucun plan n'est proposé)",
+)
+"""Escalade Budget : aucune limite ne se libère seule."""
+
 OPTIONS_PLAN_REFUSE = (
     "Relancer le planificateur avec la liste des erreurs à corriger",
     "Abandonner cette version du plan (aucun plan n'est proposé)",
@@ -370,6 +376,7 @@ __all__ = [
     "MOTIF_BRANCHE_PLAN",
     "OPTIONS_PASSE_EN_ECHEC",
     "OPTIONS_PLAN_REFUSE",
+    "OPTIONS_SANS_ACCES",
     "OPTIONS_VALIDATION",
     "OPTIONS_VALIDATION_DIFFERENTIELLE",
     "PREFIXE_BRANCHE_PLAN",

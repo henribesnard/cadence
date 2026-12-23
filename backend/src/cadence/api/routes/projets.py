@@ -17,6 +17,7 @@ from cadence.api.pilote import ApprobationRefusee
 from cadence.api.schemas import (
     AccesLu,
     AccesModification,
+    AttentePlan,
     EtatPilotage,
     IndicateursLus,
     JalonLu,
@@ -54,6 +55,7 @@ from cadence.persistance.modeles import (
     Cout,
     Dependance,
     Escalade,
+    Evenement,
     Jalon,
     Passe,
     Plan,
@@ -320,6 +322,7 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         erreurs=plan.erreurs,
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
+        attente=await _attente(bd, plan),
         passes=[
             masquer_modele(lue, ctx.valeurs_secretes)
             for lue in await passes_lues(
@@ -338,6 +341,34 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
                 PasseLue,
             )
         ],
+    )
+
+
+async def _attente(bd: AsyncSession, plan: Plan) -> AttentePlan | None:
+    """Accès attendu par la planification de ce plan, d'après la fin de son journal."""
+    if plan.etat != "EN_PREPARATION":
+        return None
+    dernier = await bd.scalar(
+        select(Evenement)
+        .where(
+            Evenement.organisation_id == plan.organisation_id,
+            Evenement.projet_id == plan.projet_id,
+            Evenement.type.like("planification.%"),
+        )
+        .order_by(Evenement.cree_le.desc(), Evenement.id.desc())
+        .limit(1)
+    )
+    if (
+        dernier is None
+        or dernier.type != "planification.en_attente_acces"
+        or dernier.donnees.get("plan_version") != plan.version
+    ):
+        return None
+    reprise = dernier.donnees.get("reprise")
+    return AttentePlan(
+        depuis=dernier.cree_le,
+        message=dernier.donnees["message"],
+        reprise=datetime.fromisoformat(reprise) if reprise else None,
     )
 
 

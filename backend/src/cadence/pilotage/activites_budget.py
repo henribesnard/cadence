@@ -407,6 +407,7 @@ class ActivitesBudget:
             retablis=tuple(sorted(signales - courants)),
             mouvements=self._mouvements(donnees.arretes, liste),
             reprise=prochaine_reprise(liste, lecture.maintenant),
+            refus_sans_repetition=True,
         )
 
     def _mouvements(

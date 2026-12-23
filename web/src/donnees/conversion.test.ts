@@ -357,6 +357,14 @@ describe("conversion des réponses de l'API", () => {
     expect(resumerEvenement("acces.teste", { acces: "vibe", resultat: "QUOTA_EPUISE" }, null)).toBe(
       "Abonnement « vibe » testé par sa CLI officielle : valide, mais quota épuisé.",
     );
+    // Attente d'un accès arrêté, hors session (recette n° 1 de la session 30).
+    const message = "Limite atteinte : forfait. Reprise automatique le 07/12/2026 à 16:05.";
+    expect(resumerEvenement("planification.en_attente_acces", { message }, null)).toBe(
+      `Planification en attente. ${message}`,
+    );
+    expect(resumerEvenement("planification.acces_disponible", {}, null)).toMatch(/continue\.$/);
+    expect(resumerEvenement("cloture.en_attente_acces", { message }, null)).toBe(message);
+    expect(resumerEvenement("cloture.acces_disponible", {}, null)).toMatch(/continue\.$/);
     expect(resumerEvenement("inconnu.type", {}, "02")).toBe(
       "Événement « inconnu.type » (session 02).",
     );
@@ -686,6 +694,8 @@ describe("réglages (session 13)", () => {
           quantite: null,
           allocation: null,
           unite_quantite: null,
+          releve_le: null,
+          unite_rapportee: null,
         },
       ],
       publies: [],
@@ -700,9 +710,11 @@ describe("réglages (session 13)", () => {
           non_mesures: 3,
         },
       ],
+      note_forfait: "Affiché par l'outil, non lu par Cadence.",
     });
     expect(acces.jauges[0]).toMatchObject({ consomme: null, seuil: 80, source: "NON_MESURE" });
     expect(acces.par_modele[0]?.quantite).toBeNull();
+    expect(acces.note_forfait).toBe("Affiché par l'outil, non lu par Cadence.");
   });
 
   it("traduit canaux et catégories des notifications", () => {

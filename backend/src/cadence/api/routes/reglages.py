@@ -9,6 +9,8 @@ renvoient pas (`application.saisie_invalide`).
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, select
@@ -16,7 +18,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.api.pilote import EtatEssai
+from cadence.api.routes.consommation import limites_du_projet
 from cadence.api.routes.projets import (
     acces_lu,
     consigner,
@@ -38,12 +42,12 @@ from cadence.api.schemas import (
     SessionLue,
     VerificationLue,
 )
-from cadence.domaine.budgets import EUR
+from cadence.domaine.budgets import EUR, blocage, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import AbonnementNotif, Acces, Agent, SecretRef, Session
-from cadence.pilotage.types import EntreeEssaiAcces
+from cadence.pilotage.types import EntreeEssaiAcces, ReglagesModifies
 
 routeur = APIRouter(tags=["réglages"])
 
@@ -172,7 +176,15 @@ async def creer_acces(
         },
         cible=str(acces.id),
     )
-    return await acces_lu(bd, ctx, acces)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
+    # Un nouvel accès peut débloquer ce qui attendait un accès arrêté.
+    await ctx.pilote.signaler_projet(
+        projet_id,
+        "reglages_modifies",
+        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    )
+    return lu
 
 
 @routeur.put(
@@ -282,6 +294,19 @@ def _essai_lu(acces: Acces, etat: EtatEssai) -> EssaiAccesLu:
     )
 
 
+async def _refuser_acces_arrete(ctx: Contexte, acces: Acces) -> None:
+    """Refusé dès qu'un modèle de l'accès est arrêté : le worker choisit le modèle essayé."""
+    _, liste = await limites_du_projet(ctx, acces.projet_id, datetime.now(UTC))
+    modeles: list[str | None] = [*acces.modeles] or [None]
+    for modele in modeles:
+        arret = blocage(liste, acces.nom, Decimal(0), modele)
+        if arret is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Test impossible pour l'instant. {texte_blocage(arret, ZoneInfo(FUSEAU_BUDGET))}",
+            )
+
+
 @routeur.post(
     "/projets/{projet_id}/acces/{acces_id}/essai",
     status_code=202,
@@ -292,8 +317,10 @@ async def essayer_acces(
 ) -> EssaiAccesLu:
     """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`."""
+    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
+    accès arrêté : ce serait un appel au-delà du seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
+    await _refuser_acces_arrete(ctx, acces)
     await consigner(
         bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
     )

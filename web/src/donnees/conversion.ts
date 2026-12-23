@@ -553,6 +553,10 @@ export function resumerEvenement(
       return "Plan exécuté : la vérification finale du produit commence.";
     case "cloture.recette_relancee":
       return "Vérification finale relancée.";
+    case "cloture.en_attente_acces":
+      return texteOuNul(donnees.message) ?? "La vérification finale attend un accès.";
+    case "cloture.acces_disponible":
+      return "Accès de nouveau disponible : la vérification finale continue.";
     case "cloture.rapport_etabli":
       return "Rapport de livraison et guide de test prêts.";
     case "cloture.en_attente":
@@ -597,6 +601,10 @@ export function resumerEvenement(
     }
     case "planification.critique_invalide":
       return "Critique de la spécification illisible : elle ne respecte pas le format attendu.";
+    case "planification.en_attente_acces":
+      return `Planification en attente. ${texte(donnees.message)}`;
+    case "planification.acces_disponible":
+      return "Accès de nouveau disponible : la planification continue.";
     case "planification.suspendue":
       return "Planification suspendue : des questions bloquantes attendent votre réponse.";
     case "planification.reprise":
@@ -869,6 +877,7 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     erreurs: plan.erreurs ?? [],
     differentiel: versDifferentiel(plan.differentiel),
     passes: (plan.passes ?? []).map((p) => versPasse(p, "")),
+    attente: plan.attente ?? null,
   };
 }
 
@@ -983,6 +992,7 @@ export function versConsommationAcces(c: S["ConsommationAcces"]): ConsommationAc
     })),
     publies: c.publies.map((p) => ({ ...p, taux: Number(p.taux) })),
     arrets: c.arrets,
+    note_forfait: c.note_forfait,
     par_modele: c.par_modele.map((m) => ({
       ...m,
       montant_eur: Number(m.montant_eur),

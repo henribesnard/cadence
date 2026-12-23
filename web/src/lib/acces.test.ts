@@ -48,10 +48,32 @@ describe("jauges", () => {
     expect(expliquerSource({ ...jauges("vibe")[0]!, allocation: null })).toMatch(
       /que vous avez relevé/,
     );
-    expect(expliquerSource(jauges("vibe")[1]!)).toMatch(/ne publie pas ce chiffre/);
+    // Jamais « le fournisseur ne publie pas » : Cadence dit ce qu'elle a reçu, et la note du
+    // serveur quand le fournisseur montre un chiffre qu'elle ne lit pas (D3).
+    const inconnue = { ...jauges("vibe")[0]!, source: "NON_MESURE" as const, consomme: null };
+    expect(expliquerSource(inconnue)).toMatch(/^Aucun chiffre reçu pour cette période\./);
+    expect(expliquerSource(inconnue, "Visible avec /usage, non lu.")).toBe(
+      "Visible avec /usage, non lu.",
+    );
+    expect(expliquerSource(jauges("vibe")[1]!)).not.toMatch(/ne publie pas/);
     expect(expliquerSource(jauges("mistral")[0]!)).toBe("Mesuré par la passerelle.");
     expect(expliquerSource(jauges("openrouter")[0]!)).toMatch(/grille tarifaire/);
     expect(expliquerSource({ ...jauges("vibe")[0]!, source: "MESURE" })).toMatch(/chaque passe/);
+  });
+
+  it("signale une limite dans une autre unité que celle de l'outil", () => {
+    const j = {
+      ...jauges("vibe")[0]!,
+      source: "NON_MESURE" as const,
+      consomme: null,
+      unite_rapportee: "usd_cli",
+    };
+    const attendu =
+      "Cette limite est en jetons, mais l'outil rapporte des $ indicatifs : changez son unité dans Réglages.";
+    expect(expliquerSource(j, "note")).toBe(attendu);
+    expect(expliquerSource({ ...j, unite: "jetons", unite_quantite: null })).toBe(attendu);
+    // Un pourcentage publié ne dépend pas de cette unité.
+    expect(expliquerSource({ ...j, source: "PUBLIE" })).toMatch(/publié par le fournisseur/);
   });
 
   it("ne transforme jamais « non mesuré » en zéro", () => {

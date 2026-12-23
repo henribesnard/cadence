@@ -743,6 +743,9 @@ class EtatBudget:
     """Accès arrêtés ou repris depuis le dernier tour (session 30)."""
     reprise: datetime | None = None
     """Prochain instant où une limite atteinte se libère : le tour suivant l'attend."""
+    refus_sans_repetition: bool = False
+    """`budget.lancements_refuses` : journalisé seulement s'il change (faux dans les
+    historiques d'avant la correction n° 1 de la session 30)."""
 
 
 @dataclass(frozen=True)
@@ -1039,6 +1042,8 @@ class ChangementCloture:
     rendre_retours: bool = False
     """Plan d'itération rejeté : les retours envoyés redeviennent modifiables."""
     acteur: str = ACTEUR_ORCHESTRATEUR
+    reprise: datetime | None = None
+    """Accès arrêté : heure de reprise annoncée."""
 
 
 @dataclass(frozen=True)
@@ -1160,6 +1165,20 @@ class EcartModele:
 
 
 @dataclass(frozen=True)
+class AttenteAcces:
+    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
+
+    acces: str | None
+    """`None` : limite du projet entier."""
+    motif: str
+    texte: str
+    """Phrase montrée au porteur, heure de reprise comprise."""
+    reprise: datetime | None = None
+    porteur: bool = False
+    """Rien ne se libère seul : le porteur doit relever une limite."""
+
+
+@dataclass(frozen=True)
 class ChoixModele:
     """Résultat de la sélection, journalisé (`modele.choisi`) et affiché sur la fiche."""
 
@@ -1176,6 +1195,8 @@ class ChoixModele:
     serait pris sans cette contrainte, et c'est la garde RG-07 du projet (escalade Budget,
     session 08) qui retient la passe jusqu'à ce que le budget revienne."""
     escalade: TexteAucunCandidat | None = None
+    attente: AttenteAcces | None = None
+    """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
 
     def journal(self) -> dict[str, Any]:
         return {

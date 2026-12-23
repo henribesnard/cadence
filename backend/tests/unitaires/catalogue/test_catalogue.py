@@ -298,12 +298,15 @@ def test_entree_catalogue_et_resultat() -> None:
 def test_resultat_de_la_selection() -> None:
     from cadence.domaine.selection import ContexteBudget, DemandeChoix, choisir_modele
     from cadence.pilotage.regles import catalogue_simule
+    from cadence.pilotage.types import AttenteAcces
 
     demande = DemandeChoix(Role.DEVELOPPEMENT, 1, TypePasse.DEVELOPPEMENT)
     choix = choisir_modele(demande, catalogue_simule(), ContexteBudget())
-    lu = resultat(choix, "07", attente=True)
+    attente = AttenteAcces("a", "forfait", "Reprise automatique le 24/12/2026 à 09:00.")
+    lu = resultat(choix, "07", attente)
+    assert lu.attente == attente and "le 24/12/2026 à 09:00" in lu.justification
     assert lu.modele == "simule-dev-a" and lu.adaptateur == "simule"
-    assert lu.en_attente_budget and "attend le retour du budget" in lu.justification
+    assert lu.en_attente_budget and "la passe attend" in lu.justification
     assert lu.journal()["candidats"] == ["simule-dev-a", "simule-dev-b"]
     aucun = resultat(choisir_modele(demande, (), ContexteBudget()), "07")
     assert aucun.modele is None and aucun.escalade is not None

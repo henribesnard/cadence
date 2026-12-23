@@ -435,6 +435,11 @@ export function DialogueLimites({
               Au seuil d'arrêt, cet accès ne lance plus rien puis reprend seul à la remise à zéro.
               Les autres accès continuent.
             </DialogDescription>
+            <p className="text-xs text-muted-foreground">
+              Seules les passes de ce projet sont comptées. Ce que vous consommez ailleurs, ou dans
+              un autre projet, n'apparaît que dans un pourcentage publié par le fournisseur ou
+              relevé par vous.
+            </p>
           </DialogHeader>
           {cle ? (
             <Grille>

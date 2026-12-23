@@ -40,8 +40,15 @@ export const LIBELLES_SOURCE: Record<SourceMesure, string> = {
   NON_MESURE: "Non mesuré",
 };
 
-/** D'où vient le chiffre d'une jauge, en une phrase courte. */
-export function expliquerSource(j: JaugeAcces): string {
+/**
+ * D'où vient le chiffre d'une jauge, en une phrase courte. `note` : ce que le fournisseur montre
+ * et que Cadence ne lit pas, tel que le serveur le dit (jamais un nom de fournisseur ici).
+ */
+export function expliquerSource(j: JaugeAcces, note: string | null = null): string {
+  if (j.unite_rapportee !== null && j.source !== "PUBLIE") {
+    const limite = j.unite === "%" ? j.unite_quantite : j.unite;
+    return `Cette limite est en ${nomUnite(limite)}, mais l'outil rapporte des ${nomUnite(j.unite_rapportee)} : changez son unité dans Réglages.`;
+  }
   switch (j.source) {
     case "PUBLIE":
       return "Pourcentage publié par le fournisseur.";
@@ -55,8 +62,14 @@ export function expliquerSource(j: JaugeAcces): string {
         ? `Estimé pour un forfait de ${formaterQuantite(j.allocation, j.unite_quantite)}.`
         : "Estimé d'après le pourcentage que vous avez relevé.";
     case "NON_MESURE":
-      return "Le fournisseur ne publie pas ce chiffre : déclarez votre forfait dans Réglages, sinon Cadence s'arrête quand il annonce l'épuisement.";
+      return note !== null && j.unite === "%"
+        ? note
+        : "Aucun chiffre reçu pour cette période. Déclarez votre forfait dans Réglages ; sinon, l'accès s'arrête quand le fournisseur annonce l'épuisement.";
   }
+}
+
+function nomUnite(unite: string | null): string {
+  return unite === null ? "une autre unité" : (LIBELLES_UNITE[unite]?.toLowerCase() ?? unite);
 }
 
 /** Passes de la période sans consommation connue : le chiffre affiché est un minimum. */

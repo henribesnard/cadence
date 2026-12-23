@@ -27,6 +27,7 @@ for (const [largeur, hauteur] of [
       await expect(claude).toContainText("Arrêté");
       await expect(claude).toContainText(/reprise automatique le 7 déc\., 12:05/);
       await expect(claude).toContainText("Publié");
+      await expect(claude).toContainText(/Lu il y a 12\smin/);
       await expect(acces.locator("> li").filter({ hasText: "vibe" })).toContainText("Estimé");
       await expect(acces.locator("> li").filter({ hasText: "mistral" })).toContainText(
         "Disponible",
@@ -43,6 +44,9 @@ for (const [largeur, hauteur] of [
       const vibe = region.getByRole("listitem").filter({ hasText: "vibe" }).first();
       await expect(vibe).toContainText(/Estimé pour un forfait de 50\s000\s000 jetons/);
       await expect(vibe).toContainText("Non mesuré");
+      // D3 : le chiffre existe chez Vibe, Cadence dit pourquoi elle ne le lit pas.
+      await expect(vibe).toContainText("commande /usage, mais Cadence ne le lit pas");
+      await expect(region).not.toContainText("ne publie pas");
       await expect(vibe.getByRole("meter")).toHaveCount(1);
       await expect(vibe).toContainText("Par modèle, ce mois-ci");
       const claude = region.getByRole("listitem").filter({ hasText: "claude-code" }).first();

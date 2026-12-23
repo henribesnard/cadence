@@ -373,6 +373,10 @@ export interface JaugeAcces {
   quantite: number | null;
   allocation: number | null;
   unite_quantite: string | null;
+  /** Pourcentage publié : quand il a été lu. */
+  releve_le: string | null;
+  /** Unité rapportée par la CLI, si elle diffère de celle de la limite. */
+  unite_rapportee: string | null;
 }
 
 export interface ForfaitPublie {
@@ -408,6 +412,8 @@ export interface ConsommationAcces {
   publies: ForfaitPublie[];
   arrets: ArretAcces[];
   par_modele: ConsommationModele[];
+  /** Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi. */
+  note_forfait: string | null;
 }
 
 /** Un accès aux modèles. La valeur de la clé n'est jamais lue : seulement si elle est rangée. */
@@ -568,6 +574,14 @@ export interface DifferentielPlan {
 }
 
 /** Dernière version du plan, avec sa critique et le résultat de son contrôle. */
+/** La planification attend un accès arrêté. */
+export interface AttentePlan {
+  depuis: string;
+  message: string;
+  /** `null` : aucune heure connue. */
+  reprise: string | null;
+}
+
 export interface PlanCourant {
   version: number;
   etat: EtatPlan;
@@ -587,6 +601,7 @@ export interface PlanCourant {
   differentiel: DifferentielPlan | null;
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
   passes: Passe[];
+  attente: AttentePlan | null;
 }
 
 // --- Livraison d'un projet terminé (session 29) ---------------------------------------

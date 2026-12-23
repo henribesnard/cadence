@@ -44,6 +44,7 @@ tour suivant en crée une autre (ADR 0007 § 11).
 import asyncio
 import contextlib
 import dataclasses
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -107,6 +108,8 @@ with workflow.unsafe.imports_passed_through():
 PATCH_QUOTAS = "projet-reprise-des-acces"
 """Version (`workflow.patched`) : arrêts et reprises d'accès journalisés, réveil à l'heure de
 reprise (session 30). Un historique antérieur se rejoue sans ces commandes."""
+PATCH_REFUS = "projet-refus-sans-repetition"
+"""Version (`workflow.patched`) : refus de lancement journalisé seulement s'il change."""
 ATTENTE_MIN = timedelta(seconds=1)
 """Attente d'un accès dont l'heure de reprise vient de passer pendant le tour."""
 PATCH_CLOTURE = "projet-ouvre-la-cloture"
@@ -140,6 +143,8 @@ class ProjetWorkflow:
         self._previsions: dict[str, Prevision] = {}
         """Prévisions envoyées au dernier `etat_budget` (validité des estimations)."""
         self._reprise: datetime | None = None
+        self._dernier_refus: tuple[Any, ...] | None = None
+        """Dernier refus de lancement journalisé, avec l'état des limites."""
         """Prochaine reprise d'un accès arrêté, d'après le dernier `etat_budget`."""
         self._handles: dict[str, Any] = {}
         """`SessionWorkflow` enfants, par numéro de session."""
@@ -408,18 +413,7 @@ class ProjetWorkflow:
         if decision.reparation_requise:
             await self._creer_reparation(decision)
             return True
-        if decision.budget_insuffisant:
-            await self._journaliser(
-                "budget.lancements_refuses",
-                {
-                    "sessions": list(decision.budget_insuffisant),
-                    "estimations": {
-                        n: self._decrire(e)
-                        for n in decision.budget_insuffisant
-                        if (e := self._estimation(n, budget)) is not None
-                    },
-                },
-            )
+        await self._journaliser_refus(decision.budget_insuffisant, budget)
         for numero in decision.a_rendre_pretes:
             if numero in self._en_attente:
                 continue
@@ -629,6 +623,32 @@ class ProjetWorkflow:
         if vue.prochaine_passe is None:
             return None
         return Prevision(numero, vue.prochaine_passe, vue.contexte_choix or ContexteChoix())
+
+    async def _journaliser_refus(self, refusees: Sequence[str], budget: EtatBudget) -> None:
+        """Sessions prêtes sans budget. Un refus identique au précédent (mêmes sessions, mêmes
+        estimations, mêmes limites) n'est pas répété à chaque tour."""
+        if not refusees:
+            self._dernier_refus = None
+            return
+        estimations = {
+            n: self._decrire(e) for n in refusees if (e := self._estimation(n, budget)) is not None
+        }
+        refus = (
+            tuple(refusees),
+            estimations,
+            tuple((e.cle, e.limite, e.arret, e.consomme) for e in budget.enveloppes),
+        )
+        if (
+            refus == self._dernier_refus
+            and budget.refus_sans_repetition
+            and workflow.patched(PATCH_REFUS)
+        ):
+            return
+        self._dernier_refus = refus
+        await self._journaliser(
+            "budget.lancements_refuses",
+            {"sessions": list(refusees), "estimations": estimations},
+        )
 
     @staticmethod
     def _decrire(estimation: Estimation) -> dict[str, str]:

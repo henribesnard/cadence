@@ -9,6 +9,7 @@ import type { DifferentielPlan, Passe, PlanCourant } from "./types";
 export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
   if (scenario === "vide") return null;
   return {
+    attente: null,
     version: 2,
     etat: "PROPOSE",
     pr_numero: 42,

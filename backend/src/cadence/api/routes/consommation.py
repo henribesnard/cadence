@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Query
 from sqlalchemy import Date, cast, func, select
 
-from cadence.api.contexte import BdDep, ConnecteDep, CtxDep
+from cadence.adaptateurs.notes_forfait import note_forfait
+from cadence.api.contexte import BdDep, ConnecteDep, Contexte, CtxDep
 from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.api.routes.projets import projet_ou_404
 from cadence.api.routes.systeme import grille_tarifaire
@@ -37,7 +38,7 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.persistance.modeles import Acces, Cout
-from cadence.pilotage.activites_budget import ActivitesBudget
+from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 
 routeur = APIRouter(tags=["consommation"])
 
@@ -62,6 +63,26 @@ def _jauge(e: Enveloppe) -> JaugeLue:
         quantite=e.quantite,
         allocation=e.allocation,
         unite_quantite=e.unite_quantite,
+        releve_le=e.releve_le,
+        unite_rapportee=e.unite_rapportee,
+    )
+
+
+async def limites_du_projet(
+    ctx: Contexte, projet_id: uuid.UUID, maintenant: datetime
+) -> tuple[DonneesBudget, tuple[Enveloppe, ...]]:
+    """Les enveloppes que le pilotage applique, à cet instant."""
+    lecteur = ActivitesBudget(
+        ctx.fabrique, grille_tarifaire(ctx.configuration.grille_tarifaire), ctx.valeurs_secretes
+    )
+    donnees = await lecteur.lire(ctx.organisation_id, projet_id, maintenant)
+    return donnees, enveloppes(
+        donnees.plafonds,
+        donnees.depenses,
+        maintenant,
+        ZoneInfo(FUSEAU_BUDGET),
+        donnees.signalements,
+        donnees.releves,
     )
 
 
@@ -81,18 +102,7 @@ async def lire_consommation(
         )
     )
     maintenant, fuseau = datetime.now(UTC), ZoneInfo(FUSEAU_BUDGET)
-    lecteur = ActivitesBudget(
-        ctx.fabrique, grille_tarifaire(ctx.configuration.grille_tarifaire), ctx.valeurs_secretes
-    )
-    donnees = await lecteur.lire(ctx.organisation_id, projet_id, maintenant)
-    liste = enveloppes(
-        donnees.plafonds,
-        donnees.depenses,
-        maintenant,
-        fuseau,
-        donnees.signalements,
-        donnees.releves,
-    )
+    donnees, liste = await limites_du_projet(ctx, projet_id, maintenant)
     arretes = arrets(liste)
     publies = releves_sans_limite(donnees.plafonds, donnees.releves, maintenant)
     mois = bornes(Fenetre.MOIS, 1, maintenant, fuseau).debut
@@ -136,6 +146,7 @@ async def lire_consommation(
                 )
                 for s in suivi_par_modele(donnees.depenses, a.nom, mois)
             ],
+            note_forfait=note_forfait(a.fournisseur, a.type_acces.value),
         )
         for a in donnees.plafonds.acces
         if a.nom in par_id

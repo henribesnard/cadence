@@ -410,6 +410,41 @@
         "title": "ArretLu",
         "type": "object"
       },
+      "AttentePlan": {
+        "description": "La planification attend un accès arrêté : aucune passe ne part d'ici là.",
+        "properties": {
+          "depuis": {
+            "format": "date-time",
+            "title": "Depuis",
+            "type": "string"
+          },
+          "message": {
+            "description": "Limite atteinte et reprise, prêt à afficher.",
+            "title": "Message",
+            "type": "string"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : le porteur doit relever une limite.",
+            "title": "Reprise"
+          }
+        },
+        "required": [
+          "depuis",
+          "message",
+          "reprise"
+        ],
+        "title": "AttentePlan",
+        "type": "object"
+      },
       "AuditLu": {
         "properties": {
           "action": {
@@ -766,6 +801,18 @@
             "title": "Nom",
             "type": "string"
           },
+          "note_forfait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi.",
+            "title": "Note Forfait"
+          },
           "par_modele": {
             "items": {
               "$ref": "#/components/schemas/ConsommationModele"
@@ -793,7 +840,8 @@
           "jauges",
           "publies",
           "arrets",
-          "par_modele"
+          "par_modele",
+          "note_forfait"
         ],
         "title": "ConsommationAcces",
         "type": "object"
@@ -1753,6 +1801,19 @@
             ],
             "title": "Reinitialisation"
           },
+          "releve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourcentage publié : quand il a été lu.",
+            "title": "Releve Le"
+          },
           "seuil": {
             "description": "Seuil d'arrêt, dans l'unité de la jauge.",
             "title": "Seuil",
@@ -1783,6 +1844,18 @@
               }
             ],
             "title": "Unite Quantite"
+          },
+          "unite_rapportee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unité rapportée par la CLI, si elle diffère de celle de la limite.",
+            "title": "Unite Rapportee"
           }
         },
         "required": [
@@ -1802,7 +1875,9 @@
           "reinitialisation",
           "quantite",
           "allocation",
-          "unite_quantite"
+          "unite_quantite",
+          "releve_le",
+          "unite_rapportee"
         ],
         "title": "JaugeLue",
         "type": "object"
@@ -2740,6 +2815,16 @@
               }
             ],
             "title": "Approuve Par"
+          },
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttentePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "branche": {
             "anyOf": [
@@ -5828,7 +5913,7 @@
         ]
       },
       "post": {
-        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`.",
+        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un\naccès arrêté : ce serait un appel au-delà du seuil réglé.",
         "operationId": "essayer_acces_projets__projet_id__acces__acces_id__essai_post",
         "parameters": [
           {

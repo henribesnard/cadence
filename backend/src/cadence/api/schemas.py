@@ -156,6 +156,14 @@ class PlanLu(Lecture):
     approuve_le: datetime | None
 
 
+class AttentePlan(BaseModel):
+    """La planification attend un accès arrêté : aucune passe ne part d'ici là."""
+
+    depuis: datetime
+    message: str = Field(description="Limite atteinte et reprise, prêt à afficher.")
+    reprise: datetime | None = Field(description="`null` : le porteur doit relever une limite.")
+
+
 class PlanDetail(PlanLu):
     """Plan et sa critique, pour l'écran de critique et d'approbation (session 22)."""
 
@@ -181,6 +189,7 @@ class PlanDetail(PlanLu):
         description="Passes du planificateur pour ce plan (critique, plan), avec leur modèle, "
         "adaptateur, accès, coût ou consommation et motif d'échec.",
     )
+    attente: AttentePlan | None = None
 
 
 class PlanificationDemarree(BaseModel):
@@ -375,6 +384,10 @@ class JaugeLue(BaseModel):
     quantite: Decimal | None = Field(description="Forfait : quantité mesurée sur la période.")
     allocation: Decimal | None = Field(description="Forfait : allocation servant à l'estimation.")
     unite_quantite: str | None
+    releve_le: datetime | None = Field(description="Pourcentage publié : quand il a été lu.")
+    unite_rapportee: str | None = Field(
+        description="Unité rapportée par la CLI, si elle diffère de celle de la limite."
+    )
 
 
 class ForfaitPublie(BaseModel):
@@ -416,6 +429,9 @@ class ConsommationAcces(BaseModel):
     publies: list[ForfaitPublie]
     arrets: list[ArretLu]
     par_modele: list[ConsommationModele]
+    note_forfait: str | None = Field(
+        description="Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi."
+    )
 
 
 class DepensesDuJour(BaseModel):

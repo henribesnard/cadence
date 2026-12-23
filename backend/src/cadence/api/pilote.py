@@ -134,6 +134,9 @@ class PiloteTemporal:
         if signal in SIGNAUX_COMMUNS:
             cloture = await self._signaler(id_cloture(projet_id), signal, arguments)
             transmis = transmis or cloture
+        if signal == "reglages_modifies":
+            # Une planification qui attend un accès arrêté relit ses limites aussitôt.
+            await self._signaler(id_planification(projet_id), signal, arguments)
         return transmis
 
     async def demarrer_cloture(self, entree: EntreeCloture) -> bool:

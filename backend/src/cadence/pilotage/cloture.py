@@ -46,6 +46,7 @@ with workflow.unsafe.imports_passed_through():
         TypePasse,
         Verdict,
     )
+    from cadence.pilotage.attente_acces import PATCH_ATTENTE, PATCH_QUOTA_EN_COURS, delai
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
@@ -57,6 +58,7 @@ with workflow.unsafe.imports_passed_through():
         id_recapitulatif_cloture,
     )
     from cadence.pilotage.types import (
+        AttenteAcces,
         BilanRecetteFinale,
         ChangementCloture,
         ChoixModele,
@@ -93,6 +95,12 @@ MOTIF_PLAN_NON_RETENU = (
 )
 
 
+def _reprend_avant(a: AttenteAcces, b: AttenteAcces) -> bool:
+    if a.porteur or b.porteur:
+        return b.porteur and not a.porteur
+    return a.reprise is not None and (b.reprise is None or a.reprise < b.reprise)
+
+
 @workflow.defn(name="ClotureWorkflow")
 class ClotureWorkflow:
     @workflow.init
@@ -119,6 +127,15 @@ class ClotureWorkflow:
         self._projet_termine = False
         self._occupe = False
         """Écriture en cours (tag, retours) : une itération approuvée attend qu'elle finisse."""
+        self._reglages_changes = 0
+        """Signaux `reglages_modifies` reçus : une limite a pu être relevée."""
+        self._reglages_lus = 0
+        """Valeur de ce compteur au dernier choix de modèle."""
+        self._attend_un_acces = False
+        """Attente dite à l'écran Livraison, avec `_message`."""
+        self._message: str | None = None
+        self._modeles_epuises: set[str] = set()
+        """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
 
     # --- Signaux et mise à jour ----------------------------------------------------------
 
@@ -144,6 +161,7 @@ class ClotureWorkflow:
 
     @workflow.signal(name="reglages_modifies")
     async def reglages_modifies(self, reglages: ReglagesModifies) -> None:
+        self._reglages_changes += 1
         if reglages.heure_recapitulatif == self._heure:
             return
         self._heure = reglages.heure_recapitulatif
@@ -253,22 +271,36 @@ class ClotureWorkflow:
         s'en passer ; le rapport dit alors pourquoi."""
         passe = 0
         while True:
-            motif = ""
-            for _ in range(TENTATIVES_RECETTE_FINALE):
-                await workflow.wait_condition(lambda: not self._arret)
-                choix, independante = await self._choisir_modele(ouverte)
+            motif, attente = "", None
+            tentatives = 0
+            while tentatives < TENTATIVES_RECETTE_FINALE:
+                choix, independante = await self._modele_disponible(ouverte)
                 if choix.modele is None or choix.en_attente_budget:
+                    attente = choix.attente
                     motif = choix.justification or "aucun modèle disponible"
+                    if attente is not None:
+                        motif = attente.texte
                     break
                 passe += 1
-                bilan = self._interpreter(
-                    await self._passe(ouverte, choix, passe), choix.modele, independante
-                )
+                issue = await self._passe(ouverte, choix, passe)
+                bilan = self._interpreter(issue, choix.modele, independante)
                 if bilan.motif_absence is None:
                     return bilan
                 motif = bilan.motif_absence
+                if (
+                    issue.resultat is not None
+                    and issue.resultat.quota_epuise is not None
+                    and choix.modele not in self._modeles_epuises
+                    and workflow.patched(f"{PATCH_QUOTA_EN_COURS}-{passe}")
+                ):
+                    # Accès arrêté en cours de passe : ce n'est pas un échec de la recette.
+                    self._modeles_epuises.add(choix.modele)
+                    continue
+                tentatives += 1
             while True:
-                decision = await self._demander(
+                decision = await self._demander_ou_reprendre(
+                    ouverte,
+                    attente,
                     EtatCloture.RECETTE_FINALE,
                     CategorieEscalade.TECHNIQUE,
                     "La vérification finale du produit n'a pas abouti : que faire ?",
@@ -277,6 +309,8 @@ class ClotureWorkflow:
                     OPTIONS_RECETTE_EN_ECHEC,
                     OPTION_RELANCER_RECETTE,
                 )
+                if decision is None:
+                    break  # une limite a été relevée : la question est sans objet
                 retenu = choix_retenu(decision.texte)
                 if retenu is Choix.SANS_RECETTE:
                     return BilanRecetteFinale(motif_absence=motif)
@@ -285,13 +319,48 @@ class ClotureWorkflow:
                 self._refus = self._sans_option(decision)
             await self._changer(EtatCloture.RECETTE_FINALE, "cloture.recette_relancee")
 
+    async def _modele_disponible(self, ouverte: ClotureOuverte) -> tuple[ChoixModele, bool]:
+        """Modèle de la vérification finale. Tous sur un accès arrêté : attend la reprise,
+        dite à l'écran Livraison, sans passe ni question (RG-07). Rend la main sans modèle
+        utilisable si rien ne se libère seul : le porteur décide."""
+        while True:
+            await workflow.wait_condition(lambda: not self._arret)
+            choix, independante = await self._choisir_modele(ouverte)
+            attente = choix.attente
+            if attente is None or attente.porteur or not workflow.patched(PATCH_ATTENTE):
+                if self._attend_un_acces:
+                    self._attend_un_acces, self._message = False, None
+                    if attente is None:
+                        await self._changer(EtatCloture.RECETTE_FINALE, "cloture.acces_disponible")
+                return choix, independante
+            self._modeles_epuises.clear()
+            if attente.texte != self._message:
+                self._attend_un_acces, self._message = True, attente.texte
+                await self._changer(
+                    EtatCloture.RECETTE_FINALE,
+                    "cloture.en_attente_acces",
+                    message=f"La vérification finale attend. {attente.texte}",
+                    reprise=attente.reprise,
+                )
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(
+                    lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
+                    timeout=delai(attente, workflow.now()),
+                )
+
     async def _choisir_modele(self, ouverte: ClotureOuverte) -> tuple[ChoixModele, bool]:
         """Un modèle qui n'a rien développé dans le projet ; à défaut, un modèle du catalogue
-        (RG-02 vaut par session, et chacune a eu sa recette indépendante)."""
+        (RG-02 vaut par session, et chacune a eu sa recette indépendante). Tous arrêtés :
+        celui dont l'accès reprend le plus tôt."""
+        self._reglages_lus = self._reglages_changes
         choix = await self._selection(ouverte.developpeurs)
         if ouverte.developpeurs and (choix.modele is None or choix.en_attente_budget):
             repli = await self._selection(())
             if repli.modele is not None and not repli.en_attente_budget:
+                return repli, False
+            if repli.attente is not None and (
+                choix.attente is None or _reprend_avant(repli.attente, choix.attente)
+            ):
                 return repli, False
         return choix, True
 
@@ -539,7 +608,39 @@ class ClotureWorkflow:
 
     # --- Outils -------------------------------------------------------------------------------
 
-    async def _demander(
+    async def _demander(self, *question: Any) -> DecisionConsignee:
+        """Pose une question au porteur (`_poser`) et attend sa réponse, sans limite de durée."""
+        escalade_id = await self._poser(*question)
+        await workflow.wait_condition(lambda: escalade_id in self._decisions)
+        return self._decisions.pop(escalade_id)
+
+    async def _demander_ou_reprendre(
+        self, ouverte: ClotureOuverte, attente: AttenteAcces | None, *question: Any
+    ) -> DecisionConsignee | None:
+        """Comme `_demander` ; si la question vient d'un accès arrêté, un changement dans
+        Réglages qui rend un modèle disponible l'annule (`None`)."""
+        if attente is None:
+            return await self._demander(*question)
+        escalade_id = await self._poser(*question)
+        while True:
+            await workflow.wait_condition(
+                lambda: (
+                    escalade_id in self._decisions or self._reglages_changes != self._reglages_lus
+                )
+            )
+            if escalade_id in self._decisions:
+                return self._decisions.pop(escalade_id)
+            choix, _ = await self._choisir_modele(ouverte)
+            if choix.attente is None or not choix.attente.porteur:
+                handle = self._escalades[-1]
+                if not handle.done():
+                    with contextlib.suppress(FailureError):  # close entre-temps
+                        await handle.signal(
+                            "annuler", "sans objet : un accès est de nouveau disponible"
+                        )
+                return None
+
+    async def _poser(
         self,
         etat: EtatCloture,
         categorie: CategorieEscalade,
@@ -548,8 +649,8 @@ class ClotureWorkflow:
         bloque: str,
         options: Sequence[str],
         recommandation: str | None,
-    ) -> DecisionConsignee:
-        """Pose une question au porteur et attend sa réponse, sans limite de durée."""
+    ) -> Any:
+        """Ouvre une question (`EscaladeWorkflow`) et la montre à l'écran Livraison."""
         entree = self._entree
         refus, self._refus = self._refus, None
         rendre, self._rendre_retours = self._rendre_retours, False
@@ -582,8 +683,7 @@ class ClotureWorkflow:
             message=refus or (contexte if categorie is CategorieEscalade.TECHNIQUE else None),
             rendre_retours=rendre,
         )
-        await workflow.wait_condition(lambda: escalade_id in self._decisions)
-        return self._decisions.pop(escalade_id)
+        return escalade_id
 
     async def _changer(self, etat: EtatCloture, type_evenement: str, **options: Any) -> None:
         await self._activite(

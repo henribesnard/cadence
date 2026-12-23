@@ -549,6 +549,18 @@ export function EcranApprobationPlan() {
               </dd>
             </div>
           </dl>
+          {plan.attente === null ? null : (
+            <p
+              role="status"
+              className="flex items-start gap-2 rounded-xl border bg-etat-alerte-fond p-4 text-sm text-etat-alerte-texte"
+            >
+              <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 break-words">
+                <span className="font-semibold">La planification attend un accès.</span>{" "}
+                {plan.attente.message}
+              </span>
+            </p>
+          )}
           <SectionDifferentiel differentiel={plan.differentiel} />
           <SectionCritique critique={plan.critique} />
           <SectionControle plan={plan} />

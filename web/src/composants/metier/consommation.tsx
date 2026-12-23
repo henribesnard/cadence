@@ -41,14 +41,26 @@ function Source({ source }: { source: SourceMesure }) {
   );
 }
 
+/** Un pourcentage publié date de la dernière passe : le dire évite de le croire en direct. */
+function LuLe({ iso }: { iso: string }) {
+  return (
+    <>
+      {" "}
+      Lu <DateRelative iso={iso} />, le {formaterDateCourte(iso)}.
+    </>
+  );
+}
+
 /** Une limite d'un accès : consommé, seuil d'arrêt, limite et réinitialisation. */
 export function JaugeLimite({
   jauge,
   acces,
+  note = null,
   detail = true,
 }: {
   jauge: JaugeAcces;
   acces: string;
+  note?: string | null;
   /** Faux : sans la phrase sur l'origine du chiffre (Vue d'ensemble). */
   detail?: boolean;
 }) {
@@ -120,10 +132,16 @@ export function JaugeLimite({
           </p>
         ) : null}
       </div>
-      {detail || jauge.source === "NON_MESURE" ? (
+      {detail || jauge.source === "NON_MESURE" || jauge.unite_rapportee !== null ? (
         <p className="text-xs text-muted-foreground">
-          {expliquerSource(jauge)}
+          {expliquerSource(jauge, note)}
+          {jauge.releve_le === null ? null : <LuLe iso={jauge.releve_le} />}
           {avertissement ? ` ${avertissement}` : null}
+        </p>
+      ) : jauge.releve_le !== null ? (
+        <p className="text-xs text-muted-foreground">
+          Publié
+          <LuLe iso={jauge.releve_le} />
         </p>
       ) : avertissement ? (
         <p className="text-xs text-muted-foreground">{avertissement}</p>
@@ -184,19 +202,21 @@ function SansLimite({ acces }: { acces: ConsommationAcces }) {
   return (
     <div className="space-y-1 text-sm">
       {acces.publies.map((p) => (
-        <p
-          key={`${p.fenetre}-${p.nb}-${p.famille ?? ""}`}
-          className="flex flex-wrap items-center justify-between gap-2"
-        >
-          <span>
-            {libelleFenetre(p.fenetre, p.nb, false)}
-            {p.famille ? ` · ${p.famille}` : ""}
-          </span>
-          <span className="chiffres flex items-center gap-2">
-            <span className="font-semibold">{formaterTaux(p.taux)}</span>
-            <Source source="PUBLIE" />
-          </span>
-        </p>
+        <div key={`${p.fenetre}-${p.nb}-${p.famille ?? ""}`}>
+          <p className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {libelleFenetre(p.fenetre, p.nb, false)}
+              {p.famille ? ` · ${p.famille}` : ""}
+            </span>
+            <span className="chiffres flex items-center gap-2">
+              <span className="font-semibold">{formaterTaux(p.taux)}</span>
+              <Source source="PUBLIE" />
+            </span>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <LuLe iso={p.releve_le} />
+          </p>
+        </div>
       ))}
       {acces.publies.length === 0 && mesures.length === 0 ? (
         <p className="text-muted-foreground">
@@ -226,7 +246,12 @@ export function ResumeAcces({ acces }: { acces: ConsommationAcces }) {
         <SansLimite acces={acces} />
       ) : (
         <>
-          <JaugeLimite jauge={principale} acces={acces.nom} detail={false} />
+          <JaugeLimite
+            jauge={principale}
+            acces={acces.nom}
+            note={acces.note_forfait}
+            detail={false}
+          />
           {autres > 0 ? (
             <p className="text-xs text-muted-foreground">
               {pluriel(autres, "autre limite", "autres limites")} dans Coûts
@@ -251,7 +276,7 @@ export function CarteConsommation({ acces }: { acces: ConsommationAcces }) {
       ) : (
         <div className="space-y-5">
           {acces.jauges.map((j) => (
-            <JaugeLimite key={j.cle} jauge={j} acces={acces.nom} />
+            <JaugeLimite key={j.cle} jauge={j} acces={acces.nom} note={acces.note_forfait} />
           ))}
         </div>
       )}

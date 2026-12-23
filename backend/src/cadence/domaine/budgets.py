@@ -450,6 +450,11 @@ class Enveloppe:
     """Forfait : allocation déclarée ou étalonnée qui sert à l'estimation."""
     unite_quantite: str | None = None
     ancree: bool = False
+    releve_le: datetime | None = None
+    """Pourcentage publié : quand il a été lu."""
+    unite_rapportee: str | None = None
+    """Unité que la CLI rapporte, quand elle diffère de celle de la limite : la limite ne
+    mesure alors rien."""
 
     @property
     def cle(self) -> str:
@@ -684,6 +689,7 @@ def _enveloppe_quantite(
         consomme=consomme,
         source=source,
         non_mesurees=inconnues,
+        unite_rapportee=None if en_euros else _autre_unite(depenses, quota.unite),
         reinitialisation=_fin_ou_liberation(quota, fenetre.fin, mesures, base.plafond),
     )
 
@@ -699,7 +705,12 @@ def _enveloppe_forfait(
     """Pourcentage du forfait : publié, sinon estimé, sinon non mesuré (jamais inventé)."""
     fenetre = bornes(quota.fenetre, quota.nb, maintenant, fuseau, quota.ancre)
     unite = quota.unite or _derniere_unite(depenses)
-    base = replace(_base_quota(acces, quota, maintenant, fuseau), limite=CENT, unite=POURCENT)
+    base = replace(
+        _base_quota(acces, quota, maintenant, fuseau),
+        limite=CENT,
+        unite=POURCENT,
+        unite_rapportee=_autre_unite(depenses, unite),
+    )
     siens = [
         r
         for r in releves
@@ -718,6 +729,7 @@ def _enveloppe_forfait(
                 base,
                 consomme=dernier.taux,
                 source=SourceMesure.PUBLIE,
+                releve_le=dernier.instant,
                 reinitialisation=fin,
                 periode=base.periode
                 if quota.fenetre is Fenetre.HEURE
@@ -730,6 +742,7 @@ def _enveloppe_forfait(
                 base,
                 consomme=dernier.taux,
                 source=SourceMesure.PUBLIE,
+                releve_le=dernier.instant,
                 reinitialisation=fenetre.fin,
             )
         # Relevé échu : le fournisseur a réinitialisé, on ne compte que ce qui suit.
@@ -777,6 +790,11 @@ def _derniere_unite(depenses: Iterable[Depense]) -> str:
     mesurees = [d for d in depenses if d.quantite is not None and d.unite]
     derniere = max(mesurees, key=lambda d: d.instant, default=None)
     return (derniere.unite or "") if derniere is not None else ""
+
+
+def _autre_unite(depenses: Iterable[Depense], unite: str) -> str | None:
+    rapportee = _derniere_unite(depenses)
+    return rapportee if unite and rapportee and rapportee != unite else None
 
 
 def _allocation_etalonnee(
@@ -988,14 +1006,87 @@ def enveloppe_bloquante(
     d'arrêt est atteint ou, pour une enveloppe en euros, quand le coût engagé plus le coût
     estimé de la passe le dépasserait (RG-07). Les autres accès ne sont pas concernés.
     """
-    for enveloppe in liste:
-        if not enveloppe.concerne(acces, modele):
-            continue
-        if enveloppe.atteinte:
-            return enveloppe
-        if enveloppe.unite == EUR and enveloppe.consomme + cout_estime_eur > enveloppe.plafond:
-            return enveloppe
-    return None
+    return next(iter(_bloquantes(liste, acces, cout_estime_eur, modele)), None)
+
+
+def _bloquantes(
+    liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal, modele: str | None
+) -> list[Enveloppe]:
+    return [
+        e
+        for e in liste
+        if e.concerne(acces, modele)
+        and (e.atteinte or (e.unite == EUR and e.consomme + cout_estime_eur > e.plafond))
+    ]
+
+
+@dataclass(frozen=True)
+class Blocage:
+    """Ce qui empêche une passe de partir, et quand elle le pourra."""
+
+    acces: str | None
+    enveloppe: Enveloppe
+    """La limite qui se libère en dernier."""
+    porteur: bool
+    """Rien ne se libère seul : il faut relever une limite."""
+
+    @property
+    def reprise(self) -> datetime | None:
+        """`None` : pas d'heure connue (`porteur`, ou marge d'une fenêtre glissante)."""
+        return None if self.porteur else self.enveloppe.reinitialisation
+
+
+def _se_libere_seule(e: Enveloppe, cout_estime_eur: Decimal) -> bool:
+    if e.plafond <= 0 or (e.unite == EUR and cout_estime_eur > e.plafond):
+        return False
+    return e.fenetre is not None or e.reinitialisation is not None
+
+
+def blocage(
+    liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal, modele: str | None
+) -> Blocage | None:
+    """Toutes les limites atteintes doivent se libérer : la plus tardive donne la reprise."""
+    bloquantes = _bloquantes(liste, acces, cout_estime_eur, modele)
+    if not bloquantes:
+        return None
+
+    def tardive(e: Enveloppe) -> tuple[bool, bool, datetime]:
+        fin = e.reinitialisation
+        return (
+            not _se_libere_seule(e, cout_estime_eur),
+            fin is None,
+            fin or datetime.min.replace(tzinfo=UTC),
+        )
+
+    derniere = max(bloquantes, key=tardive)
+    return Blocage(acces, derniere, not _se_libere_seule(derniere, cout_estime_eur))
+
+
+def premier_libere(blocages: Iterable[Blocage]) -> Blocage | None:
+    """Parmi les modèles possibles, celui dont l'accès reprend le plus tôt."""
+    return min(
+        blocages,
+        key=lambda b: (
+            b.porteur,
+            b.reprise is None,
+            b.reprise or datetime.max.replace(tzinfo=UTC),
+            b.acces or "",
+        ),
+        default=None,
+    )
+
+
+def texte_blocage(b: Blocage, fuseau: tzinfo) -> str:
+    """Phrase montrée au porteur : ce qui bloque et ce qui débloquera."""
+    if b.porteur:
+        suite = "Relevez la limite dans Réglages pour reprendre."
+    elif b.reprise is None:
+        suite = "Reprise automatique dès que la fenêtre glissante aura libéré assez de marge."
+    else:
+        local = b.reprise.astimezone(fuseau)
+        suite = f"Reprise automatique le {local.strftime('%d/%m/%Y à %H:%M')}."
+    libelle = b.enveloppe.libelle
+    return f"Limite atteinte : {libelle}. {suite}"
 
 
 def reserver(

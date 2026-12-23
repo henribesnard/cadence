@@ -1,5 +1,6 @@
 """Quotas par accès et par modèle (session 30) : seuil d'arrêt, forfait, reprise."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -26,13 +27,16 @@ from cadence.domaine.budgets import (
     TypeAcces,
     acces_epuises,
     arrets,
+    blocage,
     enveloppe_bloquante,
     enveloppes,
+    premier_libere,
     prochaine_reprise,
     quota_epuise,
     releves_sans_limite,
     reserver,
     seuils_franchis,
+    texte_blocage,
     texte_escalade,
     verifier_acces_saisi,
     verifier_plafonds,
@@ -433,3 +437,78 @@ def test_saisie_acceptee_et_doublons_refuses() -> None:
         verifier_acces_saisi(abonnement(forfait(), forfait(ancre=datetime(2026, 1, 1))), MAINTENANT)
     with pytest.raises(BudgetInvalide, match="en euros"):
         verifier_acces_saisi(Acces("studio", TypeAcces.CLE_API, quotas=(forfait(),)), MAINTENANT)
+
+
+def _limite(
+    fin: datetime | None, fenetre: Fenetre | None = Fenetre.HEURE, **autres: Any
+) -> Enveloppe:
+    champs: dict[str, Any] = {
+        "limite": D(10),
+        "consomme": D(10),
+        "unite": "usd_cli",
+        "acces": "claude",
+        **autres,
+    }
+    return Enveloppe(Perimetre.QUOTA, periode="p", fenetre=fenetre, reinitialisation=fin, **champs)
+
+
+def test_blocage_la_limite_qui_se_libere_en_dernier() -> None:
+    tot, tard = MAINTENANT + timedelta(hours=2), MAINTENANT + timedelta(days=2)
+    liste = [_limite(tot), _limite(tard, Fenetre.SEMAINE)]
+    bloque = blocage(liste, "claude", D(0), OPUS)
+    assert bloque is not None and (bloque.reprise, bloque.porteur) == (tard, False)
+    assert "Reprise automatique le 25/12/2026 à 13:00." in texte_blocage(bloque, PARIS)
+    assert blocage(liste, "vibe", D(0), OPUS) is None
+
+    # Budget total du projet : rien ne se libère seul, quoi que fassent les fenêtres.
+    total = _limite(None, None, acces=None, unite=EUR)
+    bloque = blocage([*liste, total], "claude", D(0), OPUS)
+    assert bloque is not None and bloque.porteur and bloque.reprise is None
+    assert "Relevez la limite dans Réglages" in texte_blocage(bloque, PARIS)
+
+
+def test_blocage_marge_insuffisante() -> None:
+    """Limite en euros pas encore atteinte, mais la passe ne tient pas dans la marge."""
+    fin = MAINTENANT + timedelta(days=9)
+    mois = _limite(fin, Fenetre.MOIS, unite=EUR, consomme=D(9))
+    assert blocage([mois], "claude", D(1), OPUS) is None
+    bloque = blocage([mois], "claude", D(2), OPUS)
+    assert bloque is not None and bloque.reprise == fin
+    # Une passe plus chère que la limite entière ne passera jamais seule.
+    bloque = blocage([mois], "claude", D(11), OPUS)
+    assert bloque is not None and bloque.porteur
+    # Fenêtre glissante sans heure connue : la marge revient, on relit régulièrement.
+    bloque = blocage([replace(mois, reinitialisation=None)], "claude", D(2), OPUS)
+    assert bloque is not None and (bloque.reprise, bloque.porteur) == (None, False)
+    assert "dès que la fenêtre glissante" in texte_blocage(bloque, PARIS)
+
+
+def test_premier_acces_libere() -> None:
+    tot, tard = MAINTENANT + timedelta(hours=2), MAINTENANT + timedelta(days=2)
+    blocages = [
+        b
+        for e in (_limite(None, None), _limite(tard), _limite(None), _limite(tot))
+        if (b := blocage([e], "claude", D(0), OPUS)) is not None
+    ]
+    premier = premier_libere(blocages)
+    assert premier is not None and premier.reprise == tot
+    assert premier_libere([]) is None
+
+
+def test_releve_date_et_unite_differente() -> None:
+    """R1 et R2 de la recette n° 1."""
+    publie = ReleveForfait("claude", Fenetre.SEMAINE, 1, D(40), MAINTENANT - timedelta(hours=3))
+    plafonds = PlafondsProjet(
+        acces=(
+            abonnement(
+                forfait(unite="jetons", limite=D(100)),
+                LimiteQuota("jetons", D(5), Fenetre.HEURE, 5),
+                LimiteQuota("usd_cli", D(5), Fenetre.HEURE, 5),
+            ),
+        )
+    )
+    lues = enveloppes(plafonds, [conso(1, "2")], MAINTENANT, PARIS)
+    assert [e.unite_rapportee for e in lues] == ["usd_cli", "usd_cli", None]
+    assert [e.source for e in lues[:2]] == [SourceMesure.NON_MESURE] * 2
+    avec = enveloppes(plafonds, [conso(1, "2")], MAINTENANT, PARIS, (), (publie,))
+    assert avec[0].releve_le == publie.instant and avec[1].releve_le is None

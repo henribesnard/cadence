@@ -446,7 +446,8 @@ export interface paths {
      * Tester un abonnement par un appel minimal de sa CLI officielle
      * @description Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
      *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`.
+     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
+     *     accès arrêté : ce serait un appel au-delà du seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
     delete?: never;
@@ -1236,6 +1237,27 @@ export interface components {
       /** Reprise */
       reprise: string | null;
     };
+    /**
+     * AttentePlan
+     * @description La planification attend un accès arrêté : aucune passe ne part d'ici là.
+     */
+    AttentePlan: {
+      /**
+       * Depuis
+       * Format: date-time
+       */
+      depuis: string;
+      /**
+       * Message
+       * @description Limite atteinte et reprise, prêt à afficher.
+       */
+      message: string;
+      /**
+       * Reprise
+       * @description `null` : le porteur doit relever une limite.
+       */
+      reprise: string | null;
+    };
     /** AuditLu */
     AuditLu: {
       /** Action */
@@ -1385,6 +1407,11 @@ export interface components {
       jauges: components["schemas"]["JaugeLue"][];
       /** Nom */
       nom: string;
+      /**
+       * Note Forfait
+       * @description Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi.
+       */
+      note_forfait: string | null;
       /** Par Modele */
       par_modele: components["schemas"]["ConsommationModele"][];
       /** Publies */
@@ -1772,6 +1799,11 @@ export interface components {
       /** Reinitialisation */
       reinitialisation: string | null;
       /**
+       * Releve Le
+       * @description Pourcentage publié : quand il a été lu.
+       */
+      releve_le: string | null;
+      /**
        * Seuil
        * @description Seuil d'arrêt, dans l'unité de la jauge.
        */
@@ -1788,6 +1820,11 @@ export interface components {
       unite: string;
       /** Unite Quantite */
       unite_quantite: string | null;
+      /**
+       * Unite Rapportee
+       * @description Unité rapportée par la CLI, si elle diffère de celle de la limite.
+       */
+      unite_rapportee: string | null;
     };
     /**
      * LivraisonLue
@@ -2102,6 +2139,7 @@ export interface components {
       approuve_le: string | null;
       /** Approuve Par */
       approuve_par: string | null;
+      attente?: components["schemas"]["AttentePlan"] | null;
       /** Branche */
       branche: string | null;
       /**
