@@ -149,3 +149,87 @@ Aucun qui touche la PR.
 Correction n° 1 sur la même branche (B1 et M1 ; m1 à m4 si possible), puis nouvelle recette :
 
 > Récupère la branche de la PR #44 (`git fetch origin && git checkout session/correction-essai-livraison && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après le rapport de recette `rapports/correction-essai-livraison.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+---
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2 (passe 2), après la correction n° 1 |
+| PR | #44 |
+| Commit recetté | `67787db` |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD` (Docker) |
+| Secrets utilisés | aucun |
+| Agent de recette | Claude Code, même session que la recette n° 1, distincte du développement et de la correction |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### État à la fin de la session
+
+B1 et M1 sont corrigés, m1 et m4 aussi, m2 pour les cas courants. Aucune régression trouvée depuis `8d15b64`. Il reste cinq réserves mineures ; aucune ne fait perdre une question, un retour ou un contrôle.
+
+### Défauts de la recette n° 1
+
+| Réf. | Résultat | Preuve |
+| --- | --- | --- |
+| B1, itération | ✅ | Mon scénario d'origine, pour `SECRET_OU_ACCES`, `TECHNIQUE` et `DECISION_PRODUIT` : la question du planificateur est posée ; après la réponse, les deux retours deviennent les sessions 05 et 06, fusionnées, et la livraison 2 est demandée |
+| B1, cas voisins | ✅ | Rejoués avec le **vrai client** contre le faux serveur GitHub, alors que les essais de la PR n'utilisent que le faux dépôt : plan déjà sur `main`, ancienne branche `plan/v1`, passe sans écriture, plan écrit puis blocage |
+| B1, plan inchangé | ✅ | Six essais de la PR (deux catégories ; rien, critique seule, plan recopié) |
+| B1, signalement | ✅ | Montré avec le plan, PR déjà ouverte ou non ; la seconde question d'un même compte rendu apparaît aussi |
+| M1 | ✅ | Options et recommandation conservées ; rien n'est déduit d'un fichier cité ; « Garder … inchangé » reste un choix ; ADR 0023 accordé |
+| m1 | ✅ | `AGENTS.md` et `CLAUDE.md` refusés dans tout sous-dossier, quelles que soient la casse et l'écriture essayées |
+| m2 | ✅ en partie | `tests`, `docs`, parent d'une zone : refusés. Voir R3 |
+| m3 | reporté | Raison recevable, voir R1 |
+| m4 | ✅ | Le message d'un 422 n'accuse plus les droits |
+
+### Tests adaptés et faux dépôt : aucun affaiblissement
+
+- `FauxDepot.fusionner` porte les fichiers sur `main`, comme GitHub. C'est l'écart qui cachait B1.
+- `test_faux_depot_fusion_porte_les_fichiers_sur_main` figeait cet écart ; il vérifie maintenant le contraire.
+- `test_contenu_du_fichier_de_decision_sans_secret` cherche toujours les secrets dans **tous** les fichiers. L'exigence du masque n'est levée que pour les fichiers fusionnés par la session, et le test vérifie qu'aucun fichier de décision n'en fait partie.
+- Un test de `test_perimetre.py` est remplacé : il figeait M1.
+- Aucun test ignoré ni retiré sans remplaçant.
+- **Mutations** : chaque partie de la correction de B1 retirée du code fait échouer au moins un nouvel essai (preuve d'écriture ; plan inchangé ; signalement).
+
+### Régressions depuis `8d15b64`
+
+| Vérification | Résultat |
+| --- | --- |
+| Reprises réelles, worker de `main` arrêté net puis worker de la PR (mêmes dix attentes qu'à la recette n° 1) | dix sur dix jusqu'à la clôture ; aucune erreur de workflow, aucun doublon, aucune question ouverte ; nouvelles questions annoncées en 10 s |
+| `pytest tests/unitaires` (rejeu des historiques compris) | 1 693 réussis |
+| `pytest tests/integration/pilotage` | 201 réussis |
+| `pytest tests/integration/api`, `controles`, `test_*.py` | 157 réussis, 1 échec non reproduit : voir R5 |
+| `pytest tests/bout_en_bout/test_essai_livraison.py` | 1 réussi |
+| `ruff check`, `ruff format --check`, `mypy`, `lint-imports` | conformes |
+| `gitleaks` sur les commits de la PR | aucune fuite |
+| Interface | aucun fichier de `web/` modifié depuis la recette n° 1 |
+| CI sur `67787db` | 8/8 |
+
+### Réserves
+
+| # | Constat | Suite proposée |
+| --- | --- | --- |
+| R1 (m3) | Un cas retiré d'un `parametrize`, dans un fichier autorisé, passe le contrôle automatique s'il est compensé ailleurs. Le report est recevable : le total du projet ne permet pas de trancher, et une réduction peut être légitime. La consigne de recette demande maintenant de comparer les cas de chaque fichier autorisé, mais cela repose sur un agent | Compter les tests par fichier dans l'artefact JUnit |
+| R2 | Plan complet écrit pendant une passe, question de produit posée, puis passe suivante bloquée par un accès sans rien réécrire : la question d'accès est posée au lieu d'ouvrir la PR. Même comportement que `main`, rien n'est perdu, une réponse de plus | Tenir compte des passes précédentes de la même version du plan |
+| R3 (m2) | `Tests`, `fixtures`, `tests/unit` sans `/` final sont encore proposés comme des fichiers. L'autorisation ne couvre rien, l'agent serait bloqué de nouveau | Vérifier l'existence et la nature du chemin dans le dépôt |
+| R4 | Textes : « s'est déclaré bloqué » s'affiche aussi pour une passe terminée qui signale un besoin ; « Élargir le périmètre à … » reste proposé à côté de « Autoriser ces fichiers » | Ajuster les libellés |
+| R5 (hors PR) | `test_flux.py::test_transition_recue_en_moins_d_une_seconde` a échoué une fois : un événement sur cinq reçu en 2,016 s, pendant que d'autres lots chargeaient la machine. Le code du flux et ce test sont identiques à `main`. Non reproduit : cinq passages du fichier et six passages du test sous charge, tous verts. Cause non établie | À examiner : le délai fait penser à une notification manquée puis rattrapée |
+
+### Checklist
+
+Points 2 et 3, refusés à la recette n° 1 : ✅. Les autres points de la checklist spécifique et de la checklist commune restent ✅ ; `ROADMAP.md` et `README.md` ne sont pas modifiés par la PR.
+
+### Non vérifié
+
+- Aucun agent, GitHub ou SMTP réel.
+- Bac à sable, CLI d'abonnement, moteur neutre, `web-api`, Playwright et autres scénarios de bout en bout : non rejoués à cette passe, verts en CI.
+- Arrêt brutal pendant l'envoi des courriels et chemins protégés : éprouvés à la recette n° 1 ; seuls les chemins l'ont été de nouveau, en partie.
+
+### Problèmes rencontrés
+
+La session a été interrompue puis reprise : Docker s'était arrêté pendant le lot `pilotage`, relancé en entier.
+
+### Pour le poste du porteur
+
+Mise à jour possible une fois la PR fusionnée, projet en attente compris : `docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste ».
