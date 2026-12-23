@@ -475,6 +475,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-23 07:07 → 07:17 | Correction transverse | Claude Code / CLOUD | #42 | terminée, à recetter | Demande du porteur (R2 de #40) : « Faux positif vérifié » écarte pour la session les alertes nommées par l'escalade ; tout autre secret alerte encore. | [rapport](rapports/correction-faux-positif.md) |
+| 1 | 2026-12-23 07:23 | Recette n° 1 | Claude Code / CLOUD | #42 (a0b44a4) | en cours | — | — |
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
