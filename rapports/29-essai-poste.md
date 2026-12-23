@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan de l'itération en rédaction (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 poussé mais PR non ouverte : passe de planification bloquée (DP-6), escalade en attente du porteur (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -38,11 +38,38 @@
 
 | 9. Planification | Critique (passe 1, `claude-opus-5-5`, 0,8057 `usd_cli`) terminée à 09:17 : 10 manques, 6 hypothèses, 4 contradictions ; Q12 bloquante, Q13 à Q19 à réponse par défaut. Escalade Q12 (décision produit, retour 4 : position ou identifiant stable) : réponse A du porteur à 09:53 (position dans l'ordre de saisie, recalculée, sans migration), décision consignée (commit `3b033cc`). Rédaction du plan (passe 2, `claude-opus-5-5`) lancée à 09:53:39 | aucun |
 
+| 9. Plan v2 | Passe 2 (`claude-opus-5-5`, 1,7987 `usd_cli`) terminée `BLOQUEE` à 09:59:48 : plan complet poussé sur `plan/v2` (`680d03f`), mais PR `[PLAN]` non ouverte (« Le conteneur n'a ni gh ni jeton d'API GitHub (GET /user : 403) »). Escalade « Qui ouvre la PR ? » : A l'orchestrateur ou le porteur ouvre la PR ; B une nouvelle passe ouvre la PR | **écart** : blocage déjà vu en passe 5 (D-P5-5), corrigé par #40 pour les sessions seulement (DP-6) |
+
+### Plan v2 (lu sur `plan/v2`, avant la PR)
+
+Trois commits d'avance sur `main` ; seules des sessions ajoutées (`06` à `09`, avec leur fichier de recette), `sessions/plan.yaml` et `sessions/critique.yaml` modifiés ; sessions 01 à 05 intactes. Phase D « Retours sur la livraison 1 ».
+
+| Session | Retour couvert | Dépend de | Points saillants |
+| --- | --- | --- | --- |
+| 06 Refus d'un export vers le fichier du carnet | 1 | 04, 05 | refus code 1, carnet intact, liens symboliques et physiques reconnus |
+| 07 Écriture atomique de l'export | 3 | 06 | temporaire + `os.replace`, lien symbolique conservé, destination non ordinaire refusée |
+| 08 Verrou du carnet pour les ajouts simultanés | 2 | 07 | `fcntl.flock` sur `.<carnet>.lock`, attente 10 s puis code 1, POSIX seulement |
+| 09 Numérotation de lister et suppression d'une note | 4 | 08 | `lister` → `N. texte`, `supprimer N`, version `0.2.0` |
+
+Couverture : les 4 retours, chacun par une session et une seule, sans doublon ; chaque session exige un test qui échoue sur `9274fc8`. Sessions en chaîne (06 → 07 → 08 → 09). Suites proposées par le planificateur : verrou sous Windows, numéro dans `chercher`, guide de test de la livraison 2 (sortie de `lister` changée), mise à jour de la spécification pour le retour 4, entre autres.
+
+Questions à réponse par défaut de la critique (Q13 à Q19) :
+
+| Question | Réponse par défaut | Change le comportement |
+| --- | --- | --- |
+| Q13 forme du numéro dans `lister` | `N. texte` ; note multiligne : seule la 1re ligne numérotée | **oui** : la sortie de `lister` n'est plus le texte seul (scripts, guide T3, spécification E2) |
+| Q14 codes de `supprimer`, confirmation | sans confirmation ; « Note N supprimée. » code 0 ; hors bornes code 1 ; argument invalide code 2 | **oui** (nouvelle commande, suppression immédiate sans confirmation) |
+| Q15 numéro dans `chercher` | non, `chercher` inchangé (suite proposée) | non |
+| Q16 export vers le carnet | refus code 1, chemin résolu ou `samefile` | **oui** (voulu : retour 1) |
+| Q17 ajouts simultanés | attente sous verrou `fcntl.flock`, fichier `.<carnet>.lock` permanent, 10 s puis code 1 ; POSIX seulement | **oui** : nouveau fichier caché, attente possible, Windows hors périmètre |
+| Q18 export atomique | temporaire dans le dossier de la cible, lien conservé, droits `0666 − umask`, destination non ordinaire refusée code 1 | **oui** : un export vers un tube ou un périphérique (ex. `/dev/stdout`) devient refusé |
+| Q19 version | `0.2.0` par la session 09 | **oui** : `carnet --version` affiche `carnet 0.2.0` |
+
 ### Consommation par accès (09:15)
 
 | Accès | Quota | Consommé dans la fenêtre | Euros |
 | --- | --- | --- | --- |
-| `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 (passe 5 de S-26 ; planification en cours non encore comptée) | 0 |
+| `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 à 09:15 ; 12,1945 à 10:00 (critique 0,8057 + plan bloqué 1,7987) | 0 |
 | `mistral-vibe` | 50 000 000 `jetons` / mois civil | 2 376 386 (vérification finale) | 0 |
 | `mistral-studio` | plafond 15 € / mois | 0 | 0 |
 
@@ -100,6 +127,7 @@ Chiffre vérifié en base avant la modification : `SUM(cout.quantite)` = 9,5901 
 | DP-3 | Procédure | mineur | L'étape 7 annonce un refus probable si l'agent trouve P1 ou P2 ; il les trouve, les classe « majeur » et valide avec réserves. Rien d'anormal dans Cadence (aucun critère bloquant en échec), mais l'attendu de la procédure était faux | Décrire l'issue selon les critères bloquants, pas selon les défauts attendus |
 | DP-4 | Produit | mineur | « Livraison » propose le tag `v1.0.0` alors que le produit annonce la version `0.1.0` (`carnet --version` → `carnet 0.1.0`, constaté par la vérification finale). `proposer_tag` (`backend/src/cadence/domaine/cloture.py`) renvoie `v1.0.0` dès qu'aucun tag n'existe, sans lire la version déclarée par le projet (constaté par le porteur) | Partir de la version déclarée par le projet (`pyproject.toml`, `package.json`…), ou au moins signaler l'écart sur l'écran et dans la question |
 | DP-5 | Produit (interface) | mineur | Le guide de test et les escalades affichent les accents graves du Markdown. Guide de test : les accents graves du Markdown (`` `carnet --version` ``) au lieu de les mettre en forme comme du code : les champs « préparation » et « attendu » sont rendus en texte brut (`web/src/composants/metier/livraison.tsx`) (constaté par le porteur). **Même défaut dans les escalades** : le titre, la question et les options affichent les accents graves (ex. Q12, `` `carnet lister` ``, `` `## Note N` ``), rendus en texte brut (`web/src/composants/metier/escalades.tsx`) (constaté par le porteur) | Rendre le code en ligne (sous-ensemble Markdown sûr, sans HTML) partout où un texte d'agent est affiché : guide de test, titre, question et options des escalades |
+| DP-6 | Produit | **bloquant pour l'itération** | La passe de planification ne sait pas ouvrir sa PR `[PLAN]` : `prompts/planification.md.j2` demande « Pousse la branche et ouvre une pull request » mais n'inclut pas la consigne GitHub de `prompts/_session.md.j2` (« `gh` n'est pas installé », commande `curl` d'ouverture, « n'utilise pas `/user` : 403 »). La correction de D-P5-5 (#40) ne couvre que les gabarits de session ; le planificateur teste `GET /user`, obtient 403 et se déclare bloqué. Coût : une passe bloquée (1,80 `usd_cli`) et une escalade | Inclure la consigne GitHub (ou un équivalent) dans le gabarit de planification, avec un test comme `test_ouverture_de_la_pr_avec_les_outils_de_l_image` pour `Gabarit.PLANIFICATION` ; ou faire ouvrir la PR du plan par l'Orchestrateur |
 | DP-2 | Produit | majeur | Réglages ne permet pas de vérifier un accès par abonnement (Claude Code, Vibe) avant la première passe : une clé mal recopiée n'apparaît qu'en pleine passe, par exemple pendant la vérification finale d'une livraison | Un test volontaire, déclenché par le porteur, par un appel minimal de la CLI dans son image officielle, avec sa consommation annoncée avant (ici environ 0,02 `usd_cli` pour Claude Code, environ 8 500 jetons pour Vibe) et enregistrée dans `cout` |
 
 - Remarque : `~/cadence-secrets/.env.save`, copie laissée par un éditeur, contient les nouvelles valeurs ; à supprimer par le porteur.
