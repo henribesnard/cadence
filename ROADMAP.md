@@ -100,7 +100,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | 🟡 En recette | #43 |
-| 31 | Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code (fichier de session à écrire une fois les corrections fusionnées) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
+| 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 
 ## Jalons humains
 
