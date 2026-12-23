@@ -11,6 +11,7 @@ from cadence.domaine.alertes import (
     OPTION_DEPENDANCE,
     OPTION_FAUX_POSITIF,
     OPTION_SECRET_REEL,
+    SUFFIXE_NON_NOMMEES,
     Alerte,
     RegistreAlertes,
 )
@@ -131,3 +132,14 @@ def test_trois_alertes_reponses_croisees(
         assert r.est_confirmee(alerte) == (alerte.objet in reels)
         if alerte.empreinte in r.ecartees:
             assert alerte in declarees_fausses and alerte.objet not in reels
+
+
+def test_secret_reel_parmi_des_alertes_non_nommees() -> None:
+    """R1 de la recette n° 5 de #42 : la cause du doute n'est pas une mise à jour."""
+    reste = Alerte("", f"gitleaks : 5 {SUFFIXE_NON_NOMMEES}")
+    r = registre(a=(X, reste))
+    r.repondre(A, REEL)
+    assert r.secret_reel_inconnu and r.parmi_les_non_nommees
+    ancienne = registre(a=())
+    ancienne.repondre(A, REEL)
+    assert ancienne.secret_reel_inconnu and not ancienne.parmi_les_non_nommees

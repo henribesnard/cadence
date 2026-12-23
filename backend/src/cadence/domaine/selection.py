@@ -272,6 +272,9 @@ class MotifEcart(StrEnum):
     CHANGEMENT_AGENT = "CHANGEMENT_AGENT"
     MOINS_BON_NIVEAU = "MOINS_BON_NIVEAU"
     PLUS_CHER = "PLUS_CHER"
+    MOINS_FIABLE = "MOINS_FIABLE"
+    """Passe pas plus chère, mais taux de validation plus faible : c'est lui, et non le prix,
+    qui relève le coût attendu (D-P3-2 pour le développement)."""
     EGALITE = "EGALITE"
     """Même niveau et même coût attendu que le retenu : départagé par l'ordre du nom du
     modèle, puis de l'adaptateur (règle déterministe, D-P3-2), et non « plus cher »."""
@@ -602,6 +605,17 @@ def choisir_modele(
                     MotifEcart.MOINS_BON_NIVEAU,
                     f"même coût attendu ({montant_fr(c.cout_attendu_eur)} par session "
                     f"validée), niveau {c.niveau} < {retenu.niveau}",
+                    c.adaptateur,
+                )
+            )
+            continue
+        if c.estimation.montant_eur <= retenu.estimation.montant_eur:
+            ecartes.append(
+                Ecart(
+                    c.modele,
+                    MotifEcart.MOINS_FIABLE,
+                    f"passe estimée à {montant_fr(c.estimation.montant_eur)}, pas plus chère, "
+                    f"mais taux de validation {_taux_fr(c)} contre {_taux_fr(retenu)}",
                     c.adaptateur,
                 )
             )

@@ -101,6 +101,8 @@ class BesoinHumain:
     question: str
     options: tuple[str, ...] = ()
     recommandation: str | None = None
+    fichiers_hors_zones: tuple[str, ...] = ()
+    """Fichiers que la session doit modifier et que ses zones déclarées excluent (DP-12)."""
 
 
 @dataclass(frozen=True)

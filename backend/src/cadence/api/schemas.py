@@ -12,6 +12,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
+
 EtatProjet = Literal[
     "CREATION",
     "ANALYSE",
@@ -109,6 +111,10 @@ class ProjetLu(Lecture):
     )
     cloture_refusee: bool = Field(
         default=False, description="La vérification finale de cette livraison a refusé le produit."
+    )
+    cloture_message: str | None = Field(
+        default=None,
+        description="Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.",
     )
 
 
@@ -473,6 +479,11 @@ class RecetteFinaleLue(BaseModel):
     motif_absence: str | None
 
 
+class VersionDeclareeLue(BaseModel):
+    version: str
+    fichier: str
+
+
 class SessionLivreeLue(BaseModel):
     numero: str
     nom: str
@@ -498,6 +509,9 @@ class RapportLivraisonLu(BaseModel):
     abandonnees: int
     cout_eur: Decimal
     recette: RecetteFinaleLue
+    version_declaree: VersionDeclareeLue | None = Field(
+        default=None, description="Version que le produit annonce lui-même (DP-4)."
+    )
     sessions: list[SessionLivreeLue]
     couts: list[CoutLivraisonLu]
     reserves: list[str]
@@ -625,6 +639,40 @@ class ActionTransmise(BaseModel):
 # --- Escalades -----------------------------------------------------------------------------
 
 
+class EnvoiConstate(BaseModel):
+    """Dernier envoi d'un canal pour une escalade, lu dans le journal."""
+
+    canal: CanalNotification
+    resultat: ResultatEnvoi
+    le: datetime
+    motif: str | None = Field(description="Pourquoi l'envoi n'a pas abouti.")
+
+
+class NotificationEscaladeLue(BaseModel):
+    """Quand et par où le porteur est prévenu, tel que constaté (DP-9)."""
+
+    etat: EtatAnnonce
+    immediate: bool = Field(description="La question arrête le travail : envoyée tout de suite.")
+    prevue_le: datetime | None = Field(description="Récapitulatif qui doit l'annoncer.")
+    canaux: list[CanalNotification] = Field(description="Canaux configurés pour sa catégorie.")
+    envois: list[EnvoiConstate]
+
+
+class CanalProjet(BaseModel):
+    canal: CanalNotification
+    etat: EtatCanal
+
+
+class NotificationsProjet(BaseModel):
+    """Ce que Cadence peut promettre de vrai sur ses notifications (DP-11)."""
+
+    canaux: list[CanalProjet]
+    categories_sans_canal: list[str] = Field(
+        description="Catégories d'escalade qu'aucun canal prêt ne couvre."
+    )
+    heure_recapitulatif: time
+
+
 class EscaladeLue(Lecture):
     id: uuid.UUID
     projet_id: uuid.UUID
@@ -643,6 +691,7 @@ class EscaladeLue(Lecture):
     cree_le: datetime
     decision_fichier: str | None = None
     """Fichier de décision consigné dans le dépôt (`decisions/…`, RG-11), une fois répondue."""
+    notification: NotificationEscaladeLue | None = None
 
 
 class ReponseEscaladeEntree(BaseModel):
@@ -655,6 +704,10 @@ class DecisionLue(BaseModel):
     fichier: str
     commit: str
     auteur: str
+    suite: str | None = Field(
+        default=None,
+        description="Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.",
+    )
 
 
 # --- Journal et flux -------------------------------------------------------------------------

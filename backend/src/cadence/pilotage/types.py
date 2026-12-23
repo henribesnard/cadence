@@ -70,6 +70,9 @@ class Reglages:
     """`spec` § 2.6 : heure locale du récapitulatif quotidien, choisie par le porteur."""
     fuseau: str = "Europe/Paris"
     """Fuseau horaire du porteur (heure du récapitulatif, dates des courriels)."""
+    regroupement_escalades: timedelta = timedelta(seconds=10)
+    """Attente avant de prévenir le porteur d'une escalade urgente : celles qui s'ouvrent
+    ensemble (questions d'une même critique) partent en une seule notification."""
     delai_mesure_passerelle: timedelta = timedelta(seconds=20)
     """Attente entre la révocation de la clé d'une passe et la lecture de ses dépenses.
 
@@ -171,6 +174,9 @@ class VueSession:
     contexte_choix: ContexteChoix | None = None
     """Ce que la sélection du modèle de cette passe doit savoir de la session (session 21) :
     le projet en tire le modèle prévu, donc l'accès consommé et l'estimation."""
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés au périmètre par le porteur (DP-12) : l'ordonnancement les compte dans
+    la zone occupée par la session."""
 
 
 @dataclass(frozen=True)
@@ -254,6 +260,10 @@ class EntreeEscalade:
     recapitulatif_workflow_id: str | None = None
     echeance: timedelta = ECHEANCE_PAR_DEFAUT
     reglages: Reglages = field(default_factory=Reglages)
+    suspend: bool | None = None
+    """La question arrête le projet, la planification, la livraison ou une session : le porteur
+    est prévenu tout de suite (DP-8). `None` : escalade ouverte par une version antérieure, qui
+    garde la règle de sa catégorie."""
 
 
 @dataclass(frozen=True)
@@ -283,6 +293,8 @@ class NotificationEscalade:
     maintenant: datetime
     rang: int = 0
     prochaine_relance: datetime | None = None
+    regrouper: bool = False
+    """Ouverture : une seule notification pour les escalades urgentes ouvertes ensemble."""
 
 
 @dataclass(frozen=True)
@@ -366,6 +378,8 @@ class ConsignePlanification:
     sessions_finales: tuple[str, ...] = ()
     """Sessions fusionnées ou abandonnées, que le plan doit garder identiques."""
     sessions_en_cours: tuple[str, ...] = ()
+    version: int = 1
+    """Version du plan, dans le titre de sa PR."""
 
 
 @dataclass(frozen=True)
@@ -414,6 +428,9 @@ class EntreePasse:
     une passe lancée avant cette règle."""
     recette_finale: ConsigneRecetteFinale | None = None
     """Recette finale (session 29) ; `plan_id` est alors le plan exécuté."""
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés au périmètre de la session par le porteur (DP-12) ; compris dans
+    `ordre.zones`. La recette vérifie qu'aucun test n'y est supprimé ni affaibli."""
 
 
 @dataclass(frozen=True)
@@ -512,6 +529,8 @@ class DemandePrompt:
     zones: tuple[str, ...] = ()
     """Zones de fichiers de la session : le contrôle de périmètre les applique."""
     recette_finale: ConsigneRecetteFinale | None = None
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés au périmètre de la session par le porteur (DP-12)."""
 
 
 @dataclass(frozen=True)
@@ -552,6 +571,8 @@ class DemandeControles:
     zones: tuple[str, ...] = ()
     alertes_ecartees: tuple[str, ...] = ()
     """Empreintes des alertes déclarées fausses par le porteur pour la session."""
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés aux zones de la session par le porteur (DP-12) ; compris dans `zones`."""
 
 
 @dataclass(frozen=True)
@@ -861,6 +882,15 @@ class CritiqueLue:
 
 
 @dataclass(frozen=True)
+class OuverturePrPlan:
+    """Entrée de `ouvrir_pr_plan` : plan complet et valide, poussé sans pull request (DP-6)."""
+
+    lecture: LecturePlanBranche
+    titre: str
+    corps: str
+
+
+@dataclass(frozen=True)
 class PlanVerifie:
     """Contrôle du plan (format, acyclicité, testabilité) lu sur sa branche."""
 
@@ -1005,6 +1035,8 @@ class RapportEtabli:
     tag_propose: str
     defauts: tuple[str, ...] = ()
     """Titres des défauts de la recette finale, enregistrés comme retours."""
+    ecart_version: str | None = None
+    """Le tag proposé ne dit pas la version que le produit annonce (DP-4)."""
 
 
 @dataclass(frozen=True)
@@ -1105,6 +1137,7 @@ __all__ = [
     "NotificationEscalade",
     "OuverturePasse",
     "OuverturePlanification",
+    "OuverturePrPlan",
     "PlanApprouveResultat",
     "PlanOuvert",
     "PlanVerifie",

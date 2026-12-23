@@ -11,8 +11,14 @@ import {
 import { useEffect, useRef } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
-import { BadgeCategorie, Echeance, FormulaireReponse } from "@/composants/metier/escalades";
+import {
+  AnnonceNotification,
+  BadgeCategorie,
+  Echeance,
+  FormulaireReponse,
+} from "@/composants/metier/escalades";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { DateRelative } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useEscalade, useEscalades, useRepondreEscalade, useSessions } from "@/donnees/requetes";
@@ -23,11 +29,13 @@ function Confirmation({
   fichier,
   session,
   suivante,
+  suite,
 }: {
   reponse: string;
   fichier: string | null;
   session: Session | undefined;
   suivante: string | undefined;
+  suite: string | null;
 }) {
   const titre = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -43,7 +51,9 @@ function Confirmation({
         <CircleCheck aria-hidden="true" className="size-5" />
         Réponse enregistrée
       </h2>
-      <p className="mt-2 text-sm break-words">{reponse}</p>
+      <p className="mt-2 text-sm break-words">
+        <TexteAgent>{reponse}</TexteAgent>
+      </p>
       {fichier ? (
         <p className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-xs text-muted-foreground">
           <FileText aria-hidden="true" className="size-3.5 shrink-0" />
@@ -57,6 +67,10 @@ function Confirmation({
           <span className="text-muted-foreground">
             {session.etat === "BLOQUEE" ? "reprise en cours…" : "la session a repris son cours."}
           </span>
+        </p>
+      ) : suite ? (
+        <p role="status" className="mt-2 text-sm break-words text-etat-alerte-texte">
+          <TexteAgent>{suite}</TexteAgent>
         </p>
       ) : (
         <p className="mt-1 text-sm text-muted-foreground">
@@ -130,7 +144,7 @@ export function EcranEscalade() {
           {escalade.etat === "OUVERTE" ? <Echeance escalade={escalade} /> : null}
         </div>
         <h1 className="text-xl font-semibold tracking-tight text-balance break-words sm:text-2xl">
-          {escalade.titre}
+          <TexteAgent>{escalade.titre}</TexteAgent>
         </h1>
         {session ? (
           <Link
@@ -159,7 +173,9 @@ export function EcranEscalade() {
                 aria-hidden="true"
                 className="mt-2 size-1 shrink-0 rounded-full bg-muted-foreground"
               />
-              <span>{l}</span>
+              <span className="min-w-0 break-words">
+                <TexteAgent>{l}</TexteAgent>
+              </span>
             </li>
           ))}
         </ul>
@@ -167,12 +183,17 @@ export function EcranEscalade() {
           <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>
             <span className="font-medium">En attendant votre réponse : </span>
-            {escalade.bloque}
+            <TexteAgent>{escalade.bloque}</TexteAgent>
           </span>
         </p>
         <p className="mt-2 text-xs text-muted-foreground">
           Ouverte <DateRelative iso={escalade.cree_le} />
         </p>
+        {escalade.etat === "OUVERTE" ? (
+          <div className="mt-1">
+            <AnnonceNotification notification={escalade.notification} />
+          </div>
+        ) : null}
       </section>
 
       <section
@@ -185,6 +206,7 @@ export function EcranEscalade() {
             fichier={repondre.data.decision_fichier ?? null}
             session={session}
             suivante={suivante}
+            suite={repondre.data.suite ?? null}
           />
         ) : repondue ? (
           <div>
@@ -197,7 +219,9 @@ export function EcranEscalade() {
               <CircleCheck aria-hidden="true" className="size-4" />
               Répondue <DateRelative iso={escalade.repondu_le ?? escalade.cree_le} />
             </p>
-            <p className="mt-2 text-sm break-words">{escalade.reponse}</p>
+            <p className="mt-2 text-sm break-words">
+              <TexteAgent>{escalade.reponse}</TexteAgent>
+            </p>
             {escalade.decision_fichier ? (
               <p className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-xs text-muted-foreground">
                 <FileText aria-hidden="true" className="size-3.5 shrink-0" />

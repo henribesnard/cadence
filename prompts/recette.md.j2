@@ -21,6 +21,12 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 3. Vérifie chaque critère d'acceptation toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
 4. Déroule la checklist spécifique et ses essais négatifs.
 {% endif %}
+{% if fichiers_autorises %}
+   Le porteur a élargi le périmètre de cette session à : {% for f in fichiers_autorises %}`{{ f }}`{% if not loop.last %}, {% endif %}{% endfor %}.
+
+
+   Pour un fichier de tests, compare aussi le nombre de cas exécutés avant et après : le contrôle automatique ne compte que le total du projet, un cas retiré peut y être compensé ailleurs. Lis leur diff ligne à ligne (`git diff origin/main...HEAD -- FICHIER`). Chaque modification doit être imposée par l'objectif de la session. Un test supprimé, ignoré, renommé pour disparaître ou **affaibli** (assertion retirée, élargie au point d'accepter l'ancien comportement fautif, cas retiré, y compris d'une liste `parametrize`) est un défaut bloquant : verdict `REFUSÉE`.
+{% endif %}
 5. Mène des essais **hors checklist** : la checklist dit ce qui était prévu, pas ce qui casse. Pour chaque commande, écran ou fonction livrés, au moins un essai, en visant d'abord la **perte ou la corruption de données** (destination qui est déjà un fichier de données, exécutions simultanées, écriture interrompue, données illisibles), puis les **entrées inattendues** (vides, très longues, accents, séparateurs, doublons, format invalide).{% if session.reparation %} L'essai négatif de l'étape 4 en est un.{% endif %}
 
 {% if risques %}

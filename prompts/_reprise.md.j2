@@ -1,0 +1,4 @@
+{#- Reprise après une réponse du porteur : `main` a pu changer pendant l'attente (DP-12). -#}
+{% if decisions or fichiers_autorises %}
+   La session a attendu une réponse du porteur et `main` a pu avancer entre-temps. Avant tout, `git fetch origin main` puis fusionne `origin/main` dans `{{ branche }}` (sans rebase). Si une décision annonce une correction posée sur `main` et que tu ne l'y trouves pas, refais `git fetch origin main` juste avant de conclure ; si elle manque toujours, dis-le dans ton rapport et applique la décision autant que ton périmètre le permet.
+{% endif %}

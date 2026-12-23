@@ -10,6 +10,7 @@ import type {
   CoutJournalier,
   EtatSession,
   Escalade,
+  NotificationEscalade,
   Evenement,
   Jalon,
   Passe,
@@ -572,7 +573,21 @@ function avecDecision(e: Escalade): Escalade {
 }
 
 function escaladesNominales(): Escalade[] {
-  return escaladesSansDecision().map(avecDecision);
+  return escaladesSansDecision().map((e) => ({ ...avecDecision(e), notification: annonceDe(e) }));
+}
+
+/** Une question qui arrête une session part tout de suite ; les autres au récapitulatif. */
+function annonceDe(e: Escalade): NotificationEscalade {
+  const immediate = e.session_numero !== null;
+  return {
+    etat: immediate ? "ENVOYEE" : "PREVUE",
+    immediate,
+    prevue_le: immediate ? null : dans(60 * 9),
+    canaux: ["COURRIEL"],
+    envois: immediate
+      ? [{ canal: "COURRIEL", resultat: "ENVOYEE", le: e.cree_le, motif: null }]
+      : [],
+  };
 }
 
 function escaladesSansDecision(): Escalade[] {

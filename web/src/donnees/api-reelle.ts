@@ -23,6 +23,7 @@ import {
   versIndicateurs,
   versJalon,
   versLivraisonProjet,
+  versNotificationsProjet,
   versNotifications,
   versPasse,
   versPlan,
@@ -56,6 +57,7 @@ import type {
   ResultatEssai,
   SaisieRetour,
   Notifications,
+  NotificationsProjet,
   Passe,
   PlanCourant,
   Projet,
@@ -241,13 +243,13 @@ async function repondreEscalade(
   id: string,
   reponse: { option: string | null; commentaire: string },
 ): Promise<Escalade> {
-  await lire(
+  const decision = await lire(
     client.POST("/escalades/{escalade_id}/reponse", {
       params: { path: { escalade_id: id } },
       body: { choix: reponse.option, commentaire: reponse.commentaire || null },
     }),
   );
-  return lireEscalade(id);
+  return { ...(await lireEscalade(id)), suite: decision.suite ?? null };
 }
 
 async function abandonnerSession(projetId: string, numero: string): Promise<ActionTransmise> {
@@ -599,6 +601,11 @@ export const apiReelle: SourceDonnees = {
   imposerModele,
   enregistrerNotifications,
   arreterUrgence,
+
+  lireNotificationsProjet: async (projetId: string): Promise<NotificationsProjet> =>
+    versNotificationsProjet(
+      await lire(client.GET("/projets/{projet_id}/notifications", chemin(projetId))),
+    ),
 
   lireLivraison: async (projetId: string): Promise<LivraisonProjet> =>
     versLivraisonProjet(await lire(client.GET("/projets/{projet_id}/cloture", chemin(projetId)))),

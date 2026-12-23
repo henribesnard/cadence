@@ -87,6 +87,10 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.etats.modele import ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT
     from cadence.domaine.etats.table import type_prochaine_passe
     from cadence.domaine.ordonnancement import est_reparation
+    from cadence.domaine.perimetre import (
+        autorisation_accordee,
+        question_au_porteur,
+    )
     from cadence.domaine.selection import (
         OPTION_NIVEAU_PROJET,
         niveau_inferieur_accepte,
@@ -143,6 +147,8 @@ PATCH_REPONSE_TROP_TARDIVE = "session-reponse-trop-tardive"
 motif de clôture explicite, relectures arrêtées, réponse reçue trop tard. Demandées seulement
 quand la règle change la suite, et numérotées si elle peut servir plusieurs fois : la réponse
 de `patched` est mémorisée, un seul nom suivrait l'ancien code jusqu'à la fin de la session."""
+PATCH_REPONSE_PRISE_EN_COMPTE = "session-reponse-prise-en-compte"
+"""Une réponse appliquée avant l'appel de fusion n'est plus dite trop tardive (R2 de #42)."""
 PATCH_ESSAIS_RECETTE = "session-essais-recette"
 """Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
 cette consigne n'est pas jugée dessus."""
@@ -165,6 +171,8 @@ class _Arrivee:
     """Réponse du porteur à une escalade, pour l'événement `ReponseHumaine`."""
     alerte: bool = False
     """La décision répond à une alerte Sécurité d'un contrôle après passe."""
+    prise_en_compte: bool = False
+    """Reçue avant l'appel de fusion : les conditions de fusion en ont tenu compte."""
     a_partager: bool = False
     """Répondue ici : une décision « pour tout le projet » est à transmettre aux autres."""
     reprise: bool = False
@@ -246,6 +254,10 @@ class SessionWorkflow:
         self._attente_fusion: datetime | None = None
         """Début de l'attente de fusion en cours ; `None` hors attente."""
         self._attente_signalee = False
+        self._a_autoriser: dict[UUID, tuple[str, ...]] = {}
+        """Fichiers que chaque escalade ouverte propose d'autoriser (DP-12)."""
+        self._fichiers_autorises: tuple[str, ...] = ()
+        """Fichiers ajoutés aux zones de cette session par le porteur."""
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -339,6 +351,7 @@ class SessionWorkflow:
             cout_eur=self._cout,
             prochaine_passe=prochaine,
             contexte_choix=self._contexte_choix() if prochaine is not None else None,
+            fichiers_autorises=self._fichiers_autorises,
         )
 
     def _contexte_choix(self) -> ContexteChoix:
@@ -402,6 +415,8 @@ class SessionWorkflow:
             evenement = ReponseHumaine(decision_consignee=True, laisser_bloquee=True)
             # Ce n'est pas une consigne : elle ferait se déclarer bloqué l'agent suivant.
             self._decisions.remove(arrivee.decision)
+        if arrivee.decision is not None:
+            await self._elargir_perimetre(arrivee.decision)
         avant = self._session
         if arrivee.alerte and avant.etat is not Etat.BLOQUEE and self._alerte_tardive():
             await self._consigner_alerte_tardive(arrivee)
@@ -505,6 +520,29 @@ class SessionWorkflow:
             return False
         self._nb_laissees += 1
         return workflow.patched(f"{PATCH_LAISSER_BLOQUEE}-{self._nb_laissees}")
+
+    @property
+    def _zones(self) -> tuple[str, ...]:
+        return (*self._entree.zones, *self._fichiers_autorises)
+
+    async def _elargir_perimetre(self, decision: DecisionConsignee) -> None:
+        """Le porteur a choisi « Autoriser ces fichiers » : Cadence élargit les zones de cette
+        seule session (DP-12, ADR 0023), pour ses consignes comme pour ses contrôles.
+
+        Sans `patched` : aucune escalade d'une version antérieure ne propose cette option."""
+        fichiers = self._a_autoriser.pop(decision.escalade_id, ())
+        if not fichiers or not autorisation_accordee(decision.texte):
+            return
+        self._fichiers_autorises = tuple(dict.fromkeys((*self._fichiers_autorises, *fichiers)))
+        await self._journaliser(
+            "session.perimetre_elargi",
+            decision.auteur,
+            {
+                "fichiers": list(fichiers),
+                "escalade": str(decision.escalade_id),
+                "decision": decision.fichier,
+            },
+        )
 
     async def _partager_niveau_projet(self, decision: DecisionConsignee) -> None:
         """« Pour tout le projet » : les autres sessions bloquées par la même question
@@ -698,7 +736,7 @@ class SessionWorkflow:
             duree_max=entree.reglages.duree_max_passe,
             budget_max_eur=self._plafond_passe or Decimal(0),
             modele=agent,
-            zones=entree.zones,
+            zones=self._zones,
         )
         recette = type_passe is TypePasse.RECETTE
         essais_exiges = recette and workflow.patched(f"{PATCH_ESSAIS_RECETTE}-{self._nb_passes}")
@@ -719,6 +757,7 @@ class SessionWorkflow:
                 risques=self._risques if recette else (),
                 essais_exiges=essais_exiges,
                 alertes_ecartees=self._alertes.ecartees,
+                fichiers_autorises=self._fichiers_autorises,
             ),
             id=id_passe(entree.projet_id, entree.numero, self._nb_passes),
             # Si la session se ferme avant sa passe (abandon dont l'annulation n'est pas
@@ -841,6 +880,8 @@ class SessionWorkflow:
         titre = f"[S-{self._entree.numero}] {self._entree.nom}"
         if self._pr_numero is not None:
             titre += f" (#{self._pr_numero})"
+        for arrivee in self._file:
+            arrivee.prise_en_compte = True
         try:
             self._sha_fusion = await self._activite(
                 "fusionner",
@@ -917,6 +958,7 @@ class SessionWorkflow:
                     "qu'elles seront réunies, sans autre réponse de votre part."
                 )
             ),
+            suspend=True,
         )
 
     async def _rappel_fusion(self) -> None:
@@ -939,6 +981,8 @@ class SessionWorkflow:
         details: str | None = None,
         bloque: str | None = None,
         alertes: tuple[Alerte, ...] | None = None,
+        a_autoriser: tuple[str, ...] = (),
+        suspend: bool = False,
     ) -> Any:
         """Démarre un `EscaladeWorkflow` enfant (`spec` § 2.6, 3.4) ; rend sa poignée.
 
@@ -949,6 +993,8 @@ class SessionWorkflow:
         escalade_id = self._nouvel_id()
         if alertes is not None:
             self._alertes.soumettre(escalade_id, alertes)
+        if a_autoriser:
+            self._a_autoriser[escalade_id] = a_autoriser
         bloquante = self._session.etat is Etat.BLOQUEE
         etat_avant = self._session.etat_avant_blocage or self._session.etat
         contexte = (
@@ -983,6 +1029,7 @@ class SessionWorkflow:
                 signal_reponse="reponse_humaine" if bloquante else None,
                 recapitulatif_workflow_id=entree.recapitulatif_workflow_id,
                 reglages=entree.reglages,
+                suspend=bloquante or suspend,
             ),
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
@@ -1007,13 +1054,22 @@ class SessionWorkflow:
             if besoin.categorie in CategorieEscalade.__members__
             else CategorieEscalade.DECISION_PRODUIT
         )
+        # Une recette ne modifie aucun fichier : ses zones n'écartent aucune option.
+        recette = compte_rendu is not None and compte_rendu.type_passe is TypePasse.RECETTE
+        question = question_au_porteur(
+            besoin.options,
+            besoin.recommandation,
+            () if recette else [f for b in besoins for f in b.fichiers_hors_zones],
+            () if recette else self._zones,
+            [b.question for b in besoins[1:]],
+        )
         await self._escalader(
             categorie,
             besoin.question,
-            besoin.options,
-            besoin.recommandation,
-            details="Options proposées par l'agent : votre réponse lui est transmise telle quelle "
-            "et la session reprend. L'Orchestrateur n'en exécute aucune lui-même.",
+            question.options,
+            question.recommandation,
+            details=question.details,
+            a_autoriser=question.a_autoriser,
         )
 
     async def _escalader_alerte_securite(self) -> None:
@@ -1034,10 +1090,16 @@ class SessionWorkflow:
             else None
         )
         if confirmees and self._alertes.secret_reel_inconnu:
+            cause = (
+                "à une escalade qui comptait trop d'alertes pour les nommer toutes, sans que l'on "
+                "sache laquelle est visée"
+                if self._alertes.parmi_les_non_nommees
+                else "à une alerte antérieure à une mise à jour de Cadence, qui ne dit pas de quel "
+                "secret il s'agit"
+            )
             details = (
-                "Vous avez répondu « Secret réel » à une alerte antérieure à une mise à jour de "
-                "Cadence, qui ne dit pas de quel secret il s'agit : dans cette session, « Faux "
-                f"positif vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
+                f"Vous avez répondu « Secret réel » {cause} : dans cette session, « Faux positif "
+                f"vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
             )
         options: tuple[str, ...] = (
             f"{OPTION_SECRET_REEL} : le révoquer, nettoyer l'historique de la branche, "
@@ -1102,7 +1164,12 @@ class SessionWorkflow:
     async def _consigner_reponses_trop_tardives(self) -> None:
         """Réponses à une alerte reçues pendant la fusion ou la fin : le journal le dit."""
         for arrivee in self._file:
-            if arrivee.alerte and workflow.patched(PATCH_REPONSE_TROP_TARDIVE):
+            if not arrivee.alerte:
+                continue
+            # Reçue avant l'appel de fusion : `_selon_les_alertes` l'a déjà appliquée.
+            if arrivee.prise_en_compte and workflow.patched(PATCH_REPONSE_PRISE_EN_COMPTE):
+                continue
+            if workflow.patched(PATCH_REPONSE_TROP_TARDIVE):
                 await self._journaliser(
                     "securite.reponse_trop_tardive",
                     arrivee.acteur,

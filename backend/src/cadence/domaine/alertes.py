@@ -31,6 +31,9 @@ OPTION_FAUX_POSITIF = "Faux positif vérifié"
 SEPARATEUR = ":"
 """Une empreinte est « ce qui est signalé » puis, après ce séparateur, « où »."""
 
+SUFFIXE_NON_NOMMEES = "autre(s) alerte(s) non nommée(s)"
+"""Fin du libellé qui tient lieu des alertes en trop : la liste montrée est limitée."""
+
 ALERTE_NON_DETAILLEE = "alerte de sécurité d'un contrôle après passe"
 
 
@@ -66,6 +69,9 @@ class RegistreAlertes[Cle: Hashable]:
     secret_reel_inconnu: bool = False
     """« Secret réel » répondu à une alerte sans empreinte : on ne sait pas lequel. Dans le
     doute, plus aucun secret ne s'écarte dans cette session."""
+    parmi_les_non_nommees: bool = False
+    """Ce doute vient d'une escalade aux alertes trop nombreuses pour être toutes nommées, et
+    non d'une alerte antérieure aux empreintes."""
 
     def soumettre(self, escalade_id: Cle, alertes: Iterable[Alerte]) -> None:
         """Une escalade Sécurité s'ouvre et nomme ces alertes."""
@@ -84,6 +90,8 @@ class RegistreAlertes[Cle: Hashable]:
         for alerte in self._soumises[escalade_id]:
             if not alerte.empreinte:
                 self.secret_reel_inconnu |= reel
+                if reel and alerte.libelle.endswith(SUFFIXE_NON_NOMMEES):
+                    self.parmi_les_non_nommees = True
                 continue
             self._repondues.add(alerte.empreinte)
             if (reel and alerte.secret) or (dependance and not alerte.secret):

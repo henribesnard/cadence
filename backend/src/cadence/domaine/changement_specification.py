@@ -211,6 +211,11 @@ def calculer_differentiel(
 def resumer_differentiel(differentiel: Differentiel) -> str:
     """Résumé en français du différentiel (escalade de validation du plan)."""
     lignes = ["Changement de spécification : différentiel avec le plan en vigueur."]
+    if differentiel.vide:
+        lignes.append(
+            "Attention : ce plan est identique au plan en vigueur. L'approuver n'ajoute aucun "
+            "travail : ni le changement de spécification ni vos retours ne seraient traités."
+        )
     libelles = {
         NatureChangement.AJOUTEE: "Sessions ajoutées",
         NatureChangement.MODIFIEE: "Sessions modifiées",

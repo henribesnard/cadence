@@ -20,7 +20,7 @@ courant, jamais une réponse mise en cache.
 import base64
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -46,6 +46,7 @@ from cadence.github.faits import (
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    PrRefusee,
     TagRefuse,
 )
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
@@ -596,6 +597,41 @@ class DepotGitHub:
                     return str(erreur)
         return f"aucun artefact « {self.artefact_junit} » pour le commit {sha[:7]}"
 
+    async def ouvrir_pr(self, branche: str, titre: str, corps: str) -> int:
+        """PR ouverte de la branche, ou nouvelle PR en brouillon : `POST …/pulls` refuse une
+        seconde PR pour la même branche, la relecture couvre une activité rejouée."""
+        pr = await self._pr(branche, etat="open")
+        if pr is not None:
+            return int(pr["number"])
+        demande = {
+            "title": titre,
+            "head": branche,
+            "base": self.principale,
+            "body": corps,
+            "draft": True,
+        }
+        try:
+            return int((await self._requete("POST", "/pulls", json=demande))["number"])
+        except RequestFailed as erreur:
+            pr = await self._pr(branche, etat="open")
+            if pr is not None:
+                return int(pr["number"])
+            if _refus_definitif(erreur):
+                statut = erreur.response.status_code
+                raise PrRefusee(
+                    f"GitHub refuse l'ouverture de la pull request de {branche} "
+                    f"(réponse {statut}). "
+                    + (
+                        "Ce n'est pas un problème de droits : la demande elle-même est refusée. "
+                        f"Vérifiez que la branche existe et apporte au moins un commit absent de "
+                        f"« {self.principale} »."
+                        if statut == 422
+                        else "Vérifiez que l'App « Orchestrateur » a la permission "
+                        "« Pull requests : Read and write »."
+                    )
+                ) from None
+            raise
+
     async def passer_pr_prete(self, branche: str) -> None:
         """Sort la PR du brouillon (GraphQL : l'API REST n'offre pas cette opération)."""
         pr = await self._pr(branche, etat="open")
@@ -780,6 +816,10 @@ class DepotGitHub:
                 if lu is not None:
                     fichiers[str(entree["path"])] = lu[0]
         return fichiers
+
+    async def lire_fichiers(self, chemins: Sequence[str], ref: str | None = None) -> dict[str, str]:
+        lus = {chemin: await self._lire(chemin, ref) for chemin in chemins}
+        return {chemin: lu[0] for chemin, lu in lus.items() if lu is not None}
 
     async def _dernier_commit(self, chemin: str) -> str:
         commits = await self._requete(

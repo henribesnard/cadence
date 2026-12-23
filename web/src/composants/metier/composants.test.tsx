@@ -116,7 +116,49 @@ describe("FormulaireReponse : réponse libre", () => {
   });
 });
 
+describe("FormulaireReponse : commentaire joint à une validation (réserve R1 de S-29)", () => {
+  it("prévient que la livraison ne sera pas clôturée tout de suite", async () => {
+    const utilisateur = userEvent.setup();
+    const livraison = {
+      ...escalade,
+      categorie: "LIVRAISON" as const,
+      options: [
+        { code: "A", titre: "Valider la livraison", consequences: "" },
+        { code: "B", titre: "Envoyer mes retours", consequences: "" },
+      ],
+      recommandation: "A",
+    };
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse escalade={livraison} enCours={false} onRepondre={vi.fn()} />
+      </div>,
+    );
+    const avertissement = /ne sera pas clôturée tout de suite/;
+    expect(screen.queryByText(avertissement)).not.toBeInTheDocument();
+    await utilisateur.type(screen.getByLabelText(/Précision ou autre réponse/), "Très bien");
+    expect(screen.getByText(avertissement)).toBeVisible();
+    await utilisateur.click(screen.getAllByRole("radio")[1]!);
+    expect(screen.queryByText(avertissement)).not.toBeInTheDocument();
+  });
+});
+
 describe("CarteEscalade", () => {
+  it("dit qu'une notification n'est pas partie", async () => {
+    const notification = {
+      etat: "NON_CONFIGUREE" as const,
+      immediate: true,
+      prevue_le: null,
+      canaux: [],
+      envois: [],
+    };
+    await rendre(
+      <div data-testid="racine-test">
+        <CarteEscalade escalade={{ ...escalade, notification }} />
+      </div>,
+    );
+    expect(screen.getByText(/aucun canal n'est configuré/)).toBeVisible();
+  });
+
   it("donne le contexte en trois lignes et un lien de réponse explicite", async () => {
     await rendre(
       <div data-testid="racine-test">

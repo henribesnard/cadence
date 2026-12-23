@@ -38,6 +38,7 @@ from cadence.controles.presentation import TYPE_EVENEMENT
 from cadence.domaine.escalades import options_lettrees
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.github.client import DepotGitHub, creer_client
+from cadence.github.faits import FaitsFusion
 from cadence.github.faux_depot import depots_simules
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe
@@ -45,7 +46,12 @@ from cadence.persistance.repositories import PasseRepository, SessionRepository
 from cadence.pilotage.activites_controles import ActivitesControles
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import DemandeControles, DemandeFusion, ReponseEscalade
+from cadence.pilotage.types import (
+    DemandeControles,
+    DemandeFusion,
+    LectureFaitsFusion,
+    ReponseEscalade,
+)
 
 DELAI_MAX = 60.0
 D = TypePasse.DEVELOPPEMENT
@@ -529,6 +535,38 @@ async def test_reponse_recue_pendant_la_fusion_est_au_journal(
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     types = [e.type for _, e in await evenements(fabrique, projet_id)]
     assert types.count("securite.reponse_trop_tardive") == 1
+
+
+async def test_reponse_recue_avant_la_fusion_n_est_pas_dite_trop_tardive(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """R2 de la recette n° 5 de #42 : reçue pendant la lecture des conditions, elle compte."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    suivi = Alertes(env, fabrique, projet_id)
+    en_lecture, liberer = asyncio.Event(), asyncio.Event()
+
+    @activity.defn(name="faits_fusion")
+    async def lecture_lente(lecture: LectureFaitsFusion) -> FaitsFusion:
+        en_lecture.set()
+        await liberer.wait()
+        return banc.depot.faits_fusion(lecture.branche, lecture.numero)
+
+    banc.remplacements = (lecture_lente,)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        await suivi.repondre(await suivi.numero(2), FAUX_POSITIF)
+        async with asyncio.timeout(DELAI_MAX):
+            await en_lecture.wait()
+        await suivi.repondre(premiere, FAUX_POSITIF)
+        liberer.set()
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    types = [e.type for _, e in await evenements(fabrique, projet_id)]
+    assert "securite.reponse_trop_tardive" not in types
 
 
 async def test_alerte_sans_reponse_reste_ouverte_et_retient_la_fusion(

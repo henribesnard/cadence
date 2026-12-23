@@ -140,6 +140,8 @@ La spécification (§ 3.5, points 3 à 5) n'est pas modifiée : un modèle jamai
 
 Une passe d'abonnement est enregistrée à 0 €. La médiane de l'historique valait donc 0 € pour le modèle qui avait déjà servi, et le défaut de la grille pour les autres abonnements : ils étaient dits « plus chers », et le premier modèle utilisé était toujours reconduit. Pour un accès `abonnement`, une passe à 0 € n'est plus prise pour une mesure : l'estimation garde le défaut de la grille. Des abonnements de même niveau et de même taux de validation sont alors à égalité (motif `EGALITE`).
 
+À prix égal, un modèle dont le taux de validation plus faible relève le coût attendu est dit « moins fiable » (`MOINS_FIABLE`), plus jamais « plus cher ».
+
 ### 12. Une seule décision de niveau pour tout le projet — D-P5-4
 
 Constat de la passe 5 du pilote : avec un catalogue jamais évalué, le porteur a dû accepter un niveau inférieur session après session.

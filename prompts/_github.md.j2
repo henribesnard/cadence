@@ -1,0 +1,3 @@
+{#- Accès à GitHub avec les outils des images de passe (`git`, `curl`), partagé par toutes les passes qui
+    poussent (D-P5-5, DP-6). -#}
+- GitHub : le client `gh` n'est pas installé ; `git` et `curl` suffisent, et l'accès aux deux est posé pour toi (aucun jeton à chercher ni à écrire). Pour le vérifier : `curl -s -o /dev/null -w '%{http_code}\n' https://api.github.com/repos/{{ depot }}` rend `200`. N'utilise pas `https://api.github.com/user` : il rend `403` avec cet accès, même quand tout va bien.

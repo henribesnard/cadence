@@ -15,7 +15,7 @@ décide à partir de ces règles, jamais un modèle de langage (§ 1.4, principe
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -115,6 +115,36 @@ OPTIONS_PASSE_EN_ECHEC = (
     "Abandonner cette planification (aucun plan n'est proposé)",
 )
 """Escalade technique : passe du planificateur en échec ou rapport illisible."""
+
+OPTIONS_PR_REFUSEE = (
+    "Réessayer d'ouvrir la pull request, une fois l'accès rétabli",
+    "Abandonner cette version du plan (aucun plan n'est proposé)",
+)
+"""Escalade technique : plan valide et poussé, mais GitHub refuse d'ouvrir sa pull request."""
+
+BESOINS_SANS_DECISION = frozenset({"SECRET_OU_ACCES", "TECHNIQUE"})
+"""Besoins d'accès ou d'outil : ils ne changent pas ce que dit un plan déjà écrit."""
+
+_PARLE_DE_LA_PR = re.compile(r"\bpull request\b|\bPR\b", re.IGNORECASE)
+
+
+def blocage_apres_le_plan(besoins: Sequence[tuple[str, str]]) -> bool:
+    """Le planificateur ne bloque que sur un accès ou sur l'ouverture de sa PR (DP-6) : si le
+    plan poussé est complet, l'Orchestrateur ouvre la PR sans nouvelle passe. Une question de
+    produit, d'architecture ou de sécurité est toujours posée. `besoins` : (catégorie, question)."""
+    return bool(besoins) and all(
+        categorie in BESOINS_SANS_DECISION
+        or (categorie == "CHOIX_TECHNIQUE" and _PARLE_DE_LA_PR.search(question) is not None)
+        for categorie, question in besoins
+    )
+
+
+def plan_ecrit(fichiers_passe: Iterable[str]) -> bool:
+    """La passe a poussé des fichiers du plan. La branche part de `main`, qui porte déjà le plan
+    en vigueur : un plan valide sur la branche ne prouve pas que la passe l'a écrit. La critique
+    seule n'est pas un plan."""
+    return any(f.startswith("sessions/") and f != "sessions/critique.yaml" for f in fichiers_passe)
+
 
 OPTIONS_PLAN_REFUSE = (
     "Relancer le planificateur avec la liste des erreurs à corriger",
@@ -366,10 +396,12 @@ def verifier_lancement(etats_plans: Iterable[str]) -> None:
 
 
 __all__ = [
+    "BESOINS_SANS_DECISION",
     "CHEMIN_CRITIQUE",
     "MOTIF_BRANCHE_PLAN",
     "OPTIONS_PASSE_EN_ECHEC",
     "OPTIONS_PLAN_REFUSE",
+    "OPTIONS_PR_REFUSEE",
     "OPTIONS_VALIDATION",
     "OPTIONS_VALIDATION_DIFFERENTIELLE",
     "PREFIXE_BRANCHE_PLAN",
@@ -382,11 +414,13 @@ __all__ = [
     "ResumeSession",
     "abandon_demande",
     "approbation_demandee",
+    "blocage_apres_le_plan",
     "branche_plan",
     "controler_testabilite",
     "critere_testable",
     "hypotheses_retenues",
     "option_choisie",
+    "plan_ecrit",
     "recette_verifiable",
     "rejet_demande",
     "resumer",

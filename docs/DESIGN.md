@@ -68,6 +68,11 @@ Une seule source : `situationProjet` (`web/src/lib/livraison.ts`). Un plan exéc
 
 Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé.
 
+## Textes d'agents et notifications
+
+- Tout texte écrit par un agent ou un porteur passe par `TexteAgent` : le code entre accents graves est mis en forme, rien d'autre n'est interprété.
+- Une notification se dit au passé quand l'envoi est constaté, au futur avec sa date quand il est prévu. Un échec ou un canal absent s'affiche en alerte. Jamais de promesse sans canal prêt.
+
 ## Structure des écrans
 
 - **Barre latérale** repliable : Vue d'ensemble, Plan, Sessions, Livraison, Escalades (badge), Agents et modèles, Coûts, Journal, Réglages. Sélecteur de projet en tête.

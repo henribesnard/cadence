@@ -28,11 +28,11 @@ from cadence.controles.regles import (
     controle_rapport,
     controle_secrets,
     controle_taille_du_diff,
-    dans_zone,
     est_manifeste,
     evaluer,
     titres_du_modele,
 )
+from cadence.domaine.perimetre import dans_zone
 
 N = "07"
 RAPPORT = "rapports/07-module.md"
@@ -386,3 +386,20 @@ def test_deux_rapports_un_seul_conforme_suffit() -> None:
     )
     assert NomControle.RAPPORT.value in seul.en_echec
     assert any("rapports/07-ancien.md" in m for m in seul.motifs)
+
+
+def test_un_test_d_un_fichier_autorise_ne_disparait_pas() -> None:
+    """DP-12 : remplacer un test d'un fichier autorisé par un autre n'est pas l'adapter."""
+    avant = ComptageTests(3, 0, frozenset({"tests.test_a::lister[1]", "tests.test_a::b", "t.c::d"}))
+    adapte = ComptageTests(
+        3, 0, frozenset({"tests.test_a::lister[2]", "tests.test_a::b", "t.c::d"})
+    )
+    remplace = ComptageTests(
+        4, 0, frozenset({"tests.test_a::lister[1]", "t.n::x", "t.n::y", "t.c::d"})
+    )
+    assert controle_nombre_de_tests(avant, adapte, ("tests/test_a.py",)).reussi
+    refus = controle_nombre_de_tests(avant, remplace, ("tests/test_a.py",))
+    assert not refus.reussi and "RG-08" in refus.motif
+    assert refus.details == ("disparu ou ignoré : tests.test_a::b",)
+    # Hors des fichiers autorisés, la règle reste celle du nombre.
+    assert controle_nombre_de_tests(avant, remplace).reussi

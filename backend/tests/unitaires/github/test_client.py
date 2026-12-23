@@ -31,7 +31,7 @@ from cadence.github.client import (
     rulesets,
     verdict_sur_dernier_commit_de_code,
 )
-from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee, TagRefuse
+from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee, PrRefusee, TagRefuse
 from cadence.github.journal import consigner_ligne
 
 B = "session/03-module"
@@ -769,3 +769,40 @@ async def test_ci_du_commit_livre_et_non_de_la_tete(banc: Banc) -> None:
     banc.serveur.poser_check(banc.serveur.pousser("main", {"src/a.py": "a"}), "tests", "failure")
     assert (await banc.depot.ci_commit(livre)).verte
     assert (await banc.depot.ci_main()).etat is EtatCI.ROUGE
+
+
+# --- PR ouverte par l'Orchestrateur (DP-6) --------------------------------------------------------
+
+
+async def test_pr_ouverte_une_seule_fois(banc: Banc) -> None:
+    banc.serveur.pousser("plan/v2", {"sessions/04-tri.md": "s"})
+    numero = await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps")
+    pr = banc.serveur.prs[numero]
+    assert (pr.titre, pr.corps, pr.brouillon) == ("[PLAN] v2", "Corps", True)
+    # Activité rejouée, ou PR ouverte entre-temps par l'agent.
+    assert await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps") == numero
+    assert len(banc.serveur.prs) == 1
+
+
+async def test_pr_refusee_dit_quelle_permission_verifier(banc: Banc) -> None:
+    banc.serveur.pousser("plan/v2", {"sessions/04-tri.md": "s"})
+    banc.serveur.refus_pr = (403, {"message": "Resource not accessible by integration"})
+    with pytest.raises(PrRefusee, match="Pull requests : Read and write"):
+        await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps")
+
+
+async def test_pr_refusee_par_un_422_n_accuse_pas_les_droits(banc: Banc) -> None:
+    banc.serveur.pousser("plan/v2", {"sessions/04-tri.md": "s"})
+    banc.serveur.refus_pr = (422, {"message": "Validation Failed"})
+    with pytest.raises(PrRefusee, match="apporte au moins un commit") as refus:
+        await banc.depot.ouvrir_pr("plan/v2", "[PLAN] v2", "Corps")
+    assert "permission" not in str(refus.value)
+
+
+async def test_fichiers_lus_a_une_reference(banc: Banc) -> None:
+    sha = banc.serveur.pousser("main", {"pyproject.toml": "a"})
+    banc.serveur.pousser("main", {"pyproject.toml": "b"})
+    assert await banc.depot.lire_fichiers(["pyproject.toml", "absent"], sha) == {
+        "pyproject.toml": "a"
+    }
+    assert await banc.depot.lire_fichiers(["pyproject.toml"]) == {"pyproject.toml": "b"}

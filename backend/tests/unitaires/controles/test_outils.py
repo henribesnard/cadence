@@ -5,7 +5,9 @@ des scripts tiennent leur place : on vérifie les arguments passés, la lecture 
 et le traitement des erreurs (absent, code inattendu, délai dépassé).
 """
 
+import asyncio
 import json
+import os
 import stat
 from pathlib import Path
 from typing import Any
@@ -278,3 +280,18 @@ async def test_osv_codes_de_sortie(tmp_path: Path, corps: str, message: str | No
         return
     with pytest.raises(OutilEnErreur, match=message):
         await analyser_dependances(manifestes, outils)
+
+
+async def test_outil_arrete_quand_l_activite_est_annulee(tmp_path: Path) -> None:
+    """R3 de la recette n° 5 de #42 : gitleaks ne finit pas seul après l'annulation."""
+    pid = tmp_path / "pid"
+    lent = script(tmp_path, "lent", f"echo $$ > {pid}\nexec sleep 60")
+    tache = asyncio.create_task(rechercher_secrets([("a.py", ((1, "x"),))], Outils(gitleaks=lent)))
+    async with asyncio.timeout(10):
+        while not (pid.exists() and pid.read_text().strip()):
+            await asyncio.sleep(0.01)
+    tache.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tache
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)

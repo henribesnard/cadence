@@ -19,10 +19,16 @@
 {% endif %}
 - Passe n° {{ numero_passe }}
 - Tests : lance-les dans ce conteneur avant de pousser. Le résultat de la CI d'un commit poussé se lit par l'API GitHub : `curl -s https://api.github.com/repos/{{ depot }}/commits/COMMIT/check-runs` (l'accès est posé pour toi). Les journaux des jobs et les artefacts de la CI sont sur un autre domaine, non joignable : n'essaie pas de les télécharger.
-- GitHub : le client `gh` n'est pas installé ; `git` et `curl` suffisent, et l'accès aux deux est posé pour toi (aucun jeton à chercher ni à écrire). Pour le vérifier : `curl -s -o /dev/null -w '%{http_code}\n' https://api.github.com/repos/{{ depot }}` rend `200`. N'utilise pas `https://api.github.com/user` : il rend `403` avec cet accès, même quand tout va bien.
+{% include "_github.md.j2" %}
 {% if zones %}
 - Fichiers que cette session peut modifier, en plus de son rapport (contrôle automatique, tout autre fichier fait rejeter la passe) : {% for z in zones %}`{{ z }}`{% if not loop.last %}, {% endif %}{% endfor %}
 
+{% endif %}
+{% if fichiers_autorises %}
+- Fichiers que le porteur a autorisés en plus, pour cette session seulement : {% for f in fichiers_autorises %}`{{ f }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+
+  Ils étaient hors du périmètre prévu par le plan. N'y change que ce que l'objectif de la session impose : un test s'y adapte au nouveau comportement en gardant son nom et tout ce qu'il vérifie d'autre ; il n'est ni supprimé, ni ignoré, ni affaibli (RG-08).
 {% endif %}
 {% if motifs_precedents %}
 

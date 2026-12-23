@@ -85,6 +85,7 @@ class ActivitesControles:
             analyse,
             self.parametres.plafond_diff,
             demande.alertes_ecartees,
+            demande.fichiers_autorises,
         )
         await self._enregistrer(demande, bilan)
         return bilan

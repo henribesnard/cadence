@@ -8,6 +8,7 @@ import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-
 import { GraphePlan } from "@/composants/metier/graphe-plan";
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { Button } from "@/composants/ui/button";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { useJalons, useSessions } from "@/donnees/requetes";
 import type { EtatSession, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
@@ -69,7 +70,9 @@ function ListePlan({
                     <span className="chiffres w-8 shrink-0 text-sm font-semibold text-muted-foreground">
                       {s.numero}
                     </span>
-                    <span className="min-w-0 flex-1 text-sm font-medium break-words">{s.nom}</span>
+                    <span className="min-w-0 flex-1 text-sm font-medium break-words">
+                      <TexteAgent>{s.nom}</TexteAgent>
+                    </span>
                     {critique.has(s.numero) ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
                         <Route aria-hidden="true" className="size-3.5" />

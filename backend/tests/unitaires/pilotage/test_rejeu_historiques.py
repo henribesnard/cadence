@@ -29,6 +29,11 @@ l'une prise pendant l'attente, l'autre fusionnée après une réponse tardive. `
 la même attente au-delà de `delai_alerte_fusion`, signalée puis relue (B4 de la recette n° 3 de
 #42), seule, après la réponse du porteur et après un abandon. `reprise_apres_reponse` : session
 menée à la fusion après « Faux positif vérifié ».
+
+`essai_livraison/` : code de `main` (`87ed176`) d'avant la correction « essai de livraison »
+(`aides.historiques_essai_livraison`) : questions du planificateur et session bloquée en attente
+d'une réponse, récapitulatif avec son lot en attente ou arrêté, livraison qui attend un essai ou
+un tag, itération et sa planification différentielle.
 """
 
 from pathlib import Path
@@ -78,6 +83,28 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("projet_termine/session_01.json", "session-01"),
         ("projet_termine/passe_01_1.json", "passe-01-1"),
         ("projet_termine/escalade_validation.json", "escalade-validation"),
+        ("essai_livraison/cloture_essai.json", "cloture-essai"),
+        ("essai_livraison/cloture_iteration.json", "cloture-iteration"),
+        ("essai_livraison/cloture_tag.json", "cloture-tag"),
+        ("essai_livraison/cloture_validee.json", "cloture-validee"),
+        (
+            "essai_livraison/escalade_planification_agent_bloque.json",
+            "escalade-planification-agent-bloque",
+        ),
+        ("essai_livraison/escalade_planification_question.json", "escalade-planification-question"),
+        ("essai_livraison/escalade_session.json", "escalade-session"),
+        ("essai_livraison/escalade_tag.json", "escalade-tag"),
+        ("essai_livraison/planification_agent_bloque.json", "planification-agent-bloque"),
+        ("essai_livraison/planification_differentielle.json", "planification-differentielle"),
+        ("essai_livraison/planification_question.json", "planification-question"),
+        ("essai_livraison/projet_session_bloquee.json", "projet-session-bloquee"),
+        ("essai_livraison/projet_termine.json", "projet-termine"),
+        ("essai_livraison/recapitulatif_arrete.json", "recapitulatif-arrete"),
+        ("essai_livraison/recapitulatif_cloture.json", "recapitulatif-cloture"),
+        ("essai_livraison/recapitulatif_cloture_arrete.json", "recapitulatif-cloture-arrete"),
+        ("essai_livraison/recapitulatif_en_attente.json", "recapitulatif-en-attente"),
+        ("essai_livraison/session_bloquee.json", "session-bloquee"),
+        ("essai_livraison/session_reprise.json", "session-reprise"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

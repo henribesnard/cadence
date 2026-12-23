@@ -13,6 +13,7 @@ from cadence.domaine.cloture import (
     OPTIONS_RECETTE_EN_ECHEC,
     OPTIONS_VALIDATION_LIVRAISON,
     options_tag,
+    validation_commentee,
 )
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Cloture, Escalade, Plan, Projet, Session
@@ -219,3 +220,30 @@ async def test_projet_dit_ce_que_la_livraison_attend(
             .values(etat="TAG_A_CHOISIR", rapport={"recette": {"verdict": "REFUSEE"}})
         )
     assert await lu() == (True, True)
+
+
+async def test_commentaire_joint_a_la_validation_explique_puis_oublie(
+    admin: httpx.AsyncClient, fabrique: Fabrique, projet_id: uuid.UUID
+) -> None:
+    """R1 (S-29) : dit là où le porteur répond, visible sur le projet, et retiré avec sa cause."""
+    escalade = await ouvrir(fabrique, projet_id, "EN_ESSAI", OPTIONS_VALIDATION_LIVRAISON)
+    chemin = f"/escalades/{escalade}/reponse"
+    seule = await admin.post(chemin, json={"choix": "A"})
+    assert seule.json()["suite"] is None
+    assert (await admin.post(chemin, json={"choix": "B", "commentaire": "Tri"})).json()[
+        "suite"
+    ] is None
+    commentee = await admin.post(chemin, json={"choix": "A", "commentaire": "Merci"})
+    suite = commentee.json()["suite"]
+    assert suite == validation_commentee("Merci")
+
+    # Ce que `ClotureWorkflow` enregistre alors.
+    async with fabrique() as bd, bd.begin():
+        cloture = (await bd.scalars(select(Cloture).where(Cloture.projet_id == projet_id))).one()
+        cloture.message = suite
+    assert (await admin.get(f"/projets/{projet_id}")).json()["cloture_message"] == suite
+    racine = f"/projets/{projet_id}/cloture"
+    retour = {"nature": "AMELIORATION", "titre": "Merci"}
+    cree = (await admin.post(f"{racine}/retours", json=retour)).json()
+    await admin.delete(f"{racine}/retours/{cree['id']}")
+    assert (await admin.get(racine)).json()["courante"]["message"] is None

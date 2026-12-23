@@ -12,6 +12,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import type { Agent, Passe, TypePasse } from "@/donnees/types";
 import {
@@ -172,14 +173,18 @@ export function CartePasse({
         </div>
       </dl>
       {passe.motif_echec ? (
-        <p className="mt-2 text-xs text-etat-critique-texte">{passe.motif_echec}</p>
+        <p className="mt-2 text-xs break-words text-etat-critique-texte">
+          <TexteAgent>{passe.motif_echec}</TexteAgent>
+        </p>
       ) : null}
       {motifs.length > 0 ? (
         <div className="mt-2 text-xs text-etat-alerte-texte">
           <p className="font-medium">Rejetée par les vérifications de fin de passe :</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 break-words">
             {motifs.map((m) => (
-              <li key={m}>{m}</li>
+              <li key={m}>
+                <TexteAgent>{m}</TexteAgent>
+              </li>
             ))}
           </ul>
         </div>

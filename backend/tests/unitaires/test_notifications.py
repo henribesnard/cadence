@@ -156,6 +156,12 @@ def test_courriel_d_escalade_en_francais_avec_lien_direct() -> None:
         assert attendu in corps
 
 
+def test_code_en_ligne_lisible_en_texte_brut() -> None:
+    sujet, corps = rendre_escalade(_fiche("Voir `tests/test_a.py` et `make verifier`."))
+    assert "`" not in sujet + corps
+    assert "Voir « tests/test_a.py » et « make verifier »." in corps
+
+
 def test_relances_et_derniere_relance() -> None:
     _, premiere = rendre_relance(_fiche(), 1, 2, timedelta(hours=24), "le 11/12/2026", ())
     assert "Relance n° 1 : cette question attend votre réponse depuis 24 h." in premiere

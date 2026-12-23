@@ -18,13 +18,16 @@ from temporalio.exceptions import ApplicationError
 
 from cadence.domaine.cloture import (
     ETATS_OUVERTS,
+    FICHIERS_DE_VERSION,
     MOTIF_AUCUN_RETOUR,
+    RETOURS_RETIRES,
     EtatCloture,
     NatureRetour,
     OrigineRetour,
     Retour,
     SessionLivree,
     completer_guide,
+    ecart_de_version,
     fichier_retours,
     motif_non_ouvrable,
     proposer_tag,
@@ -32,12 +35,14 @@ from cadence.domaine.cloture import (
     refus_du_nom,
     rendre_retours,
     retour_du_defaut,
+    version_declaree,
 )
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.plan import PlanInvalide, SessionPlan
 from cadence.github.depot import Depot
 from cadence.github.faits import EtatCI, TagRefuse
 from cadence.github.journal import Verrou
+from cadence.github.webhooks import MESSAGE_RETRAIT
 from cadence.notifications.masquage import masquer
 from cadence.persistance.fichiers_plan import lire_plan_fichiers
 from cadence.persistance.modeles import (
@@ -99,6 +104,10 @@ def retour_du_domaine(ligne: LigneRetour) -> Retour:
     )
 
 
+def _marque_retours(numero: int) -> str:
+    return f"<!-- cadence:retours-{numero:02d} -->"
+
+
 def destination_retours(
     chemin_spec: str, numero: int, contenu: str
 ) -> tuple[str, Callable[[str | None], str]]:
@@ -106,7 +115,7 @@ def destination_retours(
     un seul fichier, une section à la fin de ce fichier (remplacée si elle y est déjà)."""
     if not chemin_spec.endswith(".md"):
         return f"{chemin_spec.strip('/')}/{fichier_retours(numero)}", lambda _avant: contenu
-    marque = f"<!-- cadence:retours-{numero:02d} -->"
+    marque = _marque_retours(numero)
 
     def completer(avant: str | None) -> str:
         debut = (avant or "").split(marque, 1)[0].rstrip()
@@ -273,6 +282,7 @@ class ActivitesCloture:
                 bd.add(cloture)
                 projet.etat = ETAT_PROJET[EtatCloture.RECETTE_FINALE]
                 await bd.flush()
+                await self._reprendre_brouillons(bd, ref, precedente)
                 await self._evenement(
                     bd, ref, "cloture.ouverte", {"livraison": cloture.numero, "commit": tete}
                 )
@@ -328,6 +338,25 @@ class ActivitesCloture:
             ancienne.etat = nouvel_etat.value
             ancienne.escalade_id = None
             ancienne.terminee_le = ref.horodatage
+
+    @staticmethod
+    async def _reprendre_brouillons(
+        bd: AsyncSession, ref: RefCloture, precedente: Cloture | None
+    ) -> None:
+        """Repartir du code actuel n'efface pas ce que le porteur a écrit : ses retours pas
+        encore envoyés passent à la nouvelle livraison (R4 de la recette S-29). Ceux de la
+        vérification finale non : elle recommence. Le guide change, le point n'a plus de sens."""
+        if precedente is None or precedente.etat != EtatCloture.REMPLACEE.value:
+            return
+        await bd.execute(
+            update(LigneRetour)
+            .where(
+                LigneRetour.cloture_id == precedente.id,
+                LigneRetour.origine == OrigineRetour.PORTEUR.value,
+                LigneRetour.envoye_le.is_(None),
+            )
+            .values(cloture_id=ref.cloture_id, point=None)
+        )
 
     @staticmethod
     async def _retours_traites(
@@ -386,9 +415,19 @@ class ActivitesCloture:
             sessions = await self._sessions(bd, ref.organisation_id, ref.projet_id)
             guide = completer_guide(bilan.guide, self._livrees(sessions, lues))
             cloture.guide = [self._point_json(p) for p in guide]
-            cloture.rapport = await self._rapport(bd, cloture, sessions, lues, demande)
+            declaree = version_declaree(
+                await depot.lire_fichiers(FICHIERS_DE_VERSION, cloture.commit_sha)
+            )
             traites = await self._retours_traites(bd, projet, cloture)
-            cloture.tag_propose = proposer_tag(tags, [NatureRetour(r.nature) for r in traites])
+            cloture.tag_propose = proposer_tag(
+                tags, [NatureRetour(r.nature) for r in traites], declaree
+            )
+            cloture.rapport = await self._rapport(bd, cloture, sessions, lues, demande)
+            if declaree is not None:
+                cloture.rapport["version_declaree"] = {
+                    "version": str(declaree.version),
+                    "fichier": declaree.fichier,
+                }
             deja = await bd.scalar(
                 select(func.count())
                 .select_from(LigneRetour)
@@ -425,7 +464,9 @@ class ActivitesCloture:
                 },
             )
             return RapportEtabli(
-                cloture.tag_propose, tuple(self._masquer(d.titre) for d in bilan.defauts)
+                cloture.tag_propose,
+                tuple(self._masquer(d.titre) for d in bilan.defauts),
+                ecart_de_version(cloture.tag_propose, declaree),
             )
 
     def _point_json(self, point: Any) -> dict[str, Any]:
@@ -648,6 +689,11 @@ class ActivitesCloture:
     @activity.defn(name="changer_etat_cloture")
     async def changer_etat_cloture(self, changement: ChangementCloture) -> None:
         ref, etat = changement.ref, changement.etat
+        retires = (
+            await self._retirer_retours(ref)
+            if etat in (EtatCloture.CLOTUREE, EtatCloture.REMPLACEE)
+            else None
+        )
         async with self.fabrique() as bd, bd.begin():
             cloture = await self._cloture(bd, ref, verrou=True)
             if cloture.etat not in ETATS_OUVERTS and cloture.etat != etat.value:
@@ -683,9 +729,36 @@ class ActivitesCloture:
                     "etat": etat.value,
                     "tag": cloture.tag,
                     "message": changement.message,
+                    **({"retours_retires": retires} if retires is not None else {}),
                 },
                 changement.acteur,
             )
+
+    async def _retirer_retours(self, ref: RefCloture) -> str | None:
+        """Retours envoyés, puis rendus parce que leur plan n'a pas été retenu : le fichier de
+        la spécification ne doit pas survivre à la livraison (R2 de la recette S-29). Rend le
+        fichier retiré.
+
+        Rejouée, elle ne crée pas de second commit. Le webhook reconnaît ce commit et ne lance
+        pas de planification (`github.webhooks.MESSAGE_RETRAIT`)."""
+        async with self.fabrique() as bd:
+            cloture = await self._cloture(bd, ref)
+            derniere = await self._derniere_specification(bd, ref)
+            if derniere is None or await self._envoyes(bd, cloture):
+                return None
+        chemin, _ = destination_retours(derniere.chemin, cloture.numero, "")
+        depot = self.depots(ref.depot)
+        marque = _marque_retours(cloture.numero)
+        fichier_unique = chemin == derniere.chemin
+        lu = (await depot.lire_fichiers([chemin])).get(chemin)
+        if lu is None or (fichier_unique and marque not in lu):
+            return None
+        contenu = f"{lu.split(marque, 1)[0].rstrip()}\n" if fichier_unique else RETOURS_RETIRES
+        async with self.verrou.tenir(ref.projet_id):
+            await depot.modifier_sur_main(
+                chemin, lambda _avant: contenu, f"{MESSAGE_RETRAIT} {chemin}"
+            )
+        return chemin
 
     @activity.defn(name="refus_validation")
     async def refus_validation(self, ref: RefCloture) -> str | None:
@@ -707,6 +780,11 @@ class ActivitesCloture:
             cloture = await self._cloture(bd, ref, verrou=True)
             if await bd.get(LigneRetour, ref.evenement_id) is not None:
                 return
+            if any(
+                r.origine == OrigineRetour.PORTEUR.value and r.description == texte
+                for r in await self._brouillons(bd, cloture)
+            ):
+                return  # même réponse répétée : le retour existe déjà
             bd.add(
                 LigneRetour(
                     id=ref.evenement_id,

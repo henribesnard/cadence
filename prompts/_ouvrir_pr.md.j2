@@ -1,0 +1,11 @@
+{#- Ouverture d'une pull request sans `gh` (D-P5-5, DP-6). `titre`, `depot` et `branche` viennent du
+    gabarit appelant. -#}
+Écris le titre `{{ titre }}` dans `/tmp/pr-titre.txt` et le corps en Markdown dans `/tmp/pr.md`, puis :
+
+   ```sh
+   # Une pull request déjà ouverte sur la branche ? La liste n'est pas vide : mets-la à jour, ne la recrée pas.
+   curl -s "https://api.github.com/repos/{{ depot }}/pulls?state=open&head={{ depot.split('/')[0] }}:{{ branche }}"
+   # Sinon, ouvre-la (réponse attendue : 201, avec `number` et `html_url`).
+   python3 -c 'import json; print(json.dumps({"title": open("/tmp/pr-titre.txt").read().strip(), "head": "{{ branche }}", "base": "main", "draft": True, "body": open("/tmp/pr.md").read()}))' > /tmp/pr.json
+   curl -s -w '\n%{http_code}\n' -X POST -H 'Accept: application/vnd.github+json' --data @/tmp/pr.json https://api.github.com/repos/{{ depot }}/pulls
+   ```
