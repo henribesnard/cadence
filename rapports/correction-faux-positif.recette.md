@@ -307,3 +307,163 @@ Les trois échecs sont au même endroit : attente de la fin du projet, 60 s dép
 Correction de B2 et B3 (et M1 ou sa justification) sur la même branche, par un autre agent :
 
 > Récupère la branche de la PR #42 (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après la recette n° 2 de `rapports/correction-faux-positif.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+## Recette n° 3
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 3 |
+| PR | #42 |
+| Commit recetté | `aec7ad3` (dernier commit de la PR au moment de la recette) |
+| Date | 2026-12-23 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker, PostgreSQL et Temporal du compose de développement) |
+| Secrets utilisés | aucun ; variables `CADENCE_TEST_*` retirées de l'environnement des commandes |
+| Agent de recette | Session distincte du développement et des corrections : oui |
+| Durée approximative | 40 min |
+| **Verdict** | `REFUSÉE` |
+
+### État à la fin de la session
+
+B2, B3 et M1, tels que décrits par la recette n° 2, sont corrigés, et le test de budget est stable. La recette reste **REFUSÉE** pour deux défauts nouveaux, tous deux reproduits et absents de `main` :
+
+- **B4 (bloquant)** : une session démarrée avec le code de `main` peut rester figée pour toujours après la mise à jour. Ni la réponse du porteur ni l'abandon n'ont plus d'effet.
+- **B5 (majeur)** : un secret déclaré « Secret réel » arrive sur `main` si la même valeur avait été écartée ailleurs sur une ligne écrite autrement.
+
+### Commandes rejouées
+
+gitleaks 8.30.1, osv-scanner 2.7.1, promtool 3.13.7 (sommes de contrôle vérifiées) et uv 0.13.13 : les versions de la CI. Copies de travail séparées pour `aec7ad3` et `main`.
+
+| Commande (depuis `backend/`) | Résultat |
+| --- | --- |
+| `uv sync --frozen`, `make infra-up`, `make migrer` | réussis |
+| `ruff check`, `ruff format --check`, `lint-imports`, `mypy` | propres (296 fichiers typés) |
+| `pytest tests/unitaires` | 1 560 réussis |
+| `pytest tests/integration/pilotage` | 167 réussis |
+| `pytest` API, contrôles et base | 152 réussis, 1 échec : `test_transition_recue_en_moins_d_une_seconde`, test de délai, avec trois autres lots en parallèle ; relancé seul, 3 réussites sur 3 |
+| `pytest` bac à sable, CLI d'abonnement, moteur neutre | 34 réussis (les 10 essais des CLI relancés une fois leur image construite selon `docs/DEVELOPPEMENT.md`) |
+| `pytest tests/bout_en_bout` | 9 réussis |
+| CI de la PR sur `aec7ad3` | 8/8 verts |
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | #40 et #41 |
+| Périmètre respecté | ✅ | |
+| CI verte, tests rejoués | ✅ | voir ci-dessus |
+| Aucun test désactivé | ✅ | aucun `skip` ni `xfail` ajouté |
+| Aucun secret | ✅ | gitleaks sur les 6 commits ; historiques d'essai décodés : aucun jeton |
+| Aucune donnée réelle, aucun document de licence non confirmée | ✅ | |
+| Éléments « non vérifié » listés | ✅ | |
+| Journal de `ROADMAP.md` complet ; la PR ne modifie ni `ROADMAP.md` ni `README.md` | ✅ | |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| `organisation_id` sur toute nouvelle table ; écrans conformes | sans objet | ni table ni écran |
+| Ne pas réinventer | ✅ | règles propres au métier ; attentes et versions portées par Temporal |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Fusion après un seul « Faux positif vérifié » | oui | ✅ | test de la PR |
+| 2 | Contournements | oui | ❌ | **B5** ; M1 et les autres essais de portée conformes |
+| 3 | Vulnérabilités | oui | ✅ | tests de la PR et osv-scanner réel dans la suite ; essais de la recette n° 2 non refaits (règle inchangée) |
+| 4 | Aucune valeur de secret | oui | ✅ | test existant (journal, escalades, courriels) et historiques du dépôt décodés |
+| 5 | Rejeu d'historiques de `main`, alerte en attente comprise | oui | ❌ | **B4** |
+| 6 | Suite, bout en bout et CI ; aucun test affaibli | oui | ✅ | voir « Commandes rejouées » et « Essai modifié » |
+
+### Défauts
+
+| # | Gravité | Description |
+| --- | --- | --- |
+| B4 | **bloquant** | Une session de `main` en attente de fusion signalée, alerte ouverte, ne se rejoue pas : elle est figée |
+| B5 | **majeur** | « Secret réel » ne vaut pas pour la même valeur écrite sur une ligne différente : le secret est fusionné |
+
+#### B4 : session figée après la mise à jour
+
+**Reproduction** (vrai serveur Temporal, worker de `main` arrêté puis remplacé par celui de la PR) :
+
+1. Avec le code de `main`, la passe 1 pousse un secret : l'alerte A1 s'ouvre. Une autre réponse fait reprendre la session et la ligne est retirée.
+2. La recette valide, mais la CI passe au rouge : la session attend en `A_FUSIONNER`. L'attente dépasse `delai_alerte_fusion` (1 h par défaut) : elle est signalée au porteur, puis les conditions sont relues au moins une fois.
+3. Le worker de la PR prend la suite. La CI repasse au vert et le porteur répond « Secret réel » à A1.
+
+**Attendu.** La session est fusionnée. C'est ce qu'on obtient si le worker de `main` reprend la même situation.
+
+**Obtenu.** `Nondeterminism error: No command scheduled for event … TimerStarted`, à chaque tentative. La session reste `A_FUSIONNER`, l'escalade est `REPONDUE` et rien n'indique la panne au porteur. Un abandon envoyé ensuite est sans effet. Revenir au code de `main` débloque la session (abandon alors appliqué).
+
+**Cause.** Dans `SessionWorkflow._traiter`, le rappel de fusion n'est plus lancé quand `_attente_signalee` est vrai et qu'une alerte est sans réponse. Une minuterie est une commande : l'ancien code l'avait lancée. Cette condition n'est pas sous `workflow.patched`, contrairement à ce qu'annoncent le rapport de développement et l'ADR 0013 § 8.
+
+**Pourquoi les essais ne l'ont pas vu.** `session_01_fusion_en_attente.json` s'arrête à la première lecture des conditions, avant le signalement.
+
+**Portée.** Il faut une alerte sans réponse et une fusion retenue plus d'une heure par une autre cause, au moment de la mise à jour. C'est rare, mais un projet réel tourne avec le code de `main`, et la session n'a alors plus d'issue.
+
+**Historiques rejoués.** 18 historiques neufs de `main` (9 sessions et leurs projets) : 16 sans écart. Les deux écarts sont ceux de ce cas, y compris quand la réponse a été donnée avant la mise à jour.
+
+**Piste.** Ne supprimer la minuterie que sous `workflow.patched`, demandé quand la règle change la suite et numéroté par occurrence comme les autres ; ou toujours la lancer. Ajouter un historique pris après le signalement et une relecture.
+
+#### B5 : la même valeur, sur une ligne différente
+
+**Reproduction** (vrai gitleaks, agent simulé, une seule alerte ouverte à la fois) :
+
+1. La passe 1 pousse `JETON = "<jeton factice>"` dans `a.py`. Le porteur répond « Faux positif vérifié ».
+2. La passe 2 ajoute la **même valeur** dans `b.py`, sous un autre nom de variable, ou simplement indentée. Une alerte nomme `b.py`. Le porteur répond « Secret réel ».
+3. L'agent retire la ligne de `b.py`.
+
+| Ligne de `b.py` | Obtenu | Conforme |
+| --- | --- | --- |
+| identique à celle de `a.py` | session bloquée, `a.py` alerte de nouveau | ✅ |
+| même ligne, indentée | session `FUSIONNEE`, le jeton de `a.py` est sur `main` | ❌ |
+| autre nom de variable, même jeton | session `FUSIONNEE`, le jeton de `a.py` est sur `main` | ❌ |
+
+**Attendu.** « Secret réel » l'emporte pour le même secret et ses copies ; aucun secret déclaré réel n'arrive sur `main`.
+
+**Cause.** L'objet d'une alerte est le condensat du texte de la **ligne**, pas de la valeur. Deux lignes différentes qui portent le même secret sont deux objets sans lien.
+
+**Pourquoi c'est majeur.** Le résultat est celui de B3, sans course ni double escalade. La question posée à l'étape 2 cite `a.py` comme déjà écarté, sans dire qu'il s'agit de la même valeur : le porteur ne peut pas le savoir. L'ADR 0013 § 8 promet l'effet sur « le secret et ses copies dans tous les fichiers » et ne cite pas cette limite. Sur `main`, `a.py` alerterait encore.
+
+**Piste.** Rapprocher les alertes par la valeur trouvée : condensat à clé de la valeur, calculé là où gitleaks est lancé, sans jamais l'écrire en clair. À défaut, « Secret réel » peut annuler tous les écarts de secrets de la session : le porteur les juge de nouveau, sachant ce qu'il vient de confirmer. Garder l'identité par ligne pour l'écart lui-même. Ajouter un test avec deux lignes différentes.
+
+### Points d'attention demandés
+
+| Point | Constat |
+| --- | --- |
+| B3, deux ordres, réponse tardive | ✅ pour une ligne identique (tests de la PR, code relu) ; ❌ pour une ligne différente : **B5** |
+| B2, alerte sans réponse | ✅ ouverte, visible, fusion retenue, cause écrite dans l'escalade d'attente. Répondre à cette escalade-là ne débloque pas la fusion, l'alerte reste ouverte. Abandon : session `ABANDONNEE`, alerte close avec son motif |
+| Aucune session bloquée sans issue | ✅ pour une session démarrée avec la PR ; ❌ à la mise à jour : **B4** |
+| M1 | ✅ copie au-dessous, au-dessus, dans un autre fichier : alerte ; ligne décalée de 30 lignes : pas d'alerte |
+| Reprise réelle, session bloquée sur l'alerte | ✅ l'alerte revient une fois, comme annoncé, puis la session est fusionnée |
+
+**Essai modifié.** `test_une_autre_reponse_n_ecarte_pas_l_alerte` répondait « Secret réel » puis « Faux positif vérifié » et attendait la fusion : B3 l'interdit. La nouvelle version vérifie la même question répétée, l'option retirée et une fusion seulement après le retrait de la ligne. Rien d'autre n'est affaibli.
+
+**Limites de l'ADR 0013 § 8.**
+
+| Limite | Avis |
+| --- | --- |
+| Copie identique restante après suppression de l'original écarté | Acceptable et claire : même texte, même fichier, une seule occurrence comme lors du jugement |
+| « Secret réel » choisi par erreur ne s'annule pas | Acceptable : va dans le sens de la prudence |
+| Réponse reçue pendant l'appel de fusion | Acceptable, mais incomplète : voir R1 |
+| Alerte de l'ancien code qui revient une fois | Acceptable, constatée |
+
+### `test_escalade_budget_suspend_les_lancements`
+
+150 exécutions, 6 processus en parallèle sur 4 cœurs, avec le bout en bout et d'autres essais en même temps : **150 réussites, 0 échec**. Seul le saut de temps simulé passe de 12 h à 15 h ; assertions et délais sont inchangés.
+
+### Réserves (non bloquantes)
+
+- R1 : l'activité de fusion est relancée sans limite de durée (`RELANCES`). Si GitHub est indisponible, la fenêtre où « Secret réel » arrive trop tard peut durer autant que la panne, et rien ne dit au porteur que sa réponse n'a pas été appliquée. Lu dans le code, non reproduit. Le dire dans l'ADR et, si possible, dans le journal.
+- R2 : « Faux positif vérifié » répondu pendant une passe déjà lancée n'atteint pas ses contrôles : la même question est reposée une fois. Lu dans le code et prévu par un test de la PR. À écrire dans l'ADR.
+
+### Écarts par rapport au prompt de session
+
+- Parcours Playwright et tests de l'interface non rejoués en local : la PR ne touche pas `web/` et les jobs de CI sont verts.
+- Pour produire les historiques de `main`, l'agent simulé de la PR (`adaptateurs/simule.py`, comportement `SECRET_RETIRE`) a été posé sur la copie de `main`. Aucun code de workflow n'a été changé.
+
+### Non vérifié / hypothèses
+
+- B4 n'a pas été cherché sur le projet réel du porteur.
+
+### Prochaine étape
+
+Tant que la PR n'est pas corrigée, garder le code de `main` sur le poste du porteur. Correction de B4 et B5 sur la même branche, par un autre agent :
+
+> Récupère la branche de la PR #42 (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après la recette n° 3 de `rapports/correction-faux-positif.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
