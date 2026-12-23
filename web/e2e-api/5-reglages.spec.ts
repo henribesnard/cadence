@@ -91,6 +91,13 @@ test("une clé saisie n'est jamais réaffichée : ajout, test, remplacement, ré
   await expect(champ).toHaveAttribute("type", "password");
   await expect(champ).toHaveAttribute("autocomplete", "off");
   await champ.fill(CLE_VALIDE);
+  // P2-9 : l'origine est demandée ; une clé d'abonnement (Vibe) est refusée comme clé d'API.
+  await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await expect(dialogue).toContainText("Indiquez d'où vient cette clé.");
+  await dialogue.getByText("Outil d'abonnement (Vibe, Claude Code)").click();
+  await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await expect(dialogue).toContainText("ne s'utilise que dans l'outil officiel");
+  await dialogue.getByText("Console d'API (ex. Mistral Studio)").click();
   await capturer(page, "13-reglages-ajout-acces", false);
   await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
   await expect(dialogue).toBeHidden();
@@ -110,6 +117,7 @@ test("une clé saisie n'est jamais réaffichée : ajout, test, remplacement, ré
   // Remplacement par une clé que le fournisseur refuse.
   await gerer(page, "mistral-e2e", "Remplacer la clé");
   await page.getByRole("dialog").getByLabel("Clé ou jeton").fill(CLE_REFUSEE);
+  await page.getByRole("dialog").getByText("Console d'API (ex. Mistral Studio)").click();
   await page.getByRole("dialog").getByRole("button", { name: "Enregistrer et tester" }).click();
   await expect(ligne).toContainText("Clé refusée");
   await expect(page.getByRole("alert").filter({ hasText: "remplacez-la" })).toBeVisible();
@@ -192,7 +200,8 @@ test("budgets sans plafond : la vue d'ensemble n'annonce aucune suspension", asy
   await expect(budget).toContainText("Aucun plafond fixé : ce budget ne suspend aucun lancement.");
   await expect(budget).not.toContainText("Budget atteint");
   await expect(budget).not.toContainText("sur 0");
-  await expect(budget.getByRole("meter")).toHaveCount(0);
+  // Les jauges des accès (session 30) gardent leurs propres limites.
+  await expect(budget.getByRole("meter", { name: /Total du projet|Ce mois-ci/ })).toHaveCount(0);
   await sansDebordement(page);
   await capturer(page, "vue-ensemble-sans-plafond");
 
@@ -310,6 +319,7 @@ test("390 px : réglages lisibles et ajout d'un accès au téléphone", async ({
   await dialogue.getByLabel("Clé ou jeton").fill("jeton-e2e-abonnement-123456");
   await sansDebordement(page);
   await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
-  await expect(ligneAcces(page, "vibe-e2e")).toContainText("Sans test possible");
+  // Session 30 : un abonnement se teste à la demande du porteur, plus jamais « sans test ».
+  await expect(ligneAcces(page, "vibe-e2e")).toContainText("Non testé");
   await sansDebordement(page);
 });

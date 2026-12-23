@@ -3,7 +3,7 @@
 #
 # Lance Claude Code CLI 2.1.346, non modifiée, en mode non interactif (options documentées,
 # « Run Claude Code programmatically » et « CLI reference ») :
-#   claude -p --output-format json --permission-mode bypassPermissions
+#   claude -p --output-format stream-json --verbose --permission-mode bypassPermissions
 #          [--max-turns …] [--model …] < ordre
 # CLAUDE_CODE_OAUTH_TOKEN ne contient qu'une valeur factice : le proxy pose le vrai jeton.
 #
@@ -11,23 +11,30 @@
 # vers lui est créé dans le conteneur seulement (exclu de git, jamais commité).
 #
 # Sortie relue par l'adaptateur : `cadence:debut-agent`, la sortie d'erreur de Claude Code,
-# `cadence:fin-agent <code>`, puis `cadence:sortie <base64>` (objet JSON `result`).
+# `cadence:fin-agent <code>`, puis `cadence:sortie <base64>` (objet `result` et
+# consommation du forfait publiée, un objet JSON par ligne ; session 30).
 set -eu
 . /usr/local/lib/cadence/cadence-preparer-depot
 
-if [ -f AGENTS.md ] && [ ! -e CLAUDE.md ]; then
+if [ "${CADENCE_ESSAI:-}" != 1 ] && [ -f AGENTS.md ] && [ ! -e CLAUDE.md ]; then
     ln -s AGENTS.md CLAUDE.md
     echo "CLAUDE.md" >> .git/info/exclude
 fi
 
-set -- -p --output-format json --permission-mode bypassPermissions
+set -- -p --output-format stream-json --verbose --permission-mode bypassPermissions
 if [ -n "${CADENCE_TOURS_MAX:-}" ]; then set -- "$@" --max-turns "$CADENCE_TOURS_MAX"; fi
 if [ -n "${CADENCE_MODELE:-}" ]; then set -- "$@" --model "$CADENCE_MODELE"; fi
 
 echo "cadence:debut-agent"
 code=0
+# Tube nommé : le flux est filtré au fil de l'eau et le code de sortie reste celui de la CLI.
+mkfifo /tmp/cadence/flux
+python3 /usr/local/lib/cadence/evenements-utiles.py \
+    < /tmp/cadence/flux > /tmp/cadence/resultat.jsonl &
+filtre=$!
 timeout --kill-after=30 "${CADENCE_DUREE_CLI_S:-10500}" claude "$@" \
-    < /tmp/cadence/tache.md > /tmp/cadence/resultat.json || code=$?
+    < /tmp/cadence/tache.md > /tmp/cadence/flux || code=$?
+wait "$filtre" || true
 echo "cadence:fin-agent $code"
-cadence_recopier "cadence:sortie" /tmp/cadence/resultat.json
+cadence_recopier "cadence:sortie" /tmp/cadence/resultat.jsonl
 exit "$code"

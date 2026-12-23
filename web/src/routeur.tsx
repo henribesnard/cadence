@@ -8,7 +8,6 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 
 import { Coquille } from "@/coquille/coquille";
 import { EcranAgents } from "@/ecrans/agents";
@@ -27,7 +26,6 @@ import { EcranReglages } from "@/ecrans/reglages";
 import { EcranSessions } from "@/ecrans/sessions";
 import { EcranVueEnsemble } from "@/ecrans/vue-ensemble";
 import { EcranConnexion, EcranSecondFacteur } from "@/ecrans/connexion";
-import { EcranNonBranche } from "@/ecrans/non-branche";
 import { EcranAttenteRoute, EcranErreurRoute } from "@/ecrans/erreur-route";
 import { SurveillanceServeur } from "@/coquille/etat-serveur";
 import { estInjoignable } from "@/donnees/erreurs";
@@ -63,17 +61,6 @@ const validerRechercheSession = (s: Record<string, unknown>): RechercheSession =
     ? { session: String(valeur).padStart(2, "0") }
     : {};
 };
-
-/**
- * Écran pas encore relié à l'API (agents, coûts, réglages) : la maquette en mode fictif ; un
- * écran d'attente quand l'interface est branchée sur l'API, plutôt que des données fictives.
- */
-function brancheA(Ecran: () => ReactNode, titre: string): () => ReactNode {
-  if (!MODE_API) return Ecran;
-  return function EcranEnAttente() {
-    return <EcranNonBranche titre={titre} />;
-  };
-}
 
 /** Garde des routes (mode API) : connexion GitHub puis second facteur exigés. */
 async function exigerConnexion({ location }: { location: ParsedLocation }) {
@@ -215,7 +202,7 @@ const agents = createRoute({
 const couts = createRoute({
   getParentRoute: () => application,
   path: "/couts",
-  component: brancheA(EcranCouts, "Coûts"),
+  component: EcranCouts,
   staticData: { titre: "Coûts" },
 });
 

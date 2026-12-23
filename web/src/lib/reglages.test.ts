@@ -65,6 +65,7 @@ describe("accès", () => {
     type: "CLE_API",
     modeles: ["devstral-medium"],
     plafond_mensuel_eur: 50,
+    origine_cle: "CONSOLE" as const,
     valeur: "sk-fictive-123456",
   };
 
@@ -73,6 +74,10 @@ describe("accès", () => {
   });
 
   it("dit quoi corriger, champ par champ, sans répéter la clé", () => {
+    // P2-9 : l'origine d'une clé d'API est déclarée ; une clé d'abonnement est refusée.
+    expect(erreursAcces({ ...saisie, origine_cle: null }).origine_cle).toMatch(/d'où vient/);
+    expect(erreursAcces({ ...saisie, origine_cle: "OUTIL" }).origine_cle).toMatch(/outil officiel/);
+    expect(erreursAcces({ ...saisie, type: "ABONNEMENT", origine_cle: null })).toEqual({});
     const erreurs = erreursAcces({
       ...saisie,
       nom: "Mistral Studio",

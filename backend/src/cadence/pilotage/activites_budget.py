@@ -10,8 +10,8 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 `ProjetWorkflow` du même projet ne réescalade pas un seuil déjà signalé.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
@@ -23,6 +23,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from cadence.domaine.budgets import (
+    CENT,
     Acces,
     BesoinPasse,
     BudgetInvalide,
@@ -30,16 +31,21 @@ from cadence.domaine.budgets import (
     Depense,
     Enveloppe,
     Estimation,
+    Etalon,
     Fenetre,
     GrilleTarifaire,
     LimiteQuota,
+    ModeQuota,
     PlafondsProjet,
+    ReleveForfait,
     SignalementQuota,
     TexteEscaladeBudget,
     TypeAcces,
+    arrets,
     enveloppes,
     estimer,
     marges_insuffisantes,
+    prochaine_reprise,
     seuils_franchis,
     texte_escalade,
     texte_marge,
@@ -50,12 +56,14 @@ from cadence.domaine.etats.modele import TypePasse
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
+from cadence.persistance.modeles import ReleveForfait as ReleveBd
 from cadence.pilotage.types import (
     AlerteBudget,
     ChoixModele,
     DemandeSelection,
     EtatBudget,
     LectureBudget,
+    MouvementAcces,
     Prevision,
 )
 
@@ -63,6 +71,10 @@ EVENEMENT_SEUIL_FRANCHI = "budget.seuil_franchi"
 EVENEMENT_SEUIL_RETABLI = "budget.seuil_retabli"
 EVENEMENT_QUOTA_EPUISE = "acces.quota_epuise"
 """Quota d'un abonnement épuisé, signalé par la CLI d'une passe (session 20)."""
+EVENEMENT_ACCES_ARRETE = "acces.arrete"
+"""Seuil d'arrêt atteint ou quota épuisé : l'accès ne lance plus rien (session 30)."""
+EVENEMENT_ACCES_REPRIS = "acces.repris"
+"""L'accès arrêté peut de nouveau lancer des passes (session 30)."""
 
 
 FENETRE_SIGNALEMENTS = timedelta(days=45)
@@ -75,6 +87,12 @@ def _date(valeur: Any) -> datetime | None:
         return datetime.fromisoformat(str(valeur)) if valeur else None
     except ValueError:
         return None
+
+
+def _instant(valeur: Any) -> datetime | None:
+    """Instant d'un événement ; sans fuseau, il n'est pas comparable : ignoré."""
+    lu = _date(valeur)
+    return lu if lu is not None and lu.tzinfo is not None else None
 
 
 class BudgetIncoherent(ApplicationError):
@@ -91,15 +109,28 @@ def acces_du_domaine(ligne: AccesBd) -> Acces:
         fournisseur=ligne.fournisseur,
         modeles=frozenset(ligne.modeles),
         plafond_mensuel_eur=ligne.plafond_mensuel_eur,
-        quotas=tuple(
-            LimiteQuota(
-                unite=str(q["unite"]),
-                limite=Decimal(str(q["limite"])),
-                fenetre=Fenetre(q.get("fenetre", Fenetre.MOIS.value)),
-                nb=int(q.get("nb", 1)),
-            )
-            for q in ligne.quotas
-        ),
+        quotas=tuple(quota_du_json(q) for q in ligne.quotas),
+        # Non posé tant que la ligne n'est pas en base (valeur par défaut du serveur).
+        arret_pct=ligne.arret_pct if ligne.arret_pct is not None else CENT,
+    )
+
+
+def quota_du_json(q: Mapping[str, Any]) -> LimiteQuota:
+    """Une limite de `acces.quotas`. Les champs de la session 30 sont facultatifs : une limite
+    enregistrée avant garde exactement son effet."""
+    limite, etalon = q.get("limite"), q.get("etalon")
+    return LimiteQuota(
+        unite=str(q.get("unite") or ""),
+        limite=Decimal(str(limite)) if limite is not None else None,
+        fenetre=Fenetre(q.get("fenetre", Fenetre.MOIS.value)),
+        nb=int(q.get("nb", 1)),
+        mode=ModeQuota(q.get("mode") or ModeQuota.QUANTITE.value),
+        arret=Decimal(str(q["arret"])) if q.get("arret") is not None else CENT,
+        ancre=_date(q.get("ancre")),
+        modele=q.get("modele") or None,
+        etalon=Etalon(Decimal(str(etalon["taux"])), datetime.fromisoformat(etalon["instant"]))
+        if etalon
+        else None,
     )
 
 
@@ -137,6 +168,9 @@ class DonneesBudget:
     historique: list[CoutPasse]
     signalements: list[SignalementQuota]
     signales: frozenset[str]
+    releves: list[ReleveForfait] = field(default_factory=list)
+    arretes: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    """Accès dont l'arrêt est au journal, sans reprise depuis : clé → données."""
 
 
 class Selection(Protocol):
@@ -185,9 +219,27 @@ class ActivitesBudget:
                     self._masquer(nom_acces) if nom_acces is not None else None,
                     quantite,
                     unite,
+                    modele,
+                    source == "MESURE",
                 )
-                for instant, montant, nom_acces, quantite, unite in await bd.execute(
-                    select(Cout.cree_le, Cout.montant_eur, AccesBd.nom, Cout.quantite, Cout.unite)
+                for (
+                    instant,
+                    montant,
+                    nom_acces,
+                    quantite,
+                    unite,
+                    modele,
+                    source,
+                ) in await bd.execute(
+                    select(
+                        Cout.cree_le,
+                        Cout.montant_eur,
+                        AccesBd.nom,
+                        Cout.quantite,
+                        Cout.unite,
+                        Cout.modele,
+                        Cout.source,
+                    )
                     .outerjoin(AccesBd, AccesBd.id == Cout.acces_id)
                     .where(Cout.organisation_id == org, Cout.projet_id == projet_id)
                 )
@@ -208,9 +260,14 @@ class ActivitesBudget:
             signalements = [
                 SignalementQuota(
                     acces=self._masquer(str(donnees["acces"])),
-                    instant=_date(donnees.get("horodatage")) or cree_le,
-                    reprise=_date(donnees.get("reprise")),
+                    instant=_instant(donnees.get("horodatage")) or cree_le,
+                    reprise=_instant(donnees.get("reprise")),
                     message=str(donnees.get("message") or ""),
+                    modele=donnees.get("modele"),
+                    famille=donnees.get("famille"),
+                    fenetre=Fenetre(donnees["fenetre"]) if donnees.get("fenetre") else None,
+                    nb=int(donnees.get("nb") or 1),
+                    forfait=bool(donnees.get("forfait")),
                 )
                 for cree_le, donnees in await bd.execute(
                     select(Evenement.cree_le, Evenement.donnees)
@@ -240,7 +297,45 @@ class ActivitesBudget:
                 else:
                     signales.discard(cle)
 
-        return DonneesBudget(plafonds, depenses, historique, signalements, frozenset(signales))
+            releves = [
+                ReleveForfait(
+                    acces=self._masquer(nom),
+                    fenetre=Fenetre(r.fenetre),
+                    nb=r.nb,
+                    taux=r.taux,
+                    instant=r.releve_le,
+                    reinitialisation=r.reinitialisation,
+                    famille=r.famille,
+                )
+                for r, nom in await bd.execute(
+                    select(ReleveBd, AccesBd.nom)
+                    .join(AccesBd, AccesBd.id == ReleveBd.acces_id)
+                    .where(
+                        ReleveBd.organisation_id == org,
+                        ReleveBd.projet_id == projet_id,
+                        ReleveBd.releve_le > maintenant - FENETRE_SIGNALEMENTS,
+                    )
+                )
+            ]
+            arretes: dict[str, Mapping[str, Any]] = {}
+            for type_, donnees in await bd.execute(
+                select(Evenement.type, Evenement.donnees)
+                .where(
+                    Evenement.organisation_id == org,
+                    Evenement.projet_id == projet_id,
+                    Evenement.type.in_((EVENEMENT_ACCES_ARRETE, EVENEMENT_ACCES_REPRIS)),
+                )
+                .order_by(Evenement.id)
+            ):
+                cle = str(donnees.get("cle"))
+                if type_ == EVENEMENT_ACCES_ARRETE:
+                    arretes[cle] = donnees
+                else:
+                    arretes.pop(cle, None)
+
+        return DonneesBudget(
+            plafonds, depenses, historique, signalements, frozenset(signales), releves, arretes
+        )
 
     @activity.defn(name="etat_budget")
     async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
@@ -248,7 +343,9 @@ class ActivitesBudget:
         plafonds, depenses, historique = donnees.plafonds, donnees.depenses, donnees.historique
         signalements, signales = donnees.signalements, set(donnees.signales)
         fuseau = ZoneInfo(lecture.fuseau)
-        liste = enveloppes(plafonds, depenses, lecture.maintenant, fuseau, signalements)
+        liste = enveloppes(
+            plafonds, depenses, lecture.maintenant, fuseau, signalements, donnees.releves
+        )
         estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
         modeles_prevus: dict[str, str | None] = {}
@@ -271,7 +368,7 @@ class ActivitesBudget:
         marges = marges_insuffisantes(
             liste,
             (
-                BesoinPasse(n, acces_des_sessions.get(n), e.montant_eur)
+                BesoinPasse(n, acces_des_sessions.get(n), e.montant_eur, modeles_prevus.get(n))
                 for n, e in sorted(estimations.items())
             ),
         )
@@ -308,7 +405,60 @@ class ActivitesBudget:
             modeles_prevus=modeles_prevus,
             alertes=alertes,
             retablis=tuple(sorted(signales - courants)),
+            mouvements=self._mouvements(donnees.arretes, liste),
+            reprise=prochaine_reprise(liste, lecture.maintenant),
+            refus_sans_repetition=True,
         )
+
+    def _mouvements(
+        self, arretes: Mapping[str, Mapping[str, Any]], liste: Sequence[Enveloppe]
+    ) -> tuple[MouvementAcces, ...]:
+        """Arrêts et reprises d'accès pas encore au journal (relu, comme pour les seuils : un
+        worker redémarré ou un nouveau `ProjetWorkflow` ne les répète pas). Un arrêt dont la
+        cause ou l'heure de reprise change est journalisé de nouveau."""
+        mouvements: list[MouvementAcces] = []
+        courants = {a.cle: a for a in arrets(liste)}
+        for cle, donnees in sorted(arretes.items()):
+            if cle not in courants:
+                mouvements.append(
+                    MouvementAcces(
+                        EVENEMENT_ACCES_REPRIS,
+                        {
+                            "cle": cle,
+                            "acces": str(donnees.get("acces") or ""),
+                            "modele": donnees.get("modele"),
+                        },
+                    )
+                )
+        for cle, arret in sorted(courants.items()):
+            e = arret.enveloppe
+            reprise = arret.reprise.isoformat() if arret.reprise is not None else None
+            connu = arretes.get(cle)
+            if (
+                connu is not None
+                and connu.get("enveloppe") == e.cle
+                and connu.get("reprise") == reprise
+            ):
+                continue
+            mouvements.append(
+                MouvementAcces(
+                    EVENEMENT_ACCES_ARRETE,
+                    {
+                        "cle": cle,
+                        "acces": arret.acces,
+                        "modele": arret.cible,
+                        "enveloppe": e.cle,
+                        "motif": self._masquer(e.libelle),
+                        "consomme": f"{e.consomme:f}",
+                        "limite": f"{e.limite:f}",
+                        "arret": f"{e.arret.normalize():f}",
+                        "unite": e.unite,
+                        "source": e.source.value,
+                        "reprise": reprise,
+                    },
+                )
+            )
+        return tuple(mouvements)
 
     async def _modele_prevu(
         self,

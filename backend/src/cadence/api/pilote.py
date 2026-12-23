@@ -7,15 +7,17 @@ des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 """
 
 import uuid
+from enum import StrEnum
 from typing import Any, Protocol
 
-from temporalio.client import Client, WorkflowUpdateFailedError
+from temporalio.client import Client, WorkflowExecutionStatus, WorkflowUpdateFailedError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
+from cadence.pilotage.essai_acces import DUREE_MAX_ESSAI, EssaiAccesWorkflow
 from cadence.pilotage.github import Accuse, recevoir_livraison
 from cadence.pilotage.planification import (
     ApprobationRefusee,
@@ -23,11 +25,18 @@ from cadence.pilotage.planification import (
     approuver_plan,
 )
 from cadence.pilotage.projet import ProjetWorkflow
-from cadence.pilotage.regles import id_cloture, id_planification, id_projet, id_session
+from cadence.pilotage.regles import (
+    id_cloture,
+    id_essai_acces,
+    id_planification,
+    id_projet,
+    id_session,
+)
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
     EntreeCloture,
+    EntreeEssaiAcces,
     EntreePlanification,
     EntreeProjet,
     PlanApprouveResultat,
@@ -36,6 +45,16 @@ from cadence.pilotage.types import (
 
 SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 """Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
+
+
+class EtatEssai(StrEnum):
+    """Dernier essai d'un accès par abonnement, vu par Temporal (session 30)."""
+
+    AUCUN = "AUCUN"
+    EN_COURS = "EN_COURS"
+    TERMINE = "TERMINE"
+    SANS_REPONSE = "SANS_REPONSE"
+    """Arrêté sans résultat (délai dépassé) : le worker ne répond pas."""
 
 
 class Pilote(Protocol):
@@ -70,6 +89,14 @@ class Pilote(Protocol):
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         """Webhook GitHub (session 14) : vérification et prise en charge durable."""
+        ...
+
+    async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
+        """Démarre `EssaiAccesWorkflow` (session 30) ; `False` si un essai est en cours."""
+        ...
+
+    async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+        """Où en est le dernier essai de cet accès."""
         ...
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
@@ -107,6 +134,9 @@ class PiloteTemporal:
         if signal in SIGNAUX_COMMUNS:
             cloture = await self._signaler(id_cloture(projet_id), signal, arguments)
             transmis = transmis or cloture
+        if signal == "reglages_modifies":
+            # Une planification qui attend un accès arrêté relit ses limites aussitôt.
+            await self._signaler(id_planification(projet_id), signal, arguments)
         return transmis
 
     async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
@@ -157,6 +187,33 @@ class PiloteTemporal:
         except WorkflowAlreadyStartedError:
             return False
         return True
+
+    async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
+        try:
+            await self.client.start_workflow(
+                EssaiAccesWorkflow.run,
+                entree,
+                id=id_essai_acces(entree.acces_id),
+                task_queue=self.file_de_taches,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                execution_timeout=DUREE_MAX_ESSAI,
+            )
+        except WorkflowAlreadyStartedError:
+            return False
+        return True
+
+    async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+        try:
+            description = await self.client.get_workflow_handle(id_essai_acces(acces_id)).describe()
+        except RPCError as erreur:
+            if erreur.status is RPCStatusCode.NOT_FOUND:
+                return EtatEssai.AUCUN
+            raise
+        if description.status is WorkflowExecutionStatus.RUNNING:
+            return EtatEssai.EN_COURS
+        if description.status is WorkflowExecutionStatus.COMPLETED:
+            return EtatEssai.TERMINE
+        return EtatEssai.SANS_REPONSE
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
         try:

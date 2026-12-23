@@ -118,6 +118,7 @@ def _acces(**valeurs: object) -> dict[str, object]:
         "type_acces": "cle_api",
         "modeles": ["mistral-large"],
         "plafond_mensuel_eur": "40.00",
+        "origine_cle": "CONSOLE",
         "valeur": CLE,
         **valeurs,
     }
@@ -190,6 +191,41 @@ async def test_cle_saisie_jamais_rendue_ni_stockee_en_clair(
     assert [s["nom"] for s in secrets] == ["acces/mistral"]
 
 
+async def test_cle_d_abonnement_refusee_comme_cle_d_api(
+    admin: httpx.AsyncClient,
+    monde: Monde,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """P2-9 (`spec` § 3.5) : l'origine d'une clé d'API est déclarée ; une clé Vibe n'est ni
+    acceptée ni enregistrée, à l'ajout comme au remplacement. Un accès créé avant cette règle
+    (sans origine) garde sa clé."""
+    chemin = f"/projets/{monde.projet}/acces"
+    for origine, extrait in ((None, "Indiquez d'où vient"), ("OUTIL", "outil officiel")):
+        refus = await admin.post(chemin, json=_acces(origine_cle=origine))
+        assert refus.status_code == 422 and extrait in refus.text
+        assert CLE not in refus.text
+    assert (await admin.get(chemin)).json() == []
+    acces = (await admin.post(chemin, json=_acces())).json()
+    for corps in ({"valeur": AUTRE_CLE}, {"valeur": AUTRE_CLE, "origine_cle": "OUTIL"}):
+        assert (await admin.put(f"{chemin}/{acces['id']}/cle", json=corps)).status_code == 422
+    async with fabrique() as bd:
+        [ligne] = list(
+            await bd.scalars(
+                select(SecretValeur).where(SecretValeur.organisation_id == organisation)
+            )
+        )
+    assert Coffre(CLE_COFFRE).dechiffrer(ligne.valeur_chiffree) == CLE
+    abonnement = _acces(
+        nom="vibe", type_acces="abonnement", plafond_mensuel_eur=None, modeles=["m"]
+    )
+    del abonnement["origine_cle"]
+    cree = await admin.post(chemin, json=abonnement)
+    assert cree.status_code == 201, cree.text
+    journal = (await admin.get(f"/projets/{monde.projet}/journal")).text
+    assert "CONSOLE" in journal
+
+
 async def test_remplacer_tester_et_revoquer_une_cle(
     admin: httpx.AsyncClient,
     monde: Monde,
@@ -201,7 +237,7 @@ async def test_remplacer_tester_et_revoquer_une_cle(
     url = f"/projets/{monde.projet}/acces/{acces['id']}"
     verificateur.resultat = ResultatVerification.INVALIDE
     assert (await admin.post(f"{url}/cle/tester")).json()["resultat"] == "INVALIDE"
-    remplacee = await admin.put(f"{url}/cle", json={"valeur": AUTRE_CLE})
+    remplacee = await admin.put(f"{url}/cle", json={"valeur": AUTRE_CLE, "origine_cle": "CONSOLE"})
     assert remplacee.status_code == 200
     assert remplacee.json()["verification"] is None  # nouveau test à faire
     verificateur.resultat = ResultatVerification.VALIDE

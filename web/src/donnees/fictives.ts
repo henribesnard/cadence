@@ -7,6 +7,7 @@ import { dans, ilYA } from "./horloge";
 import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
   Agent,
+  LimiteAcces,
   CoutJournalier,
   EtatSession,
   Escalade,
@@ -795,6 +796,14 @@ function evenementsNominaux(): Evenement[] {
       "11",
       "Développement de la session 11 lancé avec Claude Code (abonnement).",
     ),
+    e(
+      0,
+      6,
+      "ACCES_ARRETE",
+      "Orchestrateur",
+      null,
+      "Accès « claude-code » arrêté : 84 % consommés, arrêt réglé à 80 % ; reprise prévue à 12:05.",
+    ),
     e(2, 30, "BUDGET_SEUIL", "Orchestrateur", null, "Budget du mois à 82 % : escalade envoyée."),
     e(
       3,
@@ -893,7 +902,6 @@ function coutsNominaux(jours: number, echelle: number): CoutJournalier[] {
       par_fournisseur: {
         Mistral: actif ? arrondi((3 + tirage() * 9) * echelle) : 0,
         OpenRouter: actif ? arrondi(tirage() * 3 * echelle) : 0,
-        "Abonnements (estimé)": actif ? arrondi((1 + tirage() * 2.5) * echelle) : 0,
       },
     });
   }
@@ -917,6 +925,19 @@ export const CATEGORIES_NOTIFICATION: CategorieNotification[] = [
   },
 ];
 
+/** Limite en pourcentage du forfait, arrêtée à 80 %, comme le formulaire la propose. */
+const limiteForfait = (fenetre: LimiteAcces["fenetre"], nb: number): LimiteAcces => ({
+  mode: "FORFAIT",
+  unite: "",
+  limite: null,
+  fenetre,
+  nb,
+  arret: 80,
+  ancre: null,
+  modele: null,
+  etalon: null,
+});
+
 const REGLAGES: ReglagesFictifs = {
   acces: [
     {
@@ -926,9 +947,12 @@ const REGLAGES: ReglagesFictifs = {
       type: "CLE_API",
       modeles: ["devstral-medium", "mistral-large"],
       plafond_mensuel_eur: 120,
+      arret_pct: 90,
+      limites: [],
       cle_enregistree: true,
       verification: "VALIDE",
-      verifie_le: "2026-12-12T09:12:00Z",
+      verification_detail: "Clé acceptée par le fournisseur.",
+      verifie_le: "2026-12-05T09:12:00Z",
     },
     {
       id: "ac-openrouter",
@@ -937,8 +961,11 @@ const REGLAGES: ReglagesFictifs = {
       type: "CLE_API",
       modeles: ["qwen3-coder", "deepseek-v3"],
       plafond_mensuel_eur: 60,
+      arret_pct: 100,
+      limites: [],
       cle_enregistree: true,
       verification: null,
+      verification_detail: null,
       verifie_le: null,
     },
     {
@@ -948,9 +975,12 @@ const REGLAGES: ReglagesFictifs = {
       type: "ABONNEMENT",
       modeles: ["claude-sonnet"],
       plafond_mensuel_eur: null,
+      arret_pct: 100,
+      limites: [limiteForfait("HEURE", 5), limiteForfait("SEMAINE", 1)],
       cle_enregistree: true,
-      verification: "NON_TESTABLE",
-      verifie_le: "2026-12-10T17:40:00Z",
+      verification: "VALIDE",
+      verification_detail: "La CLI officielle a répondu avec ce jeton.",
+      verifie_le: "2026-12-06T17:40:00Z",
     },
     {
       id: "ac-vibe",
@@ -959,8 +989,14 @@ const REGLAGES: ReglagesFictifs = {
       type: "ABONNEMENT",
       modeles: ["devstral-vibe"],
       plafond_mensuel_eur: null,
-      cle_enregistree: false,
+      arret_pct: 100,
+      limites: [
+        { ...limiteForfait("MOIS", 1), unite: "jetons", limite: 50_000_000, arret: 90 },
+        limiteForfait("SEMAINE", 1),
+      ],
+      cle_enregistree: true,
       verification: null,
+      verification_detail: null,
       verifie_le: null,
     },
   ],

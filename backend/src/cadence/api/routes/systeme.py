@@ -61,7 +61,7 @@ async def webhook_github(request: Request, ctx: CtxDep) -> JSONResponse:
 
 
 @cache
-def _grille(chemin: Path) -> GrilleTarifaire:
+def grille_tarifaire(chemin: Path) -> GrilleTarifaire:
     return charger_grille(chemin)
 
 
@@ -88,7 +88,7 @@ async def metriques(request: Request, ctx: CtxDep) -> Response:
         ctx.fabrique,
         ctx.organisation_id,
         datetime.now(UTC),
-        _grille(ctx.configuration.grille_tarifaire),
+        grille_tarifaire(ctx.configuration.grille_tarifaire),
         ctx.valeurs_secretes,
     )
     return Response(exposition(instantane), media_type=CONTENT_TYPE_LATEST)

@@ -10,6 +10,8 @@ Quand **tous** les candidats ne sont écartés que par le budget ou un quota, la
 rejouée sans cette contrainte : la session garde un modèle prévu et c'est la garde RG-07 du
 projet, avec son escalade Budget (session 08), qui retient la passe jusqu'au retour du
 budget. On évite ainsi deux escalades pour la même cause, et la reprise reste automatique.
+Hors session (planification, vérification finale), le workflow attend lui-même la reprise
+dite par `ChoixModele.attente` (`attente_acces`).
 """
 
 import uuid
@@ -24,7 +26,15 @@ from temporalio import activity
 
 from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.niveaux import actualiser_niveaux
-from cadence.domaine.budgets import Enveloppe, GrilleTarifaire, TypeAcces, enveloppes
+from cadence.domaine.budgets import (
+    Enveloppe,
+    GrilleTarifaire,
+    TypeAcces,
+    blocage,
+    enveloppes,
+    premier_libere,
+    texte_blocage,
+)
 from cadence.domaine.etats.modele import TypePasse
 from cadence.domaine.selection import (
     AucunCandidat,
@@ -42,6 +52,7 @@ from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
+    AttenteAcces,
     ChoixModele,
     DemandeSelection,
     EcartModele,
@@ -85,7 +96,28 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
     )
 
 
-def resultat(choix: Choix | AucunCandidat, numero: str, attente: bool = False) -> ChoixModele:
+def attente_d_un_acces(
+    choix: Choix, liste: Sequence[Enveloppe], fuseau: ZoneInfo
+) -> AttenteAcces | None:
+    """Quand le premier des candidats, tous arrêtés, pourra partir."""
+    blocages = (
+        blocage(liste, c.acces, c.estimation.montant_eur, c.modele) for c in choix.candidats
+    )
+    premier = premier_libere(b for b in blocages if b is not None)
+    if premier is None:  # pragma: no cover (appelé quand tous sont arrêtés)
+        return None
+    return AttenteAcces(
+        acces=premier.enveloppe.acces,
+        motif=premier.enveloppe.libelle,
+        texte=texte_blocage(premier, fuseau),
+        reprise=premier.reprise,
+        porteur=premier.porteur,
+    )
+
+
+def resultat(
+    choix: Choix | AucunCandidat, numero: str, attente: AttenteAcces | None = None
+) -> ChoixModele:
     ecartes = tuple(EcartModele(e.modele, e.motif.value, e.detail) for e in choix.ecartes)
     if isinstance(choix, AucunCandidat):
         return ChoixModele(
@@ -96,10 +128,10 @@ def resultat(choix: Choix | AucunCandidat, numero: str, attente: bool = False) -
             escalade=texte_aucun_candidat(choix, numero),
         )
     justification = choix.justification
-    if attente:
+    if attente is not None:
         justification += (
-            "\nBudget ou quota insuffisant pour tous les candidats : la passe attend le "
-            "retour du budget (escalade Budget du projet)."
+            "\nBudget ou quota insuffisant pour tous les candidats : la passe attend. "
+            + attente.texte
         )
     return ChoixModele(
         modele=choix.retenu.modele,
@@ -109,7 +141,8 @@ def resultat(choix: Choix | AucunCandidat, numero: str, attente: bool = False) -
         justification=justification,
         candidats=tuple(c.modele for c in choix.candidats),
         ecartes=ecartes,
-        en_attente_budget=attente,
+        en_attente_budget=attente is not None,
+        attente=attente,
     )
 
 
@@ -179,6 +212,7 @@ class ActivitesSelection:
             demande.instant,
             ZoneInfo(demande.fuseau),
             donnees.signalements,
+            donnees.releves,
         )
         return await self.prevoir(demande, donnees, liste)
 
@@ -220,7 +254,8 @@ class ActivitesSelection:
             )
             repli = choisir_modele(demande_choix, catalogue, sans_budget)
             if isinstance(repli, Choix):
-                return resultat(repli, demande.session_numero, attente=True)
+                attente = attente_d_un_acces(repli, liste, ZoneInfo(demande.fuseau))
+                return resultat(repli, demande.session_numero, attente)
         return resultat(choix, demande.session_numero)
 
     @activity.defn(name="actualiser_niveaux")

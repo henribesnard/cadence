@@ -7,6 +7,8 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
+  Gauge,
+  Hourglass,
   Ellipsis,
   KeyRound,
   Plus,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
+import { DialogueLimites } from "@/composants/metier/limites";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -48,10 +51,22 @@ import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useActionReglages } from "@/donnees/requetes";
-import type { AccesModeles, ResultatVerification, SaisieAcces, TypeAcces } from "@/donnees/types";
-import { formaterEuros } from "@/lib/format";
-import { LIBELLES_VERIFICATION, erreursAcces, lireModeles, lireMontant } from "@/lib/reglages";
+import { useActionReglages, useEssaiAcces } from "@/donnees/requetes";
+import type {
+  AccesModeles,
+  OrigineCle,
+  ResultatVerification,
+  SaisieAcces,
+  TypeAcces,
+} from "@/donnees/types";
+import { resumerLimites } from "@/lib/acces";
+import {
+  LIBELLES_VERIFICATION,
+  erreurOrigine,
+  erreursAcces,
+  lireModeles,
+  lireMontant,
+} from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
 const FOURNISSEURS = ["mistral", "openrouter", "anthropic"];
@@ -60,6 +75,7 @@ const ICONES_VERIFICATION: Record<ResultatVerification, ReactNode> = {
   VALIDE: <CircleCheck aria-hidden="true" className="size-3.5" />,
   INVALIDE: <CircleAlert aria-hidden="true" className="size-3.5" />,
   NON_TESTABLE: <CircleHelp aria-hidden="true" className="size-3.5" />,
+  QUOTA_EPUISE: <Hourglass aria-hidden="true" className="size-3.5" />,
   INJOIGNABLE: <WifiOff aria-hidden="true" className="size-3.5" />,
 };
 
@@ -67,12 +83,14 @@ const COULEURS_VERIFICATION: Record<ResultatVerification, string> = {
   VALIDE: "text-etat-succes-texte",
   INVALIDE: "text-etat-critique-texte",
   NON_TESTABLE: "text-muted-foreground",
+  QUOTA_EPUISE: "text-etat-alerte-texte",
   INJOIGNABLE: "text-etat-alerte-texte",
 };
 
 /** État de la clé d'un accès : manquante, enregistrée, puis résultat du dernier test. */
 export function EtatCle({ acces }: { acces: AccesModeles }) {
-  if (!acces.cle_enregistree) {
+  // Le test d'un abonnement porte sur le jeton du worker : il vaut même sans clé au coffre.
+  if (!acces.cle_enregistree && acces.verification === null) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-etat-critique-texte">
         <CircleAlert aria-hidden="true" className="size-3.5" />
@@ -96,7 +114,9 @@ export function EtatCle({ acces }: { acces: AccesModeles }) {
       )}
     >
       {ICONES_VERIFICATION[acces.verification]}
-      {LIBELLES_VERIFICATION[acces.verification]}
+      {acces.type === "ABONNEMENT" && acces.verification === "NON_TESTABLE"
+        ? "Non testé"
+        : LIBELLES_VERIFICATION[acces.verification]}
       {acces.verifie_le ? (
         <span className="font-normal text-muted-foreground">
           · <DateRelative iso={acces.verifie_le} />
@@ -165,12 +185,60 @@ function LigneRetour({ retour }: { retour: Retour | null }) {
   );
 }
 
+/** Origine d'une clé d'API, déclarée par le porteur : une clé d'abonnement est refusée. */
+function ChampOrigine({
+  valeur,
+  onChange,
+  erreur,
+}: {
+  valeur: OrigineCle | null;
+  onChange: (o: OrigineCle) => void;
+  erreur: string | null | undefined;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="space-y-2" aria-describedby={`${id}-aide`}>
+      <legend className="text-sm font-medium">Origine de la clé</legend>
+      <RadioGroup
+        value={valeur ?? ""}
+        onValueChange={(v) => {
+          onChange(v as OrigineCle);
+        }}
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+      >
+        {(
+          [
+            ["CONSOLE", "Console d'API (ex. Mistral Studio)"],
+            ["OUTIL", "Outil d'abonnement (Vibe, Claude Code)"],
+          ] as const
+        ).map(([v, libelle]) => (
+          <Label
+            key={v}
+            className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
+          >
+            <RadioGroupItem value={v} />
+            {libelle}
+          </Label>
+        ))}
+      </RadioGroup>
+      <p
+        id={`${id}-aide`}
+        className={cn("text-xs", erreur ? "text-etat-critique-texte" : "text-muted-foreground")}
+      >
+        {erreur ??
+          "Une clé d'abonnement ne sert que dans son outil officiel : elle est refusée ici."}
+      </p>
+    </fieldset>
+  );
+}
+
 const SAISIE_VIDE: SaisieAcces = {
   nom: "",
   fournisseur: "mistral",
   type: "CLE_API",
   modeles: [],
   plafond_mensuel_eur: null,
+  origine_cle: null,
   valeur: "",
 };
 
@@ -365,6 +433,18 @@ function DialogueAjout({
               ) : null}
             </div>
           ) : null}
+          {saisie.type === "CLE_API" ? (
+            <ChampOrigine
+              valeur={saisie.origine_cle}
+              onChange={(origine_cle) => {
+                setSaisie({ ...saisie, origine_cle });
+              }}
+              erreur={
+                erreurs.origine_cle ??
+                (saisie.origine_cle === "OUTIL" ? erreurOrigine("CLE_API", "OUTIL") : null)
+              }
+            />
+          ) : null}
           <ChampCle
             id={`${id}-cle`}
             valeur={saisie.valeur}
@@ -410,21 +490,24 @@ function DialogueRemplacer({
 }) {
   const id = useId();
   const [valeur, setValeur] = useState("");
+  const [origine, setOrigine] = useState<OrigineCle | null>(null);
   const [tente, setTente] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const remplacement = useActionReglages((projetId, v: string) =>
-    api.remplacerCle(projetId, acces.id, v),
+    api.remplacerCle(projetId, acces.id, v, origine),
   );
   const test = useActionReglages((projetId: string) => api.testerCle(projetId, acces.id));
   const erreur =
     tente && valeur.trim().length < 8 ? "Collez la clé ou le jeton complet." : undefined;
+
+  const refusOrigine = erreurOrigine(acces.type, origine);
 
   const envoyer = async (e: SubmitEvent) => {
     e.preventDefault();
     // Dialogue en portail : sans cela, React remonte l'envoi au formulaire de l'écran.
     e.stopPropagation();
     setTente(true);
-    if (valeur.trim().length < 8) return;
+    if (refusOrigine !== null || valeur.trim().length < 8) return;
     try {
       await remplacement.mutateAsync(valeur);
     } catch (err) {
@@ -461,6 +544,13 @@ function DialogueRemplacer({
               L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle.
             </DialogDescription>
           </DialogHeader>
+          {acces.type === "CLE_API" ? (
+            <ChampOrigine
+              valeur={origine}
+              onChange={setOrigine}
+              erreur={tente || origine === "OUTIL" ? refusOrigine : null}
+            />
+          ) : null}
           <ChampCle id={`${id}-cle`} valeur={valeur} onChange={setValeur} erreur={erreur} />
           {refus ? (
             <p role="alert" className="text-sm text-etat-critique-texte">
@@ -481,114 +571,17 @@ function DialogueRemplacer({
   );
 }
 
-/** Plafond mensuel d'une clé d'API (vide : aucun plafond). */
-function DialoguePlafond({
-  acces,
-  onFermer,
-  onRetour,
-}: {
+type Dialogue = {
+  type: "remplacer" | "limites" | "essayer" | "revoquer";
   acces: AccesModeles;
-  onFermer: () => void;
-  onRetour: (r: Retour) => void;
-}) {
-  const id = useId();
-  const [texte, setTexte] = useState(
-    acces.plafond_mensuel_eur === null ? "" : String(acces.plafond_mensuel_eur),
-  );
-  const [refus, setRefus] = useState<string | null>(null);
-  const modification = useActionReglages((projetId, p: number | null) =>
-    api.modifierPlafondAcces(projetId, acces.id, p),
-  );
-  const montant = lireMontant(texte);
-  const invalide = montant !== null && (Number.isNaN(montant) || montant < 0);
-
-  const envoyer = async (e: SubmitEvent) => {
-    e.preventDefault();
-    // Dialogue en portail : sans cela, React remonte l'envoi au formulaire de l'écran.
-    e.stopPropagation();
-    if (invalide) return;
-    try {
-      await modification.mutateAsync(montant);
-    } catch (err) {
-      setRefus(messageDErreur(err));
-      return;
-    }
-    onFermer();
-    onRetour({
-      ton: "succes",
-      texte:
-        montant === null
-          ? `Plafond de « ${acces.nom} » retiré.`
-          : `Plafond de « ${acces.nom} » : ${formaterEuros(montant)} par mois.`,
-    });
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o) onFermer();
-      }}
-    >
-      <DialogContent className="sm:max-w-sm">
-        <form onSubmit={(e) => void envoyer(e)} className="space-y-4" noValidate>
-          <DialogHeader>
-            <DialogTitle>Plafond mensuel de « {acces.nom} »</DialogTitle>
-            <DialogDescription>
-              À 100 %, aucune passe ne démarre plus sur cette clé jusqu'au mois suivant.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${id}-plafond`}>Plafond par mois</Label>
-            <div className="relative">
-              <Input
-                id={`${id}-plafond`}
-                inputMode="decimal"
-                value={texte}
-                onChange={(e) => {
-                  setTexte(e.target.value);
-                }}
-                placeholder="Sans plafond"
-                aria-invalid={invalide ? true : undefined}
-                className="chiffres bg-card pr-8"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground"
-              >
-                €
-              </span>
-            </div>
-            {invalide ? (
-              <p className="text-xs text-etat-critique-texte">Montant positif en euros.</p>
-            ) : null}
-          </div>
-          {refus ? (
-            <p role="alert" className="text-sm text-etat-critique-texte">
-              {refus}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onFermer}>
-              Annuler
-            </Button>
-            <Button type="submit" disabled={modification.isPending || invalide}>
-              Appliquer
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-type Dialogue = { type: "remplacer" | "plafond" | "revoquer"; acces: AccesModeles } | null;
+} | null;
 
 export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
   const [ajout, setAjout] = useState(false);
   const [dialogue, setDialogue] = useState<Dialogue>(null);
   const [retour, setRetour] = useState<Retour | null>(null);
   const test = useActionReglages((projetId, accesId: string) => api.testerCle(projetId, accesId));
+  const essai = useEssaiAcces();
   const revocation = useActionReglages((projetId, accesId: string) =>
     api.revoquerCle(projetId, accesId),
   );
@@ -600,6 +593,19 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
       setRetour({
         ton: v.resultat === "INVALIDE" ? "erreur" : "succes",
         texte: `« ${a.nom} » : ${v.message}`,
+      });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+
+  const essayer = async (a: AccesModeles) => {
+    setRetour({ ton: "succes", texte: `Test de « ${a.nom} » en cours…` });
+    try {
+      const fini = await essai.mutateAsync(a.id);
+      setRetour({
+        ton: fini.resultat === "VALIDE" ? "succes" : "erreur",
+        texte: `« ${a.nom} » : ${fini.message ?? "test terminé."}`,
       });
     } catch (err) {
       setRetour({ ton: "erreur", texte: messageDErreur(err) });
@@ -635,70 +641,82 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                 <KeyRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               )}
               <div className="min-w-0 flex-1 basis-40">
-                <p className="truncate font-mono text-sm">{a.nom}</p>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <p className="min-w-0 truncate font-mono text-sm">{a.nom}</p>
+                  <EtatCle acces={a} />
+                </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {a.fournisseur} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
                   {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
                 </p>
+                <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
+                {a.verification !== null &&
+                a.verification !== "VALIDE" &&
+                a.verification_detail !== null ? (
+                  <p className="text-xs text-muted-foreground">{a.verification_detail}</p>
+                ) : null}
               </div>
-              <div className="flex min-w-0 flex-col items-start gap-0.5 sm:items-end">
-                <EtatCle acces={a} />
-                <span className="chiffres text-xs text-muted-foreground">
-                  {a.type === "ABONNEMENT"
-                    ? "Limité en quotas"
-                    : a.plafond_mensuel_eur === null
-                      ? "Sans plafond mensuel"
-                      : `Plafond : ${formaterEuros(a.plafond_mensuel_eur)} / mois`}
-                </span>
-              </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">
-                    <Ellipsis aria-hidden="true" />
-                    Gérer<span className="sr-only"> l'accès {a.nom}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    disabled={!a.cle_enregistree || test.isPending}
-                    onSelect={() => void tester(a)}
-                  >
-                    <CircleCheck aria-hidden="true" />
-                    Tester la clé
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setDialogue({ type: "remplacer", acces: a });
-                    }}
-                  >
-                    <KeyRound aria-hidden="true" />
-                    {a.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"}
-                  </DropdownMenuItem>
-                  {a.type === "CLE_API" ? (
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDialogue({ type: "limites", acces: a });
+                  }}
+                >
+                  <Gauge aria-hidden="true" />
+                  Limites<span className="sr-only"> de l'accès {a.nom}</span>
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="outline" size="sm">
+                      <Ellipsis aria-hidden="true" />
+                      Gérer<span className="sr-only"> l'accès {a.nom}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {a.type === "ABONNEMENT" ? (
+                      <DropdownMenuItem
+                        disabled={essai.isPending}
+                        onSelect={() => {
+                          setDialogue({ type: "essayer", acces: a });
+                        }}
+                      >
+                        <CircleCheck aria-hidden="true" />
+                        Tester l'abonnement
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        disabled={!a.cle_enregistree || test.isPending}
+                        onSelect={() => void tester(a)}
+                      >
+                        <CircleCheck aria-hidden="true" />
+                        Tester la clé
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem
                       onSelect={() => {
-                        setDialogue({ type: "plafond", acces: a });
+                        setDialogue({ type: "remplacer", acces: a });
                       }}
                     >
-                      <span aria-hidden="true" className="w-4 text-center text-muted-foreground">
-                        €
-                      </span>
-                      Modifier le plafond
+                      <KeyRound aria-hidden="true" />
+                      {a.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"}
                     </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={!a.cle_enregistree}
-                    onSelect={() => {
-                      setDialogue({ type: "revoquer", acces: a });
-                    }}
-                  >
-                    <ShieldOff aria-hidden="true" />
-                    Révoquer la clé
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={!a.cle_enregistree}
+                      onSelect={() => {
+                        setDialogue({ type: "revoquer", acces: a });
+                      }}
+                    >
+                      <ShieldOff aria-hidden="true" />
+                      Révoquer la clé
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </li>
           ))}
         </ul>
@@ -726,15 +744,49 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
           onRetour={setRetour}
         />
       ) : null}
-      {dialogue?.type === "plafond" ? (
-        <DialoguePlafond
+      {dialogue?.type === "limites" ? (
+        <DialogueLimites
           acces={dialogue.acces}
           onFermer={() => {
             setDialogue(null);
           }}
-          onRetour={setRetour}
+          onEnregistre={(texte) => {
+            setRetour({ ton: "succes", texte });
+          }}
         />
       ) : null}
+      <AlertDialog
+        open={dialogue?.type === "essayer"}
+        onOpenChange={(o) => {
+          if (!o) setDialogue(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Tester l'abonnement « {dialogue?.acces.nom} » ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Cadence pose une question minimale à la CLI officielle de cet abonnement. Ce test
+              consomme un peu de votre forfait : lors d'essais réels, environ 0,02 $ indicatifs avec
+              Claude Code et 8 500 jetons avec Vibe. La consommation exacte est ajoutée à vos
+              jauges.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Le jeton testé est celui installé sur le serveur de Cadence, le seul que les passes
+            utilisent.
+          </p>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Ne pas tester</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (dialogue) void essayer(dialogue.acces);
+              }}
+            >
+              Lancer le test
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={dialogue?.type === "revoquer"}
         onOpenChange={(o) => {

@@ -18,7 +18,8 @@ const ECRANS = [
   { id: "01-vue-ensemble", chemin: "/", titre: PROJET },
   { id: "02-plan", chemin: "/plan", titre: "Plan" },
   { id: "03-plan-fiche-panneau", chemin: "/plan?session=04", titre: "Plan" },
-  { id: "04-ecran-non-branche", chemin: "/agents", titre: "Agents et modèles" },
+  { id: "04-agents", chemin: "/agents", titre: "Agents et modèles" },
+  { id: "12-couts", chemin: "/couts", titre: "Coûts" },
   { id: "05-sessions", chemin: "/sessions", titre: "Sessions" },
   { id: "06-fiche-session", chemin: "/sessions/04", titre: "04 · Import depuis un fichier" },
   { id: "07-escalades", chemin: "/escalades", titre: "Escalades" },
@@ -166,15 +167,16 @@ test.describe("données réelles", () => {
     await expect(page).not.toHaveURL(/session=/);
   });
 
-  test("un écran pas encore branché le dit au lieu de montrer des données fictives", async ({
+  test("Coûts montre les dépenses publiées par l'API, jamais des données fictives", async ({
     page,
   }) => {
-    // Agents et modèles est branché depuis la correction du pilote réel (I8, I10) ; Coûts
-    // reste à brancher.
+    // Dernier écran branché (session 30) : plus aucun n'annonce « arrive bientôt ».
     await page.goto("/couts");
     await attendreEcran(page, "Coûts");
-    await expect(page.getByText("Cet écran arrive bientôt")).toBeVisible();
-    await expect(page.getByText(/prochaine version de Cadence/)).toBeVisible();
+    await expect(page.getByText("Cet écran arrive bientôt")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Budgets" })).toContainText("6,20");
+    await expect(page.getByText("OpenRouter")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Consommation par accès" })).toBeVisible();
   });
 
   test("la liste des sessions se filtre par état et ouvre la fiche en panneau", async ({

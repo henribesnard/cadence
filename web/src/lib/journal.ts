@@ -19,6 +19,8 @@ export const LIBELLES_EVENEMENT: Record<TypeEvenement, string> = {
   ESCALADE_ANNULEE: "Escalade annulée",
   JALON_LEVE: "Jalon levé",
   BUDGET_SEUIL: "Seuil de budget",
+  ACCES_ARRETE: "Accès arrêté",
+  ACCES_REPRIS: "Accès repris",
   CI: "Intégration continue",
   TRANSITION: "Changement d'état",
   PILOTAGE: "Pilotage",
@@ -57,7 +59,7 @@ export const LIBELLES_CATEGORIE_JOURNAL: Record<CategorieJournal, string> = {
   PASSES: "Passes et recettes",
   ESCALADES: "Escalades et décisions",
   JALONS: "Jalons",
-  BUDGET: "Budget",
+  BUDGET: "Budget et accès",
   PROJET: "Projet et réglages",
 };
 
@@ -77,7 +79,7 @@ export const TYPES_API_PAR_CATEGORIE: Record<CategorieJournal, readonly string[]
   PASSES: ["passe.*", "passe_terminee", "verdict"],
   ESCALADES: ["escalade.*", "humain.escalade.*", "escalade_repondue", "decision.*"],
   JALONS: ["jalon.*", "humain.jalon.*"],
-  BUDGET: ["budget.*"],
+  BUDGET: ["budget.*", "acces.*", "humain.acces.*"],
   PROJET: [
     "projet.*",
     "projet_cree",
@@ -108,6 +110,8 @@ export const CATEGORIE_DE_TYPE: Record<TypeEvenement, CategorieJournal> = {
   ESCALADE_ANNULEE: "ESCALADES",
   JALON_LEVE: "JALONS",
   BUDGET_SEUIL: "BUDGET",
+  ACCES_ARRETE: "BUDGET",
+  ACCES_REPRIS: "BUDGET",
   PILOTAGE: "PROJET",
 };
 

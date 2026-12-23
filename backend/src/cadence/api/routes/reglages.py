@@ -9,6 +9,8 @@ renvoient pas (`application.saisie_invalide`).
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, select
@@ -16,13 +18,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.metriques import FUSEAU_BUDGET
+from cadence.api.pilote import EtatEssai
+from cadence.api.routes.consommation import limites_du_projet
 from cadence.api.routes.projets import (
     acces_lu,
-    avec_acces,
     consigner,
-    controler_saisie,
+    controler_acces,
     plafonds_du_projet,
     projet_ou_404,
+    quotas_en_base,
 )
 from cadence.api.schemas import (
     AbonnementLu,
@@ -30,17 +35,19 @@ from cadence.api.schemas import (
     AccesLu,
     CategorieNotification,
     CleSaisie,
+    EssaiAccesLu,
     ModeleImpose,
     NotificationsLues,
     NotificationsSaisie,
     SessionLue,
     VerificationLue,
 )
+from cadence.domaine.budgets import EUR, blocage, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import AbonnementNotif, Acces, Agent, SecretRef, Session
-from cadence.pilotage.activites_budget import acces_du_domaine
+from cadence.pilotage.types import EntreeEssaiAcces, ReglagesModifies
 
 routeur = APIRouter(tags=["réglages"])
 
@@ -99,6 +106,21 @@ async def _reference(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef
     return ref
 
 
+def _verifier_origine(type_acces: str, origine: str | None) -> None:
+    """La clé d'un abonnement ne s'utilise que dans l'outil officiel de son éditeur (`spec`
+    § 3.5). Aucun format documenté ne la distingue d'une clé d'API : le porteur déclare son
+    origine, et une clé d'outil est refusée avant d'être enregistrée."""
+    if type_acces != "cle_api" or origine == "CONSOLE":
+        return
+    raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "Indiquez d'où vient cette clé : console d'API du fournisseur ou outil d'abonnement."
+        if origine is None
+        else "Une clé d'abonnement (Vibe, Claude Code) ne s'utilise que dans l'outil officiel : "
+        "déclarez un accès de type abonnement.",
+    )
+
+
 @routeur.post(
     "/projets/{projet_id}/acces",
     status_code=201,
@@ -113,11 +135,12 @@ async def creer_acces(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Un abonnement se règle en quotas, pas en euros."
         )
-    if corps.type_acces == "cle_api" and corps.quotas:
+    if corps.type_acces == "cle_api" and any(q.unite != EUR for q in corps.quotas):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Une clé d'API se règle en euros, pas en quotas.",
         )
+    _verifier_origine(corps.type_acces, corps.origine_cle)
     acces = Acces(
         organisation_id=ctx.organisation_id,
         projet_id=projet_id,
@@ -126,9 +149,10 @@ async def creer_acces(
         type_acces=corps.type_acces,
         modeles=sorted(set(corps.modeles)),
         plafond_mensuel_eur=corps.plafond_mensuel_eur,
-        quotas=[q.model_dump(mode="json") for q in corps.quotas],
+        arret_pct=corps.arret_pct,
+        quotas=quotas_en_base(corps.quotas),
     )
-    controler_saisie(avec_acces(await plafonds_du_projet(bd, ctx, projet), acces_du_domaine(acces)))
+    controler_acces(await plafonds_du_projet(bd, ctx, projet), acces)
     bd.add(acces)
     try:
         await bd.flush()
@@ -144,10 +168,23 @@ async def creer_acces(
         admin,
         "acces.cree",
         projet_id,
-        {"acces": acces.nom, "fournisseur": acces.fournisseur, "type_acces": acces.type_acces},
+        {
+            "acces": acces.nom,
+            "fournisseur": acces.fournisseur,
+            "type_acces": acces.type_acces,
+            "origine_cle": corps.origine_cle,
+        },
         cible=str(acces.id),
     )
-    return await acces_lu(bd, ctx, acces)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
+    # Un nouvel accès peut débloquer ce qui attendait un accès arrêté.
+    await ctx.pilote.signaler_projet(
+        projet_id,
+        "reglages_modifies",
+        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    )
+    return lu
 
 
 @routeur.put(
@@ -165,9 +202,11 @@ async def enregistrer_cle(
     coffre = _coffre(ctx)
     await projet_ou_404(bd, ctx, projet_id)
     acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    _verifier_origine(acces.type_acces, corps.origine_cle)
     ref = await _reference(bd, ctx, acces)
     await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
     acces.verification = None
+    acces.verification_detail = None
     acces.verifie_le = None
     await bd.flush()
     await consigner(
@@ -176,7 +215,7 @@ async def enregistrer_cle(
         admin,
         "acces.cle_enregistree",
         projet_id,
-        {"acces": acces.nom},
+        {"acces": acces.nom, "origine_cle": corps.origine_cle},
         cible=str(acces.id),
     )
     return await acces_lu(bd, ctx, acces)
@@ -206,6 +245,7 @@ async def tester_cle(
     del valeur
     maintenant = datetime.now(UTC)
     acces.verification = verification.resultat.value
+    acces.verification_detail = verification.message
     acces.verifie_le = maintenant
     await bd.flush()
     await consigner(
@@ -224,6 +264,88 @@ async def tester_cle(
     )
 
 
+async def _abonnement_ou_409(
+    bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID, acces_id: uuid.UUID
+) -> Acces:
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    if acces.type_acces != "abonnement":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Une clé d'API se teste sans appel de modèle, par sa clé."
+        )
+    return acces
+
+
+def _essai_lu(acces: Acces, etat: EtatEssai) -> EssaiAccesLu:
+    if etat is EtatEssai.EN_COURS:
+        return EssaiAccesLu(etat="EN_COURS")
+    if etat is EtatEssai.SANS_REPONSE:
+        return EssaiAccesLu(
+            etat="SANS_REPONSE",
+            message="Le test n'a pas abouti : vérifiez que le worker de pilotage fonctionne.",
+        )
+    if etat is EtatEssai.AUCUN:
+        return EssaiAccesLu(etat="AUCUN")
+    return EssaiAccesLu(
+        etat="TERMINE",
+        resultat=acces.verification,  # type: ignore[arg-type]
+        message=acces.verification_detail,
+        verifie_le=acces.verifie_le,
+    )
+
+
+async def _refuser_acces_arrete(ctx: Contexte, acces: Acces) -> None:
+    """Refusé dès qu'un modèle de l'accès est arrêté : le worker choisit le modèle essayé."""
+    _, liste = await limites_du_projet(ctx, acces.projet_id, datetime.now(UTC))
+    modeles: list[str | None] = [*acces.modeles] or [None]
+    for modele in modeles:
+        arret = blocage(liste, acces.nom, Decimal(0), modele)
+        if arret is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Test impossible pour l'instant. {texte_blocage(arret, ZoneInfo(FUSEAU_BUDGET))}",
+            )
+
+
+@routeur.post(
+    "/projets/{projet_id}/acces/{acces_id}/essai",
+    status_code=202,
+    summary="Tester un abonnement par un appel minimal de sa CLI officielle",
+)
+async def essayer_acces(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> EssaiAccesLu:
+    """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
+    l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
+    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
+    accès arrêté : ce serait un appel au-delà du seuil réglé."""
+    acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
+    await _refuser_acces_arrete(ctx, acces)
+    await consigner(
+        bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
+    )
+    await bd.commit()
+    lance = await ctx.pilote.demarrer_essai_acces(
+        EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id)
+    )
+    if not lance:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Un test de cet accès est déjà en cours.")
+    return EssaiAccesLu(etat="EN_COURS")
+
+
+@routeur.get(
+    "/projets/{projet_id}/acces/{acces_id}/essai",
+    summary="Où en est le test d'un abonnement",
+)
+async def lire_essai(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+) -> EssaiAccesLu:
+    acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
+    etat = await ctx.pilote.etat_essai_acces(acces_id)
+    await bd.refresh(acces)
+    return _essai_lu(acces, etat)
+
+
 @routeur.delete(
     "/projets/{projet_id}/acces/{acces_id}/cle",
     summary="Révoquer la clé d'un accès (valeur effacée du coffre)",
@@ -240,6 +362,7 @@ async def revoquer_cle(
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, "Aucune clé enregistrée pour cet accès.")
     acces.verification = None
+    acces.verification_detail = None
     acces.verifie_le = None
     await bd.flush()
     await consigner(

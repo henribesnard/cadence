@@ -296,6 +296,8 @@ export type TypeEvenement =
   | "ESCALADE_ANNULEE"
   | "JALON_LEVE"
   | "BUDGET_SEUIL"
+  | "ACCES_ARRETE"
+  | "ACCES_REPRIS"
   | "CI"
   | "TRANSITION"
   | "PILOTAGE";
@@ -339,7 +341,110 @@ export interface CoutJournalier {
 export type TypeAcces = "CLE_API" | "ABONNEMENT";
 
 /** Résultat du dernier test de validité d'une clé ou d'un jeton. */
-export type ResultatVerification = "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE";
+export type ResultatVerification =
+  "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE";
+
+/** Fenêtre d'une limite : heures glissantes, semaines (glissantes ou ancrées), mois. */
+export type FenetreLimite = "HEURE" | "SEMAINE" | "MOIS";
+
+/** Une limite d'un accès (session 30) : pourcentage du forfait ou quantité, sur une fenêtre. */
+export interface LimiteAcces {
+  mode: "FORFAIT" | "QUANTITE";
+  /** Unité rapportée par la CLI, ou `EUR` ; vide pour un forfait sans allocation déclarée. */
+  unite: string;
+  /** Quantité à ne pas dépasser ; pour un forfait, allocation déclarée (facultative). */
+  limite: number | null;
+  fenetre: FenetreLimite;
+  nb: number;
+  /** Seuil d'arrêt, en pourcentage de la limite. */
+  arret: number;
+  /** Renouvellement connu, date et heure locales du porteur (« 2026-12-07T09:00 »). */
+  ancre: string | null;
+  modele: string | null;
+  /** Pourcentage que le fournisseur affichait à un instant donné, relevé par le porteur. */
+  etalon: { taux: number; instant: string } | null;
+}
+
+export interface ReglagesLimites {
+  /** Clé d'API seulement. */
+  plafond_mensuel_eur: number | null;
+  arret_pct: number;
+  limites: LimiteAcces[];
+}
+
+/** Test volontaire d'un abonnement par un appel minimal de sa CLI officielle. */
+export interface EssaiAcces {
+  etat: "AUCUN" | "EN_COURS" | "TERMINE" | "SANS_REPONSE";
+  resultat: ResultatVerification | null;
+  message: string | null;
+}
+
+/** D'où vient un chiffre de consommation ; `NON_MESURE` n'est jamais affiché comme 0. */
+export type SourceMesure = "MESURE" | "ESTIME" | "PUBLIE" | "NON_MESURE";
+
+export interface JaugeAcces {
+  cle: string;
+  /** `EUR`, `%` (part du forfait) ou unité rapportée par la CLI. */
+  unite: string;
+  consomme: number | null;
+  limite: number;
+  arret: number;
+  /** Seuil d'arrêt, dans l'unité de la jauge. */
+  seuil: number;
+  source: SourceMesure;
+  /** Passes de la période dont la consommation manque. */
+  non_mesurees: number;
+  fenetre: FenetreLimite;
+  nb: number;
+  ancree: boolean;
+  modele: string | null;
+  atteinte: boolean;
+  reinitialisation: string | null;
+  quantite: number | null;
+  allocation: number | null;
+  unite_quantite: string | null;
+  /** Pourcentage publié : quand il a été lu. */
+  releve_le: string | null;
+  /** Unité rapportée par la CLI, si elle diffère de celle de la limite. */
+  unite_rapportee: string | null;
+}
+
+export interface ForfaitPublie {
+  fenetre: FenetreLimite;
+  nb: number;
+  taux: number;
+  releve_le: string;
+  reinitialisation: string | null;
+  famille: string | null;
+}
+
+export interface ArretAcces {
+  modele: string | null;
+  motif: string;
+  reprise: string | null;
+}
+
+export interface ConsommationModele {
+  modele: string | null;
+  appels: number;
+  montant_eur: number;
+  quantite: number | null;
+  unite: string | null;
+  non_mesures: number;
+}
+
+export interface ConsommationAcces {
+  acces_id: string;
+  nom: string;
+  fournisseur: string;
+  type: TypeAcces;
+  jauges: JaugeAcces[];
+  publies: ForfaitPublie[];
+  arrets: ArretAcces[];
+  par_modele: ConsommationModele[];
+  /** Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi. */
+  note_forfait: string | null;
+}
 
 /** Un accès aux modèles. La valeur de la clé n'est jamais lue : seulement si elle est rangée. */
 export interface AccesModeles {
@@ -350,8 +455,13 @@ export interface AccesModeles {
   modeles: string[];
   /** Clé d'API seulement : plafond mensuel en euros. */
   plafond_mensuel_eur: number | null;
+  /** Clé d'API seulement : seuil d'arrêt, en pourcentage du plafond mensuel. */
+  arret_pct: number;
+  limites: LimiteAcces[];
   cle_enregistree: boolean;
   verification: ResultatVerification | null;
+  /** Explication du dernier test, sans aucune valeur de clé. */
+  verification_detail: string | null;
   verifie_le: string | null;
 }
 
@@ -362,12 +472,17 @@ export interface VerificationCle {
 }
 
 /** Saisie d'un nouvel accès : la valeur part une seule fois vers l'API, puis est oubliée. */
+/** Console d'API du fournisseur, ou outil officiel d'un abonnement (Vibe, Claude Code). */
+export type OrigineCle = "CONSOLE" | "OUTIL";
+
 export interface SaisieAcces {
   nom: string;
   fournisseur: string;
   type: TypeAcces;
   modeles: string[];
   plafond_mensuel_eur: number | null;
+  /** Déclarée par le porteur pour une clé d'API ; `null` : pas encore, ou abonnement. */
+  origine_cle: OrigineCle | null;
   valeur: string;
 }
 
@@ -489,6 +604,14 @@ export interface DifferentielPlan {
 }
 
 /** Dernière version du plan, avec sa critique et le résultat de son contrôle. */
+/** La planification attend un accès arrêté. */
+export interface AttentePlan {
+  depuis: string;
+  message: string;
+  /** `null` : aucune heure connue. */
+  reprise: string | null;
+}
+
 export interface PlanCourant {
   version: number;
   etat: EtatPlan;
@@ -508,6 +631,7 @@ export interface PlanCourant {
   differentiel: DifferentielPlan | null;
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
   passes: Passe[];
+  attente: AttentePlan | null;
 }
 
 // --- Livraison d'un projet terminé (session 29) ---------------------------------------

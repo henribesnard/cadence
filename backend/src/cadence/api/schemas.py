@@ -6,11 +6,11 @@ second facteur est enregistré, sans jamais le rendre.
 """
 
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
 
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
 
@@ -162,6 +162,14 @@ class PlanLu(Lecture):
     approuve_le: datetime | None
 
 
+class AttentePlan(BaseModel):
+    """La planification attend un accès arrêté : aucune passe ne part d'ici là."""
+
+    depuis: datetime
+    message: str = Field(description="Limite atteinte et reprise, prêt à afficher.")
+    reprise: datetime | None = Field(description="`null` : le porteur doit relever une limite.")
+
+
 class PlanDetail(PlanLu):
     """Plan et sa critique, pour l'écran de critique et d'approbation (session 22)."""
 
@@ -187,6 +195,7 @@ class PlanDetail(PlanLu):
         description="Passes du planificateur pour ce plan (critique, plan), avec leur modèle, "
         "adaptateur, accès, coût ou consommation et motif d'échec.",
     )
+    attente: AttentePlan | None = None
 
 
 class PlanificationDemarree(BaseModel):
@@ -230,7 +239,7 @@ class Reglages(BaseModel):
     )
 
 
-ResultatVerification = Literal["VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE"]
+ResultatVerification = Literal["VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE"]
 
 
 class AccesLu(Lecture):
@@ -243,9 +252,13 @@ class AccesLu(Lecture):
     type_acces: str
     modeles: list[str]
     plafond_mensuel_eur: Decimal | None
+    arret_pct: Decimal = Field(
+        description="Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel."
+    )
     quotas: list[Any]
     cle_enregistree: bool = False
     verification: ResultatVerification | None = None
+    verification_detail: str | None = None
     verifie_le: datetime | None = None
 
 
@@ -261,11 +274,53 @@ ValeurSecrete = Annotated[
 NomAcces = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,99}$")]
 
 
+SeuilArret = Annotated[Decimal, Field(ge=1, le=100, decimal_places=2)]
+FenetreQuota = Literal["HEURE", "SEMAINE", "MOIS"]
+
+
+class EtalonSaisi(BaseModel):
+    """« À cet instant, mon fournisseur affichait ce pourcentage. »"""
+
+    taux: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)]
+    instant: AwareDatetime
+
+
 class QuotaSaisi(BaseModel):
-    unite: Annotated[str, Field(min_length=1, max_length=30)]
-    limite: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
-    fenetre: Literal["HEURE", "SEMAINE", "MOIS"] = "MOIS"
+    """Une limite d'un accès sur une fenêtre (session 30, ADR 0011 § 10)."""
+
+    mode: Literal["QUANTITE", "FORFAIT"] = Field(
+        default="QUANTITE",
+        description="`QUANTITE` : dans l'unité rapportée (ou `EUR` pour une clé d'API) ; "
+        "`FORFAIT` : pourcentage du forfait d'un abonnement.",
+    )
+    unite: Annotated[str, Field(max_length=30)] = ""
+    limite: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None = Field(
+        default=None,
+        description="Quantité à ne pas dépasser ; `FORFAIT` : allocation déclarée, facultative.",
+    )
+    fenetre: FenetreQuota = "MOIS"
     nb: Annotated[int, Field(ge=1, le=52)] = 1
+    arret: SeuilArret = Field(
+        default=Decimal(100), description="Seuil d'arrêt, en pourcentage de la limite."
+    )
+    ancre: NaiveDatetime | None = Field(
+        default=None,
+        description="Date et heure locales (fuseau du porteur) d'un renouvellement connu.",
+    )
+    modele: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
+        default=None, description="Limite propre à un modèle de l'accès ; `null` : tout l'accès."
+    )
+    etalon: EtalonSaisi | None = None
+
+
+OrigineCle = Annotated[
+    Literal["CONSOLE", "OUTIL"] | None,
+    Field(
+        description="Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` "
+        "(console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil "
+        "officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé."
+    ),
+]
 
 
 class AccesCreation(BaseModel):
@@ -276,11 +331,14 @@ class AccesCreation(BaseModel):
         list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
     ] = []
     plafond_mensuel_eur: Montant | None = None
+    arret_pct: SeuilArret = Decimal(100)
     quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
+    origine_cle: OrigineCle = None
     valeur: ValeurSecrete
 
 
 class CleSaisie(BaseModel):
+    origine_cle: OrigineCle = None
     valeur: ValeurSecrete
 
 
@@ -291,7 +349,103 @@ class VerificationLue(BaseModel):
 
 
 class AccesModification(BaseModel):
-    plafond_mensuel_eur: Montant | None
+    """Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès."""
+
+    plafond_mensuel_eur: Montant | None = None
+    arret_pct: SeuilArret = Decimal(100)
+    quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
+
+
+class EssaiAccesLu(BaseModel):
+    """Test volontaire d'un accès par abonnement (session 30)."""
+
+    etat: Literal["AUCUN", "EN_COURS", "TERMINE", "SANS_REPONSE"]
+    resultat: ResultatVerification | None = None
+    message: str | None = None
+    verifie_le: datetime | None = None
+
+
+# --- Consommation par accès (session 30) ---------------------------------------------------
+
+SourceMesure = Literal["MESURE", "ESTIME", "PUBLIE", "NON_MESURE"]
+
+
+class JaugeLue(BaseModel):
+    """Une limite d'un accès et ce qui y est consommé sur sa période en cours."""
+
+    cle: str
+    unite: str = Field(description="`EUR`, `%` (part du forfait) ou unité rapportée par la CLI.")
+    consomme: Decimal | None = Field(description="`null` : non mesuré, jamais 0.")
+    limite: Decimal
+    arret: Decimal = Field(description="Seuil d'arrêt, en pourcentage de la limite.")
+    seuil: Decimal = Field(description="Seuil d'arrêt, dans l'unité de la jauge.")
+    source: SourceMesure
+    non_mesurees: int = Field(description="Passes de la période dont la consommation manque.")
+    fenetre: FenetreQuota
+    nb: int
+    ancree: bool
+    modele: str | None
+    atteinte: bool
+    reinitialisation: datetime | None
+    quantite: Decimal | None = Field(description="Forfait : quantité mesurée sur la période.")
+    allocation: Decimal | None = Field(description="Forfait : allocation servant à l'estimation.")
+    unite_quantite: str | None
+    releve_le: datetime | None = Field(description="Pourcentage publié : quand il a été lu.")
+    unite_rapportee: str | None = Field(
+        description="Unité rapportée par la CLI, si elle diffère de celle de la limite."
+    )
+
+
+class ForfaitPublie(BaseModel):
+    """Pourcentage publié par le fournisseur, sans limite réglée : pour information."""
+
+    fenetre: FenetreQuota
+    nb: int
+    taux: Decimal
+    releve_le: datetime
+    reinitialisation: datetime | None
+    famille: str | None
+
+
+class ArretLu(BaseModel):
+    """L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`."""
+
+    modele: str | None
+    motif: str
+    reprise: datetime | None
+
+
+class ConsommationModele(BaseModel):
+    """Suivi d'un modèle de l'accès sur le mois en cours."""
+
+    modele: str | None = Field(description="`null` : dépenses antérieures sans modèle connu.")
+    appels: int
+    montant_eur: Decimal
+    quantite: Decimal | None
+    unite: str | None
+    non_mesures: int
+
+
+class ConsommationAcces(BaseModel):
+    acces_id: uuid.UUID
+    nom: str
+    fournisseur: str
+    type_acces: str
+    jauges: list[JaugeLue]
+    publies: list[ForfaitPublie]
+    arrets: list[ArretLu]
+    par_modele: list[ConsommationModele]
+    note_forfait: str | None = Field(
+        description="Chiffre que le fournisseur montre mais que Cadence ne lit pas, et pourquoi."
+    )
+
+
+class DepensesDuJour(BaseModel):
+    """Dépenses en euros d'une journée (fuseau du budget), par fournisseur ; un abonnement
+    n'en a pas."""
+
+    jour: date
+    par_fournisseur: dict[str, Decimal]
 
 
 class SecretLu(Lecture):

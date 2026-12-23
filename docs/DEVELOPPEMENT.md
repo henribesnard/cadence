@@ -89,14 +89,14 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 
 1. Répondre aux alertes Sécurité ouvertes, et noter l'état lu avec les commandes ci-dessus.
 2. Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter le worker et l'API (Ctrl+C).
-3. `git checkout main && git pull origin main`, `uv sync --frozen`, `make migrer` ; dans `web/`, `pnpm install --frozen-lockfile`.
+3. `git checkout main && git pull origin main`, `uv sync --frozen`, `make migrer` ; reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) si leur Dockerfile a changé, ce qui est le cas avec la session 30 ; dans `web/`, `pnpm install --frozen-lockfile`.
 4. Relancer l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin des variables `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
 5. Relire l'état, puis reprendre le projet.
 
 | Étape | Résultat attendu |
 | --- | --- |
 | Réglages, « Tester la clé » d'une clé d'API | « Valide » |
-| Réglages, accès par **abonnement** (Claude Code, Vibe) | « Sans test possible » : c'est normal, aucun fournisseur ne permet de lire l'état de ce jeton sans l'utiliser. Une erreur n'apparaît qu'à la première passe |
+| Réglages, accès par **abonnement** (Claude Code, Vibe) | « Non testé » tant que vous n'avez pas cliqué sur « Tester l'abonnement » : l'essai est un appel minimal qui consomme un peu de forfait. Il est refusé si l'accès est arrêté, avec l'heure de reprise |
 | Vue d'ensemble, quand rien n'attend | La phrase nomme les canaux prêts et l'heure du récapitulatif. « Aucune notification n'est configurée » : compléter l'environnement de l'API et du worker |
 | Question qui arrête le travail | Courriel dans la minute ; l'escalade affiche « Vous avez été prévenu par courriel ». En développement, le lire dans Mailpit (<http://127.0.0.1:8025>) |
 | Question qui n'arrête rien | Récapitulatif quotidien, à l'heure choisie dans Réglages ; l'escalade affiche sa date |
@@ -104,6 +104,21 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 | Vérification finale | **Refusée** seulement si un critère d'acceptation marqué bloquant échoue ou si un défaut est classé bloquant. Des défauts « majeurs » ou « mineurs » donnent « Validée avec réserves », et rejoignent les retours à envoyer. Ne pas prévoir l'issue d'après les défauts déjà connus |
 | Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
 | Session bloquée par un fichier hors de son périmètre | « Autoriser ces fichiers pour cette session » : Cadence élargit et relance. Ne rien corriger soi-même sur `main` |
+
+## Quotas et consommation par accès (session 30)
+
+```bash
+uv run pytest tests/unitaires/domaine/test_quotas.py tests/unitaires/domaine/test_fenetres.py tests/unitaires/adaptateurs/test_forfait.py --no-cov
+uv run pytest tests/integration/pilotage/test_quotas_par_acces.py tests/integration/pilotage/test_acces_arrete.py tests/integration/api/test_consommation.py
+```
+
+- Règles et sources officielles : [`adr/0011-budgets-et-couts.md`](adr/0011-budgets-et-couts.md) § 10.
+- **Mettre à jour un poste** : procédure ci-dessus. La révision 0013 laisse les quotas existants inchangés. Un projet en attente reprend seul ; la première reprise peut avoir jusqu'à 5 min de retard (minuterie déjà posée par l'ancien code), sauf si un réglage est enregistré entre-temps.
+- Sans image reconstruite, une passe Claude Code ne publie pas de pourcentage et le test d'un abonnement échoue : il a besoin du mode essai de `cadence-preparer-depot`.
+- Vibe affiche son usage avec `/usage` ; Cadence ne le lit pas, car la clé serait envoyée à `console.mistral.ai`.
+- Un accès arrêté ne lance rien, planification et vérification finale comprises : l'écran du plan ou de la livraison dit jusqu'à quand.
+- Tester un abonnement : Réglages → Accès → Gérer → « Tester l'abonnement ». Le jeton testé est celui du worker ; l'appel consomme un peu de forfait.
+- Parcours web : `serveur_e2e forfait <accès> <taux> --minutes 90` publie un relevé fictif.
 
 ## GitHub (session 14)
 

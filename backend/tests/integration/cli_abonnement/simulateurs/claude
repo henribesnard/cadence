@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code simulé (tests de la session 20) : mêmes options et même sortie que 2.1.346.
+// Claude Code simulé (tests des sessions 20 et 30) : mêmes options et même sortie que 2.1.346.
 //
 // N'accepte que les options vérifiées que lance `cadence-passe-claude-code` (toute autre :
 // code 1). L'ordre arrive sur l'entrée standard ; scénario `SCENARIO: …`, dernier message
@@ -12,7 +12,7 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 
-const ATTENDUES = { "-p": 0, "--output-format": 1, "--permission-mode": 1, "--max-turns": 1, "--model": 1 };
+const ATTENDUES = { "-p": 0, "--output-format": 1, "--verbose": 0, "--permission-mode": 1, "--max-turns": 1, "--model": 1 };
 const args = process.argv.slice(2);
 const options = {};
 while (args.length) {
@@ -23,7 +23,7 @@ while (args.length) {
   }
   options[nom] = ATTENDUES[nom] ? args.shift() : true;
 }
-if (!options["-p"] || options["--output-format"] !== "json" || options["--permission-mode"] !== "bypassPermissions") {
+if (!options["-p"] || options["--output-format"] !== "stream-json" || !options["--verbose"] || options["--permission-mode"] !== "bypassPermissions") {
   process.exit(1);
 }
 const ordre = fs.readFileSync(0, "utf8");
@@ -33,10 +33,16 @@ const jeton = process.env.CLAUDE_CODE_OAUTH_TOKEN || "";
 process.stderr.write(`simulateur claude : jeton ${jeton.startsWith("cadence-factice-") ? "factice" : "NON FACTICE"}, ` +
   `clé d'API ${process.env.ANTHROPIC_API_KEY === undefined ? "absente" : "PRÉSENTE"}\n`);
 
+// Flux `stream-json` : une ligne par évènement, dont la consommation du forfait publiée.
+const evenement = (objet) => process.stdout.write(JSON.stringify(objet) + "\n");
+evenement({ type: "system", subtype: "init", session_id: "s" });
+const dans = (heures) => Math.floor(Date.now() / 1000) + heures * 3600;
+
 function resultat(code, champs) {
-  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false,
+  evenement({ type: "assistant", message: { content: [{ type: "text", text: "rate_limit_event" }] } });
+  evenement({ type: "result", subtype: "success", is_error: false,
     num_turns: 3, total_cost_usd: 0.42, api_error_status: null, terminal_reason: "completed",
-    session_id: "s", ...champs }));
+    session_id: "s", ...champs });
   process.exit(code);
 }
 
@@ -52,6 +58,8 @@ async function appeler(chemin) {
   }
   if (scenario === "quota") {
     const statut = await appeler("/v1/messages/quota");
+    evenement({ type: "rate_limit_event", rate_limit_info: {
+      status: "rejected", rateLimitType: "five_hour", resetsAt: dans(2) } });
     resultat(1, { is_error: true, api_error_status: statut, terminal_reason: "api_error",
       result: "You've hit your session limit · resets 2am (UTC)" });
   }
@@ -59,8 +67,13 @@ async function appeler(chemin) {
   if (statut !== 200) {
     resultat(1, { is_error: true, api_error_status: statut, result: `API Error: ${statut}` });
   }
+  evenement({ type: "rate_limit_event", rate_limit_info: {
+    status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.8, resetsAt: dans(3) } });
   if (scenario === "delai") {
     await new Promise(() => setTimeout(() => {}, 1e9));
+  }
+  if (process.env.CADENCE_ESSAI === "1") {
+    resultat(0, { result: "OK", num_turns: 1, total_cost_usd: 0.0245 });
   }
   execFileSync("git", ["commit", "--quiet", "--allow-empty", "-m", "Passe simulée"]);
   execFileSync("git", ["push", "--quiet", "origin", "HEAD"]);

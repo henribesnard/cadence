@@ -81,6 +81,11 @@ def id_recapitulatif(projet_id: uuid.UUID) -> str:
     return f"recapitulatif-{projet_id}"
 
 
+def id_essai_acces(acces_id: uuid.UUID) -> str:
+    """Essai d'un accès (session 30) : un seul à la fois par accès."""
+    return f"essai-acces-{acces_id}"
+
+
 def id_cloture(projet_id: uuid.UUID) -> str:
     """Clôture du projet (session 29) : une seule à la fois par projet."""
     return f"cloture-{projet_id}"

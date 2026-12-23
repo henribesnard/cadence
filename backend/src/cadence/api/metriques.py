@@ -251,6 +251,7 @@ async def lire_instantane(
             maintenant,
             ZoneInfo(FUSEAU_BUDGET),
             donnees.signalements,
+            donnees.releves,
         ):
             instantane.budgets.append(
                 EnveloppeLue(

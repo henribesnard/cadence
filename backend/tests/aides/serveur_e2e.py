@@ -20,6 +20,7 @@ python -m aides.serveur_e2e passe 06 DEVELOPPEMENT --close --consommation 0.79 -
 python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
 python -m aides.serveur_e2e choix 04 --modele m --adaptateur claude_code --acces a --aucun
 python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
+python -m aides.serveur_e2e forfait mon-abonnement 85 --minutes 90
 python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
     --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
 ```
@@ -45,7 +46,7 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import NoReturn
@@ -58,14 +59,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from aides.api import application_de_test, configuration_api
 from aides.pilote_e2e import PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
-from cadence.adaptateurs.interface import CompteRendu, ResultatPasse
+from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
     Verification,
 )
+from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.config import Configuration
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, EtatCompteRendu, TypePasse
+from cadence.domaine.fenetres import Fenetre
 from cadence.domaine.selection import (
     AucunCandidat,
     ContexteBudget,
@@ -80,17 +84,20 @@ from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessio
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Agent, Session, Utilisateur
-from cadence.pilotage.activites import ActivitesPersistance
+from cadence.pilotage.activites import ActivitesPersistance, enregistrer_releves
+from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import resultat
 from cadence.pilotage.types import (
+    ADAPTATEUR_SIMULE,
     CloturePasse,
     EcritureEscalade,
     EcritureEvenement,
     EcritureTransition,
     EntreeEscalade,
     EtatPlanification,
+    LectureBudget,
     LecturePlanBranche,
     OuverturePasse,
     OuverturePlanification,
@@ -370,6 +377,47 @@ async def _journaliser(numero: str, type_evenement: str, donnees: dict[str, obje
         await moteur.dispose()
 
 
+async def forfait(nom: str, taux: Decimal, minutes: int) -> None:
+    """Pourcentage publié par la CLI (5 h) pour un accès, puis arrêts et reprises journalisés
+    comme au tour d'ordonnancement suivant : `enregistrer_releves` et `etat_budget`."""
+    moteur = creer_moteur(_configuration())
+    fabrique = fabrique_de_sessions(moteur)
+    maintenant = datetime.now(UTC)
+    try:
+        async with fabrique() as bd, bd.begin():
+            acces = await bd.scalar(
+                select(Acces).where(Acces.projet_id == PROJET_DEMO, Acces.nom == nom)
+            )
+            if acces is None:
+                raise SystemExit(f"Accès {nom} absent du projet de démonstration.")
+            releve = RelevePublie(Fenetre.HEURE, 5, taux, maintenant + timedelta(minutes=minutes))
+            await enregistrer_releves(bd, acces, [releve], uuid7(), maintenant, "e2e")
+        activites = ActivitesBudget(fabrique, GrilleTarifaire(date.today(), Decimal(0)))
+        etat = await activites.etat_budget(
+            LectureBudget(
+                PROJET_DEMO,
+                ORGANISATION_DEMO,
+                maintenant,
+                FUSEAU_BUDGET,
+                adaptateur_projet=ADAPTATEUR_SIMULE,
+            )
+        )
+        for mouvement in etat.mouvements:
+            await ActivitesPersistance(fabrique).journaliser(
+                EcritureEvenement(
+                    id=uuid7(),
+                    projet_id=PROJET_DEMO,
+                    organisation_id=ORGANISATION_DEMO,
+                    type=mouvement.type_evenement,
+                    acteur="orchestrateur",
+                    horodatage=maintenant,
+                    donnees=mouvement.donnees,
+                )
+            )
+    finally:
+        await moteur.dispose()
+
+
 SPECIFICATION_E2E = {
     "spec/produit.md": (
         "## E1 — Saisir une recette\n"
@@ -641,6 +689,10 @@ def main(argv: list[str] | None = None) -> None:
     commande_planifier = sous.add_parser("planifier")
     commande_planifier.add_argument("projet_id", type=uuid.UUID)
     commande_planifier.add_argument("--pause", type=float, default=1.0)
+    commande_forfait = sous.add_parser("forfait")
+    commande_forfait.add_argument("acces")
+    commande_forfait.add_argument("taux", type=Decimal)
+    commande_forfait.add_argument("--minutes", type=int, default=90)
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -667,6 +719,8 @@ def main(argv: list[str] | None = None) -> None:
         )
     elif arguments.commande == "planifier":
         asyncio.run(planifier(arguments.projet_id, arguments.pause))
+    elif arguments.commande == "forfait":
+        asyncio.run(forfait(arguments.acces, arguments.taux, arguments.minutes))
     elif arguments.commande == "escalade":
         print(
             asyncio.run(

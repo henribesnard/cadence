@@ -30,6 +30,7 @@ export const cles = {
       ? (["projets", id, "journal", filtres] as const)
       : (["projets", id, "journal"] as const),
   couts: (id: string) => ["projets", id, "couts"] as const,
+  consommation: (id: string) => ["projets", id, "consommation"] as const,
   indicateurs: (id: string) => ["projets", id, "indicateurs"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
   plan: (id: string) => ["projets", id, "plan"] as const,
@@ -253,6 +254,32 @@ export function useCouts() {
     queryKey: cles.couts(projetId),
     queryFn: () => api.listerCouts(projetId),
     enabled: projetId !== "",
+  });
+}
+
+/** Consommation par accès : relue chaque minute, une fenêtre glissante se libère sans événement. */
+export function useConsommation() {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.consommation(projetId),
+    queryFn: () => api.lireConsommation(projetId),
+    enabled: projetId !== "",
+    refetchInterval: 60_000,
+  });
+}
+
+/**
+ * Test volontaire d'un abonnement : l'appel part au pilotage, puis l'écran relit son résultat
+ * toutes les deux secondes jusqu'à la fin. Aucun test n'est jamais lancé sans action du porteur.
+ */
+export function useEssaiAcces() {
+  return useActionReglages(async (projetId, accesId: string) => {
+    let essai = await api.essayerAcces(projetId, accesId);
+    while (essai.etat === "EN_COURS") {
+      await new Promise((suite) => setTimeout(suite, 2_000));
+      essai = await api.lireEssai(projetId, accesId);
+    }
+    return essai;
   });
 }
 

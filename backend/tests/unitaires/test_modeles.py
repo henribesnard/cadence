@@ -38,6 +38,7 @@ def test_tables_de_la_specification() -> None:
         "secret_ref",
         "abonnement_notif",
         "acces",
+        "releve_forfait",
         "utilisateur",
         "audit",
     }

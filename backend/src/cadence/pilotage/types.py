@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatPasse
+from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatEssai, ResultatPasse
 from cadence.controles.modele import BilanControles
 from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.changement_specification import Differentiel
@@ -737,6 +737,14 @@ class AlerteBudget:
 
 
 @dataclass(frozen=True)
+class MouvementAcces:
+    """Arrêt ou reprise d'un accès (ou d'un de ses modèles) : à journaliser une fois."""
+
+    type_evenement: str
+    donnees: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class EtatBudget:
     """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
 
@@ -752,6 +760,13 @@ class EtatBudget:
     """Modèle prévu pour la prochaine passe, par numéro de session (`None` : aucun candidat)."""
     alertes: tuple[AlerteBudget, ...] = ()
     retablis: tuple[str, ...] = ()
+    mouvements: tuple[MouvementAcces, ...] = ()
+    """Accès arrêtés ou repris depuis le dernier tour (session 30)."""
+    reprise: datetime | None = None
+    """Prochain instant où une limite atteinte se libère : le tour suivant l'attend."""
+    refus_sans_repetition: bool = False
+    """`budget.lancements_refuses` : journalisé seulement s'il change (faux dans les
+    historiques d'avant la correction n° 1 de la session 30)."""
 
 
 @dataclass(frozen=True)
@@ -1059,6 +1074,8 @@ class ChangementCloture:
     rendre_retours: bool = False
     """Plan d'itération rejeté : les retours envoyés redeviennent modifiables."""
     acteur: str = ACTEUR_ORCHESTRATEUR
+    reprise: datetime | None = None
+    """Accès arrêté : heure de reprise annoncée."""
 
 
 @dataclass(frozen=True)
@@ -1181,6 +1198,20 @@ class EcartModele:
 
 
 @dataclass(frozen=True)
+class AttenteAcces:
+    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
+
+    acces: str | None
+    """`None` : limite du projet entier."""
+    motif: str
+    texte: str
+    """Phrase montrée au porteur, heure de reprise comprise."""
+    reprise: datetime | None = None
+    porteur: bool = False
+    """Rien ne se libère seul : le porteur doit relever une limite."""
+
+
+@dataclass(frozen=True)
 class ChoixModele:
     """Résultat de la sélection, journalisé (`modele.choisi`) et affiché sur la fiche."""
 
@@ -1197,6 +1228,8 @@ class ChoixModele:
     serait pris sans cette contrainte, et c'est la garde RG-07 du projet (escalade Budget,
     session 08) qui retient la passe jusqu'à ce que le budget revienne."""
     escalade: TexteAucunCandidat | None = None
+    attente: AttenteAcces | None = None
+    """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
 
     def journal(self) -> dict[str, Any]:
         return {
@@ -1211,3 +1244,30 @@ class ChoixModele:
             ],
             "en_attente_budget": self.en_attente_budget,
         }
+
+
+# --- Essai d'un accès par abonnement (session 30) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreeEssaiAcces:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    acces_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class OrdreEssai:
+    entree: EntreeEssaiAcces
+    essai_id: uuid.UUID
+    """Nom du conteneur de l'essai (idempotence)."""
+
+
+@dataclass(frozen=True)
+class ClotureEssai:
+    entree: EntreeEssaiAcces
+    resultat: ResultatEssai
+    instant: datetime
+    cout_id: uuid.UUID
+    evenement_id: uuid.UUID
+    quota_evenement_id: uuid.UUID

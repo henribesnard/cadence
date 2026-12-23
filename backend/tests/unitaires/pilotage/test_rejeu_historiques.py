@@ -30,6 +30,15 @@ la même attente au-delà de `delai_alerte_fusion`, signalée puis relue (B4 de 
 #42), seule, après la réponse du porteur et après un abandon. `reprise_apres_reponse` : session
 menée à la fusion après « Faux positif vérifié ».
 
+`quota/` : code d'avant la session 30 (`aides.historiques_quota`) ; un projet et une session qui
+attendent, tour de garde après tour de garde, qu'un accès par abonnement se libère : c'est l'état
+du projet réel du porteur à la mise à jour.
+
+`acces_arrete/` : code d'avant la correction n° 1 de la session 30
+(`aides.historiques_acces_arrete`) ; planifications dont des passes sont parties malgré un accès
+arrêté, l'une en attente d'une réponse, l'autre d'une validation, et livraison en attente d'une
+réponse parce que la vérification finale n'avait pas d'accès (D1 et D2 de la recette n° 1).
+
 `essai_livraison/` : code de `main` (`87ed176`) d'avant la correction « essai de livraison »
 (`aides.historiques_essai_livraison`) : questions du planificateur et session bloquée en attente
 d'une réponse, récapitulatif avec son lot en attente ou arrêté, livraison qui attend un essai ou
@@ -83,6 +92,11 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("projet_termine/session_01.json", "session-01"),
         ("projet_termine/passe_01_1.json", "passe-01-1"),
         ("projet_termine/escalade_validation.json", "escalade-validation"),
+        ("quota/projet.json", "projet"),
+        ("quota/session_en_attente.json", "session"),
+        ("acces_arrete/planification_question.json", "planification"),
+        ("acces_arrete/planification_proposee.json", "planification"),
+        ("acces_arrete/cloture_question.json", "cloture"),
         ("essai_livraison/cloture_essai.json", "cloture-essai"),
         ("essai_livraison/cloture_iteration.json", "cloture-iteration"),
         ("essai_livraison/cloture_tag.json", "cloture-tag"),

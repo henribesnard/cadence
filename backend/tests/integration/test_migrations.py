@@ -7,6 +7,7 @@ Les migrations sont lancées comme en production (`python -m alembic`, sous-proc
 import asyncio
 import subprocess
 import sys
+from decimal import Decimal as D
 from pathlib import Path
 
 from sqlalchemy import text
@@ -72,7 +73,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
         "cadence_ajout_seul",
         "cadence_evenement_notifier",
     }
-    assert revision == "0012"
+    assert revision == "0013"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 
@@ -85,3 +86,89 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
     _alembic(base_vierge, "upgrade", "head")
     assert asyncio.run(_etat(url))[0] == TABLES_METIER | {"alembic_version"}
     _alembic(base_vierge, "check")
+
+
+QUOTAS_DU_POSTE = (
+    (
+        "claude",
+        "abonnement",
+        '[{"unite": "usd_cli", "limite": "30", "fenetre": "SEMAINE", "nb": 1}]',
+    ),
+    ("vibe", "abonnement", '[{"unite": "jetons", "limite": "50000000", "fenetre": "MOIS"}]'),
+    ("studio", "cle_api", "[]"),
+)
+"""Quotas réglés sur le poste du porteur (`rapports/26-pilote-reel.md`), plus 15 € par mois."""
+
+
+async def _executer(url: str, *requetes: str) -> list[tuple[object, ...]]:
+    moteur = create_async_engine(url)
+    try:
+        lignes: list[tuple[object, ...]] = []
+        async with moteur.begin() as connexion:
+            for requete in requetes:
+                # `no_parameters` : le JSON des quotas contient des « : » sans paramètre.
+                resultat = await connexion.execute(
+                    text(requete).execution_options(no_parameters=True)
+                )
+                lignes = [tuple(r) for r in resultat] if resultat.returns_rows else []
+        return lignes
+    finally:
+        await moteur.dispose()
+
+
+def test_quotas_du_poste_repris_par_0013_et_retour_arriere(base_vierge: dict[str, str]) -> None:
+    """Session 30, critère 5 : mêmes limites, même effet ; et retour arrière jamais plus
+    permissif."""
+    url = base_vierge["CADENCE_DATABASE_URL"]
+    _alembic(base_vierge, "upgrade", "0012")
+    org, projet = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+    asyncio.run(
+        _executer(
+            url,
+            f"INSERT INTO projet (id, organisation_id, nom, depot) "  # noqa: S608
+            f"VALUES ('{projet}', '{org}', 'Poste', 'exemple/poste')",
+            *(
+                "INSERT INTO acces (id, organisation_id, projet_id, nom, "  # noqa: S608
+                "fournisseur, type_acces, quotas, plafond_mensuel_eur) VALUES "
+                f"(gen_random_uuid(), '{org}', '{projet}', '{nom}', 'x', '{type_}', "
+                f"'{quotas}'::jsonb, {'15' if type_ == 'cle_api' else 'NULL'})"
+                for nom, type_, quotas in QUOTAS_DU_POSTE
+            ),
+        )
+    )
+    lire = "SELECT nom, quotas::text, plafond_mensuel_eur FROM acces ORDER BY nom"
+    avant = asyncio.run(_executer(url, lire))
+    _alembic(base_vierge, "upgrade", "0013")
+    assert asyncio.run(_executer(url, lire)) == avant
+    assert asyncio.run(_executer(url, "SELECT DISTINCT arret_pct FROM acces")) == [(100,)]
+    # Limites non modifiées : retour arrière à l'identique.
+    _alembic(base_vierge, "downgrade", "0012")
+    lire_limites = (
+        "SELECT nom, quotas -> 0 ->> 'unite', (quotas -> 0 ->> 'limite')::numeric, "
+        "jsonb_array_length(quotas), plafond_mensuel_eur FROM acces ORDER BY nom"
+    )
+    assert asyncio.run(_executer(url, lire_limites)) == [
+        ("claude", "usd_cli", 30, 1, None),
+        ("studio", None, None, 0, 15),
+        ("vibe", "jetons", 50_000_000, 1, None),
+    ]
+    # Avec les réglages de la session 30 : la limite devient son seuil d'arrêt, le forfait et
+    # la limite d'un modèle, illisibles pour l'ancien code, sont retirés.
+    _alembic(base_vierge, "upgrade", "0013")
+    asyncio.run(
+        _executer(
+            url,
+            """UPDATE acces SET verification = 'QUOTA_EPUISE', quotas = '[
+                {"unite": "usd_cli", "limite": "30", "fenetre": "SEMAINE", "nb": 1, "arret": "80"},
+                {"mode": "FORFAIT", "unite": "", "limite": null, "fenetre": "HEURE", "nb": 5},
+                {"unite": "usd_cli", "limite": "5", "modele": "m"}]'::jsonb
+                WHERE nom = 'claude'""",
+            "UPDATE acces SET arret_pct = 90 WHERE nom = 'studio'",
+        )
+    )
+    _alembic(base_vierge, "downgrade", "0012")
+    assert asyncio.run(_executer(url, lire_limites)) == [
+        ("claude", "usd_cli", 24, 1, None),
+        ("studio", None, None, 0, D("13.50")),
+        ("vibe", "jetons", 50_000_000, 1, None),
+    ]

@@ -23,7 +23,7 @@ from starlette.responses import RedirectResponse, Response
 
 from cadence.api.application import creer_application
 from cadence.api.identite import Identite, IdentiteRefusee
-from cadence.api.pilote import ApprobationRefusee
+from cadence.api.pilote import ApprobationRefusee, EtatEssai
 from cadence.config import Configuration, charger_configuration
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
@@ -31,6 +31,7 @@ from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
     EntreeCloture,
+    EntreeEssaiAcces,
     EntreePlanification,
     EntreeProjet,
     PlanApprouveResultat,
@@ -110,6 +111,19 @@ class FauxPilote:
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         self.appels.append(("livraison", entetes.get("x-github-delivery"), corps))
         return Accuse(202, "livraison prise en charge")
+
+    essai: EtatEssai = EtatEssai.AUCUN
+    """Où en est l'essai d'un accès par abonnement (session 30)."""
+
+    async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
+        self.appels.append(("essai", entree))
+        if self.essai is EtatEssai.EN_COURS:
+            return False
+        self.essai = EtatEssai.EN_COURS
+        return True
+
+    async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+        return self.essai
 
     planification: PlanApprouveResultat | str | None = None
     """Réponse de la planification à `approuver_plan` : résultat, refus (texte) ou `None`

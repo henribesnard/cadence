@@ -70,6 +70,7 @@ with workflow.unsafe.imports_passed_through():
         OPTIONS_PASSE_EN_ECHEC,
         OPTIONS_PLAN_REFUSE,
         OPTIONS_PR_REFUSEE,
+        OPTIONS_SANS_ACCES,
         OPTIONS_VALIDATION,
         OPTIONS_VALIDATION_DIFFERENTIELLE,
         Critique,
@@ -84,6 +85,7 @@ with workflow.unsafe.imports_passed_through():
         rejet_demande,
         titre_pr_plan,
     )
+    from cadence.pilotage.attente_acces import PATCH_ATTENTE, PATCH_QUOTA_EN_COURS, delai
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
@@ -97,6 +99,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
+        AttenteAcces,
         ChoixModele,
         ConsignePlanification,
         CritiqueLue,
@@ -121,6 +124,7 @@ with workflow.unsafe.imports_passed_through():
         PlanOuvert,
         PlanVerifie,
         RefBranche,
+        ReglagesModifies,
     )
 
 PATCH_PR_PLAN = "planification-pr-du-plan"
@@ -165,6 +169,7 @@ class PlanificationWorkflow:
         """Décisions du porteur sur les besoins humains du planificateur (RG-11), remises à
         chaque passe suivante par `EntreePasse.decisions`, comme le fait `SessionWorkflow`."""
         self._escalades: list[Any] = []
+        self._par_escalade: dict[Any, Any] = {}
         self._validation: Any = None
         self._nb_passes = 0
         self._approuve: PlanApprouveResultat | None = None
@@ -174,6 +179,10 @@ class PlanificationWorkflow:
         self._en_attente: set[str] = set(entree.en_attente)
         """Sessions mises en attente par cette planification (et ses versions relancées)."""
         self._decision_validation: DecisionConsignee | None = None
+        self._reglages_changes = 0
+        """Signaux `reglages_modifies` reçus : une limite a pu être relevée."""
+        self._modeles_epuises: set[str] = set()
+        """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
         self._signale_par_le_planificateur: tuple[str, ...] = ()
         """Besoins d'une passe bloquée dont le plan est proposé quand même (DP-6)."""
 
@@ -187,6 +196,11 @@ class PlanificationWorkflow:
     def specification_modifiee(self, version: int) -> None:
         """Nouvelle version de la spécification (webhook `push` ou API, session 23)."""
         self._specification_recue = max(self._specification_recue, version)
+
+    @workflow.signal(name="reglages_modifies")
+    def reglages_modifies(self, _: ReglagesModifies) -> None:
+        """Limites, budgets ou accès changés : une attente relit les limites aussitôt."""
+        self._reglages_changes += 1
 
     @workflow.query(name="phase")
     def phase(self) -> str:
@@ -443,19 +457,7 @@ class PlanificationWorkflow:
         """Une passe du planificateur ; `None` si elle a échoué et qu'il faut la relancer."""
         entree, plan = self._entree, self._plan
         assert plan is not None  # noqa: S101 (ouvert au début de `run`)
-        choix: ChoixModele = await self._activite(
-            "choisir_modele",
-            DemandeSelection(
-                projet_id=entree.projet_id,
-                organisation_id=entree.organisation_id,
-                session_numero="",
-                type_passe=TypePasse.PLANIFICATION,
-                instant=workflow.now(),
-                fuseau=entree.reglages.fuseau,
-                adaptateur_projet=entree.adaptateur,
-            ),
-            ChoixModele,
-        )
+        choix = await self._choisir_modele(etape, plan)
         if choix.modele is None:
             texte = choix.escalade
             await self._decider_echec(
@@ -542,12 +544,100 @@ class PlanificationWorkflow:
                 self._consignees.append(self._decisions[escalade_id])
                 self._phase = PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
                 return None
+        if (
+            issue.resultat is not None
+            and issue.resultat.quota_epuise is not None
+            and choix.modele not in self._modeles_epuises
+            and workflow.patched(f"{PATCH_QUOTA_EN_COURS}-{self._nb_passes}")
+        ):
+            # L'accès est maintenant arrêté : la relance attend sa reprise, ou prend un autre
+            # accès. Le même modèle épuisé deux fois sans attente : le porteur décide.
+            self._modeles_epuises.add(choix.modele)
+            return None
         await self._decider_echec(
             f"La passe {etape.value} du planificateur a échoué.",
             issue.motif or "compte rendu bloqué sans besoin humain",
             OPTIONS_PASSE_EN_ECHEC,
         )
         return None
+
+    async def _choisir_modele(self, etape: Etape, plan: PlanOuvert) -> ChoixModele:
+        """Modèle de la passe. Tous sur un accès arrêté : attend la reprise (heure annoncée,
+        limite relevée), sans lancer de passe ; le porteur n'est sollicité que si rien ne se
+        libère seul (RG-07)."""
+        entree = self._entree
+        annoncee: AttenteAcces | None = None
+        question: Any = None
+        while True:
+            changes = self._reglages_changes
+            choix: ChoixModele = await self._activite(
+                "choisir_modele",
+                DemandeSelection(
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    session_numero="",
+                    type_passe=TypePasse.PLANIFICATION,
+                    instant=workflow.now(),
+                    fuseau=entree.reglages.fuseau,
+                    adaptateur_projet=entree.adaptateur,
+                ),
+                ChoixModele,
+            )
+            attente = choix.attente
+            if attente is None or not workflow.patched(PATCH_ATTENTE):
+                if question is not None:
+                    await self._annuler_question(question)
+                if annoncee is not None:
+                    await self._journaliser(
+                        "planification.acces_disponible",
+                        {"plan_version": plan.version, "etape": etape.value},
+                    )
+                return choix
+            self._modeles_epuises.clear()
+            if attente != annoncee:
+                annoncee = attente
+                await self._journaliser(
+                    "planification.en_attente_acces",
+                    {
+                        "plan_version": plan.version,
+                        "etape": etape.value,
+                        "acces": attente.acces,
+                        "motif": attente.motif,
+                        "message": attente.texte,
+                        "reprise": attente.reprise.isoformat() if attente.reprise else None,
+                    },
+                )
+            if attente.porteur and question is None:
+                question = await self._escalader(
+                    CategorieEscalade.BUDGET,
+                    "Aucun accès ne peut lancer la planification : que faire ?",
+                    attente.texte,
+                    "La planification attend ; elle repart seule dès que la limite est relevée.",
+                    OPTIONS_SANS_ACCES,
+                    OPTIONS_SANS_ACCES[0],
+                )
+            elif not attente.porteur and question is not None:
+                await self._annuler_question(question)
+                question = None
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(
+                    lambda vus=changes, posee=question: (  # type: ignore[misc]
+                        self._reglages_changes != vus or posee in self._decisions
+                    ),
+                    timeout=delai(attente, workflow.now()),
+                )
+            if question in self._decisions:
+                decision = self._decisions.pop(question)
+                question = None
+                if abandon_demande(decision.texte):
+                    raise Abandon(decision)
+
+    async def _annuler_question(self, escalade_id: Any) -> None:
+        """Question devenue sans objet : l'accès est de nouveau disponible."""
+        handle = self._par_escalade[escalade_id]
+        if not handle.done():
+            with contextlib.suppress(FailureError):  # close entre-temps
+                await handle.signal("annuler", "sans objet : un accès est de nouveau disponible")
 
     @staticmethod
     def _recupere(issue: IssuePasse) -> bool:
@@ -834,6 +924,7 @@ class PlanificationWorkflow:
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
         self._escalades.append(handle)
+        self._par_escalade[escalade_id] = handle
         return escalade_id
 
     async def _fermer_escalades(self) -> None:

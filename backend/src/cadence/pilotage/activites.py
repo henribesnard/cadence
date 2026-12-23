@@ -13,8 +13,10 @@ de relance n'est écrite ici.
 """
 
 import asyncio
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -30,6 +32,7 @@ from cadence.adaptateurs.interface import (
     MesureCoutCourant,
     OrdreDePasse,
     PoigneePasse,
+    RelevePublie,
     ResultatPasse,
 )
 from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
@@ -55,6 +58,7 @@ from cadence.persistance.modeles import (
     Passe,
     Plan,
     Projet,
+    ReleveForfait,
     Session,
     SessionJalon,
     Verdict,
@@ -101,6 +105,37 @@ class DonneeIntrouvable(ApplicationError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, type="DonneeIntrouvable", non_retryable=True)
+
+
+async def enregistrer_releves(
+    bd: AsyncSession,
+    acces: Acces,
+    releves: Sequence[RelevePublie],
+    origine: uuid.UUID,
+    instant: datetime,
+    source: str,
+) -> None:
+    """Pourcentages publiés par la CLI (session 30). Identifiants tirés de `origine` (ligne de
+    coût de la passe ou de l'essai) : une activité rejouée n'écrit rien de plus."""
+    for r in releves:
+        portee = f"{r.fenetre.value}/{r.nb}/{r.famille or ''}"
+        await bd.execute(
+            insert(ReleveForfait)
+            .values(
+                id=uuid.uuid5(origine, portee),
+                organisation_id=acces.organisation_id,
+                projet_id=acces.projet_id,
+                acces_id=acces.id,
+                fenetre=r.fenetre.value,
+                nb=r.nb,
+                famille=r.famille,
+                taux=r.taux,
+                reinitialisation=r.reinitialisation,
+                releve_le=instant,
+                source=source,
+            )
+            .on_conflict_do_nothing(index_elements=[ReleveForfait.id])
+        )
 
 
 class ActivitesPersistance:
@@ -440,6 +475,11 @@ class ActivitesPersistance:
                             "adaptateur": cloture.adaptateur,
                             "message": quota.message,
                             "reprise": quota.reprise.isoformat() if quota.reprise else None,
+                            "modele": (passe.compte_rendu or {}).get("agent"),
+                            "famille": quota.famille,
+                            "fenetre": quota.fenetre.value if quota.fenetre else None,
+                            "nb": quota.nb,
+                            "forfait": quota.forfait,
                         },
                         passe_id=cloture.passe_id,
                     ),
@@ -491,9 +531,14 @@ class ActivitesPersistance:
                     if cloture.mesure is not None or (resultat is not None and resultat.cout_mesure)
                     else "ESTIME"
                 ),
+                modele=(passe.compte_rendu or {}).get("agent"),
             )
             .on_conflict_do_nothing(index_elements=[Cout.id])
         )
+        if acces is not None and resultat is not None:
+            await enregistrer_releves(
+                bd, acces, resultat.releves, cloture.cout_id, cloture.fin, cloture.adaptateur
+            )
 
     def toutes(self) -> list[Any]:
         return [

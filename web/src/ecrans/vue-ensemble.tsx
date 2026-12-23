@@ -3,6 +3,7 @@ import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide
 import { useEffect, useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
+import { ResumeAcces } from "@/composants/metier/consommation";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
 import { BlocIndicateurs } from "@/composants/metier/indicateurs";
@@ -20,6 +21,7 @@ import { DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
   useAgents,
+  useConsommation,
   useEscalades,
   useEvenements,
   useIndicateurs,
@@ -30,6 +32,8 @@ import {
 } from "@/donnees/requetes";
 import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
+import { eurosUtiles } from "@/lib/acces";
+import { cn } from "@/lib/utils";
 import { promesseNotifications } from "@/lib/notifications";
 import { calculerAvancement, cheminCritique } from "@/lib/plan";
 
@@ -93,6 +97,7 @@ export function EcranVueEnsemble() {
   const agents = useAgents();
   const evenements = useEvenements();
   const indicateurs = useIndicateurs();
+  const consommation = useConsommation();
 
   if (projet.isError || sessions.isError) {
     return (
@@ -109,6 +114,8 @@ export function EcranVueEnsemble() {
 
   const p = projet.data;
   const listeSessions = sessions.data;
+  const acces = consommation.data ?? [];
+  const euros = consommation.data === undefined || eurosUtiles(p, acces);
   const avancement = calculerAvancement(listeSessions);
   const critique = cheminCritique(listeSessions);
   // La question de livraison a sa carte, avec le parcours complet : pas deux fois la même.
@@ -160,199 +167,223 @@ export function EcranVueEnsemble() {
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        <Section
-          titre="Avancement"
-          className="lg:col-span-2"
-          action={
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/plan">
-                Plan <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
-          }
-        >
-          {listeSessions.length === 0 ? (
-            <EtatVide
-              icone={Network}
-              titre="Pas encore de plan"
-              description="Déclarez la spécification et lancez la planification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
-              action={
-                <Button asChild size="sm">
-                  <Link to="/plan/approbation">Spécification et planification</Link>
-                </Button>
-              }
-            />
-          ) : (
-            <div className="space-y-5">
-              <p className="flex items-baseline gap-2">
-                <span className="chiffres text-3xl font-semibold tracking-tight">
-                  {avancement.fusionnees}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  sessions fusionnées sur {avancement.utiles}
-                  {avancement.parEtat.ABANDONNEE > 0 ? " (hors abandonnées)" : ""}
-                </span>
-              </p>
-              <BarreAvancement sessions={listeSessions} />
-              {critique.length > 0 ? (
-                <div className="rounded-lg bg-muted/60 p-3">
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <Route aria-hidden="true" className="size-3.5 text-primary" />
-                    Chemin critique · {critique.length} sessions restantes
-                  </p>
-                  <ol className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                    {critique.slice(0, 12).map((n, i) => (
-                      <li key={n} className="flex items-center gap-1.5">
-                        {i > 0 ? (
-                          <ArrowRight aria-hidden="true" className="size-3 text-muted-foreground" />
-                        ) : null}
-                        <Link
-                          to="/plan"
-                          search={{ session: n }}
-                          className="chiffres rounded-md border bg-card px-1.5 py-0.5 font-medium hover:border-primary"
-                        >
-                          {n}
-                        </Link>
-                      </li>
-                    ))}
-                    {critique.length > 12 ? (
-                      <li className="text-muted-foreground">… et {critique.length - 12} autres</li>
-                    ) : null}
-                  </ol>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </Section>
-
-        <Section
-          titre="Budget"
-          action={
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/couts">
-                Coûts <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
-          }
-        >
-          <div className="space-y-5">
-            {p.cout_mois_eur === null ? null : (
-              <JaugeBudget
-                libelle="Ce mois-ci"
-                consomme={p.cout_mois_eur}
-                plafond={p.budget_mensuel_eur}
-                seuils={p.seuils_alerte_pct}
+        <div className="min-w-0 space-y-4 lg:col-span-2">
+          <Section
+            titre="Avancement"
+            action={
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/plan">
+                  Plan <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            }
+          >
+            {listeSessions.length === 0 ? (
+              <EtatVide
+                icone={Network}
+                titre="Pas encore de plan"
+                description="Déclarez la spécification et lancez la planification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
+                action={
+                  <Button asChild size="sm">
+                    <Link to="/plan/approbation">Spécification et planification</Link>
+                  </Button>
+                }
               />
+            ) : (
+              <div className="space-y-5">
+                <p className="flex items-baseline gap-2">
+                  <span className="chiffres text-3xl font-semibold tracking-tight">
+                    {avancement.fusionnees}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    sessions fusionnées sur {avancement.utiles}
+                    {avancement.parEtat.ABANDONNEE > 0 ? " (hors abandonnées)" : ""}
+                  </span>
+                </p>
+                <BarreAvancement sessions={listeSessions} />
+                {critique.length > 0 ? (
+                  <div className="rounded-lg bg-muted/60 p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Route aria-hidden="true" className="size-3.5 text-primary" />
+                      Chemin critique · {critique.length} sessions restantes
+                    </p>
+                    <ol className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                      {critique.slice(0, 12).map((n, i) => (
+                        <li key={n} className="flex items-center gap-1.5">
+                          {i > 0 ? (
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="size-3 text-muted-foreground"
+                            />
+                          ) : null}
+                          <Link
+                            to="/plan"
+                            search={{ session: n }}
+                            className="chiffres rounded-md border bg-card px-1.5 py-0.5 font-medium hover:border-primary"
+                          >
+                            {n}
+                          </Link>
+                        </li>
+                      ))}
+                      {critique.length > 12 ? (
+                        <li className="text-muted-foreground">
+                          … et {critique.length - 12} autres
+                        </li>
+                      ) : null}
+                    </ol>
+                  </div>
+                ) : null}
+              </div>
             )}
-            <JaugeBudget
-              libelle="Total du projet"
-              consomme={p.cout_engage_eur}
-              plafond={p.budget_total_eur}
-              seuils={p.seuils_alerte_pct}
-            />
-          </div>
-        </Section>
-
-        <Section titre={`Passes en cours (${enCours.length})`} className="lg:col-span-2">
-          {enCours.length === 0 ? (
-            <EtatVide
-              icone={Activity}
-              titre="Aucune passe en cours"
-              description={
-                p.plan_execute
-                  ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
-                  : p.marche === "EN_PAUSE"
-                    ? "Le projet est en pause : reprenez-le pour relancer les agents."
-                    : "Les prochaines passes démarreront dès qu'une session sera prête."
-              }
-            />
-          ) : (
-            <ul className="divide-y">
-              {enCours.map((x) => {
-                const session = listeSessions.find((s) => s.numero === x.session_numero);
-                const agent = agents.data?.find((a) => a.id === x.agent_id);
-                return (
-                  <li
-                    key={x.id}
-                    className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        to="/sessions/$numero"
-                        params={{ numero: x.session_numero }}
-                        className="block truncate text-sm font-semibold hover:underline"
-                      >
-                        <span className="chiffres text-muted-foreground">{x.session_numero}</span>{" "}
-                        {session?.nom}
-                      </Link>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {LIBELLES_TYPE_PASSE[x.type]}
-                        {agent ? ` · ${agent.libelle}` : ""}
-                        {(x.modele ?? agent?.modele) ? (
-                          <>
-                            {" · "}
-                            <span className="font-mono">{x.modele ?? agent?.modele}</span>
-                          </>
-                        ) : null}
+          </Section>
+          <Section titre={`Passes en cours (${enCours.length})`}>
+            {enCours.length === 0 ? (
+              <EtatVide
+                icone={Activity}
+                titre="Aucune passe en cours"
+                description={
+                  p.plan_execute
+                    ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
+                    : p.marche === "EN_PAUSE"
+                      ? "Le projet est en pause : reprenez-le pour relancer les agents."
+                      : "Les prochaines passes démarreront dès qu'une session sera prête."
+                }
+              />
+            ) : (
+              <ul className="divide-y">
+                {enCours.map((x) => {
+                  const session = listeSessions.find((s) => s.numero === x.session_numero);
+                  const agent = agents.data?.find((a) => a.id === x.agent_id);
+                  return (
+                    <li
+                      key={x.id}
+                      className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to="/sessions/$numero"
+                          params={{ numero: x.session_numero }}
+                          className="block truncate text-sm font-semibold hover:underline"
+                        >
+                          <span className="chiffres text-muted-foreground">{x.session_numero}</span>{" "}
+                          {session?.nom}
+                        </Link>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {LIBELLES_TYPE_PASSE[x.type]}
+                          {agent ? ` · ${agent.libelle}` : ""}
+                          {(x.modele ?? agent?.modele) ? (
+                            <>
+                              {" · "}
+                              <span className="font-mono">{x.modele ?? agent?.modele}</span>
+                            </>
+                          ) : null}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-4 text-sm">
+                        {session ? <BadgeEtat etat={session.etat} taille="sm" /> : null}
+                        <span className="chiffres w-16 text-right" title="Durée depuis le début">
+                          <DureeEnDirect debut={x.debut} />
+                        </span>
+                        {x.cout_eur === null ? (
+                          <span
+                            className="w-16 text-right text-xs text-muted-foreground"
+                            title="Le coût est mesuré à la clôture de la passe"
+                          >
+                            À mesurer
+                          </span>
+                        ) : (
+                          <Montant eur={x.cout_eur} className="w-16 text-right font-medium" />
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+          <Section
+            titre="Activité récente"
+            action={
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/journal">
+                  Journal <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            }
+          >
+            {(evenements.data ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">Aucune activité pour l'instant.</p>
+            ) : (
+              <ol className="space-y-3">
+                {(evenements.data ?? []).slice(0, 6).map((e) => (
+                  <li key={e.id} className="flex gap-3 text-sm">
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/70"
+                    />
+                    <div className="min-w-0">
+                      <p className="break-words">
+                        <TexteAgent>{e.resume}</TexteAgent>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        <DateRelative iso={e.horodatage} /> · {e.acteur}
                       </p>
                     </div>
-                    <div className="flex items-center gap-4 text-sm">
-                      {session ? <BadgeEtat etat={session.etat} taille="sm" /> : null}
-                      <span className="chiffres w-16 text-right" title="Durée depuis le début">
-                        <DureeEnDirect debut={x.debut} />
-                      </span>
-                      {x.cout_eur === null ? (
-                        <span
-                          className="w-16 text-right text-xs text-muted-foreground"
-                          title="Le coût est mesuré à la clôture de la passe"
-                        >
-                          À mesurer
-                        </span>
-                      ) : (
-                        <Montant eur={x.cout_eur} className="w-16 text-right font-medium" />
-                      )}
-                    </div>
                   </li>
-                );
-              })}
-            </ul>
-          )}
-        </Section>
-
-        <Section
-          titre="Activité récente"
-          action={
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/journal">
-                Journal <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
-          }
-        >
-          {(evenements.data ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucune activité pour l'instant.</p>
-          ) : (
-            <ol className="space-y-3">
-              {(evenements.data ?? []).slice(0, 6).map((e) => (
-                <li key={e.id} className="flex gap-3 text-sm">
-                  <span
-                    aria-hidden="true"
-                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/70"
-                  />
-                  <div className="min-w-0">
-                    <p className="break-words">
-                      <TexteAgent>{e.resume}</TexteAgent>
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      <DateRelative iso={e.horodatage} /> · {e.acteur}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Section>
-
+                ))}
+              </ol>
+            )}
+          </Section>
+        </div>
+        <div className="min-w-0 space-y-4">
+          <Section
+            titre="Budget"
+            action={
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/couts">
+                  Coûts <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            }
+          >
+            {consommation.isError ? (
+              <p className="text-sm text-muted-foreground">
+                La consommation des accès n'a pas pu être chargée.
+              </p>
+            ) : consommation.data === undefined ? (
+              <SqueletteCartes nombre={1} className="grid-cols-1" />
+            ) : acces.length > 0 ? (
+              <ul aria-label="Consommation par accès" className="divide-y">
+                {acces.map((a) => (
+                  <ResumeAcces key={a.acces_id} acces={a} />
+                ))}
+              </ul>
+            ) : null}
+            <div className={cn("space-y-5", acces.length > 0 && "mt-4 border-t pt-4")}>
+              {!euros ? (
+                <p className="text-xs text-muted-foreground">
+                  Aucune dépense en euros : le projet n'utilise que des abonnements.
+                </p>
+              ) : null}
+              {!euros || p.cout_mois_eur === null ? null : (
+                <JaugeBudget
+                  libelle="Ce mois-ci"
+                  consomme={p.cout_mois_eur}
+                  plafond={p.budget_mensuel_eur}
+                  seuils={p.seuils_alerte_pct}
+                />
+              )}
+              {euros ? (
+                <JaugeBudget
+                  libelle="Total du projet"
+                  consomme={p.cout_engage_eur}
+                  plafond={p.budget_total_eur}
+                  seuils={p.seuils_alerte_pct}
+                />
+              ) : null}
+            </div>
+          </Section>
+        </div>
         <Section titre="Indicateurs" className="lg:col-span-3">
           {indicateurs.isError ? (
             <p className="text-sm text-muted-foreground">

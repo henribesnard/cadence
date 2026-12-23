@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -391,6 +392,8 @@ async def test_rg07_estimation_par_defaut_superieure_a_la_marge_aucun_lancement(
     refus = [e.donnees for _, e in journal if e.type == "budget.lancements_refuses"]
     assert refus
     assert {s for r in refus for s in r["sessions"]} == {"01", "02"}
+    # R5 (session 30) : une heure de tours identiques, aucun refus répété.
+    assert all(a != b for a, b in pairwise(refus)) and len(refus) <= 3
     # R2 : la source de l'estimation est dite (valeur par défaut de la grille).
     assert {
         (n, d["montant_eur"], d["source"]) for r in refus for n, d in r["estimations"].items()

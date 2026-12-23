@@ -186,10 +186,10 @@ def test_libelles() -> None:
         "plafond mensuel du projet (2026-12)",
         "plafond mensuel de l'accès « mistral-studio » (2026-12)",
         "quota « requetes » de l'abonnement « vibe » (2026-12)",
-        "quota « requetes » de l'abonnement « vibe » (5 h glissante(s))",
+        "quota « requetes » de l'abonnement « vibe » (5 h glissantes)",
     ]
     semaine = Enveloppe(Perimetre.QUOTA, D(1), D(0), "glissante", "r", "v", Fenetre.SEMAINE, 2)
-    assert semaine.libelle.endswith("(2 semaine(s) glissante(s))")
+    assert semaine.libelle.endswith("(2 semaines glissantes)")
 
 
 def test_plafond_nul_atteint_d_emblee() -> None:
@@ -375,13 +375,16 @@ def test_texte_escalade_quota_glissant() -> None:
     franchi = next(f for f in seuils_franchis(liste, (D(100),)) if f.enveloppe.nb == 5)
     texte = texte_escalade(franchi, liste, plafonds.acces, MAINTENANT, PARIS)
     assert "3,00\u00a0requetes sur 3,00\u00a0requetes" in texte.contexte
-    assert "Attendre que la fenêtre glissante libère du quota" in texte.options
+    # Session 30 : la dépense date de 0,1 jour (2 h 24) ; la fenêtre de 5 h la libère à 14 h 36
+    # UTC, et la reprise est annoncée à la minute suivante, heure de Paris.
+    assert "Attendre la reprise automatique (le 15/12/2026 à 15:37)" in texte.options
     assert (
         "Basculer sur un autre accès (mistral-studio) : automatique dès qu'un de ses modèles "
         "convient"
     ) in texte.options
-    # Aucun écran ne change la limite d'un quota d'abonnement : l'option n'est pas proposée.
-    assert not any("Relever" in o for o in texte.options)
+    # Session 30 : la limite d'un abonnement se règle désormais dans Réglages (elle ne se
+    # réglait dans aucun écran auparavant) : l'option est proposée, dans son unité.
+    assert "Relever la limite dans Réglages (3,00\u00a0requetes aujourd'hui)" in texte.options
 
 
 # --- Prochaine passe et ordonnancement ------------------------------------------------

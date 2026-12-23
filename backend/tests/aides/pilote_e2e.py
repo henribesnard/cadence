@@ -18,11 +18,16 @@ Temporal, ce que font les workflows à réception de ces actions, avec le code d
 L'état mémorisé par `SessionWorkflow` (`etat_avant_blocage`) est relu dans le journal : la
 dernière transition de la session vers `BLOQUEE`. Ce n'est pas un mécanisme de production :
 seulement l'outillage des essais de bout en bout, tout le reste de la pile étant réel.
+
+Le test d'un abonnement (session 30) rend, après un instant, un résultat fixe, rangé par
+l'activité de production `clore_essai_acces` : ni conteneur, ni CLI, ni jeton.
 """
 
+import asyncio
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -30,6 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
 from aides.pilotage import NotifieurMemoire
+from cadence.adaptateurs.interface import IssueEssai, RelevePublie, ResultatEssai
+from cadence.api.pilote import EtatEssai
 from cadence.domaine.escalades import (
     EtatEscalade,
     Reponse,
@@ -50,15 +57,18 @@ from cadence.domaine.etats.modele import (
     Session as SessionDomaine,
 )
 from cadence.domaine.etats.table import appliquer
+from cadence.domaine.fenetres import Fenetre
 from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe, Session
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
+from cadence.pilotage.activites_essai import ActivitesEssai
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
     AnnulationEscalade,
+    ClotureEssai,
     CloturePasse,
     DecisionConsignee,
     EcritureDecision,
@@ -66,6 +76,7 @@ from cadence.pilotage.types import (
     EcritureFichierDecision,
     EcritureTransition,
     EntreeEscalade,
+    EntreeEssaiAcces,
     ReponseEscalade,
 )
 
@@ -80,6 +91,7 @@ class PiloteE2E(FauxPilote):
     fabrique: async_sessionmaker[AsyncSession] | None = None
     organisation_id: uuid.UUID | None = None
     depot: FauxDepot = field(default_factory=FauxDepot)
+    _essai: asyncio.Task[None] | None = None
 
     def _fabrique(self) -> async_sessionmaker[AsyncSession]:
         if self.fabrique is None or self.organisation_id is None:  # pragma: no cover
@@ -164,6 +176,39 @@ class PiloteE2E(FauxPilote):
                 {"escalade": str(escalade.id), "decision": fichier.chemin},
             )
         return decision
+
+    # --- Test d'un abonnement (session 30) ----------------------------------------------
+
+    async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
+        if not await super().demarrer_essai_acces(entree):
+            return False
+        self._essai = asyncio.create_task(self._conclure_essai(entree))
+        return True
+
+    async def _conclure_essai(self, entree: EntreeEssaiAcces) -> None:
+        await asyncio.sleep(1.5)
+        maintenant = datetime.now(UTC)
+        await ActivitesEssai(self._fabrique(), {}).clore_essai_acces(
+            ClotureEssai(
+                entree=entree,
+                resultat=ResultatEssai(
+                    IssueEssai.VALIDE,
+                    "La CLI officielle a répondu avec ce jeton.",
+                    Decimal("0.0245"),
+                    "usd_cli",
+                    releves=(
+                        RelevePublie(
+                            Fenetre.HEURE, 5, Decimal(42), maintenant + timedelta(hours=2)
+                        ),
+                    ),
+                ),
+                instant=maintenant,
+                cout_id=uuid7(),
+                evenement_id=uuid7(),
+                quota_evenement_id=uuid7(),
+            )
+        )
+        self.essai = EtatEssai.TERMINE
 
     # --- Signaux de session ---------------------------------------------------------------
 

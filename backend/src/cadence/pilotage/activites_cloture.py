@@ -729,6 +729,11 @@ class ActivitesCloture:
                     "etat": etat.value,
                     "tag": cloture.tag,
                     "message": changement.message,
+                    **(
+                        {"reprise": changement.reprise.isoformat()}
+                        if changement.reprise is not None
+                        else {}
+                    ),
                     **({"retours_retires": retires} if retires is not None else {}),
                 },
                 changement.acteur,
