@@ -98,7 +98,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ✅ Fusionnée | #33 |
 | 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
-| 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | 🟡 En recette | #41 |
 
 ## Jalons humains
 
@@ -474,4 +474,4 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-23 00:11 | Développement | Claude Code / CLOUD | — | en cours | Clôture, tag, guide de test, retours et itération ; cas d'essai : projet terminé avec le code d'avant la session. | — |
+| 1 | 2026-12-23 00:11 → 01:59 | Développement | Claude Code / CLOUD | #41 (02abeeb) | terminée, à recetter | Un plan exécuté mène à la livraison : vérification finale, tag posé après accord, guide de test, retours, itération par la planification différentielle, nouveau tag, clôture. Un projet terminé avant la session y entre sans être recréé. Migration 0012, aucune permission GitHub nouvelle. Non vérifié : tag sur un dépôt réel. | [rapport](rapports/29-cloture-projet.md) |
