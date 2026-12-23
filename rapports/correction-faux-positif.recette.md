@@ -467,3 +467,167 @@ gitleaks 8.30.1, osv-scanner 2.7.1, promtool 3.13.7 (sommes de contrôle vérifi
 Tant que la PR n'est pas corrigée, garder le code de `main` sur le poste du porteur. Correction de B4 et B5 sur la même branche, par un autre agent :
 
 > Récupère la branche de la PR #42 (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après la recette n° 3 de `rapports/correction-faux-positif.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+## Recette n° 4
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 4 |
+| PR | #42 |
+| Commit recetté | `1807e9d` (dernier commit de la PR au moment de la recette) |
+| Date | 2026-12-23 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker, PostgreSQL et Temporal du compose de développement) |
+| Secrets utilisés | aucun ; variables `CADENCE_*` retirées de l'environnement des commandes |
+| Agent de recette | Session distincte du développement et des corrections : oui |
+| Durée approximative | 20 min |
+| **Verdict** | `REFUSÉE` |
+
+### État à la fin de la session
+
+**B4 est corrigé**, sans réserve. **B5 est corrigé pour les secrets d'une seule ligne**, pas pour les clés privées :
+
+- **B6 (majeur)** : une clé privée déclarée « Secret réel » arrive sur `main` si la même clé, **indentée autrement**, avait été écartée ailleurs. C'est le résultat de B5, limité aux secrets de plusieurs lignes.
+
+C'est le seul défaut qui motive le refus. La correction attendue est courte. R1 est à traiter dans la même passe.
+
+### Commandes rejouées
+
+gitleaks 8.30.1, osv-scanner 2.7.1, promtool 3.13.7 (sommes de contrôle vérifiées) et uv 0.13.13 : les versions de la CI.
+
+| Commande (depuis `backend/`) | Résultat |
+| --- | --- |
+| `uv sync --frozen`, `make infra-up`, `make migrer` | réussis |
+| `ruff check`, `ruff format --check`, `lint-imports`, `mypy` | propres (296 fichiers typés) |
+| `pytest tests/unitaires` | 1 565 réussis |
+| `pytest tests/integration/pilotage tests/integration/controles` | 175 réussis |
+| `pytest tests/integration/api` | 87 réussis ; un premier passage, lancé pendant d'autres essais sur la même base, avait eu 1 échec (`test_remplacer_tester_et_revoquer_une_cle`), non reproduit |
+| `pytest tests/integration/test_*.py` | 61 réussis |
+| `pytest tests/bout_en_bout` | 9 réussis |
+| CI de la PR sur `1807e9d` | 8/8 verts |
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | #40 et #41 |
+| Périmètre respecté | ✅ | |
+| CI verte, tests rejoués | ✅ | voir ci-dessus |
+| Aucun test désactivé | ✅ | aucun `skip` ni `xfail` ajouté |
+| Aucun secret | ✅ | gitleaks sur les 8 commits ; historiques d'essai décodés |
+| Aucune donnée réelle, aucun document de licence non confirmée | ✅ | |
+| Éléments « non vérifié » listés | ✅ | |
+| Journal de `ROADMAP.md` complet ; la PR ne modifie ni `ROADMAP.md` ni `README.md` | ✅ | |
+| Aucun détail sensible d'infrastructure | ✅ | |
+| `organisation_id` sur toute nouvelle table ; écrans conformes | sans objet | ni table ni écran |
+| Ne pas réinventer | ✅ | `hmac` de la bibliothèque standard ; versions, attentes et reprises portées par Temporal |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 | Fusion après un seul « Faux positif vérifié » | oui | ✅ | test de la PR |
+| 2 | Contournements | oui | ❌ | **B6** ; portée d'un écart conforme (voir plus bas) |
+| 3 | Vulnérabilités | oui | ✅ | tests de la PR et osv-scanner réel dans la suite ; règle inchangée depuis la recette n° 2 |
+| 4 | Aucune valeur de secret | oui | ✅ | 260 historiques décodés, base entière et courriels : aucune valeur ; le lieu, lui, est trouvé dans 106 historiques |
+| 5 | Rejeu d'historiques de `main` | oui | ✅ | 117 historiques neufs, aucun écart |
+| 6 | Suite, bout en bout et CI ; aucun test affaibli | oui | ✅ | voir « Commandes rejouées » et « Essai modifié » |
+
+### B4 : reprise réelle de sessions de `main`
+
+Vrai serveur Temporal, deux processus : le worker de `main` (`9487747`) est arrêté, celui de la PR prend la suite. « Signalée » : l'attente de fusion a dépassé son délai d'alerte et les conditions ont été relues au moins trois fois. Les délais (1 h, 5 min) sont raccourcis à quelques secondes.
+
+| Situation à l'arrêt du worker de `main` | Ensuite, avec la PR | Obtenu |
+| --- | --- | --- |
+| Signalée, alerte ouverte | CI verte, puis « Secret réel » | retenue sans réponse, puis `FUSIONNEE` |
+| idem | CI verte, puis « Faux positif vérifié » | retenue sans réponse, puis `FUSIONNEE` |
+| idem | réponse, CI encore rouge, puis verte sans signal | relectures reprises, `FUSIONNEE` |
+| idem | CI verte puis abandon ; abandon direct | `ABANDONNEE`, alerte close (2 cas) |
+| idem | réponse ou abandon envoyés pendant l'absence de worker | `FUSIONNEE` ; `ABANDONNEE` |
+| Signalée, réponse déjà donnée (les deux options) | CI verte | `FUSIONNEE` (2 cas) |
+| Signalée, réponse déjà donnée | abandon | `ABANDONNEE` |
+| Attente non signalée, alerte ouverte | CI verte, puis réponse | retenue, puis `FUSIONNEE` |
+| Attente signalée, sans alerte | CI verte | `FUSIONNEE` |
+| Bloquée sur l'alerte | « Faux positif », ou « Faux positif » puis « Secret réel » | alerte reposée une fois, puis `FUSIONNEE` (2 cas) |
+
+**Commandes de workflow**, relues par rapport à `main` : `passe.py` n'ajoute qu'un argument. Dans `session.py`, chaque commande ajoutée ou retirée est sous `workflow.patched` (fusion retenue, réponse tardive, rappel retiré, clôture motivée, réponse trop tardive). Le retour en correction n'est pas protégé, mais il exige une alerte écartée, que l'ancien code ne produit pas. `EscaladeWorkflow` n'est pas modifié.
+
+**Relances 24 h et 72 h** : avec des délais raccourcis de la même façon dans les deux processus, la relance n° 1 part du worker de `main` et la n° 2 de celui de la PR, une seule fois chacune.
+
+### B5 et B6 : même valeur, écrite autrement
+
+Une seule alerte ouverte à la fois. Le premier fichier est déclaré « Faux positif vérifié », le second « Secret réel », et l'agent ne retire que le second ; puis l'ordre inverse. Vrai gitleaks, session menée par Temporal.
+
+| Même valeur… | Faux positif puis réel | Réel puis faux positif |
+| --- | --- | --- |
+| jeton : ligne indentée ; autre variable et commentaire | ✅ alerte de nouveau | ✅ |
+| secret générique : `.env` puis YAML | ✅ | ✅ |
+| clé privée identique, dans un autre fichier | ✅ | ✅ |
+| clé privée nue, puis indentée dans un YAML | ❌ **fusionnée** | ❌ le second fichier est écarté |
+| clé privée indentée dans un YAML, puis nue | ❌ **fusionnée** | ❌ le second fichier est écarté |
+
+Neuf écritures d'un jeton et huit d'un secret générique (JSON, URL, `.env`, CRLF, commentaire…) donnent toutes la même valeur.
+
+#### B6 : reproduction
+
+1. La passe 1 pousse une clé privée factice dans `module_1.py`. Le porteur répond « Faux positif vérifié ».
+2. La passe 2 ajoute la **même clé** dans un bloc YAML, donc indentée. L'alerte ne nomme que ce second fichier. Le porteur répond « Secret réel ».
+3. L'agent retire la clé du second fichier.
+
+**Attendu.** « Secret réel » annule tout écart de la même valeur, « dans tous les fichiers et quelle que soit la ligne » (ADR 0013 § 8) : le premier fichier alerte de nouveau.
+
+**Obtenu.** Session `FUSIONNEE`, la clé déclarée réelle est sur `main` dans le premier fichier.
+
+**Cause.** Pour la règle `private-key`, le champ `Secret` de gitleaks contient toutes les lignes, avec leur indentation et leurs fins de ligne. `fuites_du_rapport` (`controles/outils.py`) en calcule l'empreinte telle quelle.
+
+**Pourquoi c'est majeur.** Même résultat que B5, sur la catégorie de secret la plus sensible, et l'indentation est la forme normale d'une clé dans un YAML. La limite n'est pas dans l'ADR, qui ne cite que les valeurs encodées ou coupées. Sur `main`, rien n'est écarté : la clé alerterait encore. Le cas est plus rare que B5 : il faut deux réponses différentes pour la même clé.
+
+**Piste.** Retirer les blancs (espaces, tabulations, `\r`, `\n`) de la valeur avant de calculer son empreinte ; l'emplacement garde le texte exact. Traiter au même endroit les `\n` littéraux d'une clé dans une chaîne JSON, qui donnent aussi une autre valeur, ou écrire cette limite dans l'ADR. Ajouter un essai avec le vrai gitleaks : clé nue, indentée, CRLF.
+
+### Portée de « Faux positif vérifié »
+
+Toujours écartée : la ligne décalée de 30 lignes. Nouvelle alerte : copie au-dessus ou au-dessous, autre fichier, ligne indentée, commentaire ajouté, autre variable, autre valeur, valeur répétée sur la même ligne. Conforme.
+
+### Retrait de `--redact`
+
+| Cas | Valeur visible (exception, trace, échec Temporal, journaux) | Dossier temporaire |
+| --- | --- | --- |
+| gitleaks réussit | non | effacé |
+| échec (code 1), valeur écrite sur les deux sorties | non | effacé |
+| rapport tronqué au milieu | non (`JSONDecodeError`, position seulement) | effacé |
+| rapport absent | non | sans rapport |
+| délai dépassé | non | effacé, processus tué |
+| annulation | non | effacé, rien ne réapparaît ensuite |
+
+Le dossier est en `0700` et le rapport en `0644` à l'intérieur : lisible du seul compte du worker. Après un arrêt brutal (`SIGKILL`), le dossier peut rester, comme sur `main`, où les lignes analysées y étaient déjà en clair.
+
+### Clé des empreintes
+
+- **Séparation d'usage** : préfixe propre à cet usage, et ce HMAC est le seul usage de cette clé en dehors de la signature des jetons de l'App. La clé n'apparaît pas dans la représentation de `ParametresControles`.
+- **Clé changée** : une alerte écartée est reposée et la fusion attend. Une exception étroite : R1.
+- **Clé absente** : clé tirée au hasard au démarrage du worker, la question est reposée après un redémarrage. Sans clé du tout, aucune empreinte : jamais écartable.
+
+### Réserves et suites proposées
+
+- **R1 (à corriger avec B6)** : « Secret réel » répondu à une alerte **sans empreinte** (levée par `main`) ou calculée avec une ancienne clé n'annule pas un « Faux positif vérifié » donné à une alerte plus récente pour la même ligne. Reproduit : session de `main` bloquée sur A1 ; mise à jour ; un changement de spécification fait reprendre la session sans réponse à A1 ; A2 est déclarée fausse ; la fusion attend bien A1 ; « Secret réel » sur A1 déclenche alors la fusion, le secret est sur `main`. Il faut une alerte ouverte au moment de la mise à jour, une autre escalade et deux réponses contraires : seul, ce cas n'aurait pas motivé un refus. Piste : « Secret réel » sur une alerte sans empreinte connue du dernier contrôle annule tous les écarts de secrets de la session.
+- **R2 (mineur)** : `securite.reponse_trop_tardive` est aussi écrit quand la réponse arrive pendant la lecture des conditions de fusion. Elle est pourtant prise en compte avant la fusion : le journal dit le contraire de ce qui s'est passé.
+- **R3 (mineur, antérieur à la PR)** : à l'annulation de l'activité, gitleaks n'est pas arrêté et finit seul, sans rien laisser.
+
+**Essai modifié.** `test_gitleaks_arguments_imposes_et_fuites_lues` n'exige plus `--redact` et vérifie que la valeur ne sort pas du module : justifié.
+
+**Limites de l'ADR 0013 § 8** : exactes, sauf B6 et R1, qui n'y sont pas.
+
+### Écarts par rapport au prompt de session
+
+- Suites du bac à sable, des CLI d'abonnement et du moteur neutre non rejouées en local : la PR n'y touche pas, elles sont vertes en CI et l'étaient en recette n° 3.
+- Parcours Playwright et tests de l'interface non rejoués en local : la PR ne touche pas `web/`, jobs de CI verts.
+
+### Non vérifié / hypothèses
+
+- Reprise après un vrai délai d'une heure, et relances à 24 h et 72 h réelles : durées raccourcies.
+
+### Prochaine étape
+
+Garder le code de `main` sur le poste du porteur. Correction de B6 et R1 sur la même branche, par un autre agent :
+
+> Récupère la branche de la PR #42 (`git fetch origin && git checkout session/correction-faux-positif && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après la recette n° 4 de `rapports/correction-faux-positif.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
