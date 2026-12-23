@@ -49,6 +49,7 @@
 | Session | Passes | Agents / modèles | Consommation | Issue |
 | --- | --- | --- | --- | --- |
 | 06 Refus d'un export vers le carnet | 2 : développement 10:42–10:48, recette 10:48–10:53 | Claude Code `claude-opus-5-5` ; Vibe `mistral-large-4-0` | 1,0265 `usd_cli` ; 1 196 641 jetons | **fusionnée** à 10:53:51, VALIDÉE AVEC RÉSERVES ; réserve : fenêtre non atomique entre le contrôle du refus et l'écriture (risque N1 du développeur confirmé). Aucune escalade |
+| 07 Écriture atomique de l'export | 2 : développement 10:53–11:16, recette 11:18–11:29 | Claude Code `claude-opus-5-5` ; Vibe `mistral-large-4-0` | 1,5022 `usd_cli` ; 1 292 837 jetons | **fusionnée** à 11:29:18 (PR #11, `873ea78`), VALIDÉE AVEC RÉSERVES ; réserves : export refusé vers un fichier inscriptible dans un dossier non inscriptible (risque N2 confirmé), fichier temporaire caché restant après SIGKILL en pleine écriture. Escalade « Aucun modèle disponible pour la passe de recette » à 11:16:58 (complexité 2, modèles non évalués de niveau 1, `claude-opus-5-5` écarté par RG-02) : réponse C « Accepter un modèle de niveau inférieur pour tout le projet » à 11:18:14 (procédure, étape 9.4), 1 min 16 s de blocage |
 
 ### Plan v2 (lu sur `plan/v2`, avant la PR)
 
