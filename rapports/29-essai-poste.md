@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), plan v2 (PR #9) approuvé à 10:41 ; sessions 06 à 09 en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 8 terminées ; étape 9 : retours envoyés, Q12 répondue (A, position), itération terminée (sessions 06 à 09 fusionnées) ; livraison 2 : tag `v0.2.0` posé, en essai, validation en attente (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -89,6 +89,8 @@ Questions à réponse par défaut de la critique (Q13 à Q19) :
 | `claude-abonnement` | 30 `usd_cli` / 7 jours glissants | 9,5901 à 09:15 ; 12,1945 à 10:00 (critique 0,8057 + plan bloqué 1,7987) ; 12,5037 à 10:38 (+ ouverture de la PR 0,3092) | 0 |
 | `mistral-vibe` | 50 000 000 `jetons` / mois civil | 2 376 386 (vérification finale) | 0 |
 | `mistral-studio` | plafond 15 € / mois | 0 | 0 |
+
+| 10. Livraison 2 | Ouverte automatiquement à 13:14:29 à la fin du projet, sur `fe60f44`. Vérification finale (Vibe `mistral-large-4-0`, 13:14:35–13:24:05) : **VALIDÉE**, 0 défaut, 10 points de guide, 1 135 353 jetons. Escalade « Quel nom donner à la livraison 2 du projet ? », recommandation `v0.2.0` (cohérente avec la version 0.2.0 du produit) : réponse A à 15:34:36 ; `tag.pose` à 15:34:48. Contrôle GitHub : `v0.2.0` → `fe60f44e8fae957baa7ba5597359d6ec2b1bbe63` ; `v0.1.0` inchangé → `9274fc8`. Clôture `EN_ESSAI` ; escalade « Validez-vous la livraison v0.2.0 ? » ouverte | test des courriels pas fait avant la réponse au tag (heure du récapitulatif non changée) ; toujours possible tant que la validation attend |
 
 ### Vérification finale (étape 7)
 
