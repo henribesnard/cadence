@@ -14,7 +14,7 @@
 
 ## État
 
-Étapes 1 à 7 terminées ; étape 8 en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
+Étapes 1 à 7 terminées, tag de l'étape 8 posé ; essais du guide en cours (accord du porteur pour les étapes 7 à 10, 2026-12-23 08:43).
 
 ## Déroulé
 
@@ -30,6 +30,8 @@
 | 6 bis. Contrôles hors Cadence (accord du porteur) | Jeton Claude : appel minimal valide. Clé Vibe : appel minimal valide. Clés privées des Apps « Orchestrateur » et « Agents » : jeton d'installation obtenu pour chacune, valide | aucun |
 
 | 7. Ouverture de la livraison | « Préparer la livraison » à 08:46:12 ; `ClotureWorkflow` et `RecapitulatifWorkflow` démarrés ; vérification finale (passe 1, `RECETTE_FINALE`, adaptateur `vibe`, modèle `mistral-large-4-0`) de 08:46:21 à 08:57:03 : **VALIDÉE AVEC RÉSERVES**, 3 défauts, 8 points de guide, 0 critère bloquant en échec ; escalade « Quel nom donner à la livraison 1 du projet ? » (recommandation : tag `v1.0.0` sur `9274fc8`) | la procédure jugeait un refus probable si P1 ou P2 étaient trouvés : les deux le sont, classés « majeur », sans refus (voir DP-3) |
+
+| 8. Tag | Réponse du porteur à 09:00:56 : option B « Poser un autre nom de tag » avec `v0.1.0` en commentaire (choix motivé par DP-4) ; décision consignée dans le bac à sable (`decisions/2026-12-23-quel-nom-donner-a-la-livraison-1-du-projet.md`, commit `583ab16`) ; `tag.pose` à 09:01:06. Contrôle GitHub : `refs/tags/v0.1.0` existe, tag léger, pointe sur `9274fc86bbb75c6d83e6474462aab338b4f300ba` ; aucun `v1.0.0`. Clôture `EN_ESSAI`, escalade « Validez-vous la livraison v0.1.0 ? » ouverte. Le commentaire portant le nom du tag n'est pas devenu un retour : seuls les 3 défauts de la vérification finale sont dans `retour`, origine `RECETTE_FINALE`, non envoyés | aucun ; la suite de la procédure cite `v1.0.0`, lire `v0.1.0` |
 
 ### Vérification finale (étape 7)
 
