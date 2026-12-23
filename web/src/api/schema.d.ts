@@ -291,8 +291,8 @@ export interface paths {
      * Choisir mes canaux de notification par catégorie
      * @description Remplace les abonnements du compte. Le courriel part à l'adresse donnée ; les autres
      *     canaux (mobile, Slack ou Teams, issue GitHub) vers la destination réglée au déploiement
-     *     (session 25). Une catégorie à envoi immédiat (Budget, Sécurité) est envoyée aussitôt,
-     *     les autres sont regroupées dans le récapitulatif quotidien.
+     *     (session 25). Une question qui arrête le travail, et toute escalade Budget ou Sécurité,
+     *     est envoyée aussitôt ; les autres sont regroupées dans le récapitulatif quotidien.
      */
     put: operations["modifier_notifications_moi_notifications_put"];
     post?: never;
@@ -728,6 +728,23 @@ export interface paths {
      *     en cours se termine. Le choix du modèle relit ce réglage en base à chaque lancement.
      */
     delete: operations["revoquer_niveau_inferieur_projets__projet_id__niveau_inferieur_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/notifications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Canaux qui préviennent le porteur, constatés */
+    get: operations["lire_notifications_du_projet_projets__projet_id__notifications_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1285,6 +1302,15 @@ export interface components {
       /** Resultat */
       resultat: string;
     };
+    /** CanalProjet */
+    CanalProjet: {
+      /**
+       * Canal
+       * @enum {string}
+       */
+      canal: "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE_GITHUB";
+      etat: components["schemas"]["EtatCanal"];
+    };
     /** CategorieNotification */
     CategorieNotification: {
       /**
@@ -1475,6 +1501,11 @@ export interface components {
       escalade_id: string;
       /** Fichier */
       fichier: string;
+      /**
+       * Suite
+       * @description Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.
+       */
+      suite?: string | null;
     };
     /**
      * DepensesDuJour
@@ -1500,6 +1531,28 @@ export interface components {
       modele: string;
       /** Motif */
       motif: string;
+    };
+    /**
+     * EnvoiConstate
+     * @description Dernier envoi d'un canal pour une escalade, lu dans le journal.
+     */
+    EnvoiConstate: {
+      /**
+       * Canal
+       * @enum {string}
+       */
+      canal: "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE_GITHUB";
+      /**
+       * Le
+       * Format: date-time
+       */
+      le: string;
+      /**
+       * Motif
+       * @description Pourquoi l'envoi n'a pas abouti.
+       */
+      motif: string | null;
+      resultat: components["schemas"]["ResultatEnvoi"];
     };
     /** EscaladeLue */
     EscaladeLue: {
@@ -1541,6 +1594,7 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      notification?: components["schemas"]["NotificationEscaladeLue"] | null;
       /** Options */
       options: unknown[];
       /**
@@ -1599,6 +1653,18 @@ export interface components {
       /** Taux */
       taux: number | string;
     };
+    /**
+     * EtatAnnonce
+     * @description Où en est l'annonce d'une escalade au porteur.
+     * @enum {string}
+     */
+    EtatAnnonce: "ENVOYEE" | "EN_COURS" | "PREVUE" | "ECHOUEE" | "NON_CONFIGUREE" | "AUCUNE";
+    /**
+     * EtatCanal
+     * @description Un canal peut-il prévenir le porteur ?
+     * @enum {string}
+     */
+    EtatCanal: "PRET" | "EN_ECHEC" | "NON_CONFIGURE";
     /** EtatConnexion */
     EtatConnexion: {
       /**
@@ -1942,6 +2008,30 @@ export interface components {
       /** Par */
       par: string | null;
     };
+    /**
+     * NotificationEscaladeLue
+     * @description Quand et par où le porteur est prévenu, tel que constaté (DP-9).
+     */
+    NotificationEscaladeLue: {
+      /**
+       * Canaux
+       * @description Canaux configurés pour sa catégorie.
+       */
+      canaux: ("COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE_GITHUB")[];
+      /** Envois */
+      envois: components["schemas"]["EnvoiConstate"][];
+      etat: components["schemas"]["EtatAnnonce"];
+      /**
+       * Immediate
+       * @description La question arrête le travail : envoyée tout de suite.
+       */
+      immediate: boolean;
+      /**
+       * Prevue Le
+       * @description Récapitulatif qui doit l'annoncer.
+       */
+      prevue_le: string | null;
+    };
     /** NotificationsLues */
     NotificationsLues: {
       /** Abonnements */
@@ -1953,6 +2043,24 @@ export interface components {
        * @description Adresse des envois par courriel du compte.
        */
       courriel: string | null;
+    };
+    /**
+     * NotificationsProjet
+     * @description Ce que Cadence peut promettre de vrai sur ses notifications (DP-11).
+     */
+    NotificationsProjet: {
+      /** Canaux */
+      canaux: components["schemas"]["CanalProjet"][];
+      /**
+       * Categories Sans Canal
+       * @description Catégories d'escalade qu'aucun canal prêt ne couvre.
+       */
+      categories_sans_canal: string[];
+      /**
+       * Heure Recapitulatif
+       * Format: time
+       */
+      heure_recapitulatif: string;
     };
     /** NotificationsSaisie */
     NotificationsSaisie: {
@@ -2283,6 +2391,11 @@ export interface components {
           )
         | null;
       /**
+       * Cloture Message
+       * @description Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.
+       */
+      cloture_message?: string | null;
+      /**
        * Cloture Question
        * @description La livraison attend une réponse du porteur.
        * @default false
@@ -2361,6 +2474,11 @@ export interface components {
             | "REMPLACEE"
           )
         | null;
+      /**
+       * Cloture Message
+       * @description Pourquoi la dernière réponse du porteur n'a pas fait avancer la livraison.
+       */
+      cloture_message?: string | null;
       /**
        * Cloture Question
        * @description La livraison attend une réponse du porteur.
@@ -2483,6 +2601,8 @@ export interface components {
       sessions: components["schemas"]["SessionLivreeLue"][];
       /** Specification */
       specification: string;
+      /** @description Version que le produit annonce lui-même (DP-4). */
+      version_declaree?: components["schemas"]["VersionDeclareeLue"] | null;
     };
     /** RecetteFinaleLue */
     RecetteFinaleLue: {
@@ -2552,6 +2672,12 @@ export interface components {
       /** Commentaire */
       commentaire?: string | null;
     };
+    /**
+     * ResultatEnvoi
+     * @description Résultat d'un envoi, d'après son événement `notification.*`.
+     * @enum {string}
+     */
+    ResultatEnvoi: "ENVOYEE" | "ECHOUEE" | "NON_ENVOYEE";
     /** RetourEntree */
     RetourEntree: {
       /**
@@ -2905,6 +3031,13 @@ export interface components {
        * Format: date-time
        */
       verifie_le: string;
+    };
+    /** VersionDeclareeLue */
+    VersionDeclareeLue: {
+      /** Fichier */
+      fichier: string;
+      /** Version */
+      version: string;
     };
   };
   responses: never;
@@ -4283,6 +4416,37 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_notifications_du_projet_projets__projet_id__notifications_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationsProjet"];
+        };
       };
       /** @description Validation Error */
       422: {

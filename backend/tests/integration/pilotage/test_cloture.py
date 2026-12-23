@@ -36,6 +36,7 @@ from aides.pilotage import (
     plan_propose_et_validation_ouverte,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.domaine.cloture import RETOURS_RETIRES
 from cadence.domaine.etats.modele import TypePasse
 from cadence.github.faux_depot import depots_simules
 from cadence.github.journal import VerrouProjet
@@ -214,8 +215,11 @@ async def test_plan_d_iteration_rejete_puis_validation(
             for r in retours:
                 await bd.delete(r)
         assert set((await etats_sessions(fabrique, projet_id)).values()) == {"FUSIONNEE"}
+        assert "prime sur" in banc.depot.fichiers_main["spec/retours-01.md"]
         await repondre(banc, essai, "A")
         await attendre(lambda: _est_cloture(fabrique, projet_id))
+    # R2 (S-29) : la spécification ne garde pas une demande abandonnée.
+    assert banc.depot.fichiers_main["spec/retours-01.md"] == RETOURS_RETIRES
 
 
 async def _projet_termine(fabrique: Fabrique) -> tuple[uuid.UUID, uuid.UUID]:
@@ -389,8 +393,16 @@ async def test_repartir_du_code_actuel(env: WorkflowEnvironment, fabrique: Fabri
         projet_id, _ = await executer_le_plan(banc)
         premiere = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
         banc.depot.ecrire_sur_main("src/correctif_manuel.py", "OK = True\n")
-        await repondre(banc, premiere, "D")
+        await repondre(banc, premiere, "D", "Trier les notes par date")
         seconde = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR", numero=2)
+    # R4 (S-29) : le commentaire n'est pas perdu, il suit la nouvelle livraison.
+    async with fabrique() as bd:
+        [retour] = await bd.scalars(select(Retour).where(Retour.projet_id == projet_id))
+    assert (retour.cloture_id, retour.description, retour.envoye_le) == (
+        seconde.id,
+        "Trier les notes par date",
+        None,
+    )
     assert seconde.commit_sha != premiere.commit_sha
     assert banc.depot.tags == {}
 
@@ -418,3 +430,33 @@ async def _sessions(fabrique: Fabrique, projet_id: object) -> list[Session]:
                 select(Session).where(Session.projet_id == projet_id).order_by(Session.numero)
             )
         )
+
+
+async def test_validation_commentee_puis_validee(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """R1 (S-29) : la question revient en disant pourquoi ; répéter n'ajoute pas de retour.
+    DP-4 : le tag proposé est la version que le produit annonce."""
+    banc = Banc(env.client, fabrique)
+    banc.depot.fichiers_main["pyproject.toml"] = '[project]\nversion = "0.1.0"\n'
+    async with banc.worker():
+        projet_id, _ = await executer_le_plan(banc)
+        tag = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
+        assert tag.tag_propose == "v0.1.0"
+        assert "annonce" not in str((await _question(fabrique, tag.escalade_id)).contexte)
+        await repondre(banc, tag, "B", "v1.0.0")
+        essai = await attendre_question(fabrique, projet_id, "EN_ESSAI")
+        assert (
+            "| 0.1.0 (`pyproject.toml`) |" in banc.depot.fichiers_main["livraisons/01/rapport.md"]
+        )
+        for _ in range(2):
+            await repondre(banc, essai, "A", "Merci, tout est bon")
+            essai = await attendre_question(fabrique, projet_id, "EN_ESSAI", sauf=essai.escalade_id)
+            assert essai.message is not None and "Merci, tout est bon" in essai.message
+            question = await _question(fabrique, essai.escalade_id)
+            assert str(question.contexte).startswith("La livraison n'est pas encore validée")
+        async with fabrique() as bd, bd.begin():
+            [retour] = await bd.scalars(select(Retour).where(Retour.projet_id == projet_id))
+            await bd.delete(retour)
+        await repondre(banc, essai, "A")
+        await attendre(lambda: _est_cloture(fabrique, projet_id))

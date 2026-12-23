@@ -342,7 +342,9 @@ function GrilleNotifications({
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {n.libelle}
                 {n.immediat ? (
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">immédiat</span>
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    toujours immédiat
+                  </span>
                 ) : null}
               </th>
               {CANAUX.map((c) => (
@@ -705,7 +707,7 @@ function FormulaireReglages({
         <Bloc
           id="notifications"
           titre="Notifications"
-          description="Vos canaux par catégorie d'escalade. Sécurité et budget sont envoyés immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
+          description="Vos canaux par catégorie d'escalade. Une question qui arrête le travail part tout de suite, comme la sécurité et le budget ; le reste est regroupé dans le récapitulatif quotidien."
         >
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -828,7 +830,7 @@ export function ReglagesSansProjet() {
         <Bloc
           id="notifications"
           titre="Mes notifications"
-          description="Vos canaux par catégorie d'escalade, valables pour tous les projets. Sécurité et budget partent immédiatement ; le reste est regroupé dans le récapitulatif quotidien."
+          description="Vos canaux par catégorie d'escalade, valables pour tous les projets. Une question qui arrête le travail part tout de suite, comme la sécurité et le budget ; le reste est regroupé dans le récapitulatif quotidien."
         >
           {lues.isError ? (
             <EtatErreur

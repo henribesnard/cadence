@@ -23,6 +23,8 @@ from cadence.domaine.plan import EtatRoadmap, PlanInvalide
 from cadence.domaine.plan import Plan as PlanLu
 from cadence.domaine.planification import CHEMIN_CRITIQUE, branche_plan, resumer
 from cadence.github.depot import Depot
+from cadence.github.faits import PrRefusee
+from cadence.notifications.masquage import masquer
 from cadence.persistance.fichiers_plan import (
     lire_critique,
     lire_plan_fichiers,
@@ -40,6 +42,7 @@ from cadence.pilotage.types import (
     EtatPlanification,
     LecturePlanBranche,
     OuverturePlanification,
+    OuverturePrPlan,
     PlanOuvert,
     PlanVerifie,
 )
@@ -335,6 +338,25 @@ class ActivitesPlanification:
             )
         return verifie
 
+    @activity.defn(name="ouvrir_pr_plan")
+    async def ouvrir_pr_plan(self, demande: OuverturePrPlan) -> int:
+        """Ouvre la PR d'un plan complet que l'agent a poussé sans elle (DP-6) ; idempotent."""
+        lecture = demande.lecture
+        try:
+            numero = await self.depots(lecture.depot).ouvrir_pr(
+                lecture.branche, demande.titre, masquer(demande.corps)
+            )
+        except PrRefusee as erreur:
+            raise ApplicationError(str(erreur), type="PrRefusee", non_retryable=True) from None
+        async with self.fabrique() as bd, bd.begin():
+            await self._evenement(
+                bd,
+                lecture,
+                "plan.pr_ouverte",
+                {"pr_numero": numero, "branche": lecture.branche},
+            )
+        return numero
+
     @activity.defn(name="changer_etat_planification")
     async def changer_etat_planification(self, etat: EtatPlanification) -> None:
         """Pose l'état du plan et du projet (valeurs absolues) et écrit l'événement."""
@@ -442,6 +464,7 @@ class ActivitesPlanification:
             self.ouvrir_planification,
             self.lire_critique,
             self.verifier_plan,
+            self.ouvrir_pr_plan,
             self.changer_etat_planification,
             self.enregistrer_approbation,
         ]

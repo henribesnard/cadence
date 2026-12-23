@@ -172,6 +172,10 @@ BRANCHE_PAR_DEFAUT = "main"
 """Branche par défaut si la charge ne donne pas `repository.default_branch`."""
 
 
+MESSAGE_RETRAIT = "[RETOURS] Retrait :"
+"""Début du message du commit qui retire de la spécification des retours abandonnés."""
+
+
 def numero_de_branche(branche: str | None) -> str | None:
     if not branche:
         return None
@@ -279,6 +283,14 @@ def _poussee_branche_par_defaut(livraison: Livraison) -> Intention | None:
     chemins: set[str] = set()
     connus = True
     commits = c.get("commits")
+    if isinstance(commits, list) and commits:
+        commits = [
+            commit
+            for commit in commits
+            if not str(commit.get("message") or "").startswith(MESSAGE_RETRAIT)
+        ]
+        if not commits:
+            return Ignoree("retours retirés par Cadence : rien à planifier")
     if not isinstance(commits, list) or not commits:
         connus = False
     else:

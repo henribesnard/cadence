@@ -67,6 +67,10 @@ class FichierExistant(ValueError):
     """Le fichier existe déjà sur `main` avec un autre contenu."""
 
 
+class PrRefusee(RuntimeError):
+    """Le dépôt refuse définitivement l'ouverture d'une pull request (droits de l'App)."""
+
+
 class TagRefuse(RuntimeError):
     """GitHub refuse définitivement la création du tag ; rien n'a été posé."""
 

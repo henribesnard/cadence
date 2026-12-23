@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/composants/ui/select";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { useExporterJournal, useJournal, useSessions } from "@/donnees/requetes";
 import {
   CATEGORIES_JOURNAL,
@@ -203,7 +204,11 @@ export function EcranJournal() {
     {
       id: "resume",
       titre: "Résumé",
-      rendu: (e) => <span className="block max-w-[32rem] whitespace-normal">{e.resume}</span>,
+      rendu: (e) => (
+        <span className="block max-w-[32rem] whitespace-normal">
+          <TexteAgent>{e.resume}</TexteAgent>
+        </span>
+      ),
     },
     {
       id: "acteur",
@@ -311,7 +316,9 @@ export function EcranJournal() {
                     <DateRelative iso={e.horodatage} />
                   </time>
                 </div>
-                <p className="text-sm break-words">{e.resume}</p>
+                <p className="text-sm break-words">
+                  <TexteAgent>{e.resume}</TexteAgent>
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {e.acteur}
                   {e.cout_eur !== null ? (

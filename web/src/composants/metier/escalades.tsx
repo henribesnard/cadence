@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 
 import { estEnRetard, ICONES_CATEGORIE, lienEscalade } from "@/lib/escalades";
-import { ArrowRight, CalendarClock, Sparkles } from "lucide-react";
+import { ArrowRight, Bell, BellOff, CalendarClock, Sparkles } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { Label } from "@/composants/ui/label";
@@ -11,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { Textarea } from "@/composants/ui/textarea";
 import type { CategorieEscalade, Escalade } from "@/donnees/types";
 import { formaterDateExacte, formaterRelatif, LIBELLES_CATEGORIE } from "@/lib/format";
+import { annonceEscalade } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 
 export function BadgeCategorie({ categorie }: { categorie: CategorieEscalade }) {
@@ -57,6 +59,24 @@ export function Echeance({ escalade }: { escalade: Escalade }) {
   );
 }
 
+/** Quand et par où le porteur est prévenu : constaté, jamais promis (DP-9). */
+export function AnnonceNotification({ notification }: { notification: Escalade["notification"] }) {
+  if (!notification) return null;
+  const { texte, ton } = annonceEscalade(notification);
+  const Icone = ton === "alerte" ? BellOff : Bell;
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-1.5 text-xs",
+        ton === "alerte" ? "text-etat-alerte-texte" : "text-muted-foreground",
+      )}
+    >
+      <Icone aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{texte}</span>
+    </p>
+  );
+}
+
 /** Carte d'escalade : catégorie, titre, contexte en trois lignes, échéance, accès à la réponse. */
 export function CarteEscalade({
   escalade,
@@ -87,21 +107,28 @@ export function CarteEscalade({
         id={`titre-${escalade.id}`}
         className="mt-2 text-[15px] leading-snug font-semibold text-balance break-words"
       >
-        {escalade.titre}
+        <TexteAgent>{escalade.titre}</TexteAgent>
       </h3>
       {compacte ? null : (
         <ul className="mt-2 space-y-0.5 text-sm text-muted-foreground">
           {escalade.contexte.map((ligne) => (
             <li key={ligne} className="break-words">
-              {ligne}
+              <TexteAgent>{ligne}</TexteAgent>
             </li>
           ))}
         </ul>
       )}
+      {/* Sur une carte, seul un envoi qui n'a pas abouti mérite une ligne. */}
+      {escalade.notification && annonceEscalade(escalade.notification).ton === "alerte" ? (
+        <div className="mt-2">
+          <AnnonceNotification notification={escalade.notification} />
+        </div>
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
         {escalade.bloque ? (
           <p className="min-w-0 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">En attente :</span> {escalade.bloque}
+            <span className="font-medium text-foreground">En attente :</span>{" "}
+            <TexteAgent>{escalade.bloque}</TexteAgent>
           </p>
         ) : (
           <span />
@@ -142,6 +169,9 @@ export function FormulaireReponse({
   const avecOptions = escalade.options.length > 0;
   const retenue = escalade.options.find((o) => o.code === option);
 
+  // Même règle que Cadence, qui la recontrôle : un commentaire joint suspend la validation.
+  const valide = escalade.categorie === "LIVRAISON" && /^valider/i.test(retenue?.titre ?? "");
+
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
     const texte = commentaire.trim();
@@ -159,7 +189,7 @@ export function FormulaireReponse({
           <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
           <span>
             <span className="font-medium">Recommandation de l'agent : </span>
-            {escalade.recommandation_detail}
+            <TexteAgent>{escalade.recommandation_detail}</TexteAgent>
           </span>
         </p>
       ) : null}
@@ -167,7 +197,11 @@ export function FormulaireReponse({
         <fieldset>
           <legend id={idLegende} className="text-sm font-semibold">
             {/* La question est déjà le titre de l'écran : la légende ne la répète pas. */}
-            {escalade.question === escalade.titre ? "Votre décision" : escalade.question}
+            {escalade.question === escalade.titre ? (
+              "Votre décision"
+            ) : (
+              <TexteAgent>{escalade.question}</TexteAgent>
+            )}
           </legend>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Utilisez les flèches pour changer d'option.
@@ -213,7 +247,7 @@ export function FormulaireReponse({
                   <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold break-words">
-                        {o.code}. {o.titre}
+                        {o.code}. <TexteAgent>{o.titre}</TexteAgent>
                       </span>
                       {recommandee ? (
                         <Badge
@@ -227,7 +261,7 @@ export function FormulaireReponse({
                     </span>
                     {o.consequences ? (
                       <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-                        {o.consequences}
+                        <TexteAgent>{o.consequences}</TexteAgent>
                       </span>
                     ) : null}
                   </Label>
@@ -237,7 +271,9 @@ export function FormulaireReponse({
           </RadioGroup>
         </fieldset>
       ) : (
-        <p className="text-sm font-semibold">{escalade.question}</p>
+        <p className="text-sm font-semibold">
+          <TexteAgent>{escalade.question}</TexteAgent>
+        </p>
       )}
       <div className="space-y-1.5">
         <Label htmlFor={idCommentaire}>
@@ -270,6 +306,16 @@ export function FormulaireReponse({
           Votre réponse est consignée comme décision du projet avant d'être utilisée par les agents.
         </p>
       </div>
+      {valide && commentaire.trim() ? (
+        <p
+          role="status"
+          className="rounded-lg border border-etat-alerte/40 bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte"
+        >
+          Avec un commentaire, la livraison ne sera pas clôturée tout de suite : votre texte
+          deviendra un retour, à envoyer ou à supprimer dans l'écran « Livraison ». Pour clôturer
+          maintenant, effacez-le.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={enCours} className="w-full sm:w-auto">
           {enCours ? "Envoi…" : "Envoyer la réponse"}

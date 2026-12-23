@@ -78,7 +78,7 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 | **R4** | Non corrigé, raison : la minuterie est déjà posée par l'ancien code ; la raccourcir demanderait un signal à chaque projet au moment de la mise à jour. Retard de 5 min au plus, une seule fois ; enregistrer un réglage relance aussitôt. Dit dans `docs/DEVELOPPEMENT.md`. |
 | **R5** | Corrigé : un refus identique au précédent n'est plus répété. |
 | **R6** | Dit à l'écran des limites et dans l'ADR 0011. Le suivi reste par projet : additionner les projets demanderait un accès partagé entre eux, qui n'existe pas dans le modèle de données. |
-| **R7** | `main` n'avait que des commits de journal à la fin de cette passe. La PR #44 était encore ouverte. |
+| **R7** | Fait : `main` intégrée après la fusion de la PR #44, les deux apports conservés, contrat d'API régénéré. |
 
 **Tous les chemins qui lancent une passe**
 
@@ -92,13 +92,24 @@ Terminé et prêt pour la recette. Rien n'a été essayé avec les vrais abonnem
 
 Trouvé en vérifiant ces chemins, et corrigé : un quota épuisé **pendant** une passe hors session posait une question au lieu d'attendre ; déclarer un nouvel accès ne réveillait pas ce qui attendait.
 
-**Tests** : `test_acces_arrete.py` (12 cas : les cas (a) et (b) de D1, D2, arrêt entre la critique et le plan, limite relevée, budget total épuisé, quota épuisé en cours de passe, et vrai Temporal avec worker redémarré pendant l'attente), `test_consommation.py`, `test_quotas.py`, `acces.spec.ts`. Trois historiques produits par le code de `main` sont rejoués dans `test_rejeu_historiques.py`.
+**Tests** : `test_acces_arrete.py` (13 cas : les cas (a) et (b) de D1, D2, arrêt entre la critique et le plan, limite relevée, budget total épuisé, quota épuisé en cours de passe, et vrai Temporal avec worker redémarré pendant l'attente), `test_consommation.py`, `test_quotas.py`, `acces.spec.ts`. Trois historiques produits par le code de `main` sont rejoués dans `test_rejeu_historiques.py`.
 
-**Reprise réelle, `main` → branche** (vrai Temporal, migration 0013) : une planification et une livraison, chacune en attente d'une réponse sur un accès arrêté. Après la réponse, les deux attendent ; worker arrêté puis relancé pendant l'attente ; elles repartent seules 0,4 s et 0,3 s après l'heure annoncée. Aucune erreur de rejeu.
+**Reprise réelle sur le code fusionné** (vrai Temporal, migration 0013), depuis deux versions de départ : le code du poste du porteur (`e8e303a`, PR #41) et `main` après la PR #44 (`3d4f9a0`). Dans chaque cas, quatre workflows en attente :
+
+| Cas | Depuis `e8e303a` | Depuis `3d4f9a0` |
+| --- | --- | --- |
+| Projet, quota signalé épuisé | reparti 0,43 s après l'heure annoncée, terminé | 0,50 s, terminé |
+| Projet, limite atteinte | attend, puis repart après le relèvement, terminé | idem |
+| Planification en attente d'une réponse, accès arrêté | attend, repart à 0,37 s | 0,62 s |
+| Vérification finale en attente d'une réponse, accès arrêté | attend, repart à 0,25 s | 0,44 s |
+
+Pour les deux derniers, le worker est de nouveau arrêté pendant l'attente. Quotas inchangés en base, aucune erreur de rejeu. Les historiques des deux PR sont rejoués ensemble dans `test_rejeu_historiques.py`. Limite de l'essai : le dépôt simulé est en mémoire et repart vide avec le nouveau worker, donc le plan écrit après la reprise y est refusé par les contrôles ; le parcours jusqu'au plan proposé est couvert par `test_acces_arrete.py`.
+
+**PR du plan ouverte par Cadence** (nouvelle avec #44) : sur un accès arrêté par la passe de plan elle-même, la PR est ouverte aussitôt, sans nouvelle passe ni attente (`test_pr_du_plan_ouverte_par_cadence_sur_un_acces_arrete`).
 
 **Test existant modifié** : `test_budget_epuise_puis_releve` (bout en bout) constatait un tour de plus par la répétition du refus, que R5 supprime. Il provoque ce tour en baissant le plafond à 0,49 € ; ses vérifications sont inchangées.
 
-**Suite d'intégration locale** : 377 tests réussis, 1 échec, 22 erreurs. Les 22 erreurs sont des images que ce conteneur ne peut pas construire (certificat du proxy) ; la CI les couvre. L'échec, `test_ci_rouge_sur_main_session_de_reparation` : une session de réparation `R2` créée en trop, une fois. Relancé 20 fois sur la branche et 16 fois sur `main` : aucun échec. Cause probable, à la lecture : `ProjetWorkflow._tour` lit l'état de la CI de `main` puis celui du budget ; si la réparation est fusionnée entre les deux, il décide sur une lecture périmée. Ce code est le même sur `main` et n'a pas été touché ici.
+**Suite d'intégration locale, avant l'intégration de #44** : 377 tests réussis, 1 échec, 22 erreurs. Les 22 erreurs sont des images que ce conteneur ne peut pas construire (certificat du proxy) ; la CI les couvre. L'échec, `test_ci_rouge_sur_main_session_de_reparation` : une session de réparation `R2` créée en trop, une fois. Relancé 20 fois sur la branche et 16 fois sur `main` : aucun échec. Cause probable, à la lecture : `ProjetWorkflow._tour` lit l'état de la CI de `main` puis celui du budget ; si la réparation est fusionnée entre les deux, il décide sur une lecture périmée. Ce code est le même sur `main` et n'a pas été touché ici.
 
 **Suite proposée** : relire l'état de la CI juste avant de créer une session de réparation.
 

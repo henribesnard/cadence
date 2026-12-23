@@ -135,7 +135,9 @@ Une escalade est créée quand un agent le demande dans son compte rendu, ou qua
 
 **Réponse.** Le porteur répond depuis le tableau de bord, par courriel ou depuis l'issue GitHub liée (commande `/choix B` ou texte libre). Une réponse est consignée dans `decisions/AAAA-MM-JJ-titre.md` (format ADR), puis injectée dans le prompt des passes suivantes concernées. Une décision n'est jamais déduite du silence : une escalade sans réponse est relancée à 24 h puis 72 h, et reste ouverte.
 
-**Regroupement.** Les escalades non urgentes sont regroupées dans un récapitulatif quotidien (heure choisie par le porteur) pour ne pas interrompre le porteur à chaque question. Les catégories Sécurité et Budget à 100 % sont envoyées immédiatement.
+**Fichiers hors du périmètre d'une session.** Quand un test ou une documentation d'une session précédente fige ce qu'une session doit changer, l'agent nomme les fichiers et l'Orchestrateur propose « Autoriser ces fichiers pour cette session ». Sur cette réponse, et elle seule, il élargit lui-même le périmètre de cette seule session. L'intégration continue, le plan, les rapports, les décisions, la spécification et les règles des agents ne sont jamais autorisables ; RG-08 reste entière.
+
+**Moment de l'envoi.** Une escalade qui arrête le travail (session bloquée, planification suspendue, plan ou livraison à valider, lancements suspendus) est envoyée immédiatement, comme les catégories Sécurité et Budget. Celles qui s'ouvrent au même moment partent en une seule notification, sans retard sensible. Les autres sont regroupées dans un récapitulatif quotidien (heure choisie par le porteur). Aucune ne se perd à un changement de phase, à la fin du projet ou à un redémarrage.
 
 ### 2.7 Tableau de bord
 
@@ -153,7 +155,7 @@ Actions disponibles pour le porteur : mettre en pause ou reprendre le projet, ar
 
 ### 2.8 Notifications
 
-Canaux : courriel, notification mobile (application ou ntfy), Slack ou Teams (webhook), issue GitHub. Le porteur choisit les canaux par catégorie. Chaque notification contient un lien direct vers l'élément à traiter et ne contient jamais de valeur de secret.
+Canaux : courriel, notification mobile (application ou ntfy), Slack ou Teams (webhook), issue GitHub. Le porteur choisit les canaux par catégorie. Chaque notification contient un lien direct vers l'élément à traiter et ne contient jamais de valeur de secret. Une escalade affiche par quel canal et quand le porteur a été prévenu ou le sera, et dit si l'envoi a échoué ou si aucun canal n'est configuré ; l'interface ne promet que ce que Cadence a constaté.
 
 ### 2.9 Règles de gestion
 

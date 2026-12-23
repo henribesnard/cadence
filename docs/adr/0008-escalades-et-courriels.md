@@ -80,6 +80,16 @@ Pourquoi pas une bibliothèque : `gitleaks` (déjà en CI) est un binaire qui an
 
 Migration `0003` : colonnes facultatives `escalade.contexte` et `escalade.bloque` (le § 2.6 exige « le contexte » et « ce qui est bloqué », le § 3.3 n'avait pas de colonne). `echeance` est renseignée (72 h par défaut). Événements ajoutés : `escalade.creee` (avec le mode d'envoi), `notification.envoyee` / `notification.non_envoyee`, `decision.consignee`, `escalade.annulee`.
 
+### 10. Envoi immédiat de tout ce qui arrête le travail — correction « essai de livraison »
+
+DP-7 et DP-8 : pendant l'essai réel, 17 escalades n'ont produit aucun envoi. Cette décision remplace la colonne « Envoi » du § 1 et complète le § 5.
+
+- **Règle** (`domaine.escalades.mode_envoi`) : une escalade qui suspend la planification, une session, les lancements ou la livraison part tout de suite. Sécurité et Budget aussi, comme avant. Le récapitulatif garde le reste.
+- **Regroupement** : l'escalade attend `Reglages.regroupement_escalades` (10 s, minuterie Temporal). La première à se réveiller annonce toutes celles du projet encore à annoncer ; les suivantes lisent dans le journal que c'est fait. Une question répondue entre-temps n'est pas envoyée.
+- **Rien de perdu** : un récapitulatif qui s'arrête (changement de phase, fin) envoie d'abord son lot ; projet et clôture ferment leurs escalades avant lui. Sans récapitulatif vivant, l'escalade part seule.
+- **Échec** : consigné une fois (`notification.echouee`), relancé par Temporal pour le courriel, puis `notification.envoyee`.
+- **Projets en cours** : les escalades déjà ouvertes gardent leur règle (récapitulatif, relance à 24 h) ; les nouvelles suivent celle-ci. Les commandes déplacées sont derrière `workflow.patched`.
+
 ## Conséquences
 
 - `uv run pytest` exige Mailpit (déjà dans le compose et la CI) pour `test_courriels_mailpit.py`.

@@ -50,6 +50,7 @@ import type {
   ResultatEssai,
   SaisieRetour,
   Notifications,
+  NotificationsProjet,
   Passe,
   PlanCourant,
   Projet,
@@ -510,6 +511,13 @@ const apiFictive = {
     repondre(() => {
       livraisonFictive.supprimer(retourId);
     }),
+
+  lireNotificationsProjet: () =>
+    repondre<NotificationsProjet>(() => ({
+      canaux: [{ canal: "COURRIEL", etat: "PRET" }],
+      categories_sans_canal: [],
+      heure_recapitulatif: "18:00",
+    })),
 
   deciderLivraison: (_projetId: string, choix: ChoixLivraison, tag?: string) =>
     repondre(() => {

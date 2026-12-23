@@ -765,3 +765,25 @@ def test_portee_de_l_accord_lue_dans_la_seule_option(
 ) -> None:
     assert niveau_projet_accepte(decision) is projet
     assert niveau_inferieur_accepte(decision) is session
+
+
+def test_un_taux_de_validation_plus_faible_n_est_pas_un_prix_plus_eleve() -> None:
+    """D-P3-2 en développement (20:29 du pilote) : après une première session validée, seul le
+    taux change ; les autres modèles ne sont pas « plus chers »."""
+    acces = tuple(Acces(f"acces-{n}", TypeAcces.ABONNEMENT, n, frozenset({n})) for n in "ab")
+    catalogue = (
+        ModeleCatalogue("a", "claude_code", "a"),
+        ModeleCatalogue("b", "claude_code", "b", taux_validation=Decimal(1)),
+    )
+    contexte = ContexteBudget(
+        acces=acces,
+        enveloppes=enveloppes(PlafondsProjet(acces=acces), (), MAINTENANT, PARIS),
+        grille=GRILLE,
+    )
+    choix = choisir(
+        DemandeChoix(Role.DEVELOPPEMENT, 1, TypePasse.DEVELOPPEMENT), catalogue, contexte
+    )
+    assert isinstance(choix, Choix) and choix.retenu.modele == "b"
+    assert ecart(choix, "a") is MotifEcart.MOINS_FIABLE
+    assert "Plus chers" not in choix.justification
+    assert "(par défaut, pas encore mesuré) contre" in choix.justification

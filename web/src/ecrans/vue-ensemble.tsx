@@ -16,6 +16,7 @@ import {
   SqueletteEcran,
 } from "@/composants/metier/etats-ecran";
 import { BarreAvancement, JaugeBudget } from "@/composants/metier/jauges";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
@@ -24,6 +25,7 @@ import {
   useEscalades,
   useEvenements,
   useIndicateurs,
+  useNotificationsProjet,
   usePasses,
   useProjet,
   useSessions,
@@ -32,6 +34,7 @@ import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { eurosUtiles } from "@/lib/acces";
 import { cn } from "@/lib/utils";
+import { promesseNotifications } from "@/lib/notifications";
 import { calculerAvancement, cheminCritique } from "@/lib/plan";
 
 /** Durée d'une passe en cours, recalculée toutes les 15 s (sans relire l'API). */
@@ -49,12 +52,14 @@ function DureeEnDirect({ debut }: { debut: string }) {
 }
 
 function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
+  const notifications = useNotificationsProjet();
   if (escalades.length === 0) {
+    const promesse = promesseNotifications(notifications.data);
     return (
       <EtatVide
         icone={CircleCheck}
         titre="Rien ne vous attend"
-        description="Aucune décision en attente. Cadence vous préviendra dès qu'un agent aura besoin de vous."
+        description={["Aucune décision en attente.", promesse?.texte].filter(Boolean).join(" ")}
         className="bg-card"
       />
     );
@@ -317,7 +322,9 @@ export function EcranVueEnsemble() {
                       className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/70"
                     />
                     <div className="min-w-0">
-                      <p className="break-words">{e.resume}</p>
+                      <p className="break-words">
+                        <TexteAgent>{e.resume}</TexteAgent>
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         <DateRelative iso={e.horodatage} /> · {e.acteur}
                       </p>

@@ -77,6 +77,8 @@ export interface Projet {
   cloture_question: boolean;
   /** La vérification finale de cette livraison a refusé le produit. */
   cloture_refusee: boolean;
+  /** Dernier refus ou incident de la livraison, à lire avant de décider. */
+  cloture_message?: string | null;
 }
 
 /** Décision « Accepter un modèle de niveau inférieur pour tout le projet » (révocable). */
@@ -254,6 +256,34 @@ export interface Escalade {
   repondu_par?: string | null;
   /** Fichier de décision consigné dans le dépôt (`decisions/…`), une fois répondue. */
   decision_fichier?: string | null;
+  /** Ce qui a été fait pour prévenir le porteur ; absent : inconnu. */
+  notification?: NotificationEscalade | null;
+  /** Ce qui se passe après la réponse, quand elle ne suffit pas à débloquer. */
+  suite?: string | null;
+}
+
+export type EtatAnnonce =
+  "ENVOYEE" | "EN_COURS" | "PREVUE" | "ECHOUEE" | "NON_CONFIGUREE" | "AUCUNE";
+
+/** Annonce d'une escalade, constatée par Cadence (journal des envois). */
+export interface NotificationEscalade {
+  etat: EtatAnnonce;
+  immediate: boolean;
+  prevue_le: string | null;
+  canaux: CanalNotification[];
+  envois: {
+    canal: CanalNotification;
+    resultat: "ENVOYEE" | "ECHOUEE" | "NON_ENVOYEE";
+    le: string;
+    motif: string | null;
+  }[];
+}
+
+/** Canaux qui préviennent le porteur d'un projet, et ce qu'ils ne couvrent pas. */
+export interface NotificationsProjet {
+  canaux: { canal: CanalNotification; etat: "PRET" | "EN_ECHEC" | "NON_CONFIGURE" }[];
+  categories_sans_canal: string[];
+  heure_recapitulatif: string;
 }
 
 export type TypeEvenement =
@@ -675,6 +705,8 @@ export interface RapportLivraison {
   couts: { fournisseur: string; cout_eur: number; consommation: string }[];
   reserves: string[];
   non_verifies: string[];
+  /** Version annoncée par le produit lui-même ; `null` s'il n'en annonce aucune. */
+  version_declaree?: { version: string; fichier: string } | null;
 }
 
 export interface LivraisonResumee {

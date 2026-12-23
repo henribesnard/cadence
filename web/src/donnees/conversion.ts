@@ -23,6 +23,8 @@ import type {
   Livraison,
   LivraisonProjet,
   Notifications,
+  NotificationEscalade,
+  NotificationsProjet,
   Passe,
   ChangementSessionPlan,
   Consommation,
@@ -89,6 +91,7 @@ export function versProjet(
     cloture_etat: detail.cloture_etat ?? null,
     cloture_question: detail.cloture_question,
     cloture_refusee: detail.cloture_refusee,
+    cloture_message: detail.cloture_message ?? null,
   };
 }
 
@@ -366,6 +369,29 @@ export function codeRecommande(
   return options.find((o) => normaliser(o.titre) === normaliser(texteReco))?.code ?? "";
 }
 
+function versCanal(canal: S["CanalProjet"]["canal"]): CanalNotification {
+  return canal === "ISSUE_GITHUB" ? "ISSUE" : canal;
+}
+
+function versNotificationEscalade(
+  lue: S["NotificationEscaladeLue"] | null | undefined,
+): NotificationEscalade | null {
+  if (!lue) return null;
+  return {
+    ...lue,
+    canaux: lue.canaux.map(versCanal),
+    envois: lue.envois.map((e) => ({ ...e, canal: versCanal(e.canal) })),
+  };
+}
+
+export function versNotificationsProjet(lues: S["NotificationsProjet"]): NotificationsProjet {
+  return {
+    canaux: lues.canaux.map((c) => ({ ...c, canal: versCanal(c.canal) })),
+    categories_sans_canal: lues.categories_sans_canal,
+    heure_recapitulatif: versHeure(lues.heure_recapitulatif),
+  };
+}
+
 export function versEscalade(
   escalade: S["EscaladeLue"],
   numeroDeSession: (sessionId: string) => string | null,
@@ -398,6 +424,7 @@ export function versEscalade(
     repondu_le: escalade.repondu_le ?? null,
     repondu_par: escalade.repondu_par ?? null,
     decision_fichier: escalade.decision_fichier ?? null,
+    notification: versNotificationEscalade(escalade.notification),
   };
 }
 

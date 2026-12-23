@@ -6,7 +6,7 @@ appellent des activités qui reçoivent l'une ou l'autre à la création du work
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from cadence.controles.modele import DonneesControles
@@ -34,6 +34,12 @@ class Depot(Protocol):
         ...
 
     async def passer_pr_prete(self, branche: str) -> None: ...
+
+    async def ouvrir_pr(self, branche: str, titre: str, corps: str) -> int:
+        """Numéro de la PR ouverte de la branche, créée en brouillon s'il n'y en a pas (DP-6).
+
+        Idempotent. Lève `PrRefusee` si le dépôt refuse définitivement."""
+        ...
 
     async def fusionner(self, branche: str, sha: str | None, titre: str) -> str:
         """Fusion par squash avec la tête vérifiée ; lève `FusionRefusee` sans rien fusionner."""
@@ -88,6 +94,10 @@ class Depot(Protocol):
         """Fichiers d'un dossier à une référence (branche ou empreinte de commit), chemin →
         contenu, non récursif ; vide si la référence ou le dossier n'existe pas
         (planificateur, session 22)."""
+        ...
+
+    async def lire_fichiers(self, chemins: Sequence[str], ref: str | None = None) -> dict[str, str]:
+        """Contenu de ces fichiers à une référence (sinon `main`), sans ceux qui manquent."""
         ...
 
     async def ecrire_sur_main(self, chemin: str, contenu: str, message: str) -> str:

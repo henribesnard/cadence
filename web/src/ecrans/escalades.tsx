@@ -4,6 +4,7 @@ import { EnTeteEcran } from "@/composants/metier/ecran";
 import { BadgeCategorie, CarteEscalade } from "@/composants/metier/escalades";
 import { parUrgence } from "@/lib/escalades";
 import { EtatErreur, EtatVide, SqueletteCartes } from "@/composants/metier/etats-ecran";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { DateRelative } from "@/composants/metier/valeurs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/composants/ui/tabs";
 import { useEscalades } from "@/donnees/requetes";
@@ -47,7 +48,7 @@ export function EcranEscalades() {
               <EtatVide
                 icone={CircleCheck}
                 titre="Aucune escalade en attente"
-                description="Tout est à jour. Les nouvelles questions des agents apparaîtront ici et dans vos notifications."
+                description="Tout est à jour. Les nouvelles questions des agents apparaîtront ici."
               />
             ) : (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -80,7 +81,9 @@ export function EcranEscalades() {
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1.5 text-sm font-semibold break-words">{e.titre}</p>
+                      <p className="mt-1.5 text-sm font-semibold break-words">
+                        <TexteAgent>{e.titre}</TexteAgent>
+                      </p>
                       {e.etat === "ANNULEE" ? (
                         <p className="mt-1 text-sm text-muted-foreground">
                           Annulée sans réponse : la session est terminée ou abandonnée.
@@ -88,7 +91,7 @@ export function EcranEscalades() {
                       ) : (
                         <p className="mt-1 text-sm break-words">
                           <span className="text-muted-foreground">Réponse : </span>
-                          {e.reponse}
+                          <TexteAgent>{e.reponse}</TexteAgent>
                         </p>
                       )}
                       {e.decision_fichier ? (

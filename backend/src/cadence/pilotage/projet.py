@@ -112,6 +112,7 @@ PATCH_REFUS = "projet-refus-sans-repetition"
 """Version (`workflow.patched`) : refus de lancement journalisé seulement s'il change."""
 ATTENTE_MIN = timedelta(seconds=1)
 """Attente d'un accès dont l'heure de reprise vient de passer pendant le tour."""
+PATCH_RECAPITULATIF_EN_DERNIER = "projet-recapitulatif-en-dernier"
 PATCH_CLOTURE = "projet-ouvre-la-cloture"
 """Version (`workflow.patched`) : un projet terminé avant la session 29 se rejoue tel quel."""
 
@@ -281,6 +282,13 @@ class ProjetWorkflow:
 
         await asyncio.gather(*self._handles.values())
         # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
+        # Les escalades d'abord : le dernier récapitulatif dit lesquelles sont devenues sans
+        # objet avant d'avoir été annoncées (DP-7).
+        if self._escalades and workflow.patched(PATCH_RECAPITULATIF_EN_DERNIER):
+            for escalade in self._escalades:
+                if not escalade.done():
+                    escalade.cancel()
+            await asyncio.gather(*self._escalades, return_exceptions=True)
         for enfant in (recapitulatif, *self._escalades):
             if not enfant.done():
                 enfant.cancel()
@@ -684,6 +692,7 @@ class ProjetWorkflow:
                 signal_reponse="escalade_resolue",
                 recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
                 reglages=entree.reglages,
+                suspend=suspensive,
             ),
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
@@ -709,7 +718,7 @@ class ProjetWorkflow:
             etat=etat,
             dependances=frozenset(plan.dependances),
             jalons_leves=plan.jalons_leves,
-            fichiers=plan.fichiers,
+            fichiers=(*plan.fichiers, *vue.fichiers_autorises),
             passe_en_cours=vue.passe_en_cours or creneau_accorde,
             reparation=est_reparation(numero),
             cout_estime_passe_eur=estimation.montant_eur if estimation is not None else None,

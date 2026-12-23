@@ -5,8 +5,10 @@ de test, retours du porteur, règles de validation. `ClotureWorkflow` applique c
 n'est décidé par un modèle de langage, et le silence du porteur ne décide jamais rien.
 """
 
+import json
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import tomllib
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -101,18 +103,88 @@ def lire_version(nom: str) -> Version | None:
     return Version(int(trouve[2]), int(trouve[3]), int(trouve[4])) if trouve else None
 
 
-def proposer_tag(existants: Iterable[str], natures: Collection[NatureRetour] = ()) -> str:
+@dataclass(frozen=True)
+class VersionDeclaree:
+    """Version que le produit annonce lui-même, et le fichier qui la porte."""
+
+    version: Version
+    fichier: str
+
+
+def _version_de_toml(contenu: str, chemins: Sequence[tuple[str, ...]]) -> object:
+    lu: object = tomllib.loads(contenu)
+    for chemin in chemins:
+        valeur = lu
+        for cle in chemin:
+            valeur = valeur.get(cle) if isinstance(valeur, dict) else None
+        if valeur is not None:
+            return valeur
+    return None
+
+
+def _version_de_json(contenu: str) -> object:
+    lu = json.loads(contenu)
+    return lu.get("version") if isinstance(lu, dict) else None
+
+
+_LECTEURS_DE_VERSION: tuple[tuple[str, Callable[[str], object]], ...] = (
+    (
+        "pyproject.toml",
+        lambda t: _version_de_toml(t, (("project", "version"), ("tool", "poetry", "version"))),
+    ),
+    ("package.json", _version_de_json),
+    ("Cargo.toml", lambda t: _version_de_toml(t, (("package", "version"),))),
+)
+FICHIERS_DE_VERSION = tuple(fichier for fichier, _ in _LECTEURS_DE_VERSION)
+
+
+def version_declaree(fichiers: Mapping[str, str]) -> VersionDeclaree | None:
+    """Version écrite dans les fichiers de la racine du dépôt, dans l'ordre ci-dessus.
+
+    `None` si aucun n'en déclare une en trois nombres (absente, calculée à la construction,
+    illisible) ; `0.0.0` est la valeur par défaut des outils, pas une version annoncée.
+    """
+    for fichier, lire in _LECTEURS_DE_VERSION:
+        if fichier not in fichiers:
+            continue
+        try:
+            version = lire_version(str(lire(fichiers[fichier])))
+        except ValueError:  # TOML ou JSON invalide : le projet ne déclare rien de lisible
+            continue
+        if version is not None and version != Version(0, 0, 0):
+            return VersionDeclaree(version, fichier)
+    return None
+
+
+def ecart_de_version(nom: str, declaree: VersionDeclaree | None) -> str | None:
+    """Ce qu'il faut savoir si le tag ne dit pas la version que le produit annonce."""
+    if declaree is None or lire_version(nom) == declaree.version:
+        return None
+    return (
+        f"Le produit annonce la version {declaree.version} ({declaree.fichier}), différente de "
+        f"{nom}. Le tag ne modifie pas ce fichier : pour les accorder, choisissez un autre nom "
+        "ou demandez la mise à jour du fichier dans vos retours."
+    )
+
+
+def proposer_tag(
+    existants: Iterable[str],
+    natures: Collection[NatureRetour] = (),
+    declaree: VersionDeclaree | None = None,
+) -> str:
     """Nom proposé pour la prochaine livraison.
 
-    Sans version existante : `v1.0.0`. Ensuite, depuis la plus haute : version corrective si
-    l'itération n'a traité que des défauts, version mineure sinon. Le « v » suit l'usage du
-    dépôt.
+    La version déclarée par le produit l'emporte tant qu'elle est nouvelle. Sinon : `v1.0.0`
+    sans aucun tag ; depuis le plus haut, version corrective si l'itération n'a traité que des
+    défauts, version mineure sinon. Le « v » suit l'usage du dépôt.
     """
     versions = [(v, nom) for nom in existants if (v := lire_version(nom)) is not None]
     if not versions:
-        return "v1.0.0"
+        return f"v{declaree.version}" if declaree is not None else "v1.0.0"
     haute, nom = max(versions)
     prefixe = "v" if nom.startswith("v") else ""
+    if declaree is not None and declaree.version > haute:
+        return f"{prefixe}{declaree.version}"
     if natures and all(n is NatureRetour.DEFAUT for n in natures):
         suivante = Version(haute.majeure, haute.mineure, haute.corrective + 1)
     else:
@@ -254,6 +326,8 @@ class DefautConstate:
     attendu: str
     obtenu: str
     gravite: str
+    critere: str | None = None
+    """Critère non atteint dont ce défaut est la raison (`C1`…) : compté une seule fois."""
 
 
 @dataclass(frozen=True)
@@ -344,6 +418,21 @@ def refus_de_validation(essais: Mapping[str, str], retours: Iterable[Retour]) ->
     return None
 
 
+VALIDATION_SUSPENDUE = "La livraison n'est pas encore validée"
+
+
+def validation_commentee(commentaire: str) -> str:
+    """Un commentaire joint à « Valider » est peut-être une demande de changement : seul le
+    porteur peut le dire, et rien n'est clôturé avant."""
+    resume = _une_ligne(commentaire)
+    resume = resume if len(resume) <= 120 else f"{resume[:119]}…"
+    return (
+        f"{VALIDATION_SUSPENDUE} : votre commentaire « {resume} » est devenu un retour. S'il "
+        "demande un changement, envoyez vos retours. Sinon, supprimez-le dans l'écran "
+        "« Livraison », puis validez de nouveau."
+    )
+
+
 MOTIF_AUCUN_RETOUR = "Aucun retour à envoyer : ajoutez au moins un défaut ou une amélioration."
 
 _LIBELLE_NATURE = {NatureRetour.DEFAUT: "Défaut", NatureRetour.AMELIORATION: "Amélioration"}
@@ -391,6 +480,15 @@ def rendre_retours(numero: int, version: str | None, commit: str, retours: Seque
     return "\n".join(lignes).rstrip() + "\n"
 
 
+RETOURS_RETIRES = (
+    "# Retours retirés\n\n"
+    "Le porteur a renoncé à ces retours : le plan qui devait les traiter n'a pas été retenu. "
+    "Il n'y a rien à planifier ici. L'historique Git garde leur texte.\n"
+)
+"""Remplace, dans la spécification, des retours envoyés puis abandonnés : sans cela, une
+planification ultérieure lirait des demandes qui déclarent primer sur la spécification."""
+
+
 def retour_du_defaut(defaut: DefautConstate) -> Retour:
     return Retour(
         NatureRetour.DEFAUT,
@@ -401,25 +499,29 @@ def retour_du_defaut(defaut: DefautConstate) -> Retour:
     )
 
 
-def defaut_du_critere(code: str, preuve: str) -> DefautConstate:
+def defaut_du_critere(code: str, preuve: str, texte: str = "") -> DefautConstate:
     """Critère bloquant non atteint : la raison d'un refus est un défaut comme un autre, dont
     le titre dit ce qui a été constaté."""
     constat = _une_ligne(preuve)
     return DefautConstate(
         titre=constat if len(constat) <= 120 else f"{constat[:119]}…",
         etapes="contrôle du critère par la vérification finale",
-        attendu=f"Le critère {code} est atteint.",
+        attendu=_une_ligne(texte) or f"Le critère {code} est atteint.",
         obtenu=preuve,
         gravite="bloquant",
+        critere=code,
     )
 
 
 __all__ = [
     "DOSSIER_LIVRAISONS",
     "ETATS_OUVERTS",
+    "FICHIERS_DE_VERSION",
     "MOTIF_AUCUN_RETOUR",
     "OPTIONS_RECETTE_EN_ECHEC",
     "OPTIONS_VALIDATION_LIVRAISON",
+    "RETOURS_RETIRES",
+    "VALIDATION_SUSPENDUE",
     "Choix",
     "DefautConstate",
     "EtatCloture",
@@ -430,10 +532,12 @@ __all__ = [
     "Retour",
     "SessionLivree",
     "Version",
+    "VersionDeclaree",
     "choix_retenu",
     "commentaire_de",
     "completer_guide",
     "defaut_du_critere",
+    "ecart_de_version",
     "fichier_retours",
     "lettre_de",
     "lire_version",
@@ -446,4 +550,6 @@ __all__ = [
     "refus_du_nom",
     "rendre_retours",
     "retour_du_defaut",
+    "validation_commentee",
+    "version_declaree",
 ]

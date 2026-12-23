@@ -82,6 +82,20 @@ class Comportement(StrEnum):
     """Planification : le plan écrit contient un cycle de dépendances."""
     PLAN_NON_TESTABLE = "PLAN_NON_TESTABLE"
     """Planification : un critère d'acceptation n'est pas vérifiable."""
+    PLAN_SANS_PR = "PLAN_SANS_PR"
+    """Planification : tout est poussé, mais sans PR ; la passe de plan se dit bloquée (DP-6)."""
+    HORS_ZONES = "HORS_ZONES"
+    """Développement : bloqué par un test d'une session précédente, hors de ses zones (DP-12)."""
+
+
+TEST_HORS_ZONES = "tests/test_commun.py"
+"""Test d'une session précédente, que l'agent bloqué par ses zones demande à adapter."""
+
+CI_PROTEGEE = ".github/workflows/ci.yml"
+"""Fichier protégé, que le même agent demande aussi : jamais autorisé."""
+
+AUTORISES = re.compile(r"autorisés en plus, pour cette session seulement : (?P<liste>.+)$", re.M)
+"""Fichiers autorisés par le porteur, dans le prompt de la session (`_session.md.j2`)."""
 
 
 CleScenario = tuple[str, TypePasse, int]
@@ -295,8 +309,27 @@ class AdaptateurSimule:
             passe, CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(besoin,))
         )
 
+    def _hors_zones(self, passe: PasseSimulee) -> ResultatPasse:
+        """Les options sont celles, impraticables, de la session 09 du projet jouet."""
+        ordre = passe.ordre
+        besoin = BesoinHumain(
+            categorie="CHOIX_TECHNIQUE",
+            question=f"`{TEST_HORS_ZONES}` fige ce que la session {ordre.session_numero} change.",
+            options=(
+                f"Poser le nouveau texte de `{TEST_HORS_ZONES}` sur `main`, puis me relancer",
+                "Garder l'ancien comportement : le critère 1 n'est pas atteint",
+            ),
+            recommandation=f"Poser le nouveau texte de `{TEST_HORS_ZONES}` sur `main`",
+            fichiers_hors_zones=(TEST_HORS_ZONES, CI_PROTEGEE),
+        )
+        return self._resultat(
+            passe, CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(besoin,))
+        )
+
     def _developpement(self, passe: PasseSimulee) -> ResultatPasse:
         ordre, depot = passe.ordre, self.depot
+        if passe.comportement is Comportement.HORS_ZONES:
+            return self._hors_zones(passe)
         if passe.comportement is Comportement.BLOQUE:
             return self._bloque(passe)
         if ordre.type_passe is TypePasse.MISE_A_JOUR:
@@ -313,7 +346,10 @@ class AdaptateurSimule:
         else:
             code = f"{dossier}module_{passe.rang}.py"
             test = f"{dossier}test_module_{passe.rang}.py"
+        autorises = AUTORISES.search(ordre.prompt)
         fichiers: tuple[str, ...] = (code, test, rapport(ordre.session_numero))
+        if autorises is not None:  # le porteur les a autorisés : l'agent les adapte
+            fichiers = (*fichiers, *re.findall(r"`([^`]+)`", autorises["liste"]))
         contenus = {
             code: f"VALEUR_{passe.rang} = {passe.rang}\n",
             rapport(ordre.session_numero): contenu_rapport(ordre.session_numero),
@@ -380,10 +416,37 @@ class AdaptateurSimule:
                 cycle=passe.comportement is Comportement.PLAN_CYCLIQUE,
                 non_testable=passe.comportement is Comportement.PLAN_NON_TESTABLE,
             )
-        commit = depot.pousser(
-            ordre.branche, ordre.agent, tuple(sorted(contenus)), ordre.passe_id, contenus=contenus
+        # Un plan complet remplace le précédent : les sessions abandonnées perdent leurs fichiers.
+        retires = (
+            sorted(
+                set(depot.lire_dossier(ordre.branche, "sessions"))
+                - {*contenus, "sessions/critique.yaml"}
+            )
+            if "sessions/plan.yaml" in contenus
+            else ()
         )
-        depot.ouvrir_pr(ordre.branche)
+        commit = depot.pousser(
+            ordre.branche,
+            ordre.agent,
+            tuple(sorted(contenus)),
+            ordre.passe_id,
+            contenus=contenus,
+            supprimes=tuple(retires),
+        )
+        if passe.comportement is not Comportement.PLAN_SANS_PR:
+            depot.ouvrir_pr(ordre.branche)
+        elif "sessions/plan.yaml" in contenus:
+            acces = BesoinHumain(
+                categorie="SECRET_OU_ACCES",
+                question="Qui ouvre la PR du plan ? Le plan complet est poussé.",
+                options=("Le porteur l'ouvre", "Une nouvelle passe l'ouvre"),
+                recommandation="Le porteur l'ouvre",
+            )
+            return self._resultat(
+                passe,
+                CompteRendu(ordre.type_passe, EtatCompteRendu.BLOQUEE, besoins_humains=(acces,)),
+                (commit.sha,),
+            )
         return self._resultat(
             passe,
             CompteRendu(

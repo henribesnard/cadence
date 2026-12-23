@@ -39,7 +39,7 @@ from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
 from cadence.domaine.etats.modele import TYPES_PASSE_SESSION, Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
-from cadence.domaine.planification import PlanNonApprouve, verifier_lancement
+from cadence.domaine.planification import PlanNonApprouve, titre_pr_plan, verifier_lancement
 from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
 from cadence.github.faits import EtatCI, FaitsFusion, FaitsPasse, FusionRefusee, LectureCI
@@ -711,6 +711,7 @@ def rendre_ordre(
             for i, r in enumerate(demande.risques)
         ),
         zones=demande.zones,
+        fichiers_autorises=demande.fichiers_autorises,
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
@@ -728,6 +729,7 @@ def rendre_planification(
         depot=demande.depot,
         branche=demande.branche,
         etape=consigne.etape.value,
+        titre_pr=titre_pr_plan(consigne.projet_nom, consigne.version),
         dossier_specification=consigne.dossier_specification,
         version_specification=consigne.version_specification,
         reponses=tuple(

@@ -47,7 +47,13 @@ from typing import Any
 from temporalio import workflow
 from temporalio.client import Client, WorkflowUpdateFailedError
 from temporalio.common import WorkflowIDReusePolicy
-from temporalio.exceptions import ApplicationError, FailureError, WorkflowAlreadyStartedError
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    FailureError,
+    WorkflowAlreadyStartedError,
+    is_cancelled_exception,
+)
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.workflow import ParentClosePolicy
 
@@ -63,6 +69,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.domaine.planification import (
         OPTIONS_PASSE_EN_ECHEC,
         OPTIONS_PLAN_REFUSE,
+        OPTIONS_PR_REFUSEE,
         OPTIONS_SANS_ACCES,
         OPTIONS_VALIDATION,
         OPTIONS_VALIDATION_DIFFERENTIELLE,
@@ -72,7 +79,9 @@ with workflow.unsafe.imports_passed_through():
         Reponse,
         abandon_demande,
         approbation_demandee,
+        blocage_apres_le_plan,
         hypotheses_retenues,
+        plan_ecrit,
         rejet_demande,
         titre_pr_plan,
     )
@@ -109,6 +118,7 @@ with workflow.unsafe.imports_passed_through():
         IssuePlanification,
         LecturePlanBranche,
         OuverturePlanification,
+        OuverturePrPlan,
         PlanApprouveResultat,
         PlanModifie,
         PlanOuvert,
@@ -116,6 +126,9 @@ with workflow.unsafe.imports_passed_through():
         RefBranche,
         ReglagesModifies,
     )
+
+PATCH_PR_PLAN = "planification-pr-du-plan"
+"""Version (`workflow.patched`) : l'Orchestrateur ouvre la PR d'un plan poussé sans elle."""
 
 PATCH_PREVENIR_CLOTURE = "planification-previent-cloture"
 """Version (`workflow.patched`) : les planifications déjà en cours rejouent leur historique."""
@@ -170,6 +183,8 @@ class PlanificationWorkflow:
         """Signaux `reglages_modifies` reçus : une limite a pu être relevée."""
         self._modeles_epuises: set[str] = set()
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
+        self._signale_par_le_planificateur: tuple[str, ...] = ()
+        """Besoins d'une passe bloquée dont le plan est proposé quand même (DP-6)."""
 
     # --- Signaux, requêtes, mises à jour ------------------------------------------------
 
@@ -294,6 +309,7 @@ class PlanificationWorkflow:
             critique = await self._critique()
             reponses = await self._questions_bloquantes(critique)
             issue = await self._plan_valide(critique, reponses)
+            self._pr = await self._pr_du_plan(issue)
         except Abandon as abandon:
             self._phase = PHASE_ABANDONNEE
             await self._etat("REJETE", "CREATION", "planification.abandonnee")
@@ -302,7 +318,6 @@ class PlanificationWorkflow:
                 # Le plan en vigueur reste : les sessions mises en attente reprennent.
                 await self._modifier_projet(PlanModifie(abandon.decision, (), self._a_reprendre()))
             return None
-        self._pr = issue.faits.pr_numero if issue.faits is not None else None
         await self._activite("passer_pr_prete", RefBranche(entree.depot, self._plan.branche))
         await self._etat(
             "PROPOSE",
@@ -420,6 +435,8 @@ class PlanificationWorkflow:
             )
             if issue is None:
                 continue
+            if self._recupere(issue):
+                return issue  # plan déjà contrôlé par `_passe`
             self._verifie = await self._activite("verifier_plan", self._lecture(), PlanVerifie)
             if self._verifie.valide:
                 return issue
@@ -491,6 +508,7 @@ class PlanificationWorkflow:
                     differentiel=plan.differentiel,
                     sessions_finales=plan.sessions_finales,
                     sessions_en_cours=plan.sessions_en_cours,
+                    version=plan.version,
                 ),
                 plan_id=plan.plan_id,
                 decisions=tuple(self._consignees),
@@ -503,6 +521,8 @@ class PlanificationWorkflow:
             if compte_rendu.etat is EtatCompteRendu.TERMINEE:
                 return issue
             besoins = compte_rendu.besoins_humains
+            if etape is Etape.PLAN and await self._plan_deja_pousse(issue):
+                return issue
             if besoins:
                 # Besoin humain déclaré par le planificateur : escalade et suspension ; la
                 # décision consignée est remise à la passe relancée (`EntreePasse.decisions`).
@@ -510,7 +530,11 @@ class PlanificationWorkflow:
                 escalade_id = await self._escalader(
                     CategorieEscalade.DECISION_PRODUIT,
                     besoin.question,
-                    "Le planificateur s'est déclaré bloqué.",
+                    "\n".join(
+                        ["Le planificateur s'est déclaré bloqué."]
+                        + (["Il signale aussi :"] if besoins[1:] else [])
+                        + [f"- {b.question}" for b in besoins[1:]]
+                    ),
                     "La planification est suspendue jusqu'à votre réponse.",
                     besoin.options,
                     besoin.recommandation,
@@ -615,6 +639,67 @@ class PlanificationWorkflow:
             with contextlib.suppress(FailureError):  # close entre-temps
                 await handle.signal("annuler", "sans objet : un accès est de nouveau disponible")
 
+    @staticmethod
+    def _recupere(issue: IssuePasse) -> bool:
+        """Passe bloquée dont le plan, complet, est tout de même proposé (DP-6)."""
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        return compte_rendu is not None and compte_rendu.etat is not EtatCompteRendu.TERMINEE
+
+    async def _plan_deja_pousse(self, issue: IssuePasse) -> bool:
+        """L'agent se dit bloqué par un accès ou par l'ouverture de sa PR, mais le plan qu'il a
+        poussé **pendant cette passe** change le plan en vigueur et passe tous les contrôles :
+        une nouvelle passe ne ferait que le réécrire. Sinon, sa question est posée."""
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
+        # Numéro de passe : une réponse `patched` lue pendant un rejeu vaut pour toute la vie
+        # du workflow, elle ne doit pas s'étendre à la passe suivante.
+        if (
+            not blocage_apres_le_plan([(b.categorie, b.question) for b in besoins])
+            or not plan_ecrit(issue.faits.fichiers_passe if issue.faits is not None else ())
+            or not workflow.patched(f"{PATCH_PR_PLAN}-{self._nb_passes}")
+        ):
+            return False
+        verifie: PlanVerifie = await self._activite("verifier_plan", self._lecture(), PlanVerifie)
+        if not verifie.valide or (verifie.differentiel is not None and verifie.differentiel.vide):
+            return False
+        self._verifie = verifie
+        return True
+
+    async def _pr_du_plan(self, issue: IssuePasse) -> int | None:
+        """PR du plan valide ; ouverte par l'Orchestrateur si l'agent ne l'a pas fait."""
+        numero = issue.faits.pr_numero if issue.faits is not None else None
+        compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
+        self._signale_par_le_planificateur = tuple(b.question for b in besoins)
+        if numero is not None or not workflow.patched(PATCH_PR_PLAN):
+            return numero
+        entree, plan = self._entree, self._plan
+        assert plan is not None  # noqa: S101 (ouvert au début de `run`)
+        corps = "Plan écrit par l'agent planificateur, pull request ouverte par Cadence."
+        if besoins:
+            corps += "\n\nCe que le planificateur a signalé :\n\n" + "\n".join(
+                f"- {b.question}" for b in besoins
+            )
+        while True:
+            try:
+                ouverte: int = await self._activite(
+                    "ouvrir_pr_plan",
+                    OuverturePrPlan(
+                        self._lecture(), titre_pr_plan(entree.projet_nom, plan.version), corps
+                    ),
+                    int,
+                )
+            except ActivityError as erreur:
+                if is_cancelled_exception(erreur):
+                    raise
+                await self._decider_echec(
+                    "Le plan est écrit et valide, mais sa pull request n'a pas pu être ouverte.",
+                    str(erreur.cause or erreur),
+                    OPTIONS_PR_REFUSEE,
+                )
+            else:
+                return ouverte
+
     async def _decider_echec(self, question: str, details: str, options: Sequence[str]) -> None:
         """Escalade technique et attente de la décision : relancer, ou lever `Abandon`."""
         escalade_id = await self._escalader(
@@ -644,6 +729,12 @@ class PlanificationWorkflow:
             contexte += "\n" + resumer_differentiel(differentiel)
         if refus is not None:
             contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+        if self._signale_par_le_planificateur:
+            contexte += (
+                "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez qu'il "
+                "est complet ; il signalait :\n"
+                + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
+            )
         return await self._escalader(
             CategorieEscalade.VALIDATION_PLAN,
             f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
@@ -827,6 +918,7 @@ class PlanificationWorkflow:
                 workflow_a_prevenir=workflow.info().workflow_id,
                 signal_reponse="escalade_resolue",
                 reglages=entree.reglages,
+                suspend=True,
             ),
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,

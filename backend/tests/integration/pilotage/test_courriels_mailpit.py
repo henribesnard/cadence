@@ -102,7 +102,9 @@ async def test_scenario_complet_courriels_relus_dans_mailpit(
     courriels = await asyncio.to_thread(courriels_pour, adresse)
     sujets = [c["Subject"] for c in courriels]
     assert len(courriels) == 3, sujets
-    assert sum("Récapitulatif du" in s for s in sujets) == 1
+    # DP-8 : une session bloquée est annoncée tout de suite, plus par le récapitulatif.
+    assert sum("Décision produit : " in s for s in sujets) == 1
+    assert not any("Récapitulatif du" in s for s in sujets)
     assert sum("Relance n° " in s for s in sujets) == 2
     lien = f"{TABLEAU}/escalades/{escalade.id}"
     for courriel in courriels:

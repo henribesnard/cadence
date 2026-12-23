@@ -30,6 +30,7 @@ import {
   EtapesLivraison,
   ListeRetours,
 } from "@/composants/metier/livraison";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { CartePasse } from "@/composants/metier/passes";
 import { Champ, DateRelative, Montant } from "@/composants/metier/valeurs";
 import {
@@ -219,6 +220,8 @@ function EtapeVersion({
   const [tente, setTente] = useState(false);
   const refus = tente ? refusNomVersion(nom.trim()) : null;
   const refusee = livraison.rapport?.recette.verdict === "REFUSEE";
+  const declaree = livraison.rapport?.version_declaree ?? null;
+  const ecart = declaree !== null && nom.trim().replace(/^v/, "") !== declaree.version;
   const defauts = refusee ? livraison.retours.filter((r) => r.origine === "RECETTE_FINALE") : [];
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
@@ -258,7 +261,7 @@ function EtapeVersion({
               </Button>
             }
             titre="Repartir du code actuel ?"
-            consequence="La livraison recommence sur le dernier code du dépôt : nouvelle vérification finale, nouveau guide. Utile seulement si le code a changé depuis. Vos essais et vos retours non envoyés ne sont pas repris."
+            consequence="La livraison recommence sur le dernier code du dépôt : nouvelle vérification finale, nouveau guide. Utile seulement si le code a changé depuis. Vos retours non envoyés sont gardés ; vos essais sont à refaire."
             confirmer="Recommencer la livraison"
             onConfirmer={() => {
               decider("ACTUALISER");
@@ -272,9 +275,11 @@ function EtapeVersion({
           <ul aria-label="Défauts trouvés" className="space-y-2">
             {defauts.map((d) => (
               <li key={d.id} className="rounded-lg border bg-card p-3">
-                <p className="font-medium break-words">{d.titre}</p>
+                <p className="font-medium break-words">
+                  <TexteAgent>{d.titre}</TexteAgent>
+                </p>
                 <p className="mt-1 break-words whitespace-pre-line text-muted-foreground">
-                  {d.description}
+                  <TexteAgent>{d.description}</TexteAgent>
                 </p>
               </li>
             ))}
@@ -330,6 +335,17 @@ function EtapeVersion({
           {refus ??
             "Trois nombres, par exemple v1.0.0. Un nom posé n'est jamais déplacé ni supprimé."}
         </p>
+        {declaree ? (
+          <p
+            role="status"
+            className={`w-full text-xs ${ecart ? "text-etat-alerte-texte" : "text-muted-foreground"}`}
+          >
+            {`Le produit annonce la version ${declaree.version} (${declaree.fichier}).`}
+            {ecart
+              ? " Le nom choisi est différent : une fois installé, le produit affichera la sienne."
+              : ""}
+          </p>
+        ) : null}
       </form>
     </CarteEtape>
   );
@@ -560,6 +576,14 @@ function Rapport({
           <Champ libelle="Code livré">
             <LienCommit projet={projet} sha={livraison.commit_sha} />
           </Champ>
+          {rapport.version_declaree ? (
+            <Champ libelle="Version annoncée par le produit" className="[&>dd]:whitespace-normal">
+              {rapport.version_declaree.version}{" "}
+              <span className="font-mono text-xs text-muted-foreground">
+                {rapport.version_declaree.fichier}
+              </span>
+            </Champ>
+          ) : null}
         </dl>
         {recette.motif_absence || (recette.verdict && !recette.independante) ? (
           <p className="mt-4 text-sm text-muted-foreground">
@@ -579,7 +603,8 @@ function Rapport({
                   params={{ numero: s.numero }}
                   className="min-w-0 text-sm font-semibold break-words hover:underline"
                 >
-                  <span className="chiffres text-muted-foreground">{s.numero}</span> {s.nom}
+                  <span className="chiffres text-muted-foreground">{s.numero}</span>{" "}
+                  <TexteAgent>{s.nom}</TexteAgent>
                 </Link>
                 <p className="chiffres text-xs text-muted-foreground">
                   {s.etat === "ABANDONNEE" ? "Abandonnée · " : ""}
@@ -595,7 +620,7 @@ function Rapport({
                 <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
                   {s.criteres.map((c) => (
                     <li key={c} className="break-words">
-                      {c}
+                      <TexteAgent>{c}</TexteAgent>
                     </li>
                   ))}
                 </ul>
@@ -660,7 +685,7 @@ function ListeRapport({
         <ul className="list-disc space-y-1 pl-5 text-sm">
           {elements.map((e) => (
             <li key={e} className="break-words">
-              {e}
+              <TexteAgent>{e}</TexteAgent>
             </li>
           ))}
         </ul>
@@ -811,7 +836,9 @@ function LivraisonOuverte({
           className="flex items-start gap-2 rounded-xl border border-etat-alerte/40 bg-etat-alerte-fond p-3 text-sm whitespace-pre-line text-etat-alerte-texte"
         >
           <TriangleExclamationPoint aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0 break-words">{l.message}</span>
+          <span className="min-w-0 break-words">
+            <TexteAgent>{l.message}</TexteAgent>
+          </span>
         </p>
       ) : null}
       {etapeEnCours(projet, l, bilan, bloque, decider)}

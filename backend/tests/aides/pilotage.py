@@ -53,6 +53,7 @@ from cadence.pilotage.worker import activites_du_pilotage, creer_worker
 REGLAGES_ESSAI = Reglages(
     fenetre_suivi=timedelta(0),
     intervalle_suivi=timedelta(minutes=10),
+    regroupement_escalades=timedelta(0),
 )
 """Observation instantanée des passes simulées ; minuteries en temps simulé."""
 

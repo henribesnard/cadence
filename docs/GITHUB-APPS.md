@@ -116,6 +116,14 @@ base64 -w0 chemin/vers/cle.pem
 
 Collez le résultat directement dans le champ de la variable, sans le coller dans un message ni dans un fichier du dépôt. Dans `/opt/cadence/.env`, le PEM brut sur plusieurs lignes reste possible, mais la forme base64 évite les soucis de guillemets.
 
+### Renouveler la clé de l'App « Orchestrateur »
+
+Répondez d'abord à **toutes les alertes Sécurité ouvertes**, dans l'écran « Escalades ». Cadence reconnaît une alerte par une empreinte calculée avec cette clé (ADR 0013 § 8) : après un changement, les réponses déjà données ne s'appliquent plus. Un « Faux positif vérifié » est redemandé, et un « Secret réel » n'empêche plus d'écarter le même secret. Ensuite :
+
+1. mettez le projet en pause et laissez finir la passe en cours ;
+2. générez la nouvelle clé dans les paramètres de l'App, enregistrez-la dans l'environnement de l'API et du worker, puis redémarrez les deux ;
+3. reprenez le projet, vérifiez qu'il lit le dépôt, puis supprimez l'ancienne clé sur GitHub.
+
 Puis, dans `ROADMAP.md`, passez le jalon H01 à « ✅ Levé » (ou signalez-le à la prochaine session).
 
 ## 6. Fonctionnement, pour mémoire

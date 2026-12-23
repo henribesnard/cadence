@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
@@ -28,6 +28,7 @@ from cadence.domaine.escalades import (
     EtatEscalade,
     ModeEnvoi,
     chemin_decision,
+    mode_envoi,
     options_lettrees,
     prochain_recapitulatif,
     regle,
@@ -53,6 +54,7 @@ from cadence.notifications.gabarits import (
     rendre_court,
     rendre_decision,
     rendre_escalade,
+    rendre_groupe,
     rendre_recapitulatif,
     rendre_relance,
 )
@@ -90,6 +92,11 @@ VARIABLES_CANAUX = {
     WEBHOOK: "CADENCE_NOTIF_WEBHOOK_URL",
 }
 journal = logging.getLogger(__name__)
+
+LigneEscalade = tuple[Escalade, str | None, str | None]
+"""Une escalade, avec le numéro et le nom de sa session s'il y en a une."""
+
+OUVERTURE = "ouverture"
 
 
 @dataclass(frozen=True)
@@ -461,6 +468,40 @@ class ActivitesEscalade:
             recommandation=recommandation,
         )
 
+    def _fiche_de(self, projet: str, ligne: LigneEscalade, fuseau: str) -> FicheEscalade:
+        escalade, numero, nom = ligne
+        return self._fiche(
+            projet,
+            escalade.id,
+            CategorieEscalade(escalade.categorie),
+            escalade.question,
+            escalade.contexte,
+            escalade.bloque,
+            escalade.options,
+            escalade.recommandation,
+            libelle_session(numero, nom),
+            escalade.cree_le,
+            escalade.echeance,
+            fuseau,
+        )
+
+    @staticmethod
+    async def _lignes(
+        bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID, *conditions: Any
+    ) -> list[LigneEscalade]:
+        """Escalades du projet avec le numéro et le nom de leur session, par ancienneté."""
+        lignes = await bd.execute(
+            select(Escalade, Session.numero, Session.nom)
+            .outerjoin(Session, Session.id == Escalade.session_id)
+            .where(
+                Escalade.organisation_id == organisation_id,
+                Escalade.projet_id == projet_id,
+                *conditions,
+            )
+            .order_by(Escalade.id)
+        )
+        return [(escalade, numero, nom) for escalade, numero, nom in lignes]
+
     async def _deja_traite(self, evenement_id: uuid.UUID) -> bool:
         async with self.fabrique() as bd:
             return (
@@ -529,8 +570,8 @@ class ActivitesEscalade:
         Idempotence : chaque canal a son identifiant d'événement (celui de la notification
         pour le courriel, un identifiant dérivé pour les autres), écrit dès l'envoi fait ;
         une activité relancée saute les canaux déjà consignés. Un échec SMTP est relancé
-        par Temporal (exception propagée) ; un échec d'un autre canal est consigné
-        (`notification.echouee`) sans relance, pour ne pas bloquer l'escalade sur un
+        par Temporal (consigné une fois, exception propagée) ; un échec d'un autre canal est
+        consigné (`notification.echouee`) sans relance, pour ne pas bloquer l'escalade sur un
         webhook révoqué (ADR 0020).
         """
         envoyee = False
@@ -543,8 +584,20 @@ class ActivitesEscalade:
                 continue
             extra: dict[str, Any] = {}
             if canal == COURRIEL:
-                motif = await self._motif_courriel(envoi, destinataires)
                 extra["destinataires"] = len(destinataires)
+                try:
+                    motif = await self._motif_courriel(envoi, destinataires)
+                except Exception as erreur:
+                    # Consigné une fois (le porteur le voit à l'écran), puis relancé par Temporal.
+                    metriques.notification(canal, "echec")
+                    await self._consigner(
+                        envoi,
+                        uuid7_derive(envoi.evenement_id, "echec-courriel"),
+                        canal,
+                        "notification.echouee",
+                        {"motif": f"échec de l'envoi ({type(erreur).__name__})"},
+                    )
+                    raise
             else:
                 try:
                     motif, extra = await self._motif_autre(envoi, canal)
@@ -572,12 +625,129 @@ class ActivitesEscalade:
             envoyee = envoyee or motif is None
         return envoyee
 
+    @staticmethod
+    async def _ouverte(bd: AsyncSession, e: EntreeEscalade) -> bool:
+        """Une question répondue ou annulée pendant une relance d'envoi ne part plus."""
+        etat = await bd.scalar(
+            select(Escalade.etat).where(
+                Escalade.id == e.escalade_id, Escalade.organisation_id == e.organisation_id
+            )
+        )
+        return etat in (None, EtatEscalade.OUVERTE.value)
+
+    @staticmethod
+    async def _annonces(
+        bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID
+    ) -> dict[str, set[str]]:
+        """Escalades déjà traitées par chaque canal, d'après le journal. Un échec du courriel
+        n'en fait pas partie : Temporal relance l'envoi."""
+        lignes = await bd.execute(
+            select(Evenement.type, Evenement.donnees).where(
+                Evenement.organisation_id == organisation_id,
+                Evenement.projet_id == projet_id,
+                Evenement.type.in_(
+                    ("notification.envoyee", "notification.non_envoyee", "notification.echouee")
+                ),
+            )
+        )
+        annonces: dict[str, set[str]] = {}
+        for type_evenement, donnees in lignes:
+            canal = donnees.get("canal", COURRIEL)
+            if type_evenement == "notification.echouee" and canal == COURRIEL:
+                continue
+            annonces.setdefault(canal, set()).update(donnees.get("escalades", ()))
+        return annonces
+
+    async def _urgentes(self, bd: AsyncSession, e: EntreeEscalade) -> list[LigneEscalade]:
+        """Escalades ouvertes du projet à annoncer tout de suite (événement `escalade.creee`)."""
+        urgentes = await bd.scalars(
+            select(Evenement.donnees["escalade"].astext).where(
+                Evenement.organisation_id == e.organisation_id,
+                Evenement.projet_id == e.projet_id,
+                Evenement.type == "escalade.creee",
+                Evenement.donnees["envoi"].astext == ModeEnvoi.IMMEDIAT.value,
+            )
+        )
+        ids = {uuid.UUID(u) for u in urgentes} | {e.escalade_id}
+        return await self._lignes(
+            bd,
+            e.organisation_id,
+            e.projet_id,
+            Escalade.etat == EtatEscalade.OUVERTE.value,
+            Escalade.id.in_(ids),
+        )
+
+    async def _annoncer(self, notification: NotificationEscalade) -> bool:
+        """Annonce une escalade qui arrête le travail, avec les autres questions urgentes que
+        ce canal n'a pas encore reçues : une question du planificateur ou dix, un seul message.
+        Une issue GitHub reste propre à chaque escalade (on y répond par `/choix X`)."""
+        e = notification.escalade
+        fuseau, secrets = e.reglages.fuseau, self.parametres.secrets
+        async with self.fabrique() as bd, bd.begin():
+            lignes = await self._urgentes(bd, e)
+            if all(escalade.id != e.escalade_id for escalade, _, _ in lignes):
+                return False  # répondue ou annulée entre-temps
+            projet = await self._nom_projet(bd, e.projet_id)
+            session_id = await _session_id(bd, e.organisation_id, e.projet_id, e.session_numero)
+            annonces = await self._annonces(bd, e.organisation_id, e.projet_id)
+            canaux = {
+                categorie: await self._canaux(bd, e.organisation_id, [categorie])
+                for categorie in {escalade.categorie for escalade, _, _ in lignes}
+            }
+            depot = await bd.scalar(select(Projet.depot).where(Projet.id == e.projet_id))
+        envoyee = False
+        for canal, destinataires in canaux[e.categorie.value].items():
+            deja = annonces.get(canal, set())
+            if str(e.escalade_id) in deja:
+                envoyee = True
+                continue
+            lot = [
+                ligne
+                for ligne in lignes
+                if ligne[0].id == e.escalade_id
+                or (
+                    canal != ISSUE_GITHUB
+                    and str(ligne[0].id) not in deja
+                    and canaux[ligne[0].categorie].get(canal) == destinataires
+                )
+            ]
+            fiches = [self._fiche_de(projet, ligne, fuseau) for ligne in lot]
+            if len(fiches) == 1:
+                (sujet, corps), lien = rendre_escalade(fiches[0], secrets), fiches[0].lien
+            else:
+                lien = self.parametres.lien_escalades
+                sujet, corps = rendre_groupe(projet, fiches, lien, secrets)
+            envoi = Envoi(
+                evenement_id=notification.evenement_id,
+                organisation_id=e.organisation_id,
+                projet_id=e.projet_id,
+                session_id=session_id if len(lot) == 1 else None,
+                horodatage=notification.maintenant,
+                sujet=sujet,
+                corps=corps,
+                court=rendre_court(sujet, lien, secrets),
+                urgent=True,
+                donnees={"objet": OUVERTURE, "escalades": [ligne[0].id for ligne in lot]},
+                escalade_id=e.escalade_id,
+                depot=depot,
+            )
+            envoyee = await self._diffuser(envoi, {canal: destinataires}) or envoyee
+        return envoyee
+
     @activity.defn(name="notifier_escalade")
     async def notifier_escalade(self, notification: NotificationEscalade) -> bool:
         """Courriel d'ouverture (rang 0) ou de relance d'une escalade ; rend `True` si envoyé."""
         e: EntreeEscalade = notification.escalade
         fuseau = e.reglages.fuseau
+        if notification.rang == 0 and notification.regrouper:
+            if self.verrou is None:
+                return await self._annoncer(notification)
+            # Clé propre aux notifications : l'envoi ne retient pas le verrou du dépôt.
+            async with self.verrou.tenir(uuid.uuid5(e.projet_id, "notifications")):
+                return await self._annoncer(notification)
         async with self.fabrique() as bd, bd.begin():
+            if not await self._ouverte(bd, e):
+                return False
             projet = await self._nom_projet(bd, e.projet_id)
             session_id = await _session_id(bd, e.organisation_id, e.projet_id, e.session_numero)
             fiche = self._fiche(
@@ -597,7 +767,7 @@ class ActivitesEscalade:
             secrets = self.parametres.secrets
             if notification.rang == 0:
                 sujet, corps = rendre_escalade(fiche, secrets)
-                objet = "ouverture"
+                objet = OUVERTURE
             else:
                 prochaine = notification.prochaine_relance
                 sujet, corps = rendre_relance(
@@ -620,7 +790,7 @@ class ActivitesEscalade:
             sujet=sujet,
             corps=corps,
             court=rendre_court(sujet, fiche.lien, secrets),
-            urgent=regle(e.categorie).envoi is ModeEnvoi.IMMEDIAT,
+            urgent=mode_envoi(e.categorie, e.suspend) is ModeEnvoi.IMMEDIAT,
             donnees={"objet": objet, "escalades": [e.escalade_id]},
             escalade_id=e.escalade_id if notification.rang == 0 else None,
             depot=depot,
@@ -639,38 +809,33 @@ class ActivitesEscalade:
         annoncées (0 : aucun courriel)."""
         fuseau = demande.fuseau
         async with self.fabrique() as bd, bd.begin():
-            lignes = (
-                await bd.execute(
-                    select(Escalade, Session.numero, Session.nom)
-                    .outerjoin(Session, Session.id == Escalade.session_id)
-                    .where(
-                        Escalade.organisation_id == demande.organisation_id,
-                        Escalade.projet_id == demande.projet_id,
-                        Escalade.etat == EtatEscalade.OUVERTE.value,
-                    )
-                    .order_by(Escalade.id)
-                )
-            ).all()
             nouvelles_ids = set(demande.nouvelles)
+            # Une question devenue sans objet avant d'avoir été annoncée est dite quand même.
+            lignes = await self._lignes(
+                bd,
+                demande.organisation_id,
+                demande.projet_id,
+                or_(
+                    Escalade.etat == EtatEscalade.OUVERTE.value,
+                    and_(
+                        Escalade.id.in_(nouvelles_ids),
+                        Escalade.etat == EtatEscalade.ANNULEE.value,
+                    ),
+                ),
+            )
             if not any(escalade.id in nouvelles_ids for escalade, _, _ in lignes):
                 return 0
             projet = await self._nom_projet(bd, demande.projet_id)
-            nouvelles, en_attente, categories = [], [], set()
+            nouvelles: list[FicheEscalade] = []
+            en_attente: list[FicheEscalade] = []
+            closes: list[str] = []
+            categories: set[str] = set()
             for escalade, numero, nom in lignes:
-                fiche = self._fiche(
-                    projet,
-                    escalade.id,
-                    CategorieEscalade(escalade.categorie),
-                    escalade.question,
-                    escalade.contexte,
-                    escalade.bloque,
-                    escalade.options,
-                    escalade.recommandation,
-                    libelle_session(numero, nom),
-                    escalade.cree_le,
-                    escalade.echeance,
-                    fuseau,
-                )
+                if escalade.etat == EtatEscalade.ANNULEE.value:
+                    closes.append(escalade.question)
+                    categories.add(escalade.categorie)
+                    continue
+                fiche = self._fiche_de(projet, (escalade, numero, nom), fuseau)
                 if escalade.id in nouvelles_ids:
                     nouvelles.append(fiche)
                     categories.add(escalade.categorie)
@@ -684,6 +849,7 @@ class ActivitesEscalade:
                 en_attente,
                 self.parametres.lien_escalades,
                 self.parametres.secrets,
+                closes=closes,
             )
             canaux = await self._canaux(bd, demande.organisation_id, sorted(categories))
         envoi = Envoi(
@@ -701,7 +867,7 @@ class ActivitesEscalade:
             },
         )
         await self._diffuser(envoi, canaux)
-        return len(nouvelles)
+        return len(nouvelles) + len(closes)
 
     def toutes(self) -> list[Any]:
         return [

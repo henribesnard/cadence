@@ -1,7 +1,7 @@
 {#- Format du compte rendu structuré (spec § 3.5). `type_passe` est fourni par le gabarit appelant. -#}
 ## Compte rendu structuré (obligatoire)
 
-Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces deux marqueurs, {% if type_passe == "recette_finale" %}sans rien publier ailleurs{% else %}et publie le même bloc en commentaire de la PR{% endif %} :
+Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces deux marqueurs, {% if type_passe == "recette_finale" %}sans rien publier ailleurs{% else %}et publie le même bloc en commentaire de la pull request{% endif %} :
 
 <!-- orchestrateur:compte-rendu -->
 ```json
@@ -32,16 +32,31 @@ Termine ta réponse finale par un bloc JSON unique, placé exactement entre ces 
 ```
 <!-- /orchestrateur:compte-rendu -->
 
+{% if type_passe != "recette_finale" and depot is defined %}
+Pour le publier, écris-le avec ses marqueurs dans `/tmp/compte-rendu.md`, puis (`NUMERO` : celui de la pull request ouverte sur la branche) :
+
+```sh
+curl -s "https://api.github.com/repos/{{ depot }}/pulls?state=open&head={{ depot.split('/')[0] }}:{{ branche }}" | python3 -c 'import json, sys; print([p["number"] for p in json.load(sys.stdin)])'
+python3 -c 'import json; print(json.dumps({"body": open("/tmp/compte-rendu.md").read()}))' > /tmp/compte-rendu.json
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Accept: application/vnd.github+json' --data @/tmp/compte-rendu.json https://api.github.com/repos/{{ depot }}/issues/NUMERO/comments
+```
+
+La réponse attendue est `201`. Un commentaire refusé ne bloque pas la passe : le bloc de ta réponse finale fait foi.
+
+{% endif %}
 Règles du bloc :
 
 - `type_passe` vaut `"{{ type_passe }}"`.
 - `etat` vaut `"terminée"` ou `"bloquée"`. Une passe `bloquée` déclare au moins un besoin humain.
-- `criteres` : un objet par {{ "critère de la réparation (`REP1` à `REP3`)" if session is defined and session.reparation else "critère d'acceptation" }}, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).
+- `criteres` : un objet par {{ "critère de la réparation (`REP1` à `REP3`)" if session is defined and session.reparation else "critère d'acceptation" }}, avec `code`, `atteint` (`true` ou `false`), `preuve` (texte non vide) et `bloquant` (`true` par défaut).{% if type_passe == "recette_finale" %} Ajoute `texte` : l'exigence vérifiée, en une phrase que le porteur comprend sans connaître les codes.{% endif %}
 - `non_verifie` : liste de textes, ce qui n'a pas pu être vérifié à la source ou par un test.
 - `besoins_humains` : objets avec `categorie` (`"DECISION_PRODUIT"`, `"SECRET_OU_ACCES"`, `"CHOIX_TECHNIQUE"`, `"SECURITE"` ou `"TECHNIQUE"`), `question`, `options` (2 à 4 textes, chacun avec sa conséquence) et `recommandation`.
+{% if type_passe in ("developpement", "correction", "mise_a_jour") %}
+  Si tu es bloqué parce que ta session doit modifier un fichier hors de ses zones (un test ou une documentation d'une session précédente fige ce que tu dois changer), ajoute à ce besoin `fichiers_hors_zones` : la liste de leurs chemins exacts, un par fichier, sans dossier ni motif (`["tests/test_exemple.py"]`). Cadence propose alors au porteur de les autoriser pour cette session et le fait lui-même : ne propose ni de contourner le contrôle de périmètre, ni de faire corriger `main` par le porteur, ni de supprimer ou d'affaiblir un test. Les fichiers de `.github/`, `sessions/`, `spec/`, `decisions/` et `rapports/` (sauf le tien) ne sont jamais autorisés.
+{% endif %}
 {% if type_passe in ("recette", "recette_finale") %}
 - `essais` : tes essais hors checklist, avec tes mots : `essai`, `resultat`, et `risque`, le code du risque éprouvé (`"N1"`…) ou `null`.
-- `defauts` : objets avec `titre`, `etapes`, `attendu`, `obtenu` et `gravite` (`"bloquant"`, `"majeur"` ou `"mineur"`).
+- `defauts` : objets avec `titre`, `etapes`, `attendu`, `obtenu` et `gravite` (`"bloquant"`, `"majeur"` ou `"mineur"`).{% if type_passe == "recette_finale" %} Si le défaut empêche d'atteindre un critère, ajoute `critere` avec son code (`"C1"`) : il n'est alors compté qu'une fois.{% endif %}
 - `verdict` : `"VALIDÉE"` (tout est atteint, aucun défaut), `"VALIDÉE AVEC RÉSERVES"` (aucun critère bloquant en échec ni défaut bloquant, réserves listées en défauts) ou `"REFUSÉE"` (au moins un critère bloquant en échec ou un défaut bloquant). Une recette `bloquée` ne rend pas de verdict.
 {% else %}
 - Pas de champ `verdict` ni `defauts` : ils sont réservés aux recettes.

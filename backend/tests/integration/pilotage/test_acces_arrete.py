@@ -8,6 +8,7 @@ annoncée, ou dès que le porteur relève la limite.
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -36,6 +37,7 @@ from cadence.pilotage.regles import id_cloture, id_planification
 from cadence.pilotage.types import ReglagesModifies, ReponseEscalade
 from integration.pilotage.test_budgets import GRILLE_GRATUITE, attendre, regler_budget
 from integration.pilotage.test_cloture import _projet_termine
+from integration.pilotage.test_essai_livraison import _sans_pr
 
 Fabrique = async_sessionmaker[AsyncSession]
 D = Decimal
@@ -402,3 +404,31 @@ async def test_quota_epuise_pendant_la_verification_finale(
         await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")
     assert [p.etat for p in await hors_session(fabrique, projet_id)] == ["ECHEC", "TERMINEE"]
     await _relancee_a_l_heure(fabrique, projet_id, "cloture.en_attente_acces")
+
+
+async def test_pr_du_plan_ouverte_par_cadence_sur_un_acces_arrete(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """Avec la correction « essai de livraison » (ADR 0023) : chaque passe épuise la limite. Le
+    plan attend la reprise ; poussé sans PR, il est proposé aussitôt par Cadence, sans nouvelle
+    passe ni attente, car ouvrir une PR ne consomme pas l'accès."""
+    scenario = replace(_sans_pr(), quota_par_passe=(D(1), "requetes"))
+    banc = Banc(env.client, fabrique, scenario, grille=GRILLE_GRATUITE)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    quota = {"unite": "requetes", "limite": "1", "fenetre": "HEURE", "nb": 5}
+    await regler_budget(
+        fabrique, projet_id, organisation, acces=(abonnement([PLANIFICATEUR], quota),)
+    )
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(journalise(fabrique, projet_id, "planification.en_attente_acces"))
+        assert len(await hors_session(fabrique, projet_id)) == 1
+        await avancer(env, timedelta(hours=6))
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
+        await handle.cancel()
+    _, plan = await hors_session(fabrique, projet_id)
+    [ouverte] = await du_type(fabrique, projet_id, "plan.pr_ouverte")
+    assert plan.fin is not None
+    ecart = datetime.fromisoformat(ouverte["horodatage"]) - plan.fin
+    assert timedelta(0) <= ecart < timedelta(minutes=1)
+    assert len(await du_type(fabrique, projet_id, "planification.en_attente_acces")) == 1

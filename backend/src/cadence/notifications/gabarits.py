@@ -6,9 +6,11 @@ déjà préparées (jamais la configuration) et **tout** texte rendu (sujet comp
 secret, même si un agent en a recopié une dans sa question.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
@@ -78,9 +80,19 @@ def formater_duree(duree: timedelta) -> str:
     return f"{texte} et {reste} h" if reste else texte
 
 
+def en_texte_brut(texte: str) -> str:
+    """Un courriel est en texte brut : le code en ligne d'un agent y est mis entre guillemets,
+    jamais laissé avec ses accents graves (DP-5)."""
+    return re.sub(r"`([^`\n]+)`", r"« \1 »", texte)
+
+
+def _corps(gabarit: str, **contexte: Any) -> str:
+    return en_texte_brut(_ENVIRONNEMENT.get_template(gabarit).render(**contexte))
+
+
 def _sujet(projet: str, prefixe: str, question: str, secrets: Sequence[str]) -> str:
     # Masquer avant de tronquer : une coupure ne doit jamais laisser un morceau de secret.
-    question = " ".join(masquer(question, secrets).split())
+    question = en_texte_brut(" ".join(masquer(question, secrets).split()))
     if len(question) > LONGUEUR_SUJET_QUESTION:
         question = question[: LONGUEUR_SUJET_QUESTION - 1].rstrip() + "…"
     return f"[Cadence · {projet}] {prefixe} : {question}"
@@ -88,8 +100,17 @@ def _sujet(projet: str, prefixe: str, question: str, secrets: Sequence[str]) -> 
 
 def rendre_escalade(fiche: FicheEscalade, secrets: Sequence[str] = ()) -> tuple[str, str]:
     """Courriel d'une nouvelle escalade : (sujet, corps)."""
-    corps = _ENVIRONNEMENT.get_template("escalade.txt.j2").render(e=fiche)
+    corps = _corps("escalade.txt.j2", e=fiche)
     sujet = _sujet(fiche.projet, fiche.categorie, fiche.question, secrets)
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
+def rendre_groupe(
+    projet: str, fiches: Sequence[FicheEscalade], lien: str, secrets: Sequence[str] = ()
+) -> tuple[str, str]:
+    """Plusieurs questions urgentes ouvertes ensemble, en un seul courriel : (sujet, corps)."""
+    corps = _corps("groupe.txt.j2", fiches=list(fiches), lien=lien)
+    sujet = f"[Cadence · {projet}] {len(fiches)} questions attendent votre décision"
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
@@ -102,7 +123,8 @@ def rendre_relance(
     secrets: Sequence[str] = (),
 ) -> tuple[str, str]:
     """Courriel de relance n° `rang` : (sujet, corps)."""
-    corps = _ENVIRONNEMENT.get_template("relance.txt.j2").render(
+    corps = _corps(
+        "relance.txt.j2",
         e=fiche,
         rang=rang,
         relances_max=relances_max,
@@ -120,19 +142,25 @@ def rendre_recapitulatif(
     en_attente: Sequence[FicheEscalade],
     lien_escalades: str,
     secrets: Sequence[str] = (),
+    closes: Sequence[str] = (),
 ) -> tuple[str, str]:
-    """Récapitulatif quotidien des escalades non urgentes : (sujet, corps)."""
-    corps = _ENVIRONNEMENT.get_template("recapitulatif.txt.j2").render(
+    """Récapitulatif quotidien des escalades non urgentes : (sujet, corps).
+
+    `closes` : questions devenues sans objet avant d'avoir été annoncées."""
+    corps = _corps(
+        "recapitulatif.txt.j2",
         projet=projet,
         jour=jour,
         nouvelles=list(nouvelles),
         en_attente=list(en_attente),
         lien_escalades=lien_escalades,
+        closes=list(closes),
     )
-    nombre = len(nouvelles)
+    nombre = len(nouvelles) or len(closes)
+    suite = "pour vous" if nouvelles else "sans objet"
     sujet = (
         f"[Cadence · {projet}] Récapitulatif du {jour} : "
-        f"{nombre} question{'s' if nombre > 1 else ''} pour vous"
+        f"{nombre} question{'s' if nombre > 1 else ''} {suite}"
     )
     return masquer(sujet, secrets), masquer(corps, secrets)
 

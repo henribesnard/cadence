@@ -68,6 +68,8 @@ class Critere(_Schema):
     atteint: bool
     preuve: Texte
     """Commande, test ou observation qui le montre."""
+    texte: str | None = None
+    """Exigence vérifiée, en une phrase (recette finale : le porteur ne lit pas les codes)."""
     bloquant: bool = True
     """Un critère bloquant non atteint interdit un verdict favorable."""
 
@@ -78,6 +80,9 @@ class BesoinHumainAgent(_Schema):
     options: Annotated[list[Texte], Field(min_length=2, max_length=4)]
     """`spec` § 2.6 : 2 à 4 options, avec leurs conséquences."""
     recommandation: Texte
+    fichiers_hors_zones: list[Texte] = Field(default_factory=list)
+    """Fichiers à modifier que les zones de la session excluent : Cadence propose au porteur de
+    les autoriser (DP-12)."""
 
 
 class Defaut(_Schema):
@@ -86,6 +91,13 @@ class Defaut(_Schema):
     attendu: Texte
     obtenu: Texte
     gravite: Gravite
+    critere: str | None = None
+    """Code du critère que ce défaut empêche d'atteindre (`C1`), s'il y en a un."""
+
+    def cite(self, code: str) -> bool:
+        """Ce défaut est la raison de ce critère non atteint : déclaré, ou nommé dans le texte."""
+        textes = (self.critere or "", self.titre, self.etapes, self.attendu, self.obtenu)
+        return any(re.search(rf"(?<!\w){re.escape(code)}(?!\w)", t) for t in textes)
 
 
 class Essai(_Schema):
@@ -378,7 +390,13 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
         criteres_atteints=tuple(c.code for c in cr.criteres if c.atteint),
         non_verifie=tuple(cr.non_verifie),
         besoins_humains=tuple(
-            BesoinHumain(b.categorie, b.question, tuple(b.options), b.recommandation)
+            BesoinHumain(
+                b.categorie,
+                b.question,
+                tuple(b.options),
+                b.recommandation,
+                tuple(b.fichiers_hors_zones),
+            )
             for b in cr.besoins_humains
         ),
         verdict=_VERDICTS[cr.verdict] if cr.verdict else None,
@@ -391,14 +409,18 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
             for e in cr.essais
         ),
         defauts=tuple(
-            DefautConstate(d.titre, d.etapes, d.attendu, d.obtenu, d.gravite)
+            DefautConstate(d.titre, d.etapes, d.attendu, d.obtenu, d.gravite, d.critere)
             for d in cr.defauts
             if cr.type_passe == "recette_finale"
         )
         + tuple(
-            defaut_du_critere(c.code, c.preuve)
+            defaut_du_critere(c.code, c.preuve, c.texte or "")
             for c in cr.criteres
-            if cr.type_passe == "recette_finale" and c.bloquant and not c.atteint
+            if cr.type_passe == "recette_finale"
+            and c.bloquant
+            and not c.atteint
+            # Déjà décrit par l'agent : un seul défaut, pas deux.
+            and not any(d.cite(c.code) for d in cr.defauts)
         ),
         guide=tuple(
             PointGuide(

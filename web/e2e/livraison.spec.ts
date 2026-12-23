@@ -32,6 +32,7 @@ test("nom de version : contrôlé, puis posé après accord", async ({ page }) =
   await ouvrir(page, "version");
   const nom = page.getByLabel("Nom de version");
   await expect(nom).toHaveValue("v1.0.0");
+  await expect(page.getByText(/Le produit annonce la version 0\.2\.0/)).toContainText("différent");
   await nom.fill("version un");
   await page.getByRole("button", { name: /Poser le tag/ }).click();
   await expect(page.getByRole("alert")).toContainText("Écrivez trois nombres");

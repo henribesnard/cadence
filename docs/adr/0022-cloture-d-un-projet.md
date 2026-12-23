@@ -49,7 +49,7 @@
 ### 3. Le tag
 
 - **Commit livré** : la tête de `main` à l'ouverture de la clôture, fixée une fois pour toutes. Si `main` avance ensuite, le tag reste sur ce commit, que l'écran affiche ; « Repartir du code actuel » recommence la livraison sur la nouvelle tête (vérification, guide et essais compris). Le rapport et le guide sont écrits dans le dépôt après la réponse du porteur (tag posé ou retours envoyés), donc hors du tag.
-- **Nom** : versionnage sémantique (`v1.2.3`, avec ou sans `v`). Premier tag : `v1.0.0`. Ensuite, selon les retours traités : un correctif si ce ne sont que des défauts, une version mineure sinon. Un nom ou une version déjà pris sont refusés.
+- **Nom** : versionnage sémantique (`v1.2.3`, avec ou sans `v`). Premier tag : la version annoncée par le produit (`pyproject.toml`, `package.json` ou `Cargo.toml`, lus au commit livré ; DP-4), à défaut `v1.0.0`. Un nom choisi différent de la version annoncée est signalé dans la question, à l'écran et au rapport, sans être refusé. Ensuite, selon les retours traités : un correctif si ce ne sont que des défauts, une version mineure sinon. Un nom ou une version déjà pris sont refusés.
 - **CI** : celle du commit livré, lue comme celle de `main` (les commits de suivi sans CI sont ignorés). Rouge, en cours ou absente : refus motivé, rien n'est posé.
 - **Une seule fois** : `POST /git/refs` ne crée que si la référence n'existe pas. Une activité rejouée relit le tag : même commit, c'est un succès ; autre commit, un refus. Le client n'a aucune opération pour déplacer ou supprimer un tag.
 
@@ -69,6 +69,8 @@
 - Les retours sont écrits dans `retours-NN.md`, **dans le dossier de la spécification** : c'est ce que lit le planificateur, et une nouvelle version de la spécification suffit à déclencher la planification différentielle (S-23), sans mécanisme nouveau. Le webhook `push` du même commit retrouve la même version : pas de seconde planification.
 - `PlanificationWorkflow` prévient la clôture de son issue (signal, derrière `workflow.patched`). Plan approuvé : la clôture se termine, `ProjetWorkflow` repart, puis une nouvelle clôture s'ouvre. Plan rejeté ou abandonné : retour à l'attente, retours conservés et modifiables. `retours-NN.md` reste alors dans la spécification jusqu'au prochain envoi, qui le réécrit ; si le porteur valide sans rien renvoyer, le fichier y reste et une planification ultérieure le lira.
 - Une spécification modifiée directement par le porteur pendant l'attente suit le même chemin.
+
+- **Réserves de la recette S-29.** R1 : valider avec un commentaire est annoncé avant l'envoi, puis la suite est affichée là où le porteur a répondu et sur la Vue d'ensemble. R4 : « Repartir du code actuel » garde les retours non envoyés et un commentaire joint. R2 : `retours-NN.md` est retiré de la spécification si la livraison est validée ou remplacée sans que ses retours aient été traités. R3 : un critère en échec cité par un défaut n'est pas compté deux fois.
 
 ### 7. API et interface
 

@@ -75,13 +75,35 @@ $T postgres psql -U cadence -d cadence \
 | Ce qui est lu | Ce qu'il faut faire |
 | --- | --- |
 | Une passe `EN_COURS` et son `PasseWorkflow` | La laisser finir, ou relancer le worker : Temporal la reprend. Ne pas la terminer à la main |
-| Une escalade `OUVERTE` | Y répondre dans l'interface. La réponse vaut pour cette question, pas pour celle qu'un rapport annonçait |
+| Une escalade `OUVERTE` | Y répondre dans l'interface. La réponse vaut pour cette question, pas pour celle qu'un rapport annonçait. Son écran dit si vous avez été prévenu, et par quel canal |
 | Une session `BLOQUEE` sans escalade | Laissée bloquée par le porteur : « Reprendre la session » sur sa fiche |
 | Aucun workflow, toutes les sessions `FUSIONNEE` ou `ABANDONNEE` | Projet terminé : écran « Livraison », « Préparer la livraison » (session 29) |
 | Un `ClotureWorkflow` | Livraison en cours : elle attend le porteur sans limite de durée |
 | Aucun workflow pour un projet en cours | S'arrêter et le signaler. Ne rien recréer |
 
 Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a changé, relancer l'API et le worker, et relire l'état avec les mêmes commandes.
+
+### Mettre à jour et exploiter un poste
+
+Le projet peut rester en attente pendant la mise à jour : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
+
+1. Répondre aux alertes Sécurité ouvertes, et noter l'état lu avec les commandes ci-dessus.
+2. Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter le worker et l'API (Ctrl+C).
+3. `git checkout main && git pull origin main`, `uv sync --frozen`, `make migrer` ; reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) si leur Dockerfile a changé, ce qui est le cas avec la session 30 ; dans `web/`, `pnpm install --frozen-lockfile`.
+4. Relancer l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin des variables `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+5. Relire l'état, puis reprendre le projet.
+
+| Étape | Résultat attendu |
+| --- | --- |
+| Réglages, « Tester la clé » d'une clé d'API | « Valide » |
+| Réglages, accès par **abonnement** (Claude Code, Vibe) | « Non testé » tant que vous n'avez pas cliqué sur « Tester l'abonnement » : l'essai est un appel minimal qui consomme un peu de forfait. Il est refusé si l'accès est arrêté, avec l'heure de reprise |
+| Vue d'ensemble, quand rien n'attend | La phrase nomme les canaux prêts et l'heure du récapitulatif. « Aucune notification n'est configurée » : compléter l'environnement de l'API et du worker |
+| Question qui arrête le travail | Courriel dans la minute ; l'escalade affiche « Vous avez été prévenu par courriel ». En développement, le lire dans Mailpit (<http://127.0.0.1:8025>) |
+| Question qui n'arrête rien | Récapitulatif quotidien, à l'heure choisie dans Réglages ; l'escalade affiche sa date |
+| Pas de réponse | Relances à 24 h et 72 h après l'ouverture, puis la question reste ouverte |
+| Vérification finale | **Refusée** seulement si un critère d'acceptation marqué bloquant échoue ou si un défaut est classé bloquant. Des défauts « majeurs » ou « mineurs » donnent « Validée avec réserves », et rejoignent les retours à envoyer. Ne pas prévoir l'issue d'après les défauts déjà connus |
+| Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
+| Session bloquée par un fichier hors de son périmètre | « Autoriser ces fichiers pour cette session » : Cadence élargit et relance. Ne rien corriger soi-même sur `main` |
 
 ## Quotas et consommation par accès (session 30)
 
@@ -91,7 +113,7 @@ uv run pytest tests/integration/pilotage/test_quotas_par_acces.py tests/integrat
 ```
 
 - Règles et sources officielles : [`adr/0011-budgets-et-couts.md`](adr/0011-budgets-et-couts.md) § 10.
-- **Mettre à jour un poste** : arrêter le worker, `make migrer` (révision 0013, quotas existants inchangés), reconstruire `cadence-passe-claude-code` **et** `cadence-passe-vibe` (`infra/README.md`), relancer l'API et le worker. Un projet en attente reprend seul ; la première reprise peut avoir jusqu'à 5 min de retard (minuterie déjà posée par l'ancien code), sauf si un réglage est enregistré entre-temps.
+- **Mettre à jour un poste** : procédure ci-dessus. La révision 0013 laisse les quotas existants inchangés. Un projet en attente reprend seul ; la première reprise peut avoir jusqu'à 5 min de retard (minuterie déjà posée par l'ancien code), sauf si un réglage est enregistré entre-temps.
 - Sans image reconstruite, une passe Claude Code ne publie pas de pourcentage et le test d'un abonnement échoue : il a besoin du mode essai de `cadence-preparer-depot`.
 - Vibe affiche son usage avec `/usage` ; Cadence ne le lit pas, car la clé serait envoyée à `console.mistral.ai`.
 - Un accès arrêté ne lance rien, planification et vérification finale comprises : l'écran du plan ou de la livraison dit jusqu'à quand.
@@ -175,7 +197,7 @@ cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e escalade 03
 
 Le projet jouet « Carnet de notes » (`backend/tests/bout_en_bout/projet_jouet/` : spécification de cinq exigences et plan attendu) est mené de bout en bout sur la pile réelle : PostgreSQL et Temporal de développement, worker de pilotage composé comme en production (`activites_du_pilotage`, contrôles après passe avec gitleaks et osv-scanner), API HTTP réelle branchée par `PiloteTemporal`, courriels vers Mailpit. Seuls les agents (agent `simule`, choisi explicitement par `PiloteBoutEnBout` : l'API, elle, transmet toujours le catalogue de l'organisation) et GitHub (faux dépôt `FauxDepot`, celui du worker en simulation) sont remplacés ; les durées du pilotage sont raccourcies pour le temps réel (`REGLAGES_BOUT_EN_BOUT`). Les actions du porteur passent par l'API : création du projet, spécification, planification, approbation du plan, réponse aux escalades, réglages.
 
-Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe, livraison (`test_cloture.py` : tag, retours, itération, nouveau tag, clôture). Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface, puis mène la livraison jusqu'à la clôture.
+Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe, livraison (`test_cloture.py` : tag, retours, itération, nouveau tag, clôture), parcours complet sans rien faire hors de Cadence (`test_essai_livraison.py` : plan sans PR, session élargie, courriels relus dans Mailpit). Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface, puis mène la livraison jusqu'à la clôture.
 
 ```bash
 cd backend && make infra-up
