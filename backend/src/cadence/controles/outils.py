@@ -8,8 +8,10 @@ fichiers à analyser, avec un délai maximal.
 Le contenu analysé vient de la PR, donc de l'agent : il ne doit pas pouvoir désactiver le
 contrôle. Pour gitleaks, la configuration est imposée (`--config`, qui l'emporte sur un
 `.gitleaks.toml` déposé dans la PR), aucun fichier `.gitleaksignore` n'est lu et les
-commentaires `gitleaks:allow` sont ignorés. Les secrets sont masqués (`--redact`) : seuls la
-règle, le fichier et la ligne sont gardés. Versions et options vérifiées : ADR 0013.
+commentaires `gitleaks:allow` sont ignorés. La valeur trouvée n'est lue que dans le rapport
+temporaire, déposé à côté des lignes analysées et effacé avec elles, pour en calculer une
+empreinte à clé : seuls la règle, le fichier, la ligne et cette empreinte sortent d'ici.
+Versions et options vérifiées : ADR 0013.
 """
 
 import asyncio
@@ -33,7 +35,7 @@ from cadence.controles.modele import (
     Manifeste,
     Paquet,
     Vulnerabilite,
-    empreinte_alerte,
+    empreinte_a_cle,
 )
 from cadence.domaine.alertes import SEPARATEUR
 
@@ -103,9 +105,12 @@ def _ecrire(racine: Path, chemin: str, contenu: str) -> Path:
 
 
 async def rechercher_secrets(
-    fichiers: Sequence[tuple[str, tuple[tuple[int, str], ...]]], outils: Outils
+    fichiers: Sequence[tuple[str, tuple[tuple[int, str], ...]]], outils: Outils, cle: bytes = b""
 ) -> tuple[Fuite, ...]:
-    """Secrets dans les lignes données ((chemin, lignes numérotées) par fichier)."""
+    """Secrets dans les lignes données ((chemin, lignes numérotées) par fichier).
+
+    `cle` : clé des empreintes ; sans elle, les fuites n'en portent pas.
+    """
     a_lire = [(c, lignes) for c, lignes in fichiers if lignes]
     if not a_lire:
         return ()
@@ -128,7 +133,6 @@ async def rechercher_secrets(
                     "--gitleaks-ignore-path",
                     str(vide),
                     "--ignore-gitleaks-allow",
-                    "--redact",
                     "--no-banner",
                     "--no-color",
                     "--log-level",
@@ -151,6 +155,7 @@ async def rechercher_secrets(
             json.loads(rapport.read_text(encoding="utf-8")),
             arbre,
             {chemin_sur(chemin): dict(lignes) for chemin, lignes in a_lire},
+            cle,
         )
 
 
@@ -158,14 +163,15 @@ def fuites_du_rapport(
     rapport: list[dict[str, Any]],
     arbre: Path,
     lignes: Mapping[str, Mapping[int, str]] | None = None,
+    cle: bytes = b"",
 ) -> tuple[Fuite, ...]:
     """Fuites du rapport JSON de gitleaks, chemins rendus relatifs au dépôt.
 
-    Avec `lignes` (texte analysé, par fichier et numéro), chaque fuite porte une empreinte en
-    deux parties : ce qui est signalé (règle et texte des lignes, de la première à la
-    dernière), puis où (fichier et rang parmi les copies identiques du fichier). Le numéro de
-    ligne n'y entre pas : une alerte déplacée dans son fichier reste la même, un texte
-    modifié ou une copie de plus en font une autre.
+    Avec `cle`, chaque fuite porte une empreinte en deux parties : la **valeur** trouvée par
+    gitleaks, puis **où** elle est (fichier, règle, texte des lignes et rang parmi les copies
+    identiques du fichier). Le numéro de ligne n'y entre pas : une alerte déplacée dans son
+    fichier reste la même, un texte modifié ou une copie de plus en font une autre.
+    Les deux parties sont des HMAC : ni la valeur ni la ligne ne se retrouvent par essais.
     """
     trouvees = {
         (
@@ -173,22 +179,23 @@ def fuites_du_rapport(
             int(entree.get("StartLine", 0)),
             str(entree.get("RuleID", "?")),
             int(entree.get("EndLine", entree.get("StartLine", 0))),
+            str(entree.get("Secret", "")),
         )
         for entree in rapport
     }
-    fuites: dict[tuple[str, int, str], Fuite] = {}
-    copies: Counter[tuple[str, str]] = Counter()
-    for fichier, debut, regle, fin in sorted(trouvees):
+    fuites: list[Fuite] = []
+    copies: Counter[str] = Counter()
+    for fichier, debut, regle, fin, valeur in sorted(trouvees):
         connues = (lignes or {}).get(fichier, {})
         textes = [connues[n] for n in range(debut, max(debut, fin) + 1) if n in connues]
         empreinte = ""
-        if textes:
-            objet = empreinte_alerte("gitleaks", regle, *textes)
-            rang = copies[fichier, objet]
-            copies[fichier, objet] += 1
-            empreinte = f"{objet}{SEPARATEUR}{empreinte_alerte(fichier, str(rang))}"
-        fuites.setdefault((fichier, debut, regle), Fuite(regle, fichier, debut, empreinte))
-    return tuple(fuites.values())
+        if cle and textes and valeur:
+            objet = empreinte_a_cle(cle, valeur)
+            lieu = empreinte_a_cle(cle, objet, fichier, regle, *textes)
+            empreinte = f"{objet}{SEPARATEUR}{empreinte_a_cle(cle, lieu, str(copies[lieu]))}"
+            copies[lieu] += 1
+        fuites.append(Fuite(regle, fichier, debut, empreinte))
+    return tuple(fuites)
 
 
 # --- osv-scanner ------------------------------------------------------------------------------

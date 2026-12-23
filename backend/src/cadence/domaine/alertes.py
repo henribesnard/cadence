@@ -46,7 +46,8 @@ class Alerte:
 
     @property
     def objet(self) -> str:
-        """Ce qui est signalé, où que ce soit : confirmer un secret vaut pour ses copies."""
+        """Ce qui est signalé (la valeur d'un secret), où que ce soit et quelle que soit la
+        ligne : confirmer un secret vaut pour toutes ses copies."""
         return self.empreinte.partition(SEPARATEUR)[0]
 
 

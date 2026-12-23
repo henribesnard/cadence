@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from aides.faux_github import FauxGitHub
@@ -42,7 +43,7 @@ from cadence.persistance.repositories import PasseRepository, SessionRepository
 from cadence.pilotage.activites_controles import ActivitesControles
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import DemandeControles, ReponseEscalade
+from cadence.pilotage.types import DemandeControles, DemandeFusion, ReponseEscalade
 
 DELAI_MAX = 60.0
 D = TypePasse.DEVELOPPEMENT
@@ -308,6 +309,75 @@ async def test_secret_reel_l_emporte_quel_que_soit_l_ordre(
     assert resultats == [True] * rang + [False]
     contenus = banc.depot.branche("session/01-socle").contenus
     assert not any(faux_secret() in texte for texte in contenus.values())
+
+
+async def test_secret_reel_vaut_pour_la_meme_valeur_sur_une_autre_ligne(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """B5 de la recette n° 3 de #42 : écarté dans un fichier, déclaré réel dans un autre.
+
+    L'agent ne retire que la ligne déclarée réelle : l'autre porte la même valeur, elle doit
+    alerter de nouveau, sans que « Faux positif vérifié » soit proposé.
+    """
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario(
+        {
+            ("01", D, 1): Comportement.SECRET,
+            ("01", D, 2): Comportement.SECRET_AUTRE_LIGNE,
+            ("01", D, 4): Comportement.SECRET_RETIRE,
+        }
+    )
+    banc = Banc(env.client, fabrique, scenario)
+    suivi = Alertes(env, fabrique, projet_id)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await suivi.repondre(await suivi.numero(1), FAUX_POSITIF)
+        seconde = await suivi.numero(2)
+        assert "(src/socle/module_2.py:3 (github-pat), 1 alerte(s) déjà" in seconde.question
+        contenus = banc.depot.branche("session/01-socle").contenus
+        contenus["src/socle/module_2.py"] = "VALEUR_2 = 2\n"
+        await suivi.repondre(seconde, REEL)
+        troisieme = await suivi.numero(3)
+        assert "module_1.py" in troisieme.question and "module_2.py" not in troisieme.question
+        assert not any(o.startswith(FAUX_POSITIF) for o in troisieme.options)
+        await suivi.repondre(troisieme, REEL)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await alertes(fabrique, projet_id) == [True, True, True, False]
+    assert not any(faux_secret() in texte for texte in contenus.values())
+
+
+async def test_reponse_recue_pendant_la_fusion_est_au_journal(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """R1 de la recette n° 3 de #42 : trop tard pour retenir la fusion, mais le journal le dit."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.SECRET}))
+    suivi = Alertes(env, fabrique, projet_id)
+    en_fusion, liberer = asyncio.Event(), asyncio.Event()
+
+    @activity.defn(name="fusionner")
+    async def fusion_lente(demande: DemandeFusion) -> str:
+        en_fusion.set()
+        await liberer.wait()
+        return banc.depot.fusionner(demande.branche, demande.sha)
+
+    banc.remplacements = (fusion_lente,)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        premiere = await suivi.numero(1)
+        await suivi.reprendre_sans_repondre()
+        await suivi.repondre(await suivi.numero(2), FAUX_POSITIF)
+        async with asyncio.timeout(DELAI_MAX):
+            await en_fusion.wait()
+        await suivi.repondre(premiere, REEL)
+        liberer.set()
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    types = [e.type for _, e in await evenements(fabrique, projet_id)]
+    assert types.count("securite.reponse_trop_tardive") == 1
 
 
 async def test_alerte_sans_reponse_reste_ouverte_et_retient_la_fusion(

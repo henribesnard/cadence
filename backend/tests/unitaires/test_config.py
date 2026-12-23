@@ -39,6 +39,10 @@ def test_controles_apres_passe_configurables() -> None:
     assert parametres.outils.osv_scanner == "/opt/outils/osv-scanner"
     assert parametres.plafond_diff == 800
     assert configuration.controles_artefact_junit == "rapports-junit"
+    # Clé des empreintes de secrets : jamais fixe ni affichée quand rien n'est configuré.
+    assert len(defaut.cle_empreintes) == 32
+    assert defaut.cle_empreintes != parametres.cle_empreintes
+    assert "cle_empreintes" not in repr(defaut)
     with pytest.raises(ConfigurationInvalide, match="CADENCE_CONTROLES_PLAFOND_DIFF"):
         charger_configuration({**COMPLET, "CADENCE_CONTROLES_PLAFOND_DIFF": "0"})
 

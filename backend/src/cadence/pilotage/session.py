@@ -137,8 +137,12 @@ l'ancien code avait reprise, applique la nouvelle règle à la suivante."""
 PATCH_FUSION_ALERTE = "session-fusion-alerte"
 PATCH_ALERTE_TARDIVE = "session-alerte-tardive"
 PATCH_CLORE_ALERTES = "session-clore-alertes"
+PATCH_SANS_RAPPEL = "session-sans-rappel-fusion"
+PATCH_REPONSE_TROP_TARDIVE = "session-reponse-trop-tardive"
 """Alertes Sécurité (ADR 0013 § 8) : fusion retenue sans réponse, réponse reçue hors blocage,
-motif de clôture explicite. Demandées seulement quand la règle change la suite."""
+motif de clôture explicite, relectures arrêtées, réponse reçue trop tard. Demandées seulement
+quand la règle change la suite, et numérotées si elle peut servir plusieurs fois : la réponse
+de `patched` est mémorisée, un seul nom suivrait l'ancien code jusqu'à la fin de la session."""
 PATCH_ESSAIS_RECETTE = "session-essais-recette"
 """Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
 cette consigne n'est pas jugée dessus."""
@@ -235,6 +239,7 @@ class SessionWorkflow:
         self._fusion_retenue = False
         self._nb_controles_fusion = 0
         self._nb_alertes_tardives = 0
+        self._nb_sans_rappel = 0
         self._nb_laissees = 0
         self._laissee_bloquee = False
         """Le porteur a choisi de la laisser bloquée : elle attend sa reprise (D-P5-1)."""
@@ -372,6 +377,7 @@ class SessionWorkflow:
         for rappel in self._rappels:
             rappel.cancel()
         # Les escalades encore ouvertes sont sans objet : elles passent `ANNULEE`.
+        await self._consigner_reponses_trop_tardives()
         motivees = await self._clore_alertes()
         for escalade in self._escalades:
             if not escalade.done() and escalade not in motivees:
@@ -486,7 +492,7 @@ class SessionWorkflow:
             await self._suivre_attente_fusion(evenement)
             # Signalée, une alerte sans réponse n'a plus besoin de rappel : la réponse, ou un
             # changement de la CI, fait relire les conditions. L'attente peut durer des jours.
-            if not (self._attente_signalee and self._alertes.sans_reponse):
+            if not (self._attente_signalee and self._alertes.sans_reponse and self._sans_rappel()):
                 self._rappels.append(asyncio.create_task(self._rappel_fusion()))
         elif self._session.etat is not Etat.A_FUSIONNER:
             self._attente_fusion, self._attente_signalee = None, False
@@ -1081,6 +1087,21 @@ class SessionWorkflow:
                 alertes_retablies=retablies,
             )
         return evenement
+
+    def _sans_rappel(self) -> bool:
+        """Une minuterie est une commande : l'ancien code l'a lancée, le rejeu la relance."""
+        self._nb_sans_rappel += 1
+        return workflow.patched(f"{PATCH_SANS_RAPPEL}-{self._nb_sans_rappel}")
+
+    async def _consigner_reponses_trop_tardives(self) -> None:
+        """Réponses à une alerte reçues pendant la fusion ou la fin : le journal le dit."""
+        for arrivee in self._file:
+            if arrivee.alerte and workflow.patched(PATCH_REPONSE_TROP_TARDIVE):
+                await self._journaliser(
+                    "securite.reponse_trop_tardive",
+                    arrivee.acteur,
+                    {"etat": self._session.etat.value, **arrivee.donnees},
+                )
 
     def _alerte_tardive(self) -> bool:
         self._nb_alertes_tardives += 1

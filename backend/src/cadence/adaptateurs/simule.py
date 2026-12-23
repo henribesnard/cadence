@@ -68,6 +68,8 @@ class Comportement(StrEnum):
     """Recette validée, puis la CI de la tête de PR passe au rouge (test instable)."""
     SECRET = "SECRET"  # noqa: S105 (nom de comportement, pas un secret)
     """Le développement pousse un jeton factice (format de jeton GitHub) dans le code."""
+    SECRET_AUTRE_LIGNE = "SECRET_AUTRE_LIGNE"  # noqa: S105 (nom de comportement)
+    """Le développement pousse le même jeton factice, sur une ligne écrite autrement."""
     SECRET_RETIRE = "SECRET_RETIRE"  # noqa: S105 (nom de comportement, pas un secret)
     """Le développement retire de la branche les lignes qui portent le jeton factice."""
     TEST_SUPPRIME = "TEST_SUPPRIME"
@@ -318,6 +320,8 @@ class AdaptateurSimule:
         }
         if passe.comportement is Comportement.SECRET:
             contenus[code] += f'JETON = "{faux_secret()}"\n'
+        if passe.comportement is Comportement.SECRET_AUTRE_LIGNE:
+            contenus[code] += f'if True:\n    ACCES = "{faux_secret()}"  # pour les essais\n'
         if passe.comportement is Comportement.SECRET_RETIRE:
             for chemin, texte in branche.contenus.items():
                 if faux_secret() in texte:

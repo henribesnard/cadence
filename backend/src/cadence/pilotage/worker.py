@@ -252,6 +252,9 @@ def adaptateurs_abonnement(configuration: Configuration) -> list[AdaptateurAgent
 
 def parametres_controles(configuration: Configuration) -> ParametresControles:
     """Outils et plafond des contrôles après passe (variables `CADENCE_CONTROLES_*`)."""
+    # La clé privée de l'App « Orchestrateur » : présente dès qu'un vrai dépôt est contrôlé.
+    cle = configuration.github_orch_private_key
+    options = {"cle_empreintes": cle.get_secret_value().encode()} if cle is not None else {}
     return ParametresControles(
         Outils(
             gitleaks=configuration.controles_gitleaks,
@@ -259,6 +262,7 @@ def parametres_controles(configuration: Configuration) -> ParametresControles:
         ),
         plafond_diff=configuration.controles_plafond_diff,
         artefact_junit=configuration.controles_artefact_junit,
+        **options,
     )
 
 

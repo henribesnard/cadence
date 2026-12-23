@@ -113,3 +113,49 @@ Le saut passe à 15 h : toujours deux tours de garde sans lancement, et la répo
 - Libellé du nouvel événement `securite.reponse_hors_blocage` dans le journal de l'interface.
 
 Prochaine étape : recette n° 3, par un agent qui n'a ni développé ni corrigé.
+
+## Correction n° 3
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 3 (`rapports/correction-faux-positif.recette.md`, recette n° 3) |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD` |
+
+- **B4 (bloquant), corrigé.** La minuterie de rappel n'est plus supprimée que sous `workflow.patched`, numéroté par occurrence.
+- **B5 (majeur), corrigé.** « Secret réel » porte sur la valeur trouvée par gitleaks, « Faux positif vérifié » sur l'emplacement exact. La valeur n'est jamais enregistrée : empreinte à clé (HMAC), avec une clé déjà gérée par Cadence. Choix et limites dans l'ADR 0013 § 8. Essais : `test_secret_reel_vaut_pour_la_meme_valeur_sur_une_autre_ligne` (échoue sur `aec7ad3`), `test_meme_valeur_sur_des_lignes_differentes` (vrai gitleaks).
+- **R1.** Pas de borne simple : interrompre l'appel laisserait ignorer si GitHub a fusionné. Le journal signale désormais une réponse arrivée trop tard (`test_reponse_recue_pendant_la_fusion_est_au_journal`), et l'ADR le dit. **R2** : écrit dans l'ADR.
+
+### Relecture des workflows par rapport à `main`
+
+Seuls `session.py` et `passe.py` changent. `passe.py` n'ajoute qu'un argument à une activité existante.
+
+| Commande de `SessionWorkflow` | Protection |
+| --- | --- |
+| Minuterie de rappel, retirée quand l'attente est signalée | `session-sans-rappel-fusion-N` (**manquait**) |
+| Fusion retenue par une alerte sans réponse | `session-fusion-alerte-N` |
+| Réponse reçue hors blocage : journal au lieu d'une transition interdite | `session-alerte-tardive-N` |
+| Clôture motivée : signal au lieu d'une annulation | `session-clore-alertes` (fin de session, une fois) |
+| Réponse trop tardive : journal | `session-reponse-trop-tardive` (fin de session, une fois) |
+| Retour en correction, blocage pour une alerte rétablie | sans objet : dépend d'alertes écartées que seul le nouveau code produit |
+| Escalades : question, options, contexte | arguments seulement, pas de commande |
+
+### Mise à jour d'un projet en cours
+
+- **Historiques de `main`** (code des workflows inchangé depuis `e8e303a`), quatre nouveaux dans la suite : attente de fusion signalée et relue avec une alerte ouverte ; la même après la réponse ; la même puis abandonnée ; reprise après « Faux positif vérifié » jusqu'à la fusion. Les trois premiers échouent sur `aec7ad3` avec l'erreur de la recette, tous passent. Rejoués aussi, sans être ajoutés : l'attente de la CI seule et les historiques des projets.
+- **Reprise réelle** sur le serveur Temporal du compose, worker de `main` arrêté puis remplacé :
+
+| Situation au moment du remplacement | `aec7ad3` | Cette correction |
+| --- | --- | --- |
+| Attente signalée, alerte ouverte ; puis CI verte et réponse | figée, `Nondeterminism error` | retenue sans réponse, puis fusionnée |
+| Attente signalée, réponse déjà donnée ; puis CI verte | figée, `Nondeterminism error` | fusionnée |
+| Attente signalée pour la CI seule | fusionnée | fusionnée |
+
+Non essayé : les relances de 24 h et 72 h d'une escalade ouverte ; `EscaladeWorkflow` n'est pas modifié.
+
+### Vérifications
+
+- Essais modifiés : `test_gitleaks_arguments_imposes_et_fuites_lues` n'exige plus `--redact` et vérifie que la valeur ne sort pas du module ; les essais d'empreinte fournissent la valeur et la clé.
+- Unitaires : 1565 réussis. Intégration pilotage : 169 réussis, 0 échec. `ruff`, `mypy`, `lint-imports`, gitleaks : propres.
+
+Prochaine étape : recette n° 4, par un agent qui n'a ni développé ni corrigé.

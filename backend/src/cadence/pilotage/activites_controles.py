@@ -10,6 +10,7 @@ Idempotente : l'événement a un identifiant fixé par le workflow, et un rejeu 
 mêmes lectures. Les reprises sont celles de Temporal.
 """
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,6 +40,9 @@ class ParametresControles:
     outils: Outils = field(default_factory=Outils)
     plafond_diff: int = PLAFOND_DIFF_DEFAUT
     artefact_junit: str = ARTEFACT_JUNIT_DEFAUT
+    cle_empreintes: bytes = field(default_factory=lambda: os.urandom(32), repr=False)
+    """Clé des empreintes de secrets (ADR 0013 § 8). Par défaut, tirée au hasard : une réponse
+    « Faux positif vérifié » est alors reposée après un redémarrage du worker."""
 
 
 class ActivitesControles:
@@ -61,7 +65,9 @@ class ActivitesControles:
         fuites: tuple[Fuite, ...] | str
         try:
             fuites = await rechercher_secrets(
-                [(f.chemin, f.lignes_ajoutees) for f in donnees.fichiers], outils
+                [(f.chemin, f.lignes_ajoutees) for f in donnees.fichiers],
+                outils,
+                self.parametres.cle_empreintes,
             )
         except OutilEnErreur as erreur:
             fuites = str(erreur)

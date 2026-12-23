@@ -17,6 +17,8 @@ OUTILS = Outils(
     osv_scanner=os.environ.get("CADENCE_CONTROLES_OSV_SCANNER", "osv-scanner"),
 )
 
+CLE = b"cle-factice"
+
 UV_LOCK = """version = 1
 requires-python = ">=3.12"
 
@@ -35,11 +37,24 @@ async def test_gitleaks_trouve_le_secret_factice_a_sa_ligne() -> None:
 
 async def test_empreinte_stable_quand_la_ligne_se_deplace() -> None:
     secret = f'JETON = "{faux_secret()}"'
-    avant = await rechercher_secrets([("src/a.py", ((8, secret),))], OUTILS)
-    apres = await rechercher_secrets([("src/a.py", ((1, "x = 1"), (30, secret)))], OUTILS)
-    autre = await rechercher_secrets([("src/a.py", ((8, secret + "  # x"),))], OUTILS)
+    avant = await rechercher_secrets([("src/a.py", ((8, secret),))], OUTILS, CLE)
+    apres = await rechercher_secrets([("src/a.py", ((1, "x = 1"), (30, secret)))], OUTILS, CLE)
+    autre = await rechercher_secrets([("src/a.py", ((8, secret + "  # x"),))], OUTILS, CLE)
     assert avant[0].empreinte and avant[0].empreinte == apres[0].empreinte
     assert autre[0].empreinte != avant[0].empreinte
+
+
+async def test_meme_valeur_sur_des_lignes_differentes() -> None:
+    """B5 de la recette n° 3 de #42 : le champ `Secret` de gitleaks relie les copies."""
+    secret = faux_secret()
+    fichiers = [
+        ("src/a.py", ((1, f'JETON = "{secret}"'),)),
+        ("src/b.py", ((1, f'    JETON = "{secret}"'), (2, f"acces: {secret}  # essai"))),
+    ]
+    fuites = await rechercher_secrets(fichiers, OUTILS, CLE)
+    assert len(fuites) == 3 and len({f.empreinte for f in fuites}) == 3
+    assert len({f.empreinte.partition(":")[0] for f in fuites}) == 1
+    assert secret not in repr(fuites)
 
 
 async def test_l_agent_ne_peut_pas_desactiver_gitleaks() -> None:

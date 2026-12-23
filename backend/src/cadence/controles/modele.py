@@ -6,6 +6,7 @@ Les données (`DonneesControles`) sont lues sur le dépôt par `Depot.donnees_co
 """
 
 import hashlib
+import hmac
 import json
 from dataclasses import dataclass
 from enum import StrEnum
@@ -109,15 +110,25 @@ def empreinte_alerte(*parties: str) -> str:
     return hashlib.sha256(json.dumps(parties).encode()).hexdigest()
 
 
+def empreinte_a_cle(cle: bytes, *parties: str) -> str:
+    """Comme `empreinte_alerte`, pour un texte secret : HMAC-SHA256.
+
+    Un simple condensat d'un secret court se retrouve en essayant les valeurs possibles ; sans
+    la clé, qui n'est ni en base ni dans l'historique de Temporal, ces essais ne disent rien.
+    """
+    message = b"cadence-alerte-secret:" + json.dumps(parties).encode()
+    return hmac.new(cle, message, hashlib.sha256).hexdigest()
+
+
 @dataclass(frozen=True)
 class Fuite:
-    """Secret trouvé par gitleaks ; jamais sa valeur (`--redact`), seulement où et quoi."""
+    """Secret trouvé par gitleaks ; jamais sa valeur, seulement où et quoi."""
 
     regle: str
     fichier: str
     ligne: int
     empreinte: str = ""
-    """Empreinte du texte signalé, puis de sa place (`outils`) ; vide : jamais écartable."""
+    """Empreinte de la valeur, puis de sa place (`outils`) ; vide : jamais écartable."""
 
 
 @dataclass(frozen=True, order=True)
