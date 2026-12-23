@@ -476,7 +476,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-23 07:07 → 07:17 | Correction transverse | Claude Code / CLOUD | #42 | terminée, à recetter | Demande du porteur (R2 de #40) : « Faux positif vérifié » écarte pour la session les alertes nommées par l'escalade ; tout autre secret alerte encore. | [rapport](rapports/correction-faux-positif.md) |
 | 1 | 2026-12-23 07:23 → 08:06 | Recette n° 1 | Claude Code / POSTE (infrastructure isolée) | #42 (a0b44a4), 129d4fb | REFUSÉE | B1 bloquant : avec deux escalades ouvertes, « Faux positif vérifié » répondu à l'ancienne alerte écarte aussi un secret que seule la nouvelle nommait ; la session est fusionnée avec ce secret. Reste conforme : contournements avec les vrais outils, 22 historiques de `main` rejoués sans écart, aucune valeur de secret, CI 8/8. Correction n° 1 à lancer sur #42. | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-faux-positif/rapports/correction-faux-positif.recette.md) |
-| 2 | 2026-12-23 08:06 | Correction n° 1 | Claude Code / CLOUD | #42 | en cours | B1 et R1 de la recette n° 1. | — |
+| 2 | 2026-12-23 08:06 → 08:09 | Correction n° 1 | Claude Code / CLOUD | #42 (3fcce3d) | terminée, à recetter | B1 : une réponse n'écarte que les alertes de l'escalade à laquelle elle répond, essai à deux alertes ouvertes. R1 : alertes déjà écartées nommées à la fin. R2 (existant) reste en suite proposée. | [rapport](rapports/correction-faux-positif.md) |
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
