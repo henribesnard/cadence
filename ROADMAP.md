@@ -481,6 +481,7 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 | 3 | 2026-12-23 08:52 | Correction n° 2 | Claude Code / CLOUD | #42 | terminée, à recetter | B2, B3 et M1 corrigés ; test de budget : 9 échecs sur 150 avant, 0 sur 150 après, sous charge. | `rapports/correction-faux-positif.md` |
 | 3 | 2026-12-23 09:55 → 10:15 | Recette n° 3 | Claude Code / CLOUD | #42 (aec7ad3), e41d018 | REFUSÉE | B2, B3 et M1 corrigés, test de budget stable (150/150). B4 bloquant : une session de `main` avec une alerte sans réponse et une attente de fusion déjà signalée ne se rejoue pas ; reproduit sur le vrai serveur, elle est figée, réponse et abandon sans effet. B5 majeur : « Secret réel » ne vaut pas pour la même valeur écrite sur une ligne différente, déjà écartée ailleurs ; le secret est fusionné. **Garder le code de `main` sur le poste** d'ici là. Correction n° 3 à lancer sur #42. | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-faux-positif/rapports/correction-faux-positif.recette.md) |
 | 4 | 2026-12-23 10:15 | Correction n° 3 | Claude Code / CLOUD | #42 | terminée, à recetter | B4 et B5 corrigés, R1 au journal et dans l'ADR, R2 dans l'ADR ; reprise réelle d'une session de `main` par le nouveau worker vérifiée. | `rapports/correction-faux-positif.md` |
+| 4 | 2026-12-23 10:56 | Recette n° 4 | Claude Code / CLOUD | #42 (1807e9d) | en cours | | |
 
 ### S-29 — Clôture d'un projet : tag, guide de test, retours et itérations
 
