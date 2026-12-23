@@ -55,6 +55,8 @@ class SessionPlan:
     """Coût estimé de la prochaine passe ; `None` : pas encore estimée, elle ne part pas."""
     acces: str | None = None
     """Accès (clé d'API ou abonnement) que consommera la prochaine passe (`domaine.budgets`)."""
+    modele: str | None = None
+    """Modèle prévu pour la prochaine passe : certaines limites ne visent qu'un modèle."""
 
 
 @dataclass(frozen=True)
@@ -257,12 +259,12 @@ def ordonnancer(sessions: Iterable[SessionPlan], contexte: ContexteProjet) -> De
                 zones_occupees.append(session.fichiers)
             continue
         if not budget_suffisant(contexte.budget_eur, engage, estime) or (
-            enveloppe_bloquante(enveloppes, session.acces, estime) is not None
+            enveloppe_bloquante(enveloppes, session.acces, estime, session.modele) is not None
         ):
             budget_insuffisant.append(numero)
             continue
         engage += estime
-        enveloppes = reserver(enveloppes, session.acces, estime)
+        enveloppes = reserver(enveloppes, session.acces, estime, session.modele)
         lancements.append(numero)
         if session.etat is Etat.PRETE:
             zones_occupees.append(session.fichiers)

@@ -21,7 +21,7 @@ qui choisit** (principe 3), avec une justification enregistrée et affichée.
 
 Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.budgets.estimer`
 (session 08) ; les enveloppes et les quotas épuisés, de `domaine.budgets.enveloppes` et
-`acces_epuises` (sessions 08 et 20).
+`quota_epuise` et seuils d'arrêt (sessions 08, 20 et 30).
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -37,11 +37,11 @@ from cadence.domaine.budgets import (
     GrilleTarifaire,
     TypeAcces,
     acces_du_modele,
-    acces_epuises,
     enveloppe_bloquante,
     estimer,
     montant_fr,
     pourcentage_fr,
+    quota_epuise,
 )
 from cadence.domaine.escalades import (
     OPTION_LAISSER_BLOQUEE,
@@ -413,6 +413,17 @@ def _estimation(
     )
 
 
+def _detail_budget(bloquante: Enveloppe, estime: Decimal) -> str:
+    detail = (
+        f"{bloquante.libelle} : passe estimée à {montant_fr(estime)}, "
+        f"consommé {montant_fr(bloquante.consomme, bloquante.unite)} sur "
+        f"{montant_fr(bloquante.limite, bloquante.unite)}"
+    )
+    if bloquante.plafond != bloquante.limite:
+        detail += f", arrêt réglé à {pourcentage_fr(bloquante.arret)}"
+    return detail
+
+
 def choisir_modele(
     demande: DemandeChoix, catalogue: Sequence[ModeleCatalogue], budget: ContexteBudget
 ) -> ResultatChoix:
@@ -425,7 +436,6 @@ def choisir_modele(
         else demande.complexite
     )
     type_passe = demande.type_passe or TypePasse.DEVELOPPEMENT
-    epuises = acces_epuises(budget.enveloppes)
     ecartes: list[Ecart] = []
     candidats: list[Candidat] = []
     inferieurs: list[str] = []
@@ -488,20 +498,18 @@ def choisir_modele(
             )
             continue
         nom_acces = acces.nom if acces is not None else None
-        if nom_acces is not None and nom_acces in epuises:
+        if nom_acces is not None and quota_epuise(budget.enveloppes, nom_acces, nom):
             ecartes.append(
                 ecart(MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
             )
             continue
         estimation = _estimation(nom, type_passe, budget, modele.type_acces_retenu)
-        bloquante = enveloppe_bloquante(budget.enveloppes, nom_acces, estimation.montant_eur)
+        bloquante = enveloppe_bloquante(budget.enveloppes, nom_acces, estimation.montant_eur, nom)
         if bloquante is not None:
             ecartes.append(
                 ecart(
                     MotifEcart.BUDGET,
-                    f"{bloquante.libelle} : passe estimée à {montant_fr(estimation.montant_eur)}, "
-                    f"consommé {montant_fr(bloquante.consomme, bloquante.unite)} sur "
-                    f"{montant_fr(bloquante.limite, bloquante.unite)}",
+                    _detail_budget(bloquante, estimation.montant_eur),
                 )
             )
             continue

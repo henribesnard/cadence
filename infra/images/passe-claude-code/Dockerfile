@@ -39,7 +39,7 @@ RUN apt-get update \
     && usermod --home /home/agent --move-home node \
     && mkdir -p /espace && chown node:node /espace
 
-COPY commun/cadence-preparer-depot /usr/local/lib/cadence/
+COPY commun/cadence-preparer-depot passe-claude-code/evenements-utiles.py /usr/local/lib/cadence/
 COPY passe-claude-code/cadence-passe-claude-code /usr/local/bin/cadence-passe-claude-code
 
 ENV HOME=/home/agent \

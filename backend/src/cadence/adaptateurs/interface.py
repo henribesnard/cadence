@@ -22,6 +22,7 @@ from typing import Protocol, runtime_checkable
 
 from cadence.domaine.cloture import DefautConstate, PointGuide
 from cadence.domaine.etats.modele import EtatCompteRendu, TypePasse, Verdict
+from cadence.domaine.fenetres import Fenetre
 
 
 class EtatPasse(StrEnum):
@@ -154,7 +155,27 @@ class QuotaEpuise:
     """Message de la CLI, tel quel (court)."""
     reprise: datetime | None = None
     """Fin de l'épuisement annoncée par la CLI, `None` si elle ne la donne pas sous une forme
-    exploitable : le budget applique alors un délai par défaut."""
+    exploitable : le budget applique alors la fenêtre réglée par le porteur, sinon un délai
+    par défaut."""
+    famille: str | None = None
+    """Famille de modèles visée par la limite (ex. `opus`) ; `None` : tout l'accès."""
+    fenetre: Fenetre | None = None
+    nb: int = 1
+    forfait: bool = False
+    """Forfait épuisé pour de bon ; `False` : cause incertaine (simple limite de débit…)."""
+
+
+@dataclass(frozen=True)
+class RelevePublie:
+    """Pourcentage du forfait consommé, **publié** par le fournisseur à travers sa CLI
+    officielle (session 30). Jamais calculé par un adaptateur."""
+
+    fenetre: Fenetre
+    nb: int
+    taux: Decimal
+    """Pourcentage consommé."""
+    reinitialisation: datetime | None = None
+    famille: str | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +197,8 @@ class ResultatPasse:
     unite: str | None = None
     quota_epuise: QuotaEpuise | None = None
     """Quota de l'accès par abonnement épuisé pendant la passe (passe en échec)."""
+    releves: tuple[RelevePublie, ...] = ()
+    """Consommation du forfait publiée par la CLI pendant la passe."""
 
 
 class AdaptateurAgent(Protocol):

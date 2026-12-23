@@ -44,6 +44,7 @@ tour suivant en crée une autre (ADR 0007 § 11).
 import asyncio
 import contextlib
 import dataclasses
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -103,6 +104,11 @@ with workflow.unsafe.imports_passed_through():
     )
 
 
+PATCH_QUOTAS = "projet-reprise-des-acces"
+"""Version (`workflow.patched`) : arrêts et reprises d'accès journalisés, réveil à l'heure de
+reprise (session 30). Un historique antérieur se rejoue sans ces commandes."""
+ATTENTE_MIN = timedelta(seconds=1)
+"""Attente d'un accès dont l'heure de reprise vient de passer pendant le tour."""
 PATCH_CLOTURE = "projet-ouvre-la-cloture"
 """Version (`workflow.patched`) : un projet terminé avant la session 29 se rejoue tel quel."""
 
@@ -128,11 +134,13 @@ class ProjetWorkflow:
         self._suspensives: set[Any] = set()
         """Escalades de projet ouvertes qui interdisent tout nouveau lancement (§ 2.6)."""
         self._demandes: list[DemandeEscalade] = []
-        self._engagements: dict[str, tuple[str | None, Decimal]] = {}
-        """Passes accordées et pas encore terminées : (accès, coût estimé engagé)."""
+        self._engagements: dict[str, tuple[str | None, Decimal, str | None]] = {}
+        """Passes accordées et pas encore terminées : (accès, coût estimé engagé, modèle)."""
         self._jalons_a_relire = False
         self._previsions: dict[str, Prevision] = {}
         """Prévisions envoyées au dernier `etat_budget` (validité des estimations)."""
+        self._reprise: datetime | None = None
+        """Prochaine reprise d'un accès arrêté, d'après le dernier `etat_budget`."""
         self._handles: dict[str, Any] = {}
         """`SessionWorkflow` enfants, par numéro de session."""
         self._a_mettre_en_attente: list[str] = []
@@ -264,9 +272,7 @@ class ProjetWorkflow:
             self._change = await self._tour()
             # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
             with contextlib.suppress(TimeoutError):
-                await workflow.wait_condition(
-                    lambda: self._change, timeout=entree.reglages.intervalle_ordonnancement
-                )
+                await workflow.wait_condition(lambda: self._change, timeout=self._attente())
 
         await asyncio.gather(*self._handles.values())
         # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
@@ -286,6 +292,14 @@ class ProjetWorkflow:
         if Etat.FUSIONNEE in bilan.etats.values() and workflow.patched(PATCH_CLOTURE):
             await self._ouvrir_cloture()
         return bilan
+
+    def _attente(self) -> timedelta:
+        """Attente jusqu'au prochain tour : tour de garde, ou reprise d'un accès si elle vient
+        avant (un accès arrêté repart à l'heure affichée, pas au tour de garde suivant)."""
+        garde = self._entree.reglages.intervalle_ordonnancement
+        if self._reprise is None or not workflow.patched(PATCH_QUOTAS):
+            return garde
+        return max(min(garde, self._reprise - workflow.now()), ATTENTE_MIN)
 
     async def _ouvrir_cloture(self) -> None:
         """Plan entièrement exécuté : la livraison prend le relais (session 29, ADR 0022)."""
@@ -371,10 +385,14 @@ class ProjetWorkflow:
             result_type=bool,
         )
         budget = await self._lire_budget()
+        self._reprise = budget.reprise
+        if budget.mouvements and workflow.patched(PATCH_QUOTAS):
+            for mouvement in budget.mouvements:
+                await self._journaliser(mouvement.type_evenement, mouvement.donnees)
         await self._surveiller_seuils(budget)
         enveloppes = budget.enveloppes
-        for acces, estime in self._engagements.values():
-            enveloppes = reserver(enveloppes, acces, estime)
+        for acces, estime, modele in self._engagements.values():
+            enveloppes = reserver(enveloppes, acces, estime, modele)
         contexte = ContexteProjet(
             budget_eur=None,
             cout_engage_eur=Decimal(0),
@@ -416,6 +434,7 @@ class ProjetWorkflow:
             if numero in self._en_attente:
                 continue
             acces = budget.acces_des_sessions.get(numero)
+            modele = budget.modeles_prevus.get(numero)
             estimation = self._estimation(numero, budget)
             if estimation is None:  # pragma: no cover (exclu par l'ordonnancement)
                 continue
@@ -425,17 +444,17 @@ class ProjetWorkflow:
                     "budget.estimation_par_defaut",
                     {"session": numero, **self._decrire(estimation)},
                 )
-            serree: Enveloppe | None = enveloppe_la_plus_serree(enveloppes, acces)
+            serree: Enveloppe | None = enveloppe_la_plus_serree(enveloppes, acces, modele)
             creneau = CreneauLibre(
-                budget_eur=serree.limite if serree is not None else None,
+                budget_eur=serree.plafond if serree is not None else None,
                 cout_engage_eur=serree.consomme if serree is not None else Decimal(0),
                 cout_estime_passe_eur=estime,
                 interrupteur_arret=contexte.interrupteur_arret,
                 ci_main_verte=contexte.ci_main_verte,
                 plafond_passe_eur=budget.plafond_passe_eur,
             )
-            enveloppes = reserver(enveloppes, acces, estime)
-            self._engagements[numero] = (acces, estime)
+            enveloppes = reserver(enveloppes, acces, estime, modele)
+            self._engagements[numero] = (acces, estime, modele)
             self._en_attente.add(numero)
             await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
@@ -675,6 +694,7 @@ class ProjetWorkflow:
             reparation=est_reparation(numero),
             cout_estime_passe_eur=estimation.montant_eur if estimation is not None else None,
             acces=budget.acces_des_sessions.get(numero),
+            modele=budget.modeles_prevus.get(numero),
         )
 
     async def _journaliser(self, type_evenement: str, donnees: dict[str, Any]) -> None:

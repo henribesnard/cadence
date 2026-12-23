@@ -179,6 +179,7 @@ class ActivitesSelection:
             demande.instant,
             ZoneInfo(demande.fuseau),
             donnees.signalements,
+            donnees.releves,
         )
         return await self.prevoir(demande, donnees, liste)
 

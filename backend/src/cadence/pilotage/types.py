@@ -716,6 +716,14 @@ class AlerteBudget:
 
 
 @dataclass(frozen=True)
+class MouvementAcces:
+    """Arrêt ou reprise d'un accès (ou d'un de ses modèles) : à journaliser une fois."""
+
+    type_evenement: str
+    donnees: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class EtatBudget:
     """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
 
@@ -731,6 +739,10 @@ class EtatBudget:
     """Modèle prévu pour la prochaine passe, par numéro de session (`None` : aucun candidat)."""
     alertes: tuple[AlerteBudget, ...] = ()
     retablis: tuple[str, ...] = ()
+    mouvements: tuple[MouvementAcces, ...] = ()
+    """Accès arrêtés ou repris depuis le dernier tour (session 30)."""
+    reprise: datetime | None = None
+    """Prochain instant où une limite atteinte se libère : le tour suivant l'attend."""
 
 
 @dataclass(frozen=True)

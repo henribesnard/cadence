@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import uuid
 from abc import abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from typing import Any
 
 from pydantic import SecretStr
@@ -45,7 +47,7 @@ from cadence.adaptateurs.conteneur import (
     variables_depot,
     verifier_prompt,
 )
-from cadence.adaptateurs.interface import OrdreDePasse, QuotaEpuise, ResultatPasse
+from cadence.adaptateurs.interface import OrdreDePasse, QuotaEpuise, RelevePublie, ResultatPasse
 from cadence.bac_a_sable.runner import (
     Limites,
     OrdreExecution,
@@ -141,6 +143,21 @@ def duree_cli(duree_max: timedelta) -> int:
     return int(max(duree_max - MARGE_EXPORT, DUREE_CLI_MIN).total_seconds())
 
 
+def secret_du_jeton(profil: ProfilCli, jeton: JetonAbonnement) -> SecretInjecte:
+    """Jeton posé par le proxy vers le seul domaine officiel de l'éditeur ; le conteneur ne
+    reçoit qu'une valeur factice."""
+    if jeton.adaptateur != profil.nom:
+        raise JetonHorsAdaptateur(
+            f"jeton d'abonnement de « {jeton.adaptateur} » refusé par « {profil.nom} »"
+        )
+    return SecretInjecte(
+        profil.domaine,
+        "Authorization",
+        SecretStr(profil.prefixe + jeton.valeur.get_secret_value()),
+        variable=profil.variable,
+    )
+
+
 def construire_execution_cli(
     profil: ProfilCli,
     ordre: OrdreDePasse,
@@ -156,17 +173,7 @@ def construire_execution_cli(
     Le jeton n'est posé que vers `profil.domaine` ; le conteneur ne reçoit dans
     `profil.variable` qu'une valeur factice (runner, session 15).
     """
-    if jeton.adaptateur != profil.nom:
-        raise JetonHorsAdaptateur(
-            f"jeton d'abonnement de « {jeton.adaptateur} » refusé par « {profil.nom} »"
-        )
     verifier_prompt(prompt)
-    secret = SecretInjecte(
-        profil.domaine,
-        "Authorization",
-        SecretStr(profil.prefixe + jeton.valeur.get_secret_value()),
-        variable=profil.variable,
-    )
     if any(s.domaine == profil.domaine for s in acces.secrets):
         raise JetonHorsAdaptateur("le domaine de l'abonnement ne peut pas recevoir d'autre secret")
     domaines = tuple(
@@ -193,7 +200,7 @@ def construire_execution_cli(
         image=parametres.image,
         commande=profil.commande,
         domaines=domaines,
-        secrets=(secret, *acces.secrets),
+        secrets=(secret_du_jeton(profil, jeton), *acces.secrets),
         variables=variables,
         limites=Limites(
             cpus=limites.cpus,
@@ -216,6 +223,8 @@ class Marqueurs:
     """Code de sortie de la CLI (ligne `cadence:fin-agent`), `None` si elle n'a pas fini."""
     sortie: bytes | None = None
     export: bytes | None = None
+    demarree: bool = False
+    """La CLI a été lancée (ligne `cadence:debut-agent`)."""
 
 
 def _decoder(texte: str) -> bytes | None:
@@ -229,6 +238,7 @@ def lire_marqueurs(journaux: str) -> Marqueurs:
     code: int | None = None
     sortie: bytes | None = None
     export: bytes | None = None
+    demarree = False
     for ligne in journaux.splitlines():
         ligne = ligne.strip()
         if ligne.startswith(FIN_AGENT):
@@ -240,7 +250,9 @@ def lire_marqueurs(journaux: str) -> Marqueurs:
             sortie = _decoder(ligne.removeprefix(SORTIE))
         elif ligne.startswith(EXPORT + " "):
             export = _decoder(ligne.removeprefix(EXPORT))
-    return Marqueurs(code, sortie, export)
+        elif ligne == DEBUT_AGENT:
+            demarree = True
+    return Marqueurs(code, sortie, export, demarree)
 
 
 def decimal_ou_none(valeur: Any) -> Decimal | None:
@@ -267,6 +279,10 @@ class SortieCli:
     quota: QuotaEpuise | None = None
     quantite: Decimal | None = None
     unite: str | None = None
+    releves: tuple[RelevePublie, ...] = ()
+    """Consommation du forfait publiée par la CLI."""
+    cle_refusee: bool = False
+    """La CLI rapporte que le fournisseur a refusé le jeton."""
 
 
 def resume_journaux(
@@ -287,6 +303,109 @@ def resume_journaux(
     ]
     fin = fin_des_journaux(execution, lambda ligne: ligne.startswith(MARQUEURS))
     return (*lignes, *fin)
+
+
+# --- Essai d'un accès (session 30) ----------------------------------------------------------
+
+PROMPT_ESSAI = "Réponds seulement : OK"
+DUREE_ESSAI = timedelta(minutes=2)
+"""Limite de temps de la CLI pendant un essai ; le conteneur a une minute de plus."""
+
+
+class IssueEssai(StrEnum):
+    """Ce que dit l'essai d'un accès par abonnement."""
+
+    VALIDE = "VALIDE"
+    INVALIDE = "INVALIDE"
+    QUOTA_EPUISE = "QUOTA_EPUISE"
+    INJOIGNABLE = "INJOIGNABLE"
+    NON_TESTABLE = "NON_TESTABLE"
+
+
+@dataclass(frozen=True)
+class ResultatEssai:
+    """Issue d'un essai : jamais le texte brut d'une erreur, qui pourrait citer la clé."""
+
+    issue: IssueEssai
+    message: str
+    quantite: Decimal | None = None
+    unite: str | None = None
+    quota: QuotaEpuise | None = None
+    releves: tuple[RelevePublie, ...] = ()
+
+
+def construire_essai(
+    profil: ProfilCli,
+    essai_id: uuid.UUID,
+    parametres: ParametresCli,
+    jeton: JetonAbonnement,
+    modele: str | None,
+    variables_cli: Mapping[str, str],
+) -> OrdreExecution:
+    """Appel minimal de la CLI officielle : un tour, sans dépôt ni autre secret."""
+    variables = {
+        "CADENCE_ESSAI": "1",
+        "CADENCE_PROMPT": PROMPT_ESSAI,
+        "CADENCE_DUREE_CLI_S": str(int(DUREE_ESSAI.total_seconds())),
+        "CADENCE_DUREE_MAX_S": str(int(DUREE_ESSAI.total_seconds()) + 30),
+        "CADENCE_TOURS_MAX": "1",
+        **({"CADENCE_MODELE": modele} if modele else {}),
+        **variables_cli,
+    }
+    return OrdreExecution(
+        passe_id=essai_id,
+        image=parametres.image,
+        commande=profil.commande,
+        domaines=(profil.domaine, *profil.domaines),
+        secrets=(secret_du_jeton(profil, jeton),),
+        variables=variables,
+        limites=replace(parametres.limites, duree=DUREE_ESSAI + timedelta(minutes=1)),
+    )
+
+
+def conclure_essai(
+    execution: ResultatExecution, sortie: SortieCli, marqueurs: Marqueurs
+) -> ResultatEssai:
+    """Issue de l'essai, avec un message fixe en français (aucun texte du fournisseur)."""
+
+    def issue(valeur: IssueEssai, message: str) -> ResultatEssai:
+        return ResultatEssai(
+            valeur,
+            message,
+            sortie.quantite,
+            sortie.unite if sortie.quantite is not None else None,
+            sortie.quota,
+            sortie.releves,
+        )
+
+    if not marqueurs.demarree:
+        return ResultatEssai(
+            IssueEssai.NON_TESTABLE,
+            "La CLI n'a pas démarré dans son image : reconstruisez l'image de passe "
+            "(docs/DEVELOPPEMENT.md), puis réessayez.",
+        )
+    if sortie.cle_refusee:
+        return issue(
+            IssueEssai.INVALIDE,
+            "Clé refusée par le fournisseur : remplacez-la dans la configuration du worker.",
+        )
+    if sortie.quota is not None:
+        if sortie.quota.forfait:
+            return issue(
+                IssueEssai.QUOTA_EPUISE, "Clé acceptée, mais le quota de l'abonnement est épuisé."
+            )
+        return issue(
+            IssueEssai.QUOTA_EPUISE,
+            "Le fournisseur limite les appels pour l'instant (débit ou quota) : réessayez "
+            "plus tard.",
+        )
+    if (sortie.echec is None and sortie.textes) or (sortie.quantite or 0) > 0:
+        return issue(IssueEssai.VALIDE, "Clé acceptée : la CLI officielle a répondu.")
+    delai = " dans le temps prévu" if execution.delai_depasse else ""
+    return issue(
+        IssueEssai.INJOIGNABLE,
+        f"Le fournisseur n'a pas répondu{delai} : réessayez plus tard.",
+    )
 
 
 def conclure_cli(
@@ -312,6 +431,7 @@ def conclure_cli(
             quantite=sortie.quantite,
             unite=sortie.unite if sortie.quantite is not None else None,
             quota_epuise=sortie.quota,
+            releves=sortie.releves,
         )
 
     if sortie.quota is not None:
@@ -373,13 +493,29 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
         self.parametres = parametres
         self._jeton = jeton
 
-    def variables_cli(self, ordre: OrdreDePasse) -> Mapping[str, str]:
-        """Variables propres à la CLI (aucune valeur de secret)."""
+    def variables_cli(self, ordre: OrdreDePasse | None) -> Mapping[str, str]:
+        """Variables propres à la CLI (aucune valeur de secret) ; sans ordre : un essai."""
         return {}
 
     @abstractmethod
     def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
         """Lit la sortie structurée de la CLI (code pur)."""
+
+    async def essayer(self, essai_id: uuid.UUID, modele: str | None) -> ResultatEssai:
+        """Essai volontaire de l'accès (DP-2) ; idempotent par `essai_id` tant que son
+        conteneur existe."""
+        execution = await self.runner.executer(
+            construire_essai(
+                self.profil,
+                essai_id,
+                self.parametres,
+                self._jeton,
+                modele,
+                self.variables_cli(None),
+            )
+        )
+        marqueurs = lire_marqueurs(execution.journaux)
+        return conclure_essai(execution, self.lire(marqueurs, execution), marqueurs)
 
     def construire(
         self, ordre: OrdreDePasse, acces: AccesDepot, prompt: str, tentative: int

@@ -18,6 +18,9 @@ Une passe est un conteneur du bac à sable qui exécute l'image `infra/images/pa
 - **Quota** : la consommation rapportée est `cost_usd` (indicatif, unité `usd_cli`) s'il est
   connu, sinon les jetons (`usage.total_tokens`, unité `jetons`) : voir `consommation_vibe`.
   Épuisement : voir `quota_vibe`.
+- **Forfait** : la version épinglée publie le pourcentage consommé dans `/usage`, mais en
+  interrogeant `console.mistral.ai` avec la clé. Cadence ne pose le jeton que vers
+  `api.mistral.ai` : aucun relevé pour Vibe (ADR 0011 § 10).
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -38,6 +42,7 @@ from cadence.adaptateurs.cli_abonnement import (
     decimal_ou_none,
 )
 from cadence.adaptateurs.interface import Capacites, OrdreDePasse, QuotaEpuise
+from cadence.adaptateurs.reprise import reprise_annoncee
 from cadence.bac_a_sable.runner import ResultatExecution
 from cadence.domaine.etats.modele import TypePasse
 
@@ -67,6 +72,14 @@ MOTIF_QUOTA = re.compile(
 l'erreur de Mistral quand l'allocation Vibe est épuisée n'est pas documenté : `non vérifié`
 (jalon H03)."""
 
+CODE_FORFAIT = "model_billing_denied"
+"""Code d'erreur de l'export quand l'API refuse par 402 : allocation Vibe épuisée (code 2304,
+« Vibe budget exhausted. », documentation « Error glossary ») ou limite de dépense atteinte
+(2309 à 2313). Forme de l'export constatée avec Vibe 3.2.3 face à ces réponses."""
+
+CODE_CLE_REFUSEE = "invalid_api_key"
+"""Code d'erreur de l'export quand l'API refuse la clé par 401 (constaté, Vibe 3.2.3)."""
+
 CODE_LIMITE = "rate_limit"
 """Code d'erreur de l'export quand l'API refuse par 429 (constaté, Vibe 3.2.3)."""
 
@@ -86,9 +99,11 @@ def _dict(valeur: Any) -> Mapping[str, Any]:
     return valeur if isinstance(valeur, Mapping) else {}
 
 
-def quota_vibe(export: Mapping[str, Any]) -> QuotaEpuise | None:
+def quota_vibe(export: Mapping[str, Any], instant: datetime | None = None) -> QuotaEpuise | None:
     """Quota épuisé d'après `export.json`, ou `None`.
 
+    - refus de facturation (`model_billing_denied`) : allocation épuisée ou limite de dépense
+      atteinte ; reprise lue dans le message quand il la donne ;
     - `infrastructure_failure` dont l'erreur parle de quota ou de limite de débit (constaté
       avec Vibe 3.2.3 face à des réponses 429 : après environ 4 min 30 de relances, code
       `rate_limit`, message « API error occurred: Status 429. Body: … ») ;
@@ -99,6 +114,9 @@ def quota_vibe(export: Mapping[str, Any]) -> QuotaEpuise | None:
     issue = export.get("outcome")
     erreur = _dict(export.get("error"))
     texte = " ".join(str(erreur.get(c) or "") for c in ("code", "message")).strip()
+    if erreur.get("code") == CODE_FORFAIT:
+        lue = reprise_annoncee(texte, instant) if instant is not None else None
+        return QuotaEpuise(texte[:LONGUEUR_MESSAGE_MAX], lue, forfait=True)
     if issue == ISSUE_INFRASTRUCTURE and (
         erreur.get("code") == CODE_LIMITE or MOTIF_QUOTA.search(texte)
     ):
@@ -156,7 +174,7 @@ def textes_assistant(sortie: Any) -> tuple[str, ...]:
     return tuple(t for t in reversed(textes) if t)
 
 
-def lire_vibe(marqueurs: Marqueurs) -> SortieCli:
+def lire_vibe(marqueurs: Marqueurs, instant: datetime | None = None) -> SortieCli:
     """Lit `export.json` et la sortie de Vibe (code pur)."""
     export = _objet(marqueurs.export)
     textes = textes_assistant(_objet(marqueurs.sortie))
@@ -184,9 +202,10 @@ def lire_vibe(marqueurs: Marqueurs) -> SortieCli:
         textes=textes,
         bilan=bilan,
         echec=echec,
-        quota=quota_vibe(export),
+        quota=quota_vibe(export, instant),
         quantite=quantite,
         unite=unite,
+        cle_refusee=_dict(export.get("error")).get("code") == CODE_CLE_REFUSEE,
     )
 
 
@@ -209,9 +228,9 @@ class AdaptateurVibe(AdaptateurCliAbonnement):
         mesure_cout=False,
     )
 
-    def variables_cli(self, ordre: OrdreDePasse) -> Mapping[str, str]:
+    def variables_cli(self, ordre: OrdreDePasse | None) -> Mapping[str, str]:
         # `VIBE_<CLÉ>` remplace une clé de premier niveau de la configuration (documenté).
         return {"VIBE_ENABLE_TELEMETRY": "false"}
 
     def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
-        return lire_vibe(marqueurs)
+        return lire_vibe(marqueurs, execution.fin or datetime.now(UTC))

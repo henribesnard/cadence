@@ -108,8 +108,9 @@ SOURCES_COUT = ("MESURE", "ESTIME")
 CANAUX_NOTIFICATION = ("COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB")
 ROLES_UTILISATEUR = ("ADMIN", "RELECTEUR")
 RESULTATS_AUDIT = ("ACCEPTEE", "REFUSEE")
-RESULTATS_VERIFICATION = ("VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE")
-"""Résultat du dernier test de validité d'une clé ou d'un jeton (session 13)."""
+RESULTATS_VERIFICATION = ("VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE")
+"""Résultat du dernier test de validité d'une clé ou d'un jeton (sessions 13 et 30)."""
+FENETRES_QUOTA = ("HEURE", "SEMAINE", "MOIS")
 CANAL_EVENEMENTS = "cadence_evenement"
 """Canal `LISTEN/NOTIFY` prévenu à chaque événement inséré (charge : `projet_id`) ; session 09."""
 
@@ -544,10 +545,11 @@ class Evenement(Base):
 class Acces(Base):
     """Accès aux modèles d'un projet et ses plafonds (§ 3.5, 3.9, 4.4 ; session 08).
 
-    `cle_api` : plafond mensuel en euros ; `abonnement` : quotas (allocation, requêtes,
-    limites horaires ou hebdomadaires). Aucune clé ici, ni valeur ni référence : la clé d'API
-    reste dans la passerelle LLM ; le lien vers sa référence (`secret_ref`) est porté par
-    `agent.cle_api_ref`, et un accès retrouve ses agents par `modeles`.
+    `cle_api` : plafond mensuel et limites en euros ; `abonnement` : quotas (quantité ou
+    pourcentage du forfait, par fenêtre et par modèle ; session 30). Aucune clé ici, ni
+    valeur ni référence : la clé d'API reste dans la passerelle LLM ; le lien vers sa
+    référence (`secret_ref`) est porté par `agent.cle_api_ref`, et un accès retrouve
+    ses agents par `modeles`.
     """
 
     __tablename__ = "acces"
@@ -559,8 +561,11 @@ class Acces(Base):
             "type_acces = 'cle_api' OR plafond_mensuel_eur IS NULL", name="abonnement_sans_eur"
         ),
         CheckConstraint(
-            "type_acces = 'abonnement' OR quotas = '[]'::jsonb", name="cle_api_sans_quota"
+            "type_acces = 'abonnement' OR NOT "
+            "jsonb_path_exists(quotas, '$[*] ? (@.unite != \"EUR\")')",
+            name="quotas_en_euros",
         ),
+        CheckConstraint("arret_pct > 0 AND arret_pct <= 100", name="arret_pct"),
         dans("verification", RESULTATS_VERIFICATION),
     )
 
@@ -574,7 +579,13 @@ class Acces(Base):
     plafond_mensuel_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     quotas: Mapped[list[Any]] = mapped_column(
         server_default=text("'[]'::jsonb"),
-        comment="Abonnement : [{unite, limite, fenetre (HEURE|SEMAINE|MOIS), nb}].",
+        comment="Limites : [{unite, limite, fenetre (HEURE|SEMAINE|MOIS), nb, mode "
+        "(QUANTITE|FORFAIT), arret, ancre, modele, etalon}] ; session 30.",
+    )
+    arret_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        server_default=text("100"),
+        comment="Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.",
     )
     secret_ref_id: Mapped[uuid.UUID | None] = mapped_column(
         _fk("secret_ref.id"),
@@ -585,6 +596,9 @@ class Acces(Base):
         String(20), comment="Résultat du dernier test de validité ; session 13."
     )
     verifie_le: Mapped[datetime | None] = mapped_column(comment="Date du dernier test.")
+    verification_detail: Mapped[str | None] = mapped_column(
+        Text, comment="Message du dernier test, sans la valeur testée."
+    )
 
 
 class Cout(Base):
@@ -604,6 +618,32 @@ class Cout(Base):
     quantite: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     unite: Mapped[str | None] = mapped_column(String(30))
     source: Mapped[str] = mapped_column(String(10))
+    modele: Mapped[str | None] = mapped_column(Text, comment="Modèle de la dépense ; session 30.")
+
+
+class ReleveForfait(Base):
+    """Consommation d'un forfait publiée par le fournisseur à travers sa CLI officielle
+    (session 30). Écrite à la clôture d'une passe ou d'un test ; le dernier relevé encore
+    valable sert aux limites en pourcentage de l'accès."""
+
+    __tablename__ = "releve_forfait"
+    __table_args__ = (
+        dans("fenetre", FENETRES_QUOTA),
+        CheckConstraint("nb >= 1", name="nb"),
+        CheckConstraint("taux >= 0", name="taux"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
+    acces_id: Mapped[uuid.UUID] = mapped_column(_fk("acces.id"), index=True)
+    fenetre: Mapped[str] = mapped_column(String(10))
+    nb: Mapped[int]
+    famille: Mapped[str | None] = mapped_column(
+        String(100), comment="Famille de modèles visée ; nulle : tous les modèles de l'accès."
+    )
+    taux: Mapped[Decimal] = mapped_column(Numeric(6, 2), comment="Pourcentage publié.")
+    reinitialisation: Mapped[datetime | None]
+    releve_le: Mapped[datetime]
+    source: Mapped[str] = mapped_column(String(50), comment="Adaptateur qui a lu le relevé.")
 
 
 class SecretRef(Base):
