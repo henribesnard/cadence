@@ -48,6 +48,7 @@
 
 | Session | Passes | Agents / modèles | Consommation | Issue |
 | --- | --- | --- | --- | --- |
+| 06 Refus d'un export vers le carnet | 2 : développement 10:42–10:48, recette 10:48–10:53 | Claude Code `claude-opus-5-5` ; Vibe `mistral-large-4-0` | 1,0265 `usd_cli` ; 1 196 641 jetons | **fusionnée** à 10:53:51, VALIDÉE AVEC RÉSERVES ; réserve : fenêtre non atomique entre le contrôle du refus et l'écriture (risque N1 du développeur confirmé). Aucune escalade |
 
 ### Plan v2 (lu sur `plan/v2`, avant la PR)
 
