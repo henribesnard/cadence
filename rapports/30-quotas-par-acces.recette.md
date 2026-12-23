@@ -184,3 +184,149 @@ Puis une recette n° 2 par un agent distinct.
 ## Conclusion
 
 Non fusionnable : la promesse centrale, « un accès à son seuil ne lance plus rien et reprend seul », n'est pas tenue pour la planification.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2 (après la correction n° 1) |
+| PR | #43 |
+| Commit recetté | `e0f5358` (`main` intégrée, PR #44 comprise) |
+| Date | 2026-12-23 |
+| Environnement | `CLOUD`, Docker ; aucun secret |
+| Agent de recette | Claude Code, session distincte du développement et de la correction (elle a mené la recette n° 1) |
+| **Verdict** | **`VALIDÉE AVEC RÉSERVES`** |
+
+### Commandes rejouées
+
+```text
+backend  ruff, format, mypy (321 fichiers), import-linter   verts
+         tests unitaires                                    1 808 réussis
+         intégration                                        388 réussis, 1 échec (instable, voir plus bas)
+web      lint, typage, build                                verts
+         tests unitaires / test:e2e / test:e2e:api          224 / 122 / tous réussis (68 puis 16, connexion comprise)
+gitleaks commits de la PR                                   aucune fuite
+CI       e0f5358                                            8 travaux sur 8 verts
+```
+
+### Défauts de la recette n° 1
+
+| # | Résultat | Preuve |
+| --- | --- | --- |
+| D1 | ✅ | Clé à 15 € sur 15 € : aucune passe de planification en 26 h simulées. Abonnement à 85 % réglé à 80 % : aucune passe avant l'heure annoncée, puis reprise seule. |
+| D2 | ✅ | La vérification finale attend, l'écran dit jusqu'à quand, puis elle part seule. Si un autre accès est libre, elle le prend sans attendre. |
+| D3 | ✅ | L'écran dit que Vibe affiche ce chiffre avec `/usage`, que Cadence ne le lit pas, et pourquoi. Vu sur les captures. |
+| R1 | ✅ | « Lu il y a 12 minutes, le… » sous chaque chiffre publié. |
+| R2 | ✅ | Une unité différente de celle de l'outil est signalée. |
+| R3 | ✅ | Lien vers le SDK Python. |
+| R4 | accepté | Non corrigé, raison valable et écrite dans `docs/DEVELOPPEMENT.md`. Mesuré : 3 min 52 s de retard. |
+| R5 | ✅ | Un refus identique n'est plus répété. |
+| R6 | ✅ | Dit à l'écran des limites et dans l'ADR 0011. |
+
+### Tous les chemins qui lancent une passe (liste refaite par la recette)
+
+Un agent ne démarre que par l'activité `demarrer_passe`, appelée par le seul `PasseWorkflow`, ou par l'essai d'un accès. `PasseWorkflow` est lancé à trois endroits du code.
+
+| Lanceur | Ce qui le déclenche | Garde |
+| --- | --- | --- |
+| `SessionWorkflow` | développement, recette, correction, mise à jour, réparation, relances | créneau du projet, puis nouvelle lecture juste avant le lancement |
+| `PlanificationWorkflow` | critique, plan, plan différentiel (API, webhook ou itération) | attente dans `_choisir_modele` |
+| `ClotureWorkflow` | vérification finale et ses relances | attente dans `_modele_disponible` |
+| `EssaiAccesWorkflow` | bouton « Tester l'abonnement » | refus 409 avec l'heure de reprise |
+
+Le test d'une clé d'API lit la liste des modèles, sans appel de modèle. Je n'ai trouvé aucun autre chemin : la liste du développeur est complète.
+
+### Code fusionné avec la PR #44
+
+- Aucun apport perdu : les lignes ajoutées par #44 sont toutes présentes, sauf deux lignes de `docs/DEVELOPPEMENT.md` remplacées à raison. Aucun test de `main` n'a disparu.
+- Questions du planificateur, autorisation de fichiers, notifications immédiates, PR du plan ouverte par Cadence : tests de #44 rejoués, verts.
+- Question due à un accès arrêté que rien ne libère seul : courriel envoyé aussitôt, pour la planification comme pour la livraison (essais de la recette).
+- Attente qui se terminera seule : dite à l'écran et au Journal, sans notification (réserve 1).
+
+### Reprises réelles
+
+Vrai serveur Temporal, ancien worker, migration 0013, puis nouveau worker. Neuf projets par version de départ.
+
+| Projet en attente | Depuis `e8e303a` | Depuis `3d4f9a0` (code de `main`) |
+| --- | --- | --- |
+| Livraison à valider | clôturée, tag conservé, aucune passe | idem |
+| Livraison à itérer, accès du planificateur arrêté | attend, repart 0,24 s après le relèvement, plan proposé | 0,24 s, plan proposé |
+| Projet clos | tous ses écrans répondent | idem |
+| Vérification finale, question en attente, accès arrêté | attend, repart à 0,23 s | 0,25 s |
+| Planification, question en attente, accès arrêté | attend, repart à 0,35 s | 0,32 s |
+| 50 millions de `jetons` par mois | aucune passe, puis reprise 1,0 s après le relèvement | 0,4 s |
+| 15 € par mois | aucune passe, puis reprise 1,1 s après le relèvement | 0,8 s |
+| 30 `usd_cli` par semaine | reprise en 3 min 48 s (R4) | 3 min 48 s |
+| Quota épuisé annoncé | reprise en 3 min 53 s (R4) | 3 min 53 s |
+
+Quotas identiques en base avant et après. 19 historiques rejoués sans écart dans chaque cas. Limite de l'essai : le dépôt simulé de `e8e303a` n'a pas un champ ajouté par #44, donc la planification de l'avant-dernier cas n'a pas été suivie jusqu'au plan depuis cette version. Le cas « livraison à itérer » couvre ce parcours.
+
+### Deux tests instables, jugés
+
+- **`test_ci_rouge_sur_main_session_de_reparation`** : la raison donnée tient. En retardant la lecture du budget jusqu'à la fusion de la réparation, la session `R2` en trop apparaît 3 fois sur 3 sur la branche **et** 3 fois sur 3 sur `main`. C'est un vrai défaut de Cadence, antérieur à cette PR et sans perte : une réparation inutile (réserve 2).
+- **`test_abandon_pendant_une_passe_et_transition_interdite`** : échoué une fois dans ma suite. Relancé sous charge, il échoue aussi sur `main` (2 fois sur 54). Le journal montre le refus du serveur Temporal de test déjà documenté dans `tests/aides/cloture.py` (« invalid history builder state for action »). Ce n'est pas une régression.
+
+### Checklist spécifique
+
+| # | Vérification | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | Critères d'acceptation | ✅ | Les sept sont tenus, planification et livraison comprises. |
+| 2 | Cinq exigences du porteur | ✅ | Mode par accès, seuil, fenêtres et reprise, heure du fournisseur, suivi par modèle. La limite de Vibe est un choix de Cadence, dit à l'écran. |
+| 3 | Arrêt et reprise | ✅ | Reprises réelles et tests ; cas de fuseau vérifiés en recette n° 1, code inchangé. |
+| 4 | Migration depuis 0012 | ✅ | Reprises réelles ; retour arrière testé. |
+| 5 | Aucun chiffre trompeur | ✅ | D3, R1 et R2 corrigés. |
+| 6 | Test d'un abonnement sans fuite | ✅ | Tests rejoués. |
+| 7 | Rejeu, suite, CI, tests | ✅ | Aucun test ignoré ni retiré. `test_budget_epuise_puis_releve` garde ses vérifications. |
+| 8 | Réglage sans aide, charte, accessibilité | ✅ | Captures claires et sombres, axe vert. |
+
+La checklist commune est conforme : périmètre, secrets, journal, `organisation_id`, éléments « non vérifié » listés.
+
+### Réserves (suites proposées, aucune bloquante)
+
+1. Une planification ou une vérification finale qui attend un accès n'envoie aucune notification. Pour un plafond mensuel atteint, l'attente peut durer des semaines et ne se voit que dans l'interface. Prévenir une fois quand l'attente est longue.
+2. Session de réparation en trop : relire la CI de `main` juste avant de la créer. Défaut déjà présent sur `main`.
+3. Première reprise après la mise à jour : jusqu'à 5 min de retard. Enregistrer un réglage relance aussitôt.
+4. Le test d'un abonnement est refusé dès qu'un seul de ses modèles est arrêté.
+
+### Non vérifié
+
+- Vrais abonnements Claude et Vibe.
+- Rejoués par la CI seulement : `tests/bout_en_bout`, moteur neutre, bac à sable et passerelle LiteLLM.
+
+### Procédure de mise à jour du poste, de `e8e303a` à `main`
+
+Elle remplace celle de la recette n° 1. Commandes depuis `backend/`, sauf mention contraire. Aucune variable d'environnement nouvelle.
+
+1. Noter l'état : sessions, escalades ouvertes, workflows en cours (commandes de `docs/DEVELOPPEMENT.md`).
+2. Si une passe tourne, mettre en pause (« Lancements actifs ») et attendre sa fin. Un projet clos ou en attente de validation peut rester tel quel.
+3. Arrêter le worker, l'API et l'interface. Laisser PostgreSQL et Temporal démarrés.
+4. Sauvegarder la base du projet, celle que désigne `CADENCE_DATABASE_URL` :
+
+   ```bash
+   docker compose -f ../infra/docker-compose.dev.yml exec -T postgres pg_dump -U cadence -Fc <base> > ~/cadence-avant-0013.dump
+   ```
+
+5. `git checkout main && git pull origin main`, puis `uv sync --frozen`.
+6. `make migrer`, **avec le même fichier d'environnement que le worker**, sinon c'est une autre base qui est migrée. Vérifier avec `uv run alembic current` : `0013`.
+7. Reconstruire les deux images, depuis la racine du dépôt :
+
+   ```bash
+   docker build -t cadence-passe-claude-code -f infra/images/passe-claude-code/Dockerfile infra/images
+   docker build -t cadence-passe-vibe -f infra/images/passe-vibe/Dockerfile infra/images
+   ```
+
+8. Dans `web/` : `pnpm install --frozen-lockfile`.
+9. Relancer l'API (`make api`), le worker (`make worker`), puis l'interface, avec le même fichier d'environnement.
+10. Vérifier :
+    - Réglages : 30 `usd_cli` par semaine, 50 millions de `jetons` par mois et 15 € par mois, inchangés ;
+    - Coûts : une jauge par accès, chaque chiffre dit « Publié », « Mesuré », « Estimé » ou « Non mesuré » ;
+    - Vue d'ensemble : la phrase sur les notifications nomme le canal prêt ;
+    - Livraison : la question en attente est toujours là, et on peut y répondre ; un projet clos s'ouvre normalement.
+11. Facultatif : « Tester l'abonnement » pour Claude puis Vibe, dans Réglages. Cela consomme un peu de forfait.
+12. Reprendre le projet s'il était en pause.
+
+En cas de problème : arrêter API et worker, restaurer la sauvegarde, revenir à `e8e303a`. Ne pas le faire si le nouveau worker a déjà fait avancer un projet : le signaler d'abord.
+
+### Conclusion
+
+Fusionnable : un accès à son seuil ne lance plus rien, où que ce soit, et reprend seul. Les réserves sont mineures ou antérieures à cette PR.
