@@ -1,0 +1,97 @@
+# Rapport de fin de session — Correction « recette sur le poste, lot 1 »
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-recette-poste-lot1.md` |
+| Type | Correction transverse |
+| Date | 2026-12-24 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` (Docker) |
+| Secrets utilisés | aucun |
+| Branche | `session/correction-recette-poste-lot1` |
+| Commit de départ | `11e03b7` |
+| Dernier commit | le dernier de la PR |
+| PR | #45 |
+| Durée approximative | voir le journal de `ROADMAP.md` |
+
+## État à la fin de la session
+
+Terminé et prêt pour la recette : tous les défauts du lot sont corrigés, aucun n'est reporté.
+
+## Ce qui a été fait
+
+| Défaut | Correction | Tests |
+| --- | --- | --- |
+| RP-3 | Règles posées au lancement de la planification, puis au premier tour du pilotage (projet déjà en cours) et après chaque fusion tant qu'il manque quelque chose. Cadence relit les règles actives sur GitHub. Règle existante jamais modifiée ; échec affiché, avec l'action, sans arrêter les sessions. Bouton « Vérifier de nouveau » (ADR 0024) | `unitaires/github/test_protection.py`, `integration/pilotage/test_protection_depot.py`, `integration/api/test_routes.py`, `composants.test.tsx` |
+| RP-3, règles corrigées | `plan/*` était fermé à l'App Agents : ouvert. Le porteur n'avait aucun contournement : il fusionne ses PR. Checks obligatoires dans une règle à part, avec les noms vus sur une vraie CI | `test_protection.py` |
+| RQ-2 | La CI de `main` est relue juste avant de créer la réparation | `test_scenarios.py::test_reparation_fusionnee_pendant_le_tour_pas_de_seconde` |
+| RP-18 | Contexte complet à la réponse, résumé non coupé sur la carte, question non répétée, y compris pour les escalades déjà ouvertes | `contexte.test.ts`, `conversion.test.ts`, `composants.test.tsx` |
+| RL-4 (part du lot) | Une option d'agent qui dit « autoriser » ou « élargir » est remplacée par celle que Cadence exécute, et citée dans le contexte. Cas réels 06 et 07 rejoués | `unitaires/domaine` (périmètre) |
+| RP-4 | « Demander une révision » : motif obligatoire, consigné et transmis ; même PR ; cinq renvois au plus. Les fichiers retouchés par le porteur sont signalés au planificateur. Rien n'est présélectionné | `integration/pilotage/test_renvoi_plan.py`, `composants.test.tsx` |
+| RP-1 | Les deux Apps sont contrôlées avant la création ; refus avec la marche à suivre ; panne de GitHub annoncée comme telle | `test_protection.py`, `test_routes.py` |
+| RP-15 | Chemins réels : plan contrôlé, sinon prompt déjà remis à l'agent (projet en cours). `main` ou branche avant la fusion, commit de fusion après | `test_routes.py::test_documents_d_une_session_avant_et_apres_la_fusion`, `liens-depot.test.ts` |
+| RP-13 | Lien en `/tree/`, noms avec `/` et caractères réservés ; après la fusion, il vise le commit, car GitHub peut supprimer la branche | `liens-depot.test.ts` |
+
+## Critères d'acceptation
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| Défaut reproduit avant correction | partiel | Échec constaté avant correction : RP-3 (la branche `plan/v1` était refusée à l'App Agents), RQ-2 (seconde réparation créée avec le code de `main`), RL-4 (6 tests). RP-15 et RP-13 : test écrit en même temps que le correctif ; le défaut a été constaté à la lecture du code (`/blob/main/` et nom déduit de la branche) |
+| RQ-2 stable | ✅ | `test_ci_rouge_sur_main_session_de_reparation` de bout en bout : 35 passages sur 35, cinq à la fois sur 4 cœurs. Version d'intégration et nouvel essai : 38 lancements sur 38, dont 33 à six en parallèle. Aucune attente allongée |
+| Rejeu d'historiques de `main` | ✅ | `historiques/recette_poste/avant` : plan à approuver, session bloquée par son périmètre, passe en cours, attente de zone, livraison en attente. En retirant `patched` à titre d'essai, 6 de ces rejeux échouent : ils détectent bien l'oubli |
+| Reprise réelle ancien → nouveau worker | ✅ | `tests/aides/historiques_recette_poste.py` : deux processus, le code de `11e03b7` puis celui de la branche, sur le vrai serveur Temporal et la même base. Les trois projets vont à leur terme, aucune passe relancée ; leurs historiques finals sont rejoués aussi (`apres/`) |
+| Suites | ✅ | En local : 1 858 tests unitaires et 408 d'intégration avant l'ajout des 14 nouveaux rejeux ; web : 239 tests et 138 essais de navigateur, axe-core compris (deux débordements à 390 px trouvés, corrigés, puis tous les essais à 390 px relancés) |
+| Aucun test affaibli | ✅ | aucun test retiré ni ignoré |
+
+## Écarts par rapport au prompt de session
+
+- La recommandation d'approuver est aussi retirée pour un **plan différentiel**. Ses options et leur effet ne changent pas.
+- RP-1 : le message donne le chemin complet dans GitHub, sans lien cliquable.
+
+## Non vérifié / hypothèses
+
+- GitHub est simulé : aucune règle n'a été posée sur un vrai dépôt. À confirmer sur le poste.
+- L'identifiant `5` du rôle « admin » pour un contournement `RepositoryRole`.
+- Le code rendu par GitHub pour deux rulesets du même nom, et le texte exact du refus quand l'offre ne suffit pas.
+- Les liens de la fiche ont été vérifiés par leur adresse, pas ouverts sur github.com.
+
+Vérifié dans la documentation de GitHub le 2026-12-24 : droits nécessaires, offres (dépôts publics avec Free, privés avec Pro, Team ou Enterprise Cloud).
+
+## Risques à éprouver en recette
+
+1. **Protection sur un projet en cours** : le porteur perd la poussée directe sur `main` au premier tour après la mise à jour.
+2. `GITHUB_TOKEN` et Dependabot ne peuvent plus créer de branche hors `session/*` et `plan/*`.
+3. « Vérifier de nouveau » réussi depuis les réglages **ne ferme pas** l'escalade de protection ouverte : il faut y répondre.
+4. Une question d'approbation ouverte avant la mise à jour garde deux options ; « Laisser le plan en attente » la rouvre avec le renvoi. Si cette réponse a été donnée **avant** la mise à jour, il n'y a plus de renvoi possible : approuver à l'écran ou corriger la PR.
+5. Le motif d'un renvoi part dans le prompt du planificateur ; seul le vrai agent dira s'il en tient bien compte.
+
+## Problèmes rencontrés
+
+- `workflow.patched` mémorise sa réponse pour toute la vie du workflow : un identifiant unique aurait privé pour toujours un projet en cours de la protection. Les identifiants portent le numéro du tour ou de la question.
+- Une réponse arrivée pendant l'ouverture de l'escalade était perdue ; elle est maintenant lue au tour suivant.
+
+## Mise à jour du poste
+
+À appliquer **après la livraison v1** du projet d'essai, et après la fusion. Aucune migration, aucune variable nouvelle, aucune image à reconstruire.
+
+1. Vérifier sur GitHub que l'App Orchestrateur a « Administration : Read and write » et que l'installation l'a acceptée.
+2. Pousser sur `main` ce qui doit encore l'être directement : ce ne sera plus possible ensuite.
+3. Mettre le projet en pause, attendre la fin de la passe en cours, arrêter le worker et l'API.
+4. `git checkout main && git pull origin main` ; dans `backend/`, `uv sync --frozen` et `make migrer` (sans effet attendu) ; dans `web/`, `pnpm install --frozen-lockfile`.
+5. Relancer l'API et le worker avec le même fichier d'environnement, puis l'interface ; reprendre le projet.
+6. Réglages → « Protection de main ». Si le plan est entièrement exécuté, le pilotage est terminé : cliquer sur « Vérifier de nouveau ». Attendu : « `main` est protégée ». Sinon, suivre l'action affichée.
+7. Ouvrir la fiche d'une session fusionnée et suivre ses liens.
+
+Retour en arrière : une fois le nouveau worker lancé, ne pas revenir à l'ancien code tant que des projets sont en cours, leurs historiques portent les nouvelles commandes. Les règles GitHub se désactivent dans Settings → Rules → Rulesets.
+
+## Suites proposées
+
+- Fermer l'escalade de protection quand une vérification réussit.
+- Lien cliquable vers l'installation de l'App dans le refus de RP-1.
+- Le lot 2 de `sessions/correction-recette-poste.md` reste entier.
+
+## Prochaine étape
+
+Recette, dans une nouvelle session `CLOUD` :
+
+> Récupère la branche de la PR #45 (`git fetch origin && git checkout session/correction-recette-poste-lot1 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-recette-poste-lot1.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-recette-poste-lot1.recette.md`, et fusionne la PR si tu la valides.
