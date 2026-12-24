@@ -1,0 +1,58 @@
+# Correction transverse — défauts de la recette sur le poste (S-31)
+
+| Champ | Valeur |
+| --- | --- |
+| Phase | F — Mise en service (correction transverse) |
+| Statut | **Liste ouverte**, complétée pendant S-31. Ne pas lancer avant la fin de S-31, sauf défaut bloquant |
+| Dépend de | S-31, terminée |
+| Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
+| Secrets | aucun |
+| Branche | `session/correction-recette-poste` |
+| Recette | `sessions/correction-recette-poste.recette.md`, à écrire à la clôture de la liste |
+
+## Objectif
+
+Corriger tous les défauts encore ouverts, trouvés pendant S-31 ou laissés en réserve par les recettes précédentes. Ce fichier est la **liste unique** : un défaut absent d'ici n'est pas prévu à la correction.
+
+Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, provisoire), `rapports/30-quotas-par-acces.recette.md`, `rapports/correction-essai-livraison.recette.md`. En cas d'écart avec ces rapports, relire le rapport et le code avant de corriger.
+
+## 1. Défauts trouvés pendant S-31
+
+| N° | Gravité | Défaut | Preuve | Attendu |
+| --- | --- | --- | --- | --- |
+| RP-1 | majeur | La création accepte un dépôt auquel les Apps n'ont pas accès : le projet existe mais ne pourra jamais fonctionner | Projet créé sur un dépôt public tiers ; `creer` (`backend/src/cadence/api/routes/projets.py`) ne contrôle que le doublon | Vérifier l'accès réel des deux Apps avant de créer ; sinon refuser avec l'explication et le lien d'installation |
+| RP-2 | à qualifier | Aucun moyen d'archiver ou de supprimer un projet créé par erreur | Aucune route de suppression ni d'archivage dans l'API ; un projet créé par erreur reste dans la liste | Archivage réversible, avec confirmation et arrêt propre des workflows |
+| RP-3 | majeur | La branche `main` des projets pilotés n'est pas protégée | `creer_rulesets` (`backend/src/cadence/github/client.py`) n'est appelé nulle part. Dépôt d'essai, après approbation du plan : liste des rulesets vide et `main` avec `protected: false` | Protéger `main` au bon moment, vérifier l'effet réel, signaler clairement un échec. Vérifier à la source si l'offre GitHub du dépôt le permet (dépôt privé : `non vérifié`) |
+| RP-4 | majeur | Un premier plan ne peut pas être rejeté ni renvoyé au planificateur avec un motif : approuver, abandonner ou modifier la PR à la main | `OPTIONS_VALIDATION` (`backend/src/cadence/pilotage/planification.py`) ; le rejet n'existe que pour un plan différentiel | « À revoir » avec motif obligatoire, nouvelle passe du planificateur, nouvelle proposition. Ne plus présélectionner l'approbation |
+| RP-5 | mineur | Le planificateur a proposé un plan sans aucun parallélisme possible, sans que rien ne le signale : 06 et 07 déclaraient toutes deux `app/main.py` | Plan v1 du projet d'essai (899b878), corrigé à la main (429c00e) | Consigne : prévoir des points d'extension quand des sessions indépendantes partagent un fichier. À l'approbation, afficher les sessions qui pourront avancer ensemble et celles qu'un fichier partagé empêche |
+| RP-6 | mineur | Sur écran étroit, l'interrupteur n'a pas de libellé visible : « activé » se lit comme « en pause » | `web/src/coquille/barre-superieure.tsx`, texte masqué sous `xl` | État lisible à toutes les largeurs ; libellé accessible cohérent |
+| RP-7 | mineur | La Vue d'ensemble affiche « Pas encore de plan » alors qu'un plan est proposé | Observation de S-31 | Distinguer aucun plan, plan proposé, plan approuvé |
+| RP-8 | mineur | « Total du projet 0,00 € » à côté de consommations d'abonnement : peu clair | Observation de S-31, explication à l'écran à confirmer | Dire que les abonnements ne sont pas facturés en euros |
+| RP-9 | mineur | Ouvrir Cadence sur `127.0.0.1` mène à une erreur GitHub (« Invalid Redirect URI ») | Le retour OAuth est enregistré pour `localhost` | Rediriger vers l'adresse configurée avant la connexion, ou l'expliquer |
+| RP-10 | à examiner | Le suivi en direct s'est figé, puis page blanche après actualisation, dans le navigateur intégré de VS Code | L'affichage est revenu une fois le relais distant de VS Code désactivé et le port 5173 non transféré ; Chrome n'était pas touché. Cause exacte non établie | Vérifier qu'un flux interrompu est signalé et reprend ; documenter le réglage dans `docs/DEVELOPPEMENT.md` |
+| RP-11 | mineur | Avertissement pnpm sur `@tanstack/react-router` à l'installation | Journal de S-31 ; l'interface fonctionne | Établir s'il est attendu, puis le traiter ou le documenter |
+
+## 2. Réserves des recettes précédentes
+
+| N° | Origine | Défaut |
+| --- | --- | --- |
+| RQ-1 | S-30, réserve 1 | Aucune notification quand une planification ou une vérification finale attend longtemps un accès |
+| RQ-2 | S-30, réserve 2 | Session de réparation en trop : relire la CI de `main` juste avant de la créer. Rend `test_ci_rouge_sur_main_session_de_reparation` instable et a mis `main` au rouge |
+| RQ-3 | S-30, réserve 3 | Jusqu'à 5 min de retard à la première reprise après mise à jour |
+| RQ-4 | S-30, réserve 4 | Le test d'un abonnement est refusé dès qu'un seul de ses modèles est arrêté |
+| RQ-5 | S-30, réserve 5 | La question de livraison est visible avant que l'escalade existe : une réponse immédiate peut être refusée |
+| RL-1 | #44, R1 | Un cas retiré d'un `parametrize` et compensé ailleurs échappe au contrôle automatique |
+| RL-2 | #44, R2 | Planificateur bloqué par un accès après un plan complet : une question inutile |
+| RL-3 | #44, R3 | `Tests`, `fixtures` ou `tests/unit` sans `/` final proposés comme des fichiers |
+| RL-4 | #44, R4 | Deux libellés trompeurs dans les escalades |
+| RL-5 | #44, R5 | `test_flux.py` : un événement reçu en 2 s au lieu de moins d'une, cause à établir |
+
+## 3. À vérifier en réel
+
+- L'envoi d'un courriel d'escalade : corrigé en #44 (DP-7, DP-8), jamais observé sur le poste.
+- L'attente ou le changement de modèle quand le quota Claude est atteint.
+- Deux sessions réellement en parallèle (06 et 07 du projet d'essai).
+
+## Priorités
+
+RP-3 et RQ-2 d'abord, puis RP-1 et RP-4, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.

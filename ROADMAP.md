@@ -492,6 +492,10 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 
 Demande du porteur : corriger dès que possible tous les défauts identifiés, puis faire recetter Cadence de bout en bout sur son poste, sur un projet plus complexe, par GitHub Copilot dans VS Code (tous les écrans, réponses aux escalades, rapport commité). Corrections réparties en deux sessions parallèles : [`sessions/correction-essai-livraison.md`](sessions/correction-essai-livraison.md) (DP-1, DP-3 à DP-9, DP-11, DP-12, réserves de S-29 et de #42) et S-30 (DP-2, DP-10, exigences sur les quotas).
 
+### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
+
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-11 et 10 réserves des recettes de S-30 et de #44). Lancement après la fin de S-31.
+
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
