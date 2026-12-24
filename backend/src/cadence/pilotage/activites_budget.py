@@ -57,6 +57,7 @@ from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
 from cadence.persistance.modeles import ReleveForfait as ReleveBd
+from cadence.pilotage.commandes import lire_commandes
 from cadence.pilotage.types import (
     AlerteBudget,
     ChoixModele,
@@ -340,6 +341,10 @@ class ActivitesBudget:
     @activity.defn(name="etat_budget")
     async def etat_budget(self, lecture: LectureBudget) -> EtatBudget:
         donnees = await self.lire(lecture.organisation_id, lecture.projet_id, lecture.maintenant)
+        async with self.fabrique() as bd:
+            commandes = await lire_commandes(
+                bd, lecture.organisation_id, lecture.projet_id, lecture.maintenant
+            )
         plafonds, depenses, historique = donnees.plafonds, donnees.depenses, donnees.historique
         signalements, signales = donnees.signalements, set(donnees.signales)
         fuseau = ZoneInfo(lecture.fuseau)
@@ -408,6 +413,7 @@ class ActivitesBudget:
             mouvements=self._mouvements(donnees.arretes, liste),
             reprise=prochaine_reprise(liste, lecture.maintenant),
             refus_sans_repetition=True,
+            commandes=commandes,
         )
 
     def _mouvements(

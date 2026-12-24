@@ -42,7 +42,14 @@ from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, titre_pr_plan, verifier_lancement
 from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
-from cadence.github.faits import EtatCI, FaitsFusion, FaitsPasse, FusionRefusee, LectureCI
+from cadence.github.faits import (
+    MOTIF_PROJET_ARRETE,
+    EtatCI,
+    FaitsFusion,
+    FaitsPasse,
+    FusionRefusee,
+    LectureCI,
+)
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
 from cadence.github.non_verifies import texte_publiable
 from cadence.notifications.masquage import masquer
@@ -64,6 +71,7 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
+from cadence.pilotage.commandes import projet_arrete
 from cadence.pilotage.regles import code_risque, en_json, fichier_de_session
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
@@ -560,7 +568,10 @@ class ActivitesDepot:
         depots: Callable[[str], Depot],
         verrou: Verrou | None = None,
         secrets: Sequence[str] = (),
+        fabrique: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
+        self.fabrique = fabrique
+        """Base où relire la pause et l'arrêt d'urgence avant une fusion (RP-22)."""
         self.depots = depots
         """Le dépôt d'un projet, d'après son nom `owner/repo`."""
         self.secrets = tuple(secrets)
@@ -597,8 +608,13 @@ class ActivitesDepot:
 
         Un refus de GitHub (tête modifiée, PR non fusionnable) n'est pas relancé : rien n'a
         été fusionné et la session revérifie ses faits (`FusionRefusee`, non relançable).
+        De même si le projet est arrêté : l'état est relu en base juste avant la fusion.
         """
         try:
+            if self.fabrique is not None and demande.projet_id is not None:
+                async with self.fabrique() as bd:
+                    if await projet_arrete(bd, demande.projet_id):
+                        raise FusionRefusee(MOTIF_PROJET_ARRETE)
             return await self.depots(demande.depot).fusionner(
                 demande.branche, demande.sha, demande.titre
             )

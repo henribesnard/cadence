@@ -39,15 +39,25 @@ le domaine), le workflow crée en base une session `R<n>` (activité idempotente
 comme celui de toute autre session. Seule lançable pendant la suspension, elle suit le
 cycle normal (développement, recette, fusion) ; si `main` reste rouge après sa fusion, le
 tour suivant en crée une autre (ADR 0007 § 11).
+
+Demandes du porteur (RP-22, ADR 0025) : pause, arrêt d'urgence, réglages, jalons levés, abandon
+et reprise d'une session sont relus en base à chaque tour, avec l'état du budget
+(`EtatBudget.commandes`). Les signaux ne font qu'accélérer leur prise en compte : ceux envoyés
+pendant une panne de Temporal sont perdus.
+
+Historique borné (RP-21, ADR 0025) : quand Temporal le suggère, le projet se renouvelle par
+`continue_as_new` entre deux tours. Ses enfants continuent sans interruption (`enfants`) ; tout
+le reste de son état passe dans `EtatProjet`.
 """
 
 import asyncio
 import contextlib
 import dataclasses
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from temporalio import workflow
 from temporalio.exceptions import FailureError, WorkflowAlreadyStartedError
@@ -83,7 +93,12 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.github.faits import ProtectionDepot
     from cadence.github.protection import OPTIONS_PROTECTION, contexte_de_protection
-    from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
+    from cadence.pilotage.enfants import Enfant, Parent, detacher
+    from cadence.pilotage.escalade import (
+        MOTIF_ANNULATION_PARENT,
+        EscaladeWorkflow,
+        RecapitulatifWorkflow,
+    )
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
     from cadence.pilotage.protection import PATCH_PROTECTION, proteger_le_depot
@@ -93,6 +108,7 @@ with workflow.unsafe.imports_passed_through():
         ACTEUR_ORCHESTRATEUR,
         AnnonceJalons,
         BilanProjet,
+        CommandesPorteur,
         ContexteChoix,
         CreationReparation,
         DecisionConsignee,
@@ -104,6 +120,8 @@ with workflow.unsafe.imports_passed_through():
         EntreeRecapitulatif,
         EntreeSession,
         EtatBudget,
+        EtatProjet,
+        EtatSession,
         LectureApprobation,
         LectureBudget,
         LecturePlan,
@@ -132,6 +150,17 @@ PATCH_RECAPITULATIF_EN_DERNIER = "projet-recapitulatif-en-dernier"
 PATCH_CLOTURE = "projet-ouvre-la-cloture"
 """Version (`workflow.patched`) : un projet terminé avant la session 29 se rejoue tel quel."""
 
+PATCH_ENFANTS = "projet-enfants-detachables"
+"""Version (`workflow.patched`) : sessions démarrées avec une politique de fermeture qui leur
+permet de survivre au renouvellement du projet."""
+PATCH_RENOUVELLEMENT = "projet-renouvellement"
+"""Suffixé du numéro de tour : historique renouvelé quand Temporal le suggère (ADR 0025)."""
+PATCH_SIGNAL_PENDANT_LE_TOUR = "projet-signal-pendant-le-tour"
+"""Suffixé du numéro de tour : un signal reçu pendant un tour en provoque un autre aussitôt."""
+ANNONCES_MAX = timedelta(minutes=1)
+"""Attente des annonces en cours d'envoi avant un renouvellement ; au-delà, l'exécution
+suivante les refait (une annonce déjà partie n'est pas renvoyée)."""
+
 MOTIF_PROTEGE = "sans objet : la branche `main` est protégée"
 
 NOM_REPARATION = "Réparation de la CI de main"
@@ -139,9 +168,10 @@ NOM_REPARATION = "Réparation de la CI de main"
 
 
 @workflow.defn(name="ProjetWorkflow")
-class ProjetWorkflow:
+class ProjetWorkflow(Parent):
     @workflow.init
     def __init__(self, entree: EntreeProjet) -> None:
+        super().__init__()
         self._entree = entree
         self._plan: dict[str, SessionPlanifiee] = {}
         self._vues: dict[str, VueSession] = {}
@@ -150,10 +180,10 @@ class ProjetWorkflow:
         self._arret = False
         self._parallelisme = entree.parallelisme_max
         self._heure_recapitulatif = entree.reglages.heure_recapitulatif
-        self._recapitulatif: Any = None
+        self._recapitulatif: Enfant | None = None
         self._sequence = 0
-        self._escalades: list[Any] = []
-        self._suspensives: set[Any] = set()
+        self._escalades: dict[UUID, Enfant] = {}
+        self._suspensives: set[UUID] = set()
         """Escalades de projet ouvertes qui interdisent tout nouveau lancement (§ 2.6)."""
         self._demandes: list[DemandeEscalade] = []
         self._engagements: dict[str, tuple[str | None, Decimal, str | None]] = {}
@@ -162,10 +192,12 @@ class ProjetWorkflow:
         self._previsions: dict[str, Prevision] = {}
         """Prévisions envoyées au dernier `etat_budget` (validité des estimations)."""
         self._reprise: datetime | None = None
+        """Prochaine reprise d'un accès arrêté, d'après le dernier `etat_budget`."""
         self._dernier_refus: tuple[Any, ...] | None = None
         """Dernier refus de lancement journalisé, avec l'état des limites."""
-        """Prochaine reprise d'un accès arrêté, d'après le dernier `etat_budget`."""
-        self._handles: dict[str, Any] = {}
+        self._refus_transmis: str | None = None
+        """Le même, tel que l'exécution précédente l'a transmis."""
+        self._handles: dict[str, Enfant] = {}
         """`SessionWorkflow` enfants, par numéro de session."""
         self._a_mettre_en_attente: list[str] = []
         self._modifications: list[PlanModifie] = []
@@ -175,20 +207,176 @@ class ProjetWorkflow:
         """Sessions dont les jalons attendus ont été annoncés au porteur."""
         self._relit_les_jalons = False
         """Version `PATCH_RELECTURE_JALONS` acquise : un seul marqueur dans l'historique."""
-        self._annonces: list[Any] = []
-        """Annonces de jalons en cours d'envoi."""
+        self._annonces: list[tuple[Any, frozenset[str]]] = []
+        """Annonces de jalons en cours d'envoi, avec les sessions concernées."""
         self._protection: ProtectionDepot | None = None
         """Protection du dépôt, telle que relue à la dernière vérification (RP-3)."""
         self._fusions_vues = 0
         """Sessions fusionnées à la dernière vérification."""
-        self._decisions: dict[Any, DecisionConsignee] = {}
+        self._decisions: dict[UUID | None, DecisionConsignee] = {}
         """Réponses reçues, par escalade : une réponse peut précéder la fin de l'ouverture."""
-        self._question_protection: Any = None
+        self._question_protection: UUID | None = None
         """Escalade ouverte sur un dépôt non protégé."""
         self._protection_verifiee: ProtectionDepot | None = None
         """Protection constatée par une vérification du porteur, à prendre en compte."""
         self._sans_protection = False
         """Le porteur continue sans protection : la question n'est pas reposée."""
+        self._detachables = False
+        """Version `PATCH_ENFANTS` : les sessions démarrées ici survivent au renouvellement."""
+        self._a_ceder: set[str] = set()
+        """Sessions démarrées avant l'ADR 0025, que Temporal arrêterait de force."""
+        self._commandes_lues = False
+        """`etat_budget` rend les demandes du porteur (faux dans les historiques antérieurs)."""
+        self._signaux_de_commande = 0
+        """Signaux de pause et de réglages reçus."""
+        self._arret_applique = False
+        """Le dernier tour a trouvé le projet arrêté."""
+        self._demandes_transmises: set[UUID] = set()
+        """Demandes sur une session relues au journal et déjà représentées."""
+        if entree.reprise is not None:
+            self._reprendre(entree.reprise)
+
+    # --- Historique borné (ADR 0025) ---------------------------------------------------
+
+    def _reprendre(self, etat: EtatProjet) -> None:
+        """Repart exactement où l'exécution précédente s'est arrêtée."""
+        projet = self._entree.projet_id
+        self._plan = {s.numero: s for s in etat.plan}
+        self._vues = {v.numero: v for v in etat.vues}
+        self._en_attente = set(etat.en_attente)
+        self._arret, self._arret_applique = etat.arret, etat.arret_applique
+        self._parallelisme = etat.parallelisme_max
+        self._heure_recapitulatif = etat.heure_recapitulatif
+        self._sequence = etat.sequence
+        self._clos = set(etat.enfants_clos)
+        self._recapitulatif = self._poignee_recapitulatif()
+        self._escalades = {i: self._poignee_escalade(i) for i in etat.escalades_ouvertes}
+        self._handles = {n: Enfant(self, id_session(projet, n)) for n in etat.sessions_en_vie}
+        self._suspensives = set(etat.suspensives)
+        self._demandes = list(etat.demandes)
+        self._engagements = dict(etat.engagements)
+        self._a_mettre_en_attente = list(etat.a_mettre_en_attente)
+        self._modifications = list(etat.modifications)
+        self._niveaux_acceptes = list(etat.niveaux_acceptes)
+        self._jalons_annonces = set(etat.jalons_annonces)
+        self._protection = etat.protection
+        self._protection_verifiee = etat.protection_verifiee
+        self._fusions_vues = etat.fusions_vues
+        self._question_protection = etat.question_protection
+        self._sans_protection = etat.sans_protection
+        for escalade_id, decision in etat.decisions.items():
+            self._decisions[escalade_id] = decision
+        self._refus_transmis = etat.dernier_refus
+        self._demandes_transmises = set(etat.demandes_transmises)
+
+    def _etat_a_transmettre(self) -> EtatProjet:
+        enfants = (self._recapitulatif, *self._escalades.values(), *self._handles.values())
+        question = self._question_protection
+        refus = self._dernier_refus
+        return EtatProjet(
+            plan=tuple(self._plan.values()),
+            vues=tuple(self._vues.values()),
+            sessions_en_vie=tuple(n for n, e in self._handles.items() if not e.done()),
+            parallelisme_max=self._parallelisme,
+            heure_recapitulatif=self._heure_recapitulatif,
+            sequence=self._sequence,
+            arret=self._arret,
+            arret_applique=self._arret_applique,
+            en_attente=tuple(sorted(self._en_attente)),
+            escalades_ouvertes=tuple(i for i, e in self._escalades.items() if not e.done()),
+            suspensives=tuple(sorted(self._suspensives)),
+            demandes=tuple(self._demandes),
+            engagements=dict(self._engagements),
+            a_mettre_en_attente=tuple(self._a_mettre_en_attente),
+            modifications=tuple(self._modifications),
+            niveaux_acceptes=tuple(self._niveaux_acceptes),
+            jalons_annonces=tuple(sorted(self._jalons_annonces)),
+            protection=self._protection,
+            protection_verifiee=self._protection_verifiee,
+            fusions_vues=self._fusions_vues,
+            question_protection=question,
+            sans_protection=self._sans_protection,
+            # Seule la réponse à la question encore posée sera relue.
+            decisions={question: self._decisions[question]}
+            if question is not None and question in self._decisions
+            else {},
+            dernier_refus=repr(refus) if refus is not None else self._refus_transmis,
+            demandes_transmises=tuple(sorted(self._demandes_transmises)),
+            enfants_clos=tuple(
+                sorted(e.id for e in enfants if e is not None and e.id in self._clos)
+            ),
+        )
+
+    async def _renouveler(self) -> None:
+        """Renouvelle l'historique si Temporal le suggère, entre deux tours.
+
+        Rien n'est lancé pendant ce temps : les créneaux ne s'accordent que dans `_tour`. Les
+        signaux reçus jusqu'au bout sont pris en compte : l'état est lu en dernier, sans attente
+        avant `continue_as_new`, et Temporal refuse la clôture si un signal vient d'arriver.
+        """
+        if not workflow.info().is_continue_as_new_suggested():
+            return
+        # Numéro de tour : même raison que pour la protection.
+        if not workflow.patched(f"{PATCH_RENOUVELLEMENT}-{self._tours}"):
+            return
+        self._detachables = True
+        for numero in sorted(self._a_ceder, key=cle_numero):
+            vue = self._vues[numero]
+            if vue.passe_en_cours or numero in self._en_attente:
+                continue
+            await self._remplacer_session(numero)
+        if self._a_ceder:
+            return  # une passe tourne encore : au tour suivant
+        await self._terminer_les_annonces()
+        recapitulatif = self._recapitulatif
+        assert recapitulatif is not None  # noqa: S101 (démarré à l'ouverture)
+        await detacher((recapitulatif, *self._escalades.values(), *self._handles.values()))
+        await workflow.wait_condition(workflow.all_handlers_finished)
+        workflow.continue_as_new(
+            dataclasses.replace(self._entree, modification=None, reprise=self._etat_a_transmettre())
+        )
+
+    async def _remplacer_session(self, numero: str) -> None:
+        """Session démarrée avant l'ADR 0025 : elle rend son état, une nouvelle exécution la
+        reprend sous le même identifiant."""
+        self._a_ceder.discard(numero)
+        handle = self._handles[numero]
+        if handle.done():
+            return
+        with contextlib.suppress(FailureError):  # terminée entre-temps
+            await handle.signal("ceder")
+        vue: VueSession = await handle
+        if vue.passation is None:
+            return
+        del self._handles[numero]
+        await self._demarrer_session(
+            dataclasses.replace(self._plan[numero], etat=vue.etat), vue.passation
+        )
+
+    async def _terminer_les_annonces(self) -> None:
+        with contextlib.suppress(TimeoutError):
+            await workflow.wait_condition(
+                lambda: all(a.done() for a, _ in self._annonces), timeout=ANNONCES_MAX
+            )
+        for annonce, numeros in self._annonces:
+            if not annonce.done():
+                annonce.cancel()
+                self._jalons_annonces -= numeros
+        await asyncio.gather(*(a for a, _ in self._annonces), return_exceptions=True)
+        self._annonces.clear()
+
+    def _poignee_recapitulatif(self, poignee: Any = None) -> Enfant:
+        return Enfant(self, id_recapitulatif(self._entree.projet_id), poignee, arret=("arreter",))
+
+    def _poignee_escalade(self, escalade_id: UUID, poignee: Any = None) -> Enfant:
+        return Enfant(
+            self,
+            id_escalade(self._entree.projet_id, escalade_id),
+            poignee,
+            arret=("annuler", MOTIF_ANNULATION_PARENT),
+        )
+
+    # --- Signaux et requêtes ---------------------------------------------------------
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -202,6 +390,7 @@ class ProjetWorkflow:
     @workflow.signal(name="interrupteur_arret")
     def interrupteur_arret(self, actif: bool) -> None:
         self._arret = actif
+        self._signaux_de_commande += 1
         self._change = True
 
     @workflow.signal(name="reglages_modifies")
@@ -209,13 +398,18 @@ class ProjetWorkflow:
         """Réglages changés dans l'interface : nouveau tour aussitôt (budgets relus en base),
         parallélisme appliqué, heure du récapitulatif transmise à son workflow."""
         self._parallelisme = reglages.parallelisme_max
+        self._signaux_de_commande += 1
         self._change = True
-        if reglages.heure_recapitulatif == self._heure_recapitulatif:
+        await self._regler_heure(reglages.heure_recapitulatif)
+
+    async def _regler_heure(self, heure: time) -> None:
+        if heure == self._heure_recapitulatif:
             return
-        self._heure_recapitulatif = reglages.heure_recapitulatif
-        # Pas encore démarré : il partira avec la nouvelle heure (`run`).
+        self._heure_recapitulatif = heure
+        # Pas encore démarré : il partira avec la nouvelle heure (`_ouvrir_projet`).
         if self._recapitulatif is not None and not self._recapitulatif.done():
-            await self._recapitulatif.signal("heure_recapitulatif", reglages.heure_recapitulatif)
+            with contextlib.suppress(FailureError):  # terminé entre-temps
+                await self._recapitulatif.signal("heure_recapitulatif", heure)
 
     @workflow.query(name="interrupteur")
     def interrupteur(self) -> bool:
@@ -272,6 +466,44 @@ class ProjetWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeProjet) -> BilanProjet:
+        if entree.reprise is None:
+            await self._ouvrir_projet(entree)
+        else:
+            self._detachables = True
+
+        while not all(v.etat in ETATS_FINAUX for v in self._vues.values()) or (self._modifications):
+            self._change = False
+            while self._demandes:
+                await self._ouvrir_escalade(self._demandes.pop(0))
+            if self._a_mettre_en_attente:
+                await self._bloquer_sessions()
+            while self._modifications:
+                await self._appliquer_modification(self._modifications.pop(0))
+            while self._niveaux_acceptes:
+                await self._transmettre_niveau(self._niveaux_acceptes.pop(0))
+            if not self._commandes_lues and (self._jalons_a_relire or self._jalon_a_verifier()):
+                await self._relire_jalons()
+            await self._proteger()
+            if not self._commandes_lues:
+                self._annoncer_jalons()
+            await self._renouveler()
+            # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
+            # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
+            refaire = await self._tour()
+            if self._commandes_lues:  # jalons à jour : ceux qui viennent d'être levés se taisent
+                self._annoncer_jalons()
+            self._change = refaire or (
+                self._change
+                # Numéro de tour : même raison que pour la protection.
+                and workflow.patched(f"{PATCH_SIGNAL_PENDANT_LE_TOUR}-{self._tours}")
+            )
+            # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(lambda: self._change, timeout=self._attente())
+
+        return await self._terminer()
+
+    async def _ouvrir_projet(self, entree: EntreeProjet) -> None:
         # Garde de lancement (`spec` § 2.3, phase 4 ; session 22) : sans plan approuvé, le
         # projet ne démarre aucune session (erreur non relançable de `plan_approuve`).
         await workflow.execute_activity(
@@ -290,60 +522,48 @@ class ProjetWorkflow:
         self._plan = {s.numero: s for s in plan}
         await self._journaliser("projet.demarre", {"sessions": sorted(self._plan)})
         heure_au_depart = self._heure_recapitulatif
-        recapitulatif = self._recapitulatif = await workflow.start_child_workflow(
-            RecapitulatifWorkflow.run,
-            EntreeRecapitulatif(
-                entree.projet_id,
-                entree.organisation_id,
-                dataclasses.replace(entree.reglages, heure_recapitulatif=self._heure_recapitulatif),
-            ),
-            id=id_recapitulatif(entree.projet_id),
-            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+        self._recapitulatif = self._poignee_recapitulatif(
+            await workflow.start_child_workflow(
+                RecapitulatifWorkflow.run,
+                EntreeRecapitulatif(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    dataclasses.replace(
+                        entree.reglages, heure_recapitulatif=self._heure_recapitulatif
+                    ),
+                ),
+                id=id_recapitulatif(entree.projet_id),
+                parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
+            )
         )
         if heure_au_depart != self._heure_recapitulatif:  # changée pendant le démarrage
-            await recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
+            await self._recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
+        self._detachables = workflow.patched(PATCH_ENFANTS)
         for session in plan:
             await self._demarrer_session(session)
         if entree.modification is not None:
             self._modifications.append(entree.modification)
 
-        while not all(v.etat in ETATS_FINAUX for v in self._vues.values()) or (self._modifications):
-            while self._demandes:
-                await self._ouvrir_escalade(self._demandes.pop(0))
-            if self._a_mettre_en_attente:
-                await self._bloquer_sessions()
-            while self._modifications:
-                await self._appliquer_modification(self._modifications.pop(0))
-            while self._niveaux_acceptes:
-                await self._transmettre_niveau(self._niveaux_acceptes.pop(0))
-            if self._jalons_a_relire or self._jalon_a_verifier():
-                await self._relire_jalons()
-            await self._proteger()
-            self._annoncer_jalons()
-            # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
-            # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
-            self._change = await self._tour()
-            # Tour de garde à l'expiration (`spec` § 2.4 : au moins toutes les 5 minutes).
-            with contextlib.suppress(TimeoutError):
-                await workflow.wait_condition(lambda: self._change, timeout=self._attente())
-
+    async def _terminer(self) -> BilanProjet:
+        recapitulatif, escalades = self._recapitulatif, list(self._escalades.values())
+        assert recapitulatif is not None  # noqa: S101 (démarré à l'ouverture)
         await asyncio.gather(*self._handles.values())
-        for annonce in self._annonces:
+        for annonce, _ in self._annonces:
             if not annonce.done():
                 annonce.cancel()
-        await asyncio.gather(*self._annonces, return_exceptions=True)
+        await asyncio.gather(*(a for a, _ in self._annonces), return_exceptions=True)
         # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
         # Les escalades d'abord : le dernier récapitulatif dit lesquelles sont devenues sans
         # objet avant d'avoir été annoncées (DP-7).
-        if self._escalades and workflow.patched(PATCH_RECAPITULATIF_EN_DERNIER):
-            for escalade in self._escalades:
+        if escalades and workflow.patched(PATCH_RECAPITULATIF_EN_DERNIER):
+            for escalade in escalades:
                 if not escalade.done():
                     escalade.cancel()
-            await asyncio.gather(*self._escalades, return_exceptions=True)
-        for enfant in (recapitulatif, *self._escalades):
+            await asyncio.gather(*escalades, return_exceptions=True)
+        for enfant in (recapitulatif, *escalades):
             if not enfant.done():
                 enfant.cancel()
-        await asyncio.gather(recapitulatif, *self._escalades, return_exceptions=True)
+        await asyncio.gather(recapitulatif, *escalades, return_exceptions=True)
         bilan = BilanProjet(
             etats={n: v.etat for n, v in sorted(self._vues.items())},
             nb_passes=sum(v.nb_passes for v in self._vues.values()),
@@ -454,20 +674,19 @@ class ProjetWorkflow:
             return
         self._jalons_annonces |= attendues
         entree = self._entree
-        self._annonces.append(
-            workflow.start_activity(
-                "annoncer_jalons",
-                AnnonceJalons(
-                    entree.projet_id,
-                    entree.organisation_id,
-                    tuple(sorted(attendues, key=cle_numero)),
-                    workflow.now(),
-                    entree.reglages.fuseau,
-                ),
-                start_to_close_timeout=COURTE,
-                retry_policy=RELANCES,
-            )
+        annonce = workflow.start_activity(
+            "annoncer_jalons",
+            AnnonceJalons(
+                entree.projet_id,
+                entree.organisation_id,
+                tuple(sorted(attendues, key=cle_numero)),
+                workflow.now(),
+                entree.reglages.fuseau,
+            ),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
         )
+        self._annonces.append((annonce, frozenset(attendues)))
 
     def _attente(self) -> timedelta:
         """Attente jusqu'au prochain tour : tour de garde, ou reprise d'un accès si elle vient
@@ -564,7 +783,10 @@ class ProjetWorkflow:
         réparation tout juste créée).
         """
         ci_main_verte = await self._main_verte()
+        signaux = self._signaux_de_commande
         budget = await self._lire_budget()
+        if budget.commandes is not None:
+            await self._appliquer(budget.commandes, a_jour=signaux == self._signaux_de_commande)
         self._reprise = budget.reprise
         if budget.mouvements and workflow.patched(PATCH_QUOTAS):
             for mouvement in budget.mouvements:
@@ -633,13 +855,47 @@ class ProjetWorkflow:
             await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
 
-    async def _demarrer_session(self, session: SessionPlanifiee) -> None:
+    async def _appliquer(self, commandes: CommandesPorteur, *, a_jour: bool) -> None:
+        """Applique ce que la base dit des demandes du porteur (RP-22).
+
+        `a_jour` est faux si un signal est arrivé pendant la lecture : elle a pu le précéder. Le
+        tour retient alors l'arrêt si l'une des deux sources le dit, et ce signal en provoque un
+        autre aussitôt."""
+        self._commandes_lues = True
+        self._jalons_a_relire = False
+        for numero, plan in self._plan.items():
+            leves = numero not in commandes.jalons_ouverts
+            if plan.jalons_leves != leves:
+                self._plan[numero] = dataclasses.replace(plan, jalons_leves=leves)
+        self._arret = commandes.arret or (not a_jour and self._arret)
+        if a_jour:
+            self._parallelisme = commandes.parallelisme_max
+            await self._regler_heure(commandes.heure_recapitulatif)
+        for demande in commandes.demandes:
+            handle = self._en_vie(demande.numero)
+            if handle is None or demande.evenement_id in self._demandes_transmises:
+                continue
+            self._demandes_transmises.add(demande.evenement_id)
+            with contextlib.suppress(FailureError):  # terminée entre-temps
+                await handle.signal(demande.signal, demande.auteur)
+        if self._arret_applique and not self._arret:
+            # Reprise : les fusions retenues repartent sans attendre leur relecture périodique.
+            for numero, vue in sorted(self._vues.items()):
+                if vue.etat is Etat.A_FUSIONNER and (handle := self._en_vie(numero)) is not None:
+                    with contextlib.suppress(FailureError):
+                        await handle.signal("ci_changee")
+        self._arret_applique = self._arret
+
+    async def _demarrer_session(
+        self, session: SessionPlanifiee, reprise: EtatSession | None = None
+    ) -> None:
         """Démarre le `SessionWorkflow` d'une session non finale (sans effet si déjà fait)."""
         entree = self._entree
         self._vues.setdefault(session.numero, VueSession(session.numero, session.etat, False))
         if session.etat in ETATS_FINAUX or session.numero in self._handles:
             return
-        self._handles[session.numero] = await workflow.start_child_workflow(
+        cible = id_session(entree.projet_id, session.numero)
+        poignee = await workflow.start_child_workflow(
             SessionWorkflow.run,
             EntreeSession(
                 projet_id=entree.projet_id,
@@ -654,11 +910,18 @@ class ProjetWorkflow:
                 etat=session.etat,
                 recapitulatif_workflow_id=id_recapitulatif(entree.projet_id),
                 zones=ZONES_REPARATION if est_reparation(session.numero) else session.fichiers,
+                reprise=reprise,
             ),
-            id=id_session(entree.projet_id, session.numero),
+            id=cible,
+            parent_close_policy=ParentClosePolicy.REQUEST_CANCEL
+            if self._detachables
+            else ParentClosePolicy.TERMINATE,
         )
+        self._handles[session.numero] = Enfant(self, cible, poignee)
+        if not self._detachables:
+            self._a_ceder.add(session.numero)
 
-    def _en_vie(self, numero: str) -> Any:
+    def _en_vie(self, numero: str) -> Enfant | None:
         """Poignée d'une session non finale qui tourne, sinon `None`."""
         vue, handle = self._vues.get(numero), self._handles.get(numero)
         if vue is None or handle is None or vue.etat in ETATS_FINAUX or handle.done():
@@ -810,7 +1073,7 @@ class ProjetWorkflow:
         """Sessions prêtes sans budget. Un refus identique au précédent (mêmes sessions, mêmes
         estimations, mêmes limites) n'est pas répété à chaque tour."""
         if not refusees:
-            self._dernier_refus = None
+            self._dernier_refus = self._refus_transmis = None
             return
         estimations = {
             n: self._decrire(e) for n in refusees if (e := self._estimation(n, budget)) is not None
@@ -821,12 +1084,12 @@ class ProjetWorkflow:
             tuple((e.cle, e.limite, e.arret, e.consomme) for e in budget.enveloppes),
         )
         if (
-            refus == self._dernier_refus
+            (refus == self._dernier_refus or repr(refus) == self._refus_transmis)
             and budget.refus_sans_repetition
             and workflow.patched(PATCH_REFUS)
         ):
             return
-        self._dernier_refus = refus
+        self._dernier_refus, self._refus_transmis = refus, None
         await self._journaliser(
             "budget.lancements_refuses",
             {"sessions": list(refusees), "estimations": estimations},
@@ -841,7 +1104,7 @@ class ProjetWorkflow:
             "source": estimation.source.value,
         }
 
-    async def _ouvrir_escalade(self, demande: DemandeEscalade) -> Any:
+    async def _ouvrir_escalade(self, demande: DemandeEscalade) -> UUID:
         entree = self._entree
         self._sequence += 1
         escalade_id = nouvel_id(self._sequence)
@@ -871,7 +1134,7 @@ class ProjetWorkflow:
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
-        self._escalades.append(handle)
+        self._escalades[escalade_id] = self._poignee_escalade(escalade_id, handle)
         if suspensive:
             self._suspensives.add(escalade_id)
         return escalade_id

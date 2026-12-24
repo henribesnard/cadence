@@ -16,8 +16,6 @@ ordre. Règles, de la plus forte à la plus faible :
 3. une réponse ne vaut que pour les alertes nommées par son escalade.
 """
 
-from __future__ import annotations
-
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass, field
 

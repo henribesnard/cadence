@@ -868,7 +868,16 @@ class ActivitesEscalade:
     @activity.defn(name="instant_recapitulatif")
     async def instant_recapitulatif(self, demande: DemandeInstantRecapitulatif) -> datetime:
         """Prochain récapitulatif, à l'heure locale du porteur (changements d'heure compris)."""
-        return prochain_recapitulatif(demande.maintenant, demande.heure, ZoneInfo(demande.fuseau))
+        heure = demande.heure
+        if demande.projet_id is not None:
+            async with self.fabrique() as bd:
+                heure = (
+                    await bd.scalar(
+                        select(Projet.heure_recapitulatif).where(Projet.id == demande.projet_id)
+                    )
+                    or heure
+                )
+        return prochain_recapitulatif(demande.maintenant, heure, ZoneInfo(demande.fuseau))
 
     @activity.defn(name="envoyer_recapitulatif")
     async def envoyer_recapitulatif(self, demande: DemandeRecapitulatif) -> int:

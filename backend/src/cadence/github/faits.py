@@ -127,11 +127,15 @@ class TagRefuse(RuntimeError):
     """GitHub refuse définitivement la création du tag ; rien n'a été posé."""
 
 
+MOTIF_PROJET_ARRETE = "projet_arrete"
+"""Fusion retenue par Cadence : le projet est en pause ou en arrêt d'urgence."""
+
+
 class FusionRefusee(RuntimeError):
-    """GitHub a refusé la fusion ; rien n'a été fusionné.
+    """La fusion n'a pas eu lieu ; rien n'a été fusionné.
 
     `motif` : `tete_modifiee` (un commit est arrivé après la vérification, HTTP 409),
-    `non_fusionnable` (conflit, checks obligatoires, HTTP 405) ou `pr_absente`.
+    `non_fusionnable` (conflit, checks obligatoires, HTTP 405), `pr_absente` ou `projet_arrete`.
     """
 
     def __init__(self, motif: str, detail: str = "") -> None:

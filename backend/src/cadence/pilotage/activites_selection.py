@@ -16,6 +16,7 @@ dite par `ChoixModele.attente` (`attente_acces`).
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -49,6 +50,7 @@ from cadence.domaine.selection import (
 )
 from cadence.persistance.modeles import Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
+from cadence.pilotage.commandes import projet_arrete
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
@@ -214,7 +216,10 @@ class ActivitesSelection:
             donnees.signalements,
             donnees.releves,
         )
-        return await self.prevoir(demande, donnees, liste)
+        choix = await self.prevoir(demande, donnees, liste)
+        async with self.fabrique() as bd:
+            arrete = await projet_arrete(bd, demande.projet_id)
+        return replace(choix, projet_arrete=True) if arrete else choix
 
     async def prevoir(
         self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]

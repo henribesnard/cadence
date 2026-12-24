@@ -14,6 +14,7 @@ from typing import Any
 
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatEssai, ResultatPasse
 from cadence.controles.modele import BilanControles
+from cadence.domaine.alertes import Alerte, RegistreAlertes
 from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
 from cadence.domaine.changement_specification import Differentiel
 from cadence.domaine.cloture import DefautConstate, EtatCloture, PointGuide, SessionLivree
@@ -25,10 +26,11 @@ from cadence.domaine.etats.modele import (
     Etat,
     TypePasse,
 )
+from cadence.domaine.etats.modele import Session as SessionDomaine
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
-from cadence.github.faits import EtatProtection, FaitsFusion, FaitsPasse
+from cadence.github.faits import EtatProtection, FaitsFusion, FaitsPasse, ProtectionDepot
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 ACTEUR_PORTEUR = "porteur"
@@ -122,21 +124,6 @@ class PlanModifie:
 
 
 @dataclass(frozen=True)
-class EntreeProjet:
-    projet_id: uuid.UUID
-    organisation_id: uuid.UUID
-    depot: str
-    adaptateur: str
-    """Source des agents, sans valeur par défaut : `CATALOGUE_ORGANISATION` en production,
-    `ADAPTATEUR_SIMULE` pour les essais et la démonstration (jamais par omission)."""
-    parallelisme_max: int = PARALLELISME_MAX_DEFAUT
-    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
-    reglages: Reglages = field(default_factory=Reglages)
-    modification: PlanModifie | None = None
-    """Plan différentiel approuvé alors que le pilotage ne tournait pas (session 23)."""
-
-
-@dataclass(frozen=True)
 class ReglagesModifies:
     """Signal `reglages_modifies` (écran Réglages, session 13) : appliqué au tour suivant,
     lancé aussitôt. Les budgets, eux, sont relus en base à chaque tour."""
@@ -161,53 +148,10 @@ class ContexteChoix:
 
 
 @dataclass(frozen=True)
-class VueSession:
-    """Ce qu'une session rapporte au projet après chaque événement traité."""
-
-    numero: str
-    etat: Etat
-    passe_en_cours: bool
-    nb_passes: int = 0
-    cout_eur: Decimal = Decimal(0)
-    prochaine_passe: TypePasse | None = None
-    """Type de la passe qu'un créneau lancerait (estimation avant lancement, § 3.9)."""
-    contexte_choix: ContexteChoix | None = None
-    """Ce que la sélection du modèle de cette passe doit savoir de la session (session 21) :
-    le projet en tire le modèle prévu, donc l'accès consommé et l'estimation."""
-    fichiers_autorises: tuple[str, ...] = ()
-    """Fichiers ajoutés au périmètre par le porteur (DP-12) : l'ordonnancement les compte dans
-    la zone occupée par la session."""
-
-
-@dataclass(frozen=True)
 class BilanProjet:
     etats: dict[str, Etat]
     nb_passes: int
     cout_eur: Decimal
-
-
-# --- Session --------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class EntreeSession:
-    projet_id: uuid.UUID
-    organisation_id: uuid.UUID
-    numero: str
-    nom: str
-    depot: str
-    adaptateur: str
-    """Source des agents, reçue de `EntreeProjet.adaptateur`."""
-    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
-    reglages: Reglages = field(default_factory=Reglages)
-    projet_workflow_id: str | None = None
-    """Workflow à prévenir (signal `session_changee`) après chaque événement traité."""
-    etat: Etat = Etat.PLANIFIEE
-    """État de départ (celui de la base au démarrage du projet)."""
-    recapitulatif_workflow_id: str | None = None
-    """Workflow du récapitulatif quotidien auquel confier les escalades non urgentes."""
-    zones: tuple[str, ...] = ()
-    """Zones de fichiers déclarées (`fichiers_declares`), pour le contrôle du périmètre."""
 
 
 @dataclass(frozen=True)
@@ -336,6 +280,8 @@ class DemandeInstantRecapitulatif:
     maintenant: datetime
     heure: time
     fuseau: str
+    projet_id: uuid.UUID | None = None
+    """L'heure réglée en base l'emporte sur `heure` : le signal qui la transmet peut se perdre."""
 
 
 @dataclass(frozen=True)
@@ -560,6 +506,146 @@ class IssuePasse:
 
 
 @dataclass(frozen=True)
+class EtatSession:
+    """Ce qu'une exécution de `SessionWorkflow` transmet à la suivante (ADR 0025).
+
+    Prise au repos seulement : aucune passe en cours, aucun événement en attente."""
+
+    session: SessionDomaine
+    sequence: int
+    nb_passes: int = 0
+    cout_eur: Decimal = Decimal(0)
+    commit_depart: str | None = None
+    pr_numero: int | None = None
+    sha_verifie: str | None = None
+    agents_ayant_touche: tuple[str, ...] = ()
+    agent_precedent: str | None = None
+    historique: tuple[TransitionAppliquee, ...] = ()
+    decisions: tuple[DecisionConsignee, ...] = ()
+    derniere_issue: IssuePasse | None = None
+    motifs_rejet: tuple[str, ...] = ()
+    risques: tuple[str, ...] = ()
+    niveau_inferieur: bool = False
+    fichiers_autorises: tuple[str, ...] = ()
+    a_autoriser: dict[uuid.UUID, tuple[str, ...]] = field(default_factory=dict)
+    escalades_ouvertes: tuple[uuid.UUID, ...] = ()
+    escalade_plan: uuid.UUID | None = None
+    escalade_niveau: uuid.UUID | None = None
+    alertes: RegistreAlertes[uuid.UUID] = field(default_factory=RegistreAlertes)
+    alertes_tues: tuple[Alerte, ...] = ()
+    motif_alerte: str | None = None
+    fusion_retenue: bool = False
+    laissee_bloquee: bool = False
+    attente_fusion: datetime | None = None
+    attente_signalee: bool = False
+    fusion_arretee: bool = False
+    rappel_fusion: bool = False
+    """Une relecture des conditions de fusion était programmée : elle l'est de nouveau."""
+    detache: bool = False
+    annulation_a_ignorer: bool = False
+
+
+# --- Session --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreeSession:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    numero: str
+    nom: str
+    depot: str
+    adaptateur: str
+    """Source des agents, reçue de `EntreeProjet.adaptateur`."""
+    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
+    reglages: Reglages = field(default_factory=Reglages)
+    projet_workflow_id: str | None = None
+    """Workflow à prévenir (signal `session_changee`) après chaque événement traité."""
+    etat: Etat = Etat.PLANIFIEE
+    """État de départ (celui de la base au démarrage du projet)."""
+    recapitulatif_workflow_id: str | None = None
+    """Workflow du récapitulatif quotidien auquel confier les escalades non urgentes."""
+    zones: tuple[str, ...] = ()
+    """Zones de fichiers déclarées (`fichiers_declares`), pour le contrôle du périmètre."""
+    reprise: EtatSession | None = None
+    """État repris de l'exécution précédente (`continue_as_new` ou passation, ADR 0025)."""
+
+
+@dataclass(frozen=True)
+class VueSession:
+    """Ce qu'une session rapporte au projet après chaque événement traité."""
+
+    numero: str
+    etat: Etat
+    passe_en_cours: bool
+    nb_passes: int = 0
+    cout_eur: Decimal = Decimal(0)
+    prochaine_passe: TypePasse | None = None
+    """Type de la passe qu'un créneau lancerait (estimation avant lancement, § 3.9)."""
+    contexte_choix: ContexteChoix | None = None
+    """Ce que la sélection du modèle de cette passe doit savoir de la session (session 21) :
+    le projet en tire le modèle prévu, donc l'accès consommé et l'estimation."""
+    fichiers_autorises: tuple[str, ...] = ()
+    """Fichiers ajoutés au périmètre par le porteur (DP-12) : l'ordonnancement les compte dans
+    la zone occupée par la session."""
+    passation: EtatSession | None = None
+    """Résultat d'une session qui cède la place à une nouvelle exécution d'elle-même, à la
+    demande du projet (signal `ceder`, ADR 0025) : l'état à lui redonner."""
+
+
+@dataclass(frozen=True)
+class EtatProjet:
+    """Ce qu'une exécution de `ProjetWorkflow` transmet à la suivante (ADR 0025).
+
+    Les sessions, escalades et le récapitulatif encore en vie continuent sans interruption :
+    seuls leurs identifiants passent d'une exécution à l'autre."""
+
+    plan: tuple[SessionPlanifiee, ...]
+    vues: tuple[VueSession, ...]
+    sessions_en_vie: tuple[str, ...]
+    parallelisme_max: int
+    heure_recapitulatif: time
+    sequence: int
+    arret: bool = False
+    arret_applique: bool = False
+    en_attente: tuple[str, ...] = ()
+    escalades_ouvertes: tuple[uuid.UUID, ...] = ()
+    suspensives: tuple[uuid.UUID, ...] = ()
+    demandes: tuple[DemandeEscalade, ...] = ()
+    engagements: dict[str, tuple[str | None, Decimal, str | None]] = field(default_factory=dict)
+    a_mettre_en_attente: tuple[str, ...] = ()
+    modifications: tuple[PlanModifie, ...] = ()
+    niveaux_acceptes: tuple[DecisionConsignee, ...] = ()
+    jalons_annonces: tuple[str, ...] = ()
+    protection: ProtectionDepot | None = None
+    protection_verifiee: ProtectionDepot | None = None
+    fusions_vues: int = 0
+    question_protection: uuid.UUID | None = None
+    sans_protection: bool = False
+    decisions: dict[uuid.UUID, DecisionConsignee] = field(default_factory=dict)
+    dernier_refus: str | None = None
+    demandes_transmises: tuple[uuid.UUID, ...] = ()
+    enfants_clos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class EntreeProjet:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    adaptateur: str
+    """Source des agents, sans valeur par défaut : `CATALOGUE_ORGANISATION` en production,
+    `ADAPTATEUR_SIMULE` pour les essais et la démonstration (jamais par omission)."""
+    parallelisme_max: int = PARALLELISME_MAX_DEFAUT
+    recettes_max: int = RECETTES_REFUSEES_MAX_DEFAUT
+    reglages: Reglages = field(default_factory=Reglages)
+    modification: PlanModifie | None = None
+    """Plan différentiel approuvé alors que le pilotage ne tournait pas (session 23)."""
+    reprise: EtatProjet | None = None
+    """État repris de l'exécution précédente (`continue_as_new`, ADR 0025)."""
+
+
+@dataclass(frozen=True)
 class DemandeControles:
     """Entrée de l'activité `controler_passe` (session 16)."""
 
@@ -749,6 +835,37 @@ class MouvementAcces:
 
 
 @dataclass(frozen=True)
+class DemandeSession:
+    """Abandon ou reprise d'une session, consigné au journal et resté sans effet."""
+
+    evenement_id: uuid.UUID
+    numero: str
+    signal: str
+    auteur: str
+
+
+@dataclass(frozen=True)
+class CommandesPorteur:
+    """Ce que le porteur a demandé, relu en base à chaque tour (RP-22, ADR 0025).
+
+    La base fait foi : un signal envoyé pendant une panne de Temporal est perdu."""
+
+    arret: bool
+    """Pause ou arrêt d'urgence."""
+    parallelisme_max: int
+    heure_recapitulatif: time
+    jalons_ouverts: tuple[str, ...] = ()
+    """Sessions dont un jalon n'est pas levé."""
+    demandes: tuple[DemandeSession, ...] = ()
+
+
+@dataclass(frozen=True)
+class RefProjet:
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class EtatBudget:
     """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
 
@@ -771,6 +888,8 @@ class EtatBudget:
     refus_sans_repetition: bool = False
     """`budget.lancements_refuses` : journalisé seulement s'il change (faux dans les
     historiques d'avant la correction n° 1 de la session 30)."""
+    commandes: CommandesPorteur | None = None
+    """Absentes des historiques antérieurs : le tour se rejoue alors sans elles."""
 
 
 @dataclass(frozen=True)
@@ -826,6 +945,8 @@ class DemandeFusion:
     sha: str | None
     titre: str
     depot: str = ""
+    projet_id: uuid.UUID | None = None
+    """Projet dont la pause ou l'arrêt d'urgence, relu en base, retient la fusion."""
 
 
 @dataclass(frozen=True)
@@ -1255,6 +1376,8 @@ class ChoixModele:
     escalade: TexteAucunCandidat | None = None
     attente: AttenteAcces | None = None
     """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
+    projet_arrete: bool = False
+    """Projet en pause ou en arrêt d'urgence, relu en base : aucune passe ne part."""
 
     def journal(self) -> dict[str, Any]:
         return {
@@ -1268,6 +1391,7 @@ class ChoixModele:
                 {"modele": e.modele, "motif": e.motif, "detail": e.detail} for e in self.ecartes
             ],
             "en_attente_budget": self.en_attente_budget,
+            **({"projet_arrete": True} if self.projet_arrete else {}),
         }
 
 
