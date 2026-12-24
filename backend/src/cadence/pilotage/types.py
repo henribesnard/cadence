@@ -28,7 +28,7 @@ from cadence.domaine.etats.modele import (
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
-from cadence.github.faits import FaitsFusion, FaitsPasse
+from cadence.github.faits import EtatProtection, FaitsFusion, FaitsPasse
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 ACTEUR_PORTEUR = "porteur"
@@ -380,6 +380,10 @@ class ConsignePlanification:
     sessions_en_cours: tuple[str, ...] = ()
     version: int = 1
     """Version du plan, dans le titre de sa PR."""
+    renvois: tuple[DecisionConsignee, ...] = ()
+    """Premier plan renvoyé par le porteur (RP-4) : `texte` est le motif, sans l'option."""
+    fichiers_du_porteur: tuple[str, ...] = ()
+    """Fichiers que le porteur a modifiés lui-même dans la PR, à ne pas perdre."""
 
 
 @dataclass(frozen=True)
@@ -775,6 +779,17 @@ class LecturePlan:
     organisation_id: uuid.UUID
 
 
+@dataclass(frozen=True)
+class AnnonceJalons:
+    """Entrée de `annoncer_jalons` : jalons à lever pour que ces sessions démarrent (RP-19)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    sessions: tuple[str, ...]
+    maintenant: datetime
+    fuseau: str
+
+
 # --- Activités du dépôt ---------------------------------------------------------------
 
 
@@ -886,6 +901,15 @@ class LecturePlanBranche:
     branche: str
     evenement_id: uuid.UUID
     horodatage: datetime
+
+
+@dataclass(frozen=True)
+class ModificationsPlan:
+    """Entrée de `fichiers_modifies_du_plan` : ce qui a changé sur la branche depuis un commit."""
+
+    depot: str
+    branche: str
+    depuis: str
 
 
 @dataclass(frozen=True)
@@ -1114,6 +1138,7 @@ __all__ = [
     "ADAPTATEUR_SIMULE",
     "CATALOGUE_ORGANISATION",
     "AlerteBudget",
+    "AnnonceJalons",
     "AnnulationEscalade",
     "BilanProjet",
     "CloturePasse",
@@ -1271,3 +1296,35 @@ class ClotureEssai:
     cout_id: uuid.UUID
     evenement_id: uuid.UUID
     quota_evenement_id: uuid.UUID
+
+
+# --- Protection du dépôt et accès des GitHub Apps (recette sur le poste, RP-3 et RP-1) ------
+
+
+@dataclass(frozen=True)
+class DemandeProtection:
+    """Mise en protection du dépôt d'un projet, puis relecture de son effet."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class EntreeProtection:
+    """Vérification demandée par le porteur (`ProtectionWorkflow`)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+
+
+EVENEMENT_PROTEGE = "depot.protege"
+EVENEMENT_NON_PROTEGE = "depot.protection_incomplete"
+"""Dernier résultat connu : c'est lui que l'interface affiche."""
+
+
+def evenement_de_protection(etat: EtatProtection) -> str:
+    return EVENEMENT_PROTEGE if etat is EtatProtection.PROTEGEE else EVENEMENT_NON_PROTEGE

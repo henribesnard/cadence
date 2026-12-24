@@ -8,9 +8,9 @@ module ne fait que traduire les réponses de l'API REST en faits pour le pilotag
 Deux identités séparées (`IdentiteApp`) :
 
 - **Orchestrateur** : lit tout, fusionne, écrit sur `main` (journal, décisions), pose les
-  labels, commente, crée les rulesets ; c'est la seule identité autorisée sur `main`.
-- **Agents** : pousse sur les branches `session/*`, ouvre les PR. Cadence ne l'utilise que
-  pour fournir au runner un jeton d'installation limité au dépôt du projet
+  labels, commente, crée les rulesets (`protection`) ; c'est la seule App autorisée sur `main`.
+- **Agents** : pousse sur les branches `session/*` et `plan/*`, ouvre les PR. Cadence ne
+  l'utilise que pour fournir au runner un jeton d'installation limité au dépôt du projet
   (`jeton_installation`).
 
 Le cache HTTP de githubkit est **désactivé** : une vérification avant fusion doit lire l'état
@@ -29,7 +29,7 @@ import httpx
 from githubkit import GitHub
 from githubkit.auth import AppAuthStrategy
 from githubkit.cache import MemCacheStrategy
-from githubkit.exception import RequestFailed
+from githubkit.exception import RequestError, RequestFailed
 
 from cadence.adaptateurs.compte_rendu import CompteRenduAgent, CompteRenduInvalide, extraire
 from cadence.adaptateurs.interface import AccesDepotRefuse
@@ -40,12 +40,15 @@ from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT, est_manifeste
 from cadence.domaine.etats.gardes import est_rapport_de
 from cadence.github.commandes import marque_escalade
 from cadence.github.faits import (
+    AccesApp,
+    EtatAcces,
     EtatCI,
     FaitsFusion,
     FaitsPasse,
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    ProtectionDepot,
     PrRefusee,
     TagRefuse,
 )
@@ -55,6 +58,16 @@ from cadence.github.non_verifies import (
     lire_commentaire,
     marque_non_verifies,
     rendre_commentaire,
+)
+from cadence.github.protection import (
+    BRANCHES_TEMOINS,
+    CONTRAINTES_CLASSIQUES,
+    RulesetLu,
+    bilan_de_protection,
+    ecarts,
+    protection_sans_acces,
+    refus_de_protection,
+    rulesets,
 )
 
 Json = dict[str, Any]
@@ -77,6 +90,8 @@ DELAI_DEMARRAGE_CI = timedelta(minutes=10)
 """Un commit de `main` plus récent, sans aucun contrôle, attend encore sa CI."""
 COMMITS_MAIN_LUS = 10
 """Commits de `main` remontés au plus pour trouver celui dont la CI (ou l'artefact) fait foi."""
+PR_LUES_POUR_LES_CHECKS = 5
+"""PR fusionnées remontées au plus pour trouver les noms réels des checks de la CI."""
 STATUTS_ECRITURE_REFUSEE = frozenset({403, 404, 410, 422})
 """Refus de GitHub à l'écriture d'un commentaire qu'une relance ne changera pas."""
 _FICHIERS_DE_SUIVI = re.compile(r"^(ROADMAP\.md|(decisions|rapports|livraisons)/.+\.md)$")
@@ -121,37 +136,86 @@ def creer_client(
     )
 
 
-STATUTS_ACCES_PERMANENT = frozenset({401, 404, 422})
+STATUTS_ACCES_PERMANENT = frozenset({401, 403, 404, 422})
 """Réponses de GitHub à la demande d'un jeton d'installation qui ne changeront pas sans une
 action du porteur : clé ou identifiant de l'App invalide (401), installation introuvable
-(404), dépôt hors de l'installation (422, constaté au pilote réel). Les autres erreurs
-(5xx, limite de débit, déjà relancées par githubkit) restent passagères."""
+(404), dépôt hors de l'installation (422, constaté au pilote réel), installation suspendue
+(403). Les autres erreurs (5xx, limite de débit, déjà relancées par githubkit) restent
+passagères."""
+
+APP_ORCHESTRATEUR = "Orchestrateur"
+APP_AGENTS = "Agents"
+_VARIABLES = {APP_ORCHESTRATEUR: "CADENCE_GITHUB_ORCH", APP_AGENTS: "CADENCE_GITHUB_AGENTS"}
+HORS_INSTALLATION = 422
+
+
+def cause_et_action(depot: str, statut: int, app: str) -> tuple[str, str]:
+    """Pourquoi l'App n'atteint pas le dépôt, et ce que le porteur doit faire (sans secret)."""
+    variables = _VARIABLES[app]
+    if statut == HORS_INSTALLATION:
+        return (
+            f"le dépôt {depot} n'est pas dans l'installation de l'App « {app} »",
+            f"ajoutez ce dépôt à l'installation de l'App « {app} » (GitHub, Settings > "
+            "Applications > Installed GitHub Apps > Configure > Repository access)",
+        )
+    if statut == 404:
+        return (
+            f"l'installation de l'App « {app} » est introuvable",
+            f"réinstallez l'App « {app} » sur le dépôt du projet et vérifiez "
+            f"{variables}_INSTALLATION_ID",
+        )
+    if statut == 403:
+        return (
+            f"l'installation de l'App « {app} » est suspendue ou refusée",
+            f"réactivez l'installation de l'App « {app} » (GitHub, Settings > Applications > "
+            "Installed GitHub Apps > Configure)",
+        )
+    return (
+        f"GitHub refuse l'authentification de l'App « {app} »",
+        f"vérifiez l'identifiant et la clé privée de l'App « {app} » "
+        f"({variables}_APP_ID, {variables}_PRIVATE_KEY)",
+    )
 
 
 def message_acces_refuse(depot: str, statut: int) -> str:
     """Motif d'échec de la passe : la cause, puis l'action du porteur (sans secret)."""
-    if statut == 422:
-        cause = f"le dépôt {depot} n'est pas dans l'installation de l'App « Agents »"
-        action = (
-            "ajoutez ce dépôt à l'installation de l'App « Agents » (GitHub, Settings > "
-            "Applications > Installed GitHub Apps > Configure > Repository access)"
-        )
-    elif statut == 404:
-        cause = "l'installation de l'App « Agents » est introuvable"
-        action = (
-            "réinstallez l'App « Agents » sur le dépôt du projet et vérifiez "
-            "CADENCE_GITHUB_AGENTS_INSTALLATION_ID"
-        )
-    else:
-        cause = "GitHub refuse l'authentification de l'App « Agents »"
-        action = (
-            "vérifiez l'identifiant et la clé privée de l'App « Agents » "
-            "(CADENCE_GITHUB_AGENTS_APP_ID, CADENCE_GITHUB_AGENTS_PRIVATE_KEY)"
-        )
+    cause, action = cause_et_action(depot, statut, APP_AGENTS)
     return (
         f"accès au dépôt refusé (GitHub {statut}) : {cause}. Action du porteur : {action}, "
         "puis relancez la passe."
     )
+
+
+def _refus_d_acces(erreur: RequestFailed) -> int | None:
+    """Statut du refus permanent d'un jeton d'installation ; `None` si l'erreur est passagère."""
+    reponse = erreur.response
+    limite = reponse.headers.get("x-ratelimit-remaining") == "0"
+    if reponse.status_code not in STATUTS_ACCES_PERMANENT or limite:
+        return None
+    return None if "retry-after" in reponse.headers else reponse.status_code
+
+
+async def _demander_jeton(
+    identite: IdentiteApp,
+    depot: str,
+    base_url: str | None,
+    transport: httpx.AsyncBaseTransport | None,
+    *,
+    relances: bool = True,
+) -> Any:
+    _, nom = depot.split("/", 1)
+    app = GitHub(
+        AppAuthStrategy(str(identite.app_id), identite.cle_privee),
+        base_url=base_url,
+        async_transport=transport,
+        http_cache=False,
+        cache_strategy=MemCacheStrategy(),
+        auto_retry=relances,
+    )
+    reponse = await app.rest.apps.async_create_installation_access_token(
+        identite.installation_id, data={"repositories": [nom]}
+    )
+    return reponse.parsed_data
 
 
 async def jeton_installation(
@@ -166,25 +230,46 @@ async def jeton_installation(
     Le runner en demande un nouveau avant l'expiration (`spec` § 3.6) ; Cadence ne le garde
     pas et ne le journalise jamais.
     """
-    _, nom = depot.split("/", 1)
-    app = GitHub(
-        AppAuthStrategy(str(identite.app_id), identite.cle_privee),
-        base_url=base_url,
-        async_transport=transport,
-        http_cache=False,
-        cache_strategy=MemCacheStrategy(),
-    )
     try:
-        reponse = await app.rest.apps.async_create_installation_access_token(
-            identite.installation_id, data={"repositories": [nom]}
-        )
+        donnees = await _demander_jeton(identite, depot, base_url, transport)
     except RequestFailed as erreur:
-        statut = erreur.response.status_code
-        if statut not in STATUTS_ACCES_PERMANENT:
+        statut = _refus_d_acces(erreur)
+        if statut is None:
             raise  # 5xx, limite de débit : passager, Temporal relance l'activité
         raise AccesDepotRefuse(message_acces_refuse(depot, statut)) from None
-    donnees = reponse.parsed_data
     return donnees.token, datetime.fromisoformat(donnees.expires_at.replace("Z", "+00:00"))
+
+
+async def verifier_app(
+    identite: IdentiteApp,
+    depot: str,
+    app: str,
+    *,
+    base_url: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AccesApp:
+    """L'App atteint-elle vraiment le dépôt (RP-1) ? GitHub ne donne un jeton limité au dépôt
+    que s'il est dans l'installation.
+
+    La demande ne porte que le **nom** du dépôt : le propriétaire se vérifie dans la réponse,
+    sinon un homonyme d'un autre compte passerait. Une panne n'est jamais un refus.
+    """
+    try:
+        # Sans relance : le porteur attend devant l'écran, et relance lui-même.
+        donnees = await _demander_jeton(identite, depot, base_url, transport, relances=False)
+    except RequestFailed as erreur:
+        statut = _refus_d_acces(erreur)
+        if statut is None:
+            return AccesApp(app, EtatAcces.PANNE, f"GitHub {erreur.response.status_code}")
+    except RequestError as erreur:  # réseau, délai dépassé
+        return AccesApp(app, EtatAcces.PANNE, type(erreur).__name__)
+    else:
+        accordes = {str(d.full_name).lower() for d in donnees.repositories or []}
+        if depot.lower() in accordes:
+            return AccesApp(app, EtatAcces.ACCESSIBLE)
+        statut = HORS_INSTALLATION
+    cause, action = cause_et_action(depot, statut, app)
+    return AccesApp(app, EtatAcces.REFUSE, cause, action)
 
 
 def ci_verte(check_runs: list[Json], statut_combine: Json) -> bool:
@@ -288,6 +373,13 @@ def _refus_definitif(erreur: RequestFailed) -> bool:
     return not limite and "retry-after" not in reponse.headers
 
 
+def _message_github(erreur: RequestFailed) -> str:
+    try:
+        return str(erreur.response.json().get("message", ""))
+    except (ValueError, AttributeError):
+        return ""
+
+
 class DepotGitHub:
     """Le dépôt d'un projet sur GitHub, vu par l'Orchestrateur (implémente `Depot`)."""
 
@@ -300,6 +392,8 @@ class DepotGitHub:
         login_agents: str,
         branche_principale: str = "main",
         artefact_junit: str = ARTEFACT_JUNIT,
+        app_orchestrateur_id: int | None = None,
+        app_agents_id: int | None = None,
     ) -> None:
         self.depot = depot
         self.artefact_junit = artefact_junit
@@ -308,6 +402,8 @@ class DepotGitHub:
         self.login_orchestrateur = login_orchestrateur
         self.login_agents = login_agents
         self.principale = branche_principale
+        self.app_orchestrateur_id = app_orchestrateur_id
+        self.app_agents_id = app_agents_id
 
     # --- Outils ------------------------------------------------------------------------
 
@@ -441,6 +537,15 @@ class DepotGitHub:
             nb_tests_apres=0,
             non_verifies_pr=non_verifies_du_corps(pr.get("body") if pr else None),
         )
+
+    async def fichiers_modifies(self, branche: str, depuis: str) -> tuple[str, ...]:
+        try:
+            comparaison = await self._comparer(depuis, branche)
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise
+            comparaison = await self._comparer(self.principale, branche)
+        return tuple(sorted({f["filename"] for f in comparaison.get("files", [])}))
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
         pr = await self._pr(branche, etat="open")
@@ -922,20 +1027,123 @@ class DepotGitHub:
         )
         return int(issue["number"])
 
-    # --- Rulesets ------------------------------------------------------------------------
+    # --- Protection (rulesets) ------------------------------------------------------------
 
     async def creer_rulesets(self, app_orchestrateur_id: int, checks: list[str]) -> list[str]:
-        """Crée les rulesets de l'initialisation d'un projet (idempotent par nom).
+        """Crée les rulesets absents (idempotent par nom) ; renvoie les noms créés.
 
-        Renvoie les noms créés. Voir `rulesets` pour le contenu.
+        Un ruleset du même nom n'est jamais modifié : le porteur a pu l'ajuster.
         """
-        existants = {str(r["name"]) for r in await self._pages("/rulesets")}
+        existants = await self._noms_rulesets()
         crees: list[str] = []
         for regle in rulesets(app_orchestrateur_id, checks):
-            if regle["name"] not in existants:
+            nom = str(regle["name"])
+            if nom in existants:
+                continue
+            try:
                 await self._requete("POST", "/rulesets", json=regle)
-                crees.append(str(regle["name"]))
+            except RequestFailed as erreur:
+                # Créé entre-temps par un autre appel : le nom est unique sur le dépôt.
+                if erreur.response.status_code != 422 or nom not in await self._noms_rulesets():
+                    raise
+                continue
+            crees.append(nom)
         return crees
+
+    async def _noms_rulesets(self) -> set[str]:
+        lus = await self._pages("/rulesets", {"includes_parents": "false"})
+        return {str(r["name"]) for r in lus}
+
+    async def proteger(self) -> ProtectionDepot:
+        if self.app_orchestrateur_id is None:
+            raise RuntimeError("identifiant de l'App « Orchestrateur » inconnu")
+        try:
+            checks = await self._checks_observes()
+            creees = await self.creer_rulesets(self.app_orchestrateur_id, list(checks))
+            points = await self._ecarts_de_protection()
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise  # panne ou limite de débit : Temporal relance
+            return refus_de_protection(erreur.response.status_code, _message_github(erreur))
+        except RequestError as erreur:
+            # Jeton de l'App refusé : githubkit enveloppe le refus de sa propre demande.
+            origine = erreur.exc
+            statut = _refus_d_acces(origine) if isinstance(origine, RequestFailed) else None
+            if statut is None:
+                raise
+            return protection_sans_acces(*cause_et_action(self.depot, statut, APP_ORCHESTRATEUR))
+        return bilan_de_protection(points, tuple(creees), checks)
+
+    async def _checks_observes(self) -> tuple[str, ...]:
+        """Checks réussis de la dernière PR fusionnée qui en a : jamais un nom supposé."""
+        prs = await self._requete(
+            "GET",
+            "/pulls",
+            params={
+                "state": "closed",
+                "base": self.principale,
+                "sort": "updated",
+                "direction": "desc",
+                "per_page": 20,
+            },
+        )
+        fusionnees = [p for p in cast(list[Json], prs) if p.get("merged_at")]
+        for pr in fusionnees[:PR_LUES_POUR_LES_CHECKS]:
+            checks = await self._pages(f"/commits/{pr['head']['sha']}/check-runs")
+            noms = {str(c["name"]) for c in checks if c.get("conclusion") == "success"}
+            if noms:
+                return tuple(sorted(noms))
+        return ()
+
+    async def _ecarts_de_protection(self) -> tuple[str, ...]:
+        """Relit les règles **actives** de chaque sorte de branche et les compare à l'attendu."""
+        details: dict[int, RulesetLu] = {}
+        lues: dict[str, list[tuple[str, RulesetLu]]] = {}
+        for branche in (self.principale, *BRANCHES_TEMOINS):
+            regles = await self._pages(f"/rules/branches/{branche}")
+            lues[branche] = []
+            for regle in regles:
+                id_ = int(regle["ruleset_id"])
+                if id_ not in details:
+                    details[id_] = await self._ruleset(id_, str(regle.get("ruleset_source", "")))
+                lues[branche].append((str(regle["type"]), details[id_]))
+        points = ecarts(lues, self.principale, self.app_orchestrateur_id, self.app_agents_id)
+        if await self._protection_classique():
+            points = (
+                *points,
+                f"une ancienne « branch protection rule » s'applique à « {self.principale} » : "
+                "elle peut empêcher Cadence d'y écrire (Settings > Branches)",
+            )
+        return points
+
+    async def _ruleset(self, id_: int, source: str) -> RulesetLu:
+        """Nom et contournements d'un ruleset ; ceux d'une organisation peuvent être illisibles."""
+        try:
+            lu = cast(Json, await self._requete("GET", f"/rulesets/{id_}"))
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise
+            return RulesetLu(source or str(id_), None)
+        acteurs = lu.get("bypass_actors")
+        return RulesetLu(
+            str(lu["name"]),
+            frozenset(
+                int(a["actor_id"])
+                for a in acteurs
+                if a.get("actor_type") == "Integration" and a.get("bypass_mode") != "pull_request"
+            )
+            if acteurs is not None
+            else None,
+        )
+
+    async def _protection_classique(self) -> bool:
+        try:
+            lue = cast(Json, await self._requete("GET", f"/branches/{self.principale}/protection"))
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise
+            return False  # 404 : aucune
+        return any(lue.get(c) is not None for c in CONTRAINTES_CLASSIQUES)
 
     # --- Réconciliation -----------------------------------------------------------------
 
@@ -949,66 +1157,3 @@ class DepotGitHub:
             sha = str(pr["head"]["sha"])
             etats[branche] = f"{sha}:{pr.get('draft')}:{(await self._ci(sha)).verte}"
         return etats
-
-
-def rulesets(app_orchestrateur_id: int, checks: list[str]) -> list[Json]:
-    """Rulesets créés à l'initialisation d'un projet (`spec` § 3.6).
-
-    1. `main` : ni suppression, ni poussée forcée, historique linéaire, checks obligatoires,
-       mises à jour (poussées et fusions) **réservées** à l'App Orchestrateur, seule à figurer
-       dans la liste de contournement.
-    2. `session/*` : ni suppression ni poussée forcée (pas de réécriture d'historique) ;
-       l'App Agents y pousse.
-    3. Toute autre branche : création, mise à jour et suppression réservées à l'App
-       Orchestrateur. Un agent ne peut donc écrire que sur `session/*`.
-    """
-    orchestrateur = [
-        {"actor_id": app_orchestrateur_id, "actor_type": "Integration", "bypass_mode": "always"}
-    ]
-    regles_main: list[Json] = [
-        {"type": "deletion"},
-        {"type": "non_fast_forward"},
-        {"type": "required_linear_history"},
-        {"type": "update"},
-    ]
-    if checks:
-        regles_main.append(
-            {
-                "type": "required_status_checks",
-                "parameters": {
-                    "required_status_checks": [{"context": c} for c in checks],
-                    "strict_required_status_checks_policy": False,
-                },
-            }
-        )
-    return [
-        {
-            "name": "cadence-main",
-            "target": "branch",
-            "enforcement": "active",
-            "bypass_actors": orchestrateur,
-            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-            "rules": regles_main,
-        },
-        {
-            "name": "cadence-sessions",
-            "target": "branch",
-            "enforcement": "active",
-            "bypass_actors": orchestrateur,
-            "conditions": {"ref_name": {"include": ["refs/heads/session/**"], "exclude": []}},
-            "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
-        },
-        {
-            "name": "cadence-autres-branches",
-            "target": "branch",
-            "enforcement": "active",
-            "bypass_actors": orchestrateur,
-            "conditions": {
-                "ref_name": {
-                    "include": ["~ALL"],
-                    "exclude": ["~DEFAULT_BRANCH", "refs/heads/session/**"],
-                }
-            },
-            "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}],
-        },
-    ]

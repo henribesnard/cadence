@@ -7,14 +7,21 @@ des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 """
 
 import uuid
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 
-from temporalio.client import Client, WorkflowExecutionStatus, WorkflowUpdateFailedError
-from temporalio.common import WorkflowIDReusePolicy
-from temporalio.exceptions import WorkflowAlreadyStartedError
+from temporalio.client import (
+    Client,
+    WorkflowExecutionStatus,
+    WorkflowFailureError,
+    WorkflowUpdateFailedError,
+)
+from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
+from temporalio.exceptions import ActivityError, WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
+from cadence.github.faits import AccesApp, EtatAcces
 from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.essai_acces import DUREE_MAX_ESSAI, EssaiAccesWorkflow
@@ -25,11 +32,18 @@ from cadence.pilotage.planification import (
     approuver_plan,
 )
 from cadence.pilotage.projet import ProjetWorkflow
+from cadence.pilotage.protection import (
+    DUREE_MAX_CONTROLE,
+    AccesDepotWorkflow,
+    ProtectionWorkflow,
+)
 from cadence.pilotage.regles import (
+    id_acces_depot,
     id_cloture,
     id_essai_acces,
     id_planification,
     id_projet,
+    id_protection,
     id_session,
 )
 from cadence.pilotage.types import (
@@ -39,12 +53,21 @@ from cadence.pilotage.types import (
     EntreeEssaiAcces,
     EntreePlanification,
     EntreeProjet,
+    EntreeProtection,
     PlanApprouveResultat,
     ReponseEscalade,
 )
 
 SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 """Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
+
+
+DELAI_SIGNAL = timedelta(seconds=10)
+"""Relances du SDK comprises : au-delà, Temporal est tenu pour injoignable."""
+
+
+class PilotageInjoignable(Exception):
+    """Temporal ne répond pas : le signal n'est pas parti, ou son envoi n'est pas confirmé."""
 
 
 class EtatEssai(StrEnum):
@@ -60,7 +83,8 @@ class EtatEssai(StrEnum):
 class Pilote(Protocol):
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
         """Envoie un signal au `ProjetWorkflow` (et à la livraison en cours, pour
-        `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu."""
+        `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu. Lève `PilotageInjoignable` si
+        Temporal ne répond pas."""
         ...
 
     async def signaler_session(
@@ -99,6 +123,15 @@ class Pilote(Protocol):
         """Où en est le dernier essai de cet accès."""
         ...
 
+    async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
+        """Accès des deux Apps à ce dépôt, constaté par le worker (RP-1) ; vide en
+        démonstration sans GitHub, `None` si le worker ne répond pas."""
+        ...
+
+    async def verifier_protection(self, entree: EntreeProtection) -> bool:
+        """Protège le dépôt puis relit l'effet (RP-3) ; `False` si c'est déjà en cours."""
+        ...
+
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
         """Démarre `PlanificationWorkflow` (session 22) ; `False` s'il tourne déjà."""
         ...
@@ -122,11 +155,11 @@ class PiloteTemporal:
     async def _signaler(self, workflow_id: str, signal: str, arguments: tuple[Any, ...]) -> bool:
         handle = self.client.get_workflow_handle(workflow_id)
         try:
-            await handle.signal(signal, *arguments)
+            await handle.signal(signal, args=arguments, rpc_timeout=DELAI_SIGNAL)
         except RPCError as erreur:
             if erreur.status is RPCStatusCode.NOT_FOUND:
                 return False
-            raise
+            raise PilotageInjoignable("Temporal ne répond pas") from erreur
         return True
 
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
@@ -214,6 +247,36 @@ class PiloteTemporal:
         if description.status is WorkflowExecutionStatus.COMPLETED:
             return EtatEssai.TERMINE
         return EtatEssai.SANS_REPONSE
+
+    async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
+        try:
+            lus = await self.client.execute_workflow(
+                AccesDepotWorkflow.run,
+                depot,
+                id=id_acces_depot(depot),
+                task_queue=self.file_de_taches,
+                id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                execution_timeout=DUREE_MAX_CONTROLE,
+            )
+        except WorkflowFailureError as echec:
+            if isinstance(echec.cause, ActivityError):
+                # Le worker a essayé : GitHub n'a pas répondu dans le délai.
+                return (AccesApp("Orchestrateur", EtatAcces.PANNE, "délai dépassé"),)
+            return None
+        return tuple(lus)
+
+    async def verifier_protection(self, entree: EntreeProtection) -> bool:
+        try:
+            await self.client.start_workflow(
+                ProtectionWorkflow.run,
+                entree,
+                id=id_protection(entree.projet_id),
+                task_queue=self.file_de_taches,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            )
+        except WorkflowAlreadyStartedError:
+            return False
+        return True
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
         try:

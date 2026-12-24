@@ -93,6 +93,8 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 4. Relancer l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin des variables `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
 5. Relire l'état, puis reprendre le projet.
 
+**Lot 1 de la recette sur le poste.** À appliquer **après la livraison v1** du projet d'essai. Aucune migration, aucune variable nouvelle, aucune image à reconstruire. Avant de relancer le worker, vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4). Au premier tour du pilotage, Cadence protège `main` : **dès lors, plus de poussée directe sur `main`**, passer par une PR. Contrôler le résultat dans Réglages → « Protection de main ». Un projet dont le pilotage est terminé n'est pas rattrapé tout seul : y cliquer sur « Vérifier de nouveau ». Une question d'approbation de plan ouverte avant la mise à jour garde ses deux options : répondre « Laisser le plan en attente » la rouvre avec l'option de renvoi. Un jalon humain déjà attendu est annoncé au premier tour et se lève dans « Ce qui vous attend » ou sur le Plan.
+
 | Étape | Résultat attendu |
 | --- | --- |
 | Réglages, « Tester la clé » d'une clé d'API | « Valide » |
@@ -103,6 +105,9 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 | Pas de réponse | Relances à 24 h et 72 h après l'ouverture, puis la question reste ouverte |
 | Vérification finale | **Refusée** seulement si un critère d'acceptation marqué bloquant échoue ou si un défaut est classé bloquant. Des défauts « majeurs » ou « mineurs » donnent « Validée avec réserves », et rejoignent les retours à envoyer. Ne pas prévoir l'issue d'après les défauts déjà connus |
 | Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
+| Jalon humain attendu | Un seul courriel (ou le canal choisi pour « Jalon humain »), sans relance ; carte dans « Ce qui vous attend » jusqu'à ce qu'il soit levé. La session part alors seule. Si Temporal est arrêté à ce moment-là, l'écran le dit : le jalon est levé, et le projet repart au plus tard cinq minutes après le retour de Temporal, sans rien refaire |
+| Réglages, « Protection de main » | « `main` est protégée », avec la date de relecture. Sinon, la cause et l'action à faire |
+| Premier plan proposé | « Demander une révision » : motif obligatoire, nouvelle proposition dans la même PR |
 | Session bloquée par un fichier hors de son périmètre | « Autoriser ces fichiers pour cette session » : Cadence élargit et relance. Ne rien corriger soi-même sur `main` |
 
 ## Quotas et consommation par accès (session 30)
@@ -197,12 +202,12 @@ cd ../backend && PYTHONPATH=tests uv run python -m aides.serveur_e2e escalade 03
 
 Le projet jouet « Carnet de notes » (`backend/tests/bout_en_bout/projet_jouet/` : spécification de cinq exigences et plan attendu) est mené de bout en bout sur la pile réelle : PostgreSQL et Temporal de développement, worker de pilotage composé comme en production (`activites_du_pilotage`, contrôles après passe avec gitleaks et osv-scanner), API HTTP réelle branchée par `PiloteTemporal`, courriels vers Mailpit. Seuls les agents (agent `simule`, choisi explicitement par `PiloteBoutEnBout` : l'API, elle, transmet toujours le catalogue de l'organisation) et GitHub (faux dépôt `FauxDepot`, celui du worker en simulation) sont remplacés ; les durées du pilotage sont raccourcies pour le temps réel (`REGLAGES_BOUT_EN_BOUT`). Les actions du porteur passent par l'API : création du projet, spécification, planification, approbation du plan, réponse aux escalades, réglages.
 
-Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe, livraison (`test_cloture.py` : tag, retours, itération, nouveau tag, clôture), parcours complet sans rien faire hors de Cadence (`test_essai_livraison.py` : plan sans PR, session élargie, courriels relus dans Mailpit). Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface, puis mène la livraison jusqu'à la clôture.
+Scénarios (`backend/tests/bout_en_bout/`) : succès (chaque passe passe aussi par le vrai runner et le vrai proxy de sortie), recette refusée puis corrigée, blocage et réponse du porteur, conflit avec `main`, budget épuisé puis relevé, CI rouge sur `main`, redémarrage du worker pendant une passe, jalon levé pendant que Temporal est réellement arrêté (`test_panne_temporal.py` : le conteneur `cadence-temporal-1` est arrêté puis relancé, ne rien faire tourner d'autre dessus), livraison (`test_cloture.py` : tag, retours, itération, nouveau tag, clôture), parcours complet sans rien faire hors de Cadence (`test_essai_livraison.py` : plan sans PR, session élargie, courriels relus dans Mailpit). Chacun vérifie l'état final publié par l'API, le faux dépôt et le journal. Le parcours Playwright (`web/e2e-bout-en-bout/`) suit le pilotage en direct sur la vue d'ensemble et répond à l'escalade par l'interface, puis mène la livraison jusqu'à la clôture.
 
 ```bash
 cd backend && make infra-up
 docker build -t cadence-passe-python:test ../infra/images/passe-python   # sinon construite au premier lancement
-uv run pytest tests/bout_en_bout --no-cov             # tous les scénarios (≈ 4 min)
+uv run pytest tests/bout_en_bout --no-cov             # tous les scénarios (≈ 5 min)
 cd ../web && pnpm test:e2e:bout-en-bout               # la pile (`bout_en_bout.serveur`) et l'interface, puis Playwright
 ```
 

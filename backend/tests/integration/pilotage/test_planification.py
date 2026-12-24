@@ -127,6 +127,8 @@ async def test_scenario_complet_specification_critique_plan_approbation(
         assert plan.critique is not None and plan.resume is not None
         assert any("E4" in m for m in plan.critique["manques"])
         assert plan.resume["premieres"] == ["01"]
+        # Chemins réels des fichiers, pour les liens de la fiche de session (RP-15).
+        assert all(s["chemin"] in fichiers for s in plan.resume["sessions"])
         [validation] = await escalades_ouvertes(fabrique, projet_id)
         assert validation.categorie == CategorieEscalade.VALIDATION_PLAN.value
 

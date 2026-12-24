@@ -21,11 +21,13 @@ from cadence.controles.diff import lignes_du_contenu
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie
 from cadence.github.faits import (
     EtatCI,
+    EtatProtection,
     FaitsFusion,
     FaitsPasse,
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    ProtectionDepot,
     PrRefusee,
     TagRefuse,
 )
@@ -134,6 +136,11 @@ class FauxDepot:
         """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.pr_refusee: str | None = None
         """Motif du refus que GitHub oppose à l'ouverture d'une PR par l'Orchestrateur."""
+        self.protection: ProtectionDepot | Exception = ProtectionDepot(
+            EtatProtection.PROTEGEE, "`main` est protégée."
+        )
+        """Résultat de la mise en protection, réglé par les essais ; une erreur est levée."""
+        self.mises_en_protection = 0
         self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
         """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
 
@@ -315,6 +322,11 @@ class FauxDepot:
             non_verifies_pr=branche.non_verifies_pr,
         )
 
+    def fichiers_modifies(self, nom: str, depuis: str) -> tuple[str, ...]:
+        commits = self.creer_branche(nom).commits
+        rang = next((i for i, c in enumerate(commits) if c.sha == depuis), -1)
+        return tuple(sorted({f for c in commits[rang + 1 :] for f in c.fichiers}))
+
     def donnees_controles(self, nom: str, numero: str) -> DonneesControles:
         """Données des contrôles : fichiers de la branche (lus en entier), nombre de tests."""
         branche = self.creer_branche(nom)
@@ -365,6 +377,12 @@ class DepotSimule:
     def __init__(self, depot: FauxDepot) -> None:
         self.depot = depot
 
+    async def proteger(self) -> ProtectionDepot:
+        self.depot.mises_en_protection += 1
+        if isinstance(self.depot.protection, Exception):
+            raise self.depot.protection
+        return self.depot.protection
+
     async def preparer_branche(self, branche: str) -> str:
         return self.depot.creer_branche(branche).base
 
@@ -376,6 +394,9 @@ class DepotSimule:
     ) -> FaitsPasse:
         # Le faux dépôt marque chaque commit de sa passe : `tete_avant` est inutile ici.
         return self.depot.faits_passe(branche, numero, passe_id)
+
+    async def fichiers_modifies(self, branche: str, depuis: str) -> tuple[str, ...]:
+        return self.depot.fichiers_modifies(branche, depuis)
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
         faits = self.depot.faits_fusion(branche, numero)

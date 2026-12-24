@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
+from cadence.github.faits import AccesApp, EtatAcces
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
@@ -208,6 +209,70 @@ async def test_un_depot_ne_porte_qu_un_projet(admin: httpx.AsyncClient) -> None:
     assert (
         await admin.post("/projets", json={"nom": "Autre", "depot": "exemple/autre"})
     ).status_code == 201
+
+
+ORCH_OK = AccesApp("Orchestrateur", EtatAcces.ACCESSIBLE)
+AGENTS_OK = AccesApp("Agents", EtatAcces.ACCESSIBLE)
+ORCH_NON = AccesApp("Orchestrateur", EtatAcces.REFUSE, "dépôt absent de A", "ajoutez-le à A")
+AGENTS_NON = AccesApp("Agents", EtatAcces.REFUSE, "dépôt absent de B", "ajoutez-le à B")
+AGENTS_PANNE = AccesApp("Agents", EtatAcces.PANNE, "GitHub 503")
+
+
+@pytest.mark.parametrize(
+    ("acces", "code", "dits", "tus"),
+    [
+        ((ORCH_OK, AGENTS_NON), 422, ["absent de B", "ajoutez-le à B"], ["absent de A"]),
+        ((ORCH_NON, AGENTS_OK), 422, ["absent de A", "ajoutez-le à A"], ["absent de B"]),
+        ((ORCH_NON, AGENTS_NON), 422, ["absent de A", "absent de B"], []),
+        ((ORCH_NON, AGENTS_PANNE), 422, ["absent de A", "GitHub ne répond pas"], []),
+        ((ORCH_OK, AGENTS_PANNE), 503, ["GitHub ne répond pas", "réessayez"], ["absent"]),
+        (None, 503, ["worker ne répond pas"], ["absent"]),
+    ],
+)
+async def test_projet_refuse_si_une_app_n_atteint_pas_le_depot(
+    admin: httpx.AsyncClient,
+    pilote: FauxPilote,
+    acces: tuple[AccesApp, ...] | None,
+    code: int,
+    dits: list[str],
+    tus: list[str],
+) -> None:
+    """RP-1 : contrôle réel des deux Apps avant la création ; une panne n'est pas un refus."""
+    pilote.acces = acces
+    refus = await admin.post("/projets", json={"nom": "Essai", "depot": "exemple/sans-acces"})
+    assert refus.status_code == code, refus.text
+    detail = refus.json()["detail"]
+    assert "n'est pas créé" in detail
+    assert all(d in detail for d in dits) and not any(t in detail for t in tus)
+    assert (await admin.get("/projets")).json() == []
+    # L'accès rétabli, la même demande aboutit.
+    pilote.acces = (ORCH_OK, AGENTS_OK)
+    cree = await admin.post("/projets", json={"nom": "Essai", "depot": "exemple/sans-acces"})
+    assert cree.status_code == 201
+    assert ("acces_apps", "exemple/sans-acces") in pilote.appels
+
+
+async def test_protection_du_depot_lue_et_verifiee(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """RP-3 : l'accueil du projet rend la dernière vérification ; le porteur la relance."""
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["protection"] is None
+    for type_, etat in (("depot.protection_incomplete", "REFUSEE"), ("depot.protege", "PROTEGEE")):
+        async with fabrique() as bd, bd.begin():
+            await JournalRepository(
+                bd, (await bd.get_one(Projet, jeu.projet)).organisation_id
+            ).ajouter(
+                jeu.projet, type_, "orchestrateur", {"etat": etat, "message": "m", "creees": []}
+            )
+        lue = (await admin.get(f"/projets/{jeu.projet}")).json()["protection"]
+        assert lue["etat"] == etat and lue["verifiee_le"]
+    demande = await admin.post(f"/projets/{jeu.projet}/protection")
+    assert demande.status_code == 202 and demande.json() == {"demarree": True}
+    assert pilote.appels[-1][0] == "protection"
+    assert "humain.protection.demandee" in await _types_journal(fabrique, jeu.projet)
 
 
 async def test_accueil_du_projet(admin: httpx.AsyncClient, jeu: Jeu) -> None:
@@ -445,6 +510,61 @@ async def test_aucune_valeur_de_secret_renvoyee(admin: httpx.AsyncClient, jeu: J
 # --- Sessions, passes, jalons ------------------------------------------------------------
 
 
+async def test_documents_d_une_session_avant_et_apres_la_fusion(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RP-15 : le titre de la session diffère du nom de son fichier ; la branche suit le titre."""
+
+    async def documents() -> tuple[dict[str, tuple[str, str]], str | None]:
+        fiche = (await admin.get(f"/sessions/{jeu.s02}")).json()
+        lus = {d["type"]: (d["chemin"], d["ref"]) for d in fiche["documents"]}
+        return lus, fiche["commit_fusion"]
+
+    # Rien de connu : aucun lien plutôt qu'un lien cassé.
+    assert await documents() == ({}, None)
+
+    branche = "session/02-api-de-creation-d-une-reservation"
+    async with fabrique() as bd, bd.begin():
+        (await bd.get_one(Session, jeu.s02)).branche = branche
+        passe = await bd.get_one(Passe, jeu.passe)
+        passe.prompt = "Lis `sessions/02-api.md`, puis `sessions/02-api.recette.md`."
+    # Projet déjà en cours à la mise à jour : chemins du prompt remis à l'agent.
+    session = {
+        "SESSION": ("sessions/02-api.md", "main"),
+        "RECETTE": ("sessions/02-api.recette.md", "main"),
+    }
+    assert await documents() == ({**session, "RAPPORT": ("rapports/02-api.md", branche)}, None)
+
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        organisation = plan.organisation_id
+        plan.etat, plan.sha_fusion = "APPROUVE", "p" * 40
+        plan.resume = {"sessions": [{"numero": "02", "chemin": "sessions/02-http.md"}]}
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet,
+            "session.transition",
+            "orchestrateur",
+            {"rapports": ["rapports/02-http.recette.md", "rapports/02-autre-nom.md"]},
+            jeu.s02,
+        )
+    attendus = {
+        "SESSION": ("sessions/02-http.md", "main"),
+        "RECETTE": ("sessions/02-http.recette.md", "main"),
+        "RAPPORT": ("rapports/02-autre-nom.md", branche),
+        "RAPPORT_RECETTE": ("rapports/02-http.recette.md", branche),
+    }
+    assert await documents() == (attendus, None)
+
+    # Fusionnée : tout se lit au commit de fusion, même si la branche est supprimée.
+    async with fabrique() as bd, bd.begin():
+        (await bd.get_one(Session, jeu.s02)).etat = "FUSIONNEE"
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet, "session.fusionnee", "orchestrateur", {"commit": "f" * 40}, jeu.s02
+        )
+    assert await documents() == ({t: (c, "f" * 40) for t, (c, _) in attendus.items()}, "f" * 40)
+
+
 async def test_sessions_et_fiche(admin: httpx.AsyncClient, jeu: Jeu) -> None:
     sessions = (await admin.get(f"/projets/{jeu.projet}/sessions")).json()
     assert [(s["numero"], s["etat"]) for s in sessions] == [
@@ -545,10 +665,31 @@ async def test_lever_un_jalon(
     assert [(j["code"], j["etat"]) for j in jalons] == [("H01", "A_FAIRE")]
     leve = (await admin.post(f"/jalons/{jeu.jalon}/lever")).json()
     assert leve["etat"] == "LEVE" and leve["leve_par"] == "porteur"
+    assert leve["moteur_joignable"] is True
     assert pilote.appels == [("projet", jeu.projet, "jalons_changes")]
-    assert (await admin.post(f"/jalons/{jeu.jalon}/lever")).status_code == 409
     assert (await admin.post(f"/jalons/{uuid.uuid4()}/lever")).status_code == 404
     assert "humain.jalon.leve" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_lever_un_jalon_moteur_injoignable_puis_rejouer(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Temporal ne répond pas : la levée est enregistrée et l'API le dit. La rejouer prévient
+    de nouveau le pilotage, sans changer qui a levé le jalon, ni quand, ni le journal."""
+    pilote.injoignable = True
+    reponse = await admin.post(f"/jalons/{jeu.jalon}/lever")
+    assert reponse.status_code == 200, reponse.text
+    leve = reponse.json()
+    assert leve["etat"] == "LEVE" and leve["moteur_joignable"] is False
+    pilote.injoignable = False
+    rejoue = await admin.post(f"/jalons/{jeu.jalon}/lever")
+    assert rejoue.status_code == 200, rejoue.text
+    assert rejoue.json() == {**leve, "moteur_joignable": True}
+    assert pilote.appels == [("projet", jeu.projet, "jalons_changes")] * 2
+    assert (await _types_journal(fabrique, jeu.projet)).count("humain.jalon.leve") == 1
 
 
 # --- Escalades ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from aides.pilotage import (
@@ -28,7 +29,7 @@ from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.modeles import Escalade, Evenement
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import DecisionConsignee, ReponseEscalade
+from cadence.pilotage.types import DecisionConsignee, DemandeFusion, ReponseEscalade
 
 DELAI_MAX = 60.0
 D, R = TypePasse.DEVELOPPEMENT, TypePasse.RECETTE
@@ -291,6 +292,41 @@ async def test_fusion_en_attente_reverifiee_par_minuterie(
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
 
     assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+async def test_reparation_fusionnee_pendant_le_tour_pas_de_seconde(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RQ-2 : la CI est lue rouge au début du tour, puis `R1` fusionne et rend `main` verte
+    avant la décision. Aucune seconde réparation ne naît de cette lecture périmée."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique, Scenario())
+    banc.depot.ci_main_verte = False
+    retenues: list[str] = []
+
+    @activity.defn(name="ci_main_verte")
+    async def lecture_retenue(_: str) -> bool:
+        verte = banc.depot.ci_main_verte
+        etat = (await etats_sessions(fabrique, projet_id)).get("R1")
+        if not verte and etat == Etat.A_FUSIONNER.value and not retenues:
+            retenues.append(etat)
+            while (await etats_sessions(fabrique, projet_id))["R1"] != Etat.FUSIONNEE.value:
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.3)  # la session prévient le projet juste après l'écriture
+        return verte
+
+    @activity.defn(name="fusionner")
+    async def fusion_pendant_le_tour(demande: DemandeFusion) -> str:
+        while demande.branche.startswith("session/R1") and not retenues:
+            await asyncio.sleep(0.02)
+        return banc.depot.fusionner(demande.branche, demande.sha)
+
+    banc.remplacements = (lecture_retenue, fusion_pendant_le_tour)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert retenues  # l'enchaînement visé a bien eu lieu
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "R1": Etat.FUSIONNEE}
 
 
 async def test_ci_rouge_sur_main_session_de_reparation(

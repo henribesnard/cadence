@@ -58,6 +58,7 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  JalonLeve,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -288,6 +289,12 @@ async function revoquerNiveauInferieur(projetId: string): Promise<void> {
         params: { path: { projet_id: projetId } },
       })
       .then((r) => ({ ...r, data: r.response.ok ? true : undefined })),
+  );
+}
+
+function verifierProtection(projetId: string): Promise<{ demarree: boolean }> {
+  return lire(
+    client.POST("/projets/{projet_id}/protection", { params: { path: { projet_id: projetId } } }),
   );
 }
 
@@ -586,6 +593,13 @@ export const apiReelle: SourceDonnees = {
       )
     ).map(versJalon),
 
+  leverJalon: async (jalonId: string): Promise<JalonLeve> => {
+    const leve = await lire(
+      client.POST("/jalons/{jalon_id}/lever", { params: { path: { jalon_id: jalonId } } }),
+    );
+    return { ...versJalon(leve), moteur_joignable: leve.moteur_joignable };
+  },
+
   listerEscalades,
 
   lireEscalade,
@@ -593,6 +607,7 @@ export const apiReelle: SourceDonnees = {
   abandonnerSession,
   reprendreSession,
   revoquerNiveauInferieur,
+  verifierProtection,
 
   changerMarche: async (projetId: string, pause: boolean): Promise<Projet> => {
     const params = { params: { path: { projet_id: projetId } } };

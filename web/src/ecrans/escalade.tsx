@@ -14,6 +14,7 @@ import { BadgeEtat } from "@/composants/metier/badge-etat";
 import {
   AnnonceNotification,
   BadgeCategorie,
+  ContexteEscalade,
   Echeance,
   FormulaireReponse,
 } from "@/composants/metier/escalades";
@@ -166,19 +167,7 @@ export function EcranEscalade() {
         <h2 id="titre-contexte" className="text-sm font-semibold">
           Contexte
         </h2>
-        <ul className="mt-2 space-y-1 text-sm leading-relaxed">
-          {escalade.contexte.map((l) => (
-            <li key={l} className="flex gap-2">
-              <span
-                aria-hidden="true"
-                className="mt-2 size-1 shrink-0 rounded-full bg-muted-foreground"
-              />
-              <span className="min-w-0 break-words">
-                <TexteAgent>{l}</TexteAgent>
-              </span>
-            </li>
-          ))}
-        </ul>
+        <ContexteEscalade lignes={escalade.contexte} />
         <p className="mt-3 flex items-start gap-2 rounded-lg bg-muted/60 p-2.5 text-sm">
           <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>

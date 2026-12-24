@@ -19,9 +19,15 @@ from temporalio.exceptions import ApplicationError
 from cadence.domaine.changement_specification import NatureChangement as Nature
 from cadence.domaine.changement_specification import calculer_differentiel
 from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
+from cadence.domaine.perimetre import dans_zone
 from cadence.domaine.plan import EtatRoadmap, PlanInvalide
 from cadence.domaine.plan import Plan as PlanLu
-from cadence.domaine.planification import CHEMIN_CRITIQUE, branche_plan, resumer
+from cadence.domaine.planification import (
+    CHEMIN_CRITIQUE,
+    ZONES_PLANIFICATEUR,
+    branche_plan,
+    resumer,
+)
 from cadence.github.depot import Depot
 from cadence.github.faits import PrRefusee
 from cadence.notifications.masquage import masquer
@@ -41,6 +47,7 @@ from cadence.pilotage.types import (
     EnregistrementApprobation,
     EtatPlanification,
     LecturePlanBranche,
+    ModificationsPlan,
     OuverturePlanification,
     OuverturePrPlan,
     PlanOuvert,
@@ -338,6 +345,17 @@ class ActivitesPlanification:
             )
         return verifie
 
+    @activity.defn(name="fichiers_modifies_du_plan")
+    async def fichiers_modifies_du_plan(self, demande: ModificationsPlan) -> list[str]:
+        """Fichiers changés sur la branche depuis ce commit : ceux du porteur, quand aucun
+        agent n'a travaillé depuis (RP-4)."""
+        fichiers = await self.depots(demande.depot).fichiers_modifies(
+            demande.branche, demande.depuis
+        )
+        # Le planificateur n'écrit qu'ici : un fichier de `main` ramené par une fusion de la
+        # branche n'est pas une retouche du plan.
+        return [f for f in fichiers if any(dans_zone(f, z) for z in ZONES_PLANIFICATEUR)]
+
     @activity.defn(name="ouvrir_pr_plan")
     async def ouvrir_pr_plan(self, demande: OuverturePrPlan) -> int:
         """Ouvre la PR d'un plan complet que l'agent a poussé sans elle (DP-6) ; idempotent."""
@@ -464,6 +482,7 @@ class ActivitesPlanification:
             self.ouvrir_planification,
             self.lire_critique,
             self.verifier_plan,
+            self.fichiers_modifies_du_plan,
             self.ouvrir_pr_plan,
             self.changer_etat_planification,
             self.enregistrer_approbation,

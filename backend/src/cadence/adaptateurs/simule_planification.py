@@ -112,6 +112,25 @@ def reponses_du_prompt(prompt: str) -> dict[str, str]:
     return {m["code"]: m["reponse"].strip() for m in REPONSE.finditer(section)}
 
 
+RENVOI = re.compile(r"^- Renvoi \d+.*?:\n\n  (?P<motif>.+)$", re.MULTILINE)
+
+
+def renvois_du_prompt(prompt: str) -> tuple[str, ...]:
+    """Motifs du porteur (section « Plan à revoir »), du plus ancien au plus récent."""
+    if "## Plan à revoir" not in prompt:
+        return ()
+    section = prompt.split("## Plan à revoir", 1)[1].split("\n## ", 1)[0]
+    return tuple(m["motif"].strip() for m in RENVOI.finditer(section))
+
+
+def reviser(plan_yaml: str, motifs: tuple[str, ...]) -> dict[str, str]:
+    """Révision scriptée : le plan de la branche, où chaque motif devient une suite."""
+    contenu = yaml.safe_load(plan_yaml)
+    autres = [s for s in contenu.get("suites") or [] if not str(s).startswith("Renvoi : ")]
+    contenu["suites"] = [*autres, *(f"Renvoi : {m}" for m in motifs)]
+    return {"sessions/plan.yaml": yaml.safe_dump(contenu, allow_unicode=True, sort_keys=False)}
+
+
 def critique(exigences: tuple[Exigence, ...], question_bloquante: bool) -> str:
     """`sessions/critique.yaml` : une exigence sans critère est un manque ; une question à
     défaut est toujours posée ; une question bloquante si le scénario le demande."""
@@ -216,5 +235,7 @@ __all__ = [
     "etape_du_prompt",
     "lire_exigences",
     "plan",
+    "renvois_du_prompt",
     "reponses_du_prompt",
+    "reviser",
 ]

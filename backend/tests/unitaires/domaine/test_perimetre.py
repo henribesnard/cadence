@@ -210,3 +210,66 @@ def test_seule_l_option_choisie_autorise() -> None:
     assert not autorisation_accordee(
         texte_decision(options, Reponse(None, f"{OPTION_AUTORISER} : tests/x.py"))
     )
+
+
+# --- Options d'agent à côté de celle que Cadence exécute (RP-18, RL-4) --------------------
+
+EXTENSION = "tests/test_extension_points.py"
+CAS_06 = (
+    f"Autoriser {EXTENSION} pour la session 06 : la passe suivante restreint "
+    "test_default_register_adds_no_route au module bookings (le cas web est couvert par "
+    "tests/test_pages_connexion_disponibilite.py) ; CI verte sans affaiblir le contrôle de "
+    "bookings.",
+    "Autoriser le fichier et remplacer le cas web par un test qui vérifie que web.register "
+    "ajoute exactement les routes de l'interface sans masquer /api/v1 ; un peu plus de travail, "
+    "contrôle équivalent.",
+    "Ne pas autoriser : la session 06 ne peut pas livrer ses routes sans laisser ce test rouge ; "
+    "la passe reste bloquée et la CI rouge.",
+)
+CAS_07 = (
+    f"Autoriser {EXTENSION} pour la session 07 : une passe de correction limite "
+    "test_default_register_adds_no_route au module web et remplace le cas bookings par une "
+    "vérification que register sert POST /api/v1/bookings",
+    "Ne pas autoriser : la session reste bloquée, la CI reste rouge sur ce test et la recette ne "
+    "peut pas commencer",
+)
+
+
+@pytest.mark.parametrize("options", [CAS_06, CAS_07])
+def test_une_seule_option_autorise_et_c_est_celle_de_cadence(options: tuple[str, ...]) -> None:
+    """Sessions 06 et 07 du projet d'essai : « Autoriser … » de l'agent n'élargissait rien."""
+    question = question_au_porteur(options, None, [EXTENSION], ("app/web/",))
+    assert question.a_autoriser == (EXTENSION,)
+    assert len(question.options) == 2
+    assert question.options[0] == f"{OPTION_AUTORISER} : `{EXTENSION}`"
+    assert question.options[1].startswith(OPTION_LAISSER_BLOQUEE)
+    # Rien n'est perdu : chaque proposition de l'agent reste lisible, en précision à joindre.
+    assert all(f"- {o}" in question.details for o in options)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "Oui, autoriser la modification de tests/test_extension_points.py",
+        "Élargir le périmètre de la session à ce test",
+        "Étendre les zones de la session 06",
+        "Autoriser la session 06 à modifier ce fichier",
+        "Refuser l'élargissement du périmètre",
+    ],
+)
+def test_autres_formules_d_autorisation_remplacees(option: str) -> None:
+    question = question_au_porteur((option, "Livrer sans"), None, [EXTENSION], ("app/web/",))
+    assert option not in question.options and "Livrer sans" in question.options
+
+
+def test_une_decision_de_produit_garde_ses_options() -> None:
+    """« Autoriser » peut porter sur le produit : l'option reste, même avec des fichiers à
+    autoriser, et une question ordinaire garde toutes les siennes."""
+    produit = (
+        "Autoriser les réservations de plus de quatre heures",
+        "Ne pas autoriser : les réservations longues sont refusées",
+    )
+    question = question_au_porteur(produit, None, [EXTENSION], ("app/web/",))
+    assert question.options[1:3] == produit
+    ordinaire = (*CAS_07, "Autre chose")
+    assert question_au_porteur(ordinaire, None, (), ("app/web/",)).options == ordinaire

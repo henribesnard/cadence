@@ -14,8 +14,10 @@ Ce qu'il reproduit de GitHub, d'après sa documentation :
   n'est pas fusionnable, squash sur `main` sinon ;
 - **Contenus** : `PUT .../contents/{chemin}` → 409 si l'empreinte transmise n'est pas celle
   du blob courant (ou s'il manque l'empreinte d'un fichier existant) ;
-- **Rulesets** (simplifiés) : une fois `cadence-main` créé, seules les Apps de sa liste de
-  contournement écrivent sur `main` (fusion, contenus) ; les autres reçoivent 403.
+- **Rulesets** : chaque règle active dont la condition couvre la branche s'applique à toute
+  création, écriture ou suppression de cette branche, sauf pour les acteurs de sa liste de
+  contournement (App, rôle « admin » du dépôt), en mode `always` ou `pull_request` ;
+  `GET /rules/branches/{branche}` rend les règles actives, `GET /rulesets/{id}` le détail.
 - **Diff et artefacts** (session 16) : fichiers de PR avec `additions`, `deletions` et
   `patch` (diff unifié), runs de CI par commit, artefacts, et téléchargement d'archive par
   redirection (302) vers un autre hôte, comme le stockage des artefacts de GitHub.
@@ -124,6 +126,71 @@ class Refus(Exception):
         self.message = message
 
 
+_URL_DU_DEPOT = [
+    "html_url",
+    "url",
+    "archive_url",
+    "assignees_url",
+    "blobs_url",
+    "branches_url",
+    "collaborators_url",
+    "comments_url",
+    "commits_url",
+    "compare_url",
+    "contents_url",
+    "contributors_url",
+    "deployments_url",
+    "downloads_url",
+    "events_url",
+    "forks_url",
+    "git_commits_url",
+    "git_refs_url",
+    "git_tags_url",
+    "git_url",
+    "issue_comment_url",
+    "issue_events_url",
+    "issues_url",
+    "keys_url",
+    "labels_url",
+    "languages_url",
+    "merges_url",
+    "milestones_url",
+    "notifications_url",
+    "pulls_url",
+    "releases_url",
+    "ssh_url",
+    "stargazers_url",
+    "statuses_url",
+    "subscribers_url",
+    "subscription_url",
+    "tags_url",
+    "teams_url",
+    "trees_url",
+    "clone_url",
+    "hooks_url",
+    "svn_url",
+]
+
+
+def depot_json(depot: str) -> Json:
+    """Objet « repository » complet : `githubkit` valide la réponse au schéma officiel."""
+    return {
+        **dict.fromkeys(_URL_DU_DEPOT, f"https://api.github.com/repos/{depot}"),
+        **dict.fromkeys(
+            ("license", "owner", "description", "mirror_url", "homepage", "language"), None
+        ),
+        **dict.fromkeys(("pushed_at", "created_at", "updated_at"), "2026-12-01T00:00:00Z"),
+        **dict.fromkeys(("forks", "forks_count", "stargazers_count", "watchers_count"), 0),
+        **dict.fromkeys(("size", "open_issues_count", "open_issues", "watchers"), 0),
+        **dict.fromkeys(("fork", "has_pages", "disabled"), False),
+        "id": 1,
+        "node_id": "R_1",
+        "name": depot.split("/")[1],
+        "full_name": depot,
+        "default_branch": "main",
+    }
+
+
 class FauxGitHub:
     """État d'un dépôt GitHub en mémoire et routes de l'API."""
 
@@ -148,6 +215,14 @@ class FauxGitHub:
         self.issues: dict[int, FausseIssue] = {}
         self.labels: dict[str, str] = {}
         self.rulesets: list[Json] = []
+        self.refus_rulesets: tuple[int, str] | None = None
+        """Code et message du refus opposé à la création d'un ruleset (droit, offre GitHub)."""
+        self.panne: int | None = None
+        """Code d'erreur rendu à toute requête (GitHub en panne)."""
+        self.admins: set[str] = {"porteur"}
+        """Comptes qui ont le rôle « admin » sur le dépôt."""
+        self.protection_classique: Json | None = None
+        """« Branch protection rule » de `main`, l'ancien mécanisme de GitHub."""
         self.checks: dict[str, list[Json]] = {}
         self.statuts: dict[str, list[Json]] = {}
         self.requetes: list[tuple[str, str, str]] = []
@@ -272,6 +347,8 @@ class FauxGitHub:
 
     async def _traiter(self, requete: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0)
+        if self.panne is not None:
+            return httpx.Response(self.panne, json={"message": "Service Unavailable"})
         if requete.url.host == HOTE_STOCKAGE:
             self.telechargements.append(requete)
             artefact = int(requete.url.path.rsplit("/", 1)[-1])
@@ -322,14 +399,65 @@ class FauxGitHub:
             raise Refus(404, "dépôt hors de la portée du jeton")
         return self.apps[installation].identite.login
 
-    def _bypass(self, compte: str) -> bool:
-        regles = [r for r in self.rulesets if r["name"] == "cadence-main"]
-        if not regles:
+    # --- Rulesets ---------------------------------------------------------------------
+
+    @staticmethod
+    def _couvre(motif: str, branche: str) -> bool:
+        if motif == "~ALL":
             return True
-        ids = {a["actor_id"] for a in regles[0]["bypass_actors"]}
-        return any(
-            a.identite.login == compte and a.identite.app_id in ids for a in self.apps.values()
-        )
+        if motif == "~DEFAULT_BRANCH":
+            return branche == "main"
+        expression = re.escape(motif).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        return re.fullmatch(expression, f"refs/heads/{branche}") is not None
+
+    def rulesets_actifs(self, branche: str) -> list[Json]:
+        actifs = []
+        for regle in self.rulesets:
+            ref = regle["conditions"]["ref_name"]
+            if (
+                regle["enforcement"] == "active"
+                and any(self._couvre(m, branche) for m in ref["include"])
+                and not any(self._couvre(m, branche) for m in ref["exclude"])
+            ):
+                actifs.append(regle)
+        return actifs
+
+    def _contourne(self, compte: str, regle: Json, par_pr: bool) -> bool:
+        app_ids = {a.identite.app_id for a in self.apps.values() if a.identite.login == compte}
+        for acteur in regle.get("bypass_actors", []):
+            concerne = (
+                acteur["actor_type"] == "Integration" and acteur["actor_id"] in app_ids
+            ) or (
+                acteur["actor_type"] == "RepositoryRole"
+                and acteur["actor_id"] == 5
+                and compte in self.admins
+            )
+            if concerne and (acteur["bypass_mode"] == "always" or par_pr):
+                return True
+        return False
+
+    def refus_de_regle(
+        self, compte: str, branche: str, operation: str = "update", par_pr: bool = False
+    ) -> str | None:
+        """Règle qui refuse l'opération (`creation`, `update`, `deletion`, `non_fast_forward`)
+        de ce compte sur la branche, d'après la documentation des rulesets ; `None` : permise.
+        `par_pr` : fusion d'une pull request, et non poussée directe."""
+        for regle in self.rulesets_actifs(branche):
+            if self._contourne(compte, regle, par_pr):
+                continue
+            types = {r["type"] for r in regle["rules"]}
+            if operation in types:
+                return f"{regle['name']} : {operation}"
+            if operation == "update" and "pull_request" in types and not par_pr:
+                return f"{regle['name']} : pull_request"
+        return None
+
+    def _exiger(
+        self, compte: str, branche: str, operation: str = "update", par_pr: bool = False
+    ) -> None:
+        refus = self.refus_de_regle(compte, branche, operation, par_pr)
+        if refus is not None:
+            raise Refus(403, f"Repository rule violations found ({refus})")
 
     async def _router(self, requete: httpx.Request, corps: Any) -> tuple[int, Any]:
         chemin = requete.url.path
@@ -385,6 +513,9 @@ class FauxGitHub:
             (r"/issues/comments/(\d+)", "PATCH", self._patch_comment),
             (r"/rulesets", "GET", self._get_rulesets),
             (r"/rulesets", "POST", self._post_ruleset),
+            (r"/rulesets/(\d+)", "GET", self._get_ruleset),
+            (r"/rules/branches/(.+)", "GET", self._regles_de_branche),
+            (r"/branches/([^/]+)/protection", "GET", self._protection_classique),
             (r"/actions/runs", "GET", self._list_runs),
             (r"/actions/runs/(\d+)/artifacts", "GET", self._list_artefacts),
         ]
@@ -409,6 +540,7 @@ class FauxGitHub:
             "token": jeton,
             "expires_at": expire.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "permissions": {},
+            "repositories": [depot_json(self.depot)],
         }
 
     # --- Représentations -------------------------------------------------------------------
@@ -425,6 +557,7 @@ class FauxGitHub:
             "head": {"ref": pr.branche, "sha": self.refs.get(pr.branche)},
             "base": {"ref": "main"},
             "merged": pr.fusionnee,
+            "merged_at": "2026-01-02T00:00:00Z" if pr.fusionnee else None,
             "merge_commit_sha": pr.sha_fusion,
             "mergeable": pr.fusionnable,
         }
@@ -480,12 +613,13 @@ class FauxGitHub:
             raise Refus(404, "Not Found")
         return 200, {"ref": f"refs/heads/{branche}", "object": {"sha": self.refs[branche]}}
 
-    async def _post_ref(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
+    async def _post_ref(self, compte: str, corps: Json, _p: Any) -> tuple[int, Any]:
         if str(corps["ref"]).startswith("refs/tags/"):
             return self._creer_tag(str(corps["ref"]).removeprefix("refs/tags/"), str(corps["sha"]))
         branche = str(corps["ref"]).removeprefix("refs/heads/")
         if branche in self.refs:
             raise Refus(422, "Reference already exists")
+        self._exiger(compte, branche, "creation")
         self.refs[branche] = str(corps["sha"])
         return 201, {"ref": corps["ref"], "object": {"sha": corps["sha"]}}
 
@@ -579,8 +713,7 @@ class FauxGitHub:
 
     async def _merge(self, compte: str, corps: Json, _p: Any, numero: str) -> tuple[int, Any]:
         pr = self._pr(numero)
-        if not self._bypass(compte):
-            raise Refus(403, "Repository rule violations found")
+        self._exiger(compte, "main", par_pr=True)
         if pr.fusionnee or pr.etat != "open":
             raise Refus(405, "Pull Request is not mergeable")
         if corps.get("sha") and corps["sha"] != self.refs[pr.branche]:
@@ -669,8 +802,7 @@ class FauxGitHub:
         self, compte: str, corps: Json, _p: Any, chemin: str
     ) -> tuple[int, Any]:
         branche = str(corps.get("branch", "main"))
-        if branche == "main" and not self._bypass(compte):
-            raise Refus(403, "Repository rule violations found")
+        self._exiger(compte, branche)
         arbre = self.arbre(self.refs[branche])
         tete_lue = self.refs[branche]
         actuel = arbre.get(chemin)
@@ -772,11 +904,52 @@ class FauxGitHub:
         raise Refus(404, "Not Found")
 
     async def _get_rulesets(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
-        return 200, self._page(self.rulesets, params)
+        resumes = [
+            {k: r[k] for k in ("id", "name", "target", "enforcement")} for r in self.rulesets
+        ]
+        return 200, self._page(resumes, params)
 
     async def _post_ruleset(self, _c: str, corps: Json, _p: Any) -> tuple[int, Any]:
-        self.rulesets.append({**corps, "id": next(self._seq)})
-        return 201, self.rulesets[-1]
+        if self.refus_rulesets is not None:
+            raise Refus(*self.refus_rulesets)
+        if any(r["name"] == corps["name"] for r in self.rulesets):
+            raise Refus(422, "Validation Failed: Name must be unique")
+        return 201, self.poser_ruleset(corps)
+
+    def poser_ruleset(self, corps: Json) -> Json:
+        """Ruleset posé sur le dépôt, par l'API ou à la main par le porteur."""
+        regle = {"target": "branch", "enforcement": "active", "bypass_actors": [], **corps}
+        self.rulesets.append({**regle, "id": next(self._seq)})
+        return self.rulesets[-1]
+
+    async def _get_ruleset(self, _c: str, _b: Any, _p: Any, id_: str) -> tuple[int, Any]:
+        for regle in self.rulesets:
+            if regle["id"] == int(id_):
+                return 200, regle
+        raise Refus(404, "Not Found")
+
+    async def _regles_de_branche(
+        self, _c: str, _b: Any, params: Any, branche: str
+    ) -> tuple[int, Any]:
+        """Règles actives de la branche, qu'elle existe ou non."""
+        regles = [
+            {
+                **regle,
+                "ruleset_source_type": "Repository",
+                "ruleset_source": self.depot,
+                "ruleset_id": ruleset["id"],
+            }
+            for ruleset in self.rulesets_actifs(branche)
+            for regle in ruleset["rules"]
+        ]
+        return 200, self._page(regles, params)
+
+    async def _protection_classique(
+        self, _c: str, _b: Any, _p: Any, _branche: str
+    ) -> tuple[int, Any]:
+        if self.protection_classique is None:
+            raise Refus(404, "Branch not protected")
+        return 200, self.protection_classique
 
     def _graphql(self, corps: Json, _compte: str) -> tuple[int, Any]:
         requete = str(corps.get("query", ""))

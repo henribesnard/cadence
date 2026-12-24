@@ -402,12 +402,16 @@ class AdaptateurSimule:
             if c.startswith("spec/") and c.endswith(".md")
         }
         exigences = planificateur.lire_exigences(specification)
+        renvois = planificateur.renvois_du_prompt(ordre.prompt)
         if planificateur.etape_du_prompt(ordre.prompt) == "critique":
             contenus = {
                 "sessions/critique.yaml": planificateur.critique(
                     exigences, passe.comportement is Comportement.QUESTION_BLOQUANTE
                 )
             }
+        elif renvois:
+            fichiers = depot.lire_dossier(ordre.branche, "sessions")
+            contenus = planificateur.reviser(fichiers["sessions/plan.yaml"], renvois)
         else:
             contenus = planificateur.plan(
                 depot.nom.rsplit("/", 1)[-1],
@@ -422,7 +426,7 @@ class AdaptateurSimule:
                 set(depot.lire_dossier(ordre.branche, "sessions"))
                 - {*contenus, "sessions/critique.yaml"}
             )
-            if "sessions/plan.yaml" in contenus
+            if "sessions/plan.yaml" in contenus and not renvois
             else ()
         )
         commit = depot.pousser(

@@ -13,6 +13,7 @@ import { useId, useState, type SubmitEvent } from "react";
 import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { ProtectionDepot } from "@/composants/metier/protection";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -702,6 +703,14 @@ function FormulaireReglages({
             <NiveauInferieurProjet projet={projet} />
             <Modeles agents={agents} sessions={sessions} />
           </div>
+        </Bloc>
+
+        <Bloc
+          id="protection"
+          titre="Protection de main"
+          description="Règles GitHub qui empêchent les agents de pousser ou de fusionner sur la branche principale. Elles s'appliquent aussi à vous : vos changements passent par une pull request."
+        >
+          <ProtectionDepot projet={projet} />
         </Bloc>
 
         <Bloc

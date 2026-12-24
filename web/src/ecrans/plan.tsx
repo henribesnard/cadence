@@ -9,6 +9,7 @@ import { GraphePlan } from "@/composants/metier/graphe-plan";
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { Button } from "@/composants/ui/button";
 import { TexteAgent } from "@/composants/metier/texte-agent";
+import { JalonsDuPlan } from "@/composants/metier/jalons";
 import { useJalons, useSessions } from "@/donnees/requetes";
 import type { EtatSession, Session } from "@/donnees/types";
 import { ETATS, ORDRE_AVANCEMENT } from "@/lib/etats";
@@ -215,6 +216,8 @@ export function EcranPlan() {
       />
 
       <BandeauEscalades filtre={(e) => e.session_numero !== null} />
+
+      <JalonsDuPlan jalons={jalons} sessions={sessions} />
 
       {sessions.length === 0 ? (
         <EtatVide

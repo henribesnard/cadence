@@ -150,6 +150,16 @@ Avant d'être proposé au porteur, puis de nouveau juste avant son approbation, 
 
 Un plan refusé n'est jamais proposé : ses erreurs sont affichées à l'écran « Critique et approbation du plan » et transmises au planificateur s'il est relancé.
 
+### Renvoyer un premier plan au planificateur
+
+Un premier plan proposé peut être approuvé, laissé en attente, ou **renvoyé avec un motif obligatoire** (bouton « Demander une révision », ou l'escalade de validation). Rien n'est coché d'avance.
+
+- Le motif est consigné comme une décision (RG-11) et transmis tel quel ; le planificateur fait une nouvelle passe sur la même PR, puis Cadence propose le plan revu.
+- Ce que vous avez modifié vous-même dans la PR est signalé au planificateur, qui doit le garder. S'il y retouche, la proposition suivante nomme les fichiers.
+- Cinq renvois au plus par plan, car chacun lance une passe. Ensuite, corrigez la PR vous-même ou précisez la spécification.
+
+Un plan différentiel garde ses choix : approuver, ou rejeter et reprendre les sessions en attente.
+
 ### Plan différentiel après un changement de spécification (session 23)
 
 Quand la spécification change alors qu'un plan est déjà approuvé, le nouveau plan est comparé au plan en vigueur (`cadence.domaine.changement_specification.calculer_differentiel`, ADR 0021) :

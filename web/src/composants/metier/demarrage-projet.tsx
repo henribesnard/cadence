@@ -270,6 +270,10 @@ export function DemarrageProjet() {
           Le planificateur critique la spécification, pose ses questions, puis propose le plan dans
           une PR [PLAN] que vous approuvez ici. Aucune session ne démarre avant.
         </p>
+        <p className="mt-2">
+          Dès le lancement, Cadence protège la branche main : vous ne pourrez plus y pousser
+          directement, vos changements (CI, spécification) passeront par une pull request.
+        </p>
         <div className="mt-3 flex flex-col items-start gap-2">
           <Button
             onClick={() => {

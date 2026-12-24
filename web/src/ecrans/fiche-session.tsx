@@ -49,6 +49,7 @@ import type { Defaut, Passe } from "@/donnees/types";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
+import { liensDepot } from "@/lib/liens-depot";
 import { cn } from "@/lib/utils";
 
 function Complexite({ niveau }: { niveau: 1 | 2 | 3 }) {
@@ -303,7 +304,7 @@ export function ContenuFicheSession({
   const debloque = toutes.filter((s) => s.dependances.includes(session.numero));
   const termine = ETATS_TERMINES.has(session.etat);
   const escaladeEnAttente = ouvertes.find((e) => e.session_numero === session.numero);
-  const nomFichier = (session.branche ?? "").replace("session/", "");
+  const liens = liensDepot(projet?.depot ?? "", session);
   const urlDepot = `https://github.com/${projet?.depot ?? ""}`;
 
   return (
@@ -480,52 +481,38 @@ export function ContenuFicheSession({
             ) : null}
           </Section>
 
-          {session.branche === null ? null : (
+          {liens.length === 0 ? null : (
             <Section titre="Fichiers et liens">
               <ul className="space-y-1 text-sm">
-                {[
-                  {
-                    icone: FileText,
-                    libelle: "Fichier de session",
-                    chemin: `sessions/${nomFichier}.md`,
-                  },
-                  {
-                    icone: FileText,
-                    libelle: "Fichier de recette",
-                    chemin: `sessions/${nomFichier}.recette.md`,
-                  },
-                  {
-                    icone: FileText,
-                    libelle: "Rapport de développement",
-                    chemin: `rapports/${nomFichier}.md`,
-                  },
-                  { icone: GitBranch, libelle: "Branche", chemin: session.branche },
-                ].map((l) => (
-                  <li key={l.libelle}>
-                    <a
-                      href={`${urlDepot}/blob/main/${l.chemin}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 rounded-md p-1 hover:bg-accent"
-                    >
-                      <l.icone
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block">{l.libelle}</span>
-                        <span className="block truncate font-mono text-xs text-muted-foreground">
-                          {l.chemin}
+                {liens.map((l) => {
+                  const Icone = l.branche ? GitBranch : FileText;
+                  return (
+                    <li key={l.libelle}>
+                      <a
+                        href={l.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 rounded-md p-1 hover:bg-accent"
+                      >
+                        <Icone
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block">{l.libelle}</span>
+                          <span className="block truncate font-mono text-xs text-muted-foreground">
+                            {l.chemin}
+                          </span>
                         </span>
-                      </span>
-                      <ExternalLink
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                      />
-                      <span className="sr-only"> (nouvel onglet)</span>
-                    </a>
-                  </li>
-                ))}
+                        <ExternalLink
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                        <span className="sr-only"> (nouvel onglet)</span>
+                      </a>
+                    </li>
+                  );
+                })}
               </ul>
             </Section>
           )}

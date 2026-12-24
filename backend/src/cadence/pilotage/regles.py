@@ -86,6 +86,16 @@ def id_essai_acces(acces_id: uuid.UUID) -> str:
     return f"essai-acces-{acces_id}"
 
 
+def id_protection(projet_id: uuid.UUID) -> str:
+    """Vérification de la protection du dépôt, demandée par le porteur : une à la fois."""
+    return f"protection-{projet_id}"
+
+
+def id_acces_depot(depot: str) -> str:
+    """Contrôle de l'accès des deux Apps à un dépôt, avant la création du projet."""
+    return f"acces-depot-{depot.lower()}"
+
+
 def id_cloture(projet_id: uuid.UUID) -> str:
     """Clôture du projet (session 29) : une seule à la fois par projet."""
     return f"cloture-{projet_id}"
@@ -177,6 +187,11 @@ MOTIF_RECETTE_SANS_ESSAIS = (
     "compte rendu) ; mène ces essais, en commençant par les risques déclarés par le développeur"
 )
 MOTIF_RECETTE_SANS_RAPPORT = "verdict rendu sans rapport de recette poussé sur la branche"
+
+
+def est_rapport(chemin: str, numero: str) -> bool:
+    """`rapports/NN-….md` : rapport de développement ou de recette de la session."""
+    return chemin.startswith(f"rapports/{numero}-") and chemin.endswith(".md")
 
 
 def est_rapport_de_recette(chemin: str, numero: str) -> bool:

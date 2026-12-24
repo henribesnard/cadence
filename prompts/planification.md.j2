@@ -83,6 +83,24 @@ Applique ces réponses telles quelles ; elles priment sur tes hypothèses.
 {% endfor %}
 
 {% endif %}
+{% if renvois %}
+## Plan à revoir
+
+Le porteur a relu le plan de la branche `{{ branche }}` et te le renvoie. Tu ne repars pas de zéro : pars des fichiers **tels qu'ils sont maintenant sur la branche**, change ce que demande le dernier motif, vérifie que les motifs précédents restent satisfaits, et garde tout le reste. Tu travailles dans la même pull request.
+
+{% for r in renvois %}
+- Renvoi {{ loop.index }}{{ " (le dernier, à traiter maintenant)" if loop.last else "" }}, consigné dans `{{ r.fichier }}` :
+
+  {{ r.texte | indent(2) }}
+{% endfor %}
+
+{% if fichiers_du_porteur %}
+Le porteur a modifié lui-même ces fichiers dans la pull request : {% for f in fichiers_du_porteur %}`{{ f }}`{{ ", " if not loop.last else "" }}{% endfor %}. Ses changements priment sur ta version précédente : relis-les avec `git log -p`, ne les annule pas et ne les réécris pas, sauf si un motif le demande.
+
+{% endif %}
+Si un motif contredit la spécification ou ne peut pas être suivi, dis-le en besoin humain au lieu de l'ignorer.
+
+{% endif %}
 {% if erreurs %}
 ## Plan refusé au contrôle précédent
 

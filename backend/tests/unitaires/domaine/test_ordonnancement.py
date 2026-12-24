@@ -19,6 +19,7 @@ from cadence.domaine.ordonnancement import (
     ordonnancer,
     sessions_a_rendre_pretes,
     sessions_debloquees,
+    sessions_en_attente_de_jalon,
     trier_par_priorite,
     zones_se_recouvrent,
 )
@@ -54,6 +55,18 @@ def test_rg01_sessions_a_rendre_pretes() -> None:
         SessionPlan("6", Etat.PLANIFIEE),
     )
     assert sessions_a_rendre_pretes(sessions) == ("6", "10")
+
+
+def test_session_que_seul_un_jalon_retient() -> None:
+    """RP-19 : ni une dépendance à fusionner, ni une session déjà lancée n'appelle le porteur."""
+    sessions = plan(
+        SessionPlan("01", Etat.FUSIONNEE),
+        SessionPlan("02", Etat.EN_DEVELOPPEMENT, frozenset({"01"}), jalons_leves=False),
+        SessionPlan("03", Etat.PLANIFIEE, frozenset({"01"}), jalons_leves=False),
+        SessionPlan("04", Etat.PLANIFIEE, frozenset({"02"}), jalons_leves=False),
+        SessionPlan("05", Etat.PLANIFIEE, frozenset({"01"})),
+    )
+    assert sessions_en_attente_de_jalon(sessions) == ("03",)
 
 
 # --- Étape 2 : priorité -------------------------------------------------------------

@@ -162,7 +162,7 @@ export function EcranNouveauProjet() {
         <Bloc
           id="identite"
           titre="Projet"
-          description="Le dépôt doit être accessible aux GitHub Apps de Cadence (Orchestrateur et Agents)."
+          description="Le dépôt doit être accessible aux deux GitHub Apps de Cadence (Orchestrateur et Agents) : c'est vérifié à la création. Au lancement de la planification, Cadence protège la branche main : vous ne pourrez plus y pousser directement, vos changements passeront par une pull request."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ChampTexte
@@ -288,7 +288,10 @@ export function EcranNouveauProjet() {
       <div className="flex flex-wrap items-center justify-end gap-3">
         <div aria-live="polite" className="min-w-0 flex-1">
           {creation.isError ? (
-            <p role="alert" className="text-sm font-medium text-etat-critique-texte">
+            <p
+              role="alert"
+              className="text-sm font-medium whitespace-pre-line text-etat-critique-texte"
+            >
               Création refusée : {messageDErreur(creation.error)}
             </p>
           ) : null}

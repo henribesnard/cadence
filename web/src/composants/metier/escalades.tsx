@@ -11,6 +11,7 @@ import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { Textarea } from "@/composants/ui/textarea";
 import type { CategorieEscalade, Escalade } from "@/donnees/types";
+import { blocsContexte, resumeContexte } from "@/lib/contexte";
 import { formaterDateExacte, formaterRelatif, LIBELLES_CATEGORIE } from "@/lib/format";
 import { annonceEscalade } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
@@ -77,7 +78,33 @@ export function AnnonceNotification({ notification }: { notification: Escalade["
   );
 }
 
-/** Carte d'escalade : catégorie, titre, contexte en trois lignes, échéance, accès à la réponse. */
+/** Contexte complet d'une escalade, listes comprises (RP-18). */
+export function ContexteEscalade({ lignes }: { lignes: string[] }) {
+  return (
+    <div className="mt-2 space-y-2 text-sm leading-relaxed">
+      {blocsContexte(lignes).map(({ texte, elements }, i) => (
+        <div key={i}>
+          {texte ? (
+            <p className="break-words">
+              <TexteAgent>{texte}</TexteAgent>
+            </p>
+          ) : null}
+          {elements.length > 0 ? (
+            <ul className="mt-1 list-disc space-y-1 pl-5 marker:text-muted-foreground">
+              {elements.map((element, j) => (
+                <li key={j} className="break-words">
+                  <TexteAgent>{element}</TexteAgent>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Carte d'escalade : catégorie, titre, résumé du contexte, échéance, accès à la réponse. */
 export function CarteEscalade({
   escalade,
   compacte = false,
@@ -86,6 +113,7 @@ export function CarteEscalade({
   compacte?: boolean;
 }) {
   const retard = estEnRetard(escalade);
+  const resume = resumeContexte(escalade.contexte);
   return (
     <article
       aria-labelledby={`titre-${escalade.id}`}
@@ -111,12 +139,17 @@ export function CarteEscalade({
       </h3>
       {compacte ? null : (
         <ul className="mt-2 space-y-0.5 text-sm text-muted-foreground">
-          {escalade.contexte.map((ligne) => (
-            <li key={ligne} className="break-words">
+          {resume.lignes.map((ligne, i) => (
+            <li key={i} className="break-words">
               <TexteAgent>{ligne}</TexteAgent>
             </li>
           ))}
         </ul>
+      )}
+      {compacte || resume.complet ? null : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Contexte complet sur l'écran de réponse.
+        </p>
       )}
       {/* Sur une carte, seul un envoi qui n'a pas abouti mérite une ligne. */}
       {escalade.notification && annonceEscalade(escalade.notification).ton === "alerte" ? (
@@ -150,6 +183,9 @@ export function CarteEscalade({
  * en avant, champ libre. Une option, un texte libre, ou les deux (`spec` § 2.6). Entièrement
  * utilisable au clavier (flèches dans les options).
  */
+/** Marque posée par le service sur les options qui exigent un commentaire. */
+const MOTIF_OBLIGATOIRE = "(motif obligatoire)";
+
 export function FormulaireReponse({
   escalade,
   enCours,
@@ -169,13 +205,15 @@ export function FormulaireReponse({
   const avecOptions = escalade.options.length > 0;
   const retenue = escalade.options.find((o) => o.code === option);
 
-  // Même règle que Cadence, qui la recontrôle : un commentaire joint suspend la validation.
+  // Règles recontrôlées par le service. Une option marquée exige un commentaire (RP-4).
+  const motifObligatoire = retenue?.titre.includes(MOTIF_OBLIGATOIRE) ?? false;
+  // Un commentaire joint suspend la validation d'une livraison.
   const valide = escalade.categorie === "LIVRAISON" && /^valider/i.test(retenue?.titre ?? "");
 
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
     const texte = commentaire.trim();
-    if (!retenue && !texte) {
+    if (!texte && (!retenue || motifObligatoire)) {
       setVide(true);
       return;
     }
@@ -277,29 +315,38 @@ export function FormulaireReponse({
       )}
       <div className="space-y-1.5">
         <Label htmlFor={idCommentaire}>
-          {avecOptions ? "Précision ou autre réponse (facultatif)" : "Votre réponse"}
+          {motifObligatoire
+            ? "Motif (obligatoire)"
+            : avecOptions
+              ? "Précision ou autre réponse (facultatif)"
+              : "Votre réponse"}
         </Label>
         <Textarea
           id={idCommentaire}
           value={commentaire}
           aria-invalid={vide || undefined}
+          aria-required={motifObligatoire || undefined}
           aria-describedby={vide ? `${idErreur} ${idAide}` : idAide}
           onChange={(e) => {
             setCommentaire(e.target.value);
             setVide(false);
           }}
           placeholder={
-            avecOptions
-              ? "Ajoutez une consigne pour les agents, ou décrivez une autre option."
-              : "Décrivez votre décision."
+            motifObligatoire
+              ? "Dites ce qui doit changer : votre motif est transmis tel quel à l'agent."
+              : avecOptions
+                ? "Ajoutez une consigne pour les agents, ou décrivez une autre option."
+                : "Décrivez votre décision."
           }
           rows={3}
         />
         {vide ? (
           <p id={idErreur} className="text-sm font-medium text-destructive">
-            {avecOptions
-              ? "Choisissez une option ou écrivez votre réponse."
-              : "Écrivez votre réponse."}
+            {motifObligatoire
+              ? "Écrivez le motif : l'agent en a besoin pour revoir son travail."
+              : avecOptions
+                ? "Choisissez une option ou écrivez votre réponse."
+                : "Écrivez votre réponse."}
           </p>
         ) : null}
         <p id={idAide} className="text-xs text-muted-foreground">

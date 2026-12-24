@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
 
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
+from cadence.github.faits import EtatProtection
 
 EtatProjet = Literal[
     "CREATION",
@@ -133,7 +134,27 @@ class NiveauInferieurAccepte(BaseModel):
     par: str | None
 
 
+class ProtectionLue(BaseModel):
+    """Dernière vérification de la protection du dépôt, relue sur GitHub (RP-3)."""
+
+    etat: EtatProtection
+    message: str
+    action: str | None = None
+    points: list[str] = []
+    checks: list[str] = []
+    verifiee_le: datetime
+
+
+class VerificationProtection(BaseModel):
+    demarree: bool = Field(description="`false` si une vérification est déjà en cours.")
+
+
 class ProjetDetail(ProjetLu):
+    protection: ProtectionLue | None = Field(
+        default=None,
+        description="Protection de `main`, d'après la dernière vérification ; `null` si jamais "
+        "vérifiée.",
+    )
     niveau_inferieur: NiveauInferieurAccepte | None = Field(
         default=None,
         description="Niveau de modèle inférieur accepté pour tout le projet, en réponse à "
@@ -748,6 +769,13 @@ class JalonLu(Lecture):
     leve_le: datetime | None
 
 
+class JalonLeve(JalonLu):
+    moteur_joignable: bool = Field(
+        description="Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : "
+        "le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur."
+    )
+
+
 class EcartModeleLu(BaseModel):
     modele: str
     motif: str
@@ -771,7 +799,19 @@ class ChoixModeleLu(BaseModel):
     en_attente_budget: bool
 
 
+class DocumentSession(BaseModel):
+    """Document de la session dans le dépôt, à l'endroit où il existe vraiment (RP-15)."""
+
+    type: Literal["SESSION", "RECETTE", "RAPPORT", "RAPPORT_RECETTE"]
+    chemin: str
+    ref: str = Field(description="Branche ou commit qui contient le document.")
+
+
 class SessionDetail(SessionLue):
+    documents: list[DocumentSession] = []
+    commit_fusion: str | None = Field(
+        default=None, description="Commit de la fusion : la branche a pu être supprimée depuis."
+    )
     projet_id: uuid.UUID
     fichiers_declares: list[str]
     environnement: str

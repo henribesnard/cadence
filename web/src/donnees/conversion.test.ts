@@ -7,7 +7,6 @@ import { cheminCritique } from "@/lib/plan";
 import {
   codeRecommande,
   modelesParRole,
-  resumerEvenement,
   depuisBudget,
   depuisLimite,
   depuisNotifications,
@@ -16,6 +15,7 @@ import {
   versConsommationAcces,
   versLimite,
   versDefaut,
+  resumerEvenement,
   versEscalade,
   versEvenement,
   versNombre,
@@ -82,6 +82,8 @@ function detail(numero: string, dependances: string[], jalons: string[] = []) {
     })),
     passes: [passe],
     laissee_bloquee: false,
+    documents: [{ type: "SESSION" as const, chemin: "sessions/07-socle.md", ref: "main" }],
+    commit_fusion: null,
   } satisfies Schemas["SessionDetail"];
 }
 
@@ -131,6 +133,48 @@ describe("conversion des réponses de l'API", () => {
       seuils_alerte_pct: [80, 100],
       recettes_max: 3,
     });
+  });
+
+  it("garde l'emplacement réel des documents d'une session (RP-15)", () => {
+    expect(versSession(lue("07", "PLANIFIEE"), detail("07", []), PROJET).documents).toEqual([
+      { type: "SESSION", chemin: "sessions/07-socle.md", ref: "main" },
+    ]);
+  });
+
+  it("ne présélectionne jamais l'approbation d'un plan, même recommandée avant (RP-4)", () => {
+    const escalade = versEscalade(
+      {
+        id: "e2",
+        projet_id: PROJET,
+        session_id: null,
+        categorie: "VALIDATION_PLAN",
+        question: "Approuver le plan version 1 ?",
+        contexte: null,
+        bloque: null,
+        options: ["Approuver le plan", "Laisser le plan en attente"],
+        recommandation: "Approuver le plan",
+        etat: "OUVERTE",
+        echeance: null,
+        reponse: null,
+        repondu_par: null,
+        repondu_le: null,
+        cree_le: "2026-01-05T08:00:00Z",
+      },
+      () => null,
+    );
+    expect([escalade.recommandation, escalade.recommandation_detail]).toEqual(["", ""]);
+  });
+
+  it("raconte la protection du dépôt et le renvoi du plan en français", () => {
+    const raconter = (type: string, donnees = {}) => resumerEvenement(type, donnees, null);
+    expect(raconter("depot.protege")).toContain("elle est en place");
+    expect(raconter("depot.protection_incomplete", { message: "Droit manquant" })).toContain(
+      "Droit manquant",
+    );
+    expect(raconter("humain.protection.demandee")).toContain("vérification");
+    expect(raconter("plan.a_revoir", { motif: "Trop de sessions" })).toBe(
+      "Plan renvoyé au planificateur : Trop de sessions.",
+    );
   });
 
   it("assemble une session avec ses dépendances, jalons et coût cumulé", () => {
@@ -210,7 +254,7 @@ describe("conversion des réponses de l'API", () => {
     expect(versDefaut(null, 2).gravite).toBe("BLOQUANT");
   });
 
-  it("convertit une escalade : catégorie, session, contexte en trois lignes, options", () => {
+  it("convertit une escalade : catégorie, session, contexte complet, options", () => {
     const escalade = versEscalade(
       {
         id: "e1",
@@ -218,7 +262,7 @@ describe("conversion des réponses de l'API", () => {
         session_id: "s05",
         categorie: "SECRET_OU_ACCES",
         question: "Faut-il une clé ?",
-        contexte: "Ligne 1\n\nLigne 2\nLigne 3\nLigne 4",
+        contexte: "Ligne 1\nMotif : Faut-il une clé ?\n\nLigne 2\nListe :\n- a\n- b",
         bloque: null,
         options: [{ code: "A", libelle: "Oui", consequence: "On attend." }, { libelle: "Non" }],
         recommandation: null,
@@ -235,7 +279,7 @@ describe("conversion des réponses de l'API", () => {
       categorie: "SECRET_ACCES",
       session_numero: "05",
       titre: "Faut-il une clé ?",
-      contexte: ["Ligne 1", "Ligne 2", "Ligne 3"],
+      contexte: ["Ligne 1", "Ligne 2", "Liste :", "- a", "- b"],
       echeance: null,
       bloque: "",
       recommandation: "",

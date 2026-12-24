@@ -3,16 +3,20 @@ import userEvent from "@testing-library/user-event";
 import { Inbox } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 
+import { api } from "@/donnees/api";
+import { JalonsDuPlan } from "@/composants/metier/jalons";
 import { creerJeu } from "@/donnees/fictives";
-import { ETATS_SESSION } from "@/donnees/types";
+import { ErreurApi } from "@/donnees/erreurs";
+import { ETATS_SESSION, type Jalon } from "@/donnees/types";
 import { ETATS } from "@/lib/etats";
 import { rendre } from "@/test/rendu";
 
 import { BadgeEtat } from "./badge-etat";
-import { CarteEscalade, FormulaireReponse } from "./escalades";
+import { CarteEscalade, ContexteEscalade, FormulaireReponse } from "./escalades";
 import { EtatErreur, EtatVide } from "./etats-ecran";
 import { BarreAvancement, JaugeBudget } from "./jauges";
 import { CartePasse } from "./passes";
+import { BandeauProtection, ProtectionDepot } from "./protection";
 import { TableauFiltrable } from "./tableau-filtrable";
 import { Depense } from "./valeurs";
 
@@ -142,6 +146,137 @@ describe("FormulaireReponse : commentaire joint à une validation (réserve R1 d
   });
 });
 
+describe("FormulaireReponse : renvoi du plan avec un motif obligatoire (RP-4)", () => {
+  it("ne coche rien d'avance et n'envoie pas le renvoi sans motif", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse
+          escalade={creerJeu("revision").escalades[0]!}
+          enCours={false}
+          onRepondre={onRepondre}
+        />
+      </div>,
+    );
+    const options = screen.getAllByRole("radio");
+    for (const option of options) expect(option).not.toBeChecked();
+    await utilisateur.click(options[2]!);
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).not.toHaveBeenCalled();
+    expect(screen.getByText(/Écrivez le motif/)).toBeVisible();
+    const motif = screen.getByLabelText("Motif (obligatoire)");
+    expect(motif).toBeInvalid();
+    await utilisateur.type(motif, "Regroupe les sessions 02 et 03.");
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).toHaveBeenCalledWith({
+      option: "C",
+      commentaire: "Regroupe les sessions 02 et 03.",
+    });
+  });
+});
+
+describe("ProtectionDepot (RP-3)", () => {
+  const [enPlace] = jeu.projets;
+  const [aRevoir] = creerJeu("revision").projets;
+
+  it("dit au porteur qu'il ne peut plus pousser sur main", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <ProtectionDepot projet={enPlace!} />
+        <BandeauProtection projet={enPlace!} />
+      </div>,
+    );
+    expect(screen.getByText(/Vous ne pouvez plus pousser directement/)).toBeVisible();
+    // Rien à faire : pas de bandeau sur l'accueil.
+    expect(screen.queryByRole("link", { name: "Voir quoi faire" })).not.toBeInTheDocument();
+  });
+
+  it("explique l'échec, l'action à faire, et permet de vérifier de nouveau", async () => {
+    const utilisateur = userEvent.setup();
+    const verifier = vi.spyOn(api, "verifierProtection").mockResolvedValue({ demarree: true });
+    await rendre(
+      <div data-testid="racine-test">
+        <BandeauProtection projet={aRevoir!} />
+        <ProtectionDepot projet={aRevoir!} />
+      </div>,
+    );
+    expect(screen.getByRole("link", { name: "Voir quoi faire" })).toHaveAttribute(
+      "href",
+      "/reglages#protection",
+    );
+    expect(screen.getByText(/est désactivée/)).toBeVisible();
+    expect(screen.getByText(/réactivez ou supprimez les règles/)).toBeVisible();
+    await utilisateur.click(screen.getByRole("button", { name: "Vérifier de nouveau" }));
+    expect(verifier).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Vérification lancée/)).toBeVisible();
+    verifier.mockRestore();
+  });
+});
+
+describe("JalonsDuPlan (RP-19)", () => {
+  it("lève un jalon après confirmation seulement, et dit ce qui démarre", async () => {
+    const utilisateur = userEvent.setup();
+    const { jalons, sessions } = creerJeu("jalon");
+    const lever = vi.spyOn(api, "leverJalon").mockResolvedValue({
+      ...jalons[0]!,
+      etat: "LEVE",
+      moteur_joignable: true,
+    });
+    await rendre(
+      <div data-testid="racine-test">
+        <JalonsDuPlan jalons={jalons} sessions={sessions} />
+      </div>,
+    );
+    const carte = screen.getByRole("article", { name: jalons[0]!.libelle });
+    expect(carte).toHaveTextContent("Attend votre action");
+    expect(carte).toHaveTextContent("09 Paiement en ligne");
+
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    const dialogue = screen.getByRole("alertdialog", { name: "Lever le jalon H01 ?" });
+    expect(dialogue).toHaveTextContent("Compte de test du prestataire de paiement");
+    expect(dialogue).toHaveTextContent("La session 09 pourra démarrer.");
+    await utilisateur.click(screen.getByRole("button", { name: "Pas encore" }));
+    expect(lever).not.toHaveBeenCalled();
+
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    await utilisateur.click(screen.getByRole("button", { name: "C'est fait, lever le jalon" }));
+    expect(lever).toHaveBeenCalledExactlyOnceWith("ja-h01");
+    expect(
+      await screen.findByText(/Jalon H01 levé\. La session 09 pourra démarrer\./),
+    ).toBeVisible();
+    lever.mockRestore();
+  });
+
+  it.each([
+    [
+      "moteur arrêté : le jalon est levé, et le message le dit",
+      (jalon: Jalon) =>
+        Promise.resolve({ ...jalon, etat: "LEVE" as const, moteur_joignable: false }),
+      /Jalon H01 levé\. Le moteur de Cadence ne répond pas.*cinq minutes.*La session 09 pourra démarrer\. Vous n'avez rien à refaire\./,
+    ],
+    [
+      "réponse perdue : rien n'est affirmé",
+      () => Promise.reject(new ErreurApi("Le serveur de Cadence n'a pas pu répondre.")),
+      /Levée du jalon H01 non confirmée : .*recommencer sans risque/,
+    ],
+  ])("%s", async (_cas, reponse, message) => {
+    const utilisateur = userEvent.setup();
+    const { jalons, sessions } = creerJeu("jalon");
+    const lever = vi.spyOn(api, "leverJalon").mockImplementation(() => reponse(jalons[0]!));
+    await rendre(
+      <div data-testid="racine-test">
+        <JalonsDuPlan jalons={jalons} sessions={sessions} />
+      </div>,
+    );
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    await utilisateur.click(screen.getByRole("button", { name: "C'est fait, lever le jalon" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/non levé/)).toBeNull();
+    lever.mockRestore();
+  });
+});
+
 describe("CarteEscalade", () => {
   it("dit qu'une notification n'est pas partie", async () => {
     const notification = {
@@ -157,6 +292,24 @@ describe("CarteEscalade", () => {
       </div>,
     );
     expect(screen.getByText(/aucun canal n'est configuré/)).toBeVisible();
+  });
+
+  it("montre tout le contexte à la réponse, un résumé propre sur la carte (RP-18)", async () => {
+    const contexte = ["Bloquée.", "Fichiers :", "- `a.py`", "- `b.py`", "- `c.py`", "Et après ?"];
+    await rendre(
+      <div data-testid="racine-test">
+        <CarteEscalade escalade={{ ...escalade, contexte }} />
+        <section aria-label="Complet">
+          <ContexteEscalade lignes={contexte} />
+        </section>
+      </div>,
+    );
+    const carte = screen.getByRole("article", { name: escalade.titre });
+    expect(within(carte).getByText(/et 1 autre/)).toBeVisible();
+    expect(within(carte).getByText(/Contexte complet sur l'écran de réponse/)).toBeVisible();
+    const complet = screen.getByRole("region", { name: "Complet" });
+    expect(within(complet).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(complet).getByText("Et après ?")).toBeVisible();
   });
 
   it("donne le contexte en trois lignes et un lien de réponse explicite", async () => {

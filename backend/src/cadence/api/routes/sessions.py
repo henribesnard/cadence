@@ -8,12 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
+from cadence.api.documents import documents_de_session
 from cadence.api.journal import masquer_modele
 from cadence.api.passes import passes_lues
+from cadence.api.pilote import PilotageInjoignable
 from cadence.api.routes.projets import consigner
 from cadence.api.schemas import (
     ActionTransmise,
     ChoixModeleLu,
+    JalonLeve,
     JalonLu,
     PasseDetail,
     PasseLue,
@@ -96,7 +99,10 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
         .limit(1)
     )
     choix = choix_lu(dernier_choix) if dernier_choix is not None else None
+    documents, commit_fusion = await documents_de_session(bd, session, passes)
     return SessionDetail(
+        documents=documents,
+        commit_fusion=commit_fusion,
         laissee_bloquee=await laissee_bloquee(bd, session),
         choix_modele=masquer_modele(choix, ctx.valeurs_secretes) if choix is not None else None,
         **SessionLue.model_validate(session).model_dump(),
@@ -181,7 +187,10 @@ async def reprendre(
 
 
 @routeur.post("/jalons/{jalon_id}/lever", summary="Lever un jalon humain")
-async def lever(jalon_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> JalonLu:
+async def lever(jalon_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> JalonLeve:
+    """Enregistre la levée, puis prévient le pilotage. La rejouer est sans effet sur le jalon
+    et prévient de nouveau le pilotage. Un signal perdu n'est pas grave : le pilotage relit les
+    jalons à son tour de garde."""
     jalon = await bd.scalar(
         select(Jalon)
         .where(Jalon.organisation_id == ctx.organisation_id, Jalon.id == jalon_id)
@@ -189,15 +198,20 @@ async def lever(jalon_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) ->
     )
     if jalon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Jalon introuvable.")
-    if jalon.etat == "LEVE":
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ce jalon est déjà levé.")
-    jalon.etat = "LEVE"
-    jalon.leve_par = admin.login
-    jalon.leve_le = datetime.now(UTC)
-    await bd.flush()
-    await consigner(
-        bd, ctx, admin, "jalon.leve", jalon.projet_id, {"jalon": jalon.code}, cible=jalon.code
-    )
-    await bd.commit()
-    await ctx.pilote.signaler_projet(jalon.projet_id, "jalons_changes")
-    return JalonLu.model_validate(jalon)
+    if jalon.etat != "LEVE":
+        jalon.etat = "LEVE"
+        jalon.leve_par = admin.login
+        jalon.leve_le = datetime.now(UTC)
+        await bd.flush()
+        await consigner(
+            bd, ctx, admin, "jalon.leve", jalon.projet_id, {"jalon": jalon.code}, cible=jalon.code
+        )
+    lu = JalonLu.model_validate(jalon)
+    projet_id = jalon.projet_id
+    await bd.commit()  # avant le signal : le pilotage relit la base
+    try:
+        await ctx.pilote.signaler_projet(projet_id, "jalons_changes")
+        joignable = True
+    except PilotageInjoignable:
+        joignable = False
+    return JalonLeve(**lu.model_dump(), moteur_joignable=joignable)

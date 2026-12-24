@@ -741,6 +741,8 @@ def rendre_planification(
         differentiel=consigne.differentiel,
         sessions_finales=consigne.sessions_finales,
         sessions_en_cours=consigne.sessions_en_cours,
+        renvois=tuple(DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in consigne.renvois),
+        fichiers_du_porteur=consigne.fichiers_du_porteur,
         decisions=tuple(
             DecisionPrompt(fichier=d.fichier, texte=d.texte) for d in demande.decisions
         ),

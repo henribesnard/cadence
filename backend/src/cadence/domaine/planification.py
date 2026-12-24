@@ -19,6 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from cadence.domaine.escalades import MOTIF_OBLIGATOIRE, option_retenue
 from cadence.domaine.plan.modele import ErreurPlan, Plan
 
 CHEMIN_CRITIQUE = "sessions/critique.yaml"
@@ -28,6 +29,10 @@ PREFIXE_BRANCHE_PLAN = "plan/v"
 """Branches de planification : `plan/v1`, `plan/v2`… (une par version du plan)."""
 
 MOTIF_BRANCHE_PLAN = re.compile(r"^plan/v(?P<version>[1-9]\d{0,5})$")
+
+
+ZONES_PLANIFICATEUR = ("sessions/", "AGENTS.md", "rapports/MODELE.md")
+"""Seuls fichiers que le planificateur écrit."""
 
 
 def branche_plan(version: int) -> str:
@@ -164,6 +169,35 @@ OPTIONS_VALIDATION = (
 )
 """Escalade de validation du plan (`spec` § 2.6, catégorie Validation du plan)."""
 
+OPTION_RENVOYER = f"Renvoyer le plan au planificateur pour qu'il le revoie {MOTIF_OBLIGATOIRE}"
+
+OPTIONS_PREMIER_PLAN = (*OPTIONS_VALIDATION, OPTION_RENVOYER)
+"""Validation d'un premier plan : le porteur peut le renvoyer avec un motif (RP-4)."""
+
+RENVOIS_MAX = 5
+"""Renvois d'un même plan au planificateur. Chacun lance une passe : au-delà, mieux vaut
+corriger la PR ou la spécification que relancer le même agent."""
+
+
+def options_premier_plan(renvois: int) -> tuple[str, ...]:
+    return OPTIONS_PREMIER_PLAN if renvois < RENVOIS_MAX else OPTIONS_VALIDATION
+
+
+def explication_renvois(renvois: int) -> str:
+    if renvois >= RENVOIS_MAX:
+        return (
+            f"Vous avez déjà renvoyé ce plan {RENVOIS_MAX} fois, le maximum : chaque renvoi lance "
+            "une passe de l'agent. Corrigez la PR [PLAN] vous-même puis approuvez-la, ou précisez "
+            "la spécification : une nouvelle version relance la planification."
+        )
+    reste = RENVOIS_MAX - renvois
+    return (
+        "Vous pouvez aussi renvoyer le plan au planificateur en lui disant ce qui doit changer : "
+        f"il le revoit dans la même PR, puis vous le propose à nouveau ({reste} "
+        f"renvoi{'s' if reste > 1 else ''} possible{'s' if reste > 1 else ''})."
+    )
+
+
 OPTIONS_VALIDATION_DIFFERENTIELLE = (
     *OPTIONS_VALIDATION,
     "Rejeter ce plan : le plan en vigueur reste et les sessions mises en attente reprennent",
@@ -190,6 +224,11 @@ def abandon_demande(texte_decision: str) -> bool:
 def rejet_demande(texte_decision: str) -> bool:
     """La décision de validation d'un plan différentiel retient « Rejeter ce plan »."""
     return option_choisie(texte_decision) == 2
+
+
+def renvoi_demande(texte_decision: str) -> bool:
+    """La décision de validation d'un premier plan retient « Renvoyer le plan »."""
+    return option_retenue(texte_decision, OPTION_RENVOYER)
 
 
 def approbation_demandee(texte_decision: str) -> bool:
@@ -347,6 +386,8 @@ class ResumeSession:
     environnement: str
     complexite: int
     nb_criteres: int
+    chemin: str = ""
+    """Fichier de la session dans le dépôt ; vide pour un plan contrôlé avant RP-15."""
 
 
 @dataclass(frozen=True)
@@ -371,6 +412,7 @@ def resumer(plan: Plan) -> ResumePlan:
             environnement=s.libelle_environnement,
             complexite=s.complexite,
             nb_criteres=len(s.criteres),
+            chemin=s.chemin,
         )
         for s in plan.sessions
     )
@@ -407,11 +449,15 @@ __all__ = [
     "MOTIF_BRANCHE_PLAN",
     "OPTIONS_PASSE_EN_ECHEC",
     "OPTIONS_PLAN_REFUSE",
+    "OPTIONS_PREMIER_PLAN",
     "OPTIONS_PR_REFUSEE",
     "OPTIONS_SANS_ACCES",
     "OPTIONS_VALIDATION",
     "OPTIONS_VALIDATION_DIFFERENTIELLE",
+    "OPTION_RENVOYER",
     "PREFIXE_BRANCHE_PLAN",
+    "RENVOIS_MAX",
+    "ZONES_PLANIFICATEUR",
     "Critique",
     "Etape",
     "PlanNonApprouve",
@@ -425,11 +471,14 @@ __all__ = [
     "branche_plan",
     "controler_testabilite",
     "critere_testable",
+    "explication_renvois",
     "hypotheses_retenues",
     "option_choisie",
+    "options_premier_plan",
     "plan_ecrit",
     "recette_verifiable",
     "rejet_demande",
+    "renvoi_demande",
     "resumer",
     "titre_pr_plan",
     "verifier_lancement",

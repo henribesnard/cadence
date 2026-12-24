@@ -43,6 +43,13 @@ réponse parce que la vérification finale n'avait pas d'accès (D1 et D2 de la 
 (`aides.historiques_essai_livraison`) : questions du planificateur et session bloquée en attente
 d'une réponse, récapitulatif avec son lot en attente ou arrêté, livraison qui attend un essai ou
 un tag, itération et sa planification différentielle.
+
+`recette_poste/` : lot 1 de la recette sur le poste (`aides.historiques_recette_poste`). `avant/` :
+code de `main` (`11e03b7`) sur le vrai serveur Temporal, quatre projets en attente (plan à
+approuver ; session bloquée par son périmètre, passe en cours, session qui attend la
+zone ; livraison ; session retenue par un jalon).
+`apres/` : les mêmes, menés à leur terme par un worker du code actuel (les deux codes s'y suivent) ;
+`projet_jalon_sans_signal` : la même attente, jalon levé en base sans que le signal arrive (B1).
 """
 
 from pathlib import Path
@@ -119,6 +126,21 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
         ("essai_livraison/recapitulatif_en_attente.json", "recapitulatif-en-attente"),
         ("essai_livraison/session_bloquee.json", "session-bloquee"),
         ("essai_livraison/session_reprise.json", "session-reprise"),
+        *(
+            (f"recette_poste/{moment}/{nom}.json", nom)
+            for moment in ("avant", "apres")
+            for nom in (
+                "planification_proposee",
+                "projet_attente_jalon",
+                "projet_en_cours",
+                "projet_livraison",
+                "session_bloquee_perimetre",
+                "session_passe_en_cours",
+                "session_attente_zone",
+                "cloture_en_attente",
+            )
+        ),
+        ("recette_poste/apres/projet_jalon_sans_signal.json", "projet_attente_jalon"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

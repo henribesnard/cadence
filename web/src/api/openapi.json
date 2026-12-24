@@ -1052,6 +1052,37 @@
         "title": "DepensesDuJour",
         "type": "object"
       },
+      "DocumentSession": {
+        "description": "Document de la session dans le dépôt, à l'endroit où il existe vraiment (RP-15).",
+        "properties": {
+          "chemin": {
+            "title": "Chemin",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Branche ou commit qui contient le document.",
+            "title": "Ref",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "SESSION",
+              "RECETTE",
+              "RAPPORT",
+              "RAPPORT_RECETTE"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "chemin",
+          "ref"
+        ],
+        "title": "DocumentSession",
+        "type": "object"
+      },
       "EcartModeleLu": {
         "properties": {
           "detail": {
@@ -1535,6 +1566,17 @@
         "title": "EtatPilotage",
         "type": "object"
       },
+      "EtatProtection": {
+        "description": "Protection du dépôt, telle que relue sur GitHub (RP-3).",
+        "enum": [
+          "PROTEGEE",
+          "INCOMPLETE",
+          "REFUSEE",
+          "NON_VERIFIEE"
+        ],
+        "title": "EtatProtection",
+        "type": "string"
+      },
       "EvenementLu": {
         "description": "Un événement du journal ; `curseur` sert à reprendre le flux (`Last-Event-ID`).",
         "properties": {
@@ -1751,6 +1793,70 @@
           "secret"
         ],
         "title": "Inscription2FA",
+        "type": "object"
+      },
+      "JalonLeve": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "A_FAIRE",
+              "LEVE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "leve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Le"
+          },
+          "leve_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Par"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "moteur_joignable": {
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "etat",
+          "leve_par",
+          "leve_le",
+          "moteur_joignable"
+        ],
+        "title": "JalonLeve",
         "type": "object"
       },
       "JalonLu": {
@@ -3489,6 +3595,17 @@
             "title": "Plan Execute",
             "type": "boolean"
           },
+          "protection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProtectionLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Protection de `main`, d'après la dernière vérification ; `null` si jamais vérifiée."
+          },
           "sessions_par_etat": {
             "additionalProperties": {
               "type": "integer"
@@ -3627,6 +3744,57 @@
           "cree_le"
         ],
         "title": "ProjetLu",
+        "type": "object"
+      },
+      "ProtectionLue": {
+        "description": "Dernière vérification de la protection du dépôt, relue sur GitHub (RP-3).",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "checks": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "etat": {
+            "$ref": "#/components/schemas/EtatProtection"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "verifiee_le": {
+            "format": "date-time",
+            "title": "Verifiee Le",
+            "type": "string"
+          }
+        },
+        "required": [
+          "etat",
+          "message",
+          "verifiee_le"
+        ],
+        "title": "ProtectionLue",
         "type": "object"
       },
       "QuotaSaisi": {
@@ -4308,6 +4476,18 @@
               }
             ]
           },
+          "commit_fusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commit de la fusion : la branche a pu être supprimée depuis.",
+            "title": "Commit Fusion"
+          },
           "complexite": {
             "title": "Complexite",
             "type": "integer"
@@ -4317,6 +4497,14 @@
               "type": "string"
             },
             "title": "Dependances",
+            "type": "array"
+          },
+          "documents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocumentSession"
+            },
+            "title": "Documents",
             "type": "array"
           },
           "environnement": {
@@ -4935,6 +5123,20 @@
         "title": "VerificationLue",
         "type": "object"
       },
+      "VerificationProtection": {
+        "properties": {
+          "demarree": {
+            "description": "`false` si une vérification est déjà en cours.",
+            "title": "Demarree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "demarree"
+        ],
+        "title": "VerificationProtection",
+        "type": "object"
+      },
       "VersionDeclareeLue": {
         "properties": {
           "fichier": {
@@ -5516,6 +5718,7 @@
     },
     "/jalons/{jalon_id}/lever": {
       "post": {
+        "description": "Enregistre la levée, puis prévient le pilotage. La rejouer est sans effet sur le jalon\net prévient de nouveau le pilotage. Un signal perdu n'est pas grave : le pilotage relit les\njalons à son tour de garde.",
         "operationId": "lever_jalons__jalon_id__lever_post",
         "parameters": [
           {
@@ -5534,7 +5737,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JalonLu"
+                  "$ref": "#/components/schemas/JalonLeve"
                 }
               }
             },
@@ -5710,7 +5913,7 @@
         ]
       },
       "post": {
-        "description": "Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux\nprojets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).",
+        "description": "Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux\nprojets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).\nRefusé (422) si l'une des deux GitHub Apps n'atteint pas le dépôt ; 503 si GitHub ou le\nworker ne répond pas.",
         "operationId": "creer_projets_post",
         "requestBody": {
           "content": {
@@ -7490,6 +7693,50 @@
           }
         },
         "summary": "Lancer la planification (critique puis plan) de la dernière spécification",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/protection": {
+      "post": {
+        "description": "Crée les règles absentes sans modifier celles qui existent, puis relit GitHub. Le\nrésultat arrive dans le journal et dans `protection` de l'accueil du projet.",
+        "operationId": "verifier_protection_projets__projet_id__protection_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationProtection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Protéger la branche main du dépôt, ou vérifier sa protection",
         "tags": [
           "projets"
         ]

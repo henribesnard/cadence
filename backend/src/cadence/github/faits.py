@@ -63,6 +63,58 @@ class FaitsFusion:
     detail_ci: str = ""
 
 
+class EtatAcces(StrEnum):
+    """Une GitHub App atteint-elle le dépôt (RP-1) ?"""
+
+    ACCESSIBLE = "ACCESSIBLE"
+    REFUSE = "REFUSE"
+    PANNE = "PANNE"
+    """GitHub ne répond pas : on ne sait pas, ce n'est pas un accès manquant."""
+
+
+@dataclass(frozen=True)
+class AccesApp:
+    app: str
+    """« Orchestrateur » ou « Agents »."""
+    etat: EtatAcces
+    cause: str = ""
+    action: str = ""
+    """Ce que le porteur doit faire sur GitHub ; vide si rien."""
+
+
+class EtatProtection(StrEnum):
+    """Protection du dépôt, telle que relue sur GitHub (RP-3)."""
+
+    PROTEGEE = "PROTEGEE"
+    INCOMPLETE = "INCOMPLETE"
+    """Règles posées, mais l'effet relu n'est pas celui attendu (règle désactivée, règle du
+    porteur qui bloque Cadence)."""
+    REFUSEE = "REFUSEE"
+    """GitHub refuse les règles : droit manquant ou offre insuffisante."""
+    NON_VERIFIEE = "NON_VERIFIEE"
+    """GitHub n'a pas répondu : l'état réel est inconnu."""
+
+
+@dataclass(frozen=True)
+class ProtectionDepot:
+    """Résultat d'une mise en protection : jamais supposé, toujours relu."""
+
+    etat: EtatProtection
+    message: str
+    action: str | None = None
+    """Ce que le porteur doit faire, en français ; `None` si rien."""
+    points: tuple[str, ...] = ()
+    """Écarts constatés, un par ligne."""
+    creees: tuple[str, ...] = ()
+    """Règles créées cette fois-ci."""
+    checks: tuple[str, ...] = ()
+    """Checks de CI réellement observés, rendus obligatoires."""
+
+    @property
+    def protegee(self) -> bool:
+        return self.etat is EtatProtection.PROTEGEE
+
+
 class FichierExistant(ValueError):
     """Le fichier existe déjà sur `main` avec un autre contenu."""
 

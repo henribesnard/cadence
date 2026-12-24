@@ -10,6 +10,7 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  JalonLeve,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -81,6 +82,8 @@ export interface SourceDonnees {
   lireSession: (projetId: string, numero: string) => Promise<FicheSessionLue>;
   listerPasses: (projetId: string) => Promise<Passe[]>;
   listerJalons: (projetId: string) => Promise<Jalon[]>;
+  /** Le porteur déclare le jalon fait : les sessions qui n'attendaient que lui démarrent. */
+  leverJalon: (jalonId: string) => Promise<JalonLeve>;
   listerEscalades: (projetId: string, etat?: EtatEscalade) => Promise<Escalade[]>;
   lireEscalade: (id: string) => Promise<Escalade>;
   repondreEscalade: (
@@ -100,6 +103,8 @@ export interface SourceDonnees {
   reprendreSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
   /** Révoque « niveau inférieur pour tout le projet » : effet dès la prochaine passe. */
   revoquerNiveauInferieur: (projetId: string) => Promise<void>;
+  /** Pose les règles absentes et relit GitHub ; le résultat arrive par le journal (RP-3). */
+  verifierProtection: (projetId: string) => Promise<{ demarree: boolean }>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
   /** Coût par session fusionnée et taux de validation en première recette par modèle. */
   lireIndicateurs: (projetId: string) => Promise<Indicateurs>;

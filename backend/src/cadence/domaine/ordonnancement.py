@@ -7,7 +7,7 @@ du projet (budget, interrupteur d'arrêt, CI de `main`), décide quelles session
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
 
@@ -115,6 +115,13 @@ def sessions_a_rendre_pretes(sessions: Mapping[str, SessionPlan]) -> tuple[str, 
         and all(d in sessions and sessions[d].etat is Etat.FUSIONNEE for d in sorted(s.dependances))
     ]
     return tuple(sorted(pretes, key=cle_numero))
+
+
+def sessions_en_attente_de_jalon(sessions: Mapping[str, SessionPlan]) -> tuple[str, ...]:
+    """RP-19 : sessions `PLANIFIEE` que seul un jalon humain retient encore. Tant qu'une
+    dépendance reste à fusionner, le porteur n'est pas dérangé."""
+    levees = {n: replace(s, jalons_leves=True) for n, s in sessions.items()}
+    return tuple(n for n in sessions_a_rendre_pretes(levees) if not sessions[n].jalons_leves)
 
 
 # --- Étape 2 : priorité -------------------------------------------------------------

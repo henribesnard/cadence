@@ -21,7 +21,7 @@ import type {
   Session,
 } from "./types";
 
-export type Scenario = "nominal" | "extreme" | "vide" | ScenarioLivraison;
+export type Scenario = "nominal" | "extreme" | "revision" | "jalon" | "vide" | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -145,12 +145,22 @@ export const AGENTS: Agent[] = [
   },
 ];
 
+const PROTECTION_EN_PLACE: Projet["protection"] = {
+  etat: "PROTEGEE",
+  message:
+    "`main` est protégée : les agents ne peuvent ni y pousser ni y fusionner. Vous ne pouvez plus pousser directement sur `main` : vos changements (CI, spécification) passent par une pull request, que vous fusionnez vous-même en tant qu'administrateur du dépôt.",
+  action: null,
+  points: [],
+  verifiee_le: ilYA(60 * 5),
+};
+
 const PROJET_PRINCIPAL: Projet = {
   id: "pr-facturation",
   nom: "Atelier Facturation",
   depot: "exemple/atelier-facturation",
   etat: "EXECUTION",
   marche: "EN_COURS",
+  protection: PROTECTION_EN_PLACE,
   budget_total_eur: 600,
   budget_mensuel_eur: 250,
   cout_engage_eur: 287.4,
@@ -400,6 +410,20 @@ const RAISONS: Record<string, string> = {
   "ag-qwen": "Complexité 1 : coût le plus bas parmi les modèles autorisés.",
 };
 
+/** Fichiers nommés par le planificateur : jamais déduits du titre ni de la branche (RP-15). */
+function depotDe(g: Gabarit): Pick<Session, "documents" | "commit_fusion"> {
+  const nom = `${g.numero}-${g.phase.slice(4).toLowerCase().split(" ")[0] || "app"}`;
+  const commit = g.etat === "FUSIONNEE" ? g.numero.padEnd(40, "c0de") : null;
+  const ref = commit ?? "main";
+  return {
+    commit_fusion: commit,
+    documents: [
+      { type: "SESSION", chemin: `sessions/${nom}.md`, ref },
+      { type: "RECETTE", chemin: `sessions/${nom}.recette.md`, ref },
+    ],
+  };
+}
+
 function creerSession(g: Gabarit, projetId: string, index: number): Session {
   const agent =
     g.agent ??
@@ -431,6 +455,7 @@ function creerSession(g: Gabarit, projetId: string, index: number): Session {
     chemin_critique: false,
     cout_eur: 0,
     maj_le: ilYA(30 + index * 47),
+    ...depotDe(g),
   };
 }
 
@@ -1129,6 +1154,71 @@ function jeuExtreme(): JeuDeDonnees {
   };
 }
 
+/** Premier plan à approuver ou à renvoyer (RP-4), et protection de `main` à revoir (RP-3). */
+function jeuJalon(): JeuDeDonnees {
+  const jeu = jeuNominal();
+  return {
+    ...jeu,
+    escalades: [],
+    sessions: jeu.sessions.map((s) => {
+      if (s.numero === "07") return { ...s, etat: "FUSIONNEE" };
+      return s.numero === "09" ? { ...s, etat: "PLANIFIEE", pr_numero: null } : s;
+    }),
+  };
+}
+
+function jeuRevision(): JeuDeDonnees {
+  const base = jeuNominal();
+  return {
+    ...base,
+    projets: [
+      {
+        ...PROJET_PRINCIPAL,
+        protection: {
+          etat: "INCOMPLETE",
+          message:
+            "La protection du dépôt n'a pas l'effet attendu. Cadence n'a modifié aucune règle existante.",
+          action:
+            "Sur GitHub, dans Settings > Rules > Rulesets : réactivez ou supprimez les règles « cadence-… » citées (Cadence recrée celles qui manquent). Puis demandez une nouvelle vérification.",
+          points: ["la règle « cadence-main » est désactivée"],
+          verifiee_le: ilYA(12),
+        },
+      },
+      PROJET_SECONDAIRE,
+    ],
+    escalades: [
+      {
+        id: "es-plan",
+        projet_id: PROJET_PRINCIPAL.id,
+        session_numero: null,
+        categorie: "VALIDATION_PLAN",
+        titre: "Approuver le plan version 1 (PR [PLAN] n° 1) ?",
+        contexte: [
+          "Le plan propose 4 sessions ; aucune ne démarre avant votre décision.",
+          "Vous pouvez le renvoyer au planificateur encore 5 fois, avec un motif.",
+        ],
+        question: "Approuver le plan version 1 (PR [PLAN] n° 1) ?",
+        options: [
+          { code: "A", titre: "Approuver le plan", consequences: "" },
+          { code: "B", titre: "Laisser le plan en attente", consequences: "" },
+          {
+            code: "C",
+            titre: "Renvoyer le plan au planificateur pour qu'il le revoie (motif obligatoire)",
+            consequences: "",
+          },
+        ],
+        recommandation: "",
+        bloque: "Toutes les sessions du plan.",
+        echeance: null,
+        etat: "OUVERTE",
+        cree_le: ilYA(25),
+        reponse: null,
+        repondu_le: null,
+      },
+    ],
+  };
+}
+
 function jeuVide(): JeuDeDonnees {
   return {
     projets: [
@@ -1244,6 +1334,10 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
   switch (scenario) {
     case "extreme":
       return jeuExtreme();
+    case "revision":
+      return jeuRevision();
+    case "jalon":
+      return jeuJalon();
     case "vide":
       return jeuVide();
     default:
