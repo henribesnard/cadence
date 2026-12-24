@@ -498,13 +498,13 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — recette sur le poste, lot 1
 
-🔵 En cours : correction n° 1 (PR #45). [Session](sessions/correction-recette-poste-lot1.md), [recette](sessions/correction-recette-poste-lot1.recette.md).
+🟡 En recette (PR #45, correction n° 1). [Session](sessions/correction-recette-poste-lot1.md), [recette](sessions/correction-recette-poste-lot1.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-24 15:34 → 16:50 | Correction transverse | Claude Code / CLOUD | #45 (`d4b8ad0`) | terminée, à recetter | RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et la part prévue de RL-4 corrigés ; CI verte. À appliquer sur le poste après la livraison v1 du projet d'essai | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot1/rapports/correction-recette-poste-lot1.md) |
 | 1 | 2026-12-24 17:51 → 18:35 | Recette n° 1 | Claude Code / CLOUD | #45 (`d4b8ad0`) | REFUSÉE | Bloquant : un jalon levé pendant une panne de Temporal laisse le projet bloqué sans fin, et l'écran dit que rien n'est attendu. Mineur : un import mal placé fait passer la CI de 22 à 38 min. Le reste est conforme | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot1/rapports/correction-recette-poste-lot1.recette.md) |
-| 2 | 2026-12-24 17:36 | Correction n° 1 | Claude Code / CLOUD | #45 (`62a10fe`) | en cours | — | — |
+| 2 | 2026-12-24 17:36 → 19:08 (UTC) | Correction n° 1 | Claude Code / CLOUD | #45 (`62b00f9`) | terminée, à recetter | B1 : le pilotage relit les jalons à son tour de garde, la levée est rejouable et l'écran dit vrai ; éprouvé en arrêtant Temporal. M1 : import corrigé, test ajouté. Une vérification réussie ferme la question de protection. CI verte, job « integration » en 31 min 50 (38 min 26 avant) sur une machine lente | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot1/rapports/correction-recette-poste-lot1.md) |
 
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 
