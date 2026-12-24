@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
+from cadence.api.documents import documents_de_session
 from cadence.api.journal import masquer_modele
 from cadence.api.passes import passes_lues
 from cadence.api.routes.projets import consigner
@@ -96,7 +97,10 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
         .limit(1)
     )
     choix = choix_lu(dernier_choix) if dernier_choix is not None else None
+    documents, commit_fusion = await documents_de_session(bd, session, passes)
     return SessionDetail(
+        documents=documents,
+        commit_fusion=commit_fusion,
         laissee_bloquee=await laissee_bloquee(bd, session),
         choix_modele=masquer_modele(choix, ctx.valeurs_secretes) if choix is not None else None,
         **SessionLue.model_validate(session).model_dump(),

@@ -103,6 +103,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.regles import (
         branche_de_session,
         en_json,
+        est_rapport,
         est_rapport_de_recette,
         evenement_de_fin,
         id_escalade,
@@ -841,6 +842,17 @@ class SessionWorkflow:
                 donnees={
                     "passe": passe.numero,
                     "type_passe": passe.type_passe.value,
+                    **(
+                        {
+                            "rapports": [
+                                f
+                                for f in issue.faits.fichiers_branche
+                                if est_rapport(f, self._entree.numero)
+                            ]
+                        }
+                        if issue.faits is not None
+                        else {}
+                    ),
                     **({"motifs_rejet": list(self._motifs_rejet)} if self._motifs_rejet else {}),
                     **({"risques_non_eprouves": list(ignores)} if ignores else {}),
                 },

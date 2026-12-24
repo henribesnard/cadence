@@ -49,6 +49,14 @@ export type CategorieEscalade =
   | "LIVRAISON";
 export type EtatEscalade = "OUVERTE" | "REPONDUE" | "ANNULEE";
 
+export interface ProtectionDepot {
+  etat: "PROTEGEE" | "INCOMPLETE" | "REFUSEE" | "NON_VERIFIEE";
+  message: string;
+  action: string | null;
+  points: string[];
+  verifiee_le: string;
+}
+
 export interface Projet {
   id: string;
   nom: string;
@@ -67,6 +75,8 @@ export interface Projet {
   heure_recapitulatif: string;
   /** Niveau de modèle inférieur accepté par le porteur pour tout le projet ; `null` sinon. */
   niveau_inferieur?: NiveauInferieur | null;
+  /** Protection de `main` relue sur GitHub ; `null` : jamais vérifiée (RP-3). */
+  protection?: ProtectionDepot | null;
   /** Dernière spécification déclarée ; `null` : aucune ; absente : inconnue (liste). */
   specification?: SpecificationDeclaree | null;
   /** Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer (session 29). */
@@ -198,6 +208,17 @@ export interface Session {
   maj_le: string;
   /** Le porteur l'a laissée bloquée : elle attend qu'il la reprenne, pas une réponse. */
   laissee_bloquee?: boolean;
+  /** Documents à leur emplacement réel dans le dépôt (RP-15). */
+  documents?: DocumentSession[];
+  /** Commit de la fusion ; `null` tant que la session n'est pas fusionnée. */
+  commit_fusion?: string | null;
+}
+
+export interface DocumentSession {
+  type: "SESSION" | "RECETTE" | "RAPPORT" | "RAPPORT_RECETTE";
+  chemin: string;
+  /** Branche ou commit qui contient le document. */
+  ref: string;
 }
 
 export interface Jalon {

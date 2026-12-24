@@ -510,6 +510,61 @@ async def test_aucune_valeur_de_secret_renvoyee(admin: httpx.AsyncClient, jeu: J
 # --- Sessions, passes, jalons ------------------------------------------------------------
 
 
+async def test_documents_d_une_session_avant_et_apres_la_fusion(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RP-15 : le titre de la session diffère du nom de son fichier ; la branche suit le titre."""
+
+    async def documents() -> tuple[dict[str, tuple[str, str]], str | None]:
+        fiche = (await admin.get(f"/sessions/{jeu.s02}")).json()
+        lus = {d["type"]: (d["chemin"], d["ref"]) for d in fiche["documents"]}
+        return lus, fiche["commit_fusion"]
+
+    # Rien de connu : aucun lien plutôt qu'un lien cassé.
+    assert await documents() == ({}, None)
+
+    branche = "session/02-api-de-creation-d-une-reservation"
+    async with fabrique() as bd, bd.begin():
+        (await bd.get_one(Session, jeu.s02)).branche = branche
+        passe = await bd.get_one(Passe, jeu.passe)
+        passe.prompt = "Lis `sessions/02-api.md`, puis `sessions/02-api.recette.md`."
+    # Projet déjà en cours à la mise à jour : chemins du prompt remis à l'agent.
+    session = {
+        "SESSION": ("sessions/02-api.md", "main"),
+        "RECETTE": ("sessions/02-api.recette.md", "main"),
+    }
+    assert await documents() == ({**session, "RAPPORT": ("rapports/02-api.md", branche)}, None)
+
+    async with fabrique() as bd, bd.begin():
+        plan = await bd.scalar(select(Plan).where(Plan.projet_id == jeu.projet))
+        assert plan is not None
+        organisation = plan.organisation_id
+        plan.etat, plan.sha_fusion = "APPROUVE", "p" * 40
+        plan.resume = {"sessions": [{"numero": "02", "chemin": "sessions/02-http.md"}]}
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet,
+            "session.transition",
+            "orchestrateur",
+            {"rapports": ["rapports/02-http.recette.md", "rapports/02-autre-nom.md"]},
+            jeu.s02,
+        )
+    attendus = {
+        "SESSION": ("sessions/02-http.md", "main"),
+        "RECETTE": ("sessions/02-http.recette.md", "main"),
+        "RAPPORT": ("rapports/02-autre-nom.md", branche),
+        "RAPPORT_RECETTE": ("rapports/02-http.recette.md", branche),
+    }
+    assert await documents() == (attendus, None)
+
+    # Fusionnée : tout se lit au commit de fusion, même si la branche est supprimée.
+    async with fabrique() as bd, bd.begin():
+        (await bd.get_one(Session, jeu.s02)).etat = "FUSIONNEE"
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet, "session.fusionnee", "orchestrateur", {"commit": "f" * 40}, jeu.s02
+        )
+    assert await documents() == ({t: (c, "f" * 40) for t, (c, _) in attendus.items()}, "f" * 40)
+
+
 async def test_sessions_et_fiche(admin: httpx.AsyncClient, jeu: Jeu) -> None:
     sessions = (await admin.get(f"/projets/{jeu.projet}/sessions")).json()
     assert [(s["numero"], s["etat"]) for s in sessions] == [

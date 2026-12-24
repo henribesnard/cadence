@@ -80,7 +80,10 @@ function lireStockage(cle: string): string | null {
 
 export function scenarioCourant(): Scenario {
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
-  return valeur === "extreme" || valeur === "vide" || estScenarioLivraison(valeur)
+  return valeur === "extreme" ||
+    valeur === "revision" ||
+    valeur === "vide" ||
+    estScenarioLivraison(valeur)
     ? valeur
     : "nominal";
 }
@@ -277,6 +280,13 @@ const apiFictive = {
     repondre(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       projet.niveau_inferieur = null;
+    }),
+
+  verifierProtection: (projetId: string) =>
+    repondre(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      if (projet.protection) projet.protection.verifiee_le = maintenant().toISOString();
+      return { demarree: true };
     }),
 
   abandonnerSession: (projetId: string, numero: string) =>

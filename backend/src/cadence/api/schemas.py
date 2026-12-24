@@ -792,7 +792,19 @@ class ChoixModeleLu(BaseModel):
     en_attente_budget: bool
 
 
+class DocumentSession(BaseModel):
+    """Document de la session dans le dépôt, à l'endroit où il existe vraiment (RP-15)."""
+
+    type: Literal["SESSION", "RECETTE", "RAPPORT", "RAPPORT_RECETTE"]
+    chemin: str
+    ref: str = Field(description="Branche ou commit qui contient le document.")
+
+
 class SessionDetail(SessionLue):
+    documents: list[DocumentSession] = []
+    commit_fusion: str | None = Field(
+        default=None, description="Commit de la fusion : la branche a pu être supprimée depuis."
+    )
     projet_id: uuid.UUID
     fichiers_declares: list[str]
     environnement: str

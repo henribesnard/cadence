@@ -20,6 +20,7 @@ import {
   PencilLine,
   ShieldCheck,
   TriangleExclamationPoint,
+  Undo2,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -42,7 +43,7 @@ import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
 import { CartePasse } from "@/composants/metier/passes";
-import { useAgents, useApprouverPlan, usePlanCourant } from "@/donnees/requetes";
+import { useAgents, useApprouverPlan, useEscalades, usePlanCourant } from "@/donnees/requetes";
 import type {
   ChangementSessionPlan,
   CritiquePlan,
@@ -473,6 +474,25 @@ function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Ap
   );
 }
 
+/** Renvoi d'un premier plan au planificateur (RP-4) : le motif s'écrit dans l'escalade ouverte. */
+function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
+  const { data = [] } = useEscalades("OUVERTE");
+  const validation = data.find(
+    (e) =>
+      e.categorie === "VALIDATION_PLAN" &&
+      e.options.some((o) => /^renvoyer le plan/i.test(o.titre)),
+  );
+  if (plan.etat !== "PROPOSE" || !validation) return null;
+  return (
+    <Button asChild variant="outline">
+      <Link to="/escalades/$escaladeId" params={{ escaladeId: validation.id }}>
+        <Undo2 aria-hidden="true" />
+        Demander une révision
+      </Link>
+    </Button>
+  );
+}
+
 function RetourApprobation({ approuver }: { approuver: Approbation }) {
   if (approuver.isSuccess) {
     return (
@@ -495,7 +515,7 @@ function description(plan: PlanCourant): string {
     case "PROPOSE":
       return plan.differentiel
         ? "La spécification a changé, ou des retours de livraison sont à traiter. Relisez les changements du plan, puis approuvez la PR [PLAN] ou rejetez-la depuis l'escalade."
-        : "Relisez la critique et le plan, puis approuvez la PR [PLAN]. Aucune session ne démarre avant.";
+        : "Relisez la critique et le plan, puis approuvez la PR [PLAN] ou demandez une révision au planificateur, avec votre motif. Aucune session ne démarre avant.";
     case "APPROUVE":
       return `Approuvé${plan.approuve_par ? ` par ${plan.approuve_par}` : ""} : les sessions suivent le plan.`;
     default:
@@ -527,7 +547,14 @@ export function EcranApprobationPlan() {
             ? description(plan)
             : "Aucun plan pour ce projet. Déclarez la spécification, puis lancez le planificateur : il critique la spécification et propose le plan dans une PR [PLAN]."
         }
-        action={plan ? <ActionApprouver plan={plan} approuver={approuver} /> : null}
+        action={
+          plan ? (
+            <div className="flex flex-wrap gap-2">
+              <ActionRenvoyer plan={plan} />
+              <ActionApprouver plan={plan} approuver={approuver} />
+            </div>
+          ) : null
+        }
       />
       <RetourApprobation approuver={approuver} />
       <BandeauEscalades filtre={(e) => e.session_numero === null && e.categorie !== "BUDGET"} />

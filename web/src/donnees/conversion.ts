@@ -86,6 +86,15 @@ export function versProjet(
     niveau_inferieur: detail.niveau_inferieur
       ? { le: detail.niveau_inferieur.le, par: detail.niveau_inferieur.par ?? null }
       : null,
+    protection: detail.protection
+      ? {
+          etat: detail.protection.etat,
+          message: detail.protection.message,
+          action: detail.protection.action ?? null,
+          points: detail.protection.points,
+          verifiee_le: detail.protection.verifiee_le,
+        }
+      : null,
     specification: detail.specification ? versSpecification(detail.specification) : null,
     plan_execute: detail.plan_execute,
     cloture_etat: detail.cloture_etat ?? null,
@@ -126,6 +135,7 @@ export function versProjetResume(projet: S["ProjetLu"]): Projet {
   // La liste ne publie pas la spécification : inconnue (et non « aucune »).
   delete resume.specification;
   delete resume.niveau_inferieur;
+  delete resume.protection;
   return resume;
 }
 
@@ -319,6 +329,8 @@ export function versSession(
     consommations: totalConsommations(passes),
     maj_le: "",
     laissee_bloquee: detail?.laissee_bloquee ?? false,
+    documents: detail?.documents ?? [],
+    commit_fusion: detail?.commit_fusion ?? null,
   };
 }
 
@@ -403,8 +415,11 @@ export function versEscalade(
     .map((l) => l.trim())
     .filter(Boolean);
   const options = escalade.options.map(versOption);
-  const recommandation = codeRecommande(options, escalade.recommandation);
-  const detail = (escalade.recommandation ?? "").trim();
+  // Un plan se décide sans option déjà cochée (RP-4), y compris pour une question posée par
+  // une version précédente, qui recommandait d'approuver.
+  const conseil = escalade.categorie === "VALIDATION_PLAN" ? null : escalade.recommandation;
+  const recommandation = codeRecommande(options, conseil);
+  const detail = (conseil ?? "").trim();
   return {
     id: escalade.id,
     projet_id: escalade.projet_id,
@@ -609,6 +624,14 @@ export function resumerEvenement(
       return "Arrêt d'urgence déclenché.";
     case "plan.approuve":
       return "Plan approuvé.";
+    case "plan.a_revoir":
+      return `Plan renvoyé au planificateur : ${phrase([texte(donnees.motif)])}`;
+    case "depot.protege":
+      return "Protection de `main` vérifiée sur GitHub : elle est en place.";
+    case "depot.protection_incomplete":
+      return `Protection de \`main\` à revoir : ${phrase([texte(donnees.message)])}`;
+    case "protection.demandee":
+      return "Nouvelle vérification de la protection de `main` demandée.";
     case "planification.lancee":
       return "Planification lancée.";
     case "planification.demarree":

@@ -96,6 +96,11 @@ export const TYPES_TEMPS_REEL = [
   "plan.approbation_refusee",
   "plan.sessions_en_attente",
   "plan.modification_transmise",
+  "plan.a_revoir",
+  // Protection de `main` (RP-3).
+  "depot.protege",
+  "depot.protection_incomplete",
+  "humain.protection.demandee",
   // Livraison (session 29) : vérification finale, tag, essais, retours et validation.
   "projet.cloture",
   "cloture.ouverte",

@@ -333,6 +333,8 @@ export interface paths {
      * Créer un projet
      * @description Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
      *     projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
+     *     Refusé (422) si l'une des deux GitHub Apps n'atteint pas le dépôt ; 503 si GitHub ou le
+     *     worker ne répond pas.
      */
     post: operations["creer_projets_post"];
     delete?: never;
@@ -831,6 +833,27 @@ export interface paths {
      * @description Démarre l'agent planificateur (`spec` § 2.3, phases 2 à 4 ; session 22).
      */
     post: operations["lancer_planification_projets__projet_id__planification_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/protection": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Protéger la branche main du dépôt, ou vérifier sa protection
+     * @description Crée les règles absentes sans modifier celles qui existent, puis relit GitHub. Le
+     *     résultat arrive dans le journal et dans `protection` de l'accueil du projet.
+     */
+    post: operations["verifier_protection_projets__projet_id__protection_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1523,6 +1546,24 @@ export interface components {
         [key: string]: string;
       };
     };
+    /**
+     * DocumentSession
+     * @description Document de la session dans le dépôt, à l'endroit où il existe vraiment (RP-15).
+     */
+    DocumentSession: {
+      /** Chemin */
+      chemin: string;
+      /**
+       * Ref
+       * @description Branche ou commit qui contient le document.
+       */
+      ref: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "SESSION" | "RECETTE" | "RAPPORT" | "RAPPORT_RECETTE";
+    };
     /** EcartModeleLu */
     EcartModeleLu: {
       /** Detail */
@@ -1701,6 +1742,12 @@ export interface components {
        */
       signal_transmis: boolean;
     };
+    /**
+     * EtatProtection
+     * @description Protection du dépôt, telle que relue sur GitHub (RP-3).
+     * @enum {string}
+     */
+    EtatProtection: "PROTEGEE" | "INCOMPLETE" | "REFUSEE" | "NON_VERIFIEE";
     /**
      * EvenementLu
      * @description Un événement du journal ; `curseur` sert à reprendre le flux (`Last-Event-ID`).
@@ -2448,6 +2495,8 @@ export interface components {
        * @default false
        */
       plan_execute: boolean;
+      /** @description Protection de `main`, d'après la dernière vérification ; `null` si jamais vérifiée. */
+      protection?: components["schemas"]["ProtectionLue"] | null;
       /** Sessions Par Etat */
       sessions_par_etat: {
         [key: string]: number;
@@ -2526,6 +2575,32 @@ export interface components {
        * @default false
        */
       plan_execute: boolean;
+    };
+    /**
+     * ProtectionLue
+     * @description Dernière vérification de la protection du dépôt, relue sur GitHub (RP-3).
+     */
+    ProtectionLue: {
+      /** Action */
+      action?: string | null;
+      /**
+       * Checks
+       * @default []
+       */
+      checks: string[];
+      etat: components["schemas"]["EtatProtection"];
+      /** Message */
+      message: string;
+      /**
+       * Points
+       * @default []
+       */
+      points: string[];
+      /**
+       * Verifiee Le
+       * Format: date-time
+       */
+      verifiee_le: string;
     };
     /**
      * QuotaSaisi
@@ -2767,10 +2842,20 @@ export interface components {
       /** Branche */
       branche: string | null;
       choix_modele?: components["schemas"]["ChoixModeleLu"] | null;
+      /**
+       * Commit Fusion
+       * @description Commit de la fusion : la branche a pu être supprimée depuis.
+       */
+      commit_fusion?: string | null;
       /** Complexite */
       complexite: number;
       /** Dependances */
       dependances: string[];
+      /**
+       * Documents
+       * @default []
+       */
+      documents: components["schemas"]["DocumentSession"][];
       /** Environnement */
       environnement: string;
       /**
@@ -3031,6 +3116,14 @@ export interface components {
        * Format: date-time
        */
       verifie_le: string;
+    };
+    /** VerificationProtection */
+    VerificationProtection: {
+      /**
+       * Demarree
+       * @description `false` si une vérification est déjà en cours.
+       */
+      demarree: boolean;
     };
     /** VersionDeclareeLue */
     VersionDeclareeLue: {
@@ -4570,6 +4663,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanificationDemarree"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  verifier_protection_projets__projet_id__protection_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerificationProtection"];
         };
       };
       /** @description Validation Error */

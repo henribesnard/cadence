@@ -100,6 +100,8 @@ export interface SourceDonnees {
   reprendreSession: (projetId: string, numero: string) => Promise<ActionTransmise>;
   /** Révoque « niveau inférieur pour tout le projet » : effet dès la prochaine passe. */
   revoquerNiveauInferieur: (projetId: string) => Promise<void>;
+  /** Pose les règles absentes et relit GitHub ; le résultat arrive par le journal (RP-3). */
+  verifierProtection: (projetId: string) => Promise<{ demarree: boolean }>;
   listerCouts: (projetId: string) => Promise<CoutJournalier[]>;
   /** Coût par session fusionnée et taux de validation en première recette par modèle. */
   lireIndicateurs: (projetId: string) => Promise<Indicateurs>;

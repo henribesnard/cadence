@@ -291,6 +291,12 @@ async function revoquerNiveauInferieur(projetId: string): Promise<void> {
   );
 }
 
+function verifierProtection(projetId: string): Promise<{ demarree: boolean }> {
+  return lire(
+    client.POST("/projets/{projet_id}/protection", { params: { path: { projet_id: projetId } } }),
+  );
+}
+
 /** Filtres de l'écran vers ceux de l'API (lecture et export identiques). */
 async function requeteJournal(
   projetId: string,
@@ -593,6 +599,7 @@ export const apiReelle: SourceDonnees = {
   abandonnerSession,
   reprendreSession,
   revoquerNiveauInferieur,
+  verifierProtection,
 
   changerMarche: async (projetId: string, pause: boolean): Promise<Projet> => {
     const params = { params: { path: { projet_id: projetId } } };

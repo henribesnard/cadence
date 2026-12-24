@@ -116,6 +116,7 @@ describe("I10 : adaptateur, modèle et accès", () => {
         nb_recettes_refusees: 0,
         projet_id: PROJET,
         fichiers_declares: [],
+        documents: [],
         environnement: "CLOUD",
         dependances: [],
         jalons: [],

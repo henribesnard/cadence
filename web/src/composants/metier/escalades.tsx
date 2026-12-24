@@ -183,6 +183,9 @@ export function CarteEscalade({
  * en avant, champ libre. Une option, un texte libre, ou les deux (`spec` § 2.6). Entièrement
  * utilisable au clavier (flèches dans les options).
  */
+/** Marque posée par le service sur les options qui exigent un commentaire. */
+const MOTIF_OBLIGATOIRE = "(motif obligatoire)";
+
 export function FormulaireReponse({
   escalade,
   enCours,
@@ -202,13 +205,15 @@ export function FormulaireReponse({
   const avecOptions = escalade.options.length > 0;
   const retenue = escalade.options.find((o) => o.code === option);
 
-  // Même règle que Cadence, qui la recontrôle : un commentaire joint suspend la validation.
+  // Règles recontrôlées par le service. Une option marquée exige un commentaire (RP-4).
+  const motifObligatoire = retenue?.titre.includes(MOTIF_OBLIGATOIRE) ?? false;
+  // Un commentaire joint suspend la validation d'une livraison.
   const valide = escalade.categorie === "LIVRAISON" && /^valider/i.test(retenue?.titre ?? "");
 
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
     const texte = commentaire.trim();
-    if (!retenue && !texte) {
+    if (!texte && (!retenue || motifObligatoire)) {
       setVide(true);
       return;
     }
@@ -310,29 +315,38 @@ export function FormulaireReponse({
       )}
       <div className="space-y-1.5">
         <Label htmlFor={idCommentaire}>
-          {avecOptions ? "Précision ou autre réponse (facultatif)" : "Votre réponse"}
+          {motifObligatoire
+            ? "Motif (obligatoire)"
+            : avecOptions
+              ? "Précision ou autre réponse (facultatif)"
+              : "Votre réponse"}
         </Label>
         <Textarea
           id={idCommentaire}
           value={commentaire}
           aria-invalid={vide || undefined}
+          aria-required={motifObligatoire || undefined}
           aria-describedby={vide ? `${idErreur} ${idAide}` : idAide}
           onChange={(e) => {
             setCommentaire(e.target.value);
             setVide(false);
           }}
           placeholder={
-            avecOptions
-              ? "Ajoutez une consigne pour les agents, ou décrivez une autre option."
-              : "Décrivez votre décision."
+            motifObligatoire
+              ? "Dites ce qui doit changer : votre motif est transmis tel quel à l'agent."
+              : avecOptions
+                ? "Ajoutez une consigne pour les agents, ou décrivez une autre option."
+                : "Décrivez votre décision."
           }
           rows={3}
         />
         {vide ? (
           <p id={idErreur} className="text-sm font-medium text-destructive">
-            {avecOptions
-              ? "Choisissez une option ou écrivez votre réponse."
-              : "Écrivez votre réponse."}
+            {motifObligatoire
+              ? "Écrivez le motif : l'agent en a besoin pour revoir son travail."
+              : avecOptions
+                ? "Choisissez une option ou écrivez votre réponse."
+                : "Écrivez votre réponse."}
           </p>
         ) : null}
         <p id={idAide} className="text-xs text-muted-foreground">

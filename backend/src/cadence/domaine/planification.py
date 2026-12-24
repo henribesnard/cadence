@@ -386,6 +386,8 @@ class ResumeSession:
     environnement: str
     complexite: int
     nb_criteres: int
+    chemin: str = ""
+    """Fichier de la session dans le dépôt ; vide pour un plan contrôlé avant RP-15."""
 
 
 @dataclass(frozen=True)
@@ -410,6 +412,7 @@ def resumer(plan: Plan) -> ResumePlan:
             environnement=s.libelle_environnement,
             complexite=s.complexite,
             nb_criteres=len(s.criteres),
+            chemin=s.chemin,
         )
         for s in plan.sessions
     )

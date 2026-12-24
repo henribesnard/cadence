@@ -16,6 +16,7 @@ import {
   SqueletteEcran,
 } from "@/composants/metier/etats-ecran";
 import { BarreAvancement, JaugeBudget } from "@/composants/metier/jauges";
+import { BandeauProtection } from "@/composants/metier/protection";
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
@@ -157,6 +158,8 @@ export function EcranVueEnsemble() {
           )
         }
       />
+
+      <BandeauProtection projet={p} />
 
       {p.plan_execute ? <CarteLivraison projet={p} /> : null}
 

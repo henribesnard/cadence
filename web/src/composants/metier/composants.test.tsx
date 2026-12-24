@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Inbox } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 
+import { api } from "@/donnees/api";
 import { creerJeu } from "@/donnees/fictives";
 import { ETATS_SESSION } from "@/donnees/types";
 import { ETATS } from "@/lib/etats";
@@ -13,6 +14,7 @@ import { CarteEscalade, ContexteEscalade, FormulaireReponse } from "./escalades"
 import { EtatErreur, EtatVide } from "./etats-ecran";
 import { BarreAvancement, JaugeBudget } from "./jauges";
 import { CartePasse } from "./passes";
+import { BandeauProtection, ProtectionDepot } from "./protection";
 import { TableauFiltrable } from "./tableau-filtrable";
 import { Depense } from "./valeurs";
 
@@ -139,6 +141,74 @@ describe("FormulaireReponse : commentaire joint à une validation (réserve R1 d
     expect(screen.getByText(avertissement)).toBeVisible();
     await utilisateur.click(screen.getAllByRole("radio")[1]!);
     expect(screen.queryByText(avertissement)).not.toBeInTheDocument();
+  });
+});
+
+describe("FormulaireReponse : renvoi du plan avec un motif obligatoire (RP-4)", () => {
+  it("ne coche rien d'avance et n'envoie pas le renvoi sans motif", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse
+          escalade={creerJeu("revision").escalades[0]!}
+          enCours={false}
+          onRepondre={onRepondre}
+        />
+      </div>,
+    );
+    const options = screen.getAllByRole("radio");
+    for (const option of options) expect(option).not.toBeChecked();
+    await utilisateur.click(options[2]!);
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).not.toHaveBeenCalled();
+    expect(screen.getByText(/Écrivez le motif/)).toBeVisible();
+    const motif = screen.getByLabelText("Motif (obligatoire)");
+    expect(motif).toBeInvalid();
+    await utilisateur.type(motif, "Regroupe les sessions 02 et 03.");
+    await utilisateur.click(screen.getByRole("button", { name: "Envoyer la réponse" }));
+    expect(onRepondre).toHaveBeenCalledWith({
+      option: "C",
+      commentaire: "Regroupe les sessions 02 et 03.",
+    });
+  });
+});
+
+describe("ProtectionDepot (RP-3)", () => {
+  const [enPlace] = jeu.projets;
+  const [aRevoir] = creerJeu("revision").projets;
+
+  it("dit au porteur qu'il ne peut plus pousser sur main", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <ProtectionDepot projet={enPlace!} />
+        <BandeauProtection projet={enPlace!} />
+      </div>,
+    );
+    expect(screen.getByText(/Vous ne pouvez plus pousser directement/)).toBeVisible();
+    // Rien à faire : pas de bandeau sur l'accueil.
+    expect(screen.queryByRole("link", { name: "Voir quoi faire" })).not.toBeInTheDocument();
+  });
+
+  it("explique l'échec, l'action à faire, et permet de vérifier de nouveau", async () => {
+    const utilisateur = userEvent.setup();
+    const verifier = vi.spyOn(api, "verifierProtection").mockResolvedValue({ demarree: true });
+    await rendre(
+      <div data-testid="racine-test">
+        <BandeauProtection projet={aRevoir!} />
+        <ProtectionDepot projet={aRevoir!} />
+      </div>,
+    );
+    expect(screen.getByRole("link", { name: "Voir quoi faire" })).toHaveAttribute(
+      "href",
+      "/reglages#protection",
+    );
+    expect(screen.getByText(/est désactivée/)).toBeVisible();
+    expect(screen.getByText(/réactivez ou supprimez les règles/)).toBeVisible();
+    await utilisateur.click(screen.getByRole("button", { name: "Vérifier de nouveau" }));
+    expect(verifier).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Vérification lancée/)).toBeVisible();
+    verifier.mockRestore();
   });
 });
 

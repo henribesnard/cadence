@@ -189,6 +189,11 @@ MOTIF_RECETTE_SANS_ESSAIS = (
 MOTIF_RECETTE_SANS_RAPPORT = "verdict rendu sans rapport de recette poussé sur la branche"
 
 
+def est_rapport(chemin: str, numero: str) -> bool:
+    """`rapports/NN-….md` : rapport de développement ou de recette de la session."""
+    return chemin.startswith(f"rapports/{numero}-") and chemin.endswith(".md")
+
+
 def est_rapport_de_recette(chemin: str, numero: str) -> bool:
     """`rapports/NN-….recette.md` : le seul fichier que pousse la recette de la session."""
     return chemin.startswith(f"rapports/{numero}-") and chemin.endswith(".recette.md")
