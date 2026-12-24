@@ -9,7 +9,7 @@ import { ETATS } from "@/lib/etats";
 import { rendre } from "@/test/rendu";
 
 import { BadgeEtat } from "./badge-etat";
-import { CarteEscalade, FormulaireReponse } from "./escalades";
+import { CarteEscalade, ContexteEscalade, FormulaireReponse } from "./escalades";
 import { EtatErreur, EtatVide } from "./etats-ecran";
 import { BarreAvancement, JaugeBudget } from "./jauges";
 import { CartePasse } from "./passes";
@@ -157,6 +157,24 @@ describe("CarteEscalade", () => {
       </div>,
     );
     expect(screen.getByText(/aucun canal n'est configuré/)).toBeVisible();
+  });
+
+  it("montre tout le contexte à la réponse, un résumé propre sur la carte (RP-18)", async () => {
+    const contexte = ["Bloquée.", "Fichiers :", "- `a.py`", "- `b.py`", "- `c.py`", "Et après ?"];
+    await rendre(
+      <div data-testid="racine-test">
+        <CarteEscalade escalade={{ ...escalade, contexte }} />
+        <section aria-label="Complet">
+          <ContexteEscalade lignes={contexte} />
+        </section>
+      </div>,
+    );
+    const carte = screen.getByRole("article", { name: escalade.titre });
+    expect(within(carte).getByText(/et 1 autre/)).toBeVisible();
+    expect(within(carte).getByText(/Contexte complet sur l'écran de réponse/)).toBeVisible();
+    const complet = screen.getByRole("region", { name: "Complet" });
+    expect(within(complet).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(complet).getByText("Et après ?")).toBeVisible();
   });
 
   it("donne le contexte en trois lignes et un lien de réponse explicite", async () => {

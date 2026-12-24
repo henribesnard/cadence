@@ -999,8 +999,7 @@ class SessionWorkflow:
         etat_avant = self._session.etat_avant_blocage or self._session.etat
         contexte = (
             f"Session {entree.numero} « {entree.nom} », "
-            f"{self._nb_passes} passe(s) lancée(s), état {etat_avant.value}.\n"
-            f"Motif : {question}"
+            f"{self._nb_passes} passe(s) lancée(s), état {etat_avant.value}."
         )
         if details:
             contexte += f"\n{details}"

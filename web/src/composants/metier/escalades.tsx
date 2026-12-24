@@ -11,6 +11,7 @@ import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { Textarea } from "@/composants/ui/textarea";
 import type { CategorieEscalade, Escalade } from "@/donnees/types";
+import { blocsContexte, resumeContexte } from "@/lib/contexte";
 import { formaterDateExacte, formaterRelatif, LIBELLES_CATEGORIE } from "@/lib/format";
 import { annonceEscalade } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
@@ -77,7 +78,33 @@ export function AnnonceNotification({ notification }: { notification: Escalade["
   );
 }
 
-/** Carte d'escalade : catégorie, titre, contexte en trois lignes, échéance, accès à la réponse. */
+/** Contexte complet d'une escalade, listes comprises (RP-18). */
+export function ContexteEscalade({ lignes }: { lignes: string[] }) {
+  return (
+    <div className="mt-2 space-y-2 text-sm leading-relaxed">
+      {blocsContexte(lignes).map(({ texte, elements }, i) => (
+        <div key={i}>
+          {texte ? (
+            <p className="break-words">
+              <TexteAgent>{texte}</TexteAgent>
+            </p>
+          ) : null}
+          {elements.length > 0 ? (
+            <ul className="mt-1 list-disc space-y-1 pl-5 marker:text-muted-foreground">
+              {elements.map((element, j) => (
+                <li key={j} className="break-words">
+                  <TexteAgent>{element}</TexteAgent>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Carte d'escalade : catégorie, titre, résumé du contexte, échéance, accès à la réponse. */
 export function CarteEscalade({
   escalade,
   compacte = false,
@@ -86,6 +113,7 @@ export function CarteEscalade({
   compacte?: boolean;
 }) {
   const retard = estEnRetard(escalade);
+  const resume = resumeContexte(escalade.contexte);
   return (
     <article
       aria-labelledby={`titre-${escalade.id}`}
@@ -111,12 +139,17 @@ export function CarteEscalade({
       </h3>
       {compacte ? null : (
         <ul className="mt-2 space-y-0.5 text-sm text-muted-foreground">
-          {escalade.contexte.map((ligne) => (
-            <li key={ligne} className="break-words">
+          {resume.lignes.map((ligne, i) => (
+            <li key={i} className="break-words">
               <TexteAgent>{ligne}</TexteAgent>
             </li>
           ))}
         </ul>
+      )}
+      {compacte || resume.complet ? null : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Contexte complet sur l'écran de réponse.
+        </p>
       )}
       {/* Sur une carte, seul un envoi qui n'a pas abouti mérite une ligne. */}
       {escalade.notification && annonceEscalade(escalade.notification).ton === "alerte" ? (

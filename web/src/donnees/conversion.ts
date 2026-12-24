@@ -396,11 +396,12 @@ export function versEscalade(
   escalade: S["EscaladeLue"],
   numeroDeSession: (sessionId: string) => string | null,
 ): Escalade {
+  // Tout le contexte (RP-18) ; la question, déjà titre de l'écran, n'y est pas répétée.
   const contexte = (escalade.contexte ?? "")
+    .replace(`Motif : ${escalade.question}`, "")
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+    .filter(Boolean);
   const options = escalade.options.map(versOption);
   const recommandation = codeRecommande(options, escalade.recommandation);
   const detail = (escalade.recommandation ?? "").trim();

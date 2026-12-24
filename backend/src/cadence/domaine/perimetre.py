@@ -66,6 +66,23 @@ _SIMPLE_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 
+_OBJET = (
+    r"(?:(?:la\s+|une\s+)?(?:modification|mise\s+à\s+jour|adaptation)\s+(?:de\s+|du\s+|d['\u2019]))?"
+    r"(?:l['\u2019]|(?:les?|la|ces?|cet(?:te)?|son|ses|mon|vos|un|des)\s+)?"
+)
+_AUTORISATION = re.compile(
+    r"\W*(?:oui\W+|non\W+)?(?:ne\s+(?:pas|rien)\s+)?"
+    r"(?:autoris|élargi|elargi|étend|etend|refus)\w*\s+" + _OBJET + r"(?P<objet>.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+"""Option qui commence par autoriser, élargir, étendre ou refuser, et ce sur quoi elle porte."""
+_OBJET_DE_CADENCE = re.compile(
+    r"(?:fichiers?|périmètres?|perimetres?|zones?|élargissement|elargissement"
+    r"|session\s+\w+\s+à\s+(?:modifier|adapter|corriger|mettre|toucher))\b",
+    re.IGNORECASE,
+)
+_NE_PAS_AUTORISER = re.compile(r"\W*(?:non\W+)?ne\s+pas\s+autoriser\s*(?:[:.,;(]|$)", re.IGNORECASE)
+
 
 def dans_zone(chemin: str, zone: str) -> bool:
     """Le chemin appartient à la zone déclarée (`docs/FORMAT-PLAN.md`).
@@ -187,6 +204,18 @@ def motif_impraticable(option: str, zones: Sequence[str], hors_zones: Sequence[s
     return None
 
 
+def promet_l_autorisation(option: str, fichiers: Sequence[str]) -> bool:
+    """L'option parle d'autoriser (ou de refuser) les fichiers que Cadence propose lui-même
+    d'autoriser : la retenir n'élargirait rien (RL-4). « Autoriser les réservations de plus de
+    quatre heures » est une décision de produit : elle n'est pas visée."""
+    trouve = _AUTORISATION.match(option)
+    if trouve is None:
+        return False
+    objet = trouve["objet"].lstrip("`« ").removeprefix("./")
+    noms = {n for f in fichiers for n in (f, posixpath.basename(f))}
+    return objet.startswith(tuple(noms)) or _OBJET_DE_CADENCE.match(objet) is not None
+
+
 @dataclass(frozen=True)
 class OptionsAgent:
     """Options montrées au porteur pour un agent bloqué, et ce qui en a été écarté."""
@@ -196,6 +225,8 @@ class OptionsAgent:
     """(option de l'agent, pourquoi les contrôles la rejetteraient)."""
     en_trop: tuple[str, ...] = ()
     """Options praticables qui ne tiennent plus dans les quatre lettres."""
+    remplacees: tuple[str, ...] = ()
+    """Options qui disent autoriser ou refuser ce que seule l'option de Cadence exécute."""
 
 
 @dataclass(frozen=True)
@@ -222,9 +253,19 @@ def options_pour_le_porteur(
     refusees = {o for o, _ in ecartees}
     tete = (option_autoriser(demande.autorisables),) if demande.autorisables else ()
     fin = f"{OPTION_LAISSER_BLOQUEE} : vous reprendrez plus tard, depuis sa fiche"
-    praticables = tuple(o for o in options if o not in refusees)
+    remplacees = {o for o in options if tete and promet_l_autorisation(o, demande.autorisables)}
+    if remplacees:
+        # « Ne pas autoriser : … », en réponse à la même question : c'est « laisser bloquée ».
+        remplacees |= {o for o in options if _NE_PAS_AUTORISER.match(o)}
+    remplacees -= refusees
+    praticables = tuple(o for o in options if o not in refusees | remplacees)
     place = OPTIONS_MAX - 1 - len(tete)
-    return OptionsAgent((*tete, *praticables[:place], fin), ecartees, praticables[place:])
+    return OptionsAgent(
+        (*tete, *praticables[:place], fin),
+        ecartees,
+        praticables[place:],
+        tuple(o for o in options if o in remplacees),
+    )
 
 
 def question_au_porteur(
@@ -267,6 +308,12 @@ def question_au_porteur(
     if proposees.ecartees:
         lignes.append("Options de l'agent écartées, car les contrôles rejetteraient le résultat :")
         lignes += [f"- {option} ({motif})" for option, motif in proposees.ecartees]
+    if proposees.remplacees:
+        lignes.append(
+            "Ce que l'agent proposait à ce sujet. Seule l'option de Cadence élargit vraiment le "
+            "périmètre ; recopiez en précision la manière de faire qui vous convient :"
+        )
+        lignes += [f"- {option}" for option in proposees.remplacees]
     if proposees.en_trop:
         lignes.append("Autres options de l'agent, à reprendre en réponse libre :")
         lignes += [f"- {option}" for option in proposees.en_trop]
@@ -335,6 +382,7 @@ __all__ = [
     "fichiers_modifies",
     "motif_impraticable",
     "options_pour_le_porteur",
+    "promet_l_autorisation",
     "question_au_porteur",
     "supprime_un_test",
     "trier_demande",

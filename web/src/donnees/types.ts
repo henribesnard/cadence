@@ -238,7 +238,7 @@ export interface Escalade {
   session_numero: string | null;
   categorie: CategorieEscalade;
   titre: string;
-  /** Contexte en trois lignes au plus. */
+  /** Contexte complet, une ligne par élément ; « - … » : élément d'une liste. */
   contexte: string[];
   question: string;
   options: OptionEscalade[];

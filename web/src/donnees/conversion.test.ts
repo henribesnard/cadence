@@ -210,7 +210,7 @@ describe("conversion des réponses de l'API", () => {
     expect(versDefaut(null, 2).gravite).toBe("BLOQUANT");
   });
 
-  it("convertit une escalade : catégorie, session, contexte en trois lignes, options", () => {
+  it("convertit une escalade : catégorie, session, contexte complet, options", () => {
     const escalade = versEscalade(
       {
         id: "e1",
@@ -218,7 +218,7 @@ describe("conversion des réponses de l'API", () => {
         session_id: "s05",
         categorie: "SECRET_OU_ACCES",
         question: "Faut-il une clé ?",
-        contexte: "Ligne 1\n\nLigne 2\nLigne 3\nLigne 4",
+        contexte: "Ligne 1\nMotif : Faut-il une clé ?\n\nLigne 2\nListe :\n- a\n- b",
         bloque: null,
         options: [{ code: "A", libelle: "Oui", consequence: "On attend." }, { libelle: "Non" }],
         recommandation: null,
@@ -235,7 +235,7 @@ describe("conversion des réponses de l'API", () => {
       categorie: "SECRET_ACCES",
       session_numero: "05",
       titre: "Faut-il une clé ?",
-      contexte: ["Ligne 1", "Ligne 2", "Ligne 3"],
+      contexte: ["Ligne 1", "Ligne 2", "Liste :", "- a", "- b"],
       echeance: null,
       bloque: "",
       recommandation: "",

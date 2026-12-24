@@ -126,7 +126,7 @@ class Refus(Exception):
         self.message = message
 
 
-_URL_DU_DEPOT = ,]
+_URL_DU_DEPOT = [
     "html_url",
     "url",
     "archive_url",
