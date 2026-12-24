@@ -1,14 +1,14 @@
 # Rapport provisoire — recette du poste Cadence, session 31
 
 **Verdict provisoire : recette en cours, non validée.** Le porteur a corrigé et approuvé
-le plan ; les sessions 01 et 02 sont fusionnées et 03 est en développement.
+le plan ; les sessions 01 à 03 sont fusionnées et 04 est en développement.
 
 ## Contexte et périmètre
 
 - Version de Cadence recettée : `origin/main` à `c651d9c6b794f20524271ba8af1d88b302d10a17`,
   session 30 marquée « Fusionnée » dans la feuille de route.
 - Projet d'essai : application de réservation de salles et de matériel « Atelier partagé ».
-  Spécification et CI publiées ; pas encore de code applicatif livré.
+  Spécification et CI publiées ; première livraison globale non encore effectuée.
 - Recette menée principalement dans l'interface, avec lectures GitHub et diagnostic local.
   Les constats ci-dessous distinguent observation, analyse et points non vérifiés.
 - Aucun correctif de Cadence n'a été appliqué. Un projet créé par erreur lors d'un test
@@ -55,9 +55,23 @@ Le porteur confirme RP-3 après approbation : aucun ruleset et `main` non proté
 - **Reproduction :** laisser la Vue d'ensemble ouverte pendant la fusion de la session 02.
 - **Attendu :** compteurs et tableau de validation cohérents. **Constaté :** après la
   fusion à 12:29:19, Avancement affichait deux sessions fusionnées, mais Indicateurs en
-  affichait encore une, y compris plus d'une minute après. Le résultat après rechargement
-  complet n'a pas été vérifié.
+  affichait encore une, y compris plus d'une minute après. Après rechargement complet,
+  les indicateurs concordaient.
 - **Amélioration :** actualiser les indicateurs aux événements de fusion et de recette.
+
+### RP-17 — Résumé des coûts trompeur — mineur
+
+- **Reproduction :** ouvrir Coûts après fusion des sessions 01 à 03, sans dépense en
+  euros mais avec des passes sur abonnement.
+- **Attendu :** indiquer trois sessions fusionnées et distinguer l'absence de dépense en
+  euros des consommations d'abonnement. **Constaté :** « 0 sessions fusionnées » et
+  « Aucune consommation pour l'instant », alors que les compteurs d'accès affichent
+  7,43 $ indicatifs et 3 094 472 jetons. Observé deux fois à 12:58–12:59.
+- Le total de 0 € n'est pas déclaré erroné : le graphique indique que les euros
+  apparaissent dès la première passe avec une clé d'API. Les deux libellés cités ne
+  précisent cependant pas qu'ils pourraient se limiter aux dépenses en euros.
+- **Amélioration :** préciser le périmètre des compteurs et messages, et afficher le
+  nombre réel de fusions indépendamment du mode de facturation.
 
 ## Défauts de l'application d'essai
 
@@ -65,6 +79,7 @@ Le porteur confirme RP-3 après approbation : aucun ruleset et `main` non proté
 | --- | --- | --- |
 | D-app-01 — Valeur privée potentielle dans la trace d'erreur | Risque latent | Une route ajoutée en mémoire pour l'essai lève une exception contenant une valeur fictive : la réponse 500 est générique, mais la trace contient la valeur. Le socle journalise l'exception complète ; aucune route métier livrée en 01 ne démontre une fuite de note réelle. La recette 01 avait testé un autre cas de journalisation. À retester sur les routes métier. |
 | D-app-02 — Initialisation silencieuse d'une base étrangère existante | Majeur | Sur le commit fusionné 02, une base SQLite fictive contenant une table étrangère, une ligne témoin et `user_version=0` est acceptée par `init_db` : la migration 1 ajoute les tables de l'application et passe `user_version` à 1. La ligne étrangère reste intacte ; aucune perte de ligne n'est démontrée. La recette 02 n'avait testé qu'une base étrangère avec collision sur `user`. |
+| D-app-03 — Entrée Unicode invalide produit une erreur interne | Mineur | Sur le commit fusionné 03, une connexion fictive dont l'identifiant JSON comporte le surrogate isolé `\ud800` retourne `500 internal_error` avec `UnicodeEncodeError`, au lieu d'une erreur client. La recette 03 n'avait pas testé ce caractère. |
 
 La recette 02 signale aussi des réserves propres : déclencheur anti-chevauchement sur
 `UPDATE`, dates impossibles en SQL direct et schéma absent malgré `user_version=1`.
@@ -85,8 +100,8 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
 - Réglages enregistrés et relus : Claude 25 $ indicatifs/semaine, Vibe 30 millions de
   jetons/mois, Studio 5 €/mois, arrêt à 100 %, deux passes en parallèle. Tests d'accès
   Claude et Vibe acceptés ; consommation observée : 0,05 $ indicatifs et 8 491 jetons.
-  La limite Claude doit être abaissée temporairement uniquement pour l'essai autorisé,
-  puis restaurée ; tout dépassement nécessite l'accord du porteur.
+  La limite Claude a été abaissée temporairement pour E8 puis restaurée à 25 ; tout
+  dépassement nécessite l'accord du porteur.
 - Spécification déclarée depuis le commit de référence, dossier `spec/`. Passe 1 Claude
   Code `claude-opus-5-5` : 3 min, 0,55 $ indicatifs ; passe 2 même modèle : 8 min,
   2,01 $ indicatifs. La critique a détecté l'ambiguïté du créneau, la contradiction
@@ -108,12 +123,22 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
   rapports et la PR ont été lus ; CI verte.
 - Session 02 : PR #3 fusionnée à 12:29, recette validée avec réserves, 101 tests annoncés ;
   les deux rapports et la PR ont été lus, CI verte. Un essai indépendant a trouvé D-app-02.
-  Session 03 en développement.
+  La recette 02 signale elle-même plusieurs réserves.
+- Session 03 : PR #4 fusionnée à 12:53:27, développement Claude 9 min et 1,90 $ indicatifs,
+  recette Vibe 14 min et 171 174 jetons ; les deux rapports et la PR ont été lus, CI verte,
+  170 tests annoncés, validée avec réserves. L'absence de purge des sessions expirées et
+  de limitation des tentatives est signalée par la recette ; D-app-03 est un cas manqué.
 - Le porteur a accepté un modèle de niveau inférieur pour le projet et indique que trois
   courriels d'escalade sur trois sont arrivés à Mailpit.
-- E7 engagé pendant la passe de développement 03 lancée à 12:29:26 : worker arrêté à
-  12:29:31 et aussitôt relancé, nouveau poller Temporal observé. Absence de doublon et fin
-  correcte de la passe encore à vérifier.
+- E7 : passe 03 lancée à 12:29:26, worker arrêté à 12:29:31 puis aussitôt relancé ; nouveau
+  poller Temporal observé. La fiche de 03 montre une seule passe de développement et une
+  de recette, puis fusion ; 04 a démarré. Reprise réussie à cette granularité d'observation.
+- E8 : plafond Claude temporairement réduit de 25 à 7,42 $ indicatifs alors que 7,43
+  étaient consommés. Coûts affiche Claude « Arrêté », Vibe et Studio « Disponible » et
+  deux alertes budget 80 % et 100 %. Plafond restauré à 25 et Claude de nouveau
+  « Disponible » ; une passe effectivement lancée sur un autre accès pendant l'arrêt n'a
+  pas été observée. Le choix de rétablir le plafond initial a été consigné dans les
+  réponses aux deux alertes.
 - Diagnostic de disponibilité : Vite et `/api/sante` via son proxy répondent HTTP 200 ;
   API directe `/sante` et `/docs` répondent 200. Le 404 direct sur `/api/sante` ne
   démontre pas une panne : le proxy retire `/api`. Des connexions TCP Vite–API existent,
@@ -123,10 +148,10 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
 
 ## À reprendre et non vérifié
 
-1. Suivre la session 03 puis les suivantes ; lire chaque PR et ses deux rapports après
+1. Suivre la session 04 puis les suivantes ; lire chaque PR et ses deux rapports après
    fusion et chercher un défaut manqué. Vérifier le parallélisme réel des sessions 06 et 07.
 2. Reprendre les scénarios d'exécution de la session 31, dont parallèle réel, escalades,
-   notifications, quotas et l'issue de l'arrêt/reprise E7. Surveiller notamment l'apparition injustifiée
+   notifications et quotas. Surveiller notamment l'apparition injustifiée
    d'une deuxième session de réparation ; noter son numéro et son heure le cas échéant.
 3. Vérifier la première livraison, puis proposer l'amélioration de réservation de plusieurs
    créneaux consécutifs ; exercer l'itération, la seconde livraison et la clôture.
