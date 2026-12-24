@@ -498,10 +498,11 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
-⬜ À faire, lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22 et RL-8. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
+🔵 En cours, lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22 et RL-8. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-24 23:10 (UTC) | Correction transverse | Claude Code / CLOUD | branche `session/correction-pilotage-longue-duree` | en cours | RP-21, RP-22 et RL-8 | `rapports/correction-pilotage-longue-duree.md` (sur la branche) |
 
 ### Correction transverse — recette sur le poste, lot 1
 
