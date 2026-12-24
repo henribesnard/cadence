@@ -21,7 +21,7 @@ import type {
   Session,
 } from "./types";
 
-export type Scenario = "nominal" | "extreme" | "revision" | "vide" | ScenarioLivraison;
+export type Scenario = "nominal" | "extreme" | "revision" | "jalon" | "vide" | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -1155,6 +1155,18 @@ function jeuExtreme(): JeuDeDonnees {
 }
 
 /** Premier plan à approuver ou à renvoyer (RP-4), et protection de `main` à revoir (RP-3). */
+function jeuJalon(): JeuDeDonnees {
+  const jeu = jeuNominal();
+  return {
+    ...jeu,
+    escalades: [],
+    sessions: jeu.sessions.map((s) => {
+      if (s.numero === "07") return { ...s, etat: "FUSIONNEE" };
+      return s.numero === "09" ? { ...s, etat: "PLANIFIEE", pr_numero: null } : s;
+    }),
+  };
+}
+
 function jeuRevision(): JeuDeDonnees {
   const base = jeuNominal();
   return {
@@ -1324,6 +1336,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuExtreme();
     case "revision":
       return jeuRevision();
+    case "jalon":
+      return jeuJalon();
     case "vide":
       return jeuVide();
     default:

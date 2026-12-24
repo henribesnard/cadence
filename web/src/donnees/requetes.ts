@@ -1,6 +1,7 @@
 /** Requêtes TanStack Query : un point d'entrée par donnée, clés stables. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { JalonALever } from "@/lib/jalons";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
@@ -321,6 +322,15 @@ export function useActionReglages<A = void, R = unknown>(
     },
   });
 }
+
+/** Levée d'un jalon (RP-19). Le résultat vit dans l'écran : la carte disparaît aussitôt. */
+export function useLeverJalon() {
+  return useActionReglages((_projetId: string, aLever: JalonALever) =>
+    api.leverJalon(aLever.jalon.id),
+  );
+}
+
+export type LeveeDeJalon = ReturnType<typeof useLeverJalon>;
 
 export function useRepondreEscalade() {
   const client = useQueryClient();

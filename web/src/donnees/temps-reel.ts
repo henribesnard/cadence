@@ -42,6 +42,7 @@ export const TYPES_TEMPS_REEL = [
   "escalade.reponse",
   "escalade.annulee",
   "decision.consignee",
+  "jalon.attendu",
   "jalon.leve",
   "budget.seuil_franchi",
   "budget.seuil_retabli",

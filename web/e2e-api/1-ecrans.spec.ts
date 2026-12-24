@@ -215,7 +215,7 @@ test.describe("données réelles", () => {
     await expect(page.getByRole("region", { name: "Passes" })).toContainText("Recette");
     await expect(page.getByRole("link", { name: /Fichier de session/ })).toHaveAttribute(
       "href",
-      /exemple\/carnet-de-recettes\/blob\/main\/sessions\/04-demo\.md$/,
+      /exemple\/carnet-de-recettes\/blob\/main\/sessions\/04-import\.md$/,
     );
     await expect(page.getByRole("button", { name: "Relancer la session" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Changer de modèle" })).toBeDisabled();

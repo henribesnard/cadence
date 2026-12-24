@@ -82,6 +82,7 @@ export function scenarioCourant(): Scenario {
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
   return valeur === "extreme" ||
     valeur === "revision" ||
+    valeur === "jalon" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur
@@ -203,6 +204,13 @@ const apiFictive = {
     ),
 
   listerJalons: () => repondre<Jalon[]>(() => jeu.jalons),
+
+  leverJalon: (jalonId: string) =>
+    repondre<Jalon>(() => {
+      const jalon = jeu.jalons.find((j) => j.id === jalonId) ?? introuvable("Jalon");
+      jalon.etat = "LEVE";
+      return { ...jalon };
+    }),
 
   listerEscalades: (projetId: string, etat?: EtatEscalade) =>
     repondre<Escalade[]>(() =>

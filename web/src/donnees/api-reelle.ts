@@ -592,6 +592,13 @@ export const apiReelle: SourceDonnees = {
       )
     ).map(versJalon),
 
+  leverJalon: async (jalonId: string): Promise<Jalon> =>
+    versJalon(
+      await lire(
+        client.POST("/jalons/{jalon_id}/lever", { params: { path: { jalon_id: jalonId } } }),
+      ),
+    ),
+
   listerEscalades,
 
   lireEscalade,

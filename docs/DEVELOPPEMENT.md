@@ -93,7 +93,7 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 4. Relancer l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin des variables `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
 5. Relire l'état, puis reprendre le projet.
 
-**Lot 1 de la recette sur le poste.** À appliquer **après la livraison v1** du projet d'essai. Aucune migration, aucune variable nouvelle, aucune image à reconstruire. Avant de relancer le worker, vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4). Au premier tour du pilotage, Cadence protège `main` : **dès lors, plus de poussée directe sur `main`**, passer par une PR. Contrôler le résultat dans Réglages → « Protection de main ». Un projet dont le pilotage est terminé n'est pas rattrapé tout seul : y cliquer sur « Vérifier de nouveau ». Une question d'approbation de plan ouverte avant la mise à jour garde ses deux options : répondre « Laisser le plan en attente » la rouvre avec l'option de renvoi.
+**Lot 1 de la recette sur le poste.** À appliquer **après la livraison v1** du projet d'essai. Aucune migration, aucune variable nouvelle, aucune image à reconstruire. Avant de relancer le worker, vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4). Au premier tour du pilotage, Cadence protège `main` : **dès lors, plus de poussée directe sur `main`**, passer par une PR. Contrôler le résultat dans Réglages → « Protection de main ». Un projet dont le pilotage est terminé n'est pas rattrapé tout seul : y cliquer sur « Vérifier de nouveau ». Une question d'approbation de plan ouverte avant la mise à jour garde ses deux options : répondre « Laisser le plan en attente » la rouvre avec l'option de renvoi. Un jalon humain déjà attendu est annoncé au premier tour et se lève dans « Ce qui vous attend » ou sur le Plan.
 
 | Étape | Résultat attendu |
 | --- | --- |
@@ -105,6 +105,7 @@ Le projet peut rester en attente pendant la mise à jour : Temporal garde son é
 | Pas de réponse | Relances à 24 h et 72 h après l'ouverture, puis la question reste ouverte |
 | Vérification finale | **Refusée** seulement si un critère d'acceptation marqué bloquant échoue ou si un défaut est classé bloquant. Des défauts « majeurs » ou « mineurs » donnent « Validée avec réserves », et rejoignent les retours à envoyer. Ne pas prévoir l'issue d'après les défauts déjà connus |
 | Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
+| Jalon humain attendu | Un seul courriel (ou le canal choisi pour « Jalon humain »), sans relance ; carte dans « Ce qui vous attend » jusqu'à ce qu'il soit levé. La session part alors seule |
 | Réglages, « Protection de main » | « `main` est protégée », avec la date de relecture. Sinon, la cause et l'action à faire |
 | Premier plan proposé | « Demander une révision » : motif obligatoire, nouvelle proposition dans la même PR |
 | Session bloquée par un fichier hors de son périmètre | « Autoriser ces fichiers pour cette session » : Cadence élargit et relance. Ne rien corriger soi-même sur `main` |

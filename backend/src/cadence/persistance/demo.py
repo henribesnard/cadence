@@ -10,6 +10,7 @@ fixe), rien n'est écrit. Il ne peut pas être « réinitialisé » par suppress
 """
 
 import asyncio
+import dataclasses
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.config import ConfigurationInvalide, charger_configuration
+from cadence.domaine.planification import ResumePlan, ResumeSession
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.modeles import (
     AbonnementNotif,
@@ -66,6 +68,17 @@ _SESSIONS: tuple[tuple[str, str, str, int, tuple[str, ...]], ...] = (
     ("07", "Mise en ligne", "PLANIFIEE", 2, ("03", "04", "05", "06")),
 )
 
+# Noms choisis par le planificateur : ni le titre ni la branche ne les donnent (RP-15).
+_FICHIERS = {
+    "01": "sessions/01-socle.md",
+    "02": "sessions/02-recettes.md",
+    "03": "sessions/03-recherche.md",
+    "04": "sessions/04-import.md",
+    "05": "sessions/05-partage.md",
+    "06": "sessions/06-courses.md",
+    "07": "sessions/07-mise-en-ligne.md",
+}
+
 
 async def charger_demo(bd: AsyncSession) -> bool:
     """Écrit le jeu de démonstration dans la transaction de `bd`.
@@ -102,6 +115,28 @@ async def charger_demo(bd: AsyncSession) -> bool:
             etat="APPROUVE",
             approuve_par=ACTEUR_PORTEUR,
             approuve_le=_DEBUT,
+            sha_fusion="3" * 40,
+            resume=dataclasses.asdict(
+                ResumePlan(
+                    projet=projet.nom,
+                    sessions=tuple(
+                        ResumeSession(
+                            numero=numero,
+                            titre=nom,
+                            phase="A",
+                            depend_de=dependances,
+                            jalons=("H1",) if numero == "07" else (),
+                            environnement="CLOUD",
+                            complexite=complexite,
+                            nb_criteres=3,
+                            chemin=_FICHIERS[numero],
+                        )
+                        for numero, nom, _, complexite, dependances in _SESSIONS
+                    ),
+                    jalons=("H1 : Choisir l'hébergement de démonstration",),
+                    premieres=("01",),
+                )
+            ),
         )
     )
     jalon_hebergement = await projets.ajouter_jalon(

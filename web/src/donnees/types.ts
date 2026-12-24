@@ -315,6 +315,7 @@ export type TypeEvenement =
   | "ESCALADE_OUVERTE"
   | "ESCALADE_REPONDUE"
   | "ESCALADE_ANNULEE"
+  | "JALON_ATTENDU"
   | "JALON_LEVE"
   | "BUDGET_SEUIL"
   | "ACCES_ARRETE"

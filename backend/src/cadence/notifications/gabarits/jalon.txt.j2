@@ -1,0 +1,19 @@
+Bonjour,
+
+Le projet attend une action que vous seul pouvez faire.
+
+Projet : {{ projet }}
+Jalon : {{ code }}
+Attendu depuis le : {{ depuis }}
+
+À faire
+{{ objet }}
+
+Sessions retenues par ce jalon
+{% for s in sessions %}  - {{ s }}
+{% endfor %}
+Une fois l'action faite, levez le jalon dans « Ce qui vous attend » : {{ lien }}
+
+Cadence ne lève jamais un jalon à votre place : ces sessions ne démarreront pas avant.
+
+{% include "_pied.txt.j2" %}

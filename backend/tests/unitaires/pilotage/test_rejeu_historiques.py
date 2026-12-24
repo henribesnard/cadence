@@ -45,9 +45,9 @@ d'une réponse, récapitulatif avec son lot en attente ou arrêté, livraison qu
 un tag, itération et sa planification différentielle.
 
 `recette_poste/` : lot 1 de la recette sur le poste (`aides.historiques_recette_poste`). `avant/` :
-code de `main` (`11e03b7`) sur le vrai serveur Temporal, trois projets en attente (plan à
+code de `main` (`11e03b7`) sur le vrai serveur Temporal, quatre projets en attente (plan à
 approuver ; session bloquée par son périmètre, passe en cours, session qui attend la
-zone ; livraison).
+zone ; livraison ; session retenue par un jalon).
 `apres/` : les mêmes, menés à leur terme par un worker du code actuel (les deux codes s'y suivent).
 """
 
@@ -130,6 +130,7 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
             for moment in ("avant", "apres")
             for nom in (
                 "planification_proposee",
+                "projet_attente_jalon",
                 "projet_en_cours",
                 "projet_livraison",
                 "session_bloquee_perimetre",

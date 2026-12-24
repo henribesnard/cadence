@@ -81,6 +81,8 @@ export interface SourceDonnees {
   lireSession: (projetId: string, numero: string) => Promise<FicheSessionLue>;
   listerPasses: (projetId: string) => Promise<Passe[]>;
   listerJalons: (projetId: string) => Promise<Jalon[]>;
+  /** Le porteur déclare le jalon fait : les sessions qui n'attendaient que lui démarrent. */
+  leverJalon: (jalonId: string) => Promise<Jalon>;
   listerEscalades: (projetId: string, etat?: EtatEscalade) => Promise<Escalade[]>;
   lireEscalade: (id: string) => Promise<Escalade>;
   repondreEscalade: (

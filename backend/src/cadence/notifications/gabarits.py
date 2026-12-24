@@ -114,6 +114,29 @@ def rendre_groupe(
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
+def rendre_jalon(
+    projet: str,
+    code: str,
+    objet: str,
+    sessions: Sequence[str],
+    depuis: str,
+    lien: str,
+    secrets: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Un jalon humain est la seule chose qui retient ces sessions (RP-19) : (sujet, corps)."""
+    corps = _corps(
+        "jalon.txt.j2",
+        projet=projet,
+        code=code,
+        objet=objet,
+        sessions=list(sessions),
+        depuis=depuis,
+        lien=lien,
+    )
+    sujet = _sujet(projet, f"Jalon {code} à lever", objet, secrets)
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
 def rendre_relance(
     fiche: FicheEscalade,
     rang: int,

@@ -75,9 +75,11 @@ with workflow.unsafe.imports_passed_through():
         Decision,
         SessionPlan,
         Suspension,
+        cle_numero,
         est_reparation,
         numero_reparation_suivant,
         ordonnancer,
+        sessions_en_attente_de_jalon,
     )
     from cadence.github.faits import ProtectionDepot
     from cadence.github.protection import OPTIONS_PROTECTION, contexte_de_protection
@@ -89,6 +91,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.session import SessionWorkflow
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
+        AnnonceJalons,
         BilanProjet,
         ContexteChoix,
         CreationReparation,
@@ -117,6 +120,8 @@ PATCH_REPARATION = "projet-ci-relue-avant-reparation"
 PATCH_QUOTAS = "projet-reprise-des-acces"
 """Version (`workflow.patched`) : arrêts et reprises d'accès journalisés, réveil à l'heure de
 reprise (session 30). Un historique antérieur se rejoue sans ces commandes."""
+PATCH_JALONS = "projet-annonce-les-jalons"
+"""Version (`workflow.patched`) : porteur prévenu qu'un jalon humain est attendu (RP-19)."""
 PATCH_REFUS = "projet-refus-sans-repetition"
 """Version (`workflow.patched`) : refus de lancement journalisé seulement s'il change."""
 ATTENTE_MIN = timedelta(seconds=1)
@@ -162,6 +167,10 @@ class ProjetWorkflow:
         self._modifications: list[PlanModifie] = []
         self._niveaux_acceptes: list[DecisionConsignee] = []
         self._tours = 0
+        self._jalons_annonces: set[str] = set()
+        """Sessions dont les jalons attendus ont été annoncés au porteur."""
+        self._annonces: list[Any] = []
+        """Annonces de jalons en cours d'envoi."""
         self._protection: ProtectionDepot | None = None
         """Protection du dépôt, telle que relue à la dernière vérification (RP-3)."""
         self._fusions_vues = 0
@@ -295,6 +304,7 @@ class ProjetWorkflow:
             if self._jalons_a_relire:
                 await self._relire_jalons()
             await self._proteger()
+            self._annoncer_jalons()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
             # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
             self._change = await self._tour()
@@ -303,6 +313,10 @@ class ProjetWorkflow:
                 await workflow.wait_condition(lambda: self._change, timeout=self._attente())
 
         await asyncio.gather(*self._handles.values())
+        for annonce in self._annonces:
+            if not annonce.done():
+                annonce.cancel()
+        await asyncio.gather(*self._annonces, return_exceptions=True)
         # Fin du projet : récapitulatif arrêté, escalades de projet encore ouvertes annulées.
         # Les escalades d'abord : le dernier récapitulatif dit lesquelles sont devenues sans
         # objet avant d'avoir été annoncées (DP-7).
@@ -368,6 +382,44 @@ class ProjetWorkflow:
                 options=OPTIONS_PROTECTION,
                 recommandation=OPTIONS_PROTECTION[0],
                 suspensive=False,
+            )
+        )
+
+    def _annoncer_jalons(self) -> None:
+        """Prévient le porteur dès qu'un jalon humain est la seule chose qui retient une
+        session (RP-19). En tâche de fond : une panne de messagerie n'arrête pas le projet."""
+        attendues = {
+            n
+            for n in sessions_en_attente_de_jalon(
+                {
+                    n: SessionPlan(
+                        numero=n,
+                        etat=self._etat(n),
+                        dependances=frozenset(s.dependances),
+                        jalons_leves=s.jalons_leves,
+                    )
+                    for n, s in self._plan.items()
+                }
+            )
+            if n not in self._jalons_annonces
+        }
+        # Numéro de tour : même raison que pour la protection.
+        if not attendues or not workflow.patched(f"{PATCH_JALONS}-{self._tours}"):
+            return
+        self._jalons_annonces |= attendues
+        entree = self._entree
+        self._annonces.append(
+            workflow.start_activity(
+                "annoncer_jalons",
+                AnnonceJalons(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    tuple(sorted(attendues, key=cle_numero)),
+                    workflow.now(),
+                    entree.reglages.fuseau,
+                ),
+                start_to_close_timeout=COURTE,
+                retry_policy=RELANCES,
             )
         )
 
@@ -601,6 +653,8 @@ class ProjetWorkflow:
         for session in relu:
             if session.numero not in self._plan:
                 ajoutees.append(session.numero)
+            # Un jalon ajouté par le nouveau plan s'annonce aussi.
+            self._jalons_annonces.discard(session.numero)
             actuelle = self._vues.get(session.numero)
             etat = actuelle.etat if actuelle is not None else session.etat
             self._plan[session.numero] = dataclasses.replace(session, etat=etat)

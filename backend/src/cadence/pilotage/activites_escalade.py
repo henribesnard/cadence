@@ -55,6 +55,7 @@ from cadence.notifications.gabarits import (
     rendre_decision,
     rendre_escalade,
     rendre_groupe,
+    rendre_jalon,
     rendre_recapitulatif,
     rendre_relance,
 )
@@ -66,13 +67,16 @@ from cadence.persistance.modeles import (
     Decision,
     Escalade,
     Evenement,
+    Jalon,
     Projet,
     Session,
+    SessionJalon,
 )
 from cadence.pilotage.activites import DonneeIntrouvable
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
+    AnnonceJalons,
     AnnulationEscalade,
     DemandeInstantRecapitulatif,
     DemandeRecapitulatif,
@@ -797,6 +801,70 @@ class ActivitesEscalade:
         )
         return await self._diffuser(envoi, canaux)
 
+    @activity.defn(name="annoncer_jalons")
+    async def annoncer_jalons(self, annonce: AnnonceJalons) -> int:
+        """Prévient le porteur des jalons qui retiennent ces sessions (RP-19), une seule fois
+        par jalon ; un jalon levé entre-temps n'est plus annoncé. Rend le nombre d'envois."""
+        org, projet_id = annonce.organisation_id, annonce.projet_id
+        async with self.fabrique() as bd, bd.begin():
+            projet = await self._nom_projet(bd, projet_id)
+            canaux = await self._canaux(bd, org, [CategorieEscalade.JALON_HUMAIN.value])
+            retenues: dict[uuid.UUID, tuple[Jalon, list[tuple[str, str]]]] = {}
+            for jalon, numero, nom in await bd.execute(
+                select(Jalon, Session.numero, Session.nom)
+                .join(SessionJalon, SessionJalon.jalon_id == Jalon.id)
+                .join(Session, Session.id == SessionJalon.session_id)
+                .where(
+                    Jalon.organisation_id == org,
+                    Jalon.projet_id == projet_id,
+                    Jalon.etat != "LEVE",
+                    Session.numero.in_(annonce.sessions),
+                )
+                .order_by(Jalon.code, Session.numero)
+            ):
+                retenues.setdefault(jalon.id, (jalon, []))[1].append((numero, nom))
+            for jalon, sessions in retenues.values():
+                await _evenement(
+                    bd,
+                    uuid7_derive(jalon.id, "attendu"),
+                    org,
+                    projet_id,
+                    None,
+                    "jalon.attendu",
+                    ACTEUR_ORCHESTRATEUR,
+                    annonce.maintenant,
+                    {
+                        "jalon": jalon.code,
+                        "libelle": self._masquer(jalon.libelle),
+                        "sessions": [numero for numero, _ in sessions],
+                    },
+                )
+        lien = self.parametres.lien_tableau_de_bord
+        envois = 0
+        for jalon, sessions in retenues.values():
+            sujet, corps = rendre_jalon(
+                projet,
+                jalon.code,
+                jalon.libelle,
+                [libelle_session(numero, nom) or numero for numero, nom in sessions],
+                formater_instant(annonce.maintenant, annonce.fuseau),
+                lien,
+                self.parametres.secrets,
+            )
+            envoi = Envoi(
+                evenement_id=uuid7_derive(jalon.id, "annonce"),
+                organisation_id=org,
+                projet_id=projet_id,
+                session_id=None,
+                horodatage=annonce.maintenant,
+                sujet=sujet,
+                corps=corps,
+                court=rendre_court(sujet, lien, self.parametres.secrets),
+                donnees={"objet": "jalon", "jalon": jalon.code},
+            )
+            envois += await self._diffuser(envoi, canaux)
+        return envois
+
     @activity.defn(name="instant_recapitulatif")
     async def instant_recapitulatif(self, demande: DemandeInstantRecapitulatif) -> datetime:
         """Prochain récapitulatif, à l'heure locale du porteur (changements d'heure compris)."""
@@ -876,6 +944,7 @@ class ActivitesEscalade:
             self.annuler_escalade,
             self.ecrire_decision,
             self.notifier_escalade,
+            self.annoncer_jalons,
             self.instant_recapitulatif,
             self.envoyer_recapitulatif,
         ]

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { ResumeAcces } from "@/composants/metier/consommation";
+import { CarteJalon, MessageLevee } from "@/composants/metier/jalons";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { CarteEscalade } from "@/composants/metier/escalades";
 import { BlocIndicateurs } from "@/composants/metier/indicateurs";
@@ -26,6 +27,9 @@ import {
   useEscalades,
   useEvenements,
   useIndicateurs,
+  useJalons,
+  useLeverJalon,
+  type LeveeDeJalon,
   useNotificationsProjet,
   usePasses,
   useProjet,
@@ -34,6 +38,7 @@ import {
 import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { eurosUtiles } from "@/lib/acces";
+import { jalonsALever, type JalonALever } from "@/lib/jalons";
 import { cn } from "@/lib/utils";
 import { promesseNotifications } from "@/lib/notifications";
 import { calculerAvancement, cheminCritique } from "@/lib/plan";
@@ -52,9 +57,17 @@ function DureeEnDirect({ debut }: { debut: string }) {
   return <>{debut ? dureeEntre(debut, null) : "—"}</>;
 }
 
-function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
+function EscaladesEnAttente({
+  escalades,
+  jalons,
+  levee,
+}: {
+  escalades: Escalade[];
+  jalons: JalonALever[];
+  levee: LeveeDeJalon;
+}) {
   const notifications = useNotificationsProjet();
-  if (escalades.length === 0) {
+  if (escalades.length + jalons.length === 0) {
     const promesse = promesseNotifications(notifications.data);
     return (
       <EtatVide
@@ -72,7 +85,7 @@ function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
         <h2 id="titre-escalades" className="flex items-center gap-2 text-sm font-semibold">
           Ce qui vous attend
           <span className="chiffres rounded-full bg-etat-critique-fond px-2 py-0.5 text-xs font-semibold text-etat-critique-texte">
-            {escalades.length}
+            {escalades.length + jalons.length}
           </span>
         </h2>
         {escalades.length > visibles.length ? (
@@ -84,6 +97,9 @@ function EscaladesEnAttente({ escalades }: { escalades: Escalade[] }) {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {visibles.map((e) => (
           <CarteEscalade key={e.id} escalade={e} />
+        ))}
+        {jalons.map((j) => (
+          <CarteJalon key={j.jalon.id} aLever={j} levee={levee} />
         ))}
       </div>
     </section>
@@ -99,6 +115,8 @@ export function EcranVueEnsemble() {
   const evenements = useEvenements();
   const indicateurs = useIndicateurs();
   const consommation = useConsommation();
+  const jalons = useJalons();
+  const levee = useLeverJalon();
 
   if (projet.isError || sessions.isError) {
     return (
@@ -124,6 +142,7 @@ export function EcranVueEnsemble() {
     .filter((e) => !p.plan_execute || e.categorie !== "LIVRAISON")
     .sort(parUrgence);
   const enCours = (passes.data ?? []).filter((x) => x.etat === "EN_COURS");
+  const attendus = jalonsALever(jalons.data ?? [], listeSessions).filter((j) => j.attendu);
   const plusUrgente = enAttente[0];
 
   return (
@@ -163,10 +182,17 @@ export function EcranVueEnsemble() {
 
       {p.plan_execute ? <CarteLivraison projet={p} /> : null}
 
-      {escalades.isPending ? (
+      <MessageLevee levee={levee} />
+      {jalons.isError ? (
+        <p role="alert" className="text-sm text-etat-critique-texte">
+          Les jalons à lever n'ont pas pu être chargés : rechargez la page pour les voir.
+        </p>
+      ) : null}
+
+      {escalades.isPending || jalons.isPending ? (
         <SqueletteCartes nombre={2} className="lg:grid-cols-2" />
-      ) : p.plan_execute && enAttente.length === 0 ? null : (
-        <EscaladesEnAttente escalades={enAttente} />
+      ) : p.plan_execute && enAttente.length + attendus.length === 0 ? null : (
+        <EscaladesEnAttente escalades={enAttente} jalons={attendus} levee={levee} />
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">

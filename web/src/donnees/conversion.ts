@@ -455,6 +455,7 @@ const TYPES_EVENEMENT: Record<string, TypeEvenement> = {
   "escalade.reponse": "ESCALADE_REPONDUE",
   "humain.escalade.reponse": "ESCALADE_REPONDUE",
   escalade_repondue: "ESCALADE_REPONDUE",
+  "jalon.attendu": "JALON_ATTENDU",
   "jalon.leve": "JALON_LEVE",
   "humain.jalon.leve": "JALON_LEVE",
   "budget.seuil_franchi": "BUDGET_SEUIL",
@@ -563,6 +564,8 @@ export function resumerEvenement(
     }
     case "escalade.annulee":
       return `Escalade annulée${dans}.`;
+    case "jalon.attendu":
+      return `Jalon ${texte(donnees.jalon)} à lever par vous : ${phrase([texte(donnees.libelle)])}`;
     case "jalon.leve":
       return `Jalon ${typeof donnees.jalon === "string" ? `${donnees.jalon} ` : ""}levé.`;
     case "budget.seuil_franchi":

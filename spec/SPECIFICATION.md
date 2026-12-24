@@ -125,7 +125,7 @@ Une escalade est créée quand un agent le demande dans son compte rendu, ou qua
 | --- | --- | --- | --- |
 | Décision produit | Ambiguïté ou contradiction de la spécification | Session `BLOQUÉE` ; les autres continuent | « Un utilisateur peut-il appartenir à deux organisations ? » |
 | Secret ou accès | Variable, clé d'API ou domaine réseau manquant | Session `BLOQUÉE` | « Il manque `MISTRAL_API_KEY` dans l'environnement de recette. » |
-| Jalon humain | Prévu au plan (ex. compte créé chez un tiers, contrat signé) | Sessions dépendantes `PLANIFIÉE` | « Créer le compte Stripe de test. » |
+| Jalon humain | Prévu au plan (ex. compte créé chez un tiers, contrat signé) ; annoncé quand il est la seule chose qui retient une session, puis levé dans le tableau de bord | Sessions dépendantes `PLANIFIÉE` | « Créer le compte Stripe de test. » |
 | Validation du plan | PR `[PLAN]` ou modification de plan | Aucune nouvelle session | Approbation de la PR, ou renvoi motivé au planificateur (premier plan) |
 | Plafond de passes | 3 recettes refusées sur une session | Session `BLOQUÉE` | « Découper la session, changer d'agent ou reprendre la main ? » |
 | Budget | 80 % puis 100 % du budget du projet ou du mois | À 100 % : aucun lancement | « Relever le budget de 200 € ? » |

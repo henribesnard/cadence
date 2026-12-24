@@ -779,6 +779,17 @@ class LecturePlan:
     organisation_id: uuid.UUID
 
 
+@dataclass(frozen=True)
+class AnnonceJalons:
+    """Entrée de `annoncer_jalons` : jalons à lever pour que ces sessions démarrent (RP-19)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    sessions: tuple[str, ...]
+    maintenant: datetime
+    fuseau: str
+
+
 # --- Activités du dépôt ---------------------------------------------------------------
 
 
@@ -1127,6 +1138,7 @@ __all__ = [
     "ADAPTATEUR_SIMULE",
     "CATALOGUE_ORGANISATION",
     "AlerteBudget",
+    "AnnonceJalons",
     "AnnulationEscalade",
     "BilanProjet",
     "CloturePasse",

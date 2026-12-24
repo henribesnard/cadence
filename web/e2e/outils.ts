@@ -42,6 +42,8 @@ export const ECRANS = [
   { id: "22-livraison-correction", chemin: "/livraison?scenario=correction", titre: "Livraison" },
   { id: "23-livraison-interrompue", chemin: "/livraison?scenario=echec", titre: "Livraison" },
   { id: "24-protection-a-revoir", chemin: "/?scenario=revision", titre: "Atelier Facturation" },
+  { id: "28-jalon-accueil", chemin: "/?scenario=jalon", titre: "Atelier Facturation" },
+  { id: "29-jalon-plan", chemin: "/plan?scenario=jalon", titre: "Plan" },
   { id: "25-reglages-protection", chemin: "/reglages?scenario=revision", titre: "Réglages" },
   {
     id: "26-plan-a-approuver",

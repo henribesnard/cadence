@@ -174,6 +174,7 @@ function Notifications() {
 const LIBELLES_SCENARIO: Record<Scenario, string> = {
   nominal: "Projet en cours (nominal)",
   revision: "Plan à revoir",
+  jalon: "Jalon à lever",
   extreme: "Données extrêmes (200 sessions)",
   vide: "Projet vide",
   termine: "Livraison : plan exécuté",

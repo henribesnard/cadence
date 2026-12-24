@@ -29,6 +29,7 @@ Terminé et prêt pour la recette : tous les défauts du lot sont corrigés, auc
 | RL-4 (part du lot) | Une option d'agent qui dit « autoriser » ou « élargir » est remplacée par celle que Cadence exécute, et citée dans le contexte. Cas réels 06 et 07 rejoués | `unitaires/domaine` (périmètre) |
 | RP-4 | « Demander une révision » : motif obligatoire, consigné et transmis ; même PR ; cinq renvois au plus. Les fichiers retouchés par le porteur sont signalés au planificateur. Rien n'est présélectionné | `integration/pilotage/test_renvoi_plan.py`, `composants.test.tsx` |
 | RP-1 | Les deux Apps sont contrôlées avant la création ; refus avec la marche à suivre ; panne de GitHub annoncée comme telle | `test_protection.py`, `test_routes.py` |
+| RP-19 (ajouté le 2026-12-24, livrable 7) | Un jalon se lève depuis « Ce qui vous attend » et le Plan : objet, sessions retenues, ce qui démarrera, confirmation. Le porteur est prévenu une fois, dès que le jalon est la seule chose qui retient une session ; une panne de messagerie n'arrête pas le projet | `integration/pilotage/test_jalons.py`, `test_ordonnancement.py`, `jalons.test.ts`, `composants.test.tsx`, `e2e-api/8-jalons.spec.ts` |
 | RP-15 | Chemins réels : plan contrôlé, sinon prompt déjà remis à l'agent (projet en cours). `main` ou branche avant la fusion, commit de fusion après | `test_routes.py::test_documents_d_une_session_avant_et_apres_la_fusion`, `liens-depot.test.ts` |
 | RP-13 | Lien en `/tree/`, noms avec `/` et caractères réservés ; après la fusion, il vise le commit, car GitHub peut supprimer la branche | `liens-depot.test.ts` |
 
@@ -36,16 +37,18 @@ Terminé et prêt pour la recette : tous les défauts du lot sont corrigés, auc
 
 | Critère | Atteint | Comment c'est vérifié |
 | --- | --- | --- |
-| Défaut reproduit avant correction | partiel | Échec constaté avant correction : RP-3 (la branche `plan/v1` était refusée à l'App Agents), RQ-2 (seconde réparation créée avec le code de `main`), RL-4 (6 tests). RP-15 et RP-13 : test écrit en même temps que le correctif ; le défaut a été constaté à la lecture du code (`/blob/main/` et nom déduit de la branche) |
+| Défaut reproduit avant correction | partiel | Échec constaté avant correction : RP-3 (la branche `plan/v1` était refusée à l'App Agents), RQ-2 (seconde réparation créée avec le code de `main`), RL-4 (6 tests). RP-19 : aucun écran n'appelait la levée et le pilotage n'annonçait rien, constaté à la lecture du code ; tests écrits avec le correctif. RP-15 et RP-13 : test écrit en même temps que le correctif ; le défaut a été constaté à la lecture du code (`/blob/main/` et nom déduit de la branche) |
+| RP-19 : la session attend, puis part une fois le jalon levé | ✅ | Pilotage réel sur Temporal, un jour simulé d'attente : rien ne démarre, une seule annonce ; levée par l'API, projet mené au bout. Interface sur l'API réelle : la carte apparaît en direct, « Pas encore » ne lève rien. Les deux moitiés sont éprouvées séparément, pas en un seul parcours |
 | RQ-2 stable | ✅ | `test_ci_rouge_sur_main_session_de_reparation` de bout en bout : 35 passages sur 35, cinq à la fois sur 4 cœurs. Version d'intégration et nouvel essai : 38 lancements sur 38, dont 33 à six en parallèle. Aucune attente allongée |
-| Rejeu d'historiques de `main` | ✅ | `historiques/recette_poste/avant` : plan à approuver, session bloquée par son périmètre, passe en cours, attente de zone, livraison en attente. En retirant `patched` à titre d'essai, 6 de ces rejeux échouent : ils détectent bien l'oubli |
-| Reprise réelle ancien → nouveau worker | ✅ | `tests/aides/historiques_recette_poste.py` : deux processus, le code de `11e03b7` puis celui de la branche, sur le vrai serveur Temporal et la même base. Les trois projets vont à leur terme, aucune passe relancée ; leurs historiques finals sont rejoués aussi (`apres/`) |
-| Suites | ✅ | En local : 1 858 tests unitaires et 408 d'intégration avant l'ajout des 14 nouveaux rejeux ; web : 239 tests et 138 essais de navigateur, axe-core compris (deux débordements à 390 px trouvés, corrigés, puis tous les essais à 390 px relancés) |
+| Rejeu d'historiques de `main` | ✅ | `historiques/recette_poste/avant` : plan à approuver, session bloquée par son périmètre, passe en cours, attente de zone, livraison en attente, session retenue par un jalon. En retirant `patched` à titre d'essai, des rejeux échouent (6 pour la protection, 2 pour les jalons) : ils détectent bien l'oubli |
+| Reprise réelle ancien → nouveau worker | ✅ | `tests/aides/historiques_recette_poste.py` : deux processus, le code de `11e03b7` puis celui de la branche, sur le vrai serveur Temporal et la même base. Les quatre projets vont à leur terme, aucune passe relancée ; leurs historiques finals sont rejoués aussi (`apres/`) |
+| Suites | ✅ | En local, sur le code final : 1 875 tests unitaires ; 268 d'intégration (pilotage et routes de l'API) ; web : 243 tests, 146 essais de navigateur sur maquettes (axe-core compris), 90 essais sur l'API réelle, dont un corrigé puis relancé avec le fichier qui le gênait. La suite complète, avec les bacs à sable, tourne en CI |
 | Aucun test affaibli | ✅ | aucun test retiré ni ignoré |
 
 ## Écarts par rapport au prompt de session
 
 - La recommandation d'approuver est aussi retirée pour un **plan différentiel**. Ses options et leur effet ne changent pas.
+- RP-19 : l'annonce d'un jalon n'est pas relancée à 24 h et 72 h comme une escalade, et ne crée pas de fichier de décision ; la levée est consignée au journal, au nom du porteur.
 - RP-1 : le message donne le chemin complet dans GitHub, sans lien cliquable.
 
 ## Non vérifié / hypothèses
@@ -63,11 +66,13 @@ Vérifié dans la documentation de GitHub le 2026-12-24 : droits nécessaires, o
 2. `GITHUB_TOKEN` et Dependabot ne peuvent plus créer de branche hors `session/*` et `plan/*`.
 3. « Vérifier de nouveau » réussi depuis les réglages **ne ferme pas** l'escalade de protection ouverte : il faut y répondre.
 4. Une question d'approbation ouverte avant la mise à jour garde deux options ; « Laisser le plan en attente » la rouvre avec le renvoi. Si cette réponse a été donnée **avant** la mise à jour, il n'y a plus de renvoi possible : approuver à l'écran ou corriger la PR.
-5. Le motif d'un renvoi part dans le prompt du planificateur ; seul le vrai agent dira s'il en tient bien compte.
+5. **Jalon levé pendant une panne de Temporal** : la levée est enregistrée mais le signal au pilotage se perd, et un second clic est refusé (« déjà levé »). Ce défaut existait dans l'API ; il n'est pas corrigé ici.
+6. Le motif d'un renvoi part dans le prompt du planificateur ; seul le vrai agent dira s'il en tient bien compte.
 
 ## Problèmes rencontrés
 
 - `workflow.patched` mémorise sa réponse pour toute la vie du workflow : un identifiant unique aurait privé pour toujours un projet en cours de la protection. Les identifiants portent le numéro du tour ou de la question.
+- L'essai web `1-ecrans.spec.ts` attendait le chemin `04-demo.md`, déduit de la branche : c'était le défaut RP-15 lui-même. Le jeu de démonstration porte maintenant un vrai plan, et l'essai vérifie le chemin de ce plan.
 - Une réponse arrivée pendant l'ouverture de l'escalade était perdue ; elle est maintenant lue au tour suivant.
 
 ## Mise à jour du poste
@@ -80,13 +85,16 @@ Vérifié dans la documentation de GitHub le 2026-12-24 : droits nécessaires, o
 4. `git checkout main && git pull origin main` ; dans `backend/`, `uv sync --frozen` et `make migrer` (sans effet attendu) ; dans `web/`, `pnpm install --frozen-lockfile`.
 5. Relancer l'API et le worker avec le même fichier d'environnement, puis l'interface ; reprendre le projet.
 6. Réglages → « Protection de main ». Si le plan est entièrement exécuté, le pilotage est terminé : cliquer sur « Vérifier de nouveau ». Attendu : « `main` est protégée ». Sinon, suivre l'action affichée.
-7. Ouvrir la fiche d'une session fusionnée et suivre ses liens.
+7. Un jalon déjà attendu (H01 du projet d'essai, s'il l'est encore) est annoncé au premier tour : le lever dans « Ce qui vous attend » une fois l'action faite.
+8. Ouvrir la fiche d'une session fusionnée et suivre ses liens.
 
 Retour en arrière : une fois le nouveau worker lancé, ne pas revenir à l'ancien code tant que des projets sont en cours, leurs historiques portent les nouvelles commandes. Les règles GitHub se désactivent dans Settings → Rules → Rulesets.
 
 ## Suites proposées
 
 - Fermer l'escalade de protection quand une vérification réussit.
+- Renvoyer le signal au pilotage quand un jalon est déjà levé (panne de Temporal).
+- Relancer l'annonce d'un jalon à 24 h et 72 h, si le porteur le souhaite.
 - Lien cliquable vers l'installation de l'App dans le refus de RP-1.
 - Le lot 2 de `sessions/correction-recette-poste.md` reste entier.
 

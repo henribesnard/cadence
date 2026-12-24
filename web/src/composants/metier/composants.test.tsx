@@ -4,6 +4,7 @@ import { Inbox } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "@/donnees/api";
+import { JalonsDuPlan } from "@/composants/metier/jalons";
 import { creerJeu } from "@/donnees/fictives";
 import { ETATS_SESSION } from "@/donnees/types";
 import { ETATS } from "@/lib/etats";
@@ -209,6 +210,37 @@ describe("ProtectionDepot (RP-3)", () => {
     expect(verifier).toHaveBeenCalledOnce();
     expect(await screen.findByText(/Vérification lancée/)).toBeVisible();
     verifier.mockRestore();
+  });
+});
+
+describe("JalonsDuPlan (RP-19)", () => {
+  it("lève un jalon après confirmation seulement, et dit ce qui démarre", async () => {
+    const utilisateur = userEvent.setup();
+    const { jalons, sessions } = creerJeu("jalon");
+    const lever = vi.spyOn(api, "leverJalon").mockResolvedValue({ ...jalons[0]!, etat: "LEVE" });
+    await rendre(
+      <div data-testid="racine-test">
+        <JalonsDuPlan jalons={jalons} sessions={sessions} />
+      </div>,
+    );
+    const carte = screen.getByRole("article", { name: jalons[0]!.libelle });
+    expect(carte).toHaveTextContent("Attend votre action");
+    expect(carte).toHaveTextContent("09 Paiement en ligne");
+
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    const dialogue = screen.getByRole("alertdialog", { name: "Lever le jalon H01 ?" });
+    expect(dialogue).toHaveTextContent("Compte de test du prestataire de paiement");
+    expect(dialogue).toHaveTextContent("La session 09 pourra démarrer.");
+    await utilisateur.click(screen.getByRole("button", { name: "Pas encore" }));
+    expect(lever).not.toHaveBeenCalled();
+
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    await utilisateur.click(screen.getByRole("button", { name: "C'est fait, lever le jalon" }));
+    expect(lever).toHaveBeenCalledExactlyOnceWith("ja-h01");
+    expect(
+      await screen.findByText(/Jalon H01 levé\. La session 09 pourra démarrer\./),
+    ).toBeVisible();
+    lever.mockRestore();
   });
 });
 
