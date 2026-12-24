@@ -3,7 +3,7 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service (correction transverse) |
-| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), lancé le 2026-12-24. Le reste forme le lot 2, après S-31 |
+| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), fusionné le 2026-12-24 (#45). Le reste forme le lot 2, après S-31 |
 | Dépend de | S-31 terminée et lot 1 fusionné (lot 2) |
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
