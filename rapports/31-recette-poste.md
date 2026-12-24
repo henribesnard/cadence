@@ -1,7 +1,7 @@
 # Rapport provisoire — recette du poste Cadence, session 31
 
 **Verdict provisoire : recette en cours, non validée.** Le porteur a corrigé et approuvé
-le plan ; les sessions 01 à 03 sont fusionnées et 04 est en développement.
+le plan ; les sessions 01 à 04 sont fusionnées et 05 est en recette.
 
 ## Contexte et périmètre
 
@@ -79,7 +79,8 @@ Le porteur confirme RP-3 après approbation : aucun ruleset et `main` non proté
 | --- | --- | --- |
 | D-app-01 — Valeur privée potentielle dans la trace d'erreur | Risque latent | Une route ajoutée en mémoire pour l'essai lève une exception contenant une valeur fictive : la réponse 500 est générique, mais la trace contient la valeur. Le socle journalise l'exception complète ; aucune route métier livrée en 01 ne démontre une fuite de note réelle. La recette 01 avait testé un autre cas de journalisation. À retester sur les routes métier. |
 | D-app-02 — Initialisation silencieuse d'une base étrangère existante | Majeur | Sur le commit fusionné 02, une base SQLite fictive contenant une table étrangère, une ligne témoin et `user_version=0` est acceptée par `init_db` : la migration 1 ajoute les tables de l'application et passe `user_version` à 1. La ligne étrangère reste intacte ; aucune perte de ligne n'est démontrée. La recette 02 n'avait testé qu'une base étrangère avec collision sur `user`. |
-| D-app-03 — Entrée Unicode invalide produit une erreur interne | Mineur | Sur le commit fusionné 03, une connexion fictive dont l'identifiant JSON comporte le surrogate isolé `\ud800` retourne `500 internal_error` avec `UnicodeEncodeError`, au lieu d'une erreur client. La recette 03 n'avait pas testé ce caractère. |
+| D-app-03 — Entrée Unicode invalide produit une erreur interne | Mineur | Sur le commit fusionné 03, une connexion fictive dont l'identifiant JSON comporte le surrogate isolé `\ud800` retourne `500 internal_error` avec `UnicodeEncodeError`, au lieu d'une erreur client. Le même cas sur le nom d'une ressource créée au commit 04 renvoie aussi 500. Les recettes 03 et 04 ne mentionnent pas ce caractère. |
+| D-app-04 — Noms de ressources sans caractère visible acceptés | Mineur | Sur le commit fusionné 04, une création administrateur avec nom `\u0000` ou `\u200b` renvoie 201 et crée une ressource ; les noms sont sans caractère visible. La recette avait vérifié les noms vides/blancs, mais pas ces valeurs. L'effet dans l'interface non encore livrée reste non vérifié. |
 
 La recette 02 signale aussi des réserves propres : déclencheur anti-chevauchement sur
 `UPDATE`, dates impossibles en SQL direct et schéma absent malgré `user_version=1`.
@@ -128,6 +129,11 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
   recette Vibe 14 min et 171 174 jetons ; les deux rapports et la PR ont été lus, CI verte,
   170 tests annoncés, validée avec réserves. L'absence de purge des sessions expirées et
   de limitation des tentatives est signalée par la recette ; D-app-03 est un cas manqué.
+- Session 04 : PR #5 fusionnée à 13:18:33, développement Claude 9 min et 1,79 $ indicatifs,
+  recette Vibe 15 min et 124 001 jetons ; PR et rapports lus, CI verte, 242 tests
+  annoncés, recette validée sans réserve. Essais indépendants : D-app-03 et D-app-04.
+- Session 05 : développement Claude terminé, 10 min et 2,33 $ indicatifs ; recette Vibe
+  lancée après l'essai de pause E6.
 - Le porteur a accepté un modèle de niveau inférieur pour le projet et indique que trois
   courriels d'escalade sur trois sont arrivés à Mailpit.
 - E7 : passe 03 lancée à 12:29:26, worker arrêté à 12:29:31 puis aussitôt relancé ; nouveau
@@ -139,6 +145,10 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
   « Disponible » ; une passe effectivement lancée sur un autre accès pendant l'arrêt n'a
   pas été observée. Le choix de rétablir le plafond initial a été consigné dans les
   réponses aux deux alertes.
+- E6 : pause pendant le développement 05 ; celui-ci finit, puis aucune passe de recette
+  n'apparaît jusqu'à la reprise. Le Journal montre ensuite « Projet repris » et le
+  lancement de la recette Vibe. L'absence définitive de perte ou doublon reste à vérifier
+  à la fusion.
 - Diagnostic de disponibilité : Vite et `/api/sante` via son proxy répondent HTTP 200 ;
   API directe `/sante` et `/docs` répondent 200. Le 404 direct sur `/api/sante` ne
   démontre pas une panne : le proxy retire `/api`. Des connexions TCP Vite–API existent,
@@ -148,7 +158,7 @@ Elles sont attribuées à la recette de Cadence, pas présentées comme découve
 
 ## À reprendre et non vérifié
 
-1. Suivre la session 04 puis les suivantes ; lire chaque PR et ses deux rapports après
+1. Suivre la session 05 puis les suivantes ; lire chaque PR et ses deux rapports après
    fusion et chercher un défaut manqué. Vérifier le parallélisme réel des sessions 06 et 07.
 2. Reprendre les scénarios d'exécution de la session 31, dont parallèle réel, escalades,
    notifications et quotas. Surveiller notamment l'apparition injustifiée
