@@ -32,6 +32,9 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-10 | à examiner | Le suivi en direct s'est figé, puis page blanche après actualisation, dans le navigateur intégré de VS Code | L'affichage est revenu une fois le relais distant de VS Code désactivé et le port 5173 non transféré ; Chrome n'était pas touché. Cause exacte non établie | Vérifier qu'un flux interrompu est signalé et reprend ; documenter le réglage dans `docs/DEVELOPPEMENT.md` |
 | RP-11 | mineur | Avertissement pnpm sur `@tanstack/react-router` à l'installation | Journal de S-31 ; l'interface fonctionne | Établir s'il est attendu, puis le traiter ou le documenter |
 | RP-12 | mineur | La même escalade s'appelle « Incident technique » dans le courriel et « Choix technique » dans l'interface | Escalade « aucun modèle disponible » de la session 01 ; catégorie `TECHNIQUE` (`backend/src/cadence/domaine/escalades.py`), sans libellé propre dans `web/src/lib/format.ts` | Un seul libellé par catégorie, partout |
+| RP-13 | mineur | Fiche de session, lien « Branche » cassé (404) | `/blob/main/session/…` au lieu de `/tree/session/…` ; rapport de S-31 | Lien vers l'arbre de la branche, testé avec un nom contenant `/` |
+| RP-14 | mineur | Explication du modèle choisi ambiguë : le nom affiché après « départagé » est celui du candidat écarté | `backend/src/cadence/domaine/selection.py:805-810` ; rapport de S-31 | Nommer clairement le modèle retenu et les écartés |
+| RP-15 | majeur | Fiche de session, liens vers le fichier de session, la recette et le rapport cassés (404) | Chemin déduit du titre (`01-socle-applicatif-fastapi-sante-et-format`) alors que le dépôt contient `01-socle-applicatif.md` ; rapport de S-31 | Utiliser les chemins réels du plan, sur la branche qui contient le document |
 
 ## 2. Réserves des recettes précédentes
 

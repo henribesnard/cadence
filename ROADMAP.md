@@ -494,7 +494,7 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-12 et 10 réserves des recettes de S-30 et de #44). Lancement après la fin de S-31.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-15 et 10 réserves des recettes de S-30 et de #44). Lancement après la fin de S-31.
 
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 
