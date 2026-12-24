@@ -19,6 +19,7 @@ Tu es l'agent de recette. Tu n'as pas développé cette correction. Tu ne modifi
 | 5 | RP-4 : motif obligatoire, transmis, consigné ; deux renvois de suite ; plan modifié à la main entre-temps non perdu ; abandon et approbation inchangés ; plan différentiel inchangé. | oui |
 | 6 | RP-1 : App Orchestrateur seule, App Agents seule, aucune, les deux, GitHub en panne. | oui |
 | 7 | RP-15, RP-13 : chaque lien ouvert avant et après fusion, titre différent du nom de fichier, branche contenant `/`. | oui |
+| 7 bis | RP-19 : un projet avec jalon est mené jusqu'au bout depuis l'interface seule ; la session dépendante attend, puis part une fois le jalon levé ; rien n'est levé par erreur ; porteur prévenu, ou report expliqué. | oui |
 | 8 | Rejeu d'historiques de `main` et reprises réelles, attentes longues comprises : plan à approuver, session bloquée par son périmètre, session en attente de zone, livraison en attente. | oui |
 | 9 | Suite et CI vertes ; aucun test affaibli. | oui |
 | 10 | Écrans touchés lisibles et conformes à la charte, à 1 280 px et 390 px, thèmes clair et sombre. | non |

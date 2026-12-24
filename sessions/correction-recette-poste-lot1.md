@@ -32,7 +32,8 @@ Corriger sans attendre la fin de S-31 les défauts dont la cause est connue et q
 4. **RP-4, premier plan à revoir.** Le porteur peut renvoyer un premier plan au planificateur avec un motif obligatoire ; nouvelle passe sur la même PR, nouvelle proposition, motif transmis et consigné (RG-11), autant de fois que nécessaire dans la limite d'un garde-fou expliqué. L'approbation n'est plus présélectionnée.
 5. **RP-1, dépôt sans accès des Apps.** Contrôle réel des **deux** Apps avant la création ; refus clair, avec la marche à suivre. Une panne de GitHub n'est pas présentée comme un accès manquant.
 6. **RP-15 et RP-13, liens cassés de la fiche de session.** Chemins réels du plan, sur la branche ou le commit qui contient le document, avant comme après la fusion.
-7. Documentation à jour ; rapport `rapports/correction-recette-poste-lot1.md` : chaque défaut corrigé avec son test, ou reporté avec sa raison ; procédure de mise à jour du poste.
+7. **RP-19, jalon humain (ajouté le 2026-12-24, bloquant : à traiter en premier parmi ce qui reste).** L'API sait lever un jalon, l'interface non. Le rendre possible depuis la Vue d'ensemble (« Ce qui vous attend ») et le Plan, avec son objet complet, les sessions débloquées et une confirmation ; prévenir le porteur quand le jalon devient attendu. Si la notification demande trop, livrer d'abord l'action et l'affichage, et reporter le courriel au lot 2 en le disant.
+8. Documentation à jour ; rapport `rapports/correction-recette-poste-lot1.md` : chaque défaut corrigé avec son test, ou reporté avec sa raison ; procédure de mise à jour du poste.
 
 Si le lot est trop gros, livre dans cet ordre et reporte la fin au lot 2, en le disant.
 
