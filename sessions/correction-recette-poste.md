@@ -3,7 +3,7 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service (correction transverse) |
-| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), lancé le 2026-12-24. Le reste forme le lot 2, après S-31 |
+| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), lancé le 2026-12-24. Le reste forme le lot 2, après S-31 |
 | Dépend de | S-31 terminée et lot 1 fusionné (lot 2) |
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
@@ -38,6 +38,8 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-16 | mineur | Vue d'ensemble : les Indicateurs restent périmés après une fusion, alors que l'Avancement est à jour | Fusion de la session 02 du projet d'essai, écart de plus d'une minute, levé par un rechargement ; rapport de S-31 | Actualiser les indicateurs aux événements de fusion et de recette |
 | RP-17 | mineur | Coûts : « 0 sessions fusionnées » et « Aucune consommation pour l'instant » avec trois sessions fusionnées et des abonnements consommés. À traiter avec RP-8 | Observé deux fois ; rapport de S-31 | Nombre réel de fusions ; messages qui précisent s'ils ne portent que sur les euros |
 | RP-18 | majeur | Le contexte d'une escalade est coupé à trois lignes, sur la carte **et sur l'écran de réponse**. Le porteur ne voit ni les fichiers demandés, ni les options écartées, ni les avertissements, ni que seule l'option A élargit le périmètre. La question est en plus répétée dans le contexte | `versEscalade` dans `web/src/donnees/conversion.ts` (`.slice(0, 3)`) ; escalades des sessions 06 et 07 du projet d'essai, captures du porteur | Écran de réponse : contexte complet. Carte : résumé qui ne s'arrête pas au milieu d'une liste. Une option d'agent qui dit « Autoriser » sans élargir le périmètre ne doit pas être proposée à côté de l'option A (voir RL-4) |
+| RP-19 | **bloquant** | Un jalon humain ne peut pas être levé dans l'interface, et rien ne prévient le porteur qu'il est attendu : les sessions qui en dépendent restent bloquées | `POST /jalons/{id}/lever` existe (`backend/src/cadence/api/routes/sessions.py`) mais aucun écran ne l'appelle ; aucune escalade `JALON_HUMAIN` n'est ouverte par le pilotage. Projet d'essai : H01 bloque 09 et 10 | Lever un jalon depuis la Vue d'ensemble et le Plan, avec son objet, ce qu'il débloque et une confirmation ; porteur prévenu dès que le jalon devient la seule chose attendue (`spec` § 2.6). **Ajouté au lot 1** |
+| RP-20 | majeur | Une session écrit des tests qui figent une absence provisoire (« aucune route », « GET renvoie 405 ») ; la session suivante du plan est alors bloquée par son périmètre. Trois sessions sur huit (06, 07, 08) ont exigé une réponse du porteur pour cela | Escalades des sessions 06, 07 et 08 du projet d'essai ; recettes de 05 et 07 validées sans le signaler | Consignes de développement et de recette : ne pas figer ce qu'une session planifiée doit changer ; la recette compare les tests ajoutés aux sessions suivantes du plan |
 
 ## 2. Réserves des recettes précédentes
 
@@ -63,3 +65,9 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 ## Priorités
 
 Lot 1 d'abord, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.
+
+## Pour mémoire : retours sur le projet d'essai
+
+À envoyer comme retours de la livraison v1, avec les défauts D-app-01 à D-app-04 du rapport de S-31. Ce ne sont pas des défauts de Cadence.
+
+- D-app-05 : l'écran Disponibilité affiche « Libre » pour des créneaux du jour déjà passés, que l'API refuse ensuite à la réservation (`slot_in_past`). Observé dans un navigateur sur `87854c5`.
