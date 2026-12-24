@@ -88,7 +88,7 @@ La boucle refus → correction → nouvelle recette est plafonnée à 3 refus (R
 1. **Création** : le porteur crée le projet (nom, dépôt GitHub existant ou à créer), dépose la spécification, déclare ses clés d'API (noms seulement dans l'interface, valeurs dans le coffre), peut exclure des modèles, et configure ses budgets dans le tableau de bord.
 2. **Analyse de la spécification** : l'agent planificateur rend un rapport de critique : manques, contradictions, hypothèses, questions classées *bloquantes* ou *à défaut, hypothèse X*. Les questions bloquantes deviennent des escalades.
 3. **Planification** : l'agent planificateur produit le plan (sessions, dépendances, jalons humains, environnement exigé par session), un fichier `sessions/NN-nom.md` et un fichier `sessions/NN-nom.recette.md` par session, et le fichier de règles communes `AGENTS.md`. Le tout arrive dans une PR `[PLAN]`. Si un adaptateur propriétaire exige un autre nom de fichier, c'est l'adaptateur qui le fournit au moment de la passe (lien ou copie temporaire), sans rien ajouter au dépôt.
-4. **Validation du plan** : le porteur relit et approuve la PR `[PLAN]` (éventuellement après des allers-retours). **Aucune session ne démarre avant.** L'Orchestrateur vérifie que le graphe de dépendances est acyclique et que chaque session a des critères d'acceptation testables.
+4. **Validation du plan** : le porteur relit et approuve la PR `[PLAN]` (éventuellement après des allers-retours : renvoi au planificateur avec un motif obligatoire, consigné, cinq fois au plus). **Aucune session ne démarre avant.** L'Orchestrateur vérifie que le graphe de dépendances est acyclique et que chaque session a des critères d'acceptation testables.
 5. **Exécution** : boucle d'ordonnancement (2.4) jusqu'à ce que toutes les sessions soient `FUSIONNÉE` ou `ABANDONNÉE`.
 6. **Recette finale** : un agent de recette exécute la recette de bout en bout décrite dans la spécification sur `main` ; ses défauts deviennent de nouvelles sessions de correction.
 7. **Clôture** : rapport final (couverture de la spécification, sessions, coûts, réserves ouvertes, éléments `non vérifié`), escalade « valider la livraison » au porteur. Le projet passe `EN_VALIDATION` et l'interface dit que le plan est entièrement exécuté. Cadence **propose un nom de tag**, que le porteur accepte ou modifie, et le pose sur le commit livré. Il demande ensuite au porteur de **tester les fonctionnalités**, avec un guide de test quand c'est utile (installation, commandes, résultat attendu). Il **attend ses retours** : le porteur valide la livraison (projet `CLOTURE`), ou décrit des défauts et des améliorations, qui deviennent une nouvelle itération par la planification différentielle ci-dessous, puis une nouvelle clôture avec un nouveau tag.
@@ -126,7 +126,7 @@ Une escalade est créée quand un agent le demande dans son compte rendu, ou qua
 | Décision produit | Ambiguïté ou contradiction de la spécification | Session `BLOQUÉE` ; les autres continuent | « Un utilisateur peut-il appartenir à deux organisations ? » |
 | Secret ou accès | Variable, clé d'API ou domaine réseau manquant | Session `BLOQUÉE` | « Il manque `MISTRAL_API_KEY` dans l'environnement de recette. » |
 | Jalon humain | Prévu au plan (ex. compte créé chez un tiers, contrat signé) | Sessions dépendantes `PLANIFIÉE` | « Créer le compte Stripe de test. » |
-| Validation du plan | PR `[PLAN]` ou modification de plan | Aucune nouvelle session | Approbation de la PR |
+| Validation du plan | PR `[PLAN]` ou modification de plan | Aucune nouvelle session | Approbation de la PR, ou renvoi motivé au planificateur (premier plan) |
 | Plafond de passes | 3 recettes refusées sur une session | Session `BLOQUÉE` | « Découper la session, changer d'agent ou reprendre la main ? » |
 | Budget | 80 % puis 100 % du budget du projet ou du mois | À 100 % : aucun lancement | « Relever le budget de 200 € ? » |
 | Sécurité | Secret détecté dans une PR, dépendance vulnérable critique, action destructive demandée | PR fermée ou session `BLOQUÉE` | « Une clé a été poussée : révoquer et nettoyer l'historique. » |
@@ -318,7 +318,7 @@ class AdaptateurAgent(Protocol):
 
 - **Webhooks reçus** (signature HMAC vérifiée, livraison idempotente par `X-GitHub-Delivery`) : `pull_request`, `pull_request_review`, `issue_comment`, `check_suite`, `check_run`, `workflow_run`, `push`, `issues`. Chaque webhook devient un signal Temporal vers le bon workflow.
 - **Filet de sécurité** : une tâche de réconciliation toutes les 10 minutes relit l'état des PR ouvertes et des checks, au cas où un webhook serait perdu.
-- **Règles du dépôt** (rulesets créés par l'Orchestrateur à l'initialisation) : `main` protégée, poussée et fusion réservées à l'App « Orchestrateur » ; checks obligatoires ; historique linéaire ; branches `session/*` modifiables par l'App « Agents ». Ainsi, même un agent qui désobéit ne peut ni fusionner ni toucher à `main`.
+- **Règles du dépôt** (rulesets créés par l'Orchestrateur au lancement de la planification, puis relus sur GitHub) : `main` protégée, poussée réservée à l'App « Orchestrateur », fusion à elle et au porteur, qui passe par une PR ; checks obligatoires dès que leurs noms sont connus ; historique linéaire ; branches `session/*` et `plan/*` modifiables par l'App « Agents ». Une règle existante n'est jamais modifiée ; un échec est affiché et expliqué. Ainsi, même un agent qui désobéit ne peut ni fusionner ni toucher à `main`.
 - **Jetons** : jetons d'installation d'App (durée de vie d'une heure, renouvelés par le runner), portée limitée au dépôt du projet. Permissions de l'App « Agents » : `contents: write`, `pull_requests: write`, `issues: write`, `checks: read`, `actions: read`.
 - **Fusion** : `PUT /repos/{owner}/{repo}/pulls/{n}/merge` avec `merge_method=squash` et le paramètre `sha` de la tête vérifiée, ce qui fait échouer la fusion si un commit est arrivé entre la vérification et la fusion.
 - **Journal dans le dépôt** : l'Orchestrateur commite lui-même `ROADMAP.md`, `decisions/` et le bloc d'état du `README.md` sur `main`, avec des commits préfixés `[ROADMAP]`, sérialisés par un verrou par projet (pas de conflit entre passes parallèles).
@@ -360,6 +360,7 @@ class AdaptateurAgent(Protocol):
 | --- | --- |
 | `POST /projets` | Créer un projet (dépôt, budget, agents). |
 | `POST /projets/{id}/specification` | Déclarer une nouvelle version de la spécification (commit). |
+| `POST /projets/{id}/protection` | Poser les règles absentes et relire la protection de `main`. |
 | `POST /projets/{id}/plan/approuver` | Approuver le plan (équivalent de l'approbation de la PR `[PLAN]`). |
 | `POST /projets/{id}/pause` · `/reprendre` · `/arret-urgence` | Pilotage global. |
 | `GET /projets/{id}/sessions` · `GET /sessions/{id}` | État et passes. |

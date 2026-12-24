@@ -5,7 +5,7 @@ Cadence agit sur le dépôt d'un projet avec **deux GitHub Apps séparées** (`s
 | App | Rôle | Ce qu'elle peut faire |
 | --- | --- | --- |
 | **Orchestrateur** | Cadence lui-même | Lire le dépôt, fusionner les PR, écrire sur `main` (journal `ROADMAP.md`, `decisions/`, état du `README.md`), poser labels et commentaires, créer les rulesets. Seule App autorisée sur `main`. |
-| **Agents** | Les agents de développement et de recette, dans leur conteneur de passe | Pousser sur les branches `session/*`, ouvrir les PR, commenter, lire les checks. **Ne peut ni fusionner ni écrire sur `main`** (rulesets ci-dessous). |
+| **Agents** | Les agents de développement et de recette, dans leur conteneur de passe | Pousser sur les branches `session/*` et `plan/*`, ouvrir les PR, commenter, lire les checks. **Ne peut ni fusionner ni écrire sur `main`** (rulesets ci-dessous). |
 
 Ce document permet au porteur de projet de créer les deux Apps et le dépôt bac à sable **sans aide**. Durée estimée : 20 minutes.
 
@@ -28,7 +28,7 @@ Ce document permet au porteur de projet de créer les deux Apps et le dépôt ba
 
    | Permission | Accès | Pourquoi |
    | --- | --- | --- |
-   | Administration | Read and write | Créer les rulesets à l'initialisation d'un projet |
+   | Administration | Read and write | Créer et relire les rulesets du projet (§ 4) |
    | Checks | Read-only | Lire l'état de la CI (check runs) |
    | Commit statuses | Read-only | Lire les statuts de commit (CI externes) |
    | Contents | Read and write | Créer les branches et les tags de version (session 29), écrire sur `main`, fusionner |
@@ -68,7 +68,7 @@ Même procédure, avec ces différences :
 
   - le plan du planificateur liste la CI comme un jalon du porteur, et le `AGENTS.md` qu'il écrit interdit aux agents d'écrire sous `.github/workflows/` ;
   - si une session exige quand même un changement de CI, l'agent ne contourne pas le refus : il déclare un besoin humain `SECRET_OU_ACCES` qui nomme le fichier à poser et la raison, et Cadence ouvre une escalade ;
-  - **action du porteur** : poser ou modifier lui-même le fichier de CI (commit direct ou PR de son compte), puis répondre à l'escalade pour relancer la passe. La CI doit publier les rapports JUnit de tous les tests dans un artefact nommé `junit` (`CADENCE_CONTROLES_ARTEFACT_JUNIT`) : sans lui, les contrôles RG-08 refusent chaque passe (voir `docs/FORMAT-PLAN.md` et le modèle `prompts/modeles/AGENTS.md.j2`).
+  - **action du porteur** : poser ou modifier lui-même le fichier de CI (par une PR de son compte, qu'il fusionne : `main` est protégée, § 4), puis répondre à l'escalade pour relancer la passe. La CI doit publier les rapports JUnit de tous les tests dans un artefact nommé `junit` (`CADENCE_CONTROLES_ARTEFACT_JUNIT`) : sans lui, les contrôles RG-08 refusent chaque passe (voir `docs/FORMAT-PLAN.md` et le modèle `prompts/modeles/AGENTS.md.j2`).
 
   Donner la permission Workflows à l'App Agents lèverait ce jalon, mais un agent pourrait alors modifier la CI qui le contrôle : ce n'est pas retenu.
 - Variables : `CADENCE_TEST_GH_APP_ID`, `CADENCE_TEST_GH_APP_PRIVATE_KEY`, `CADENCE_TEST_GH_INSTALLATION_ID`. Compte bot → `CADENCE_GITHUB_AGENTS_LOGIN` en production.
@@ -76,15 +76,39 @@ Même procédure, avec ces différences :
 
 ## 4. Règles du dépôt (rulesets)
 
-Vous n'avez **rien à créer à la main** : à l'initialisation d'un projet, Cadence crée trois rulesets avec l'App Orchestrateur (`DepotGitHub.creer_rulesets`), sans toucher à ceux qui existent déjà sous le même nom :
+Vous n'avez **rien à créer à la main**. Cadence pose les règles avec l'App Orchestrateur **au lancement de la planification**, avant le premier agent ; un projet déjà en cours est rattrapé au premier tour du pilotage après la mise à jour. Une règle qui existe déjà sous le même nom n'est jamais modifiée, et vos propres règles ne sont jamais touchées. Cadence relit ensuite ce que GitHub applique vraiment (ADR 0024).
 
 | Ruleset | Branches | Règles | Contournement |
 | --- | --- | --- | --- |
-| `cadence-main` | branche par défaut | pas de suppression, pas de poussée forcée, historique linéaire, mises à jour restreintes, checks obligatoires | App Orchestrateur seule |
-| `cadence-sessions` | `session/**` | pas de suppression, pas de poussée forcée | App Orchestrateur |
-| `cadence-autres-branches` | toutes sauf la branche par défaut et `session/**` | création, mise à jour et suppression restreintes | App Orchestrateur |
+| `cadence-main` | branche par défaut | pas de suppression, pas de poussée forcée, historique linéaire, mises à jour restreintes | App Orchestrateur ; vous (rôle admin), **par pull request seulement** |
+| `cadence-sessions` | `session/**` et `plan/**` | pas de suppression, pas de poussée forcée | App Orchestrateur ; vous |
+| `cadence-autres-branches` | toutes les autres | création, mise à jour et suppression restreintes | App Orchestrateur ; vous |
+| `cadence-checks` | branche par défaut | checks de la CI obligatoires, sous leurs noms réels ; créé quand une première CI les a fait connaître | App Orchestrateur ; vous, par pull request |
 
-Conséquence : l'App Agents ne peut pousser que sur `session/*` et ne peut ni fusionner ni toucher à `main`. **Vous-même** n'êtes pas dans la liste de contournement : pour intervenir à la main sur `main`, ajoutez votre rôle (Repository admin) dans **Settings → Rules → Rulesets → cadence-main → Bypass list**.
+L'App Agents ne peut donc pousser que sur `session/*` et `plan/*` ; elle ne peut ni fusionner ni toucher à `main`.
+
+### Ce qui change pour vous
+
+**Vous ne pouvez plus pousser directement sur `main`.** Pour changer la CI ou la spécification, ouvrez une pull request depuis votre compte et fusionnez-la vous-même : votre rôle d'administrateur le permet. Vous pouvez toujours pousser dans la PR du plan (`plan/vN`) et sur vos propres branches. Pour garder la poussée directe, passez votre rôle à « Always » dans **Settings → Rules → Rulesets → cadence-main → Bypass list** : Cadence respecte ce réglage.
+
+Les autres robots du dépôt (`GITHUB_TOKEN` d'un workflow, Dependabot…) ne peuvent plus créer de branche : ajoutez-les au contournement de `cadence-autres-branches` si vous vous en servez.
+
+### Si la protection n'est pas en place
+
+Le résultat est affiché dans **Réglages → Protection de main**, avec un rappel sur la vue d'ensemble. Une escalade dit quoi faire ; elle n'arrête aucune session.
+
+| Constat | À faire |
+| --- | --- |
+| L'App Orchestrateur n'a pas le droit de poser des règles | Permission « Administration : Read and write », puis l'accepter dans l'installation de l'App |
+| L'offre GitHub ne le permet pas | Les rulesets existent sur les dépôts publics avec GitHub Free, et sur les dépôts privés avec Pro, Team ou Enterprise Cloud : rendre le dépôt public ou changer d'offre |
+| Une règle `cadence-…` est désactivée ou modifiée | La réactiver, ou la supprimer : Cadence la recrée |
+| Une de vos règles gênerait Cadence ou les agents | Ajouter les deux Apps à sa liste de contournement |
+
+Cliquez ensuite sur **Vérifier de nouveau**. Si une escalade est ouverte, répondez-y aussi : la vérification lancée depuis les réglages ne la ferme pas.
+
+### Accès vérifié à la création du projet
+
+La création d'un projet demande à GitHub, avec chacune des deux Apps, si elle est installée sur le dépôt. S'il en manque une, le projet n'est pas créé et le message nomme l'App et la marche à suivre. Si GitHub ne répond pas, Cadence le dit et demande de réessayer : ce n'est pas un accès manquant.
 
 ## 5. Transmettre les valeurs à Cadence
 
@@ -138,9 +162,13 @@ Puis, dans `ROADMAP.md`, passez le jalon H01 à « ✅ Levé » (ou signalez-le 
 
 ## Non vérifié
 
+Vérifié le 2026-12-24 dans la même documentation : créer ou modifier un ruleset exige « Administration » en écriture ; lire les règles actives d'une branche, « Metadata » ; les offres qui donnent accès aux rulesets (§ 4) ; au plus 75 rulesets par dépôt.
+
 Vérifié le 2026-12-08 dans la documentation REST de GitHub : paramètres et codes de la fusion (`sha`, 405, 409), champs des rulesets (`bypass_actors` de type `Integration`, `~DEFAULT_BRANCH`, `~ALL`, types de règles), en-têtes et signature des webhooks, durée d'une heure des jetons d'installation, absence de relivraison automatique. **Non vérifié** (les pages consultées ne le précisent pas, essai réel requis, H01) :
 
-- la permission exacte exigée par chaque route (en particulier Administration pour créer un ruleset, Contents ou Pull requests pour fusionner) ;
+- la permission exacte exigée pour fusionner (Contents ou Pull requests) ;
+- que l'identifiant `5` désigne le rôle « admin » d'un dépôt pour un contournement `RepositoryRole` ;
+- le code que rend GitHub pour deux rulesets du même nom, et le texte exact de son refus quand l'offre ne permet pas les rulesets ;
 - que la règle `update` de `cadence-main` bloque aussi la fusion d'une PR par un acteur hors contournement ;
 - les libellés exacts des écrans de création d'App (ils changent souvent) ;
 - la création d'un tag sur un dépôt réel, et le cas où GitHub exigerait la permission « Workflows » ;

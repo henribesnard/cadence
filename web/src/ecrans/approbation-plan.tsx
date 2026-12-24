@@ -549,10 +549,10 @@ export function EcranApprobationPlan() {
         }
         action={
           plan ? (
-            <div className="flex flex-wrap gap-2">
+            <>
               <ActionRenvoyer plan={plan} />
               <ActionApprouver plan={plan} approuver={approuver} />
-            </div>
+            </>
           ) : null
         }
       />

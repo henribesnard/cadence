@@ -162,7 +162,7 @@ export function EcranNouveauProjet() {
         <Bloc
           id="identite"
           titre="Projet"
-          description="Le dépôt doit être accessible aux deux GitHub Apps de Cadence (Orchestrateur et Agents) : c'est vérifié à la création. À l'approbation du plan, Cadence protège `main` : vous ne pourrez plus y pousser directement, vos changements passeront par une pull request."
+          description="Le dépôt doit être accessible aux deux GitHub Apps de Cadence (Orchestrateur et Agents) : c'est vérifié à la création. Au lancement de la planification, Cadence protège la branche main : vous ne pourrez plus y pousser directement, vos changements passeront par une pull request."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ChampTexte

@@ -66,8 +66,8 @@ export function ProtectionDepot({ projet }: { projet: Projet }) {
             </>
           ) : (
             <p>
-              Pas encore vérifiée. Cadence pose les règles à l'approbation du plan ; pour un projet
-              déjà en cours, au prochain tour du pilotage.
+              Pas encore vérifiée. Cadence pose les règles au lancement de la planification ; pour
+              un projet déjà en cours, au prochain tour du pilotage.
             </p>
           )}
         </div>
