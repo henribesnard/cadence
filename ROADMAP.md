@@ -498,10 +498,11 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — recette sur le poste, lot 1
 
-⚪ À faire. [Session](sessions/correction-recette-poste-lot1.md), [recette](sessions/correction-recette-poste-lot1.recette.md).
+🔵 En cours. [Session](sessions/correction-recette-poste-lot1.md), [recette](sessions/correction-recette-poste-lot1.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-24 15:34 | Correction transverse | Claude Code / CLOUD | branche `session/correction-recette-poste-lot1` | en cours | — | — |
 
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 
