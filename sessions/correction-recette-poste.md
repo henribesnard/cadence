@@ -37,6 +37,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-15 | majeur | Fiche de session, liens vers le fichier de session, la recette et le rapport cassés (404) | Chemin déduit du titre (`01-socle-applicatif-fastapi-sante-et-format`) alors que le dépôt contient `01-socle-applicatif.md` ; rapport de S-31 | Utiliser les chemins réels du plan, sur la branche qui contient le document |
 | RP-16 | mineur | Vue d'ensemble : les Indicateurs restent périmés après une fusion, alors que l'Avancement est à jour | Fusion de la session 02 du projet d'essai, écart de plus d'une minute, levé par un rechargement ; rapport de S-31 | Actualiser les indicateurs aux événements de fusion et de recette |
 | RP-17 | mineur | Coûts : « 0 sessions fusionnées » et « Aucune consommation pour l'instant » avec trois sessions fusionnées et des abonnements consommés. À traiter avec RP-8 | Observé deux fois ; rapport de S-31 | Nombre réel de fusions ; messages qui précisent s'ils ne portent que sur les euros |
+| RP-18 | mineur | Vue d'ensemble : la carte d'une escalade de périmètre répète la question deux fois, puis s'arrête sur « L'agent dit devoir modifier des fichiers hors des zones de cette session : » sans afficher la liste | Escalades des sessions 06 et 07 du projet d'essai, capture du porteur | Ne pas répéter la question ; montrer les fichiers demandés, ou ne pas couper le texte à cet endroit |
 
 ## 2. Réserves des recettes précédentes
 
