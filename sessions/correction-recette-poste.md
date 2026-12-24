@@ -55,6 +55,8 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-3 | #44, R3 | `Tests`, `fixtures` ou `tests/unit` sans `/` final proposés comme des fichiers |
 | RL-4 | #44, R4 | Deux libellés trompeurs dans les escalades |
 | RL-5 | #44, R5 | `test_flux.py` : un événement reçu en 2 s au lieu de moins d'une, cause à établir |
+| RL-6 | #45, recette n° 1 | L'option « Laisser bloquée » apparaît parfois en double dans une escalade de périmètre |
+| RL-7 | #45, recette n° 1 | `test_recapitulatif_arrete_avec_son_lot_l_envoie[True]` reçoit parfois deux courriels au lieu d'un (sous charge : 2 échecs sur 21 sur la branche, 1 sur 21 sur `main`) ; établir si le doublon est réel pour le porteur |
 
 ## 3. À vérifier en réel
 
