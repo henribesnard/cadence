@@ -21,11 +21,13 @@ from cadence.controles.diff import lignes_du_contenu
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie
 from cadence.github.faits import (
     EtatCI,
+    EtatProtection,
     FaitsFusion,
     FaitsPasse,
     FichierExistant,
     FusionRefusee,
     LectureCI,
+    ProtectionDepot,
     PrRefusee,
     TagRefuse,
 )
@@ -134,6 +136,11 @@ class FauxDepot:
         """Motif du refus opposé à toute création de tag (droits, règle du dépôt)."""
         self.pr_refusee: str | None = None
         """Motif du refus que GitHub oppose à l'ouverture d'une PR par l'Orchestrateur."""
+        self.protection: ProtectionDepot | Exception = ProtectionDepot(
+            EtatProtection.PROTEGEE, "`main` est protégée."
+        )
+        """Résultat de la mise en protection, réglé par les essais ; une erreur est levée."""
+        self.mises_en_protection = 0
         self.issues: list[tuple[uuid.UUID, uuid.UUID, str, str]] = []
         """Issues d'escalade ouvertes (projet, escalade, titre, corps) ; numéro = rang + 1."""
 
@@ -364,6 +371,12 @@ class DepotSimule:
 
     def __init__(self, depot: FauxDepot) -> None:
         self.depot = depot
+
+    async def proteger(self) -> ProtectionDepot:
+        self.depot.mises_en_protection += 1
+        if isinstance(self.depot.protection, Exception):
+            raise self.depot.protection
+        return self.depot.protection
 
     async def preparer_branche(self, branche: str) -> str:
         return self.depot.creer_branche(branche).base

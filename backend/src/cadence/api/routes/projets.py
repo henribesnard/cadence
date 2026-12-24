@@ -32,6 +32,7 @@ from cadence.api.schemas import (
     ProjetCreation,
     ProjetDetail,
     ProjetLu,
+    ProtectionLue,
     QuotaSaisi,
     Reglages,
     SecretLu,
@@ -39,6 +40,7 @@ from cadence.api.schemas import (
     SpecificationDeclaration,
     SpecificationLue,
     TauxModeleLu,
+    VerificationProtection,
 )
 from cadence.domaine.budgets import Acces as AccesDomaine
 from cadence.domaine.budgets import (
@@ -51,6 +53,7 @@ from cadence.domaine.cloture import plan_execute
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.domaine.plan import trouver_cycles
+from cadence.github.faits import AccesApp, EtatAcces
 from cadence.persistance.modeles import (
     Acces,
     Cloture,
@@ -72,9 +75,12 @@ from cadence.persistance.repositories import JournalRepository, ProjetRepository
 from cadence.pilotage.activites_budget import acces_du_domaine
 from cadence.pilotage.types import (
     CATALOGUE_ORGANISATION,
+    EVENEMENT_NON_PROTEGE,
+    EVENEMENT_PROTEGE,
     DemandeApprobation,
     EntreePlanification,
     EntreeProjet,
+    EntreeProtection,
     ReglagesModifies,
 )
 from cadence.pilotage.types import Reglages as ReglagesPilotage
@@ -177,6 +183,7 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     )
     specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
+        protection=await _protection(bd, projet),
         **(await projets_lus(bd, ctx, [projet]))[0].model_dump(),
         niveau_inferieur=(
             NiveauInferieurAccepte(
@@ -194,6 +201,55 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     )
 
 
+async def _protection(bd: AsyncSession, projet: Projet) -> ProtectionLue | None:
+    dernier = await bd.scalar(
+        select(Evenement)
+        .where(
+            Evenement.organisation_id == projet.organisation_id,
+            Evenement.projet_id == projet.id,
+            Evenement.type.in_((EVENEMENT_PROTEGE, EVENEMENT_NON_PROTEGE)),
+        )
+        .order_by(Evenement.cree_le.desc(), Evenement.id.desc())
+        .limit(1)
+    )
+    if dernier is None:
+        return None
+    return ProtectionLue(**{**dernier.donnees, "verifiee_le": dernier.cree_le})
+
+
+def _refus_des_apps(depot: str, acces: tuple[AccesApp, ...] | None) -> HTTPException | None:
+    """Pourquoi le projet n'est pas créé, et quoi faire (RP-1). Une panne n'est jamais
+    présentée comme un accès manquant."""
+    if acces is None:
+        return HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Le projet n'est pas créé : le worker ne répond pas, l'accès des GitHub Apps au "
+            f"dépôt {depot} n'a pas pu être vérifié. Vérifiez que le worker tourne, puis "
+            "réessayez.",
+        )
+    refusees = [a for a in acces if a.etat is EtatAcces.REFUSE]
+    en_panne = [a for a in acces if a.etat is EtatAcces.PANNE]
+    if refusees:
+        lignes = [f"{a.cause}. À faire : {a.action}." for a in refusees]
+        if en_panne:
+            lignes.append(
+                f"L'accès de l'App « {en_panne[0].app} » n'a pas pu être vérifié : GitHub ne "
+                "répond pas."
+            )
+        return HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Le projet n'est pas créé.\n" + "\n".join(f"{x[0].upper()}{x[1:]}" for x in lignes),
+        )
+    if en_panne:
+        return HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Le projet n'est pas créé : GitHub ne répond pas, l'accès des GitHub Apps au dépôt "
+            f"{depot} n'a pas pu être vérifié. Rien n'indique qu'il manque : réessayez dans "
+            "quelques minutes.",
+        )
+    return None
+
+
 @routeur.get("/projets", summary="Projets de l'organisation")
 async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
     projets = await ProjetRepository(bd, ctx.organisation_id).lister()
@@ -203,7 +259,9 @@ async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
 @routeur.post("/projets", status_code=201, summary="Créer un projet")
 async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
     """Refusé (409) si le dépôt porte déjà un projet de l'organisation, casse ignorée : deux
-    projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`)."""
+    projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
+    Refusé (422) si l'une des deux GitHub Apps n'atteint pas le dépôt ; 503 si GitHub ou le
+    worker ne répond pas."""
     deja = await bd.scalar(
         select(Projet.nom).where(
             Projet.organisation_id == ctx.organisation_id,
@@ -216,6 +274,9 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
             f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja} » : "
             "un dépôt ne porte qu'un projet.",
         )
+    refus = _refus_des_apps(corps.depot, await ctx.pilote.acces_apps(corps.depot))
+    if refus is not None:
+        raise refus
     projet = await ProjetRepository(bd, ctx.organisation_id).ajouter(Projet(**corps.model_dump()))
     await consigner(
         bd, ctx, admin, "projet.cree", projet.id, {"nom": projet.nom, "depot": projet.depot}
@@ -226,6 +287,26 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
 @routeur.get("/projets/{projet_id}", summary="Accueil d'un projet")
 async def obtenir(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> ProjetDetail:
     return await _detail(bd, ctx, await projet_ou_404(bd, ctx, projet_id))
+
+
+@routeur.post(
+    "/projets/{projet_id}/protection",
+    status_code=202,
+    summary="Protéger la branche main du dépôt, ou vérifier sa protection",
+)
+async def verifier_protection(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> VerificationProtection:
+    """Crée les règles absentes sans modifier celles qui existent, puis relit GitHub. Le
+    résultat arrive dans le journal et dans `protection` de l'accueil du projet."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
+    await bd.commit()
+    return VerificationProtection(
+        demarree=await ctx.pilote.verifier_protection(
+            EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
+        )
+    )
 
 
 @routeur.get(

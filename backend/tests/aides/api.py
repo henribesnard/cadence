@@ -25,6 +25,7 @@ from cadence.api.application import creer_application
 from cadence.api.identite import Identite, IdentiteRefusee
 from cadence.api.pilote import ApprobationRefusee, EtatEssai
 from cadence.config import Configuration, charger_configuration
+from cadence.github.faits import AccesApp
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
 from cadence.pilotage.types import (
@@ -34,6 +35,7 @@ from cadence.pilotage.types import (
     EntreeEssaiAcces,
     EntreePlanification,
     EntreeProjet,
+    EntreeProtection,
     PlanApprouveResultat,
     ReponseEscalade,
 )
@@ -124,6 +126,17 @@ class FauxPilote:
 
     async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
         return self.essai
+
+    acces: tuple[AccesApp, ...] | None = ()
+    """Accès des Apps au dépôt demandé (RP-1) ; `None` : le worker ne répond pas."""
+
+    async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
+        self.appels.append(("acces_apps", depot))
+        return self.acces
+
+    async def verifier_protection(self, entree: EntreeProtection) -> bool:
+        self.appels.append(("protection", entree))
+        return self.en_cours
 
     planification: PlanApprouveResultat | str | None = None
     """Réponse de la planification à `approuver_plan` : résultat, refus (texte) ou `None`

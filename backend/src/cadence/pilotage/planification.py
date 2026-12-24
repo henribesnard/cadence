@@ -85,11 +85,14 @@ with workflow.unsafe.imports_passed_through():
         rejet_demande,
         titre_pr_plan,
     )
+    from cadence.github.faits import ProtectionDepot
+    from cadence.github.protection import contexte_de_protection
     from cadence.pilotage.attente_acces import PATCH_ATTENTE, PATCH_QUOTA_EN_COURS, delai
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.projet import ProjetWorkflow
+    from cadence.pilotage.protection import PATCH_PROTECTION, proteger_le_depot
     from cadence.pilotage.regles import (
         id_cloture,
         id_escalade,
@@ -185,6 +188,7 @@ class PlanificationWorkflow:
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
         self._signale_par_le_planificateur: tuple[str, ...] = ()
         """Besoins d'une passe bloquée dont le plan est proposé quand même (DP-6)."""
+        self._protection: ProtectionDepot | None = None
 
     # --- Signaux, requêtes, mises à jour ------------------------------------------------
 
@@ -304,6 +308,11 @@ class PlanificationWorkflow:
             ),
             PlanOuvert,
         )
+        if workflow.patched(PATCH_PROTECTION):
+            # Avant tout agent : dès la première passe, `main` lui est fermée (RP-3).
+            self._protection = await proteger_le_depot(
+                entree.projet_id, entree.organisation_id, entree.depot, self._nouvel_id()
+            )
         await self._activite("preparer_branche", RefBranche(entree.depot, self._plan.branche), str)
         try:
             critique = await self._critique()
@@ -734,6 +743,10 @@ class PlanificationWorkflow:
                 "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez qu'il "
                 "est complet ; il signalait :\n"
                 + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
+            )
+        if self._protection is not None and not self._protection.protegee:
+            contexte += "\nAttention, le dépôt n'est pas protégé.\n" + contexte_de_protection(
+                self._protection
             )
         return await self._escalader(
             CategorieEscalade.VALIDATION_PLAN,

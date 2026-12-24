@@ -86,6 +86,16 @@ def id_essai_acces(acces_id: uuid.UUID) -> str:
     return f"essai-acces-{acces_id}"
 
 
+def id_protection(projet_id: uuid.UUID) -> str:
+    """Vérification de la protection du dépôt, demandée par le porteur : une à la fois."""
+    return f"protection-{projet_id}"
+
+
+def id_acces_depot(depot: str) -> str:
+    """Contrôle de l'accès des deux Apps à un dépôt, avant la création du projet."""
+    return f"acces-depot-{depot.lower()}"
+
+
 def id_cloture(projet_id: uuid.UUID) -> str:
     """Clôture du projet (session 29) : une seule à la fois par projet."""
     return f"cloture-{projet_id}"

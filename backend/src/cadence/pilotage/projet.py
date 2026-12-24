@@ -61,7 +61,11 @@ with workflow.unsafe.imports_passed_through():
         reserver,
     )
     from cadence.domaine.changement_specification import MOTIF_BLOCAGE
-    from cadence.domaine.escalades import normaliser_options, suspend_les_lancements
+    from cadence.domaine.escalades import (
+        normaliser_options,
+        option_retenue,
+        suspend_les_lancements,
+    )
     from cadence.domaine.etats.evenements import CreneauLibre, DependancesEvaluees
     from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
     from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
@@ -75,9 +79,12 @@ with workflow.unsafe.imports_passed_through():
         numero_reparation_suivant,
         ordonnancer,
     )
+    from cadence.github.faits import ProtectionDepot
+    from cadence.github.protection import OPTIONS_PROTECTION, contexte_de_protection
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
+    from cadence.pilotage.protection import PATCH_PROTECTION, proteger_le_depot
     from cadence.pilotage.regles import id_cloture, id_escalade, id_recapitulatif, id_session
     from cadence.pilotage.session import SessionWorkflow
     from cadence.pilotage.types import (
@@ -105,6 +112,8 @@ with workflow.unsafe.imports_passed_through():
     )
 
 
+PATCH_REPARATION = "projet-ci-relue-avant-reparation"
+"""Version (`workflow.patched`) : relecture de la CI de `main` juste avant de la réparer."""
 PATCH_QUOTAS = "projet-reprise-des-acces"
 """Version (`workflow.patched`) : arrêts et reprises d'accès journalisés, réveil à l'heure de
 reprise (session 30). Un historique antérieur se rejoue sans ces commandes."""
@@ -152,6 +161,17 @@ class ProjetWorkflow:
         self._a_mettre_en_attente: list[str] = []
         self._modifications: list[PlanModifie] = []
         self._niveaux_acceptes: list[DecisionConsignee] = []
+        self._tours = 0
+        self._protection: ProtectionDepot | None = None
+        """Protection du dépôt, telle que relue à la dernière vérification (RP-3)."""
+        self._fusions_vues = 0
+        """Sessions fusionnées à la dernière vérification."""
+        self._decisions: dict[Any, DecisionConsignee] = {}
+        """Réponses reçues, par escalade : une réponse peut précéder la fin de l'ouverture."""
+        self._question_protection: Any = None
+        """Escalade ouverte sur un dépôt non protégé."""
+        self._sans_protection = False
+        """Le porteur continue sans protection : la question n'est pas reposée."""
 
     @workflow.signal(name="session_changee")
     def session_changee(self, vue: VueSession) -> None:
@@ -201,6 +221,7 @@ class ProjetWorkflow:
     def escalade_resolue(self, decision: DecisionConsignee) -> None:
         self._suspensives.discard(decision.escalade_id)
         self._change = True
+        self._decisions[decision.escalade_id] = decision
 
     @workflow.signal(name="niveau_projet_accepte")
     def niveau_projet_accepte(self, decision: DecisionConsignee) -> None:
@@ -273,6 +294,7 @@ class ProjetWorkflow:
                 await self._transmettre_niveau(self._niveaux_acceptes.pop(0))
             if self._jalons_a_relire:
                 await self._relire_jalons()
+            await self._proteger()
             # Une session pas encore estimée (prévision changée pendant le tour) : nouveau tour
             # tout de suite, avec sa vraie estimation (RG-07, jamais d'estimation à 0 €).
             self._change = await self._tour()
@@ -305,6 +327,49 @@ class ProjetWorkflow:
         if Etat.FUSIONNEE in bilan.etats.values() and workflow.patched(PATCH_CLOTURE):
             await self._ouvrir_cloture()
         return bilan
+
+    async def _proteger(self) -> None:
+        """Protection du dépôt (RP-3) : posée et relue au premier tour, donc aussi pour un
+        projet déjà en cours à la mise à jour, puis après chaque fusion tant qu'il reste à
+        faire (dépôt non protégé, ou noms des checks de la CI encore inconnus)."""
+        self._tours += 1
+        reponse = self._decisions.get(self._question_protection)
+        if reponse is not None:
+            self._question_protection = None
+            if option_retenue(reponse.texte, OPTIONS_PROTECTION[1]):
+                self._sans_protection = True
+            else:
+                self._protection = None  # « vérifier de nouveau »
+        fusions = sum(v.etat is Etat.FUSIONNEE for v in self._vues.values())
+        connue = self._protection
+        if connue is not None and (
+            fusions == self._fusions_vues or (connue.protegee and connue.checks)
+        ):
+            return
+        # Numéro de tour : une réponse `patched` lue pendant un rejeu vaut pour toute la vie du
+        # workflow ; les tours suivants d'un projet déjà en cours doivent pouvoir protéger.
+        if not workflow.patched(f"{PATCH_PROTECTION}-{self._tours}"):
+            return
+        entree = self._entree
+        self._fusions_vues = fusions
+        self._sequence += 1
+        lue = self._protection = await proteger_le_depot(
+            entree.projet_id, entree.organisation_id, entree.depot, nouvel_id(self._sequence)
+        )
+        if lue.protegee or self._sans_protection or self._question_protection is not None:
+            return
+        # Visible sans rien arrêter : les sessions continuent pendant que le porteur agit.
+        self._question_protection = await self._ouvrir_escalade(
+            DemandeEscalade(
+                categorie=CategorieEscalade.TECHNIQUE,
+                question="La branche `main` du dépôt n'est pas protégée : que faire ?",
+                contexte=contexte_de_protection(lue),
+                bloque="Rien n'est arrêté : les sessions continuent.",
+                options=OPTIONS_PROTECTION,
+                recommandation=OPTIONS_PROTECTION[0],
+                suspensive=False,
+            )
+        )
 
     def _attente(self) -> timedelta:
         """Attente jusqu'au prochain tour : tour de garde, ou reprise d'un accès si elle vient
@@ -383,20 +448,24 @@ class ProjetWorkflow:
         self._vues[session.numero] = VueSession(session.numero, session.etat, False)
         await self._demarrer_session(session)
 
+    async def _main_verte(self) -> bool:
+        """Faux seulement si un contrôle terminé de `main` a échoué (RG-12)."""
+        verte: bool = await workflow.execute_activity(
+            "ci_main_verte",
+            self._entree.depot,
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+            result_type=bool,
+        )
+        return verte
+
     async def _tour(self) -> bool:
         """Un tour de la boucle d'ordonnancement : le domaine décide, le workflow signale.
 
         Rend `True` s'il faut refaire un tour aussitôt (session à estimer, session de
         réparation tout juste créée).
         """
-        entree = self._entree
-        ci_main_verte: bool = await workflow.execute_activity(
-            "ci_main_verte",
-            entree.depot,
-            start_to_close_timeout=COURTE,
-            retry_policy=RELANCES,
-            result_type=bool,
-        )
+        ci_main_verte = await self._main_verte()
         budget = await self._lire_budget()
         self._reprise = budget.reprise
         if budget.mouvements and workflow.patched(PATCH_QUOTAS):
@@ -419,6 +488,11 @@ class ProjetWorkflow:
             [self._session_plan(n, budget) for n in sorted(self._plan)], contexte
         )
         if decision.reparation_requise:
+            # La CI a été lue au début du tour : la réparation en cours a pu fusionner depuis
+            # et rendre `main` verte. On relit juste avant de créer (RQ-2), sinon une session
+            # de réparation naît pour une panne déjà corrigée.
+            if workflow.patched(f"{PATCH_REPARATION}-{self._tours}") and await self._main_verte():
+                return True
             await self._creer_reparation(decision)
             return True
         await self._journaliser_refus(decision.budget_insuffisant, budget)
@@ -667,7 +741,7 @@ class ProjetWorkflow:
             "source": estimation.source.value,
         }
 
-    async def _ouvrir_escalade(self, demande: DemandeEscalade) -> None:
+    async def _ouvrir_escalade(self, demande: DemandeEscalade) -> Any:
         entree = self._entree
         self._sequence += 1
         escalade_id = nouvel_id(self._sequence)
@@ -700,6 +774,7 @@ class ProjetWorkflow:
         self._escalades.append(handle)
         if suspensive:
             self._suspensives.add(escalade_id)
+        return escalade_id
 
     def _etat(self, numero: str) -> Etat:
         """État connu d'une session ; une dépendance hors du plan n'est jamais fusionnée."""

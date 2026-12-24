@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
+from cadence.github.faits import AccesApp, EtatAcces
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
@@ -208,6 +209,70 @@ async def test_un_depot_ne_porte_qu_un_projet(admin: httpx.AsyncClient) -> None:
     assert (
         await admin.post("/projets", json={"nom": "Autre", "depot": "exemple/autre"})
     ).status_code == 201
+
+
+ORCH_OK = AccesApp("Orchestrateur", EtatAcces.ACCESSIBLE)
+AGENTS_OK = AccesApp("Agents", EtatAcces.ACCESSIBLE)
+ORCH_NON = AccesApp("Orchestrateur", EtatAcces.REFUSE, "dépôt absent de A", "ajoutez-le à A")
+AGENTS_NON = AccesApp("Agents", EtatAcces.REFUSE, "dépôt absent de B", "ajoutez-le à B")
+AGENTS_PANNE = AccesApp("Agents", EtatAcces.PANNE, "GitHub 503")
+
+
+@pytest.mark.parametrize(
+    ("acces", "code", "dits", "tus"),
+    [
+        ((ORCH_OK, AGENTS_NON), 422, ["absent de B", "ajoutez-le à B"], ["absent de A"]),
+        ((ORCH_NON, AGENTS_OK), 422, ["absent de A", "ajoutez-le à A"], ["absent de B"]),
+        ((ORCH_NON, AGENTS_NON), 422, ["absent de A", "absent de B"], []),
+        ((ORCH_NON, AGENTS_PANNE), 422, ["absent de A", "GitHub ne répond pas"], []),
+        ((ORCH_OK, AGENTS_PANNE), 503, ["GitHub ne répond pas", "réessayez"], ["absent"]),
+        (None, 503, ["worker ne répond pas"], ["absent"]),
+    ],
+)
+async def test_projet_refuse_si_une_app_n_atteint_pas_le_depot(
+    admin: httpx.AsyncClient,
+    pilote: FauxPilote,
+    acces: tuple[AccesApp, ...] | None,
+    code: int,
+    dits: list[str],
+    tus: list[str],
+) -> None:
+    """RP-1 : contrôle réel des deux Apps avant la création ; une panne n'est pas un refus."""
+    pilote.acces = acces
+    refus = await admin.post("/projets", json={"nom": "Essai", "depot": "exemple/sans-acces"})
+    assert refus.status_code == code, refus.text
+    detail = refus.json()["detail"]
+    assert "n'est pas créé" in detail
+    assert all(d in detail for d in dits) and not any(t in detail for t in tus)
+    assert (await admin.get("/projets")).json() == []
+    # L'accès rétabli, la même demande aboutit.
+    pilote.acces = (ORCH_OK, AGENTS_OK)
+    cree = await admin.post("/projets", json={"nom": "Essai", "depot": "exemple/sans-acces"})
+    assert cree.status_code == 201
+    assert ("acces_apps", "exemple/sans-acces") in pilote.appels
+
+
+async def test_protection_du_depot_lue_et_verifiee(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """RP-3 : l'accueil du projet rend la dernière vérification ; le porteur la relance."""
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["protection"] is None
+    for type_, etat in (("depot.protection_incomplete", "REFUSEE"), ("depot.protege", "PROTEGEE")):
+        async with fabrique() as bd, bd.begin():
+            await JournalRepository(
+                bd, (await bd.get_one(Projet, jeu.projet)).organisation_id
+            ).ajouter(
+                jeu.projet, type_, "orchestrateur", {"etat": etat, "message": "m", "creees": []}
+            )
+        lue = (await admin.get(f"/projets/{jeu.projet}")).json()["protection"]
+        assert lue["etat"] == etat and lue["verifiee_le"]
+    demande = await admin.post(f"/projets/{jeu.projet}/protection")
+    assert demande.status_code == 202 and demande.json() == {"demarree": True}
+    assert pilote.appels[-1][0] == "protection"
+    assert "humain.protection.demandee" in await _types_journal(fabrique, jeu.projet)
 
 
 async def test_accueil_du_projet(admin: httpx.AsyncClient, jeu: Jeu) -> None:

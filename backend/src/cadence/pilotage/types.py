@@ -28,7 +28,7 @@ from cadence.domaine.etats.modele import (
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
-from cadence.github.faits import FaitsFusion, FaitsPasse
+from cadence.github.faits import EtatProtection, FaitsFusion, FaitsPasse
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 ACTEUR_PORTEUR = "porteur"
@@ -1271,3 +1271,35 @@ class ClotureEssai:
     cout_id: uuid.UUID
     evenement_id: uuid.UUID
     quota_evenement_id: uuid.UUID
+
+
+# --- Protection du dépôt et accès des GitHub Apps (recette sur le poste, RP-3 et RP-1) ------
+
+
+@dataclass(frozen=True)
+class DemandeProtection:
+    """Mise en protection du dépôt d'un projet, puis relecture de son effet."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+    evenement_id: uuid.UUID
+    horodatage: datetime
+
+
+@dataclass(frozen=True)
+class EntreeProtection:
+    """Vérification demandée par le porteur (`ProtectionWorkflow`)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    depot: str
+
+
+EVENEMENT_PROTEGE = "depot.protege"
+EVENEMENT_NON_PROTEGE = "depot.protection_incomplete"
+"""Dernier résultat connu : c'est lui que l'interface affiche."""
+
+
+def evenement_de_protection(etat: EtatProtection) -> str:
+    return EVENEMENT_PROTEGE if etat is EtatProtection.PROTEGEE else EVENEMENT_NON_PROTEGE

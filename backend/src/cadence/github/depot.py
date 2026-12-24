@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from cadence.controles.modele import DonneesControles
-from cadence.github.faits import FaitsFusion, FaitsPasse, LectureCI
+from cadence.github.faits import FaitsFusion, FaitsPasse, LectureCI, ProtectionDepot
 
 
 class Depot(Protocol):
@@ -114,4 +114,9 @@ class Depot(Protocol):
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, titre: str, corps: str
     ) -> int:
         """Issue liée à une escalade (canal « issue GitHub », session 25) ; son numéro."""
+        ...
+
+    async def proteger(self) -> ProtectionDepot:
+        """Protège `main` et les branches du projet, puis relit l'effet (RP-3). Idempotent :
+        crée les règles absentes, n'en modifie aucune."""
         ...

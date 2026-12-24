@@ -28,11 +28,11 @@ from cadence.github.client import (
     lire_ci,
     message_acces_refuse,
     non_verifies_du_corps,
-    rulesets,
     verdict_sur_dernier_commit_de_code,
 )
 from cadence.github.faits import EtatCI, FichierExistant, FusionRefusee, PrRefusee, TagRefuse
 from cadence.github.journal import consigner_ligne
+from cadence.github.protection import rulesets
 
 B = "session/03-module"
 
@@ -101,20 +101,34 @@ def test_non_verifies_du_corps() -> None:
 
 
 def test_rulesets_reservent_main_a_l_orchestrateur() -> None:
-    main, sessions, autres = rulesets(101, ["tests"])
+    main, sessions, autres, obligatoires = rulesets(101, ["tests"])
     contournement = {"actor_id": 101, "actor_type": "Integration", "bypass_mode": "always"}
-    for r in (main, sessions, autres):
-        assert r["bypass_actors"] == [contournement]
+    for r in (main, sessions, autres, obligatoires):
+        # Seule App dans la liste ; l'autre acteur est le porteur, administrateur du dépôt.
+        assert [a for a in r["bypass_actors"] if a["actor_type"] == "Integration"] == [
+            contournement
+        ]
+        assert [a["actor_type"] for a in r["bypass_actors"]] == ["Integration", "RepositoryRole"]
         assert r["enforcement"] == "active"
+    # Sur `main`, le porteur ne contourne la règle que par une pull request.
+    for r in (main, obligatoires):
+        assert r["bypass_actors"][1]["bypass_mode"] == "pull_request"
     assert main["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
     types_main = {r["type"] for r in main["rules"]}
     assert {"update", "deletion", "non_fast_forward", "required_linear_history"} <= types_main
-    checks = next(r for r in main["rules"] if r["type"] == "required_status_checks")
+    assert obligatoires["conditions"] == main["conditions"]
+    checks = next(r for r in obligatoires["rules"] if r["type"] == "required_status_checks")
     assert checks["parameters"]["required_status_checks"] == [{"context": "tests"}]
-    assert sessions["conditions"]["ref_name"]["include"] == ["refs/heads/session/**"]
+    assert sessions["conditions"]["ref_name"]["include"] == [
+        "refs/heads/session/**",
+        "refs/heads/plan/**",
+    ]
     assert {r["type"] for r in sessions["rules"]} == {"deletion", "non_fast_forward"}
     assert "refs/heads/session/**" in autres["conditions"]["ref_name"]["exclude"]
-    assert not any(r["type"] == "required_status_checks" for r in rulesets(1, [])[0]["rules"])
+    assert "refs/heads/plan/**" in autres["conditions"]["ref_name"]["exclude"]
+    assert not any(
+        r["type"] == "required_status_checks" for jeu in rulesets(1, []) for r in jeu["rules"]
+    )
 
 
 # --- Authentification ---------------------------------------------------------------------
@@ -301,6 +315,7 @@ async def test_rulesets_crees_une_fois_et_main_reservee(banc: Banc) -> None:
         "cadence-main",
         "cadence-sessions",
         "cadence-autres-branches",
+        "cadence-checks",
     ]
     assert await banc.depot.creer_rulesets(101, ["tests"]) == []
     banc.session_prete()

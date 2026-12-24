@@ -8,7 +8,7 @@ avec le code 2 et un message qui la nomme. SIGINT ou SIGTERM arrêtent propremen
 import asyncio
 import signal
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -35,8 +35,17 @@ from cadence.config import Configuration, ConfigurationInvalide, charger_configu
 from cadence.controles.outils import Outils
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.notifications import MOBILE, WEBHOOK
-from cadence.github.client import DepotGitHub, IdentiteApp, creer_client, jeton_installation
+from cadence.github.client import (
+    APP_AGENTS,
+    APP_ORCHESTRATEUR,
+    DepotGitHub,
+    IdentiteApp,
+    creer_client,
+    jeton_installation,
+    verifier_app,
+)
 from cadence.github.depot import Depot
+from cadence.github.faits import AccesApp, EtatAcces
 from cadence.github.faux_depot import FauxDepot, depots_simules
 from cadence.github.journal import VerrouProjet
 from cadence.notifications.canaux import AdresseRefusee, Canal, CanalApprise
@@ -70,6 +79,13 @@ from cadence.pilotage.intercepteurs import IntercepteurCorrelation
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
+from cadence.pilotage.protection import (
+    AccesDepotWorkflow,
+    ActivitesProtection,
+    ProtectionWorkflow,
+    VerificationApps,
+    verification_des_apps,
+)
 from cadence.pilotage.session import SessionWorkflow
 
 WORKFLOWS: Sequence[type] = (
@@ -84,6 +100,8 @@ WORKFLOWS: Sequence[type] = (
     LivraisonGitHubWorkflow,
     ReconciliationWorkflow,
     EssaiAccesWorkflow,
+    ProtectionWorkflow,
+    AccesDepotWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -123,6 +141,7 @@ def activites_du_pilotage(
     passerelle: ActivitesPasserelle | None = None,
     canaux: Mapping[str, Canal] | None = None,
     domaines_paquets: tuple[str, ...] = (),
+    verification_apps: VerificationApps | None = None,
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
     GitHub, contrôles après passe, passerelle LLM.
@@ -142,6 +161,7 @@ def activites_du_pilotage(
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou, parametres.secrets).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
+        *ActivitesProtection(fabrique, depots, verification_apps).toutes(),
         *ActivitesCloture(fabrique, depots, verrou, parametres.secrets).toutes(),
         *ActivitesAgent(
             adaptateurs,
@@ -157,10 +177,8 @@ def activites_du_pilotage(
     ]
 
 
-def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
-    """Dépôts GitHub des projets, vus par l'App « Orchestrateur » (un client par dépôt)."""
-    assert configuration.github_actif  # noqa: S101 (vérifié par l'appelant)
-    identite = IdentiteApp(
+def identite_orchestrateur(configuration: Configuration) -> IdentiteApp:
+    return IdentiteApp(
         app_id=configuration.github_orch_app_id or 0,
         cle_privee=(
             configuration.github_orch_private_key.get_secret_value()
@@ -170,6 +188,55 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
         installation_id=configuration.github_orch_installation_id or 0,
         login=configuration.github_orch_login or "",
     )
+
+
+def identite_agents(configuration: Configuration) -> IdentiteApp:
+    assert configuration.github_agents_private_key is not None  # noqa: S101
+    return IdentiteApp(
+        app_id=configuration.github_agents_app_id or 0,
+        cle_privee=configuration.github_agents_private_key.get_secret_value(),
+        installation_id=configuration.github_agents_installation_id or 0,
+        login=configuration.github_agents_login or "",
+    )
+
+
+def verification_apps(configuration: Configuration) -> VerificationApps | None:
+    """Contrôle des deux Apps avant la création d'un projet (RP-1). `None` sans GitHub :
+    démonstration sur le faux dépôt."""
+    if not (configuration.github_actif or configuration.github_agents_actif):
+        return None
+
+    def controle(app: str, identite: IdentiteApp | None) -> Callable[[str], Awaitable[AccesApp]]:
+        async def verifier(depot: str) -> AccesApp:
+            if identite is None:
+                return AccesApp(
+                    app,
+                    EtatAcces.REFUSE,
+                    f"l'App « {app} » n'est pas configurée sur le worker",
+                    "renseignez ses variables (docs/GITHUB-APPS.md § 5) et redémarrez le worker",
+                )
+            return await verifier_app(identite, depot, app, base_url=configuration.github_api_url)
+
+        return verifier
+
+    return verification_des_apps(
+        {
+            APP_ORCHESTRATEUR: controle(
+                APP_ORCHESTRATEUR,
+                identite_orchestrateur(configuration) if configuration.github_actif else None,
+            ),
+            APP_AGENTS: controle(
+                APP_AGENTS,
+                identite_agents(configuration) if configuration.github_agents_actif else None,
+            ),
+        }
+    )
+
+
+def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
+    """Dépôts GitHub des projets, vus par l'App « Orchestrateur » (un client par dépôt)."""
+    assert configuration.github_actif  # noqa: S101 (vérifié par l'appelant)
+    identite = identite_orchestrateur(configuration)
     cache: dict[str, DepotGitHub] = {}
 
     def depots(nom: str) -> DepotGitHub:
@@ -180,6 +247,8 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
                 login_orchestrateur=identite.login,
                 login_agents=configuration.github_agents_login or "",
                 artefact_junit=configuration.controles_artefact_junit,
+                app_orchestrateur_id=identite.app_id,
+                app_agents_id=configuration.github_agents_app_id,
             )
         return cache[nom]
 
@@ -189,13 +258,7 @@ def depots_github(configuration: Configuration) -> Callable[[str], DepotGitHub]:
 def acces_agents(configuration: Configuration) -> FournisseurAccesDepot:
     """Accès des passes au dépôt : jeton d'installation de l'App « Agents », limité au dépôt
     de la passe (session 14), posé par le proxy de sortie."""
-    assert configuration.github_agents_private_key is not None  # noqa: S101
-    identite = IdentiteApp(
-        app_id=configuration.github_agents_app_id or 0,
-        cle_privee=configuration.github_agents_private_key.get_secret_value(),
-        installation_id=configuration.github_agents_installation_id or 0,
-        login=configuration.github_agents_login or "",
-    )
+    identite = identite_agents(configuration)
 
     async def jeton(depot: str) -> tuple[str, object]:
         return await jeton_installation(identite, depot, base_url=configuration.github_api_url)
@@ -365,6 +428,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         passerelle,
         canaux_notification(configuration),
         configuration.domaines_paquets_autorises,
+        verification_apps(configuration),
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:

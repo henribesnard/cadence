@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
 
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
+from cadence.github.faits import EtatProtection
 
 EtatProjet = Literal[
     "CREATION",
@@ -133,7 +134,27 @@ class NiveauInferieurAccepte(BaseModel):
     par: str | None
 
 
+class ProtectionLue(BaseModel):
+    """Dernière vérification de la protection du dépôt, relue sur GitHub (RP-3)."""
+
+    etat: EtatProtection
+    message: str
+    action: str | None = None
+    points: list[str] = []
+    checks: list[str] = []
+    verifiee_le: datetime
+
+
+class VerificationProtection(BaseModel):
+    demarree: bool = Field(description="`false` si une vérification est déjà en cours.")
+
+
 class ProjetDetail(ProjetLu):
+    protection: ProtectionLue | None = Field(
+        default=None,
+        description="Protection de `main`, d'après la dernière vérification ; `null` si jamais "
+        "vérifiée.",
+    )
     niveau_inferieur: NiveauInferieurAccepte | None = Field(
         default=None,
         description="Niveau de modèle inférieur accepté pour tout le projet, en réponse à "
