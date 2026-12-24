@@ -31,6 +31,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-9 | mineur | Ouvrir Cadence sur `127.0.0.1` mène à une erreur GitHub (« Invalid Redirect URI ») | Le retour OAuth est enregistré pour `localhost` | Rediriger vers l'adresse configurée avant la connexion, ou l'expliquer |
 | RP-10 | à examiner | Le suivi en direct s'est figé, puis page blanche après actualisation, dans le navigateur intégré de VS Code | L'affichage est revenu une fois le relais distant de VS Code désactivé et le port 5173 non transféré ; Chrome n'était pas touché. Cause exacte non établie | Vérifier qu'un flux interrompu est signalé et reprend ; documenter le réglage dans `docs/DEVELOPPEMENT.md` |
 | RP-11 | mineur | Avertissement pnpm sur `@tanstack/react-router` à l'installation | Journal de S-31 ; l'interface fonctionne | Établir s'il est attendu, puis le traiter ou le documenter |
+| RP-12 | mineur | La même escalade s'appelle « Incident technique » dans le courriel et « Choix technique » dans l'interface | Escalade « aucun modèle disponible » de la session 01 ; catégorie `TECHNIQUE` (`backend/src/cadence/domaine/escalades.py`), sans libellé propre dans `web/src/lib/format.ts` | Un seul libellé par catégorie, partout |
 
 ## 2. Réserves des recettes précédentes
 
@@ -49,7 +50,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 
 ## 3. À vérifier en réel
 
-- L'envoi d'un courriel d'escalade : corrigé en #44 (DP-7, DP-8), jamais observé sur le poste.
+- ~~L'envoi d'un courriel d'escalade~~ : vérifié le 2026-12-24 sur le poste, dans Mailpit. Les trois escalades du projet d'essai ont chacune produit un courriel. L'envoi vers une vraie boîte reste à vérifier (S-27).
 - L'attente ou le changement de modèle quand le quota Claude est atteint.
 - Deux sessions réellement en parallèle (06 et 07 du projet d'essai).
 
