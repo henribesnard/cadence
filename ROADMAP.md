@@ -494,7 +494,14 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-18 et 10 réserves des recettes de S-30 et de #44). Lancement après la fin de S-31.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-18 et 10 réserves des recettes de S-30 et de #44). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai.
+
+### Correction transverse — recette sur le poste, lot 1
+
+⚪ À faire. [Session](sessions/correction-recette-poste-lot1.md), [recette](sessions/correction-recette-poste-lot1.recette.md).
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 

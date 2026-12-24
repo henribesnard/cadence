@@ -3,12 +3,12 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service (correction transverse) |
-| Statut | **Liste ouverte**, complétée pendant S-31. Ne pas lancer avant la fin de S-31, sauf défaut bloquant |
-| Dépend de | S-31, terminée |
+| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), lancé le 2026-12-24. Le reste forme le lot 2, après S-31 |
+| Dépend de | S-31 terminée et lot 1 fusionné (lot 2) |
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
-| Branche | `session/correction-recette-poste` |
-| Recette | `sessions/correction-recette-poste.recette.md`, à écrire à la clôture de la liste |
+| Branche | `session/correction-recette-poste` (lot 2) |
+| Recette | `sessions/correction-recette-poste.recette.md` (lot 2), à écrire à la clôture de la liste |
 
 ## Objectif
 
@@ -62,4 +62,4 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 
 ## Priorités
 
-RP-3 et RQ-2 d'abord, puis RP-1 et RP-4, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.
+Lot 1 d'abord, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.
