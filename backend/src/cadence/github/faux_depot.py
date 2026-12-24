@@ -322,6 +322,11 @@ class FauxDepot:
             non_verifies_pr=branche.non_verifies_pr,
         )
 
+    def fichiers_modifies(self, nom: str, depuis: str) -> tuple[str, ...]:
+        commits = self.creer_branche(nom).commits
+        rang = next((i for i, c in enumerate(commits) if c.sha == depuis), -1)
+        return tuple(sorted({f for c in commits[rang + 1 :] for f in c.fichiers}))
+
     def donnees_controles(self, nom: str, numero: str) -> DonneesControles:
         """Données des contrôles : fichiers de la branche (lus en entier), nombre de tests."""
         branche = self.creer_branche(nom)
@@ -389,6 +394,9 @@ class DepotSimule:
     ) -> FaitsPasse:
         # Le faux dépôt marque chaque commit de sa passe : `tete_avant` est inutile ici.
         return self.depot.faits_passe(branche, numero, passe_id)
+
+    async def fichiers_modifies(self, branche: str, depuis: str) -> tuple[str, ...]:
+        return self.depot.fichiers_modifies(branche, depuis)
 
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
         faits = self.depot.faits_fusion(branche, numero)

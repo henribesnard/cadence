@@ -189,6 +189,10 @@ class ContextePlanification(_Commun):
     """Sessions fusionnées ou abandonnées : leurs fichiers restent identiques."""
     sessions_en_cours: tuple[str, ...] = ()
     """Sessions non finales : le plan peut les modifier ou les abandonner."""
+    renvois: tuple[DecisionPrompt, ...] = ()
+    """Premier plan renvoyé par le porteur (RP-4) : ses motifs, du plus ancien au plus récent."""
+    fichiers_du_porteur: tuple[str, ...] = ()
+    """Fichiers de la PR modifiés par le porteur lui-même, à conserver."""
 
 
 class SessionLivreePrompt(_Contexte):

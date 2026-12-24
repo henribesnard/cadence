@@ -233,6 +233,18 @@ async def test_faits_passe(banc: Banc) -> None:
     )
 
 
+async def test_fichiers_modifies_depuis_un_commit(banc: Banc) -> None:
+    propose = banc.serveur.pousser(B, {"sessions/01-a.md": "a"})
+    assert await banc.depot.fichiers_modifies(B, propose) == ()
+    banc.serveur.pousser(B, {"sessions/02-b.md": "b"})
+    assert await banc.depot.fichiers_modifies(B, propose) == ("sessions/02-b.md",)
+    # Commit perdu (branche réécrite) : toute la branche, plutôt que rien.
+    assert await banc.depot.fichiers_modifies(B, "0" * 40) == (
+        "sessions/01-a.md",
+        "sessions/02-b.md",
+    )
+
+
 async def test_faits_passe_sans_pr_ni_branche(banc: Banc) -> None:
     faits = await banc.depot.faits_passe(B, "03", uuid.uuid4())
     assert not faits.pr_presente and not faits.ci_verte and faits.fichiers_branche == ()

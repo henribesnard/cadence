@@ -26,6 +26,11 @@ class Depot(Protocol):
         self, branche: str, numero: str, passe_id: uuid.UUID, tete_avant: str | None = None
     ) -> FaitsPasse: ...
 
+    async def fichiers_modifies(self, branche: str, depuis: str) -> tuple[str, ...]:
+        """Fichiers changés sur la branche depuis ce commit. Si l'écart n'est plus lisible
+        (branche réécrite), tous ceux de la branche : dans le doute, rien n'est oublié."""
+        ...
+
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion: ...
 
     async def donnees_controles(self, branche: str, numero: str) -> DonneesControles:

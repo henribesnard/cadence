@@ -8,6 +8,7 @@ import pytest
 
 from cadence.domaine.escalades import (
     ECHEANCE_PAR_DEFAUT,
+    MOTIF_OBLIGATOIRE,
     OPTION_LAISSER_BLOQUEE,
     REGLES,
     RELANCES,
@@ -39,6 +40,15 @@ OPTIONS = ("Une seule organisation", "Plusieurs organisations", "Reporter la que
 
 
 # --- Catégories et effets -----------------------------------------------------------
+
+
+def test_option_a_motif_obligatoire() -> None:
+    """RP-4 : renvoyer un plan sans dire pourquoi ne servirait à rien."""
+    options = ("Approuver", f"Renvoyer {MOTIF_OBLIGATOIRE}")
+    with pytest.raises(ReponseInvalide, match="demande un motif"):
+        valider_reponse(EtatEscalade.OUVERTE, options, Reponse("B", "   "))
+    assert valider_reponse(EtatEscalade.OUVERTE, options, Reponse("B", "Trop gros")).choix == "B"
+    assert valider_reponse(EtatEscalade.OUVERTE, options, Reponse("A")).choix == "A"
 
 
 def test_toutes_les_categories_ont_une_regle() -> None:

@@ -173,6 +173,11 @@ class Reponse:
     commentaire: str | None = None
 
 
+MOTIF_OBLIGATOIRE = "(motif obligatoire)"
+"""Marque d'une option qui ne vaut qu'avec un texte : sans lui, ce qui suit ne saurait pas quoi
+changer. L'interface lit la même marque."""
+
+
 def valider_reponse(etat: EtatEscalade, options: Sequence[str], reponse: Reponse) -> Reponse:
     """Contrôle une réponse avant qu'elle ne soit consignée ; rend la réponse normalisée.
 
@@ -194,6 +199,11 @@ def valider_reponse(etat: EtatEscalade, options: Sequence[str], reponse: Reponse
         if choix not in lettres:
             raise ReponseInvalide(
                 f"L'option « {choix} » n'existe pas : choisissez parmi {', '.join(lettres)}."
+            )
+        if commentaire is None and MOTIF_OBLIGATOIRE in dict(options_lettrees(options))[choix]:
+            raise ReponseInvalide(
+                f"L'option {choix} demande un motif : dites ce qui doit changer, puis renvoyez "
+                "votre réponse."
             )
     return Reponse(choix, commentaire)
 

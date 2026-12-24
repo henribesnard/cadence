@@ -538,6 +538,15 @@ class DepotGitHub:
             non_verifies_pr=non_verifies_du_corps(pr.get("body") if pr else None),
         )
 
+    async def fichiers_modifies(self, branche: str, depuis: str) -> tuple[str, ...]:
+        try:
+            comparaison = await self._comparer(depuis, branche)
+        except RequestFailed as erreur:
+            if not _refus_definitif(erreur):
+                raise
+            comparaison = await self._comparer(self.principale, branche)
+        return tuple(sorted({f["filename"] for f in comparaison.get("files", [])}))
+
     async def faits_fusion(self, branche: str, numero: str) -> FaitsFusion:
         pr = await self._pr(branche, etat="open")
         if pr is None:

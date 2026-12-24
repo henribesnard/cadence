@@ -64,15 +64,17 @@ with workflow.unsafe.imports_passed_through():
         nouvelle_specification,
         resumer_differentiel,
     )
+    from cadence.domaine.cloture import commentaire_de
     from cadence.domaine.escalades import normaliser_options
     from cadence.domaine.etats.modele import CategorieEscalade, EtatCompteRendu, TypePasse
     from cadence.domaine.planification import (
         OPTIONS_PASSE_EN_ECHEC,
         OPTIONS_PLAN_REFUSE,
         OPTIONS_PR_REFUSEE,
+        OPTIONS_PREMIER_PLAN,
         OPTIONS_SANS_ACCES,
-        OPTIONS_VALIDATION,
         OPTIONS_VALIDATION_DIFFERENTIELLE,
+        ZONES_PLANIFICATEUR,
         Critique,
         Etape,
         Question,
@@ -80,9 +82,12 @@ with workflow.unsafe.imports_passed_through():
         abandon_demande,
         approbation_demandee,
         blocage_apres_le_plan,
+        explication_renvois,
         hypotheses_retenues,
+        options_premier_plan,
         plan_ecrit,
         rejet_demande,
+        renvoi_demande,
         titre_pr_plan,
     )
     from cadence.github.faits import ProtectionDepot
@@ -120,6 +125,7 @@ with workflow.unsafe.imports_passed_through():
         IssuePasse,
         IssuePlanification,
         LecturePlanBranche,
+        ModificationsPlan,
         OuverturePlanification,
         OuverturePrPlan,
         PlanApprouveResultat,
@@ -135,6 +141,9 @@ PATCH_PR_PLAN = "planification-pr-du-plan"
 
 PATCH_PREVENIR_CLOTURE = "planification-previent-cloture"
 """Version (`workflow.patched`) : les planifications déjà en cours rejouent leur historique."""
+
+PATCH_RENVOI = "planification-renvoi-du-porteur"
+"""Version (`workflow.patched`) : un premier plan peut être renvoyé au planificateur (RP-4)."""
 
 PHASE_ANALYSE = "ANALYSE"
 PHASE_SUSPENDUE = "SUSPENDUE"
@@ -189,6 +198,14 @@ class PlanificationWorkflow:
         self._signale_par_le_planificateur: tuple[str, ...] = ()
         """Besoins d'une passe bloquée dont le plan est proposé quand même (DP-6)."""
         self._protection: ProtectionDepot | None = None
+        self._validations = 0
+        self._renvois: list[DecisionConsignee] = []
+        """Motifs du porteur pour un premier plan renvoyé (RP-4), du plus ancien au plus récent."""
+        self._sha_propose: str | None = None
+        self._fichiers_du_porteur: set[str] = set()
+        """Fichiers que le porteur a modifiés dans la PR entre une proposition et un renvoi."""
+        self._remarques_revision: tuple[str, ...] = ()
+        """Ce que le porteur doit savoir de la dernière révision."""
 
     # --- Signaux, requêtes, mises à jour ------------------------------------------------
 
@@ -317,8 +334,14 @@ class PlanificationWorkflow:
         try:
             critique = await self._critique()
             reponses = await self._questions_bloquantes(critique)
-            issue = await self._plan_valide(critique, reponses)
-            self._pr = await self._pr_du_plan(issue)
+            while True:
+                issue = await self._plan_valide(critique, reponses)
+                if self._renvois:
+                    self._remarques_revision = self._relire_revision(issue)
+                self._pr = await self._pr_du_plan(issue)
+                await self._proposer()
+                if await self._attendre_decision():
+                    return self._approuve
         except Abandon as abandon:
             self._phase = PHASE_ABANDONNEE
             await self._etat("REJETE", "CREATION", "planification.abandonnee")
@@ -327,23 +350,32 @@ class PlanificationWorkflow:
                 # Le plan en vigueur reste : les sessions mises en attente reprennent.
                 await self._modifier_projet(PlanModifie(abandon.decision, (), self._a_reprendre()))
             return None
-        await self._activite("passer_pr_prete", RefBranche(entree.depot, self._plan.branche))
+
+    async def _proposer(self) -> None:
+        """Plan valide proposé au porteur : PR prête, état, question de validation."""
+        entree, plan = self._entree, self._plan
+        assert plan is not None  # noqa: S101 (ouvert au début de `run`)
+        await self._activite("passer_pr_prete", RefBranche(entree.depot, plan.branche))
         await self._etat(
             "PROPOSE",
             "PLANIFICATION",
             "plan.propose",
             {
                 "pr_numero": self._pr,
-                "titre": titre_pr_plan(entree.projet_nom, self._plan.version),
+                "titre": titre_pr_plan(entree.projet_nom, plan.version),
                 "sessions": len(self._verifie.resume.sessions)
                 if self._verifie and self._verifie.resume
                 else 0,
             },
             pr_numero=self._pr,
         )
+        self._sha_propose = self._verifie.sha_tete if self._verifie is not None else None
         self._phase = PHASE_PROPOSEE
         await self._mettre_en_attente()
         self._validation = await self._escalader_validation()
+
+    async def _attendre_decision(self) -> bool:
+        """Attend l'issue de la validation ; faux si le plan est renvoyé au planificateur."""
         while self._approuve is None:
             await workflow.wait_condition(
                 lambda: self._approuve is not None or self._validation_repondue() is not None
@@ -352,15 +384,18 @@ class PlanificationWorkflow:
             if self._approuve is None and decision is not None:
                 self._decisions.pop(decision.escalade_id)
                 self._validation = None
-                if rejet_demande(decision.texte):
+                if renvoi_demande(decision.texte):
+                    if await self._renvoyer(decision):
+                        return False
+                elif rejet_demande(decision.texte):
                     # Plan différentiel rejeté : le plan en vigueur reste (session 23).
                     self._phase = PHASE_ABANDONNEE
                     await self._etat("REJETE", "CREATION", "plan.rejete")
                     await self._fermer_escalades()
                     if self._en_attente:
                         await self._modifier_projet(PlanModifie(decision, (), self._a_reprendre()))
-                    return None
-                if approbation_demandee(decision.texte):
+                    return True
+                elif approbation_demandee(decision.texte):
                     self._decision_validation = decision
                     try:
                         await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
@@ -368,8 +403,65 @@ class PlanificationWorkflow:
                         # Plan modifié et devenu invalide : le porteur en est prévenu par une
                         # nouvelle escalade de validation qui donne le motif du refus.
                         self._validation = await self._escalader_validation(refus.message)
+                elif not self._differentiel() and workflow.patched(
+                    f"{PATCH_RENVOI}-{self._validations}"
+                ):
+                    # « Je modifie la PR » ou réponse libre : rien n'est approuvé ni renvoyé. La
+                    # question reste ouverte, sinon le plan ne pourrait plus être renvoyé.
+                    self._validation = await self._escalader_validation(attente=True)
         await self._fermer_escalades()
-        return self._approuve
+        return True
+
+    async def _renvoyer(self, decision: DecisionConsignee) -> bool:
+        """Premier plan renvoyé avec un motif (RP-4), déjà consigné (RG-11). Faux si une
+        approbation l'a devancé."""
+        plan = self._plan
+        assert plan is not None  # noqa: S101 (proposé, donc ouvert)
+        async with self._verrou:
+            if self._approuve is not None:
+                return False
+            self._phase = PHASE_PLANIFICATION  # plus aucune approbation de cette version
+        motif = commentaire_de(decision.texte, OPTIONS_PREMIER_PLAN)
+        self._renvois.append(dataclasses.replace(decision, texte=motif))
+        if self._sha_propose is not None:
+            modifies = await self._activite(
+                "fichiers_modifies_du_plan",
+                ModificationsPlan(self._entree.depot, plan.branche, self._sha_propose),
+                list[str],
+            )
+            self._fichiers_du_porteur.update(modifies)
+        await self._etat(
+            "EN_PREPARATION",
+            "PLANIFICATION",
+            "plan.a_revoir",
+            {
+                "motif": motif,
+                "auteur": decision.auteur,
+                "renvoi": len(self._renvois),
+                "fichier": decision.fichier,
+                "fichiers_du_porteur": sorted(self._fichiers_du_porteur),
+            },
+        )
+        return True
+
+    def _relire_revision(self, issue: IssuePasse) -> tuple[str, ...]:
+        """Ce que la révision a fait de la demande et des changements du porteur (RP-4)."""
+        changes = set(issue.faits.fichiers_passe) if issue.faits is not None else set()
+        if not changes:
+            return (
+                "Le planificateur n'a modifié aucun fichier pendant cette révision : vérifiez que "
+                "votre motif est bien pris en compte.",
+            )
+        repris = sorted(changes & self._fichiers_du_porteur)
+        if not repris:
+            return ()
+        return (
+            "Fichiers que vous aviez modifiés et que le planificateur a changés à son tour, à "
+            "relire dans la PR :\n" + "\n".join(f"- `{f}`" for f in repris),
+        )
+
+    def _differentiel(self) -> bool:
+        return self._verifie is not None and self._verifie.differentiel is not None
 
     # --- Étapes -------------------------------------------------------------------------
 
@@ -493,7 +585,7 @@ class PlanificationWorkflow:
             commit_depart=commit,
             duree_max=entree.reglages.duree_max_passe,
             modele=choix.modele,
-            zones=("sessions/", "AGENTS.md", "rapports/MODELE.md"),
+            zones=ZONES_PLANIFICATEUR,
         )
         issue: IssuePasse = await workflow.execute_child_workflow(
             PasseWorkflow.run,
@@ -518,6 +610,8 @@ class PlanificationWorkflow:
                     sessions_finales=plan.sessions_finales,
                     sessions_en_cours=plan.sessions_en_cours,
                     version=plan.version,
+                    renvois=tuple(self._renvois),
+                    fichiers_du_porteur=tuple(sorted(self._fichiers_du_porteur)),
                 ),
                 plan_id=plan.plan_id,
                 decisions=tuple(self._consignees),
@@ -726,9 +820,11 @@ class PlanificationWorkflow:
 
     # --- Approbation --------------------------------------------------------------------
 
-    async def _escalader_validation(self, refus: str | None = None) -> Any:
+    async def _escalader_validation(self, refus: str | None = None, attente: bool = False) -> Any:
         """Escalade « Validation du plan » : notification du porteur et troisième porte
-        d'approbation. Rouverte avec le motif quand une approbation est refusée."""
+        d'approbation. Rouverte avec le motif quand une approbation est refusée, ou telle quelle
+        (`attente`) tant que le porteur n'a ni approuvé ni renvoyé un premier plan."""
+        self._validations += 1
         contexte = (
             "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
             "Relisez la critique et le plan à l'écran Plan ou dans la PR."
@@ -736,8 +832,18 @@ class PlanificationWorkflow:
         differentiel = self._verifie.differentiel if self._verifie is not None else None
         if differentiel is not None:
             contexte += "\n" + resumer_differentiel(differentiel)
+        if attente:
+            contexte = (
+                "Votre réponse est consignée ; elle n'approuve pas le plan. Modifiez la PR [PLAN] "
+                "si vous le souhaitez, puis approuvez-la ici, à l'écran Plan ou par une revue."
+            )
         if refus is not None:
             contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+        if self._renvois:
+            contexte += f"\nRévision n° {len(self._renvois)}, après votre renvoi."
+        contexte += "".join(f"\n{r}" for r in self._remarques_revision)
+        if differentiel is None:
+            contexte += "\n" + explication_renvois(len(self._renvois))
         if self._signale_par_le_planificateur:
             contexte += (
                 "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez qu'il "
@@ -753,8 +859,10 @@ class PlanificationWorkflow:
             f"Approuvez-vous le plan proposé dans la PR [PLAN] #{self._pr} ?",
             contexte,
             "Aucune session ne démarre avant votre approbation.",
-            OPTIONS_VALIDATION_DIFFERENTIELLE if differentiel is not None else OPTIONS_VALIDATION,
-            OPTIONS_VALIDATION[0],
+            OPTIONS_VALIDATION_DIFFERENTIELLE
+            if differentiel is not None
+            else options_premier_plan(len(self._renvois)),
+            None,  # approuver est la décision du porteur : jamais présélectionné (RP-4)
         )
 
     async def _approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
@@ -763,6 +871,13 @@ class PlanificationWorkflow:
                 return self._approuve
             entree, plan = self._entree, self._plan
             assert plan is not None  # noqa: S101 (proposé, donc ouvert)
+            if self._phase != PHASE_PROPOSEE:
+                raise ApplicationError(
+                    "Ce plan vient d'être renvoyé au planificateur : attendez sa nouvelle "
+                    "proposition.",
+                    type="PlanNonPropose",
+                    non_retryable=True,
+                )
             self._verifier_branche(demande)
             # Contrôle d'acyclicité et de testabilité **avant** approbation, sur la tête
             # actuelle de la PR : le porteur a pu la modifier depuis la proposition.

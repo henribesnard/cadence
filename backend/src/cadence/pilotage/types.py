@@ -380,6 +380,10 @@ class ConsignePlanification:
     sessions_en_cours: tuple[str, ...] = ()
     version: int = 1
     """Version du plan, dans le titre de sa PR."""
+    renvois: tuple[DecisionConsignee, ...] = ()
+    """Premier plan renvoyé par le porteur (RP-4) : `texte` est le motif, sans l'option."""
+    fichiers_du_porteur: tuple[str, ...] = ()
+    """Fichiers que le porteur a modifiés lui-même dans la PR, à ne pas perdre."""
 
 
 @dataclass(frozen=True)
@@ -886,6 +890,15 @@ class LecturePlanBranche:
     branche: str
     evenement_id: uuid.UUID
     horodatage: datetime
+
+
+@dataclass(frozen=True)
+class ModificationsPlan:
+    """Entrée de `fichiers_modifies_du_plan` : ce qui a changé sur la branche depuis un commit."""
+
+    depot: str
+    branche: str
+    depuis: str
 
 
 @dataclass(frozen=True)
