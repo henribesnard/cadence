@@ -50,7 +50,7 @@ from cadence.domaine.selection import (
 )
 from cadence.persistance.modeles import Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
-from cadence.pilotage.commandes import projet_arrete
+from cadence.pilotage.commandes import empreinte_reglages, projet_arrete
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
@@ -205,6 +205,8 @@ class ActivitesSelection:
     @activity.defn(name="choisir_modele")
     async def choisir_modele(self, demande: DemandeSelection) -> ChoixModele:
         """Choix au lancement d'une passe : budget relu à l'instant du choix."""
+        async with self.fabrique() as bd:  # avant la lecture : un changement ensuite se verra
+            empreinte = await empreinte_reglages(bd, demande.projet_id)
         donnees = await self.budget.lire(
             demande.organisation_id, demande.projet_id, demande.instant
         )
@@ -218,8 +220,11 @@ class ActivitesSelection:
         )
         choix = await self.prevoir(demande, donnees, liste)
         async with self.fabrique() as bd:
-            arrete = await projet_arrete(bd, demande.projet_id)
-        return replace(choix, projet_arrete=True) if arrete else choix
+            return replace(
+                choix,
+                projet_arrete=await projet_arrete(bd, demande.projet_id),
+                empreinte_reglages=empreinte if choix.attente is not None else "",
+            )
 
     async def prevoir(
         self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]

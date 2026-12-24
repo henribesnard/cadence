@@ -230,7 +230,17 @@ class PlanApprouve(BaseModel):
     )
 
 
-class EtatPilotage(BaseModel):
+class DemandeEnregistree(BaseModel):
+    """Demande consignée en base, que Temporal l'ait reçue ou non (ADR 0025)."""
+
+    moteur_joignable: bool = Field(
+        default=True,
+        description="Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée "
+        "quand même : elle s'applique seule, au plus tard cinq minutes après son retour.",
+    )
+
+
+class EtatPilotage(DemandeEnregistree):
     pause: bool
     arret_urgence: bool
     signal_transmis: bool = Field(
@@ -260,6 +270,10 @@ class Reglages(BaseModel):
     )
 
 
+class ReglagesEnregistres(Reglages, DemandeEnregistree):
+    pass
+
+
 ResultatVerification = Literal["VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE"]
 
 
@@ -281,6 +295,10 @@ class AccesLu(Lecture):
     verification: ResultatVerification | None = None
     verification_detail: str | None = None
     verifie_le: datetime | None = None
+
+
+class AccesEnregistre(AccesLu, DemandeEnregistree):
+    pass
 
 
 ValeurSecrete = Annotated[
@@ -774,6 +792,8 @@ class JalonLeve(JalonLu):
         description="Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : "
         "le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur."
     )
+    pause: bool = Field(description="Projet en pause : rien ne démarre avant sa reprise.")
+    arret_urgence: bool = Field(description="Projet en arrêt d'urgence (qui comprend la pause).")
 
 
 class EcartModeleLu(BaseModel):
@@ -826,7 +846,7 @@ class SessionDetail(SessionLue):
     )
 
 
-class ActionTransmise(BaseModel):
+class ActionTransmise(DemandeEnregistree):
     signal_transmis: bool
 
 

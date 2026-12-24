@@ -124,7 +124,8 @@ async def test_jalon_leve_sans_signal_relu_au_tour_de_garde(
         if e.HasField("marker_recorded_event_attributes")
         and PATCH_RELECTURE_JALONS in str(e.marker_recorded_event_attributes)
     ]
-    assert len(marqueurs) == 1
+    # Les jalons arrivent avec l'état du budget (ADR 0025) : même plus un marqueur par exécution.
+    assert marqueurs == []
     await Replayer(
         workflows=list(WORKFLOWS), data_converter=pydantic_data_converter
     ).replay_workflow(historique)

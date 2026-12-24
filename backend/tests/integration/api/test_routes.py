@@ -17,6 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
+from cadence.api.pilote import PilotageInjoignable
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
 from cadence.github.faits import AccesApp, EtatAcces
 from cadence.persistance.identifiants import uuid7
@@ -326,9 +327,34 @@ async def test_approuver_le_plan_demarre_le_pilotage(
     assert demarrage[1].projet_id == jeu.projet and demarrage[1].depot == "exemple/jouet"
     # Catalogue de l'organisation, jamais les agents simulés (correction « adaptateur de l'API »).
     assert demarrage[1].adaptateur == CATALOGUE_ORGANISATION
-    # Plus de plan proposé : une seconde approbation est refusée.
+    # Pilotage démarré, plus de plan proposé : une seconde approbation est refusée.
+    async with fabrique() as bd, bd.begin():
+        organisation = (await bd.get_one(Projet, jeu.projet)).organisation_id
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet, "projet.demarre", "orchestrateur", {}
+        )
     assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 409
     assert "humain.plan.approuve" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_plan_approuve_moteur_injoignable_puis_demarre(
+    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
+) -> None:
+    """Moteur perdu entre l'approbation et le démarrage : l'API le dit, et approuver de nouveau
+    démarre le projet (pas d'impasse)."""
+    chemin = f"/projets/{jeu.projet}/plan/approuver"
+    demarrer = pilote.demarrer_projet
+
+    async def panne(_: object) -> bool:
+        raise PilotageInjoignable
+
+    pilote.demarrer_projet = panne  # type: ignore[method-assign,assignment]
+    echec = await admin.post(chemin)
+    assert echec.status_code == 503 and "Approuvez de nouveau" in echec.json()["detail"]
+    pilote.demarrer_projet = demarrer  # type: ignore[method-assign]
+    reponse = await admin.post(chemin)
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["pilotage_demarre"] is True
 
 
 async def test_lancer_la_planification_exige_une_specification(
@@ -422,11 +448,16 @@ async def test_pause_reprise_et_arret_d_urgence(
     fabrique: async_sessionmaker[AsyncSession],
 ) -> None:
     pause = (await admin.post(f"/projets/{jeu.projet}/pause")).json()
-    assert pause == {"pause": True, "arret_urgence": False, "signal_transmis": True}
+    assert pause == {
+        "pause": True,
+        "arret_urgence": False,
+        "signal_transmis": True,
+        "moteur_joignable": True,
+    }
     reprise = (await admin.post(f"/projets/{jeu.projet}/reprendre")).json()
     assert reprise["pause"] is False
     arret = (await admin.post(f"/projets/{jeu.projet}/arret-urgence")).json()
-    assert arret == {"pause": True, "arret_urgence": True, "signal_transmis": True}
+    assert arret == {**pause, "arret_urgence": True}
     assert [a[2:] for a in pilote.appels] == [
         ("interrupteur_arret", True),
         ("interrupteur_arret", False),
@@ -442,6 +473,53 @@ async def test_pause_reprise_et_arret_d_urgence(
     # Pilotage arrêté : l'état est enregistré, le signal n'a pas pu partir.
     pilote.en_cours = False
     assert (await admin.post(f"/projets/{jeu.projet}/reprendre")).json()["signal_transmis"] is False
+
+
+async def test_demandes_consignees_moteur_injoignable(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """RP-22 : ce que la base retient est enregistré et l'API dit que le moteur ne répond pas ;
+    la même demande se refait sans erreur. L'arrêt d'urgence survit à une mise en pause."""
+    pilote.injoignable = True
+    projet = f"/projets/{jeu.projet}"
+    reglages = (await admin.get(f"{projet}/reglages")).json()
+    for _ in range(2):
+        for methode, chemin, corps in (
+            ("POST", f"{projet}/arret-urgence", None),
+            ("POST", f"{projet}/pause", None),
+            ("PUT", f"{projet}/reglages", {**reglages, "parallelisme_max": 1}),
+            ("POST", f"/sessions/{jeu.s02}/abandonner", None),
+        ):
+            reponse = await admin.request(methode, chemin, json=corps)
+            assert reponse.status_code == 200, (chemin, reponse.text)
+            assert reponse.json()["moteur_joignable"] is False, chemin
+    async with fabrique() as bd:
+        lu = await bd.get_one(Projet, jeu.projet)
+        assert (lu.pause, lu.arret_urgence, lu.parallelisme_max) == (True, True, 1)
+    reprise = (await admin.post(f"{projet}/reprendre")).json()
+    assert reprise["arret_urgence"] is False and reprise["moteur_joignable"] is False
+
+
+async def test_demandes_impossibles_sans_moteur(
+    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
+) -> None:
+    """Une demande que seul Temporal peut prendre en charge n'est pas faite, et c'est dit."""
+    await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "b" * 40})
+    pilote.injoignable = True
+    for chemin, corps in (
+        (f"/escalades/{jeu.escalade}/reponse", {"commentaire": "Continuer"}),
+        (f"/projets/{jeu.projet}/plan/approuver", None),
+        (f"/projets/{jeu.projet}/planification", None),
+        (f"/projets/{jeu.projet}/protection", None),
+    ):
+        reponse = await admin.post(chemin, json=corps)
+        assert reponse.status_code == 503, (chemin, reponse.status_code, reponse.text)
+        assert "ne répond pas" in reponse.json()["detail"], chemin
+    pilote.injoignable = False
+    assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 200
 
 
 async def test_reglages_lus_et_modifies(
@@ -589,7 +667,7 @@ async def test_abandonner_une_session(
     admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
 ) -> None:
     reponse = await admin.post(f"/sessions/{jeu.s02}/abandonner")
-    assert reponse.json() == {"signal_transmis": True}
+    assert reponse.json() == {"signal_transmis": True, "moteur_joignable": True}
     assert pilote.appels == [("session", jeu.projet, "02", "abandon", "humain:porteur")]
     assert (await admin.post(f"/sessions/{jeu.s01}/abandonner")).status_code == 409
 
@@ -627,7 +705,7 @@ async def test_reprendre_une_session_laissee_bloquee(
     assert pilote.appels == []
     await transition(TRANSITION_LAISSEE_BLOQUEE)
     assert (await admin.get(f"/sessions/{jeu.s02}")).json()["laissee_bloquee"] is True
-    assert (await admin.post(chemin)).json() == {"signal_transmis": True}
+    assert (await admin.post(chemin)).json() == {"signal_transmis": True, "moteur_joignable": True}
     assert pilote.appels == [("session", jeu.projet, "02", "reprise", "humain:porteur")]
     assert "humain.session.reprise_demandee" in await _types_journal(fabrique, jeu.projet)
     assert (await admin.post(f"/sessions/{uuid.uuid4()}/reprendre")).status_code == 404
@@ -666,6 +744,7 @@ async def test_lever_un_jalon(
     leve = (await admin.post(f"/jalons/{jeu.jalon}/lever")).json()
     assert leve["etat"] == "LEVE" and leve["leve_par"] == "porteur"
     assert leve["moteur_joignable"] is True
+    assert (leve["pause"], leve["arret_urgence"]) == (False, False)
     assert pilote.appels == [("projet", jeu.projet, "jalons_changes")]
     assert (await admin.post(f"/jalons/{uuid.uuid4()}/lever")).status_code == 404
     assert "humain.jalon.leve" in await _types_journal(fabrique, jeu.projet)
@@ -690,6 +769,15 @@ async def test_lever_un_jalon_moteur_injoignable_puis_rejouer(
     assert rejoue.json() == {**leve, "moteur_joignable": True}
     assert pilote.appels == [("projet", jeu.projet, "jalons_changes")] * 2
     assert (await _types_journal(fabrique, jeu.projet)).count("humain.jalon.leve") == 1
+
+
+async def test_lever_un_jalon_dit_que_le_projet_est_arrete(
+    admin: httpx.AsyncClient, jeu: Jeu
+) -> None:
+    """RL-8 : la levée ne fait rien démarrer tant que le projet est en pause."""
+    await admin.post(f"/projets/{jeu.projet}/arret-urgence")
+    leve = (await admin.post(f"/jalons/{jeu.jalon}/lever")).json()
+    assert (leve["etat"], leve["pause"], leve["arret_urgence"]) == ("LEVE", True, True)
 
 
 # --- Escalades ---------------------------------------------------------------------------

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.metriques import FUSEAU_BUDGET
-from cadence.api.pilote import EtatEssai
+from cadence.api.pilote import EtatEssai, prevenir
 from cadence.api.routes.consommation import limites_du_projet
 from cadence.api.routes.projets import (
     acces_lu,
@@ -32,6 +32,7 @@ from cadence.api.routes.projets import (
 from cadence.api.schemas import (
     AbonnementLu,
     AccesCreation,
+    AccesEnregistre,
     AccesLu,
     CategorieNotification,
     CleSaisie,
@@ -128,7 +129,7 @@ def _verifier_origine(type_acces: str, origine: str | None) -> None:
 )
 async def creer_acces(
     projet_id: uuid.UUID, corps: AccesCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep
-) -> AccesLu:
+) -> AccesEnregistre:
     coffre = _coffre(ctx)
     projet = await projet_ou_404(bd, ctx, projet_id)
     if corps.type_acces == "abonnement" and corps.plafond_mensuel_eur is not None:
@@ -179,12 +180,14 @@ async def creer_acces(
     lu = await acces_lu(bd, ctx, acces)
     await bd.commit()
     # Un nouvel accès peut débloquer ce qui attendait un accès arrêté.
-    await ctx.pilote.signaler_projet(
-        projet_id,
-        "reglages_modifies",
-        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    _, joignable = await prevenir(
+        ctx.pilote.signaler_projet(
+            projet_id,
+            "reglages_modifies",
+            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+        )
     )
-    return lu
+    return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 
 
 @routeur.put(

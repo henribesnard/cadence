@@ -7,9 +7,11 @@ prise en compte : envoyé pendant une panne de Temporal, il est perdu. La base f
   tout lancement et sans activité de plus ;
 - `projet_arrete` est relu juste avant de choisir le modèle d'une passe et juste avant une
   fusion ;
-- `attendre_reprise` tient une livraison en pause jusqu'à la reprise.
+- hors des sessions, `attendre_reprise` et `attendre_reglages` veillent sur la base pendant
+  qu'une planification ou une livraison attend (`veille`).
 """
 
+import hashlib
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -23,8 +25,8 @@ from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
 
 from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
-from cadence.persistance.modeles import Evenement, Jalon, Projet, Session, SessionJalon
-from cadence.pilotage.types import CommandesPorteur, DemandeSession, RefProjet
+from cadence.persistance.modeles import Acces, Evenement, Jalon, Projet, Session, SessionJalon
+from cadence.pilotage.types import CommandesPorteur, DemandeSession, RefProjet, VeilleReglages
 
 DEMANDES = {
     "humain.session.abandon_demande": "abandon",
@@ -34,11 +36,14 @@ DEMANDES = {
 
 TRANSITION = "session.transition"
 
+PAS_ENCORE = "PasEncore"
+"""Type de l'erreur d'une veille qui n'a rien vu changer."""
+
 DELAI_SIGNAL_PERDU = timedelta(seconds=30)
 """Une demande plus récente est sans doute en route : son signal n'est pas répété."""
 
-RELECTURE_PAUSE = RetryPolicy(
-    initial_interval=timedelta(minutes=1), backoff_coefficient=1.0, maximum_attempts=0
+RELECTURE = RetryPolicy(
+    initial_interval=timedelta(minutes=5), backoff_coefficient=1.0, maximum_attempts=0
 )
 """Interrogation peu fréquente par les relances de l'activité, comme le recommande Temporal :
 l'attente n'ajoute rien à l'historique du workflow."""
@@ -121,6 +126,39 @@ async def _demandes_sans_effet(
     return tuple(retenues.values())
 
 
+async def empreinte_reglages(bd: AsyncSession, projet_id: uuid.UUID) -> str:
+    """Change dès qu'une limite, un budget, un accès ou un niveau accepté du projet change."""
+    projet = (
+        await bd.execute(
+            select(
+                Projet.budget_total_eur,
+                Projet.budget_mensuel_eur,
+                Projet.plafond_passe_eur,
+                Projet.niveau_inferieur_accepte_le,
+            ).where(Projet.id == projet_id)
+        )
+    ).one_or_none()
+    acces = await bd.execute(
+        select(
+            Acces.id,
+            Acces.modeles,
+            Acces.plafond_mensuel_eur,
+            Acces.arret_pct,
+            Acces.quotas,
+            Acces.secret_ref_id,
+        )
+        .where(Acces.projet_id == projet_id)
+        .order_by(Acces.id)
+    )
+    lu = (tuple(projet) if projet is not None else (), [tuple(a) for a in acces])
+    return hashlib.sha256(repr(lu).encode()).hexdigest()
+
+
+def _pas_encore(motif: str) -> ApplicationError:
+    """Rien de neuf : Temporal relancera la veille. Ni alerte ni pile dans les journaux."""
+    return ApplicationError(motif, type=PAS_ENCORE, category=ApplicationErrorCategory.BENIGN)
+
+
 class ActivitesCommandes:
     def __init__(self, fabrique: async_sessionmaker[AsyncSession]) -> None:
         self.fabrique = fabrique
@@ -128,14 +166,17 @@ class ActivitesCommandes:
     @activity.defn(name="attendre_reprise")
     async def attendre_reprise(self, ref: RefProjet) -> None:
         """Réussit quand le projet n'est plus arrêté. Sinon échoue, et Temporal la relance
-        (`RELECTURE_PAUSE`)."""
+        (`RELECTURE`)."""
         async with self.fabrique() as bd:
             if await projet_arrete(bd, ref.projet_id):
-                raise ApplicationError(
-                    "projet en pause ou en arrêt d'urgence",
-                    type="ProjetArrete",
-                    category=ApplicationErrorCategory.BENIGN,
-                )
+                raise _pas_encore("projet en pause ou en arrêt d'urgence")
+
+    @activity.defn(name="attendre_reglages")
+    async def attendre_reglages(self, veille: VeilleReglages) -> None:
+        """Réussit quand les réglages ne sont plus ceux du dernier choix de modèle."""
+        async with self.fabrique() as bd:
+            if await empreinte_reglages(bd, veille.projet_id) == veille.empreinte:
+                raise _pas_encore("réglages inchangés")
 
     def toutes(self) -> Sequence[Any]:
-        return [self.attendre_reprise]
+        return [self.attendre_reprise, self.attendre_reglages]

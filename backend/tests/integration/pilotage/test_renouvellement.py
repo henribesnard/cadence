@@ -7,7 +7,6 @@ production). Le tour de garde est très court : des semaines de pilotage tiennen
 """
 
 import asyncio
-import contextlib
 import dataclasses
 import uuid
 from collections import Counter
@@ -15,7 +14,6 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import timedelta
 from typing import Any
 
-import docker
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -27,6 +25,7 @@ from aides.pilotage import (
     REGLAGES_ESSAI,
     Banc,
     SessionJouet,
+    arreter_projet,
     creer_projet,
     escalades_ouvertes,
     etats_sessions,
@@ -34,6 +33,7 @@ from aides.pilotage import (
     passes,
     repondre_a_la_session,
 )
+from aides.temporal_propre import ServeurTemporal, serveur_temporal
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.modeles import Evenement, Jalon, Projet, Session, SessionJalon
@@ -52,42 +52,23 @@ REGLAGES = dataclasses.replace(
     intervalle_ordonnancement=timedelta(milliseconds=20),
     intervalle_fusion=timedelta(milliseconds=20),
 )
-IMAGE = "temporalio/temporal:1.10.1"
-"""La même que celle de l'infrastructure de développement (`infra/docker-compose.dev.yml`)."""
 
 
 @pytest.fixture(scope="module")
-def adresse_temporal_limite() -> Iterator[str]:
-    options = {
-        "limit.historyCount.suggestContinueAsNew": SUGGESTION,
-        "limit.historyCount.warn": LIMITE,
-        "limit.historyCount.error": LIMITE,
-    }
-    conteneur = docker.from_env().containers.run(
-        IMAGE,
-        ["server", "start-dev", "--ip=0.0.0.0", "--headless"]
-        + [f"--dynamic-config-value={cle}={valeur}" for cle, valeur in options.items()],
-        ports={"7233/tcp": ("127.0.0.1", None)},
-        detach=True,
-        remove=True,
-    )
-    try:
-        conteneur.reload()
-        port = conteneur.attrs["NetworkSettings"]["Ports"]["7233/tcp"][0]["HostPort"]
-        yield f"127.0.0.1:{port}"
-    finally:
-        conteneur.stop(timeout=1)
+def serveur_limite() -> Iterator[ServeurTemporal]:
+    with serveur_temporal(
+        {
+            "limit.historyCount.suggestContinueAsNew": SUGGESTION,
+            "limit.historyCount.warn": LIMITE,
+            "limit.historyCount.error": LIMITE,
+        }
+    ) as serveur:
+        yield serveur
 
 
 @pytest.fixture
-async def temporal_limite(adresse_temporal_limite: str) -> Client:
-    async with asyncio.timeout(DELAI_MAX):
-        while True:
-            with contextlib.suppress(RuntimeError):
-                return await Client.connect(
-                    adresse_temporal_limite, data_converter=pydantic_data_converter
-                )
-            await asyncio.sleep(0.2)
+async def temporal_limite(serveur_limite: ServeurTemporal) -> Client:
+    return await serveur_limite.connecter()
 
 
 async def attendre(condition: Callable[[], Awaitable[bool]], delai: float = DELAI_MAX) -> None:
@@ -204,8 +185,7 @@ async def test_projet_mene_au_bout_par_plusieurs_renouvellements(
 
         await attendre(question)
         await renouvele(temporal_limite, projet)  # question ouverte et jalon attendu
-        await regler(fabrique, projet_id, pause=True)
-        await handle.signal("interrupteur_arret", True)
+        await arreter_projet(fabrique, handle, projet_id, True)
         await lever_en_base(fabrique, jalon_id)
         await repondre_a_la_session(
             temporal_limite, fabrique, projet_id, "02", ReponseEscalade(commentaire="Continuer")
@@ -214,8 +194,7 @@ async def test_projet_mene_au_bout_par_plusieurs_renouvellements(
         await renouvele(temporal_limite, projet)  # en pause
         assert len(await passes(fabrique, projet_id)) == lancees
         assert await temporal_limite.get_workflow_handle(projet).query("interrupteur") is True
-        await regler(fabrique, projet_id, pause=False)
-        await handle.signal("interrupteur_arret", False)
+        await arreter_projet(fabrique, handle, projet_id, False)
         bilan = await fin(handle)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
     assert set((await etats_sessions(fabrique, projet_id)).values()) == {"FUSIONNEE"}

@@ -866,6 +866,13 @@ class RefProjet:
 
 
 @dataclass(frozen=True)
+class VeilleReglages:
+    projet_id: uuid.UUID
+    empreinte: str
+    """Réglages au dernier choix de modèle (`ChoixModele.empreinte_reglages`)."""
+
+
+@dataclass(frozen=True)
 class EtatBudget:
     """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
 
@@ -1378,6 +1385,8 @@ class ChoixModele:
     """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
     projet_arrete: bool = False
     """Projet en pause ou en arrêt d'urgence, relu en base : aucune passe ne part."""
+    empreinte_reglages: str = ""
+    """Renseignée avec `attente` : de quoi voir en base qu'un réglage a changé."""
 
     def journal(self) -> dict[str, Any]:
         return {

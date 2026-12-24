@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.client import Client, WorkflowHandle
@@ -246,20 +246,45 @@ class Banc:
         adaptateur: str = ADAPTATEUR_SIMULE,
         **options: Any,
     ) -> WorkflowHandle[ProjetWorkflow, BilanProjet]:
-        """Démarre le pilotage du projet, avec les agents simulés sauf mention contraire."""
+        """Démarre le pilotage du projet, avec les agents simulés sauf mention contraire.
+
+        Comme l'API, il part des réglages du projet en base, que le workflow relit à chaque tour
+        (RP-22) : le parallélisme et l'heure demandés par l'essai y sont donc écrits."""
+        entree = EntreeProjet(
+            projet_id=projet_id,
+            organisation_id=organisation_id,
+            depot=self.depot.nom,
+            adaptateur=adaptateur,
+            reglages=reglages,
+            **options,
+        )
+        async with self.fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Projet)
+                .where(Projet.id == projet_id)
+                .values(
+                    parallelisme_max=entree.parallelisme_max,
+                    heure_recapitulatif=reglages.heure_recapitulatif,
+                )
+            )
         return await self.client.start_workflow(
             ProjetWorkflow.run,
-            EntreeProjet(
-                projet_id=projet_id,
-                organisation_id=organisation_id,
-                depot=self.depot.nom,
-                adaptateur=adaptateur,
-                reglages=reglages,
-                **options,
-            ),
+            entree,
             id=id_projet(projet_id),
             task_queue=self.file,
         )
+
+
+async def arreter_projet(
+    fabrique: async_sessionmaker[AsyncSession],
+    handle: WorkflowHandle[Any, Any],
+    projet_id: uuid.UUID,
+    arret: bool,
+) -> None:
+    """Pause ou reprise, comme l'API : écrite en base, puis signalée au pilotage."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).where(Projet.id == projet_id).values(pause=arret))
+    await handle.signal("interrupteur_arret", arret)
 
 
 async def evenements(

@@ -15,6 +15,7 @@ from temporalio.testing import WorkflowEnvironment
 from aides.pilotage import (
     Banc,
     SessionJouet,
+    arreter_projet,
     creer_projet,
     creer_projet_a_planifier,
     escalades_ouvertes,
@@ -79,7 +80,7 @@ async def test_refus_visible_sans_bloquer_puis_corrige(
     async with banc.worker():
         # Projet en pause : il ne se termine pas pendant que le porteur agit.
         handle = await banc.demarrer(projet_id, organisation)
-        await handle.signal("interrupteur_arret", True)
+        await arreter_projet(fabrique, handle, projet_id, True)
 
         async def posee() -> bool:
             return bool(await escalades_ouvertes(fabrique, projet_id))
@@ -92,7 +93,7 @@ async def test_refus_visible_sans_bloquer_puis_corrige(
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
         await env.sleep(timedelta(minutes=6))  # au plus tard au tour de garde
         await attendre(lambda: _dernier(fabrique, projet_id, EVENEMENT_PROTEGE))
-        await handle.signal("interrupteur_arret", False)
+        await arreter_projet(fabrique, handle, projet_id, False)
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
     assert await escalades_ouvertes(fabrique, projet_id) == []
@@ -117,7 +118,7 @@ async def test_continuer_sans_protection_n_est_pas_redemande(
     banc.depot.protection = REFUSEE
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        await handle.signal("interrupteur_arret", True)
+        await arreter_projet(fabrique, handle, projet_id, True)
 
         async def posee() -> bool:
             return bool(await escalades_ouvertes(fabrique, projet_id))
@@ -125,7 +126,7 @@ async def test_continuer_sans_protection_n_est_pas_redemande(
         await attendre(posee)
         [question] = await escalades_ouvertes(fabrique, projet_id)
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("B"))
-        await handle.signal("interrupteur_arret", False)
+        await arreter_projet(fabrique, handle, projet_id, False)
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
     creees = [e for _, e in await evenements(fabrique, projet_id) if e.type == "escalade.creee"]
@@ -202,7 +203,7 @@ async def test_verification_reussie_ferme_la_question_ouverte(
 
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        await handle.signal("interrupteur_arret", True)
+        await arreter_projet(fabrique, handle, projet_id, True)
 
         async def posee() -> bool:
             return bool(await escalades_ouvertes(fabrique, projet_id))
@@ -221,7 +222,7 @@ async def test_verification_reussie_ferme_la_question_ouverte(
         mises = banc.depot.mises_en_protection
         await env.sleep(timedelta(minutes=6))
         assert banc.depot.mises_en_protection == mises  # résultat repris, pas relu
-        await handle.signal("interrupteur_arret", False)
+        await arreter_projet(fabrique, handle, projet_id, False)
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
     journal = [e for _, e in await evenements(fabrique, projet_id)]
@@ -239,14 +240,14 @@ async def test_protection_reussie_apres_une_fusion_ferme_la_question(
     banc.depot.protection = REFUSEE
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation)
-        await handle.signal("interrupteur_arret", True)
+        await arreter_projet(fabrique, handle, projet_id, True)
 
         async def posee() -> bool:
             return bool(await escalades_ouvertes(fabrique, projet_id))
 
         await attendre(posee)
         banc.depot.protection = PROTEGEE
-        await handle.signal("interrupteur_arret", False)
+        await arreter_projet(fabrique, handle, projet_id, False)
         await asyncio.wait_for(handle.result(), DELAI_MAX)
     [annulee] = [
         e for _, e in await evenements(fabrique, projet_id) if e.type == "escalade.annulee"

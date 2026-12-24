@@ -47,7 +47,13 @@ with workflow.unsafe.imports_passed_through():
         TypePasse,
         Verdict,
     )
-    from cadence.pilotage.attente_acces import PATCH_ATTENTE, PATCH_QUOTA_EN_COURS, delai
+    from cadence.pilotage.attente_acces import (
+        PATCH_ATTENTE,
+        PATCH_QUOTA_EN_COURS,
+        PATCH_VEILLE,
+        attendre,
+        delai,
+    )
     from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
@@ -81,8 +87,10 @@ with workflow.unsafe.imports_passed_through():
         IssuePlanification,
         RapportEtabli,
         RefCloture,
+        RefProjet,
         ReglagesModifies,
         RetoursEnvoyes,
+        VeilleReglages,
     )
 
 TENTATIVES_RECETTE_FINALE = 2
@@ -142,6 +150,9 @@ class ClotureWorkflow:
         self._attend_un_acces = False
         """Attente dite à l'écran Livraison, avec `_message`."""
         self._message: str | None = None
+        self._veilles = 0
+        self._empreinte = ""
+        """Réglages au dernier choix de modèle (`ChoixModele.empreinte_reglages`)."""
         self._modeles_epuises: set[str] = set()
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
 
@@ -333,8 +344,12 @@ class ClotureWorkflow:
         dite à l'écran Livraison, sans passe ni question (RG-07). Rend la main sans modèle
         utilisable si rien ne se libère seul : le porteur décide."""
         while True:
-            await workflow.wait_condition(lambda: not self._arret)
+            await self._attendre_la_reprise()
             choix, independante = await self._choisir_modele(ouverte)
+            if choix.projet_arrete:
+                # Arrêt relu en base : son signal s'est perdu pendant une panne de Temporal.
+                self._arret = True
+                continue
             attente = choix.attente
             if attente is None or attente.porteur or not workflow.patched(PATCH_ATTENTE):
                 if self._attend_un_acces:
@@ -351,11 +366,32 @@ class ClotureWorkflow:
                     message=f"La vérification finale attend. {attente.texte}",
                     reprise=attente.reprise,
                 )
-            with contextlib.suppress(TimeoutError):
-                await workflow.wait_condition(
-                    lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
-                    timeout=delai(attente, workflow.now()),
-                )
+            veille = self._veille_reglages()
+            await attendre(
+                lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
+                veille,
+                delai(attente, workflow.now(), veille is not None),
+            )
+
+    async def _attendre_la_reprise(self) -> None:
+        """Projet en pause ou en arrêt d'urgence : la base dit la reprise si son signal se perd."""
+        if not self._arret:
+            return
+        ref = RefProjet(self._entree.projet_id, self._entree.organisation_id)
+        veille = ("attendre_reprise", ref) if self._veille_possible() else None
+        if await attendre(lambda: not self._arret, veille):
+            self._arret = False
+
+    def _veille_reglages(self) -> tuple[str, VeilleReglages] | None:
+        """Guette en base un changement depuis le dernier choix de modèle."""
+        if not self._empreinte or not self._veille_possible():
+            return None
+        return "attendre_reglages", VeilleReglages(self._entree.projet_id, self._empreinte)
+
+    def _veille_possible(self) -> bool:
+        # Rang de l'attente : une réponse lue pendant un rejeu vaut pour toute la vie du workflow.
+        self._veilles += 1
+        return workflow.patched(f"{PATCH_VEILLE}-{self._veilles}")
 
     async def _choisir_modele(self, ouverte: ClotureOuverte) -> tuple[ChoixModele, bool]:
         """Un modèle qui n'a rien développé dans le projet ; à défaut, un modèle du catalogue
@@ -363,6 +399,7 @@ class ClotureWorkflow:
         celui dont l'accès reprend le plus tôt."""
         self._reglages_lus = self._reglages_changes
         choix = await self._selection(ouverte.developpeurs)
+        self._empreinte = choix.empreinte_reglages
         if ouverte.developpeurs and (choix.modele is None or choix.en_attente_budget):
             repli = await self._selection(())
             if repli.modele is not None and not repli.en_attente_budget:
@@ -640,10 +677,11 @@ class ClotureWorkflow:
             return await self._demander(*question)
         escalade_id = await self._poser(*question)
         while True:
-            await workflow.wait_condition(
+            await attendre(
                 lambda: (
                     escalade_id in self._decisions or self._reglages_changes != self._reglages_lus
-                )
+                ),
+                self._veille_reglages(),
             )
             if escalade_id in self._decisions:
                 return self._decisions.pop(escalade_id)

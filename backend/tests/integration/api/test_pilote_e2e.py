@@ -194,7 +194,7 @@ async def test_abandon_arrete_la_passe_et_annule_les_escalades(
 
     reponse = await admin.post(f"/sessions/{session_id}/abandonner")
 
-    assert reponse.json() == {"signal_transmis": True}
+    assert reponse.json() == {"signal_transmis": True, "moteur_joignable": True}
     async with fabrique() as bd:
         assert (await bd.get(Session, session_id)).etat == "ABANDONNEE"  # type: ignore[union-attr]
         arretee = await bd.get(Passe, passe.id)
