@@ -122,6 +122,8 @@ PATCH_QUOTAS = "projet-reprise-des-acces"
 reprise (session 30). Un historique antérieur se rejoue sans ces commandes."""
 PATCH_JALONS = "projet-annonce-les-jalons"
 """Version (`workflow.patched`) : porteur prévenu qu'un jalon humain est attendu (RP-19)."""
+PATCH_RELECTURE_JALONS = "projet-relit-les-jalons"
+"""Version (`workflow.patched`) : jalons relus au tour de garde, sans attendre le signal."""
 PATCH_REFUS = "projet-refus-sans-repetition"
 """Version (`workflow.patched`) : refus de lancement journalisé seulement s'il change."""
 ATTENTE_MIN = timedelta(seconds=1)
@@ -129,6 +131,8 @@ ATTENTE_MIN = timedelta(seconds=1)
 PATCH_RECAPITULATIF_EN_DERNIER = "projet-recapitulatif-en-dernier"
 PATCH_CLOTURE = "projet-ouvre-la-cloture"
 """Version (`workflow.patched`) : un projet terminé avant la session 29 se rejoue tel quel."""
+
+MOTIF_PROTEGE = "sans objet : la branche `main` est protégée"
 
 NOM_REPARATION = "Réparation de la CI de main"
 """Nom des sessions de réparation (RG-12) ; la branche devient `session/R<n>-reparation-…`."""
@@ -169,6 +173,8 @@ class ProjetWorkflow:
         self._tours = 0
         self._jalons_annonces: set[str] = set()
         """Sessions dont les jalons attendus ont été annoncés au porteur."""
+        self._relit_les_jalons = False
+        """Version `PATCH_RELECTURE_JALONS` acquise : un seul marqueur dans l'historique."""
         self._annonces: list[Any] = []
         """Annonces de jalons en cours d'envoi."""
         self._protection: ProtectionDepot | None = None
@@ -179,6 +185,8 @@ class ProjetWorkflow:
         """Réponses reçues, par escalade : une réponse peut précéder la fin de l'ouverture."""
         self._question_protection: Any = None
         """Escalade ouverte sur un dépôt non protégé."""
+        self._protection_verifiee: ProtectionDepot | None = None
+        """Protection constatée par une vérification du porteur, à prendre en compte."""
         self._sans_protection = False
         """Le porteur continue sans protection : la question n'est pas reposée."""
 
@@ -218,6 +226,13 @@ class ProjetWorkflow:
     def jalons_changes(self) -> None:
         """Un jalon humain a été levé (API, session 09) : relire les jalons du plan."""
         self._jalons_a_relire = True
+        self._change = True
+
+    @workflow.signal(name="depot_protege")
+    def depot_protege(self, protection: ProtectionDepot) -> None:
+        """« Vérifier de nouveau » a réussi (`ProtectionWorkflow`) : la question posée au
+        porteur n'a plus d'objet."""
+        self._protection_verifiee = protection
         self._change = True
 
     @workflow.signal(name="escalader")
@@ -301,7 +316,7 @@ class ProjetWorkflow:
                 await self._appliquer_modification(self._modifications.pop(0))
             while self._niveaux_acceptes:
                 await self._transmettre_niveau(self._niveaux_acceptes.pop(0))
-            if self._jalons_a_relire:
+            if self._jalons_a_relire or self._jalon_a_verifier():
                 await self._relire_jalons()
             await self._proteger()
             self._annoncer_jalons()
@@ -354,6 +369,10 @@ class ProjetWorkflow:
                 self._sans_protection = True
             else:
                 self._protection = None  # « vérifier de nouveau »
+        if self._protection_verifiee is not None:
+            self._protection, self._protection_verifiee = self._protection_verifiee, None
+            self._fusions_vues = sum(v.etat is Etat.FUSIONNEE for v in self._vues.values())
+            await self._clore_question_protection()
         fusions = sum(v.etat is Etat.FUSIONNEE for v in self._vues.values())
         connue = self._protection
         if connue is not None and (
@@ -370,7 +389,10 @@ class ProjetWorkflow:
         lue = self._protection = await proteger_le_depot(
             entree.projet_id, entree.organisation_id, entree.depot, nouvel_id(self._sequence)
         )
-        if lue.protegee or self._sans_protection or self._question_protection is not None:
+        if lue.protegee:
+            await self._clore_question_protection()
+            return
+        if self._sans_protection or self._question_protection is not None:
             return
         # Visible sans rien arrêter : les sessions continuent pendant que le porteur agit.
         self._question_protection = await self._ouvrir_escalade(
@@ -385,12 +407,18 @@ class ProjetWorkflow:
             )
         )
 
-    def _annoncer_jalons(self) -> None:
-        """Prévient le porteur dès qu'un jalon humain est la seule chose qui retient une
-        session (RP-19). En tâche de fond : une panne de messagerie n'arrête pas le projet."""
-        attendues = {
-            n
-            for n in sessions_en_attente_de_jalon(
+    async def _clore_question_protection(self) -> None:
+        if self._question_protection is None:
+            return
+        escalade = id_escalade(self._entree.projet_id, self._question_protection)
+        self._question_protection = None
+        with contextlib.suppress(FailureError):  # répondue entre-temps
+            await workflow.get_external_workflow_handle(escalade).signal("annuler", MOTIF_PROTEGE)
+
+    def _retenues_par_un_jalon(self) -> set[str]:
+        """Sessions que seul un jalon humain retient, d'après la dernière lecture du plan."""
+        return set(
+            sessions_en_attente_de_jalon(
                 {
                     n: SessionPlan(
                         numero=n,
@@ -401,8 +429,26 @@ class ProjetWorkflow:
                     for n, s in self._plan.items()
                 }
             )
-            if n not in self._jalons_annonces
-        }
+        )
+
+    def _jalon_a_verifier(self) -> bool:
+        """Relire les jalons en base sans attendre le signal `jalons_changes` : il se perd si
+        Temporal ne répond pas au moment de la levée. Seulement si un jalon retient une session.
+
+        La base fait foi, le signal ne fait qu'accélérer la prise en compte.
+        """
+        if not self._retenues_par_un_jalon():
+            return False
+        # Numéro de tour : même raison que pour la protection.
+        self._relit_les_jalons = self._relit_les_jalons or workflow.patched(
+            f"{PATCH_RELECTURE_JALONS}-{self._tours}"
+        )
+        return self._relit_les_jalons
+
+    def _annoncer_jalons(self) -> None:
+        """Prévient le porteur dès qu'un jalon humain est la seule chose qui retient une
+        session (RP-19). En tâche de fond : une panne de messagerie n'arrête pas le projet."""
+        attendues = self._retenues_par_un_jalon() - self._jalons_annonces
         # Numéro de tour : même raison que pour la protection.
         if not attendues or not workflow.patched(f"{PATCH_JALONS}-{self._tours}"):
             return

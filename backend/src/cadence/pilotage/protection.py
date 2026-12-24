@@ -10,18 +10,20 @@ consigné et montré comme tel. Les relances sont celles de Temporal.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, is_cancelled_exception
+from temporalio.exceptions import ActivityError, FailureError, is_cancelled_exception
 
 with workflow.unsafe.imports_passed_through():
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
     from cadence.github.depot import Depot
     from cadence.github.faits import AccesApp, ProtectionDepot
     from cadence.github.protection import protection_non_verifiee
@@ -29,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.activites import ActivitesPersistance
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
+    from cadence.pilotage.regles import id_projet
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
         DemandeProtection,
@@ -95,13 +98,20 @@ def _evenement(
 
 @workflow.defn(name="ProtectionWorkflow")
 class ProtectionWorkflow:
-    """Vérification demandée par le porteur, depuis l'écran du projet."""
+    """Vérification demandée par le porteur, depuis l'écran du projet. Réussie, elle est
+    transmise au pilotage, qui ferme la question encore ouverte."""
 
     @workflow.run
     async def run(self, entree: EntreeProtection) -> ProtectionDepot:
-        return await proteger_le_depot(
+        protection = await proteger_le_depot(
             entree.projet_id, entree.organisation_id, entree.depot, nouvel_id(1)
         )
+        if protection.protegee:
+            with contextlib.suppress(FailureError):  # pilotage pas démarré, ou terminé
+                await workflow.get_external_workflow_handle(id_projet(entree.projet_id)).signal(
+                    "depot_protege", protection
+                )
+        return protection
 
 
 @workflow.defn(name="AccesDepotWorkflow")

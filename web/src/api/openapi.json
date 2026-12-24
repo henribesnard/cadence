@@ -1795,6 +1795,70 @@
         "title": "Inscription2FA",
         "type": "object"
       },
+      "JalonLeve": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "A_FAIRE",
+              "LEVE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "leve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Le"
+          },
+          "leve_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leve Par"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "moteur_joignable": {
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "etat",
+          "leve_par",
+          "leve_le",
+          "moteur_joignable"
+        ],
+        "title": "JalonLeve",
+        "type": "object"
+      },
       "JalonLu": {
         "properties": {
           "code": {
@@ -5654,6 +5718,7 @@
     },
     "/jalons/{jalon_id}/lever": {
       "post": {
+        "description": "Enregistre la levée, puis prévient le pilotage. La rejouer est sans effet sur le jalon\net prévient de nouveau le pilotage. Un signal perdu n'est pas grave : le pilotage relit les\njalons à son tour de garde.",
         "operationId": "lever_jalons__jalon_id__lever_post",
         "parameters": [
           {
@@ -5672,7 +5737,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JalonLu"
+                  "$ref": "#/components/schemas/JalonLeve"
                 }
               }
             },

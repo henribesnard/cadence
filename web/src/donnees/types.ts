@@ -228,6 +228,11 @@ export interface Jalon {
   etat: "A_FAIRE" | "LEVE";
 }
 
+/** Jalon levé. `moteur_joignable` faux : Cadence reprendra seule au retour du moteur. */
+export interface JalonLeve extends Jalon {
+  moteur_joignable: boolean;
+}
+
 export interface Agent {
   id: string;
   libelle: string;

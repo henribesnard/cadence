@@ -7,6 +7,7 @@ des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 """
 
 import uuid
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -61,6 +62,14 @@ SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 """Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
 
 
+DELAI_SIGNAL = timedelta(seconds=10)
+"""Relances du SDK comprises : au-delà, Temporal est tenu pour injoignable."""
+
+
+class PilotageInjoignable(Exception):
+    """Temporal ne répond pas : le signal n'est pas parti, ou son envoi n'est pas confirmé."""
+
+
 class EtatEssai(StrEnum):
     """Dernier essai d'un accès par abonnement, vu par Temporal (session 30)."""
 
@@ -74,7 +83,8 @@ class EtatEssai(StrEnum):
 class Pilote(Protocol):
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
         """Envoie un signal au `ProjetWorkflow` (et à la livraison en cours, pour
-        `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu."""
+        `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu. Lève `PilotageInjoignable` si
+        Temporal ne répond pas."""
         ...
 
     async def signaler_session(
@@ -145,11 +155,11 @@ class PiloteTemporal:
     async def _signaler(self, workflow_id: str, signal: str, arguments: tuple[Any, ...]) -> bool:
         handle = self.client.get_workflow_handle(workflow_id)
         try:
-            await handle.signal(signal, *arguments)
+            await handle.signal(signal, args=arguments, rpc_timeout=DELAI_SIGNAL)
         except RPCError as erreur:
             if erreur.status is RPCStatusCode.NOT_FOUND:
                 return False
-            raise
+            raise PilotageInjoignable("Temporal ne répond pas") from erreur
         return True
 
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:

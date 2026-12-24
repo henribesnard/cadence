@@ -16,7 +16,7 @@
 
 ## État à la fin de la session
 
-Terminé et prêt pour la recette : tous les défauts du lot sont corrigés, aucun n'est reporté.
+Terminé et prêt pour la recette : tous les défauts du lot sont corrigés, aucun n'est reporté. La recette n° 1 a refusé la PR ; voir « Correction n° 1 » à la fin.
 
 ## Ce qui a été fait
 
@@ -64,9 +64,9 @@ Vérifié dans la documentation de GitHub le 2026-12-24 : droits nécessaires, o
 
 1. **Protection sur un projet en cours** : le porteur perd la poussée directe sur `main` au premier tour après la mise à jour.
 2. `GITHUB_TOKEN` et Dependabot ne peuvent plus créer de branche hors `session/*` et `plan/*`.
-3. « Vérifier de nouveau » réussi depuis les réglages **ne ferme pas** l'escalade de protection ouverte : il faut y répondre.
+3. « Vérifier de nouveau » réussi depuis les réglages ne fermait pas l'escalade de protection ouverte : **corrigé en correction n° 1**.
 4. Une question d'approbation ouverte avant la mise à jour garde deux options ; « Laisser le plan en attente » la rouvre avec le renvoi. Si cette réponse a été donnée **avant** la mise à jour, il n'y a plus de renvoi possible : approuver à l'écran ou corriger la PR.
-5. **Jalon levé pendant une panne de Temporal** : la levée est enregistrée mais le signal au pilotage se perd, et un second clic est refusé (« déjà levé »). Ce défaut existait dans l'API ; il n'est pas corrigé ici.
+5. **Jalon levé pendant une panne de Temporal** : la levée est enregistrée mais le signal au pilotage se perd, et un second clic est refusé (« déjà levé »). Ce défaut existait dans l'API : **corrigé en correction n° 1** (B1).
 6. Le motif d'un renvoi part dans le prompt du planificateur ; seul le vrai agent dira s'il en tient bien compte.
 
 ## Problèmes rencontrés
@@ -92,8 +92,6 @@ Retour en arrière : une fois le nouveau worker lancé, ne pas revenir à l'anci
 
 ## Suites proposées
 
-- Fermer l'escalade de protection quand une vérification réussit.
-- Renvoyer le signal au pilotage quand un jalon est déjà levé (panne de Temporal).
 - Relancer l'annonce d'un jalon à 24 h et 72 h, si le porteur le souhaite.
 - Lien cliquable vers l'installation de l'App dans le refus de RP-1.
 - Le lot 2 de `sessions/correction-recette-poste.md` reste entier.
@@ -103,3 +101,61 @@ Retour en arrière : une fois le nouveau worker lancé, ne pas revenir à l'anci
 Recette, dans une nouvelle session `CLOUD` :
 
 > Récupère la branche de la PR #45 (`git fetch origin && git checkout session/correction-recette-poste-lot1 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-recette-poste-lot1.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-recette-poste-lot1.recette.md`, et fusionne la PR si tu la valides.
+
+## Correction n° 1 — recette n° 1 refusée
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 |
+| Date | 2026-12-24 |
+| Agent | Claude Code, même agent que la passe 1 |
+| Environnement | `CLOUD` (Docker) |
+| Secrets utilisés | aucun |
+| Commit de départ | `62a10fe` |
+| PR | #45 |
+
+### État à la fin de la passe
+
+B1, M1 et la réserve sur l'escalade de protection sont corrigés. Prêt pour la recette n° 2.
+
+### Ce qui a été fait
+
+| Point | Correction | Tests |
+| --- | --- | --- |
+| B1, pilotage | Tant qu'un jalon est la seule chose qui retient une session, le pilotage relit les jalons en base à chaque tour, donc au moins toutes les cinq minutes. La base fait foi, le signal ne fait qu'accélérer. Sous `workflow.patched`, un seul marqueur par projet | `bout_en_bout/test_panne_temporal.py`, `test_jalons.py::test_jalon_leve_sans_signal_relu_au_tour_de_garde` |
+| B1, API | Si Temporal ne répond pas en dix secondes, la levée reste acquise et la réponse le dit (`moteur_joignable: false`). Lever un jalon déjà levé renvoie le signal, sans changer la date, l'auteur ni le journal | `test_routes.py::test_lever_un_jalon_moteur_injoignable_puis_rejouer` |
+| B1, écran | « Jalon H01 levé. Le moteur de Cadence ne répond pas pour le moment… Vous n'avez rien à refaire. » Si la réponse elle-même se perd, l'écran dit « non confirmée », jamais « non levé », et se relit | `composants.test.tsx` |
+| M1 | Import de SQLAlchemy remis dans `imports_passed_through()`. Aucun autre module de workflow n'a cet oubli ; un test le vérifie désormais pour tous | `unitaires/pilotage/test_imports_des_workflows.py` |
+| Réserve | Une vérification réussie, demandée par le porteur ou faite par le pilotage, ferme la question de protection ouverte (« sans objet : la branche `main` est protégée »). Un nouveau refus la laisse ouverte | `test_protection_depot.py`, deux tests |
+
+**Test modifié** : `test_lever_un_jalon` attendait un 409 à la seconde levée. C'était l'impasse signalée par B1 ; le nouveau test vérifie le comportement demandé.
+
+### Comment c'est vérifié
+
+- **B1 reproduit d'abord.** Le test arrête réellement le conteneur Temporal au moins douze secondes, lève deux fois le jalon, redémarre Temporal et n'agit plus. Avec l'ancien pilotage, le projet n'est toujours pas fini 120 s après ; avec la correction, il se termine (trois passages sur trois, puis dans la suite complète).
+- **Réserve et M1** : les tests échouent aussi sur le code de `62a10fe`.
+- **Reprise réelle ancien → nouveau worker**, depuis `11e03b7`, sur le vrai serveur Temporal : les quatre projets vont à leur terme. Le jalon y est maintenant levé **sans** signal. Cet historique est ajouté au rejeu (`apres/projet_jalon_sans_signal.json`), soit 73 historiques.
+- **Suites locales** : 1 887 tests unitaires, 423 d'intégration, 10 scénarios de bout en bout, 245 tests web, 90 essais de navigateur sur l'API réelle. Les 35 tests d'intégration et le scénario de bout en bout qui restent exigent des images de passe que cette session cloud ne peut pas construire : ils sont vérifiés par la CI.
+
+### Durée du job « integration »
+
+| Mesure | Avant | Après |
+| --- | --- | --- |
+| Rejeu des historiques, en local | 63 s (72) | 10 s (73) |
+| Job en CI | 38 min 26 (`d4b8ad0`) | dans la description de la PR, une fois la CI passée |
+
+La valeur finale n'est pas écrite ici : une poussée de plus relancerait toute la CI.
+
+### Écarts et limites
+
+- Après une panne, la session part au plus tard cinq minutes après le retour de Temporal, pas aussitôt.
+- Pause, reprise, arrêt d'urgence et réglages passent aussi par un signal envoyé après l'écriture en base. Je ne les ai ni modifiés ni essayés pendant une panne : hors du périmètre de cette passe.
+
+### Suites proposées
+
+- Vérifier ces autres actions pendant une panne de Temporal, avec la même règle : la base fait foi.
+- Déjà à la liste unique : option « Laisser bloquée » en double, test instable du récapitulatif.
+
+### Prochaine étape
+
+Recette n° 2 par un autre agent, checklist complète, avec une attention particulière à B1.

@@ -10,6 +10,7 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  JalonLeve,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -82,7 +83,7 @@ export interface SourceDonnees {
   listerPasses: (projetId: string) => Promise<Passe[]>;
   listerJalons: (projetId: string) => Promise<Jalon[]>;
   /** Le porteur déclare le jalon fait : les sessions qui n'attendaient que lui démarrent. */
-  leverJalon: (jalonId: string) => Promise<Jalon>;
+  leverJalon: (jalonId: string) => Promise<JalonLeve>;
   listerEscalades: (projetId: string, etat?: EtatEscalade) => Promise<Escalade[]>;
   lireEscalade: (id: string) => Promise<Escalade>;
   repondreEscalade: (

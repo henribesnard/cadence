@@ -27,6 +27,7 @@ from cadence.github.faits import AccesApp, EtatAcces, EtatProtection, Protection
 from cadence.github.faux_depot import DepotSimule
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.protection import ActivitesProtection, ProtectionWorkflow
+from cadence.pilotage.regles import id_protection
 from cadence.pilotage.types import (
     EVENEMENT_NON_PROTEGE,
     EVENEMENT_PROTEGE,
@@ -180,6 +181,77 @@ async def test_verification_demandee_par_le_porteur(
         )
     assert protection.etat is EtatProtection.PROTEGEE
     assert await _dernier(fabrique, projet_id, EVENEMENT_PROTEGE)
+
+
+async def test_verification_reussie_ferme_la_question_ouverte(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """« Vérifier de nouveau » dans les réglages, une fois le droit donné : la question posée
+    au porteur n'a plus d'objet et se ferme sans réponse. Un nouveau refus la laisse ouverte."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    banc = Banc(env.client, fabrique)
+    banc.depot.protection = REFUSEE
+
+    async def verifier() -> None:
+        await env.client.execute_workflow(
+            ProtectionWorkflow.run,
+            EntreeProtection(projet_id, organisation, banc.depot.nom),
+            id=id_protection(projet_id),
+            task_queue=banc.file,
+        )
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await handle.signal("interrupteur_arret", True)
+
+        async def posee() -> bool:
+            return bool(await escalades_ouvertes(fabrique, projet_id))
+
+        async def fermee() -> bool:
+            return not await posee()
+
+        await attendre(posee)
+        await verifier()
+        await env.sleep(timedelta(minutes=6))
+        assert len(await escalades_ouvertes(fabrique, projet_id)) == 1
+
+        banc.depot.protection = PROTEGEE
+        await verifier()
+        await attendre(fermee)
+        mises = banc.depot.mises_en_protection
+        await env.sleep(timedelta(minutes=6))
+        assert banc.depot.mises_en_protection == mises  # résultat repris, pas relu
+        await handle.signal("interrupteur_arret", False)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
+    journal = [e for _, e in await evenements(fabrique, projet_id)]
+    [annulee] = [e for e in journal if e.type == "escalade.annulee"]
+    assert annulee.donnees["motif"] == "sans objet : la branche `main` est protégée"
+    assert sum(e.type == "escalade.creee" for e in journal) == 1
+
+
+async def test_protection_reussie_apres_une_fusion_ferme_la_question(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """Même règle quand c'est le pilotage qui relit la protection, après une fusion."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS)
+    banc = Banc(env.client, fabrique)
+    banc.depot.protection = REFUSEE
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await handle.signal("interrupteur_arret", True)
+
+        async def posee() -> bool:
+            return bool(await escalades_ouvertes(fabrique, projet_id))
+
+        await attendre(posee)
+        banc.depot.protection = PROTEGEE
+        await handle.signal("interrupteur_arret", False)
+        await asyncio.wait_for(handle.result(), DELAI_MAX)
+    [annulee] = [
+        e for _, e in await evenements(fabrique, projet_id) if e.type == "escalade.annulee"
+    ]
+    assert annulee.donnees["motif"] == "sans objet : la branche `main` est protégée"
 
 
 # --- Accès des deux Apps (RP-1), de l'API au worker ---------------------------------------

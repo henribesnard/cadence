@@ -26,7 +26,14 @@ export function MessageLevee({ levee }: { levee: LeveeDeJalon }) {
     <div role="status" className="empty:hidden">
       {levee.isError ? (
         <p className="rounded-lg border border-etat-critique/50 bg-etat-critique-fond p-3 text-sm text-etat-critique-texte">
-          Jalon {code} non levé : {messageDErreur(levee.error)}
+          Levée du jalon {code} non confirmée : {messageDErreur(levee.error)} Si le jalon est encore
+          affiché, vous pouvez recommencer sans risque ; sinon, il est levé.
+        </p>
+      ) : levee.isSuccess && !levee.data.moteur_joignable ? (
+        <p className="rounded-lg border border-etat-alerte/40 bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte">
+          Jalon {code} levé. Le moteur de Cadence ne répond pas pour le moment : votre action est
+          enregistrée, et il en tiendra compte dans les cinq minutes qui suivent son retour.{" "}
+          {effetDeLaLevee(levee.variables)} Vous n'avez rien à refaire.
         </p>
       ) : levee.isSuccess ? (
         <p className="rounded-lg border border-etat-succes/40 bg-etat-succes-fond p-3 text-sm">

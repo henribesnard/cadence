@@ -104,7 +104,7 @@ Le résultat est affiché dans **Réglages → Protection de main**, avec un rap
 | Une règle `cadence-…` est désactivée ou modifiée | La réactiver, ou la supprimer : Cadence la recrée |
 | Une de vos règles gênerait Cadence ou les agents | Ajouter les deux Apps à sa liste de contournement |
 
-Cliquez ensuite sur **Vérifier de nouveau**. Si une escalade est ouverte, répondez-y aussi : la vérification lancée depuis les réglages ne la ferme pas.
+Cliquez ensuite sur **Vérifier de nouveau**. Si la vérification réussit, la question ouverte à ce sujet se ferme toute seule.
 
 ### Accès vérifié à la création du projet
 

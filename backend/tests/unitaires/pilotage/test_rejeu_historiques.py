@@ -48,7 +48,8 @@ un tag, itération et sa planification différentielle.
 code de `main` (`11e03b7`) sur le vrai serveur Temporal, quatre projets en attente (plan à
 approuver ; session bloquée par son périmètre, passe en cours, session qui attend la
 zone ; livraison ; session retenue par un jalon).
-`apres/` : les mêmes, menés à leur terme par un worker du code actuel (les deux codes s'y suivent).
+`apres/` : les mêmes, menés à leur terme par un worker du code actuel (les deux codes s'y suivent) ;
+`projet_jalon_sans_signal` : la même attente, jalon levé en base sans que le signal arrive (B1).
 """
 
 from pathlib import Path
@@ -139,6 +140,7 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
                 "cloture_en_attente",
             )
         ),
+        ("recette_poste/apres/projet_jalon_sans_signal.json", "projet_attente_jalon"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

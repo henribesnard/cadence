@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "@/donnees/api";
 import { JalonsDuPlan } from "@/composants/metier/jalons";
 import { creerJeu } from "@/donnees/fictives";
-import { ETATS_SESSION } from "@/donnees/types";
+import { ErreurApi } from "@/donnees/erreurs";
+import { ETATS_SESSION, type Jalon } from "@/donnees/types";
 import { ETATS } from "@/lib/etats";
 import { rendre } from "@/test/rendu";
 
@@ -217,7 +218,11 @@ describe("JalonsDuPlan (RP-19)", () => {
   it("lève un jalon après confirmation seulement, et dit ce qui démarre", async () => {
     const utilisateur = userEvent.setup();
     const { jalons, sessions } = creerJeu("jalon");
-    const lever = vi.spyOn(api, "leverJalon").mockResolvedValue({ ...jalons[0]!, etat: "LEVE" });
+    const lever = vi.spyOn(api, "leverJalon").mockResolvedValue({
+      ...jalons[0]!,
+      etat: "LEVE",
+      moteur_joignable: true,
+    });
     await rendre(
       <div data-testid="racine-test">
         <JalonsDuPlan jalons={jalons} sessions={sessions} />
@@ -240,6 +245,34 @@ describe("JalonsDuPlan (RP-19)", () => {
     expect(
       await screen.findByText(/Jalon H01 levé\. La session 09 pourra démarrer\./),
     ).toBeVisible();
+    lever.mockRestore();
+  });
+
+  it.each([
+    [
+      "moteur arrêté : le jalon est levé, et le message le dit",
+      (jalon: Jalon) =>
+        Promise.resolve({ ...jalon, etat: "LEVE" as const, moteur_joignable: false }),
+      /Jalon H01 levé\. Le moteur de Cadence ne répond pas.*cinq minutes.*La session 09 pourra démarrer\. Vous n'avez rien à refaire\./,
+    ],
+    [
+      "réponse perdue : rien n'est affirmé",
+      () => Promise.reject(new ErreurApi("Le serveur de Cadence n'a pas pu répondre.")),
+      /Levée du jalon H01 non confirmée : .*recommencer sans risque/,
+    ],
+  ])("%s", async (_cas, reponse, message) => {
+    const utilisateur = userEvent.setup();
+    const { jalons, sessions } = creerJeu("jalon");
+    const lever = vi.spyOn(api, "leverJalon").mockImplementation(() => reponse(jalons[0]!));
+    await rendre(
+      <div data-testid="racine-test">
+        <JalonsDuPlan jalons={jalons} sessions={sessions} />
+      </div>,
+    );
+    await utilisateur.click(screen.getByRole("button", { name: "Lever le jalon H01" }));
+    await utilisateur.click(screen.getByRole("button", { name: "C'est fait, lever le jalon" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/non levé/)).toBeNull();
     lever.mockRestore();
   });
 });

@@ -5,9 +5,11 @@ import asyncio
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer
 
 from aides.pilotage import (
     REGLAGES_ESSAI,
@@ -23,6 +25,8 @@ from cadence.adaptateurs.simule import Scenario
 from cadence.domaine.etats.modele import Etat
 from cadence.notifications.courriel import Courriel
 from cadence.persistance.modeles import Evenement, Jalon, Session, SessionJalon
+from cadence.pilotage.projet import PATCH_RELECTURE_JALONS
+from cadence.pilotage.worker import WORKFLOWS
 from integration.pilotage.test_api_pilotage import DELAI_MAX, _api, attendre
 
 Fabrique = async_sessionmaker[AsyncSession]
@@ -89,6 +93,41 @@ async def test_jalon_annonce_puis_leve_la_session_part(
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
     assert len(await _attendus(fabrique, projet_id)) == 1
+
+
+async def test_jalon_leve_sans_signal_relu_au_tour_de_garde(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """Le signal de levée s'est perdu : la base fait foi, le tour de garde suivant suffit.
+    L'attente ne grossit pas l'historique d'un marqueur par tour, et il se rejoue."""
+    projet_id, organisation, jalon_id = await _projet_avec_jalon(fabrique)
+    banc = Banc(env.client, fabrique, Scenario())
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, REGLAGES_ESSAI)
+
+        async def annonce() -> bool:
+            return bool(await _attendus(fabrique, projet_id))
+
+        await attendre(annonce)
+        await env.sleep(timedelta(hours=1))
+        assert (await etats_sessions(fabrique, projet_id))["02"] == "PLANIFIEE"
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(update(Jalon).where(Jalon.id == jalon_id).values(etat="LEVE"))
+        await env.sleep(REGLAGES_ESSAI.intervalle_ordonnancement + timedelta(seconds=1))
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
+
+    historique = await handle.fetch_history()
+    marqueurs = [
+        e
+        for e in historique.events
+        if e.HasField("marker_recorded_event_attributes")
+        and PATCH_RELECTURE_JALONS in str(e.marker_recorded_event_attributes)
+    ]
+    assert len(marqueurs) == 1
+    await Replayer(
+        workflows=list(WORKFLOWS), data_converter=pydantic_data_converter
+    ).replay_workflow(historique)
 
 
 class NotifieurEnPanne:

@@ -45,6 +45,7 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  JalonLeve,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -206,10 +207,10 @@ const apiFictive = {
   listerJalons: () => repondre<Jalon[]>(() => jeu.jalons),
 
   leverJalon: (jalonId: string) =>
-    repondre<Jalon>(() => {
+    repondre<JalonLeve>(() => {
       const jalon = jeu.jalons.find((j) => j.id === jalonId) ?? introuvable("Jalon");
       jalon.etat = "LEVE";
-      return { ...jalon };
+      return { ...jalon, moteur_joignable: true };
     }),
 
   listerEscalades: (projetId: string, etat?: EtatEscalade) =>

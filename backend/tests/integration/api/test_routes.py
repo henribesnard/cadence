@@ -665,10 +665,31 @@ async def test_lever_un_jalon(
     assert [(j["code"], j["etat"]) for j in jalons] == [("H01", "A_FAIRE")]
     leve = (await admin.post(f"/jalons/{jeu.jalon}/lever")).json()
     assert leve["etat"] == "LEVE" and leve["leve_par"] == "porteur"
+    assert leve["moteur_joignable"] is True
     assert pilote.appels == [("projet", jeu.projet, "jalons_changes")]
-    assert (await admin.post(f"/jalons/{jeu.jalon}/lever")).status_code == 409
     assert (await admin.post(f"/jalons/{uuid.uuid4()}/lever")).status_code == 404
     assert "humain.jalon.leve" in await _types_journal(fabrique, jeu.projet)
+
+
+async def test_lever_un_jalon_moteur_injoignable_puis_rejouer(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Temporal ne répond pas : la levée est enregistrée et l'API le dit. La rejouer prévient
+    de nouveau le pilotage, sans changer qui a levé le jalon, ni quand, ni le journal."""
+    pilote.injoignable = True
+    reponse = await admin.post(f"/jalons/{jeu.jalon}/lever")
+    assert reponse.status_code == 200, reponse.text
+    leve = reponse.json()
+    assert leve["etat"] == "LEVE" and leve["moteur_joignable"] is False
+    pilote.injoignable = False
+    rejoue = await admin.post(f"/jalons/{jeu.jalon}/lever")
+    assert rejoue.status_code == 200, rejoue.text
+    assert rejoue.json() == {**leve, "moteur_joignable": True}
+    assert pilote.appels == [("projet", jeu.projet, "jalons_changes")] * 2
+    assert (await _types_journal(fabrique, jeu.projet)).count("humain.jalon.leve") == 1
 
 
 # --- Escalades ---------------------------------------------------------------------------

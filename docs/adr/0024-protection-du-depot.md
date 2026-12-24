@@ -18,6 +18,7 @@
 4. **Le porteur passe par une PR.** Son rôle admin contourne `cadence-main` et `cadence-checks` en mode `pull_request` : il fusionne ses PR (CI, spécification) sans pouvoir pousser par mégarde. L'interface et la documentation le disent.
 5. **Checks à part.** Un nom de check inventé bloquerait toute fusion. `cadence-checks` n'est créé qu'avec les noms vus sur une CI réelle.
 6. **Un échec n'arrête rien.** Droit manquant, offre insuffisante ou règle gênante donnent un état affiché, une action et une escalade non suspensive. Un refus définitif est un résultat, jamais une erreur relancée sans fin ; une panne reste une panne.
+7. **La question se ferme seule.** Dès qu'une vérification réussit, demandée par le porteur ou faite par le pilotage, l'escalade encore ouverte est annulée comme « sans objet ».
 
 ## Écarté
 

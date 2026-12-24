@@ -248,7 +248,8 @@ async def reprendre(client: Client, fabrique: Fabrique, dossier: Path) -> None:
         essai = await attendre_question(fabrique, LIVRAISON, "EN_ESSAI")
         await repondre(bancs["livraison"], essai, "A")
 
-        # 4. Le jalon attendu depuis l'ancien code est annoncé ; une fois levé, la session part.
+        # 4. Le jalon attendu depuis l'ancien code est annoncé ; une fois levé, la session part,
+        # même si le signal de levée s'est perdu (Temporal arrêté à ce moment-là).
         async def annonce() -> bool:
             return "jalon.attendu" in await types(JALON)
 
@@ -256,7 +257,6 @@ async def reprendre(client: Client, fabrique: Fabrique, dossier: Path) -> None:
         assert (await etats_sessions(fabrique, JALON))["02"] == "PLANIFIEE"
         async with fabrique() as bd, bd.begin():
             await bd.execute(update(Jalon).where(Jalon.projet_id == JALON).values(etat="LEVE"))
-        await client.get_workflow_handle(id_projet(JALON)).signal("jalons_changes")
 
         async def livree() -> bool:
             return await etat_projet(fabrique, LIVRAISON) == "CLOTURE"

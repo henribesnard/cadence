@@ -249,7 +249,12 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Lever un jalon humain */
+    /**
+     * Lever un jalon humain
+     * @description Enregistre la levée, puis prévient le pilotage. La rejouer est sans effet sur le jalon
+     *     et prévient de nouveau le pilotage. Un signal perdu n'est pas grave : le pilotage relit les
+     *     jalons à son tour de garde.
+     */
     post: operations["lever_jalons__jalon_id__lever_post"];
     delete?: never;
     options?: never;
@@ -1840,6 +1845,32 @@ export interface components {
        * @description URI otpauth:// à scanner dans une application TOTP.
        */
       uri: string;
+    };
+    /** JalonLeve */
+    JalonLeve: {
+      /** Code */
+      code: string;
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "A_FAIRE" | "LEVE";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Leve Le */
+      leve_le: string | null;
+      /** Leve Par */
+      leve_par: string | null;
+      /** Libelle */
+      libelle: string;
+      /**
+       * Moteur Joignable
+       * @description Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur.
+       */
+      moteur_joignable: boolean;
     };
     /** JalonLu */
     JalonLu: {
@@ -3511,7 +3542,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["JalonLu"];
+          "application/json": components["schemas"]["JalonLeve"];
         };
       };
       /** @description Validation Error */

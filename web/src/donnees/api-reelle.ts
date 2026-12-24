@@ -58,6 +58,7 @@ import type {
   Evenement,
   FiltresJournal,
   Jalon,
+  JalonLeve,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -592,12 +593,12 @@ export const apiReelle: SourceDonnees = {
       )
     ).map(versJalon),
 
-  leverJalon: async (jalonId: string): Promise<Jalon> =>
-    versJalon(
-      await lire(
-        client.POST("/jalons/{jalon_id}/lever", { params: { path: { jalon_id: jalonId } } }),
-      ),
-    ),
+  leverJalon: async (jalonId: string): Promise<JalonLeve> => {
+    const leve = await lire(
+      client.POST("/jalons/{jalon_id}/lever", { params: { path: { jalon_id: jalonId } } }),
+    );
+    return { ...versJalon(leve), moteur_joignable: leve.moteur_joignable };
+  },
 
   listerEscalades,
 

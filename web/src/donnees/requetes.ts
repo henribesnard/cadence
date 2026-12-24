@@ -323,11 +323,17 @@ export function useActionReglages<A = void, R = unknown>(
   });
 }
 
-/** Levée d'un jalon (RP-19). Le résultat vit dans l'écran : la carte disparaît aussitôt. */
+/**
+ * Levée d'un jalon (RP-19). Le résultat vit dans l'écran : la carte disparaît aussitôt. L'écran
+ * est relu même après une erreur : une réponse perdue ne dit pas si le jalon est levé.
+ */
 export function useLeverJalon() {
-  return useActionReglages((_projetId: string, aLever: JalonALever) =>
-    api.leverJalon(aLever.jalon.id),
-  );
+  const client = useQueryClient();
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    mutationFn: (aLever: JalonALever) => api.leverJalon(aLever.jalon.id),
+    onSettled: () => client.invalidateQueries({ queryKey: ["projets", projetId] }),
+  });
 }
 
 export type LeveeDeJalon = ReturnType<typeof useLeverJalon>;

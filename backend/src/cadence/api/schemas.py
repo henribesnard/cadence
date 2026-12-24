@@ -769,6 +769,13 @@ class JalonLu(Lecture):
     leve_le: datetime | None
 
 
+class JalonLeve(JalonLu):
+    moteur_joignable: bool = Field(
+        description="Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : "
+        "le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur."
+    )
+
+
 class EcartModeleLu(BaseModel):
     modele: str
     motif: str
