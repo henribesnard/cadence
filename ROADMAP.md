@@ -503,6 +503,7 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-24 15:34 → 16:50 | Correction transverse | Claude Code / CLOUD | #45 (`d4b8ad0`) | terminée, à recetter | RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et la part prévue de RL-4 corrigés ; CI verte. À appliquer sur le poste après la livraison v1 du projet d'essai | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot1/rapports/correction-recette-poste-lot1.md) |
+| 1 | 2026-12-24 17:51 → … | Recette n° 1 | Claude Code / CLOUD | #45 (`d4b8ad0`) | en cours | Recette par un agent distinct du développement. | `rapports/correction-recette-poste-lot1.recette.md` (sur la branche) |
 
 ### Correction transverse — défauts de l'essai de livraison sur le poste (S-29)
 
