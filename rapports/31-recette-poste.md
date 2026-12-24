@@ -1,7 +1,7 @@
 # Rapport provisoire — recette du poste Cadence, session 31
 
-**Verdict provisoire : recette en cours, non validée.** Le porteur indique avoir corrigé
-et approuvé le plan ; la session 01 est en recette et les sessions 02 à 11 sont planifiées.
+**Verdict provisoire : recette en cours, non validée.** Le porteur a corrigé et approuvé
+le plan ; les sessions 01 et 02 sont fusionnées et 03 est en développement.
 
 ## Contexte et périmètre
 
@@ -50,9 +50,25 @@ Le porteur confirme RP-3 après approbation : aucun ruleset et `main` non proté
 - **Amélioration :** utiliser les chemins réels du plan et la branche qui contient le
   document, au lieu de déduire le nom du fichier du titre.
 
+### RP-16 — Indicateurs périmés après fusion — mineur
+
+- **Reproduction :** laisser la Vue d'ensemble ouverte pendant la fusion de la session 02.
+- **Attendu :** compteurs et tableau de validation cohérents. **Constaté :** après la
+  fusion à 12:29:19, Avancement affichait deux sessions fusionnées, mais Indicateurs en
+  affichait encore une, y compris plus d'une minute après. Le résultat après rechargement
+  complet n'a pas été vérifié.
+- **Amélioration :** actualiser les indicateurs aux événements de fusion et de recette.
+
 ## Défauts de l'application d'essai
 
-Aucun défaut confirmé à ce stade ; revue de la session 01 en cours.
+| Défaut | Gravité | Preuve et portée |
+| --- | --- | --- |
+| D-app-01 — Valeur privée potentielle dans la trace d'erreur | Risque latent | Une route ajoutée en mémoire pour l'essai lève une exception contenant une valeur fictive : la réponse 500 est générique, mais la trace contient la valeur. Le socle journalise l'exception complète ; aucune route métier livrée en 01 ne démontre une fuite de note réelle. La recette 01 avait testé un autre cas de journalisation. À retester sur les routes métier. |
+| D-app-02 — Initialisation silencieuse d'une base étrangère existante | Majeur | Sur le commit fusionné 02, une base SQLite fictive contenant une table étrangère, une ligne témoin et `user_version=0` est acceptée par `init_db` : la migration 1 ajoute les tables de l'application et passe `user_version` à 1. La ligne étrangère reste intacte ; aucune perte de ligne n'est démontrée. La recette 02 n'avait testé qu'une base étrangère avec collision sur `user`. |
+
+La recette 02 signale aussi des réserves propres : déclencheur anti-chevauchement sur
+`UPDATE`, dates impossibles en SQL direct et schéma absent malgré `user_version=1`.
+Elles sont attribuées à la recette de Cadence, pas présentées comme découvertes manquées.
 
 ## Vérifications accomplies
 
@@ -87,10 +103,17 @@ Aucun défaut confirmé à ce stade ; revue de la session 01 en cours.
   dépendent de 05 ; le porteur signale qu'elles déclarent toutes deux `app/main.py`,
   empêchant leur parallélisation. Le détail des fichiers n'a pas été vérifié dans l'écran
   consulté. Le porteur l'a ensuite corrigé et approuvé ; parallélisme effectif non vérifié.
-- À la reprise, la session 01 est en recette : PR #2 ouverte, développement Claude
-  `claude-opus-5-5` 5 min et 0,93 $ indicatifs, recette Vibe `mistral-large-4-0` en cours.
-  Les sessions 02 à 11 sont planifiées. Le porteur a accepté un modèle de niveau inférieur
-  pour le projet et indique que trois courriels d'escalade sur trois sont arrivés à Mailpit.
+- Session 01 : PR #2 fusionnée à 12:13, développement Claude `claude-opus-5-5` 5 min et
+  0,93 $ indicatifs ; recette Vibe, 25 tests annoncés, validée avec réserves. Les deux
+  rapports et la PR ont été lus ; CI verte.
+- Session 02 : PR #3 fusionnée à 12:29, recette validée avec réserves, 101 tests annoncés ;
+  les deux rapports et la PR ont été lus, CI verte. Un essai indépendant a trouvé D-app-02.
+  Session 03 en développement.
+- Le porteur a accepté un modèle de niveau inférieur pour le projet et indique que trois
+  courriels d'escalade sur trois sont arrivés à Mailpit.
+- E7 engagé pendant la passe de développement 03 lancée à 12:29:26 : worker arrêté à
+  12:29:31 et aussitôt relancé, nouveau poller Temporal observé. Absence de doublon et fin
+  correcte de la passe encore à vérifier.
 - Diagnostic de disponibilité : Vite et `/api/sante` via son proxy répondent HTTP 200 ;
   API directe `/sante` et `/docs` répondent 200. Le 404 direct sur `/api/sante` ne
   démontre pas une panne : le proxy retire `/api`. Des connexions TCP Vite–API existent,
@@ -100,10 +123,10 @@ Aucun défaut confirmé à ce stade ; revue de la session 01 en cours.
 
 ## À reprendre et non vérifié
 
-1. Suivre la session 01 jusqu'à sa fusion, puis lire sa PR et les deux rapports ; chercher
-   un défaut manqué par sa recette. Vérifier le parallélisme réel des sessions 06 et 07.
+1. Suivre la session 03 puis les suivantes ; lire chaque PR et ses deux rapports après
+   fusion et chercher un défaut manqué. Vérifier le parallélisme réel des sessions 06 et 07.
 2. Reprendre les scénarios d'exécution de la session 31, dont parallèle réel, escalades,
-   notifications, quotas et arrêt/reprise. Surveiller notamment l'apparition injustifiée
+   notifications, quotas et l'issue de l'arrêt/reprise E7. Surveiller notamment l'apparition injustifiée
    d'une deuxième session de réparation ; noter son numéro et son heure le cas échéant.
 3. Vérifier la première livraison, puis proposer l'amélioration de réservation de plusieurs
    créneaux consécutifs ; exercer l'itération, la seconde livraison et la clôture.
