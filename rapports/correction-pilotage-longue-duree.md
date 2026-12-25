@@ -127,7 +127,10 @@ Demandée par la recette n° 1 (`rapports/correction-pilotage-longue-duree.recet
 | Mesure, 12 en parallèle, machine de 4 cœurs | Avant | Après |
 | --- | --- | --- |
 | L'horloge saute pendant l'essai signalé | 23 sur 96 | 0 sur 96 |
-| `test_essai_livraison.py` entier, échec ou blocage | 1 sur 96 (recette) | 0 sur 204 |
+| La même chose à l'attente du récapitulatif, plus loin dans l'essai (deux variantes) | 42 sur 96 | 0 sur 96 |
+| `test_essai_livraison.py` entier, échec ou blocage | 1 sur 96 (recette) | 0 sur 204 (`558c64d`) |
+
+**Une première version de cette correction était incomplète.** Sur `f7974aa`, la série a donné 203 réussites et un échec : la variante `[False]` attendait encore le récapitulatif horloge libre, avant d'annuler le projet. Corrigé dans `558c64d`, puis série entière refaite. Une recherche automatique dans tous les essais ne trouve plus de `result()` suivi d'une annulation.
 
 **Même défaut dans d'autres essais.** Trois passages de toute la suite du pilotage, quatre lots en parallèle, ont montré 5 pertes, là où c'est le produit qui annule. Aucun effet sur un vrai serveur, qui représente la tâche.
 
@@ -158,17 +161,17 @@ Pour R4, la règle s'appuie sur le journal : approbation du porteur présente, d
 
 | Suite | Résultat |
 | --- | --- |
-| `test_essai_livraison.py`, 17 passages × 12 en parallèle | 204 réussis sur 204 |
-| Pilotage entier (297 essais), trois passages, quatre lots en parallèle | 890 réussis sur 891. Restant : `test_arret_a_80…`, voir « Limites » |
+| `test_essai_livraison.py`, 17 passages × 12 en parallèle | 204 réussis sur 204 sur `558c64d` (203 sur 204 sur `f7974aa`, voir B1) |
+| Pilotage entier (297 essais), trois passages, quatre lots en parallèle, avant les deux derniers ajustements d'essais | 890 réussis sur 891. Restant : `test_arret_a_80…`, voir « Limites » |
 | Intégration API ; unitaires | 113 et 1 902 réussis |
 | Vitest ; Playwright `9-moteur-injoignable` | 251 et 7 réussis |
 | ruff, mypy, lint-imports, schéma OpenAPI, lint et typage de l'interface | sans erreur |
 
-Non rejoués ici : `moteur_neutre` (image absente de cet environnement) et le bout en bout, laissés à la CI.
+Non rejoués ici : `moteur_neutre` (image absente de cet environnement) et le bout en bout, laissés à la CI. Exception : les deux essais de clôture du bout en bout, réussis ici.
 
 ### Limites
 
-- **Un essai peut encore perdre sa tâche sous forte charge** : `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee`, 2 fois sur 60 ici, 1 échec sur 30 sur `main`. Le produit y ouvre une question et l'annule deux millisecondes plus tard. Antérieur à la PR. **Suite proposée** : comprendre pourquoi cette question s'ouvre pour rien.
+- **Un essai peut encore perdre sa tâche sous forte charge** : `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee`, 4 échecs sur 60 ici (2 tâches perdues, chacune suivie d'un second échec dans le même processus), 1 sur 30 sur `main`. Une relance de la CI peut donc être nécessaire si cet essai, et lui seul, échoue avec `ACTIVITY_UNKNOWN`. Le produit y ouvre une question et l'annule deux millisecondes plus tard. Antérieur à la PR. **Suite proposée** : comprendre pourquoi cette question s'ouvre pour rien.
 - Si l'écriture au journal échoue juste après l'accord de Temporal, la demande est faite sans trace humaine. Le workflow consigne de toute façon son propre démarrage ou son résultat.
 - Le serveur d'essai garde son défaut : un nouvel essai qui annule un workflow doit passer par `Banc.annuler` (ADR 0002).
 
