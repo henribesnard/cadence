@@ -406,3 +406,101 @@ Non fusionnable en l'état : le produit est conforme, mais un essai qui garde un
 ### Prochaine étape
 
 Correction n° 2 sur la même branche : B2, puis rejouer la mutation ci-dessus, la série « relecture d'une fusion » sous charge et la suite du pilotage ; R10 de préférence. Ensuite recette n° 3, limitée à ces points et à la CI.
+
+## Recette n° 3
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-pilotage-longue-duree.recette.md` |
+| Type | Recette n° 3, après la correction n° 2 ; limitée à B2, à R10, aux suites du pilotage et à la CI |
+| PR | #46 |
+| Commit recetté | `cc8416a` |
+| Date | 2026-12-25 |
+| Agent | Claude Code, session distincte de celles du développement et des recettes n° 1 et n° 2 |
+| Environnement | `CLOUD`, Docker, 4 cœurs |
+| Secrets utilisés | aucun |
+| **Verdict** | **VALIDÉE AVEC RÉSERVES** |
+
+### En bref
+
+- **B2 est corrigé.** L'essai détecte de nouveau une reprise en retard, à chaque fois et sur la bonne vérification.
+- **R10 est corrigé.** La borne large ne vaut plus que pour le projet.
+- **Aucun code produit modifié** depuis la recette n° 2, qui l'avait jugé conforme.
+- Les réserves restantes sont mineures et déjà inscrites au lot 2.
+
+### Contrôles
+
+#### 1. Contenu de la correction
+
+`git diff 8361958..cc8416a` touche trois fichiers d'essai et le rapport de développement, rien d'autre. Aucune vérification retirée, aucun saut ajouté. Dans `test_budgets.py`, seul un commentaire change.
+
+#### 2. B2 : reprise à l'heure annoncée
+
+Essai `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee`, copies jetables, quatre exécutions en parallèle.
+
+| Code | Résultat | Où l'essai échoue |
+| --- | --- | --- |
+| Sain | réussi 12 fois sur 12 | |
+| `_attente()` renvoie `garde` | **détecté 12 fois sur 12** | Les 12 fois sur l'heure de reprise : reprise environ 59 min trop tard, pour une minute de tolérance |
+| Arrêt à 80 % ignoré (`budgets.py`, le seuil devient la limite entière) | détecté 4 fois sur 4 | L'arrêt attendu n'arrive jamais |
+
+La détection ne tient plus au hasard. Le tour de garde de cet essai est de 3 h : les tours tombent 3 h et 6 h après l'arrêt, la reprise est attendue à 5 h.
+
+#### 3. R10 : bornes de `test_renouvellement.py`
+
+Projet 390 (270 + les 120 signaux de la rafale), session 270. C'est justifié : la rafale n'est envoyée qu'au projet, et chaque signal ajoute un événement à son historique. L'essai passe avec ces bornes.
+
+#### 4. Suites rejouées
+
+| Suite | Résultat |
+| --- | --- |
+| `tests/integration/pilotage`, quatre lots en parallèle | 250 réussis sur 250, aucun saut |
+| `tests/unitaires` | 1 902 réussis |
+| ruff (check et format), mypy, lint-imports | sans erreur |
+| gitleaks sur les commits de la PR | aucune fuite |
+| CI de `cc8416a` | 8 jobs sur 8 |
+
+#### 5. Instabilités connues
+
+| Essai | Constat | Antérieur à la PR ? |
+| --- | --- | --- |
+| `test_arret_a_80…` (R6, RL-11), 12 en parallèle | PR : 48 sur 48. `main` : 43 sur 48, avec les erreurs du serveur d'essai déjà connues (`ACTIVITY_UNKNOWN`, « Activity not found on completion ») | Oui. La correction ne l'aggrave pas ; le développement a encore vu 4 échecs sur 120 |
+| `test_session_fermee_pendant_la_passe…` (RL-14) | **Course reproduite** : avec 2 s de retard à la fin de `ouvrir_cle_passe`, le même `KeyError` apparaît sur `main` et sur la PR | Oui, fichier identique à `main` |
+
+Contrairement à R6, RL-14 ne vient pas du serveur d'essai : c'est l'essai lui-même. La session est fermée après l'ouverture de la clé mais avant l'ordre de démarrage, donc l'agent n'est jamais lancé, et l'essai le cherche quand même. Le produit se comporte bien dans ce cas : la passe est close `ANNULEE`, avec le bon motif. Piste du lot 2 confirmée : attendre aussi le lancement de l'agent.
+
+### Réserves
+
+Toutes mineures, aucune nouvelle dans le produit.
+
+| Réserve | Suivi |
+| --- | --- |
+| R1 : réponse sans retour à l'écran si le worker est arrêté | RL-10 |
+| R6 et R7 : essai instable sous forte charge ; alerte à 80 % ouverte puis annulée en fin de projet | RL-11 |
+| R8 : écriture coupée juste après l'accord de Temporal | RL-12 |
+| R9 : « le projet n'a pas démarré » affiché brièvement après un démarrage accepté | RL-13 |
+| Course dans l'essai de fermeture d'une session | RL-14 |
+| R11 : aucun essai ne voit la suppression presque complète du tour de garde. Identique sur `main` | **À inscrire au lot 2** |
+
+### Checklist
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Critère 8 : suite et CI vertes, aucun test affaibli | ✅ | Seul critère refusé par la recette n° 2 |
+| Autres critères bloquants (1 à 7, 8 bis, 9) et critère 10 | ✅ | Recettes n° 1 et n° 2 ; code produit inchangé depuis |
+| Périmètre, langue, secrets, dépôt public | ✅ | |
+| La PR ne modifie ni `ROADMAP.md` ni le `README.md` | ✅ | |
+
+### Non vérifié
+
+- Suites de l'interface, de bout en bout et d'intégration hors pilotage : non rejouées ici, couvertes par la CI de `cc8416a` et par la recette n° 2.
+- Vrai dépôt GitHub ; procédure sur le poste.
+
+### Écarts et problèmes rencontrés
+
+- Le rapport de développement compte 297 essais dans le pilotage ; j'en compte 250 dans `tests/integration/pilotage`, comme la recette n° 2. L'origine de l'écart n'est pas établie ; il est sans effet sur le verdict.
+- Copies modifiées et scripts jetables, non livrés.
+
+### Prochaine étape
+
+Fusion en squash dès que la CI de ce commit est verte, puis mise à jour du poste selon la procédure de la recette n° 1 (après la livraison v1 du projet d'essai).
