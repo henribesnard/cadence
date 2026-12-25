@@ -504,12 +504,13 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — recette sur le poste, lot 2
 
-🟡 En recette (#47). [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
+✅ Fusionnée (#47), recette n° 1 VALIDÉE AVEC RÉSERVES. [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-25 12:21 → 14:32 (UTC) | Développement | Claude Code / CLOUD | #47, `eee5902` → `6910451` | terminée, en recette | Tous les défauts du lot corrigés, aucun reporté : RP-2, RP-10, RP-12, RP-20, RP-23, RP-24, RQ-1, RQ-4, RQ-5, RL-2, RL-4, RL-6, RL-10 à RL-13. Rejeu et reprise réelle réussis depuis le code antérieur à #45 et depuis `main`. CI 8/8, 2 444 essais. Non vérifié : effet des consignes RP-20 sur un vrai modèle (clé refusée). | `rapports/correction-recette-poste-lot2.md` (branche de la PR) |
-| 1 | 2026-12-25 14:34 (UTC) | Recette n° 1 | Claude Code / CLOUD | #47 (`6910451`) | en cours |  | `rapports/correction-recette-poste-lot2.recette.md` (branche de la PR) |
+| 1 | 2026-12-25 14:34 → 15:13 (UTC) | Recette n° 1 | Claude Code / CLOUD | #47 (`6910451`), `4cd2283` | VALIDÉE AVEC RÉSERVES | Dix points bloquants tenus, toutes les suites rejouées sans échec, reprise réelle réussie depuis le code antérieur à #45. Majeure, non bloquante, à traiter en tête du lot 3 : R1, une réponse envoyée worker arrêté est perdue si Temporal redémarre avant son retour (la question reste ouverte). Mineures : R2, plan différentiel, question fermée par « Je modifie la PR » ; R3, montant au-delà de cent fois refusé sans l'annoncer ; R4, procédure du poste sans sauvegarde ; R5, boutons actifs sur un projet archivé. Non vérifié : RP-20 avec un vrai modèle | [rapport](rapports/correction-recette-poste-lot2.recette.md) |
+| — | 2026-12-25 15:53 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #47 → 8a0d982 (squash) | fusionnée | S-32 peut partir ; l'étape B de S-33 n'attend plus que la validation de sa maquette. **Au porteur** : mettre le poste à jour une seule fois (#45, #46 et ce lot), selon la procédure du rapport de recette, sauvegarde comprise. Suites : R1 à R5 au lot 3 | [rapport](rapports/correction-recette-poste-lot2.recette.md) |
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
