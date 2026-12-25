@@ -7,6 +7,7 @@
  *
  * Paramètres d'URL reconnus (pour l'examen et les essais) :
  * - `scenario=nominal|extreme|vide` : jeu de données ;
+ * - `dialogue=<état>` : maquette du dialogue (`dialogue-fictif.ts`) ;
  * - `latence=<ms>` : latence simulée (300 ms par défaut) ;
  * - `erreur=1` : toutes les lectures échouent (écran d'erreur).
  */
@@ -14,6 +15,7 @@ import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
+import { scenarioDialogue } from "./dialogue-fictif";
 import {
   creerLivraisonFictive,
   estScenarioLivraison,
@@ -82,10 +84,13 @@ function lireStockage(cle: string): string | null {
 }
 
 export function scenarioCourant(): Scenario {
+  const dialogue = scenarioDialogue();
+  if (dialogue !== null) return dialogue;
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
   return valeur === "extreme" ||
     valeur === "revision" ||
     valeur === "jalon" ||
+    valeur === "acces" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur

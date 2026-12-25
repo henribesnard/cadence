@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
+import { etatDialogue } from "@/donnees/dialogue-fictif";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { TooltipProvider } from "@/composants/ui/tooltip";
 import { MODE_API } from "@/donnees/mode";
@@ -16,6 +17,14 @@ import { AnnonceFinDeSession } from "./fin-de-session";
 import { PaletteCommandes } from "./palette-commandes";
 import { DialogueRaccourcis, FournisseurRaccourcis } from "./raccourcis";
 import { RetourMarche } from "./retour-marche";
+
+/**
+ * Maquette du dialogue (session 33, étape A), sur demande (`?dialogue=…`). La condition est lue à
+ * la compilation : branchée sur l'API, l'interface livrée ne contient pas ce code.
+ */
+const MaquetteDialogue = import.meta.env.VITE_API_URL
+  ? null
+  : lazy(() => import("@/maquettes/dialogue/maquette"));
 
 const CLE_REPLI = "cadence-barre-repliee";
 
@@ -122,6 +131,11 @@ export function Coquille() {
             >
               {MODE_API ? <ContenuBranche /> : <Outlet />}
             </main>
+            {MaquetteDialogue && etatDialogue() !== null ? (
+              <Suspense fallback={null}>
+                <MaquetteDialogue />
+              </Suspense>
+            ) : null}
           </div>
         </div>
         <PaletteCommandes />
