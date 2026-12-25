@@ -362,7 +362,7 @@ async def test_recapitulatif_arrete_avec_son_lot_l_envoie(
             assert banc.notifieur.courriels == []
         await banc.annuler(recapitulatif)
         with pytest.raises(WorkflowFailureError):
-            await asyncio.wait_for(recapitulatif.result(), DELAI_MAX)
+            await banc.fin(recapitulatif)
         [courriel] = banc.notifieur.courriels
         assert "Question non bloquante ?" in courriel.corps
         assert ("sans objet" in courriel.sujet) is close_avant
