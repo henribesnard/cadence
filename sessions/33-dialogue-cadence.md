@@ -7,6 +7,7 @@
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
 | Branche | `session/33-dialogue-cadence` |
+| Découpage | Décision du porteur du 2026-12-25 : au plus tôt. **Étape A, maquette seule : tout de suite**, sans attendre le lot 2. Étape B, développement : dès la fusion du lot 2 et la validation de la maquette, avant le lot 3 et S-32 |
 
 ## Objectif
 

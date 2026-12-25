@@ -496,7 +496,7 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 
 ### Modification du plan — S-32 et S-33 (2026-12-25)
 
-Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28.
+Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28. Décision du porteur du même jour : S-33 passe au plus tôt. Sa maquette part sans attendre ; son développement suit la fusion du lot 2, avant le lot 3 et S-32.
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
