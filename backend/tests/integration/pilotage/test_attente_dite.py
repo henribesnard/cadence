@@ -8,12 +8,13 @@ import asyncio
 from datetime import datetime, timedelta
 from decimal import Decimal
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.testing import WorkflowEnvironment
 
-from aides.pilotage import Banc, creer_projet, etats_sessions, evenements
-from cadence.adaptateurs.simule import Scenario
-from cadence.domaine.etats.modele import Etat
+from aides.pilotage import Banc, creer_projet, escalades_ouvertes, etats_sessions, evenements
+from cadence.adaptateurs.simule import Comportement, Scenario
+from cadence.domaine.etats.modele import Etat, TypePasse
 from integration.pilotage.test_api_pilotage import _api
 from integration.pilotage.test_budgets import (
     DELAI_MAX,
@@ -92,3 +93,37 @@ async def test_recette_en_attente_d_un_acces(env: WorkflowEnvironment, fabrique:
     ]
     assert lus == ["projet.en_attente", "projet.attente_finie"]
     assert len(await annonces()) == 1
+
+
+async def test_question_ouverte_puis_session_laissee_bloquee(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """La seule session attend une réponse : l'écran mène à la question, puis à la reprise."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    scenario = Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.HORS_ZONES})
+    banc = Banc(env.client, fabrique, scenario)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def posee() -> bool:
+            return bool(await escalades_ouvertes(fabrique, projet_id, "01"))
+
+        await attendre(posee)
+        [question] = await escalades_ouvertes(fabrique, projet_id, "01")
+        laisser = next(o for o in question.options if "Laisser la session bloquée" in o)
+        async for api in _api(banc, fabrique, organisation):
+            attente = (await api.get(f"/projets/{projet_id}")).json()["attente"]
+            assert (attente["action"], attente["escalade_id"]) == ("REPONDRE", str(question.id))
+            assert question.question in attente["raison"]
+            rendue = await api.post(
+                f"/escalades/{question.id}/reponse",
+                json={"choix": "ABCD"[question.options.index(laisser)]},
+            )
+            assert rendue.status_code == 200, rendue.text
+
+            async def laissee(api: httpx.AsyncClient = api) -> bool:
+                lue = (await api.get(f"/projets/{projet_id}")).json()["attente"]
+                return lue is not None and lue["action"] == "REPRENDRE_SESSION"
+
+            await attendre(laissee)
+        await handle.terminate()

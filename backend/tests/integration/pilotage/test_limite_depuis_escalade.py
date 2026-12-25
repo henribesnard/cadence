@@ -5,20 +5,31 @@ attente de sa recette. Le porteur répond à l'écran de l'escalade ; Réglages 
 
 import asyncio
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+import pytest
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 
 from aides.pilotage import Banc, SessionJouet, creer_projet, etats_sessions, evenements, passes
 from cadence.adaptateurs.simule import Scenario
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.etats.modele import Etat
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Cout, Decision, Escalade
+from cadence.persistance.modeles import (
+    Acces,
+    Cout,
+    Decision,
+    Escalade,
+    Projet,
+    ReleveForfait,
+    Utilisateur,
+)
 from integration.pilotage.test_api_pilotage import _api
 from integration.pilotage.test_budgets import (
     DELAI_MAX,
@@ -230,6 +241,177 @@ async def test_montants_refuses_et_rien_ne_change(
         await handle.terminate()
     releves = [e for _, e in await evenements(fabrique, projet_id) if e.type == "limite.relevee"]
     assert len(releves) == 1
+
+
+@pytest.mark.parametrize(
+    ("budget", "montant", "champ"),
+    [
+        ({"budget_total_eur": D("0.10")}, "10", "budget_total_eur"),
+        ({"budget_mensuel_eur": D("0.10")}, "10", "budget_mensuel_eur"),
+    ],
+)
+async def test_budget_en_euros_releve_depuis_l_escalade(
+    env: WorkflowEnvironment, fabrique: Fabrique, budget: Any, montant: str, champ: str
+) -> None:
+    """Budget total et budget du mois : la recette repart seule une fois la limite relevée."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    await regler_budget(fabrique, projet_id, organisation, **budget)
+    banc = Banc(env.client, fabrique, grille=GRILLE_GRATUITE)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def atteinte() -> bool:
+            return any(
+                e.question.startswith("100") for e in await escalades_budget(fabrique, projet_id)
+            )
+
+        await attendre(atteinte)
+        [escalade] = [
+            e for e in await escalades_budget(fabrique, projet_id) if e.question.startswith("100")
+        ]
+        async for api in _api(banc, fabrique, organisation):
+            lue = await fiche(api, escalade)
+            rendue = await api.post(
+                f"/escalades/{escalade.id}/reponse", json=relevement(lue, montant)
+            )
+            assert rendue.status_code == 200, rendue.text
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    async with fabrique() as bd:
+        assert getattr(await bd.get_one(Projet, projet_id), champ) == D(montant)
+
+
+async def test_marge_insuffisante_relevee_depuis_l_escalade(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """RG-07 : rien ne part sans marge ; la limite relevée depuis la question, le projet part."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D(1))
+    banc = Banc(env.client, fabrique, grille=GrilleTarifaire(date(2026, 12, 7), D(2)))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def posee() -> bool:
+            return bool(await escalades_budget(fabrique, projet_id))
+
+        await attendre(posee)
+        assert await passes(fabrique, projet_id) == []
+        [escalade] = await escalades_budget(fabrique, projet_id)
+        assert escalade.question.startswith("Marge")
+        async for api in _api(banc, fabrique, organisation):
+            lue = await fiche(api, escalade)
+            rendue = await api.post(f"/escalades/{escalade.id}/reponse", json=relevement(lue, "50"))
+            assert rendue.status_code == 200, rendue.text
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+async def test_seuil_d_un_forfait_releve_depuis_l_escalade(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """La limite est celle du fournisseur : c'est le seuil d'arrêt, en pour cent, qui se relève."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    forfait = {
+        **abonnement(
+            "claude", ["simule-recette-a", "simule-recette-b", "simule-recette-c"], "", ""
+        ),
+        "quotas": [{"mode": "FORFAIT", "fenetre": "HEURE", "nb": 5, "arret": "80"}],
+    }
+    libre = abonnement("libre", DEVELOPPEMENT, "requetes", "1000")
+    await regler_budget(fabrique, projet_id, organisation, acces=(forfait, libre))
+    instant = await env.get_current_time()
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            ReleveForfait(
+                organisation_id=organisation,
+                projet_id=projet_id,
+                acces_id=await bd.scalar(
+                    select(Acces.id).where(Acces.projet_id == projet_id, Acces.nom == "claude")
+                ),
+                fenetre="HEURE",
+                nb=5,
+                taux=D(85),
+                reinitialisation=instant + timedelta(hours=4),
+                releve_le=instant,
+                source="claude_code",
+            )
+        )
+    banc = Banc(env.client, fabrique, grille=GRILLE_GRATUITE)
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def relevable() -> bool:
+            return any(
+                o.startswith("Relever le seuil")
+                for e in await escalades_budget(fabrique, projet_id)
+                for o in e.options
+            )
+
+        await attendre(relevable)
+        [escalade] = [
+            e
+            for e in await escalades_budget(fabrique, projet_id)
+            if any(o.startswith("Relever le seuil") for o in e.options)
+        ]
+        async for api in _api(banc, fabrique, organisation):
+            lue = await fiche(api, escalade)
+            assert lue["limite"]["seuil"] is True and D(lue["limite"]["actuelle"]) == 80
+            chemin = f"/escalades/{escalade.id}/reponse"
+            assert (await api.post(chemin, json=relevement(lue, "84"))).status_code == 409
+            assert (await api.post(chemin, json=relevement(lue, "95"))).status_code == 200
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+
+
+async def test_relecteur_et_moteur_arrete_ne_changent_rien(
+    env: WorkflowEnvironment, fabrique: Fabrique, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D(1))
+    banc = Banc(env.client, fabrique, grille=GrilleTarifaire(date(2026, 12, 7), D(2)))
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def posee() -> bool:
+            return bool(await escalades_budget(fabrique, projet_id))
+
+        await attendre(posee)
+        [escalade] = await escalades_budget(fabrique, projet_id)
+        chemin = f"/escalades/{escalade.id}/reponse"
+
+        async def intacte() -> bool:
+            async with fabrique() as bd:
+                projet = await bd.get_one(Projet, projet_id)
+                question = await bd.get_one(Escalade, escalade.id)
+            return projet.budget_total_eur == 1 and question.etat == "OUVERTE"
+
+        async for api in _api(banc, fabrique, organisation):
+            corps = relevement(await fiche(api, escalade), "50")
+
+            async def en_panne(*_: Any, **__: Any) -> None:
+                raise RPCError("arrêté", RPCStatusCode.UNAVAILABLE, b"")
+
+            with monkeypatch.context() as panne:
+                panne.setattr("cadence.api.pilote.repondre_escalade", en_panne)
+                refus = await api.post(chemin, json=corps)
+            assert refus.status_code == 503 and await intacte()
+
+            async def role(nom: str) -> None:
+                async with fabrique() as bd, bd.begin():
+                    await bd.execute(
+                        update(Utilisateur)
+                        .where(Utilisateur.organisation_id == organisation)
+                        .values(role=nom, categories=["BUDGET"])
+                    )
+
+            await role("RELECTEUR")
+            interdit = await api.post(chemin, json=corps)
+            assert interdit.status_code == 403 and await intacte()
+            assert "administrateur" in interdit.json()["detail"]
+            await role("ADMIN")
+            assert (await api.post(chemin, json=corps)).status_code == 200
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
 
 
 async def test_une_autre_limite_du_meme_acces_l_arrete_encore(

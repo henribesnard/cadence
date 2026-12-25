@@ -89,6 +89,11 @@ async def test_jalon_annonce_puis_leve_la_session_part(
         assert OBJET in courriel.corps and "02 — Paiement" in courriel.corps
 
         async for api in _api(banc, fabrique, organisation):
+            # RP-24 : l'écran dit ce qu'on attend, et l'action à faire.
+            attente = (await api.get(f"/projets/{projet_id}")).json()["attente"]
+            assert (attente["action"], attente["reprise"]) == ("LEVER_JALON", None)
+            assert [s["numero"] for s in attente["sessions"]] == ["02"]
+            assert OBJET in attente["raison"]
             assert (await api.post(f"/jalons/{jalon_id}/lever")).status_code == 200
         bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
