@@ -31,6 +31,29 @@ export function signalerJoignable(): void {
   onlineManager.setOnline(true);
 }
 
+/**
+ * Suivi en direct : le serveur envoie un battement toutes les 15 s. Un relais (tunnel de VS Code,
+ * mandataire) peut garder le flux ouvert sans rien transmettre, alors que l'API répond (RP-10).
+ */
+let suiviInterrompu = false;
+const abonnesSuivi = new Set<() => void>();
+
+export function signalerSuivi(interrompu: boolean): void {
+  if (suiviInterrompu === interrompu) return;
+  suiviInterrompu = interrompu;
+  for (const rappel of abonnesSuivi) rappel();
+}
+
+export function useSuiviInterrompu(): boolean {
+  return useSyncExternalStore(
+    (rappel) => {
+      abonnesSuivi.add(rappel);
+      return () => abonnesSuivi.delete(rappel);
+    },
+    () => suiviInterrompu,
+  );
+}
+
 /** Vrai tant que le serveur est réputé joignable. */
 export function useEnLigne(): boolean {
   return useSyncExternalStore(

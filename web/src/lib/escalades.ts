@@ -8,6 +8,7 @@ import {
   PackageCheck,
   Repeat,
   ShieldExclamationPoint,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,6 +24,7 @@ export const ICONES_CATEGORIE: Record<CategorieEscalade, LucideIcon> = {
   BUDGET: Banknote,
   SECURITE: ShieldExclamationPoint,
   CHOIX_TECHNIQUE: Layers,
+  TECHNIQUE: Wrench,
   LIVRAISON: PackageCheck,
 };
 

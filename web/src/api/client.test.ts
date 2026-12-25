@@ -57,12 +57,17 @@ describe("client de l'API", () => {
       }
     }
     const recus: EvenementLu[] = [];
+    let signaux = 0;
     const fermer = ouvrirFlux(
       "http://api.test",
       "p1",
       ["session.transition"],
       (e) => recus.push(e),
-      { depuis: "5-1", source: FausseSource as unknown as typeof EventSource },
+      {
+        depuis: "5-1",
+        source: FausseSource as unknown as typeof EventSource,
+        surSignal: () => (signaux += 1),
+      },
     );
     const source = FausseSource.derniere!;
     expect(source.url).toBe("http://api.test/projets/p1/evenements?depuis=5-1");
@@ -71,6 +76,10 @@ describe("client de l'API", () => {
     source.dispatchEvent(new MessageEvent("session.transition", { data: JSON.stringify(donnees) }));
     source.dispatchEvent(new MessageEvent("autre", { data: "{}" }));
     expect(recus).toEqual([donnees]);
+    // Un battement n'est pas un événement, mais prouve que le relais transmet (RP-10).
+    expect(signaux).toBe(1);
+    source.dispatchEvent(new MessageEvent("battement", { data: "{}" }));
+    expect([signaux, recus.length]).toEqual([2, 1]);
     fermer();
     expect(source.ferme).toBe(true);
   });

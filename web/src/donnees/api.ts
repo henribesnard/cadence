@@ -34,6 +34,8 @@ import type {
 } from "./source";
 import { ETATS } from "@/lib/etats";
 import { filtrerJournal, nomExportJournal, versCsv } from "@/lib/journal";
+import { formaterQuantite } from "@/lib/format";
+import { quoi } from "@/lib/limite";
 import { incoherenceBudget } from "@/lib/reglages";
 import { maintenant } from "./horloge";
 import type {
@@ -46,6 +48,7 @@ import type {
   Indicateurs,
   Escalade,
   EtatEscalade,
+  ReponseEscalade,
   Evenement,
   FiltresJournal,
   Jalon,
@@ -91,6 +94,7 @@ export function scenarioCourant(): Scenario {
     valeur === "revision" ||
     valeur === "jalon" ||
     valeur === "acces" ||
+    valeur === "attente" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur
@@ -234,12 +238,21 @@ const apiFictive = {
   lireEscalade: (id: string) =>
     repondre<Escalade>(() => jeu.escalades.find((e) => e.id === id) ?? introuvable("Escalade")),
 
-  repondreEscalade: (id: string, reponse: { option: string | null; commentaire: string }) =>
+  repondreEscalade: (id: string, reponse: ReponseEscalade) =>
     repondre<Escalade>(() => {
       const escalade = jeu.escalades.find((e) => e.id === id) ?? introuvable("Escalade");
       const option = escalade.options.find((o) => o.code === reponse.option);
       escalade.etat = "REPONDUE";
-      escalade.reponse = [option ? `${option.code} — ${option.titre}.` : null, reponse.commentaire]
+      const { limite } = escalade;
+      const relevee =
+        limite && reponse.limite
+          ? `Nouvelle ${quoi(limite)} : ${formaterQuantite(reponse.limite.nouvelle, limite.unite)}.`
+          : null;
+      escalade.reponse = [
+        option ? `${option.code} — ${option.titre}.` : null,
+        relevee,
+        reponse.commentaire,
+      ]
         .filter(Boolean)
         .join(" ");
       escalade.repondu_le = maintenant().toISOString();
@@ -254,7 +267,10 @@ const apiFictive = {
         resume: `Réponse enregistrée : ${escalade.titre}.`,
         cout_eur: null,
       });
-      return escalade;
+      return {
+        ...escalade,
+        suite: relevee ? "La limite est relevée : le travail en attente reprend seul." : null,
+      };
     }),
 
   changerMarche: (projetId: string, pause: boolean) =>
@@ -511,6 +527,21 @@ const apiFictive = {
         abonnements: notifications.abonnements,
       });
       return jeu.reglages.notifications;
+    }),
+
+  archiverProjet: (projetId: string) =>
+    repondre<Projet>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      return Object.assign(projet, {
+        archive_le: maintenant().toISOString(),
+        archive_par: "porteur",
+      });
+    }),
+
+  restaurerProjet: (projetId: string) =>
+    repondre<Projet>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      return Object.assign(projet, { archive_le: null, archive_par: null });
     }),
 
   arreterUrgence: (projetId: string) =>

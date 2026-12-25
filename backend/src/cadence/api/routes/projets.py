@@ -1,5 +1,7 @@
 """Projets : création, spécification, approbation du plan, pilotage global et réglages."""
 
+import contextlib
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -8,8 +10,11 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.api.attente import attente_du_projet
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.journal import masquer_modele
 from cadence.api.notifications import notifications_du_projet
@@ -83,10 +88,12 @@ from cadence.pilotage.types import (
     EntreePlanification,
     EntreeProjet,
     EntreeProtection,
+    RefProjet,
     ReglagesModifies,
 )
 from cadence.pilotage.types import Reglages as ReglagesPilotage
 
+journal = logging.getLogger(__name__)
 routeur = APIRouter(tags=["projets"])
 
 
@@ -106,6 +113,7 @@ async def consigner(
     donnees: Mapping[str, object] | None = None,
     cible: str | None = None,
     session_id: uuid.UUID | None = None,
+    evenement_id: uuid.UUID | None = None,
 ) -> None:
     """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel).
 
@@ -122,9 +130,52 @@ async def consigner(
         cible=cible,
         donnees=contenu,
     )
-    await JournalRepository(bd, ctx.organisation_id).ajouter(
-        projet_id, f"humain.{action}", connecte.acteur, contenu, session_id=session_id
+    if evenement_id is None:
+        await JournalRepository(bd, ctx.organisation_id).ajouter(
+            projet_id, f"humain.{action}", connecte.acteur, contenu, session_id=session_id
+        )
+        return
+    # Le workflow l'écrit aussi, sous le même identifiant : une seule ligne au journal.
+    await bd.execute(
+        insert(Evenement)
+        .values(
+            id=evenement_id,
+            organisation_id=ctx.organisation_id,
+            projet_id=projet_id,
+            type=f"humain.{action}",
+            acteur=connecte.acteur,
+            donnees=contenu,
+        )
+        .on_conflict_do_nothing(index_elements=[Evenement.id])
     )
+
+
+async def consigner_accepte(
+    bd: AsyncSession,
+    ctx: Contexte,
+    connecte: Connecte,
+    action: str,
+    projet_id: uuid.UUID,
+    donnees: Mapping[str, object] | None = None,
+    cible: str | None = None,
+    session_id: uuid.UUID | None = None,
+    evenement_id: uuid.UUID | None = None,
+) -> None:
+    """`consigner` pour une demande que Temporal vient d'accepter : elle **est** partie. Une base
+    coupée à cet instant n'en fait pas une erreur à l'écran (RL-12)."""
+    try:
+        await consigner(
+            bd, ctx, connecte, action, projet_id, donnees, cible, session_id, evenement_id
+        )
+        await bd.commit()
+    except (SQLAlchemyError, OSError) as erreur:
+        journal.warning(
+            "Demande %s acceptée par Temporal mais non consignée : %s",
+            action,
+            type(erreur).__name__,
+        )
+        with contextlib.suppress(SQLAlchemyError, OSError):
+            await bd.rollback()
 
 
 async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) -> list[ProjetLu]:
@@ -140,6 +191,7 @@ async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) ->
     clotures = {
         projet_id: {
             "cloture_etat": etat,
+            # Seulement si l'escalade existe : on peut alors y répondre (RQ-5).
             "cloture_question": escalade_id is not None,
             "cloture_refusee": verdict == "REFUSEE",
             "cloture_message": message if escalade_id is not None else None,
@@ -148,10 +200,11 @@ async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) ->
             select(
                 Cloture.projet_id,
                 Cloture.etat,
-                Cloture.escalade_id,
+                Escalade.id,
                 Cloture.rapport["recette"]["verdict"].as_string(),
                 Cloture.message,
             )
+            .outerjoin(Escalade, Escalade.id == Cloture.escalade_id)
             .where(Cloture.organisation_id == org, Cloture.projet_id.in_(ids))
             .order_by(Cloture.numero)
         )
@@ -190,6 +243,7 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
         protection=await _protection(bd, projet),
+        attente=await attente_du_projet(bd, ctx, projet),
         **(await projets_lus(bd, ctx, [projet]))[0].model_dump(),
         niveau_inferieur=(
             NiveauInferieurAccepte(
@@ -258,6 +312,7 @@ def _refus_des_apps(depot: str, acces: tuple[AccesApp, ...] | None) -> HTTPExcep
 
 @routeur.get("/projets", summary="Projets de l'organisation")
 async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
+    """Projets archivés compris (`archive_le`) : l'interface les range à part."""
     projets = await ProjetRepository(bd, ctx.organisation_id).lister()
     return await projets_lus(bd, ctx, list(projets))
 
@@ -268,18 +323,25 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
     projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
     Refusé (422) si l'une des deux GitHub Apps n'atteint pas le dépôt ; 503 si GitHub ou le
     worker ne répond pas."""
-    deja = await bd.scalar(
-        select(Projet.nom).where(
+    for deja in await bd.scalars(
+        select(Projet).where(
             Projet.organisation_id == ctx.organisation_id,
             func.lower(Projet.depot) == corps.depot.lower(),
         )
-    )
-    if deja is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja} » : "
-            "un dépôt ne porte qu'un projet.",
-        )
+    ):
+        if deja.archive_le is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja.nom} » : "
+                "un dépôt ne porte qu'un projet.",
+            )
+        if await _dernier_plan(bd, ctx, deja.id) is not None:
+            # Ses branches et ses pull requests existent : un nouveau projet les réécrirait.
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le dépôt {corps.depot} porte le travail du projet archivé « {deja.nom} ». "
+                "Restaurez ce projet au lieu d'en créer un autre.",
+            )
     refus = _refus_des_apps(corps.depot, await ctx.pilote.acces_apps(corps.depot))
     if refus is not None:
         raise refus
@@ -309,7 +371,9 @@ async def verifier_protection(
     demarree = await ctx.pilote.verifier_protection(
         EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
     )
-    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
+    await consigner_accepte(
+        bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot}
+    )
     return VerificationProtection(demarree=demarree)
 
 
@@ -396,7 +460,7 @@ async def lancer_planification(
             reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
-    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
+    await consigner_accepte(bd, ctx, admin, "planification.lancee", projet_id)
     return PlanificationDemarree(demarree=demarree)
 
 
@@ -518,7 +582,7 @@ async def approuver_plan(
         approuve = await _plan_jamais_demarre(bd, ctx, projet_id)
         if approuve is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
-        return await _demarrer_pilotage(ctx, projet, approuve)
+        return await _demarrer_pilotage(bd, ctx, admin, projet, approuve)
     sessions = list(
         await bd.execute(
             select(Session.id, Session.numero).where(
@@ -556,7 +620,7 @@ async def approuver_plan(
     await bd.flush()
     await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": plan.version})
     await bd.commit()
-    return await _demarrer_pilotage(ctx, projet, plan)
+    return await _demarrer_pilotage(bd, ctx, admin, projet, plan)
 
 
 async def _plan_jamais_demarre(
@@ -570,7 +634,9 @@ async def _plan_jamais_demarre(
             .where(
                 Evenement.organisation_id == ctx.organisation_id,
                 Evenement.projet_id == projet_id,
-                Evenement.type.in_(("humain.plan.approuve", "projet.demarre")),
+                Evenement.type.in_(
+                    ("humain.plan.approuve", "humain.projet.demarrage", "projet.demarre")
+                ),
             )
             .distinct()
         )
@@ -590,8 +656,10 @@ async def _plan_jamais_demarre(
     return plan
 
 
-async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanApprouve:
-    lu = PlanLu.model_validate(plan)
+async def _demarrer_pilotage(
+    bd: AsyncSession, ctx: Contexte, admin: Connecte, projet: Projet, plan: Plan
+) -> PlanApprouve:
+    lu, version = PlanLu.model_validate(plan), plan.version
     try:
         demarre = await ctx.pilote.demarrer_projet(
             EntreeProjet(
@@ -610,6 +678,8 @@ async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanA
             "Le plan est approuvé, mais le moteur de Cadence ne répond pas : le projet n'a pas "
             "démarré. Choisissez « Démarrer le projet » dans quelques minutes.",
         ) from None
+    # Accepté : ne plus dire « le projet n'a pas démarré » avant même son premier événement (RL-13).
+    await consigner_accepte(bd, ctx, admin, "projet.demarrage", projet.id, {"version": version})
     # Pause ou arrêt d'urgence déjà demandés : le pilotage les lit en base avant tout lancement.
     return PlanApprouve(plan=lu, pilotage_demarre=demarre)
 
@@ -676,6 +746,55 @@ async def arret_urgence(
     )
 
 
+@routeur.post(
+    "/projets/{projet_id}/archivage", summary="Archiver le projet (réversible, sans rien effacer)"
+)
+async def archiver(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y
+    démarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026)."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    projet.archive_le, projet.archive_par = datetime.now(UTC), admin.login
+    await consigner(bd, ctx, admin, "projet.archivage", projet_id, {"nom": projet.nom})
+    await bd.flush()
+    # Avant de valider : si Temporal ne répond pas, rien n'est archivé (503). L'arrêt attend que
+    # l'archivage soit lisible en base, et ne fait rien s'il ne l'est jamais.
+    await ctx.pilote.arreter_travail(RefProjet(projet_id, ctx.organisation_id))
+    await bd.commit()
+    await prevenir(ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", True))
+    return await _detail(bd, ctx, projet)
+
+
+@routeur.post("/projets/{projet_id}/restauration", summary="Restaurer un projet archivé")
+async def restaurer(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause
+    posée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if projet.archive_le is None:
+        return await _detail(bd, ctx, projet)
+    autre = await bd.scalar(
+        select(Projet.nom).where(
+            Projet.organisation_id == ctx.organisation_id,
+            Projet.id != projet_id,
+            Projet.archive_le.is_(None),
+            func.lower(Projet.depot) == projet.depot.lower(),
+        )
+    )
+    if autre is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Le dépôt {projet.depot} est maintenant piloté par le projet « {autre} » : un dépôt "
+            "ne porte qu'un projet. Archivez d'abord celui-ci.",
+        )
+    projet.archive_le = projet.archive_par = None
+    await consigner(bd, ctx, admin, "projet.restauration", projet_id, {"nom": projet.nom})
+    await bd.commit()
+    # La base fait foi : un signal perdu ne fait que retarder la reprise (ADR 0025).
+    arret = projet.pause or projet.arret_urgence
+    await prevenir(ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", arret))
+    await prevenir(annoncer_reglages(ctx, projet))
+    return await _detail(bd, ctx, projet)
+
+
 async def plafonds_du_projet(
     bd: AsyncSession, ctx: Contexte, projet: Projet, reglages: Reglages | None = None
 ) -> PlafondsProjet:
@@ -693,6 +812,19 @@ async def plafonds_du_projet(
         seuils=tuple(r.seuils_alerte),
         acces=tuple(acces_du_domaine(a) for a in lignes),
     )
+
+
+async def annoncer_reglages(ctx: Contexte, projet: Projet) -> bool:
+    """Réglages **déjà validés en base** : le pilotage les relit aussitôt. Faux si le moteur est
+    injoignable ; il les relira à son retour."""
+    _, joignable = await prevenir(
+        ctx.pilote.signaler_projet(
+            projet.id,
+            "reglages_modifies",
+            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+        )
+    )
+    return joignable
 
 
 def controler_saisie(plafonds: PlafondsProjet) -> None:
@@ -735,13 +867,7 @@ async def revoquer_niveau_inferieur(
     await consigner(bd, ctx, admin, "niveau_inferieur.revoque", projet_id)
     await bd.commit()
     # Moteur injoignable : rien à dire, le réglage est relu en base à chaque lancement.
-    await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
-        )
-    )
+    await annoncer_reglages(ctx, projet)
 
 
 @routeur.get("/projets/{projet_id}/reglages", summary="Réglages du projet")
@@ -769,13 +895,7 @@ async def modifier_reglages(
     }
     await consigner(bd, ctx, admin, "reglages.modifies", projet_id, changes)
     await bd.commit()
-    _, joignable = await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(corps.parallelisme_max, corps.heure_recapitulatif),
-        )
-    )
+    joignable = await annoncer_reglages(ctx, projet)
     return ReglagesEnregistres(**corps.model_dump(), moteur_joignable=joignable)
 
 
@@ -878,13 +998,7 @@ async def modifier_acces(
         cible=str(acces.id),
     )
     await bd.commit()
-    _, joignable = await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
-        )
-    )
+    joignable = await annoncer_reglages(ctx, projet)
     lu = await acces_lu(bd, ctx, acces)
     return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 

@@ -22,6 +22,28 @@ const EXECUTE = {
 } as const;
 
 describe("situation d'un projet", () => {
+  it("ne dit jamais « en cours » quand il attend (RP-24) ou qu'il est archivé (RP-2)", () => {
+    const actif = { ...EXECUTE, plan_execute: false };
+    expect(situationProjet(actif)).toMatchObject({ libelle: "En cours", vivant: true });
+    const attente = {
+      etape: "SESSIONS",
+      depuis: null,
+      raison: "Limite atteinte",
+      sessions: [],
+      reprise: null,
+      action: "RELEVER_LIMITE",
+      escalade_id: null,
+    } as const;
+    expect(situationProjet({ ...actif, attente: { ...attente, sessions: [] } })).toMatchObject({
+      libelle: "En attente",
+      vivant: false,
+    });
+    expect(situationProjet({ ...actif, archive_le: "2026-12-25T10:00:00Z" })).toMatchObject({
+      libelle: "Archivé",
+      lancements: false,
+    });
+  });
+
   it("une réponse attendue se voit : vérification interrompue ou refusée (D1, D4)", () => {
     const interrompue = situationProjet({
       ...EXECUTE,

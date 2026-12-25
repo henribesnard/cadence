@@ -56,6 +56,8 @@ export function ouvrirFlux(
     surOuverture?: () => void;
     /** Coupure du flux ; `ferme` : le navigateur ne se reconnectera pas seul (réponse 5xx…). */
     surErreur?: (ferme: boolean) => void;
+    /** Quelque chose est arrivé, battement compris : le relais transmet vraiment. */
+    surSignal?: () => void;
   } = {},
 ): () => void {
   // `baseUrl` peut porter un chemin (« /api », derrière le proxy du tableau de bord) : il est
@@ -69,11 +71,15 @@ export function ouvrirFlux(
   const Source = options.source ?? EventSource;
   const source = new Source(url.toString(), { withCredentials: true });
   const ecouter = (message: Event) => {
+    options.surSignal?.();
     if (message instanceof MessageEvent && typeof message.data === "string") {
       surEvenement(JSON.parse(message.data) as EvenementLu);
     }
   };
   for (const type of types) source.addEventListener(type, ecouter);
+  source.addEventListener("battement", () => {
+    options.surSignal?.();
+  });
   const { surOuverture, surErreur } = options;
   if (surOuverture) {
     source.addEventListener("open", () => {

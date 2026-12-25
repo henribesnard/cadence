@@ -24,6 +24,16 @@ Exemples qui font foi :
 - `spec/SPECIFICATION.md` § 1.4 (principes), 3.5, 3.7, 4.4 ; `docs/DESIGN.md` ; ADR de l'API, de la passerelle et des réglages.
 - L'API existante : c'est la seule voie d'action. La passerelle LiteLLM : la seule voie vers un modèle.
 
+## Maquette validée par le porteur (2026-12-25)
+
+PR #48, commit `d5beb73`, planches `rapports/33-dialogue-cadence/planche-1.png` et `planche-2.png`. Elles font foi pour l'étape B.
+
+- Bulle « Demander à Cadence » en bas à droite, sur tous les écrans. Sur téléphone, elle se réduit à une icône pendant le défilement et ne cache aucune action.
+- Nom : « Cadence ».
+- Conversation gardée 30 jours, effaçable à tout moment ; les actions confirmées restent au Journal.
+- « La session a repris » ne s'affiche qu'après vérification de la reprise réelle ; avant, l'écran dit que la demande est enregistrée. De même, « reprend tout de suite » n'est annoncé que si c'est vrai.
+- Plafond de l'assistant : 2 € par mois au départ, modifiable dans Réglages, compté aussi dans la limite de la clé utilisée.
+
 ## Principes non négociables
 
 1. **Le LLM explique et propose ; le code vérifie ; le porteur confirme.** L'assistant n'a aucun droit d'écriture. Une action est une donnée structurée, validée par un schéma, choisie dans une **liste fermée**, puis exécutée par l'API existante avec la session et les droits du porteur, après un clic.

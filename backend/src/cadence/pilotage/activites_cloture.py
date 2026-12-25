@@ -8,6 +8,7 @@ aucune opération ne le déplace ni ne le supprime.
 import dataclasses
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -56,6 +57,7 @@ from cadence.persistance.modeles import (
 )
 from cadence.persistance.modeles import Retour as LigneRetour
 from cadence.pilotage.activites import ActivitesPersistance, DonneeIntrouvable
+from cadence.pilotage.commandes import arrete
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.rendu_livraison import dossier_livraison, rendre_guide, rendre_rapport
 from cadence.pilotage.types import (
@@ -283,6 +285,14 @@ class ActivitesCloture:
                 projet.etat = ETAT_PROJET[EtatCloture.RECETTE_FINALE]
                 await bd.flush()
                 await self._reprendre_brouillons(bd, ref, precedente)
+                if ref.demande is not None:  # sans effet si l'API l'a déjà écrite
+                    await self._evenement(
+                        bd,
+                        replace(ref, evenement_id=ref.demande.evenement_id),
+                        "humain.livraison.preparee",
+                        {},
+                        ref.demande.acteur,
+                    )
                 await self._evenement(
                     bd, ref, "cloture.ouverte", {"livraison": cloture.numero, "commit": tete}
                 )
@@ -315,7 +325,7 @@ class ActivitesCloture:
                 retours=tuple(self._masquer(r.titre) for r in traites),
             ),
             developpeurs=tuple(noms),
-            pause=projet.pause or projet.arret_urgence,
+            pause=arrete(projet),
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,

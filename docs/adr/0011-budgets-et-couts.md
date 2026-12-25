@@ -42,7 +42,7 @@ Chaque seuil a une clé stable : enveloppe, période (`total`, `AAAA-MM`, `gliss
 
 Les escalades Budget de projet sont **non suspensives** (`DemandeEscalade.suspensive=False`) : la suspension à 100 % découle des enveloppes, pas de l'escalade. À 80 %, rien n'est bloqué ; après un relèvement, les lancements reprennent sans attendre la réponse. Le signal `escalader` sans précision garde le comportement de la session 07 (catégorie Budget suspensive).
 
-Options proposées (§ 4.4) : relever la limite ; attendre la période suivante (mois civil) ou que la fenêtre glissante libère du quota ; basculer sur un autre accès qui a encore du budget ; ne rien changer.
+Options proposées (§ 4.4) : relever la limite, exécutée depuis l'escalade ([ADR 0026](0026-limites-et-archivage.md)) ; attendre la période suivante (mois civil) ou que la fenêtre glissante libère du quota ; basculer sur un autre accès qui a encore du budget ; ne rien changer.
 
 ### 5. Plafond d'une passe
 

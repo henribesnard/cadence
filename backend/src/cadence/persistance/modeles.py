@@ -202,6 +202,12 @@ class Projet(Base):
     niveau_inferieur_accepte_par: Mapped[str | None] = mapped_column(
         String(200), comment="Auteur de cette décision."
     )
+    archive_le: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        comment="Projet archivé : ni passe, ni notification, ni écriture sur GitHub ; nul "
+        "s'il ne l'est pas ou s'il a été restauré. ADR 0026.",
+    )
+    archive_par: Mapped[str | None] = mapped_column(String(200), comment="Auteur de l'archivage.")
 
 
 class Specification(Base):

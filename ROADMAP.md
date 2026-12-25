@@ -102,7 +102,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | 🔵 En cours (étape A, maquette) | |
+| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | 🔵 En cours (maquette à valider par le porteur) | #48 |
 
 ## Jalons humains
 
@@ -500,15 +500,17 @@ Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-25 et 20 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-28 et 20 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
 
 ### Correction transverse — recette sur le poste, lot 2
 
-🔵 En cours. [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
+✅ Fusionnée (#47), recette n° 1 VALIDÉE AVEC RÉSERVES. [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-25 12:21 (UTC) | Développement | Claude Code / CLOUD | branche `session/correction-recette-poste-lot2`, départ `eee5902` | en cours | | |
+| 1 | 2026-12-25 12:21 → 14:32 (UTC) | Développement | Claude Code / CLOUD | #47, `eee5902` → `6910451` | terminée, en recette | Tous les défauts du lot corrigés, aucun reporté : RP-2, RP-10, RP-12, RP-20, RP-23, RP-24, RQ-1, RQ-4, RQ-5, RL-2, RL-4, RL-6, RL-10 à RL-13. Rejeu et reprise réelle réussis depuis le code antérieur à #45 et depuis `main`. CI 8/8, 2 444 essais. Non vérifié : effet des consignes RP-20 sur un vrai modèle (clé refusée). | `rapports/correction-recette-poste-lot2.md` (branche de la PR) |
+| 1 | 2026-12-25 14:34 → 15:13 (UTC) | Recette n° 1 | Claude Code / CLOUD | #47 (`6910451`), `4cd2283` | VALIDÉE AVEC RÉSERVES | Dix points bloquants tenus, toutes les suites rejouées sans échec, reprise réelle réussie depuis le code antérieur à #45. Majeure, non bloquante, à traiter en tête du lot 3 : R1, une réponse envoyée worker arrêté est perdue si Temporal redémarre avant son retour (la question reste ouverte). Mineures : R2, plan différentiel, question fermée par « Je modifie la PR » ; R3, montant au-delà de cent fois refusé sans l'annoncer ; R4, procédure du poste sans sauvegarde ; R5, boutons actifs sur un projet archivé. Non vérifié : RP-20 avec un vrai modèle | [rapport](rapports/correction-recette-poste-lot2.recette.md) |
+| — | 2026-12-25 15:53 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #47 → 8a0d982 (squash) | fusionnée | S-32 peut partir ; l'étape B de S-33 n'attend plus que la validation de sa maquette. **Au porteur** : mettre le poste à jour une seule fois (#45, #46 et ce lot), selon la procédure du rapport de recette, sauvegarde comprise. Suites : R1 à R5 au lot 3 | [rapport](rapports/correction-recette-poste-lot2.recette.md) |
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
@@ -570,4 +572,4 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-25 13:33 | Développement, étape A (maquette) | Claude Code / CLOUD | | en cours | Maquette seule, sans attendre le lot 2 (décision du porteur du 2026-12-25). L'étape B attend le lot 2 et la validation du porteur. | |
+| 1 | 2026-12-25 13:33 → 14:12 | Développement, étape A (maquette) | Claude Code / CLOUD | #48 (brouillon) | terminée (étape A) | Maquette de la bulle et du panneau, onze états, données fictives, absente de la version branchée sur l'API. CI 8/8. **Au porteur** : valider la maquette et trancher trois questions (place, nom, conservation). L'étape B attend cette validation et la fusion du lot 2. | `rapports/33-dialogue-cadence.md` (branche de la PR) |

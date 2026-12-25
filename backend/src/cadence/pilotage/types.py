@@ -27,6 +27,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
 )
 from cadence.domaine.etats.modele import Session as SessionDomaine
+from cadence.domaine.limites import Relevement
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
@@ -217,6 +218,8 @@ class ReponseEscalade:
     choix: str | None = None
     commentaire: str | None = None
     auteur: str = ACTEUR_PORTEUR
+    relevement: Relevement | None = None
+    """Nouvelle limite confirmée par le porteur (RP-23), contrôlée par l'API."""
 
 
 @dataclass(frozen=True)
@@ -481,6 +484,18 @@ class DemandePrompt:
     recette_finale: ConsigneRecetteFinale | None = None
     fichiers_autorises: tuple[str, ...] = ()
     """Fichiers ajoutés au périmètre de la session par le porteur (DP-12)."""
+    projet_id: uuid.UUID | None = None
+    """Pour lire les sessions du plan encore à faire (RP-20) ; absent des demandes anciennes."""
+
+
+@dataclass(frozen=True)
+class SessionSuivante:
+    """Session du plan encore à faire, dite aux agents (RP-20)."""
+
+    numero: str
+    nom: str
+    zones: tuple[str, ...] = ()
+    fichier: str | None = None
 
 
 @dataclass(frozen=True)
@@ -503,6 +518,8 @@ class IssuePasse:
     motif: str | None = None
     controles: BilanControles | None = None
     """Contrôles après passe (développement, correction, mise à jour ; `spec` § 3.5)."""
+    arretee: bool = False
+    """Arrêtée par l'archivage du projet (RP-2) : ni échec de l'agent, ni question à poser."""
 
 
 @dataclass(frozen=True)
@@ -594,6 +611,19 @@ class VueSession:
 
 
 @dataclass(frozen=True)
+class AttenteEnCours:
+    """Rien ne peut avancer (RP-24) : ce qui a été dit au porteur, et depuis quand."""
+
+    attente_id: uuid.UUID
+    depuis: datetime
+    sessions: tuple[dict[str, Any], ...] = ()
+    """Tel que journalisé dans `projet.en_attente`."""
+    reprise: datetime | None = None
+    annoncee: bool = False
+    """Le porteur a été prévenu : une seule fois par attente."""
+
+
+@dataclass(frozen=True)
 class EtatProjet:
     """Ce qu'une exécution de `ProjetWorkflow` transmet à la suivante (ADR 0025).
 
@@ -626,6 +656,7 @@ class EtatProjet:
     dernier_refus: str | None = None
     demandes_transmises: tuple[uuid.UUID, ...] = ()
     enfants_clos: tuple[str, ...] = ()
+    attente: AttenteEnCours | None = None
 
 
 @dataclass(frozen=True)
@@ -793,6 +824,8 @@ class EcritureDecision:
     auteur: str
     horodatage: datetime
     fichier: FichierDecision
+    relevement: Relevement | None = None
+    """Limite à relever dans la même transaction (RP-23)."""
 
 
 @dataclass(frozen=True)
@@ -860,6 +893,14 @@ class CommandesPorteur:
 
 
 @dataclass(frozen=True)
+class BilanArret:
+    passes: int = 0
+    """Passes arrêtées par l'archivage."""
+    restaure: bool = False
+    """Le projet n'est plus archivé : l'arrêt n'a plus d'objet."""
+
+
+@dataclass(frozen=True)
 class RefProjet:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
@@ -870,6 +911,34 @@ class VeilleReglages:
     projet_id: uuid.UUID
     empreinte: str
     """Réglages au dernier choix de modèle (`ChoixModele.empreinte_reglages`)."""
+
+
+@dataclass(frozen=True)
+class AttenteAcces:
+    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
+
+    acces: str | None
+    """`None` : limite du projet entier."""
+    motif: str
+    texte: str
+    """Phrase montrée au porteur, heure de reprise comprise."""
+    reprise: datetime | None = None
+    porteur: bool = False
+    """Rien ne se libère seul : le porteur doit relever une limite."""
+
+
+@dataclass(frozen=True)
+class AttentePrevue:
+    """Pourquoi la prochaine passe d'une session ne peut pas partir (RP-24)."""
+
+    type_passe: TypePasse
+    attente: AttenteAcces
+    precision: str = ""
+    """Modèles écartés pour une autre raison que la limite : exclus, ou qui ont développé."""
+
+    @property
+    def raison(self) -> str:
+        return " ".join(t for t in (self.precision, self.attente.texte) if t)
 
 
 @dataclass(frozen=True)
@@ -897,6 +966,11 @@ class EtatBudget:
     historiques d'avant la correction n° 1 de la session 30)."""
     commandes: CommandesPorteur | None = None
     """Absentes des historiques antérieurs : le tour se rejoue alors sans elles."""
+    attentes: dict[str, AttentePrevue] = field(default_factory=dict)
+    """Sessions dont tous les modèles possibles sont arrêtés (RP-24) ; vide dans les historiques
+    antérieurs : le tour se rejoue alors sans rien annoncer."""
+    sans_objet: tuple[uuid.UUID, ...] = ()
+    """Escalades Budget encore ouvertes dont la limite n'est plus atteinte (RP-23)."""
 
 
 @dataclass(frozen=True)
@@ -912,6 +986,22 @@ class AnnonceJalons:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
     sessions: tuple[str, ...]
+    maintenant: datetime
+    fuseau: str
+
+
+@dataclass(frozen=True)
+class AnnonceAttente:
+    """Entrée de `annoncer_attente` : rien n'avance depuis un moment (RP-24)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    attente_id: uuid.UUID
+    """Une seule annonce par attente, même si l'activité est rejouée."""
+    raisons: tuple[str, ...]
+    """Une par session, prête à lire."""
+    depuis: datetime
+    reprise: datetime | None
     maintenant: datetime
     fuseau: str
 
@@ -1139,6 +1229,12 @@ class LectureApprobation:
 
 
 @dataclass(frozen=True)
+class DemandeLivraison:
+    evenement_id: uuid.UUID
+    acteur: str
+
+
+@dataclass(frozen=True)
 class EntreeCloture:
     """Démarrage de `ClotureWorkflow` : fin de `ProjetWorkflow`, ou API pour un projet terminé
     avant la session 29."""
@@ -1149,6 +1245,8 @@ class EntreeCloture:
     adaptateur: str
     """Source des agents, sans valeur par défaut (voir `EntreeProjet.adaptateur`)."""
     reglages: Reglages = field(default_factory=Reglages)
+    demande: DemandeLivraison | None = None
+    """Demande du porteur, écrite au journal par le workflow si l'API n'a pas pu (RL-12)."""
 
 
 @dataclass(frozen=True)
@@ -1161,6 +1259,8 @@ class RefCloture:
     depot: str
     evenement_id: uuid.UUID
     horodatage: datetime
+    demande: DemandeLivraison | None = None
+    """À l'ouverture seulement."""
 
 
 @dataclass(frozen=True)
@@ -1351,20 +1451,6 @@ class EcartModele:
 
 
 @dataclass(frozen=True)
-class AttenteAcces:
-    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
-
-    acces: str | None
-    """`None` : limite du projet entier."""
-    motif: str
-    texte: str
-    """Phrase montrée au porteur, heure de reprise comprise."""
-    reprise: datetime | None = None
-    porteur: bool = False
-    """Rien ne se libère seul : le porteur doit relever une limite."""
-
-
-@dataclass(frozen=True)
 class ChoixModele:
     """Résultat de la sélection, journalisé (`modele.choisi`) et affiché sur la fiche."""
 
@@ -1385,6 +1471,8 @@ class ChoixModele:
     """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
     projet_arrete: bool = False
     """Projet en pause ou en arrêt d'urgence, relu en base : aucune passe ne part."""
+    projet_archive: bool = False
+    """Projet archivé (RP-2) : la planification, que la pause n'arrête pas, s'arrête aussi."""
     empreinte_reglages: str = ""
     """Renseignée avec `attente` : de quoi voir en base qu'un réglage a changé."""
 
@@ -1412,6 +1500,8 @@ class EntreeEssaiAcces:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
     acces_id: uuid.UUID
+    modeles_arretes: tuple[str, ...] = ()
+    """Arrêtés par leur propre limite au moment de la demande : un autre est essayé (RQ-4)."""
 
 
 @dataclass(frozen=True)

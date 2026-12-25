@@ -176,6 +176,7 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   revision: "Plan à revoir",
   jalon: "Jalon à lever",
   acces: "Accès arrêtés",
+  attente: "Limite atteinte, rien n'avance",
   extreme: "Données extrêmes (200 sessions)",
   vide: "Projet vide",
   termine: "Livraison : plan exécuté",

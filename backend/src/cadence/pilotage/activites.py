@@ -36,7 +36,7 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
-from cadence.domaine.etats.modele import TYPES_PASSE_SESSION, Etat, TypePasse
+from cadence.domaine.etats.modele import ETATS_FINAUX, TYPES_PASSE_SESSION, Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, titre_pr_plan, verifier_lancement
@@ -90,6 +90,7 @@ from cadence.pilotage.types import (
     PublicationNonVerifies,
     RefBranche,
     SessionPlanifiee,
+    SessionSuivante,
     SuiviPasse,
 )
 from cadence.prompts.gabarits import (
@@ -104,6 +105,7 @@ from cadence.prompts.gabarits import (
     RisquePrompt,
     SessionLivreePrompt,
     SessionPrompt,
+    SessionSuivantePrompt,
     rendre,
 )
 
@@ -695,6 +697,7 @@ def rendre_ordre(
     demande: DemandePrompt,
     artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
     fichier_session: str | None = None,
+    suivantes: Sequence[SessionSuivante] = (),
 ) -> PromptRendu:
     """Prompt d'une passe, rendu depuis le gabarit de son type."""
     if demande.type_passe is TypePasse.PLANIFICATION:
@@ -728,6 +731,10 @@ def rendre_ordre(
         ),
         zones=demande.zones,
         fichiers_autorises=demande.fichiers_autorises,
+        sessions_suivantes=tuple(
+            SessionSuivantePrompt(numero=s.numero, nom=s.nom, fichier=s.fichier, zones=s.zones)
+            for s in suivantes
+        ),
         duree_max_minutes=max(1, int(demande.duree_max.total_seconds() // 60)),
     )
     return rendre(GABARIT_PAR_TYPE[demande.type_passe], contexte)
@@ -801,7 +808,10 @@ class ActivitesAgent:
         artefact_junit: str = ARTEFACT_JUNIT_DEFAUT,
         depots: Callable[[str], Depot] | None = None,
         domaines_paquets: tuple[str, ...] = (),
+        fabrique: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
+        self.fabrique = fabrique
+        """Lecture des sessions du plan encore à faire (RP-20) ; `None` : non dites."""
         self.adaptateurs = dict(adaptateurs)
         self.domaines_paquets = domaines_paquets
         """Registres de paquets joignables par les passes de session (`spec` § 3.2, ADR 0009) :
@@ -828,19 +838,42 @@ class ActivitesAgent:
         gabarit, version) est gardé dans l'historique, un rejeu ne relit pas le gabarit.
         """
         fichier = None
+        suivantes: tuple[SessionSuivante, ...] = ()
         if (
             self.depots is not None
             and demande.type_passe in TYPES_PASSE_SESSION
             and not est_reparation(demande.session_numero)
         ):
-            fichier = fichier_de_session(
-                await self.depots(demande.depot).lister_dossier_main("sessions"),
-                demande.session_numero,
+            chemins = await self.depots(demande.depot).lister_dossier_main("sessions")
+            fichier = fichier_de_session(chemins, demande.session_numero)
+            suivantes = tuple(
+                replace(s, fichier=fichier_de_session(chemins, s.numero))
+                for s in await self._sessions_suivantes(demande)
             )
         demande = replace(
             demande, domaines_reseau=self._domaines(demande.type_passe, demande.domaines_reseau)
         )
-        return rendre_ordre(demande, self.artefact_junit, fichier)
+        return rendre_ordre(demande, self.artefact_junit, fichier, suivantes)
+
+    async def _sessions_suivantes(self, demande: DemandePrompt) -> tuple[SessionSuivante, ...]:
+        """Autres sessions du plan ni fusionnées ni abandonnées, dans l'ordre du plan."""
+        if self.fabrique is None or demande.projet_id is None:
+            return ()
+        async with self.fabrique() as bd:
+            lues = await bd.scalars(
+                select(Session)
+                .where(
+                    Session.projet_id == demande.projet_id,
+                    Session.numero != demande.session_numero,
+                    Session.etat.not_in([e.value for e in ETATS_FINAUX]),
+                )
+                .order_by(Session.numero)
+            )
+            return tuple(
+                SessionSuivante(s.numero, s.nom, tuple(s.fichiers_declares))
+                for s in lues
+                if not est_reparation(s.numero)
+            )
 
     def _domaines(self, type_passe: TypePasse, domaines: tuple[str, ...]) -> tuple[str, ...]:
         if type_passe is TypePasse.PLANIFICATION:

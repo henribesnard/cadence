@@ -146,7 +146,7 @@ async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
     assert journal.count("budget.seuil_franchi") == 2
     assert "budget.lancements_refuses" in journal
     assert escalades[1].options == [
-        "Relever la limite dans Réglages (0,20\u00a0€ aujourd'hui)",
+        "Relever la limite (0,20\u00a0€ aujourd'hui)",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     ]
     # Les escalades Budget ne suspendent pas le projet : la limite relevée suffit.
@@ -495,3 +495,20 @@ async def test_quota_epuise_signale_par_la_cli_bloque_l_acces_jusqu_a_la_reprise
     )
     assert len(apres) > len(pendant)
     assert "budget.seuil_retabli" in types
+
+
+async def test_pas_d_alerte_quand_il_ne_reste_rien_a_lancer(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RL-11 : la dernière recette atteint le plafond pendant que la fusion attend encore la CI.
+    Rien ne reste à lancer : aucune question, donc ni annulation ni courriel inutile."""
+    projet_id, organisation = await creer_projet(fabrique, DEUX_SESSIONS[:1])
+    await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D("0.20"))
+    banc = Banc(env.client, fabrique, grille=GRILLE_GRATUITE)
+    banc.depot.lenteur_ci = 8
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await escalades_budget(fabrique, projet_id) == []
+    assert "budget.seuil_franchi" not in await types_journal(fabrique, projet_id)

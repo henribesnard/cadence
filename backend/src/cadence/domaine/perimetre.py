@@ -84,6 +84,14 @@ _OBJET_DE_CADENCE = re.compile(
 _NE_PAS_AUTORISER = re.compile(r"\W*(?:non\W+)?ne\s+pas\s+autoriser\s*(?:[:.,;(]|$)", re.IGNORECASE)
 
 
+_RESTE_BLOQUEE = re.compile(
+    r"\W*(?:non\W+)?(?:(?:laisser|garder|maintenir)\s+(?:(?:la|cette)\s+)?(?:session|passe)"
+    r"(?:\s+\d\w*)?\s+bloquée\b|ne\s+pas\s+autoriser\b.*\breste\s+bloquée\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+"""Option d'agent qui ne fait que laisser la session bloquée, dite autrement (RL-6)."""
+
+
 def dans_zone(chemin: str, zone: str) -> bool:
     """Le chemin appartient à la zone déclarée (`docs/FORMAT-PLAN.md`).
 
@@ -227,6 +235,8 @@ class OptionsAgent:
     """Options praticables qui ne tiennent plus dans les quatre lettres."""
     remplacees: tuple[str, ...] = ()
     """Options qui disent autoriser ou refuser ce que seule l'option de Cadence exécute."""
+    reunies: tuple[str, ...] = ()
+    """Autres façons de dire « Laisser la session bloquée », réunies en une seule option."""
 
 
 @dataclass(frozen=True)
@@ -235,6 +245,25 @@ class QuestionElargie:
     recommandation: str | None
     details: str
     a_autoriser: tuple[str, ...] = ()
+
+
+OPTION_FIN = f"{OPTION_LAISSER_BLOQUEE} : vous reprendrez plus tard, depuis sa fiche"
+
+
+def _reunir_blocage(options: Sequence[str]) -> OptionsAgent:
+    """Une seule option laisse la session bloquée, écrite de sorte que Cadence l'exécute : toute
+    autre formule la ferait reprendre (RL-6)."""
+    # « Ne pas autoriser : … reste bloquée » n'est réuni qu'à côté d'une autorisation : seule,
+    # elle peut répondre à une vraie question de l'agent.
+    bloquantes = tuple(
+        o for o in options if _RESTE_BLOQUEE.match(o) and not _NE_PAS_AUTORISER.match(o)
+    )
+    if not bloquantes or bloquantes == (OPTION_LAISSER_BLOQUEE,):
+        return OptionsAgent(tuple(options))
+    autres = tuple(o for o in options if o not in bloquantes)
+    if not autres:  # une escalade propose au moins deux options
+        return OptionsAgent(tuple(options))
+    return OptionsAgent((*autres, OPTION_FIN), reunies=bloquantes)
 
 
 def options_pour_le_porteur(
@@ -249,22 +278,23 @@ def options_pour_le_porteur(
         if (motif := motif_impraticable(o, zones, demande.autorisables)) is not None
     )
     if not demande.autorisables and not ecartees:
-        return OptionsAgent(tuple(options))
+        return _reunir_blocage(options)
     refusees = {o for o, _ in ecartees}
     tete = (option_autoriser(demande.autorisables),) if demande.autorisables else ()
-    fin = f"{OPTION_LAISSER_BLOQUEE} : vous reprendrez plus tard, depuis sa fiche"
     remplacees = {o for o in options if tete and promet_l_autorisation(o, demande.autorisables)}
     if remplacees:
         # « Ne pas autoriser : … », en réponse à la même question : c'est « laisser bloquée ».
         remplacees |= {o for o in options if _NE_PAS_AUTORISER.match(o)}
     remplacees -= refusees
-    praticables = tuple(o for o in options if o not in refusees | remplacees)
+    reunies = {o for o in options if _RESTE_BLOQUEE.match(o)} - refusees - remplacees
+    praticables = tuple(o for o in options if o not in refusees | remplacees | reunies)
     place = OPTIONS_MAX - 1 - len(tete)
     return OptionsAgent(
-        (*tete, *praticables[:place], fin),
+        (*tete, *praticables[:place], OPTION_FIN),
         ecartees,
         praticables[place:],
         tuple(o for o in options if o in remplacees),
+        tuple(o for o in options if o in reunies),
     )
 
 
@@ -284,7 +314,7 @@ def question_au_porteur(
     """
     demande = trier_demande(fichiers, zones) if zones else DemandeElargissement()
     proposees = (
-        options_pour_le_porteur(options, zones, demande) if zones else OptionsAgent(tuple(options))
+        options_pour_le_porteur(options, zones, demande) if zones else _reunir_blocage(options)
     )
     lignes: list[str] = []
     if demande.autorisables:
@@ -314,6 +344,9 @@ def question_au_porteur(
             "périmètre ; recopiez en précision la manière de faire qui vous convient :"
         )
         lignes += [f"- {option}" for option in proposees.remplacees]
+    if proposees.reunies:
+        lignes.append(f"Réunies dans « {OPTION_LAISSER_BLOQUEE} », de même effet :")
+        lignes += [f"- {option}" for option in proposees.reunies]
     if proposees.en_trop:
         lignes.append("Autres options de l'agent, à reprendre en réponse libre :")
         lignes += [f"- {option}" for option in proposees.en_trop]
@@ -341,6 +374,10 @@ def question_au_porteur(
         else "Votre réponse est transmise telle quelle à l'agent et la session reprend ; "
         "Cadence n'exécute lui-même aucune option de l'agent."
     )
+    if any(o.startswith(OPTION_LAISSER_BLOQUEE) for o in proposees.options):
+        lignes.append(
+            f"« {OPTION_LAISSER_BLOQUEE} » ne relance rien : vous la reprendrez depuis sa fiche."
+        )
     lignes.append(
         "Si vous corrigez vous-même un fichier sur `main`, poussez-le avant de répondre : la "
         "session reprend aussitôt, à partir de ce que `main` contient à ce moment-là."

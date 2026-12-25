@@ -208,12 +208,16 @@ def valider_reponse(etat: EtatEscalade, options: Sequence[str], reponse: Reponse
     return Reponse(choix, commentaire)
 
 
-def texte_decision(options: Sequence[str], reponse: Reponse) -> str:
-    """La décision en une phrase, telle qu'elle est consignée puis réinjectée."""
+def texte_decision(options: Sequence[str], reponse: Reponse, precision: str | None = None) -> str:
+    """La décision en une phrase, telle qu'elle est consignée puis réinjectée.
+
+    `precision` : ce que Cadence exécute avec l'option (une nouvelle limite, par exemple)."""
     parties = []
     if reponse.choix is not None:
         libelle = dict(options_lettrees(options))[reponse.choix]
         parties.append(f"Option {reponse.choix} : {libelle}")
+    if precision is not None:
+        parties.append(precision)
     if reponse.commentaire is not None:
         parties.append(reponse.commentaire)
     return " — ".join(parties)

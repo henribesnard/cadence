@@ -8,6 +8,7 @@ second facteur est enregistré, sans jamais le rendre.
 import uuid
 from datetime import date, datetime, time
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
@@ -98,6 +99,11 @@ class ProjetLu(Lecture):
     etat: EtatProjet
     pause: bool
     arret_urgence: bool
+    archive_le: datetime | None = Field(
+        default=None,
+        description="Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+    )
+    archive_par: str | None = None
     cree_le: datetime
     plan_execute: bool = Field(
         default=False,
@@ -149,6 +155,38 @@ class VerificationProtection(BaseModel):
     demarree: bool = Field(description="`false` si une vérification est déjà en cours.")
 
 
+class ActionAttente(StrEnum):
+    """Ce que le porteur peut faire pour que le projet avance (RP-24)."""
+
+    RELEVER_LIMITE = "RELEVER_LIMITE"
+    REPONDRE = "REPONDRE"
+    LEVER_JALON = "LEVER_JALON"
+    REPRENDRE_SESSION = "REPRENDRE_SESSION"
+
+
+class SessionEnAttente(BaseModel):
+    numero: str
+    nom: str
+    type_passe: str | None = Field(description="Passe retenue ; `null` : pas encore choisie.")
+    raison: str
+
+
+class AttenteProjet(BaseModel):
+    """Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24)."""
+
+    etape: Literal["SESSIONS", "PLANIFICATION", "VERIFICATION_FINALE"]
+    depuis: datetime | None
+    raison: str = Field(description="Prêt à afficher.")
+    sessions: list[SessionEnAttente] = Field(default_factory=list)
+    reprise: datetime | None = Field(
+        default=None, description="Reprise automatique prévue ; `null` : aucune heure connue."
+    )
+    action: ActionAttente
+    escalade_id: uuid.UUID | None = Field(
+        default=None, description="Escalade où agir ; `null` : dans Réglages ou sur la fiche."
+    )
+
+
 class ProjetDetail(ProjetLu):
     protection: ProtectionLue | None = Field(
         default=None,
@@ -159,6 +197,11 @@ class ProjetDetail(ProjetLu):
         default=None,
         description="Niveau de modèle inférieur accepté pour tout le projet, en réponse à "
         "l'escalade « Aucun modèle disponible » ; `null` si jamais accepté ou révoqué.",
+    )
+    attente: AttenteProjet | None = Field(
+        default=None,
+        description="Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou "
+        "il est en pause.",
     )
     sessions_par_etat: dict[str, int]
     escalades_ouvertes: int
@@ -892,6 +935,20 @@ class NotificationsProjet(BaseModel):
     heure_recapitulatif: time
 
 
+class LimiteLue(BaseModel):
+    """La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23)."""
+
+    option: str = Field(description="Lettre de l'option qui demande la nouvelle valeur.")
+    libelle: str
+    actuelle: Decimal
+    consomme: Decimal
+    minimum: Decimal = Field(description="La nouvelle valeur doit le dépasser.")
+    proposee: Decimal | None = Field(description="`null` : rien à relever, voir `empechement`.")
+    unite: str
+    seuil: bool = Field(description="Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.")
+    empechement: str | None
+
+
 class EscaladeLue(Lecture):
     id: uuid.UUID
     projet_id: uuid.UUID
@@ -911,11 +968,20 @@ class EscaladeLue(Lecture):
     decision_fichier: str | None = None
     """Fichier de décision consigné dans le dépôt (`decisions/…`, RG-11), une fois répondue."""
     notification: NotificationEscaladeLue | None = None
+    limite: LimiteLue | None = None
+    """Limite à relever en répondant, tant que l'escalade est ouverte."""
 
 
 class ReponseEscaladeEntree(BaseModel):
     choix: Annotated[str | None, Field(max_length=100)] = None
     commentaire: Annotated[str | None, Field(max_length=5000)] = None
+    nouvelle_limite: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None = (
+        Field(default=None, description="Avec l'option « Relever… » seulement.")
+    )
+    limite_vue: Decimal | None = Field(
+        default=None,
+        description="Limite affichée au porteur : refusée si elle a changé depuis.",
+    )
 
 
 class DecisionLue(BaseModel):

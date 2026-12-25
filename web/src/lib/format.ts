@@ -122,6 +122,17 @@ export function formaterQuantite(valeur: number, unite: string): string {
   return formaterConsommationCourte(valeur, unite);
 }
 
+const millions = new Intl.NumberFormat("fr-FR", {
+  notation: "compact",
+  compactDisplay: "long",
+  maximumFractionDigits: 2,
+});
+
+/** Grand nombre en toutes lettres : « 60 millions » ; `null` sous le million. */
+export function formaterEnLettres(n: number): string | null {
+  return Math.abs(n) < 1_000_000 ? null : normaliser(millions.format(n));
+}
+
 /** Durée lisible : « 45 s », « 12 min », « 1 h 12 », « 2 j 3 h ». */
 export function formaterDuree(millisecondes: number): string {
   const secondes = Math.max(0, Math.round(millisecondes / 1000));
@@ -181,6 +192,8 @@ export const LIBELLES_VERDICT: Record<ValeurVerdict, string> = {
   REFUSEE: "Recette refusée",
 };
 
+/** Les mêmes que dans les courriels : `cadence.domaine.escalades.REGLES` (RP-12, essai du
+ * service `test_libelles_des_categories`). */
 export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
   DECISION_PRODUIT: "Décision produit",
   SECRET_ACCES: "Secret ou accès",
@@ -189,7 +202,8 @@ export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
   PLAFOND_PASSES: "Plafond de passes",
   BUDGET: "Budget",
   SECURITE: "Sécurité",
-  CHOIX_TECHNIQUE: "Choix technique",
+  CHOIX_TECHNIQUE: "Choix technique structurant",
+  TECHNIQUE: "Incident technique",
   LIVRAISON: "Livraison",
 };
 

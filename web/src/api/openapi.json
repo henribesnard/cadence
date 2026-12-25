@@ -407,6 +407,17 @@
         "title": "AccesModification",
         "type": "object"
       },
+      "ActionAttente": {
+        "description": "Ce que le porteur peut faire pour que le projet avance (RP-24).",
+        "enum": [
+          "RELEVER_LIMITE",
+          "REPONDRE",
+          "LEVER_JALON",
+          "REPRENDRE_SESSION"
+        ],
+        "title": "ActionAttente",
+        "type": "string"
+      },
       "ActionTransmise": {
         "properties": {
           "moteur_joignable": {
@@ -562,6 +573,81 @@
           "reprise"
         ],
         "title": "AttentePlan",
+        "type": "object"
+      },
+      "AttenteProjet": {
+        "description": "Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24).",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionAttente"
+          },
+          "depuis": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depuis"
+          },
+          "escalade_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Escalade où agir ; `null` : dans Réglages ou sur la fiche.",
+            "title": "Escalade Id"
+          },
+          "etape": {
+            "enum": [
+              "SESSIONS",
+              "PLANIFICATION",
+              "VERIFICATION_FINALE"
+            ],
+            "title": "Etape",
+            "type": "string"
+          },
+          "raison": {
+            "description": "Prêt à afficher.",
+            "title": "Raison",
+            "type": "string"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reprise automatique prévue ; `null` : aucune heure connue.",
+            "title": "Reprise"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionEnAttente"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "etape",
+          "depuis",
+          "raison",
+          "action"
+        ],
+        "title": "AttenteProjet",
         "type": "object"
       },
       "AuditLu": {
@@ -1349,6 +1435,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "limite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimiteLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "notification": {
             "anyOf": [
@@ -2234,6 +2330,78 @@
           "unite_rapportee"
         ],
         "title": "JaugeLue",
+        "type": "object"
+      },
+      "LimiteLue": {
+        "description": "La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).",
+        "properties": {
+          "actuelle": {
+            "title": "Actuelle",
+            "type": "string"
+          },
+          "consomme": {
+            "title": "Consomme",
+            "type": "string"
+          },
+          "empechement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empechement"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "minimum": {
+            "description": "La nouvelle valeur doit le dépasser.",
+            "title": "Minimum",
+            "type": "string"
+          },
+          "option": {
+            "description": "Lettre de l'option qui demande la nouvelle valeur.",
+            "title": "Option",
+            "type": "string"
+          },
+          "proposee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : rien à relever, voir `empechement`.",
+            "title": "Proposee"
+          },
+          "seuil": {
+            "description": "Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.",
+            "title": "Seuil",
+            "type": "boolean"
+          },
+          "unite": {
+            "title": "Unite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option",
+          "libelle",
+          "actuelle",
+          "consomme",
+          "minimum",
+          "proposee",
+          "unite",
+          "seuil",
+          "empechement"
+        ],
+        "title": "LimiteLue",
         "type": "object"
       },
       "LivraisonLue": {
@@ -3628,9 +3796,44 @@
       },
       "ProjetDetail": {
         "properties": {
+          "archive_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+            "title": "Archive Le"
+          },
+          "archive_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Par"
+          },
           "arret_urgence": {
             "title": "Arret Urgence",
             "type": "boolean"
+          },
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteProjet"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou il est en pause."
           },
           "cloture_etat": {
             "anyOf": [
@@ -3785,6 +3988,30 @@
       },
       "ProjetLu": {
         "properties": {
+          "archive_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+            "title": "Archive Le"
+          },
+          "archive_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Par"
+          },
           "arret_urgence": {
             "title": "Arret Urgence",
             "type": "boolean"
@@ -4468,6 +4695,37 @@
               }
             ],
             "title": "Commentaire"
+          },
+          "limite_vue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limite affichée au porteur : refusée si elle a changé depuis.",
+            "title": "Limite Vue"
+          },
+          "nouvelle_limite": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Avec l'option « Relever… » seulement.",
+            "title": "Nouvelle Limite"
           }
         },
         "title": "ReponseEscaladeEntree",
@@ -4845,6 +5103,42 @@
           "passes"
         ],
         "title": "SessionDetail",
+        "type": "object"
+      },
+      "SessionEnAttente": {
+        "properties": {
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "string"
+          },
+          "raison": {
+            "title": "Raison",
+            "type": "string"
+          },
+          "type_passe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passe retenue ; `null` : pas encore choisie.",
+            "title": "Type Passe"
+          }
+        },
+        "required": [
+          "numero",
+          "nom",
+          "type_passe",
+          "raison"
+        ],
+        "title": "SessionEnAttente",
         "type": "object"
       },
       "SessionLivreeLue": {
@@ -6114,6 +6408,7 @@
     },
     "/projets": {
       "get": {
+        "description": "Projets archivés compris (`archive_le`) : l'interface les range à part.",
         "operationId": "lister_projets_get",
         "responses": {
           "200": {
@@ -6602,7 +6897,7 @@
         ]
       },
       "post": {
-        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un\naccès arrêté : ce serait un appel au-delà du seuil réglé.",
+        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle\narrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.",
         "operationId": "essayer_acces_projets__projet_id__acces__acces_id__essai_post",
         "parameters": [
           {
@@ -6651,6 +6946,50 @@
         "summary": "Tester un abonnement par un appel minimal de sa CLI officielle",
         "tags": [
           "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/archivage": {
+      "post": {
+        "description": "Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y\ndémarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026).",
+        "operationId": "archiver_projets__projet_id__archivage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archiver le projet (réversible, sans rien effacer)",
+        "tags": [
+          "projets"
         ]
       }
     },
@@ -8100,6 +8439,50 @@
           }
         },
         "summary": "Reprendre le projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/restauration": {
+      "post": {
+        "description": "Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause\nposée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt.",
+        "operationId": "restaurer_projets__projet_id__restauration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restaurer un projet archivé",
         "tags": [
           "projets"
         ]

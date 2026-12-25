@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import dataclasses
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -51,6 +52,7 @@ with workflow.unsafe.imports_passed_through():
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
         PATCH_VEILLE,
+        Annonce,
         attendre,
         delai,
     )
@@ -264,7 +266,9 @@ class ClotureWorkflow:
 
     async def _derouler(self) -> EtatCloture:
         ouverte: ClotureOuverte = await self._activite(
-            "ouvrir_cloture", self._ref(), ClotureOuverte
+            "ouvrir_cloture",
+            replace(self._ref(), demande=self._entree.demande),
+            ClotureOuverte,
         )
         self._ouverte = ouverte
         if self._arret is None:
@@ -303,6 +307,9 @@ class ClotureWorkflow:
                     break
                 passe += 1
                 issue = await self._passe(ouverte, choix, passe)
+                if issue.arretee:
+                    self._arret = True  # projet archivé : la suivante attend la restauration
+                    continue
                 bilan = self._interpreter(issue, choix.modele, independante)
                 if bilan.motif_absence is None:
                     return bilan
@@ -343,6 +350,8 @@ class ClotureWorkflow:
         """Modèle de la vérification finale. Tous sur un accès arrêté : attend la reprise,
         dite à l'écran Livraison, sans passe ni question (RG-07). Rend la main sans modèle
         utilisable si rien ne se libère seul : le porteur décide."""
+        entree = self._entree
+        annonce: Annonce | None = None
         while True:
             await self._attendre_la_reprise()
             choix, independante = await self._choisir_modele(ouverte)
@@ -366,11 +375,19 @@ class ClotureWorkflow:
                     message=f"La vérification finale attend. {attente.texte}",
                     reprise=attente.reprise,
                 )
+            if annonce is None:
+                annonce = Annonce(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    entree.reglages.fuseau,
+                    "Vérification finale du produit",
+                )
             veille = self._veille_reglages()
             await attendre(
                 lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
                 veille,
                 delai(attente, workflow.now(), veille is not None),
+                annonce.pendant(attente, self._veilles, self._nouvel_id),
             )
 
     async def _attendre_la_reprise(self) -> None:

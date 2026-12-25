@@ -1,7 +1,9 @@
 """Règles des escalades (`spec` § 2.6) : catégories, relances, réponses, décisions."""
 
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -231,3 +233,12 @@ def test_prochain_recapitulatif_suit_le_changement_d_heure() -> None:
 )
 def test_laisser_bloquee_lue_dans_la_seule_option(decision: str, attendu: bool) -> None:
     assert laisser_bloquee(decision) is attendu
+
+
+def test_libelles_des_categories() -> None:
+    """RP-12 : le courriel et l'interface nomment chaque catégorie de la même façon."""
+    source = (Path(__file__).parents[4] / "web/src/lib/format.ts").read_text(encoding="utf-8")
+    bloc = source.split("LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {")[1]
+    ecran = dict(re.findall(r'(\w+): "([^"]+)"', bloc.split("};")[0]))
+    ecran["SECRET_OU_ACCES"] = ecran.pop("SECRET_ACCES")
+    assert ecran == {c.value: r.libelle for c, r in REGLES.items()}

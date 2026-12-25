@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { CarteAttente } from "@/composants/metier/attente";
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { ResumeAcces } from "@/composants/metier/consommation";
 import { CarteJalon, MessageLevee } from "@/composants/metier/jalons";
@@ -38,6 +39,7 @@ import {
 import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { eurosUtiles } from "@/lib/acces";
+import { aSaCarte, pourquoiAucunePasse } from "@/lib/attente";
 import { jalonsALever, type JalonALever } from "@/lib/jalons";
 import { cn } from "@/lib/utils";
 import { promesseNotifications } from "@/lib/notifications";
@@ -182,6 +184,8 @@ export function EcranVueEnsemble() {
 
       {p.plan_execute ? <CarteLivraison projet={p} /> : null}
 
+      {p.attente && !aSaCarte(p.attente) ? <CarteAttente attente={p.attente} /> : null}
+
       <MessageLevee levee={levee} />
       {jalons.isError ? (
         <p role="alert" className="text-sm text-etat-critique-texte">
@@ -275,7 +279,9 @@ export function EcranVueEnsemble() {
                     ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
                     : p.marche === "EN_PAUSE"
                       ? "Le projet est en pause : reprenez-le pour relancer les agents."
-                      : "Les prochaines passes démarreront dès qu'une session sera prête."
+                      : p.attente
+                        ? pourquoiAucunePasse(p.attente)
+                        : "Les prochaines passes démarreront dès qu'une session sera prête."
                 }
               />
             ) : (

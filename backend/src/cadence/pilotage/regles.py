@@ -91,6 +91,11 @@ def id_protection(projet_id: uuid.UUID) -> str:
     return f"protection-{projet_id}"
 
 
+def id_archivage(projet_id: uuid.UUID) -> str:
+    """Arrêt du travail d'un projet archivé (RP-2) : un à la fois."""
+    return f"archivage-{projet_id}"
+
+
 def id_acces_depot(depot: str) -> str:
     """Contrôle de l'accès des deux Apps à un dépôt, avant la création du projet."""
     return f"acces-depot-{depot.lower()}"

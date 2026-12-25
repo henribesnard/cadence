@@ -2,6 +2,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { etatDialogue } from "@/donnees/dialogue-fictif";
+import { BandeauArchive } from "@/composants/metier/archivage";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { TooltipProvider } from "@/composants/ui/tooltip";
 import { MODE_API } from "@/donnees/mode";
@@ -48,7 +49,8 @@ function ContenuBranche() {
   const chemin = useRouterState({ select: (s) => s.location.pathname });
   const { projetId, choisirProjet } = useProjetCourant();
   const connu = projets?.some((p) => p.id === projetId) ?? false;
-  const premier = projets?.[0]?.id;
+  // Un projet archivé n'est ouvert que s'il est choisi, ou s'il n'y en a pas d'autre.
+  const premier = (projets?.find((p) => !p.archive_le) ?? projets?.[0])?.id;
 
   const aucun = projets?.length === 0;
 
@@ -121,6 +123,7 @@ export function Coquille() {
           <BarreLaterale replie={replie} onBasculer={basculer} />
           <div className="flex min-w-0 flex-1 flex-col">
             <BarreSuperieure />
+            <BandeauArchive />
             <RetourMarche />
             {MODE_API ? <AnnonceFinDeSession /> : null}
             <main
