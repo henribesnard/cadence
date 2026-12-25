@@ -84,7 +84,7 @@ Lot 1 d'abord, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un d
 
 ## Évolutions proposées par le porteur (2026-12-25)
 
-À cadrer en sessions propres, hors du lot 2, après accord du porteur.
+Cadrées le 2026-12-25 avec l'accord du porteur, à lancer après le lot 2 : [S-32](32-veille-modeles.md) et [S-33](33-dialogue-cadence.md).
 
 - **Dialogue avec Cadence.** Une bulle de conversation dans l'interface pour demander où en est le projet, pourquoi il attend, et demander une action. Proposition : l'assistant répond à partir des données réelles du projet et prépare l'action ; le porteur la confirme par un bouton ; elle passe par l'API existante et le journal. Il ne décide ni ne fusionne rien (principe : le LLM propose, le code décide), ne voit aucun secret et a son propre plafond de dépense.
 - **Veille des modèles.** Vérification périodique des listes officielles des fournisseurs : nouveaux modèles, modèles annoncés obsolètes, changements de tarif. Le porteur est prévenu et ajoute d'un clic. Un modèle nouveau reste au niveau 1 jusqu'à son évaluation (`spec` § 4, sélection automatique). Pour un abonnement, vérifier que la CLI officielle propose bien le modèle.

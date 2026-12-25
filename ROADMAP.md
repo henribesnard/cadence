@@ -101,6 +101,8 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
+| 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -491,6 +493,10 @@ Numérotation : `1 — Développement`, `1 — Recette n° 1`, `2 — Correction
 ### Modification du plan — S-30, S-31 et correction « essai de livraison » (2026-12-23)
 
 Demande du porteur : corriger dès que possible tous les défauts identifiés, puis faire recetter Cadence de bout en bout sur son poste, sur un projet plus complexe, par GitHub Copilot dans VS Code (tous les écrans, réponses aux escalades, rapport commité). Corrections réparties en deux sessions parallèles : [`sessions/correction-essai-livraison.md`](sessions/correction-essai-livraison.md) (DP-1, DP-3 à DP-9, DP-11, DP-12, réserves de S-29 et de #42) et S-30 (DP-2, DP-10, exigences sur les quotas).
+
+### Modification du plan — S-32 et S-33 (2026-12-25)
+
+Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28.
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
