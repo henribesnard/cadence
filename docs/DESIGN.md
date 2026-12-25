@@ -56,7 +56,9 @@ Une seule source : `situationProjet` (`web/src/lib/livraison.ts`). Un plan exéc
 | --- | --- |
 | Arrêt d'urgence | Arrêté |
 | Pause | En pause |
+| Projet archivé | Archivé |
 | Sessions à mener | En cours |
+| Sessions à mener, rien ne peut avancer | En attente |
 | Plan exécuté, livraison pas commencée | Plan exécuté |
 | Recette finale | En vérification finale |
 | Recette finale sans résultat, réponse attendue | Vérification finale interrompue |
@@ -66,7 +68,9 @@ Une seule source : `situationProjet` (`web/src/lib/livraison.ts`). Un plan exéc
 | Retours envoyés | Itération en préparation |
 | Livraison validée | Clôturé |
 
-Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé.
+Pause et arrêt restent affichés en priorité, sauf pour un projet clôturé ou archivé.
+
+Quand rien ne peut avancer, la Vue d'ensemble nomme la session, la raison, l'heure de reprise et **une** action ; « prochaines passes » ne s'affiche pas (RP-24).
 
 ## Textes d'agents et notifications
 

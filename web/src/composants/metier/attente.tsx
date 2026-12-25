@@ -3,11 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Hourglass, Play } from "lucide-react";
 
 import { TexteAgent } from "@/composants/metier/texte-agent";
-import { DateRelative } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
+import { maintenant } from "@/donnees/horloge";
 import type { AttenteProjet } from "@/donnees/types";
 import { titreAttente } from "@/lib/attente";
-import { formaterDateCourte, LIBELLES_TYPE_PASSE } from "@/lib/format";
+import { formaterDateCourte, formaterDuree, LIBELLES_TYPE_PASSE } from "@/lib/format";
 
 function Action({ attente }: { attente: AttenteProjet }) {
   if (attente.action === "RELEVER_LIMITE") {
@@ -92,7 +92,8 @@ export function CarteAttente({ attente }: { attente: AttenteProjet }) {
           ) : null}
           {attente.depuis ? (
             <span className="block text-xs text-muted-foreground">
-              En attente <DateRelative iso={attente.depuis} />
+              En attente depuis{" "}
+              {formaterDuree(maintenant().getTime() - new Date(attente.depuis).getTime())}
             </span>
           ) : null}
         </p>

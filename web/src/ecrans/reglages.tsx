@@ -588,7 +588,7 @@ function FormulaireReglages({
         titre="Réglages"
         description={`Réglages du projet ${projet.nom}. Les valeurs des clés ne sont jamais affichées.`}
         action={
-          <Button type="submit" disabled={enregistrement.isPending}>
+          <Button type="submit" disabled={enregistrement.isPending || Boolean(projet.archive_le)}>
             <Save aria-hidden="true" />
             {enregistrement.isPending ? "Enregistrement…" : "Enregistrer"}
           </Button>

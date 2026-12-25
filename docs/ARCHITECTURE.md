@@ -50,6 +50,7 @@ Identifiants techniques en anglais (`repository`, `client`, `handler`). Les **te
 - Toute table porte `organisation_id`, `cree_le`, `maj_le` (UTC) ; identifiants UUID v7 ; `evenement` en ajout seul (règle SQL et test).
 - Aucune clé d'API dans un conteneur de passe : la passerelle et le proxy les détiennent ; un conteneur ne reçoit qu'un jeton de passe.
 - La base fait foi pour ce que demande le porteur : l'API consigne, puis signale. Un signal perdu ne change rien au résultat, seulement au délai ([ADR 0025](adr/0025-pilotage-de-longue-duree.md)).
+- Un projet s'archive et se restaure ; il ne se supprime pas. Archivé, il se lit seulement ([ADR 0026](adr/0026-limites-et-archivage.md)).
 - Tout workflow qui peut durer borne son historique par `continue_as_new`, quand Temporal le suggère, ou justifie par une mesure qu'il n'en a pas besoin (même ADR).
 - Chaque action automatique produit un `evenement` (déclencheur, acteur, données, coût).
 - Configuration par variables d'environnement validées au démarrage (`pydantic-settings`) ; liste complète dans `.env.example`.

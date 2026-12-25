@@ -59,7 +59,8 @@ par le code actuel jusqu'à son renouvellement (RP-21).
 `poste_lot2/` : lot 2 de la recette sur le poste (`aides.historiques_poste_lot2`), depuis le code
 antérieur à #45 (`anterieur_45/`, celui du poste) et depuis `8dacdde` (`main/`). `avant/` :
 livraison à « Vos essais » avec trois retours non envoyés, et projet arrêté par ses limites.
-`apres/` : repris par le code actuel, limite relevée depuis l'escalade, livraison archivée, restaurée, puis itérée.
+`apres/` : repris par le code actuel, limite relevée depuis l'escalade, livraison
+archivée, restaurée, puis itérée.
 
 `recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
 (`aides.historiques_recapitulatif`, RL-7).
