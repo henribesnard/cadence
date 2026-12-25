@@ -72,6 +72,8 @@ export function versProjet(
     nom: detail.nom,
     depot: detail.depot,
     etat: detail.etat,
+    archive_le: detail.archive_le ?? null,
+    archive_par: detail.archive_par ?? null,
     marche: detail.arret_urgence ? "ARRETE" : detail.pause ? "EN_PAUSE" : "EN_COURS",
     // Sans plafond, l'API rend `null` : ne surtout pas le lire comme un plafond de 0 €.
     budget_total_eur: versNombre(reglages?.budget_total_eur),

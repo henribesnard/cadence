@@ -565,6 +565,15 @@ function chemin(projetId: string) {
 }
 
 export const apiReelle: SourceDonnees = {
+  archiverProjet: async (projetId: string): Promise<Projet> => {
+    await lire(client.POST("/projets/{projet_id}/archivage", chemin(projetId)));
+    return lireProjet(projetId);
+  },
+  restaurerProjet: async (projetId: string): Promise<Projet> => {
+    await lire(client.POST("/projets/{projet_id}/restauration", chemin(projetId)));
+    return lireProjet(projetId);
+  },
+
   listerProjets: async (): Promise<Projet[]> =>
     (await lire(client.GET("/projets"))).map(versProjetResume),
 

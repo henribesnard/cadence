@@ -56,6 +56,7 @@ from cadence.persistance.modeles import (
 )
 from cadence.persistance.modeles import Retour as LigneRetour
 from cadence.pilotage.activites import ActivitesPersistance, DonneeIntrouvable
+from cadence.pilotage.commandes import arrete
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.rendu_livraison import dossier_livraison, rendre_guide, rendre_rapport
 from cadence.pilotage.types import (
@@ -315,7 +316,7 @@ class ActivitesCloture:
                 retours=tuple(self._masquer(r.titre) for r in traites),
             ),
             developpeurs=tuple(noms),
-            pause=projet.pause or projet.arret_urgence,
+            pause=arrete(projet),
             parallelisme_max=projet.parallelisme_max,
             recettes_max=projet.recettes_max,
             plafond_passe_eur=projet.plafond_passe_eur,

@@ -524,6 +524,21 @@ const apiFictive = {
       return jeu.reglages.notifications;
     }),
 
+  archiverProjet: (projetId: string) =>
+    repondre<Projet>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      return Object.assign(projet, {
+        archive_le: new Date().toISOString(),
+        archive_par: "porteur",
+      });
+    }),
+
+  restaurerProjet: (projetId: string) =>
+    repondre<Projet>(() => {
+      const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
+      return Object.assign(projet, { archive_le: null, archive_par: null });
+    }),
+
   arreterUrgence: (projetId: string) =>
     repondre<ActionTransmise>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");

@@ -256,7 +256,10 @@ class ActivitesGitHub:
     async def _projet(self, depot: str) -> Projet | None:
         async with self.fabrique() as bd:
             projet: Projet | None = await bd.scalar(
-                select(Projet).where(Projet.depot == depot).order_by(Projet.cree_le.desc())
+                select(Projet)
+                # Un projet archivé ne réagit plus à son dépôt (RP-2).
+                .where(Projet.depot == depot, Projet.archive_le.is_(None))
+                .order_by(Projet.cree_le.desc())
             )
             return projet
 

@@ -47,8 +47,12 @@ export function situationProjet(
     | "cloture_question"
     | "cloture_refusee"
     | "attente"
+    | "archive_le"
   >,
 ): Situation {
+  if (p.archive_le) {
+    return { libelle: "Archivé", ton: "info", vivant: false, lancements: false };
+  }
   if (p.etat === "CLOTURE") {
     return { libelle: "Clôturé", ton: "succes", vivant: false, lancements: false };
   }

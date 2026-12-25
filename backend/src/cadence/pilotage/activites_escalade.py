@@ -76,6 +76,7 @@ from cadence.persistance.modeles import (
     SessionJalon,
 )
 from cadence.pilotage.activites import DonneeIntrouvable
+from cadence.pilotage.commandes import projet_archive
 from cadence.pilotage.limites import relever
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
@@ -627,6 +628,8 @@ class ActivitesEscalade:
         webhook révoqué (ADR 0020).
         """
         envoyee = False
+        async with self.fabrique() as bd:
+            archive = await projet_archive(bd, envoi.projet_id)
         for canal, destinataires in canaux.items():
             evenement_id = (
                 envoi.evenement_id if canal == COURRIEL else uuid7_derive(envoi.evenement_id, canal)
@@ -635,7 +638,10 @@ class ActivitesEscalade:
                 envoyee = True
                 continue
             extra: dict[str, Any] = {}
-            if canal == COURRIEL:
+            motif: str | None
+            if archive:  # RP-2 : le journal le garde, personne n'est dérangé
+                motif = "projet archivé"
+            elif canal == COURRIEL:
                 extra["destinataires"] = len(destinataires)
                 try:
                     motif = await self._motif_courriel(envoi, destinataires)

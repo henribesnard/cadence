@@ -30,6 +30,7 @@ from cadence.persistance.modeles import (
     Session,
     SessionJalon,
 )
+from cadence.pilotage.commandes import arrete
 
 EN_ATTENTE = "projet.en_attente"
 ATTENTE_FINIE = "projet.attente_finie"
@@ -39,7 +40,7 @@ async def attente_du_projet(
     bd: AsyncSession, ctx: Contexte, projet: Projet
 ) -> AttenteProjet | None:
     """`None` : le travail avance, ou l'arrêt vient du porteur (pause, arrêt d'urgence)."""
-    if projet.pause or projet.arret_urgence:
+    if arrete(projet):
         return None
     # Une seule passe en cours, et le projet avance.
     en_cours = await bd.scalar(

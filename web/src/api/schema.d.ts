@@ -331,7 +331,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Projets de l'organisation */
+    /**
+     * Projets de l'organisation
+     * @description Projets archivés compris (`archive_le`) : l'interface les range à part.
+     */
     get: operations["lister_projets_get"];
     put?: never;
     /**
@@ -457,6 +460,27 @@ export interface paths {
      *     accès arrêté : ce serait un appel au-delà du seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/archivage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Archiver le projet (réversible, sans rien effacer)
+     * @description Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y
+     *     démarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026).
+     */
+    post: operations["archiver_projets__projet_id__archivage_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -902,6 +926,27 @@ export interface paths {
      * @description Lève la pause **et** l'arrêt d'urgence : les lancements reprennent au tour suivant.
      */
     post: operations["reprendre_projets__projet_id__reprendre_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/restauration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restaurer un projet archivé
+     * @description Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause
+     *     posée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt.
+     */
+    post: operations["restaurer_projets__projet_id__restauration_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2596,6 +2641,13 @@ export interface components {
     };
     /** ProjetDetail */
     ProjetDetail: {
+      /**
+       * Archive Le
+       * @description Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.
+       */
+      archive_le?: string | null;
+      /** Archive Par */
+      archive_par?: string | null;
       /** Arret Urgence */
       arret_urgence: boolean;
       /** @description Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou il est en pause. */
@@ -2684,6 +2736,13 @@ export interface components {
     };
     /** ProjetLu */
     ProjetLu: {
+      /**
+       * Archive Le
+       * @description Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.
+       */
+      archive_le?: string | null;
+      /** Archive Par */
+      archive_par?: string | null;
       /** Arret Urgence */
       arret_urgence: boolean;
       /**
@@ -4216,6 +4275,37 @@ export interface operations {
       };
     };
   };
+  archiver_projets__projet_id__archivage_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjetDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   arret_urgence_projets__projet_id__arret_urgence_post: {
     parameters: {
       query?: never;
@@ -5020,6 +5110,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EtatPilotage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restaurer_projets__projet_id__restauration_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjetDetail"];
         };
       };
       /** @description Validation Error */

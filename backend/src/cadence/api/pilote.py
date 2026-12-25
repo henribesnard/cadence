@@ -25,6 +25,7 @@ from temporalio.exceptions import ActivityError, WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 from cadence.github.faits import AccesApp, EtatAcces
+from cadence.pilotage.archivage import ArchivageWorkflow
 from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.essai_acces import DUREE_MAX_ESSAI, EssaiAccesWorkflow
@@ -42,6 +43,7 @@ from cadence.pilotage.protection import (
 )
 from cadence.pilotage.regles import (
     id_acces_depot,
+    id_archivage,
     id_cloture,
     id_essai_acces,
     id_planification,
@@ -58,6 +60,7 @@ from cadence.pilotage.types import (
     EntreeProjet,
     EntreeProtection,
     PlanApprouveResultat,
+    RefProjet,
     ReponseEscalade,
 )
 
@@ -176,6 +179,10 @@ class Pilote(Protocol):
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
         """Protège le dépôt puis relit l'effet (RP-3) ; `False` si c'est déjà en cours."""
+        ...
+
+    async def arreter_travail(self, ref: RefProjet) -> None:
+        """Arrête le travail d'un projet archivé (RP-2), même si un arrêt précédent tourne."""
         ...
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
@@ -338,6 +345,18 @@ class PiloteTemporal:
         except WorkflowAlreadyStartedError:
             return False
         return True
+
+    async def arreter_travail(self, ref: RefProjet) -> None:
+        with joindre_temporal():
+            await self.client.start_workflow(
+                ArchivageWorkflow.run,
+                ref,
+                id=id_archivage(ref.projet_id),
+                task_queue=self.file_de_taches,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                rpc_timeout=DELAI_SIGNAL,
+            )
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
         try:

@@ -10,6 +10,7 @@
 import { CircleCheck, OctagonX, Play, Save, Undo2 } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
+import { ArchiverProjet } from "@/composants/metier/archivage";
 import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
@@ -780,6 +781,14 @@ function FormulaireReglages({
           description="Interrupteur d'arrêt du projet : à utiliser en cas d'emballement ou de doute sur un agent."
         >
           <ArretUrgence projet={projet} reglages={reglages} />
+        </Bloc>
+
+        <Bloc
+          id="archivage"
+          titre="Archivage"
+          description="Pour un projet terminé ou abandonné : il quitte votre liste sans rien perdre."
+        >
+          <ArchiverProjet projet={projet} />
         </Bloc>
       </div>
     </form>

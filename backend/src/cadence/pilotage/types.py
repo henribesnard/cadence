@@ -518,6 +518,8 @@ class IssuePasse:
     motif: str | None = None
     controles: BilanControles | None = None
     """Contrôles après passe (développement, correction, mise à jour ; `spec` § 3.5)."""
+    arretee: bool = False
+    """Arrêtée par l'archivage du projet (RP-2) : ni échec de l'agent, ni question à poser."""
 
 
 @dataclass(frozen=True)
@@ -888,6 +890,14 @@ class CommandesPorteur:
     jalons_ouverts: tuple[str, ...] = ()
     """Sessions dont un jalon n'est pas levé."""
     demandes: tuple[DemandeSession, ...] = ()
+
+
+@dataclass(frozen=True)
+class BilanArret:
+    passes: int = 0
+    """Passes arrêtées par l'archivage."""
+    restaure: bool = False
+    """Le projet n'est plus archivé : l'arrêt n'a plus d'objet."""
 
 
 @dataclass(frozen=True)
@@ -1451,6 +1461,8 @@ class ChoixModele:
     """Renseignée avec `en_attente_budget` (absente des historiques d'avant la session 30)."""
     projet_arrete: bool = False
     """Projet en pause ou en arrêt d'urgence, relu en base : aucune passe ne part."""
+    projet_archive: bool = False
+    """Projet archivé (RP-2) : la planification, que la pause n'arrête pas, s'arrête aussi."""
     empreinte_reglages: str = ""
     """Renseignée avec `attente` : de quoi voir en base qu'un réglage a changé."""
 

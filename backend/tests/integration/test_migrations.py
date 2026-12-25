@@ -73,7 +73,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
         "cadence_ajout_seul",
         "cadence_evenement_notifier",
     }
-    assert revision == "0013"
+    assert revision == "0014"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 

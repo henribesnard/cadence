@@ -84,6 +84,7 @@ from cadence.pilotage.types import (
     EntreePlanification,
     EntreeProjet,
     EntreeProtection,
+    RefProjet,
     ReglagesModifies,
 )
 from cadence.pilotage.types import Reglages as ReglagesPilotage
@@ -260,6 +261,7 @@ def _refus_des_apps(depot: str, acces: tuple[AccesApp, ...] | None) -> HTTPExcep
 
 @routeur.get("/projets", summary="Projets de l'organisation")
 async def lister(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[ProjetLu]:
+    """Projets archivés compris (`archive_le`) : l'interface les range à part."""
     projets = await ProjetRepository(bd, ctx.organisation_id).lister()
     return await projets_lus(bd, ctx, list(projets))
 
@@ -270,18 +272,25 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
     projets sur un même dépôt y écriraient les mêmes branches (`plan/v1`, `session/NN-…`).
     Refusé (422) si l'une des deux GitHub Apps n'atteint pas le dépôt ; 503 si GitHub ou le
     worker ne répond pas."""
-    deja = await bd.scalar(
-        select(Projet.nom).where(
+    for deja in await bd.scalars(
+        select(Projet).where(
             Projet.organisation_id == ctx.organisation_id,
             func.lower(Projet.depot) == corps.depot.lower(),
         )
-    )
-    if deja is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja} » : "
-            "un dépôt ne porte qu'un projet.",
-        )
+    ):
+        if deja.archive_le is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le dépôt {corps.depot} est déjà piloté par le projet « {deja.nom} » : "
+                "un dépôt ne porte qu'un projet.",
+            )
+        if await _dernier_plan(bd, ctx, deja.id) is not None:
+            # Ses branches et ses pull requests existent : un nouveau projet les réécrirait.
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le dépôt {corps.depot} porte le travail du projet archivé « {deja.nom} ». "
+                "Restaurez ce projet au lieu d'en créer un autre.",
+            )
     refus = _refus_des_apps(corps.depot, await ctx.pilote.acces_apps(corps.depot))
     if refus is not None:
         raise refus
@@ -676,6 +685,55 @@ async def arret_urgence(
     return await _interrupteur(
         projet_id, bd, ctx, admin, "projet.arret_urgence", pause=True, arret_urgence=True
     )
+
+
+@routeur.post(
+    "/projets/{projet_id}/archivage", summary="Archiver le projet (réversible, sans rien effacer)"
+)
+async def archiver(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y
+    démarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026)."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    projet.archive_le, projet.archive_par = datetime.now(UTC), admin.login
+    await consigner(bd, ctx, admin, "projet.archivage", projet_id, {"nom": projet.nom})
+    await bd.flush()
+    # Avant de valider : si Temporal ne répond pas, rien n'est archivé (503). L'arrêt attend que
+    # l'archivage soit lisible en base, et ne fait rien s'il ne l'est jamais.
+    await ctx.pilote.arreter_travail(RefProjet(projet_id, ctx.organisation_id))
+    await bd.commit()
+    await prevenir(ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", True))
+    return await _detail(bd, ctx, projet)
+
+
+@routeur.post("/projets/{projet_id}/restauration", summary="Restaurer un projet archivé")
+async def restaurer(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) -> ProjetDetail:
+    """Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause
+    posée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if projet.archive_le is None:
+        return await _detail(bd, ctx, projet)
+    autre = await bd.scalar(
+        select(Projet.nom).where(
+            Projet.organisation_id == ctx.organisation_id,
+            Projet.id != projet_id,
+            Projet.archive_le.is_(None),
+            func.lower(Projet.depot) == projet.depot.lower(),
+        )
+    )
+    if autre is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Le dépôt {projet.depot} est maintenant piloté par le projet « {autre} » : un dépôt "
+            "ne porte qu'un projet. Archivez d'abord celui-ci.",
+        )
+    projet.archive_le = projet.archive_par = None
+    await consigner(bd, ctx, admin, "projet.restauration", projet_id, {"nom": projet.nom})
+    await bd.commit()
+    # La base fait foi : un signal perdu ne fait que retarder la reprise (ADR 0025).
+    arret = projet.pause or projet.arret_urgence
+    await prevenir(ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", arret))
+    await prevenir(annoncer_reglages(ctx, projet))
+    return await _detail(bd, ctx, projet)
 
 
 async def plafonds_du_projet(

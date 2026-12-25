@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
+from cadence.api.archivage import refuser_projet_archive
 from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
 from cadence.api.pilote import MESSAGE_INJOIGNABLE, PilotageInjoignable, Pilote, PiloteTemporal
@@ -184,6 +185,8 @@ def creer_application(
             reponse: Response = await suite(requete)
         return reponse
 
+    # Routes qui modifient un projet : refusées s'il est archivé (RP-2).
+    DU_PROJET = (projets, cloture, reglages, sessions, escalades)
     for module in (
         systeme,
         authentification,
@@ -196,7 +199,10 @@ def creer_application(
         journal,
         administration,
     ):
-        application.include_router(module.routeur)
+        application.include_router(
+            module.routeur,
+            dependencies=[Depends(refuser_projet_archive)] if module in DU_PROJET else [],
+        )
     # Traces : une span par requête, parente des démarrages et signaux Temporal (session 25).
     FastAPIInstrumentor.instrument_app(application, excluded_urls="sante,metrics")
     return application

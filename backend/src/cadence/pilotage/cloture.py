@@ -304,6 +304,9 @@ class ClotureWorkflow:
                     break
                 passe += 1
                 issue = await self._passe(ouverte, choix, passe)
+                if issue.arretee:
+                    self._arret = True  # projet archivé : la suivante attend la restauration
+                    continue
                 bilan = self._interpreter(issue, choix.modele, independante)
                 if bilan.motif_absence is None:
                     return bilan

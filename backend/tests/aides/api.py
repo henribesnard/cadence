@@ -37,6 +37,7 @@ from cadence.pilotage.types import (
     EntreeProjet,
     EntreeProtection,
     PlanApprouveResultat,
+    RefProjet,
     ReponseEscalade,
 )
 
@@ -101,6 +102,9 @@ class FauxPilote:
             reponse.choix or "",
             reponse.auteur,
         )
+
+    async def arreter_travail(self, ref: RefProjet) -> None:
+        self._appeler("archivage", ref)
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         self._appeler("demarrage", entree)

@@ -99,6 +99,11 @@ class ProjetLu(Lecture):
     etat: EtatProjet
     pause: bool
     arret_urgence: bool
+    archive_le: datetime | None = Field(
+        default=None,
+        description="Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+    )
+    archive_par: str | None = None
     cree_le: datetime
     plan_execute: bool = Field(
         default=False,

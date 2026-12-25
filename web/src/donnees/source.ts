@@ -150,6 +150,9 @@ export interface SourceDonnees {
   enregistrerNotifications: (
     notifications: Pick<Notifications, "courriel" | "abonnements">,
   ) => Promise<Notifications>;
+  /** Range le projet à part et arrête son travail ; réversible (RP-2). */
+  archiverProjet: (projetId: string) => Promise<Projet>;
+  restaurerProjet: (projetId: string) => Promise<Projet>;
   /** Arrêt d'urgence : plus aucun lancement jusqu'à la reprise (`changerMarche`). */
   arreterUrgence: (projetId: string) => Promise<ActionTransmise>;
   /** Livraison du projet : tag, guide de test, retours et rapport (session 29). */

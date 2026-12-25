@@ -140,6 +140,7 @@ with workflow.unsafe.imports_passed_through():
         PlanOuvert,
         PlanVerifie,
         RefBranche,
+        RefProjet,
         ReglagesModifies,
         VeilleReglages,
     )
@@ -628,6 +629,8 @@ class PlanificationWorkflow:
             id=id_passe_planification(entree.projet_id, plan.version, self._nb_passes),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
+        if issue.arretee:
+            return None  # la suivante attend la restauration (`_choisir_modele`)
         compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
         if issue.issue is Issue.TERMINEE and compte_rendu is not None:
             if compte_rendu.etat is EtatCompteRendu.TERMINEE:
@@ -696,6 +699,9 @@ class PlanificationWorkflow:
                 ),
                 ChoixModele,
             )
+            if choix.projet_archive:  # absent des historiques d'avant l'archivage (RP-2)
+                await self._attendre_restauration()
+                continue
             attente = choix.attente
             if attente is None or not workflow.patched(PATCH_ATTENTE):
                 if question is not None:
@@ -763,6 +769,17 @@ class PlanificationWorkflow:
                 question = None
                 if abandon_demande(decision.texte):
                     raise Abandon(decision)
+
+    async def _attendre_restauration(self) -> None:
+        """Projet archivé : rien ne part avant sa restauration, relue en base ou signalée."""
+        vus = self._reglages_changes
+        await attendre(
+            lambda: self._reglages_changes != vus,
+            (
+                "attendre_restauration",
+                RefProjet(self._entree.projet_id, self._entree.organisation_id),
+            ),
+        )
 
     async def _annuler_question(self, escalade_id: Any) -> None:
         """Question devenue sans objet : l'accès est de nouveau disponible."""

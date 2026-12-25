@@ -3796,6 +3796,30 @@
       },
       "ProjetDetail": {
         "properties": {
+          "archive_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+            "title": "Archive Le"
+          },
+          "archive_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Par"
+          },
           "arret_urgence": {
             "title": "Arret Urgence",
             "type": "boolean"
@@ -3964,6 +3988,30 @@
       },
       "ProjetLu": {
         "properties": {
+          "archive_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.",
+            "title": "Archive Le"
+          },
+          "archive_par": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Par"
+          },
           "arret_urgence": {
             "title": "Arret Urgence",
             "type": "boolean"
@@ -6360,6 +6408,7 @@
     },
     "/projets": {
       "get": {
+        "description": "Projets archivés compris (`archive_le`) : l'interface les range à part.",
         "operationId": "lister_projets_get",
         "responses": {
           "200": {
@@ -6897,6 +6946,50 @@
         "summary": "Tester un abonnement par un appel minimal de sa CLI officielle",
         "tags": [
           "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/archivage": {
+      "post": {
+        "description": "Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y\ndémarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026).",
+        "operationId": "archiver_projets__projet_id__archivage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archiver le projet (réversible, sans rien effacer)",
+        "tags": [
+          "projets"
         ]
       }
     },
@@ -8346,6 +8439,50 @@
           }
         },
         "summary": "Reprendre le projet",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/restauration": {
+      "post": {
+        "description": "Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause\nposée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt.",
+        "operationId": "restaurer_projets__projet_id__restauration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restaurer un projet archivé",
         "tags": [
           "projets"
         ]

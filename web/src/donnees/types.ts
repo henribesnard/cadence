@@ -63,6 +63,9 @@ export interface Projet {
   nom: string;
   depot: string;
   etat: EtatProjet;
+  /** Projet archivé depuis cet instant ; absent ou `null` : actif (RP-2). */
+  archive_le?: string | null;
+  archive_par?: string | null;
   marche: MarcheProjet;
   /** Plafonds du projet ; `null` : aucun plafond fixé (rien n'est suspendu à ce titre). */
   budget_total_eur: number | null;

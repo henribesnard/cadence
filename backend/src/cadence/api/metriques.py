@@ -224,7 +224,11 @@ async def lire_instantane(
         instantane.en_cours = dict(en_cours)
         for categorie, nombre, plus_ancienne in await bd.execute(
             select(Escalade.categorie, func.count(), func.min(Escalade.cree_le))
-            .where(Escalade.organisation_id == organisation_id, Escalade.etat == "OUVERTE")
+            .where(
+                Escalade.organisation_id == organisation_id,
+                Escalade.etat == "OUVERTE",
+                Escalade.projet_id.in_(select(Projet.id).where(Projet.archive_le.is_(None))),
+            )
             .group_by(Escalade.categorie)
         ):
             instantane.escalades[categorie] = (
@@ -236,6 +240,7 @@ async def lire_instantane(
                 select(Projet.id, Projet.nom).where(
                     Projet.organisation_id == organisation_id,
                     Projet.etat.in_(ETATS_PROJET_SUIVIS),
+                    Projet.archive_le.is_(None),
                 )
             )
         )

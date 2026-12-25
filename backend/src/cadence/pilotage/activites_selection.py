@@ -50,7 +50,7 @@ from cadence.domaine.selection import (
 )
 from cadence.persistance.modeles import Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
-from cadence.pilotage.commandes import empreinte_reglages, projet_arrete
+from cadence.pilotage.commandes import empreinte_reglages, projet_archive, projet_arrete
 from cadence.pilotage.regles import catalogue_simule
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
@@ -223,6 +223,7 @@ class ActivitesSelection:
             return replace(
                 choix,
                 projet_arrete=await projet_arrete(bd, demande.projet_id),
+                projet_archive=await projet_archive(bd, demande.projet_id),
                 empreinte_reglages=empreinte if choix.attente is not None else "",
             )
 

@@ -173,3 +173,26 @@ test.describe("états dessinés et données extrêmes", () => {
     });
   }
 });
+
+test("archiver puis restaurer un projet, au clavier (RP-2)", async ({ page }) => {
+  await page.goto(url("/reglages"));
+  await attendreEcran(page, "Réglages");
+  await page.getByRole("button", { name: "Archiver le projet" }).focus();
+  await page.keyboard.press("Enter");
+  const dialogue = page.getByRole("alertdialog", { name: /Archiver « Atelier Facturation »/ });
+  await expect(dialogue).toContainText("Les passes en cours sont arrêtées");
+  // Annuler d'abord : rien ne change.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Projet archivé" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archiver le projet" }).click();
+  await dialogue.getByRole("button", { name: "Archiver" }).click();
+  const bandeau = page.getByRole("region", { name: "Projet archivé" });
+  await expect(bandeau).toContainText("Rien ne s'y lance");
+  await expect(page.getByRole("switch", { name: /projet/i })).toHaveCount(0);
+  await page.waitForTimeout(350);
+  expect(await analyserAccessibilite(page)).toEqual([]);
+  await bandeau.getByRole("button", { name: "Restaurer le projet" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(bandeau).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archiver le projet" })).toBeVisible();
+});

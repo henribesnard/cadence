@@ -57,6 +57,7 @@ from cadence.passerelle.client import ClientPasserelle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
 from cadence.pilotage.activites import ActivitesAgent, ActivitesDepot, ActivitesPersistance
+from cadence.pilotage.activites_archivage import ActivitesArchivage, retenir_les_ecritures
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_cloture import ActivitesCloture
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
@@ -65,6 +66,7 @@ from cadence.pilotage.activites_essai import ActivitesEssai
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import ActivitesSelection
+from cadence.pilotage.archivage import ArchivageWorkflow
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.commandes import ActivitesCommandes
@@ -103,6 +105,7 @@ WORKFLOWS: Sequence[type] = (
     EssaiAccesWorkflow,
     ProtectionWorkflow,
     AccesDepotWorkflow,
+    ArchivageWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -143,6 +146,7 @@ def activites_du_pilotage(
     canaux: Mapping[str, Canal] | None = None,
     domaines_paquets: tuple[str, ...] = (),
     verification_apps: VerificationApps | None = None,
+    archivage: ActivitesArchivage | None = None,
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
     GitHub, contrôles après passe, passerelle LLM.
@@ -154,6 +158,7 @@ def activites_du_pilotage(
     simulation (`depots_simules`), GitHub sinon (`depots_github`). Les écritures sur `main`
     (journal, décisions) sont sérialisées par le verrou consultatif du projet.
     """
+    depots = retenir_les_ecritures(depots, fabrique)
     verrou = VerrouProjet(fabrique)
     budget = ActivitesBudget(fabrique, grille, parametres.secrets)
     return [
@@ -164,6 +169,7 @@ def activites_du_pilotage(
         *ActivitesPlanification(fabrique, depots).toutes(),
         *ActivitesProtection(fabrique, depots, verification_apps).toutes(),
         *ActivitesCommandes(fabrique).toutes(),
+        *(archivage or ActivitesArchivage(fabrique)).toutes(),
         *ActivitesCloture(fabrique, depots, verrou, parametres.secrets).toutes(),
         *ActivitesAgent(
             adaptateurs,

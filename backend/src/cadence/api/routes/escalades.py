@@ -24,7 +24,7 @@ from cadence.api.schemas import (
     ReponseEscaladeEntree,
 )
 from cadence.domaine.cloture import Choix, lettre_de, validation_commentee
-from cadence.persistance.modeles import Decision, Escalade
+from cadence.persistance.modeles import Decision, Escalade, Projet
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.limites import LimiteEnBase
 from cadence.pilotage.types import ReponseEscalade
@@ -46,6 +46,9 @@ async def lister(
         requete = requete.where(Escalade.etat == etat)
     if projet_id is not None:
         requete = requete.where(Escalade.projet_id == projet_id)
+    else:  # celles d'un projet archivé n'attendent personne (RP-2)
+        actifs = select(Projet.id).where(Projet.archive_le.is_(None))
+        requete = requete.where(Escalade.projet_id.in_(actifs))
     if categorie is not None:
         requete = requete.where(Escalade.categorie == categorie)
     lignes = list(await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id)))
