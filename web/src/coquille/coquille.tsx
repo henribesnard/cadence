@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { DialogueCadence } from "@/composants/dialogue/dialogue";
 import { BandeauArchive } from "@/composants/metier/archivage";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { TooltipProvider } from "@/composants/ui/tooltip";
@@ -125,6 +126,7 @@ export function Coquille() {
             >
               {MODE_API ? <ContenuBranche /> : <Outlet />}
             </main>
+            <DialogueCadence />
           </div>
         </div>
         <PaletteCommandes />

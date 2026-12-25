@@ -32,6 +32,12 @@ const MESURES: Record<string, Record<string, Mesure>> = {
   },
   mistral: { EUR: { consomme: 71.6, source: "MESURE" } },
   openrouter: { EUR: { consomme: 28.9, source: "ESTIME" } },
+  // Scénario « accès arrêtés » (exemples du dialogue, session 33).
+  "claude-abonnement": {
+    usd_cli: { consomme: 26.04, source: "MESURE", reinitialisation: dans(60 * 24 * 6 - 90) },
+  },
+  "mistral-vibe": { jetons: { consomme: 33_500_000, source: "MESURE" } },
+  "mistral-studio": { EUR: { consomme: 3.1, source: "MESURE" } },
 };
 
 const UNITES: Record<string, string> = { "claude-code": "usd_cli", vibe: "jetons" };

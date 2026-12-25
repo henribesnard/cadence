@@ -7,6 +7,7 @@
  *
  * Paramètres d'URL reconnus (pour l'examen et les essais) :
  * - `scenario=nominal|extreme|vide` : jeu de données ;
+ * - `dialogue=<état>` : conversation avec Cadence déjà commencée (`dialogue-fictif.ts`) ;
  * - `latence=<ms>` : latence simulée (300 ms par défaut) ;
  * - `erreur=1` : toutes les lectures échouent (écran d'erreur).
  */
@@ -14,6 +15,15 @@ import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
+import { conversationFictive, type DonneesDialogue } from "./conversation-fictive";
+import type {
+  ActionPreparee,
+  Conversation,
+  Echange,
+  FragmentReponse,
+  QuestionPosee,
+} from "./dialogue";
+import { changerEtatDialogue, scenarioDialogue } from "./dialogue-fictif";
 import {
   creerLivraisonFictive,
   estScenarioLivraison,
@@ -85,10 +95,13 @@ function lireStockage(cle: string): string | null {
 }
 
 export function scenarioCourant(): Scenario {
+  const dialogue = scenarioDialogue();
+  if (dialogue !== null) return dialogue;
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
   return valeur === "extreme" ||
     valeur === "revision" ||
     valeur === "jalon" ||
+    valeur === "acces" ||
     valeur === "attente" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
@@ -116,6 +129,7 @@ export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
   planFictif = creerPlanFictif(scenario);
   livraisonFictive = creerLivraisonFictive(scenario);
+  conversationFictive.oublier();
 }
 
 export { ErreurApi };
@@ -582,7 +596,50 @@ const apiFictive = {
       livraisonFictive.decider(choix, tag);
       avancerLivraison();
     }),
+
+  lireConversation: (projetId: string) =>
+    repondre<Conversation>(() => conversationFictive.lire(donneesDialogue(projetId))),
+
+  poserQuestion: (
+    projetId: string,
+    question: QuestionPosee,
+    surFragment: (fragment: FragmentReponse) => void,
+  ) =>
+    repondre<Echange>(() =>
+      conversationFictive.poser(question, donneesDialogue(projetId), surFragment),
+    ),
+
+  confirmerAction: (_projetId: string, actionId: string) =>
+    repondre<ActionPreparee>(() => {
+      // L'action confirmée change aussi les données affichées derrière le panneau.
+      changerEtatDialogue("action-faite");
+      jeu = creerJeu(scenarioCourant());
+      return conversationFictive.agir(actionId, "FAITE") ?? introuvable("Action");
+    }),
+
+  annulerAction: (_projetId: string, actionId: string) =>
+    repondre<ActionPreparee>(
+      () => conversationFictive.agir(actionId, "ANNULEE") ?? introuvable("Action"),
+    ),
+
+  effacerConversation: () =>
+    repondre(() => {
+      conversationFictive.effacer();
+    }),
+
+  reglerPlafondAssistant: (_projetId: string, plafondEur: number) =>
+    repondre(() => {
+      conversationFictive.regler(plafondEur);
+    }),
 };
+
+function donneesDialogue(projetId: string): DonneesDialogue {
+  return {
+    projet: jeu.projets.find((p) => p.id === projetId),
+    sessions: jeu.sessions.filter((s) => s.projet_id === projetId),
+    escalades: jeu.escalades.filter((e) => e.projet_id === projetId),
+  };
+}
 
 /** Reporte l'étape de la livraison sur le projet et sa question ouverte (maquettes). */
 function avancerLivraison(): void {

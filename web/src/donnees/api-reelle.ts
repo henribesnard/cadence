@@ -36,6 +36,14 @@ import {
   versSession,
   versSpecification,
 } from "./conversion";
+import {
+  lireFlux,
+  type ActionPreparee,
+  type Conversation,
+  type Echange,
+  type FragmentReponse,
+  type QuestionPosee,
+} from "./dialogue";
 import { ErreurApi } from "./erreurs";
 import { maintenant } from "./horloge";
 import { URL_API } from "./mode";
@@ -753,6 +761,58 @@ export const apiReelle: SourceDonnees = {
     lire(
       client.POST("/projets/{projet_id}/planification", {
         params: { path: { projet_id: projetId } },
+      }),
+    ),
+
+  lireConversation: async (projetId: string): Promise<Conversation> =>
+    lire(client.GET("/projets/{projet_id}/assistant", chemin(projetId))),
+
+  poserQuestion: async (
+    projetId: string,
+    question: QuestionPosee,
+    surFragment: (fragment: FragmentReponse) => void,
+    arret: AbortSignal,
+  ): Promise<Echange> => {
+    const flux = await lire(
+      client.POST("/projets/{projet_id}/assistant/messages", {
+        ...chemin(projetId),
+        body: question,
+        parseAs: "stream",
+        signal: arret,
+      }),
+    );
+    let echange: Echange | null;
+    try {
+      echange = await lireFlux(flux as ReadableStream<Uint8Array>, surFragment);
+    } catch {
+      echange = null;
+    }
+    if (echange === null) throw new ErreurApi("La réponse a été interrompue.");
+    return echange;
+  },
+
+  confirmerAction: async (projetId: string, actionId: string): Promise<ActionPreparee> =>
+    lire(
+      client.POST("/projets/{projet_id}/assistant/actions/{action_id}/confirmation", {
+        params: { path: { projet_id: projetId, action_id: actionId } },
+      }),
+    ),
+
+  annulerAction: async (projetId: string, actionId: string): Promise<ActionPreparee> =>
+    lire(
+      client.POST("/projets/{projet_id}/assistant/actions/{action_id}/annulation", {
+        params: { path: { projet_id: projetId, action_id: actionId } },
+      }),
+    ),
+
+  effacerConversation: (projetId: string) =>
+    executer(client.DELETE("/projets/{projet_id}/assistant", chemin(projetId))),
+
+  reglerPlafondAssistant: (projetId: string, plafondEur: number) =>
+    executer(
+      client.PUT("/projets/{projet_id}/assistant/plafond", {
+        ...chemin(projetId),
+        body: { plafond_eur: plafondEur },
       }),
     ),
 };

@@ -80,7 +80,14 @@ export const TYPES_API_PAR_CATEGORIE: Record<CategorieJournal, readonly string[]
   PASSES: ["passe.*", "passe_terminee", "verdict"],
   ESCALADES: ["escalade.*", "humain.escalade.*", "escalade_repondue", "decision.*"],
   JALONS: ["jalon.*", "humain.jalon.*"],
-  BUDGET: ["budget.*", "acces.*", "humain.acces.*"],
+  BUDGET: [
+    "budget.*",
+    "acces.*",
+    "humain.acces.*",
+    "limite.*",
+    "humain.limite.*",
+    "humain.assistant.*",
+  ],
   PROJET: [
     "projet.*",
     "projet_cree",
@@ -89,6 +96,7 @@ export const TYPES_API_PAR_CATEGORIE: Record<CategorieJournal, readonly string[]
     "humain.plan.*",
     "reglages.*",
     "humain.reglages.*",
+    "humain.agent.*",
     "specification.*",
     "humain.specification.*",
     "cloture.*",

@@ -418,6 +418,62 @@
         "title": "ActionAttente",
         "type": "string"
       },
+      "ActionLue": {
+        "properties": {
+          "carte": {
+            "$ref": "#/components/schemas/CarteAction"
+          },
+          "etat": {
+            "enum": [
+              "PROPOSEE",
+              "EN_COURS",
+              "FAITE",
+              "REFUSEE",
+              "ANNULEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "resultat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultat"
+          },
+          "suivi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuiviAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "etat",
+          "carte"
+        ],
+        "title": "ActionLue",
+        "type": "object"
+      },
       "ActionTransmise": {
         "properties": {
           "moteur_joignable": {
@@ -739,6 +795,46 @@
         "title": "CanalProjet",
         "type": "object"
       },
+      "CarteAction": {
+        "properties": {
+          "apres": {
+            "$ref": "#/components/schemas/ValeurCarte"
+          },
+          "avant": {
+            "$ref": "#/components/schemas/ValeurCarte"
+          },
+          "cible": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cible"
+          },
+          "effets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Effets",
+            "type": "array"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titre",
+          "avant",
+          "apres",
+          "effets"
+        ],
+        "title": "CarteAction",
+        "type": "object"
+      },
       "CategorieNotification": {
         "properties": {
           "categorie": {
@@ -773,6 +869,27 @@
           "immediat"
         ],
         "title": "CategorieNotification",
+        "type": "object"
+      },
+      "ChangerHeureRecapitulatif": {
+        "additionalProperties": false,
+        "properties": {
+          "heure": {
+            "format": "time",
+            "title": "Heure",
+            "type": "string"
+          },
+          "type": {
+            "const": "HEURE_RECAPITULATIF",
+            "default": "HEURE_RECAPITULATIF",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heure"
+        ],
+        "title": "ChangerHeureRecapitulatif",
         "type": "object"
       },
       "ChoixModeleLu": {
@@ -1135,6 +1252,42 @@
         "title": "ConsommationModele",
         "type": "object"
       },
+      "ConversationLue": {
+        "properties": {
+          "conservation_jours": {
+            "title": "Conservation Jours",
+            "type": "integer"
+          },
+          "depense_eur": {
+            "description": "Dépense de l'assistant ce mois-ci.",
+            "title": "Depense Eur",
+            "type": "string"
+          },
+          "echanges": {
+            "items": {
+              "$ref": "#/components/schemas/EchangeLu"
+            },
+            "title": "Echanges",
+            "type": "array"
+          },
+          "plafond_eur": {
+            "title": "Plafond Eur",
+            "type": "string"
+          },
+          "texte_libre": {
+            "$ref": "#/components/schemas/TexteLibre"
+          }
+        },
+        "required": [
+          "echanges",
+          "texte_libre",
+          "plafond_eur",
+          "depense_eur",
+          "conservation_jours"
+        ],
+        "title": "ConversationLue",
+        "type": "object"
+      },
       "CoutLivraisonLu": {
         "properties": {
           "consommation": {
@@ -1309,6 +1462,64 @@
           "detail"
         ],
         "title": "EcartModeleLu",
+        "type": "object"
+      },
+      "EchangeLu": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "EN_COURS",
+              "TERMINE",
+              "ERREUR",
+              "ARRETE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "reponse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReponseAssistant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "etat",
+          "reponse",
+          "action",
+          "cree_le"
+        ],
+        "title": "EchangeLu",
         "type": "object"
       },
       "EnvoiConstate": {
@@ -1872,6 +2083,27 @@
         "title": "EvenementLu",
         "type": "object"
       },
+      "ExclureModele": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "EXCLURE_MODELE",
+            "default": "EXCLURE_MODELE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "title": "ExclureModele",
+        "type": "object"
+      },
       "ForfaitPublie": {
         "description": "Pourcentage publié par le fournisseur, sans limite réglée : pour information.",
         "properties": {
@@ -1930,6 +2162,47 @@
           "famille"
         ],
         "title": "ForfaitPublie",
+        "type": "object"
+      },
+      "FragmentReponse": {
+        "description": "Une ligne JSON du flux d'une réponse (`application/x-ndjson`).",
+        "properties": {
+          "echange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EchangeLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "texte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texte"
+          },
+          "type": {
+            "enum": [
+              "ETAPE",
+              "TEXTE",
+              "FIN",
+              "ERREUR"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "FragmentReponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2332,6 +2605,89 @@
         "title": "JaugeLue",
         "type": "object"
       },
+      "LienEcran": {
+        "properties": {
+          "cle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Escalade ou numéro de session visés.",
+            "title": "Cle"
+          },
+          "ecran": {
+            "enum": [
+              "PLAN",
+              "APPROBATION",
+              "LIVRAISON",
+              "COUTS",
+              "REGLAGES",
+              "JOURNAL",
+              "ESCALADES",
+              "ESCALADE",
+              "SESSION"
+            ],
+            "title": "Ecran",
+            "type": "string"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libelle",
+          "ecran"
+        ],
+        "title": "LienEcran",
+        "type": "object"
+      },
+      "LigneReponse": {
+        "properties": {
+          "alerte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ex. « Limite atteinte ».",
+            "title": "Alerte"
+          },
+          "code": {
+            "default": false,
+            "description": "Le titre est un identifiant (police fixe).",
+            "title": "Code",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titre"
+        ],
+        "title": "LigneReponse",
+        "type": "object"
+      },
       "LimiteLue": {
         "description": "La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).",
         "properties": {
@@ -2645,6 +3001,19 @@
           "terminee_le"
         ],
         "title": "LivraisonResumee",
+        "type": "object"
+      },
+      "MettreEnPause": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "PAUSE",
+            "default": "PAUSE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "MettreEnPause",
         "type": "object"
       },
       "ModeleImpose": {
@@ -3380,6 +3749,41 @@
           "motif_echec"
         ],
         "title": "PasseLue",
+        "type": "object"
+      },
+      "PlafondAssistant-Input": {
+        "properties": {
+          "plafond_eur": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Plafond Eur"
+          }
+        },
+        "required": [
+          "plafond_eur"
+        ],
+        "title": "PlafondAssistant",
+        "type": "object"
+      },
+      "PlafondAssistant-Output": {
+        "properties": {
+          "plafond_eur": {
+            "title": "Plafond Eur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plafond_eur"
+        ],
+        "title": "PlafondAssistant",
         "type": "object"
       },
       "PlanApprouve": {
@@ -4167,6 +4571,98 @@
         "title": "ProtectionLue",
         "type": "object"
       },
+      "QuestionFrequente": {
+        "description": "Questions auxquelles le code répond seul, sans modèle et sans coût.",
+        "enum": [
+          "AVANCEMENT",
+          "ARRET",
+          "DEPENSES",
+          "A_FAIRE"
+        ],
+        "title": "QuestionFrequente",
+        "type": "string"
+      },
+      "QuestionPosee": {
+        "additionalProperties": false,
+        "description": "Une question libre, une question fréquente ou une action proposée par un bouton.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "EXCLURE_MODELE": "#/components/schemas/ExclureModele",
+                    "HEURE_RECAPITULATIF": "#/components/schemas/ChangerHeureRecapitulatif",
+                    "PAUSE": "#/components/schemas/MettreEnPause",
+                    "REINTEGRER_MODELE": "#/components/schemas/ReintegrerModele",
+                    "RELEVER_LIMITE": "#/components/schemas/ReleverLimite-Input",
+                    "REPRISE": "#/components/schemas/Reprendre"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReleverLimite-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MettreEnPause"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Reprendre"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExclureModele"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReintegrerModele"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChangerHeureRecapitulatif"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "escalade_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Question ouverte à l'écran, pour « cette question ».",
+            "title": "Escalade Id"
+          },
+          "frequente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionFrequente"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "texte": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "texte"
+        ],
+        "title": "QuestionPosee",
+        "type": "object"
+      },
       "QuotaSaisi": {
         "description": "Une limite d'un accès sur une fenêtre (session 30, ADR 0011 § 10).",
         "properties": {
@@ -4670,6 +5166,237 @@
         "title": "ReglagesEnregistres",
         "type": "object"
       },
+      "ReintegrerModele": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "REINTEGRER_MODELE",
+            "default": "REINTEGRER_MODELE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "title": "ReintegrerModele",
+        "type": "object"
+      },
+      "ReleverLimite-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "limite": {
+            "maxLength": 400,
+            "title": "Limite",
+            "type": "string"
+          },
+          "montant": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Montant"
+          },
+          "multiplier": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 1.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplier"
+          },
+          "type": {
+            "const": "RELEVER_LIMITE",
+            "default": "RELEVER_LIMITE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "limite"
+        ],
+        "title": "ReleverLimite",
+        "type": "object"
+      },
+      "ReleverLimite-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "limite": {
+            "maxLength": 400,
+            "title": "Limite",
+            "type": "string"
+          },
+          "montant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Montant"
+          },
+          "multiplier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplier"
+          },
+          "type": {
+            "const": "RELEVER_LIMITE",
+            "default": "RELEVER_LIMITE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "limite"
+        ],
+        "title": "ReleverLimite",
+        "type": "object"
+      },
+      "ReponseAssistant": {
+        "description": "Réponse affichée telle quelle, en texte simple : jamais interprétée comme du HTML.",
+        "properties": {
+          "avertissement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avertissement"
+          },
+          "bouton": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LienEcran"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneReponse"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "lu_le": {
+            "format": "date-time",
+            "title": "Lu Le",
+            "type": "string"
+          },
+          "provenance": {
+            "enum": [
+              "CALCUL",
+              "IA",
+              "REGLE"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ex. « 31 décembre à 9 h ».",
+            "title": "Reprise"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LienEcran"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite"
+          },
+          "texte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texte"
+          },
+          "titre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titre"
+          }
+        },
+        "required": [
+          "provenance",
+          "lu_le"
+        ],
+        "title": "ReponseAssistant",
+        "type": "object"
+      },
       "ReponseEscaladeEntree": {
         "properties": {
           "choix": {
@@ -4729,6 +5456,19 @@
           }
         },
         "title": "ReponseEscaladeEntree",
+        "type": "object"
+      },
+      "Reprendre": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "REPRISE",
+            "default": "REPRISE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "Reprendre",
         "type": "object"
       },
       "ResultatEnvoi": {
@@ -5346,6 +6086,79 @@
         "title": "SpecificationLue",
         "type": "object"
       },
+      "SuggestionAction": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "EXCLURE_MODELE": "#/components/schemas/ExclureModele",
+                "HEURE_RECAPITULATIF": "#/components/schemas/ChangerHeureRecapitulatif",
+                "PAUSE": "#/components/schemas/MettreEnPause",
+                "REINTEGRER_MODELE": "#/components/schemas/ReintegrerModele",
+                "RELEVER_LIMITE": "#/components/schemas/ReleverLimite-Output",
+                "REPRISE": "#/components/schemas/Reprendre"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReleverLimite-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MettreEnPause"
+              },
+              {
+                "$ref": "#/components/schemas/Reprendre"
+              },
+              {
+                "$ref": "#/components/schemas/ExclureModele"
+              },
+              {
+                "$ref": "#/components/schemas/ReintegrerModele"
+              },
+              {
+                "$ref": "#/components/schemas/ChangerHeureRecapitulatif"
+              }
+            ],
+            "title": "Action"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libelle",
+          "action"
+        ],
+        "title": "SuggestionAction",
+        "type": "object"
+      },
+      "SuiviAction": {
+        "description": "Ce qui est constaté après une action qui doit relancer le travail.",
+        "properties": {
+          "etat": {
+            "description": "`REPRISE` : une passe a réellement démarré depuis la confirmation.",
+            "enum": [
+              "ENREGISTREE",
+              "REPRISE",
+              "EN_ATTENTE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "etat",
+          "message"
+        ],
+        "title": "SuiviAction",
+        "type": "object"
+      },
       "TauxModeleLu": {
         "properties": {
           "modele": {
@@ -5372,6 +6185,42 @@
           "taux"
         ],
         "title": "TauxModeleLu",
+        "type": "object"
+      },
+      "TexteLibre": {
+        "properties": {
+          "disponible": {
+            "title": "Disponible",
+            "type": "boolean"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif"
+          },
+          "titre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi il ne l'est pas.",
+            "title": "Titre"
+          }
+        },
+        "required": [
+          "disponible"
+        ],
+        "title": "TexteLibre",
         "type": "object"
       },
       "UtilisateurCreation": {
@@ -5537,6 +6386,30 @@
           }
         },
         "title": "UtilisateurModification",
+        "type": "object"
+      },
+      "ValeurCarte": {
+        "properties": {
+          "precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "valeur": {
+            "title": "Valeur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "valeur"
+        ],
+        "title": "ValeurCarte",
         "type": "object"
       },
       "ValidationError": {
@@ -7034,6 +7907,299 @@
         "summary": "Arrêt d'urgence du projet",
         "tags": [
           "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant": {
+      "delete": {
+        "description": "Efface ses propres échanges sur ce projet. Les actions confirmées restent au Journal.",
+        "operationId": "effacer_conversation_projets__projet_id__assistant_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Effacer la conversation",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "get": {
+        "operationId": "lire_conversation_projets__projet_id__assistant_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Conversation et disponibilité",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/actions/{action_id}/annulation": {
+      "post": {
+        "operationId": "annuler_action_projets__projet_id__assistant_actions__action_id__annulation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Annuler une action préparée",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/actions/{action_id}/confirmation": {
+      "post": {
+        "description": "Exécute l'action avec la session et les droits du porteur, une seule fois.",
+        "operationId": "confirmer_action_projets__projet_id__assistant_actions__action_id__confirmation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirmer une action préparée",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/messages": {
+      "post": {
+        "operationId": "poser_question_projets__projet_id__assistant_messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionPosee"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/FragmentReponse",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Suite de fragments, un par ligne ; le dernier porte l'échange complet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poser une question (réponse au fil de l'eau, une ligne JSON par fragment)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/plafond": {
+      "put": {
+        "description": "Commun à tous les projets de l'organisation ; 0 € désactive le texte libre.",
+        "operationId": "modifier_plafond_projets__projet_id__assistant_plafond_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlafondAssistant-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlafondAssistant-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plafond mensuel de l'assistant",
+        "tags": [
+          "assistant"
         ]
       }
     },

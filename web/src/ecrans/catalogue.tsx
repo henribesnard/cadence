@@ -21,6 +21,7 @@ import { Input } from "@/composants/ui/input";
 import { Label } from "@/composants/ui/label";
 import { Switch } from "@/composants/ui/switch";
 import { useRaccourcis } from "@/coquille/raccourcis";
+import { ETATS_DIALOGUE } from "@/donnees/dialogue-fictif";
 import { AGENTS, creerJeu } from "@/donnees/fictives";
 import { ETATS_SESSION } from "@/donnees/types";
 import { ETATS } from "@/lib/etats";
@@ -112,6 +113,26 @@ export function EcranCatalogue() {
           ))}
         </ul>
       </Bloc>
+
+      {import.meta.env.VITE_API_URL ? null : (
+        <Bloc
+          titre="Dialogue avec Cadence"
+          description="Les états de la bulle et du panneau, sur données fictives."
+        >
+          <ul className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+            {Object.entries(ETATS_DIALOGUE).map(([etat, { libelle, chemin }]) => (
+              <li key={etat}>
+                <a
+                  href={`${chemin}?dialogue=${etat}`}
+                  className="inline-block py-1 font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  {libelle}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Bloc>
+      )}
 
       <Bloc titre="Couleurs" description="Jetons en variables CSS, redéfinis par le thème sombre.">
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

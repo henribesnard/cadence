@@ -114,6 +114,10 @@ export const TYPES_TEMPS_REEL = [
   "projet.attente_finie",
   "limite.relevee",
   "limite.non_relevee",
+  // Actions préparées par l'assistant (session 33).
+  "humain.limite.relevee",
+  "humain.agent.modifie",
+  "humain.assistant.plafond",
   "cloture.ouverte",
   "cloture.recette_relancee",
   "cloture.en_attente_acces",
@@ -205,6 +209,8 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   if (/^(budget|reglages|limite)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages, ...consommation];
   }
+  if (sujet === "agent.modifie") return [{ queryKey: cles.agents }];
+  if (sujet === "assistant.plafond") return [{ queryKey: cles.conversation(projetId) }];
   if (/^(projet|niveau_inferieur)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages];
   }
