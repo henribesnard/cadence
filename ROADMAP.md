@@ -504,7 +504,7 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
-🔴 À corriger (#46), recette n° 2 refusée pour un essai affaibli, produit conforme. Lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22, RL-7 à RL-9. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
+🔵 Correction n° 2 en cours (#46), dans les essais seulement ; produit conforme. Lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22, RL-7 à RL-9. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -512,6 +512,7 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | 1 | 2026-12-25 02:47 → 04:12 (UTC) | Recette n° 1 | Claude Code / CLOUD | #46 (`d9b5d60`) | REFUSÉE | Bloquant : `test_essai_livraison.py` échoue encore sous charge, 1 exécution sur 96 (8 sur 36 sur `main`). RL-9 a une seconde cause, limitée aux essais. Le produit est conforme : RP-21, RP-22, RL-7 et RL-8 corrigés, vérifiés sur un vrai serveur. Quatre réserves mineures. PR non fusionnée : la CI de `main` peut encore se bloquer | `rapports/correction-pilotage-longue-duree.recette.md` (sur la branche) |
 | 2 | 2026-12-25 04:14 → 06:58 (UTC) | Correction n° 1 | Claude Code / CLOUD | #46 (1e808f8) | terminée, à recetter | B1 (essais seulement) : les essais attendent la fin d'un workflow horloge simulée arrêtée ; `test_essai_livraison.py` réussi 204 fois sur 204 sous charge. Même défaut corrigé dans d'autres essais, dont un aggravé par la PR. R2 : une demande refusée en 503 ne laisse plus de trace. R3 : chiffres de l'ADR 0025. R4, réel : l'écran du plan propose « Démarrer le projet » si Temporal tombe entre l'approbation et le démarrage. CI 8/8. **Reste fragile** : `test_arret_a_80_pour_cent…` sous forte charge (4 échecs sur 60, 1 sur 30 sur `main`), défaut du serveur d'essai. R1 hors de cette passe | `rapports/correction-pilotage-longue-duree.md` (sur la branche) |
 | 2 | 2026-12-25 07:00 → 08:29 (UTC) | Recette n° 2 | Claude Code / CLOUD | #46 (`1e808f8`), `8361958` | REFUSÉE | Bloquant (B2), dans les essais seulement : le tour de garde simulé passé de 5 à 7 min rend `test_arret_a_80_pour_cent…` presque aveugle à une reprise en retard sur l'heure annoncée (0 détection sur 3, contre 4 sur 4 sur `main`). Piste mesurée : 8 min. Le produit est conforme : B1 corrigé (120 sur 120 sous charge), R2 et R4 corrigés, perte de tâche limitée au serveur d'essai (0 sur 200 sur un vrai serveur). Réserves mineures. PR non fusionnée | `rapports/correction-pilotage-longue-duree.recette.md` (sur la branche) |
+| 3 | 2026-12-25 08:31 (UTC) | Correction n° 2 | Claude Code / CLOUD | #46 | en cours | B2 (essai de la reprise à l'heure annoncée) et R10 (borne de `test_renouvellement.py`), essais seulement | `rapports/correction-pilotage-longue-duree.md` (sur la branche) |
 
 ### Correction transverse — recette sur le poste, lot 1
 
