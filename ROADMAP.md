@@ -509,6 +509,7 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-25 12:21 → 14:32 (UTC) | Développement | Claude Code / CLOUD | #47, `eee5902` → `6910451` | terminée, en recette | Tous les défauts du lot corrigés, aucun reporté : RP-2, RP-10, RP-12, RP-20, RP-23, RP-24, RQ-1, RQ-4, RQ-5, RL-2, RL-4, RL-6, RL-10 à RL-13. Rejeu et reprise réelle réussis depuis le code antérieur à #45 et depuis `main`. CI 8/8, 2 444 essais. Non vérifié : effet des consignes RP-20 sur un vrai modèle (clé refusée). | `rapports/correction-recette-poste-lot2.md` (branche de la PR) |
+| 1 | 2026-12-25 14:34 (UTC) | Recette n° 1 | Claude Code / CLOUD | #47 (`6910451`) | en cours |  | `rapports/correction-recette-poste-lot2.recette.md` (branche de la PR) |
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
