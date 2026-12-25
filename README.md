@@ -12,10 +12,10 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | Élément | Valeur |
 | --- | --- |
 | Phase en cours | F — Mise en service (24, 25, 26, 29 et 30 fusionnées) |
-| Dernière session fusionnée | 30 — Quotas et consommation par accès et par modèle (#43) ; dernière correction : recette sur le poste, lot 1 (#45) |
+| Dernière session fusionnée | 30 — Quotas et consommation par accès et par modèle (#43) ; dernière correction : pilotage de longue durée et pannes de Temporal (#46) |
 | Prochaine session à lancer | 31 en cours sur le poste, puis lot 2 des corrections ; 27 (déploiement sur l'hôte) dès que H02 est levé |
 | Jalons humains ouverts | H02, H04 |
-| Mise à jour | 2026-12-24 |
+| Mise à jour | 2026-12-25 |
 <!-- ETAT:FIN -->
 
 ## Documents
