@@ -192,6 +192,8 @@ def application_de_test(
     fabrique: async_sessionmaker[AsyncSession],
     pilote: Any | None = None,
     verificateur: Any | None = None,
+    passerelle: Any | None = None,
+    inference: Any | None = None,
 ) -> FastAPI:
     return creer_application(
         configuration,
@@ -199,6 +201,8 @@ def application_de_test(
         fabrique=fabrique,
         identite=FausseIdentite(),
         verificateur=verificateur,
+        passerelle=passerelle,
+        inference=inference,
     )
 
 

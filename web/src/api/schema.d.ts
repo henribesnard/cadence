@@ -511,6 +511,101 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/assistant": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Conversation et disponibilité */
+    get: operations["lire_conversation_projets__projet_id__assistant_get"];
+    put?: never;
+    post?: never;
+    /**
+     * Effacer la conversation
+     * @description Efface ses propres échanges sur ce projet. Les actions confirmées restent au Journal.
+     */
+    delete: operations["effacer_conversation_projets__projet_id__assistant_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/assistant/actions/{action_id}/annulation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Annuler une action préparée */
+    post: operations["annuler_action_projets__projet_id__assistant_actions__action_id__annulation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/assistant/actions/{action_id}/confirmation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirmer une action préparée
+     * @description Exécute l'action avec la session et les droits du porteur, une seule fois.
+     */
+    post: operations["confirmer_action_projets__projet_id__assistant_actions__action_id__confirmation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/assistant/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Poser une question (réponse au fil de l'eau, une ligne JSON par fragment) */
+    post: operations["poser_question_projets__projet_id__assistant_messages_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/assistant/plafond": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Plafond mensuel de l'assistant
+     * @description Commun à tous les projets de l'organisation ; 0 € désactive le texte libre.
+     */
+    put: operations["modifier_plafond_projets__projet_id__assistant_plafond_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/cloture": {
     parameters: {
       query?: never;
@@ -1334,6 +1429,25 @@ export interface components {
      * @enum {string}
      */
     ActionAttente: "RELEVER_LIMITE" | "REPONDRE" | "LEVER_JALON" | "REPRENDRE_SESSION";
+    /** ActionLue */
+    ActionLue: {
+      carte: components["schemas"]["CarteAction"];
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "PROPOSEE" | "EN_COURS" | "FAITE" | "REFUSEE" | "ANNULEE";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Resultat */
+      resultat?: string | null;
+      suivi?: components["schemas"]["SuiviAction"] | null;
+      /** Type */
+      type: string;
+    };
     /** ActionTransmise */
     ActionTransmise: {
       /**
@@ -1470,6 +1584,17 @@ export interface components {
       canal: "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE_GITHUB";
       etat: components["schemas"]["EtatCanal"];
     };
+    /** CarteAction */
+    CarteAction: {
+      apres: components["schemas"]["ValeurCarte"];
+      avant: components["schemas"]["ValeurCarte"];
+      /** Cible */
+      cible?: string | null;
+      /** Effets */
+      effets: string[];
+      /** Titre */
+      titre: string;
+    };
     /** CategorieNotification */
     CategorieNotification: {
       /**
@@ -1494,6 +1619,19 @@ export interface components {
       immediat: boolean;
       /** Libelle */
       libelle: string;
+    };
+    /** ChangerHeureRecapitulatif */
+    ChangerHeureRecapitulatif: {
+      /**
+       * Heure
+       * Format: time
+       */
+      heure: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "HEURE_RECAPITULATIF";
     };
     /**
      * ChoixModeleLu
@@ -1625,6 +1763,21 @@ export interface components {
       /** Unite */
       unite: string | null;
     };
+    /** ConversationLue */
+    ConversationLue: {
+      /** Conservation Jours */
+      conservation_jours: number;
+      /**
+       * Depense Eur
+       * @description Dépense de l'assistant ce mois-ci.
+       */
+      depense_eur: string;
+      /** Echanges */
+      echanges: components["schemas"]["EchangeLu"][];
+      /** Plafond Eur */
+      plafond_eur: string;
+      texte_libre: components["schemas"]["TexteLibre"];
+    };
     /** CoutLivraisonLu */
     CoutLivraisonLu: {
       /** Consommation */
@@ -1708,6 +1861,28 @@ export interface components {
       modele: string;
       /** Motif */
       motif: string;
+    };
+    /** EchangeLu */
+    EchangeLu: {
+      action: components["schemas"]["ActionLue"] | null;
+      /**
+       * Cree Le
+       * Format: date-time
+       */
+      cree_le: string;
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "EN_COURS" | "TERMINE" | "ERREUR" | "ARRETE";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Question */
+      question: string;
+      reponse: components["schemas"]["ReponseAssistant"] | null;
     };
     /**
      * EnvoiConstate
@@ -1926,6 +2101,19 @@ export interface components {
       /** Type */
       type: string;
     };
+    /** ExclureModele */
+    ExclureModele: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "EXCLURE_MODELE";
+    };
     /**
      * ForfaitPublie
      * @description Pourcentage publié par le fournisseur, sans limite réglée : pour information.
@@ -2118,6 +2306,48 @@ export interface components {
        */
       unite_rapportee: string | null;
     };
+    /** LienEcran */
+    LienEcran: {
+      /**
+       * Cle
+       * @description Escalade ou numéro de session visés.
+       */
+      cle?: string | null;
+      /**
+       * Ecran
+       * @enum {string}
+       */
+      ecran:
+        | "PLAN"
+        | "APPROBATION"
+        | "LIVRAISON"
+        | "COUTS"
+        | "REGLAGES"
+        | "JOURNAL"
+        | "ESCALADES"
+        | "ESCALADE"
+        | "SESSION";
+      /** Libelle */
+      libelle: string;
+    };
+    /** LigneReponse */
+    LigneReponse: {
+      /**
+       * Alerte
+       * @description Ex. « Limite atteinte ».
+       */
+      alerte?: string | null;
+      /**
+       * Code
+       * @description Le titre est un identifiant (police fixe).
+       * @default false
+       */
+      code: boolean;
+      /** Detail */
+      detail?: string | null;
+      /** Titre */
+      titre: string;
+    };
     /**
      * LimiteLue
      * @description La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).
@@ -2239,6 +2469,14 @@ export interface components {
       tag: string | null;
       /** Terminee Le */
       terminee_le: string | null;
+    };
+    /** MettreEnPause */
+    MettreEnPause: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "PAUSE";
     };
     /** ModeleImpose */
     ModeleImpose: {
@@ -2490,6 +2728,16 @@ export interface components {
        */
       unite_consommation?: string | null;
       verdict?: components["schemas"]["VerdictLu"] | null;
+    };
+    /** PlafondAssistant */
+    "PlafondAssistant-Input": {
+      /** Plafond Eur */
+      plafond_eur: number | string;
+    };
+    /** PlafondAssistant */
+    "PlafondAssistant-Output": {
+      /** Plafond Eur */
+      plafond_eur: string;
     };
     /** PlanApprouve */
     PlanApprouve: {
@@ -2840,6 +3088,37 @@ export interface components {
       verifiee_le: string;
     };
     /**
+     * QuestionFrequente
+     * @description Questions auxquelles le code répond seul, sans modèle et sans coût.
+     * @enum {string}
+     */
+    QuestionFrequente: "AVANCEMENT" | "ARRET" | "DEPENSES" | "A_FAIRE";
+    /**
+     * QuestionPosee
+     * @description Une question libre, une question fréquente ou une action proposée par un bouton.
+     */
+    QuestionPosee: {
+      /** Action */
+      action?:
+        | (
+            | components["schemas"]["ReleverLimite-Input"]
+            | components["schemas"]["MettreEnPause"]
+            | components["schemas"]["Reprendre"]
+            | components["schemas"]["ExclureModele"]
+            | components["schemas"]["ReintegrerModele"]
+            | components["schemas"]["ChangerHeureRecapitulatif"]
+          )
+        | null;
+      /**
+       * Escalade Id
+       * @description Question ouverte à l'écran, pour « cette question ».
+       */
+      escalade_id?: string | null;
+      frequente?: components["schemas"]["QuestionFrequente"] | null;
+      /** Texte */
+      texte: string;
+    };
+    /**
      * QuotaSaisi
      * @description Une limite d'un accès sur une fenêtre (session 30, ADR 0011 § 10).
      */
@@ -3004,6 +3283,82 @@ export interface components {
       /** Seuils Alerte */
       seuils_alerte: string[];
     };
+    /** ReintegrerModele */
+    ReintegrerModele: {
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "REINTEGRER_MODELE";
+    };
+    /** ReleverLimite */
+    "ReleverLimite-Input": {
+      /** Limite */
+      limite: string;
+      /** Montant */
+      montant?: number | string | null;
+      /** Multiplier */
+      multiplier?: number | string | null;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "RELEVER_LIMITE";
+    };
+    /** ReleverLimite */
+    "ReleverLimite-Output": {
+      /** Limite */
+      limite: string;
+      /** Montant */
+      montant?: string | null;
+      /** Multiplier */
+      multiplier?: string | null;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "RELEVER_LIMITE";
+    };
+    /**
+     * ReponseAssistant
+     * @description Réponse affichée telle quelle, en texte simple : jamais interprétée comme du HTML.
+     */
+    ReponseAssistant: {
+      /** Avertissement */
+      avertissement?: string | null;
+      bouton?: components["schemas"]["LienEcran"] | null;
+      /** Lignes */
+      lignes?: components["schemas"]["LigneReponse"][];
+      /**
+       * Lu Le
+       * Format: date-time
+       */
+      lu_le: string;
+      /**
+       * Provenance
+       * @enum {string}
+       */
+      provenance: "CALCUL" | "IA" | "REGLE";
+      /**
+       * Reprise
+       * @description Ex. « 31 décembre à 9 h ».
+       */
+      reprise?: string | null;
+      /** Sources */
+      sources?: components["schemas"]["LienEcran"][];
+      suggestion?: components["schemas"]["SuggestionAction"] | null;
+      /** Suite */
+      suite?: string | null;
+      /** Texte */
+      texte?: string | null;
+      /** Titre */
+      titre?: string | null;
+    };
     /** ReponseEscaladeEntree */
     ReponseEscaladeEntree: {
       /** Choix */
@@ -3020,6 +3375,14 @@ export interface components {
        * @description Avec l'option « Relever… » seulement.
        */
       nouvelle_limite?: number | string | null;
+    };
+    /** Reprendre */
+    Reprendre: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "REPRISE";
     };
     /**
      * ResultatEnvoi
@@ -3281,6 +3644,33 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** SuggestionAction */
+    SuggestionAction: {
+      /** Action */
+      action:
+        | components["schemas"]["ReleverLimite-Output"]
+        | components["schemas"]["MettreEnPause"]
+        | components["schemas"]["Reprendre"]
+        | components["schemas"]["ExclureModele"]
+        | components["schemas"]["ReintegrerModele"]
+        | components["schemas"]["ChangerHeureRecapitulatif"];
+      /** Libelle */
+      libelle: string;
+    };
+    /**
+     * SuiviAction
+     * @description Ce qui est constaté après une action qui doit relancer le travail.
+     */
+    SuiviAction: {
+      /**
+       * Etat
+       * @description `REPRISE` : une passe a réellement démarré depuis la confirmation.
+       * @enum {string}
+       */
+      etat: "ENREGISTREE" | "REPRISE" | "EN_ATTENTE";
+      /** Message */
+      message: string;
+    };
     /** TauxModeleLu */
     TauxModeleLu: {
       /** Modele */
@@ -3291,6 +3681,18 @@ export interface components {
       taux: string;
       /** Validees */
       validees: number;
+    };
+    /** TexteLibre */
+    TexteLibre: {
+      /** Disponible */
+      disponible: boolean;
+      /** Motif */
+      motif?: string | null;
+      /**
+       * Titre
+       * @description Pourquoi il ne l'est pas.
+       */
+      titre?: string | null;
     };
     /** UtilisateurCreation */
     UtilisateurCreation: {
@@ -3367,6 +3769,13 @@ export interface components {
       reinitialiser_second_facteur: boolean;
       /** Role */
       role?: ("ADMIN" | "RELECTEUR") | null;
+    };
+    /** ValeurCarte */
+    ValeurCarte: {
+      /** Precision */
+      precision?: string | null;
+      /** Valeur */
+      valeur: string;
     };
     /** ValidationError */
     ValidationError: {
@@ -4324,6 +4733,200 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EtatPilotage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_conversation_projets__projet_id__assistant_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  effacer_conversation_projets__projet_id__assistant_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  annuler_action_projets__projet_id__assistant_actions__action_id__annulation_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirmer_action_projets__projet_id__assistant_actions__action_id__confirmation_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  poser_question_projets__projet_id__assistant_messages_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QuestionPosee"];
+      };
+    };
+    responses: {
+      /** @description Suite de `FragmentReponse`, une par ligne ; la dernière porte l'échange complet. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/x-ndjson": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  modifier_plafond_projets__projet_id__assistant_plafond_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlafondAssistant-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlafondAssistant-Output"];
         };
       };
       /** @description Validation Error */

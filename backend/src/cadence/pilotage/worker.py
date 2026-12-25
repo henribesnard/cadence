@@ -61,6 +61,7 @@ from cadence.pilotage.activites_archivage import ActivitesArchivage, retenir_les
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_cloture import ActivitesCloture
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
+from cadence.pilotage.activites_dialogue import ActivitesDialogue
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_essai import ActivitesEssai
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
@@ -89,6 +90,7 @@ from cadence.pilotage.protection import (
     VerificationApps,
     verification_des_apps,
 )
+from cadence.pilotage.purge_dialogue import PurgeDialogueWorkflow, planifier_purge
 from cadence.pilotage.session import SessionWorkflow
 
 WORKFLOWS: Sequence[type] = (
@@ -106,6 +108,7 @@ WORKFLOWS: Sequence[type] = (
     ProtectionWorkflow,
     AccesDepotWorkflow,
     ArchivageWorkflow,
+    PurgeDialogueWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -179,6 +182,7 @@ def activites_du_pilotage(
             fabrique,
         ).toutes(),
         *ActivitesEssai(fabrique, adaptateurs).toutes(),
+        *ActivitesDialogue(fabrique).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
@@ -441,6 +445,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:
+        await planifier_purge(client, configuration.temporal_task_queue)
         async with worker:
             print(
                 f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",

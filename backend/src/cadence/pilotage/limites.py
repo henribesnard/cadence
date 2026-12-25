@@ -83,7 +83,7 @@ def limite_de_l_escalade(
     cle = str(seuil.get("cle")).rpartition("@")[0].removesuffix(str(seuil.get("periode")))
     for e in liste:
         # Sans la période : une question ouverte le mois dernier porte sur la même limite.
-        if e.cle.removesuffix(e.periode) == cle and e.perimetre is not Perimetre.QUOTA_EPUISE:
+        if e.cle_sans_periode == cle and e.perimetre is not Perimetre.QUOTA_EPUISE:
             besoin = Decimal(str(seuil.get("estime") or 0))
             return LimiteEnBase(
                 limite_a_relever(lettre, e, plafonds, besoin),

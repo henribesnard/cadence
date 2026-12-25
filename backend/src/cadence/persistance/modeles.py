@@ -108,6 +108,8 @@ SOURCES_COUT = ("MESURE", "ESTIME")
 CANAUX_NOTIFICATION = ("COURRIEL", "MOBILE", "WEBHOOK", "ISSUE_GITHUB")
 ROLES_UTILISATEUR = ("ADMIN", "RELECTEUR")
 RESULTATS_AUDIT = ("ACCEPTEE", "REFUSEE")
+ETATS_ECHANGE = ("EN_COURS", "TERMINE", "ERREUR", "ARRETE")
+ETATS_ACTION = ("PROPOSEE", "EN_COURS", "FAITE", "REFUSEE", "ANNULEE")
 RESULTATS_VERIFICATION = ("VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE")
 """Résultat du dernier test de validité d'une clé ou d'un jeton (sessions 13 et 30)."""
 FENETRES_QUOTA = ("HEURE", "SEMAINE", "MOIS")
@@ -625,6 +627,10 @@ class Cout(Base):
     unite: Mapped[str | None] = mapped_column(String(30))
     source: Mapped[str] = mapped_column(String(10))
     modele: Mapped[str | None] = mapped_column(Text, comment="Modèle de la dépense ; session 30.")
+    assistant: Mapped[bool] = mapped_column(
+        server_default=text("false"),
+        comment="Dépense de l'assistant (texte libre), pas d'une passe ; session 33.",
+    )
 
 
 class ReleveForfait(Base):
@@ -778,3 +784,64 @@ __all__ = [
     "Utilisateur",
     "Verdict",
 ]
+
+
+# --- Dialogue avec Cadence (session 33, ADR 0027) -------------------------------------------
+# Isolées par organisation par PostgreSQL (RLS) : à lire et à écrire par `espace_assistant`
+# (`persistance.assistant`) seulement, sinon aucune ligne n'est visible.
+
+
+class ReglageAssistant(Base):
+    """Plafond mensuel de l'assistant, commun à tous les projets de l'organisation."""
+
+    __tablename__ = "reglage_assistant"
+    __table_args__ = (
+        UniqueConstraint("organisation_id"),
+        CheckConstraint("plafond_mensuel_eur >= 0", name="plafond_mensuel_eur"),
+    )
+
+    plafond_mensuel_eur: Mapped[Decimal] = mapped_column(Numeric(12, 2), server_default="2")
+
+
+class EchangeAssistant(Base):
+    """Une question du porteur et sa réponse ; effacées après 30 jours, ou à sa demande."""
+
+    __tablename__ = "echange_assistant"
+    __table_args__ = (
+        dans("etat", ETATS_ECHANGE),
+        CheckConstraint("reserve_eur >= 0", name="reserve_eur"),
+        Index(
+            "ix_echange_assistant_projet_id_utilisateur_id_cree_le",
+            "projet_id",
+            "utilisateur_id",
+            "cree_le",
+        ),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    utilisateur_id: Mapped[uuid.UUID] = mapped_column(_fk("utilisateur.id"))
+    question: Mapped[str] = mapped_column(Text)
+    etat: Mapped[str] = mapped_column(String(20), server_default="EN_COURS")
+    reponse: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reserve_eur: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6),
+        server_default="0",
+        comment="Coût maximal retenu sur le plafond pendant que la réponse s'écrit.",
+    )
+
+
+class ActionAssistant(Base):
+    """Action préparée par l'assistant ; sans effet tant que le porteur ne la confirme pas."""
+
+    __tablename__ = "action_assistant"
+    __table_args__ = (UniqueConstraint("echange_id"), dans("etat", ETATS_ACTION))
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
+    echange_id: Mapped[uuid.UUID] = mapped_column(_fk("echange_assistant.id"))
+    etat: Mapped[str] = mapped_column(String(20), server_default="PROPOSEE")
+    demande: Mapped[dict[str, Any]] = mapped_column(
+        comment="Action de la liste fermée, validée par son schéma."
+    )
+    carte: Mapped[dict[str, Any]] = mapped_column(comment="Avant, après et effet affichés.")
+    confirmee_le: Mapped[datetime | None]
+    resultat: Mapped[str | None] = mapped_column(Text)

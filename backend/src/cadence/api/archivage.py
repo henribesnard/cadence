@@ -10,14 +10,21 @@ from cadence.api.contexte import BdDep, ConnecteDep, CtxDep
 from cadence.persistance.modeles import Escalade, Jalon, Projet, Session
 
 LECTURES = frozenset({"GET", "HEAD", "OPTIONS"})
-RESTAURATION = "/projets/{projet_id}/restauration"
+PERMISES = frozenset(
+    {
+        ("POST", "/projets/{projet_id}/restauration"),
+        # Interroger Cadence ou effacer sa conversation ne modifie pas le projet (session 33).
+        ("POST", "/projets/{projet_id}/assistant/messages"),
+        ("DELETE", "/projets/{projet_id}/assistant"),
+    }
+)
 CIBLES: dict[str, Any] = {"session_id": Session, "jalon_id": Jalon, "escalade_id": Escalade}
 
 
 async def refuser_projet_archive(requete: Request, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> None:
     """Dépendance de toutes les routes d'un projet : 409 à toute écriture s'il est archivé."""
     route = requete.scope.get("route")
-    if requete.method in LECTURES or getattr(route, "path", None) == RESTAURATION:
+    if requete.method in LECTURES or (requete.method, getattr(route, "path", "")) in PERMISES:
         return
     projet_id = await _projet_vise(requete.path_params, bd)
     if projet_id is None:

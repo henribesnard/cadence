@@ -468,6 +468,11 @@ class Enveloppe:
         return "/".join(parties)
 
     @property
+    def cle_sans_periode(self) -> str:
+        """Identifiant de la limite elle-même : le même le mois suivant."""
+        return self.cle.removesuffix(self.periode)
+
+    @property
     def taux(self) -> Decimal:
         """Consommation en pourcentage du plafond ; un plafond nul est atteint d'emblée."""
         if self.limite <= 0:
