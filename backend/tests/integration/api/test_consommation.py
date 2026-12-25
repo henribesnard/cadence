@@ -258,6 +258,14 @@ async def test_essai_demande_suivi_et_reserve_a_l_administrateur(
     assert (await relecteur.post(url)).status_code == 403
     admin = await connexion("porteur")
     assert (await admin.get(url)).json()["etat"] == "AUCUN"
+    # Moteur injoignable : rien n'est lancé, et le journal ne dit pas le contraire.
+    pilote.injoignable = True
+    assert (await admin.post(url)).status_code == 503
+    async with fabrique() as bd:
+        types = select(Evenement.type).where(Evenement.projet_id == projet)
+        assert "humain.acces.essai_demande" not in list(await bd.scalars(types))
+    pilote.injoignable = False
+    pilote.appels.clear()
     lance = await admin.post(url)
     assert lance.status_code == 202 and lance.json()["etat"] == "EN_COURS"
     assert (await admin.post(url)).status_code == 409

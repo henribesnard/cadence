@@ -33,8 +33,8 @@ GARDE = timedelta(hours=1)
 """Nouvelle lecture des limites au moins toutes les heures : l'attente peut durer un mois, et
 chaque lecture allonge l'historique du workflow (une quinzaine d'événements)."""
 GARDE_VEILLEE = timedelta(hours=6)
-"""La même, quand une veille guette déjà les réglages : 60 événements par jour au lieu de 360,
-soit plus de deux ans d'attente avant la limite de Temporal."""
+"""La même, quand une veille guette déjà les réglages : moins de 90 événements par jour au
+lieu de 360, soit environ un an et sept mois d'attente avant la limite de Temporal."""
 ATTENTE_MIN = timedelta(seconds=1)
 
 

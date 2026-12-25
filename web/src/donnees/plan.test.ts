@@ -37,6 +37,7 @@ describe("plan proposé (session 22)", () => {
       pr_numero: null,
       approuve_par: null,
       approuve_le: null,
+      a_demarrer: false,
       branche: "plan/v2",
       critique: {
         manques: ["E4", 3],
@@ -65,6 +66,8 @@ describe("plan proposé (session 22)", () => {
     });
     expect(plan.sessions[0]).toMatchObject({ numero: "01", complexite: 1, nb_criteres: 0 });
     expect(plan.erreurs).toHaveLength(1);
+    expect(plan.a_demarrer).toBe(false);
+    expect(versPlan({ ...brut, etat: "APPROUVE", a_demarrer: true }).a_demarrer).toBe(true);
     expect(versPlan({ ...brut, critique: null, resume: null, erreurs: null }).sessions).toEqual([]);
     expect(plan.passes).toEqual([]);
   });
@@ -77,6 +80,7 @@ describe("plan proposé (session 22)", () => {
       pr_numero: 7,
       approuve_par: null,
       approuve_le: null,
+      a_demarrer: false,
       branche: "plan/v1",
       critique: null,
       resume: null,

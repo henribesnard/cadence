@@ -338,11 +338,20 @@ async def test_approuver_le_plan_demarre_le_pilotage(
 
 
 async def test_plan_approuve_moteur_injoignable_puis_demarre(
-    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Moteur perdu entre l'approbation et le démarrage : l'API le dit, et approuver de nouveau
-    démarre le projet (pas d'impasse)."""
+    """Moteur perdu entre l'approbation et le démarrage : l'API le dit, l'écran sait que le
+    projet reste à démarrer, et la même route le démarre (pas d'impasse)."""
     chemin = f"/projets/{jeu.projet}/plan/approuver"
+
+    async def a_demarrer() -> tuple[str, bool]:
+        plan = (await admin.get(f"/projets/{jeu.projet}/plan")).json()
+        return plan["etat"], plan["a_demarrer"]
+
+    assert await a_demarrer() == ("PROPOSE", False)
     demarrer = pilote.demarrer_projet
 
     async def panne(_: object) -> bool:
@@ -350,11 +359,18 @@ async def test_plan_approuve_moteur_injoignable_puis_demarre(
 
     pilote.demarrer_projet = panne  # type: ignore[method-assign,assignment]
     echec = await admin.post(chemin)
-    assert echec.status_code == 503 and "Approuvez de nouveau" in echec.json()["detail"]
+    assert echec.status_code == 503 and "Démarrer le projet" in echec.json()["detail"]
+    assert await a_demarrer() == ("APPROUVE", True)
     pilote.demarrer_projet = demarrer  # type: ignore[method-assign]
     reponse = await admin.post(chemin)
     assert reponse.status_code == 200, reponse.text
     assert reponse.json()["pilotage_demarre"] is True
+    async with fabrique() as bd, bd.begin():
+        organisation = (await bd.get_one(Projet, jeu.projet)).organisation_id
+        await JournalRepository(bd, organisation).ajouter(
+            jeu.projet, "projet.demarre", "orchestrateur", {}
+        )
+    assert await a_demarrer() == ("APPROUVE", False)
 
 
 async def test_lancer_la_planification_exige_une_specification(
@@ -503,11 +519,24 @@ async def test_demandes_consignees_moteur_injoignable(
     assert reprise["arret_urgence"] is False and reprise["moteur_joignable"] is False
 
 
+async def _audit(fabrique: async_sessionmaker[AsyncSession], projet: uuid.UUID) -> list[str]:
+    async with fabrique() as bd:
+        lignes = await bd.scalars(
+            select(Audit.action).where(Audit.projet_id == projet).order_by(Audit.id)
+        )
+        return list(lignes)
+
+
 async def test_demandes_impossibles_sans_moteur(
-    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Une demande que seul Temporal peut prendre en charge n'est pas faite, et c'est dit."""
+    """Une demande que seul Temporal peut prendre en charge n'est pas faite, et c'est dit : ni
+    le journal ni l'audit ne la donnent pour faite."""
     await admin.post(f"/projets/{jeu.projet}/specification", json={"commit_sha": "b" * 40})
+    traces = await _types_journal(fabrique, jeu.projet), await _audit(fabrique, jeu.projet)
     pilote.injoignable = True
     for chemin, corps in (
         (f"/escalades/{jeu.escalade}/reponse", {"commentaire": "Continuer"}),
@@ -518,6 +547,8 @@ async def test_demandes_impossibles_sans_moteur(
         reponse = await admin.post(chemin, json=corps)
         assert reponse.status_code == 503, (chemin, reponse.status_code, reponse.text)
         assert "ne répond pas" in reponse.json()["detail"], chemin
+        apres = await _types_journal(fabrique, jeu.projet), await _audit(fabrique, jeu.projet)
+        assert apres == traces, chemin
     pilote.injoignable = False
     assert (await admin.post(f"/projets/{jeu.projet}/plan/approuver")).status_code == 200
 

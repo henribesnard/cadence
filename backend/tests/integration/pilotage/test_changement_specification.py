@@ -379,6 +379,8 @@ async def test_specification_modifiee_deux_fois_une_seule_proposition_a_jour(
         await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V2, 2)
         await attendre(lambda: plan_a_l_etat(fabrique, projet_id, 2, "PROPOSE"))
         await attendre(lambda: sessions_a(fabrique, projet_id, {"03": "BLOQUEE", "04": "BLOQUEE"}))
+        # La validation de la v2 finit de s'ouvrir avant d'être annulée (RL-9, ADR 0002).
+        await banc.repos(env.client.get_workflow_handle(id_planification(projet_id)))
 
         await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V3, 3)
         await attendre(lambda: plan_a_l_etat(fabrique, projet_id, 3, "PROPOSE"))

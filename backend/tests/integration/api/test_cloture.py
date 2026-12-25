@@ -16,7 +16,7 @@ from cadence.domaine.cloture import (
     validation_commentee,
 )
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Cloture, Escalade, Plan, Projet, Session
+from cadence.persistance.modeles import Cloture, Escalade, Evenement, Plan, Projet, Session
 from cadence.pilotage.types import CATALOGUE_ORGANISATION
 from integration.api.conftest import Connexion
 
@@ -94,6 +94,13 @@ async def ouvrir(
         return escalade.id
 
 
+async def _types(fabrique: Fabrique, projet_id: uuid.UUID) -> list[str]:
+    async with fabrique() as bd:
+        return list(
+            await bd.scalars(select(Evenement.type).where(Evenement.projet_id == projet_id))
+        )
+
+
 async def test_preparer_un_projet_termine(
     admin: httpx.AsyncClient, pilote: FauxPilote, fabrique: Fabrique, projet_id: uuid.UUID
 ) -> None:
@@ -101,8 +108,15 @@ async def test_preparer_un_projet_termine(
     assert lue == {
         "ouvrable": True, "motif": None, "courante": None, "precedentes": [], "passes": []
     }  # fmt: skip
+    # Moteur injoignable : refusée, et le journal ne la donne pas pour préparée.
+    pilote.injoignable = True
+    assert (await admin.post(f"/projets/{projet_id}/cloture")).status_code == 503
+    assert "humain.livraison.preparee" not in await _types(fabrique, projet_id)
+    pilote.injoignable = False
+    pilote.appels.clear()
     reponse = await admin.post(f"/projets/{projet_id}/cloture")
     assert (reponse.status_code, reponse.json()) == (202, {"demarree": True})
+    assert "humain.livraison.preparee" in await _types(fabrique, projet_id)
     [(_, entree)] = [a for a in pilote.appels if a[0] == "cloture"]
     assert (entree.projet_id, entree.adaptateur) == (projet_id, CATALOGUE_ORGANISATION)
 

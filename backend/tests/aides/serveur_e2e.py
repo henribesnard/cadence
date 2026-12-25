@@ -709,6 +709,7 @@ def main(argv: list[str] | None = None) -> None:
     commande_forfait.add_argument("--minutes", type=int, default=90)
     commande_moteur = sous.add_parser("moteur")
     commande_moteur.add_argument("etat", choices=["coupe", "retabli"])
+    commande_moteur.add_argument("--demande", default="", help="seule demande coupée")
     commande_jalon = sous.add_parser("jalon")
     commande_jalon.add_argument("code")
     commande_escalade = sous.add_parser("escalade")
@@ -724,7 +725,7 @@ def main(argv: list[str] | None = None) -> None:
         preparer()
     elif arguments.commande == "moteur":
         if arguments.etat == "coupe":
-            MOTEUR_COUPE.touch()
+            MOTEUR_COUPE.write_text(arguments.demande)
         else:
             MOTEUR_COUPE.unlink(missing_ok=True)
     elif arguments.commande == "jalon":

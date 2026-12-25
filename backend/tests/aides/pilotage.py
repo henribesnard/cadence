@@ -12,7 +12,8 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
-from temporalio.client import Client, WorkflowHandle
+from temporalio.client import Client, WorkflowFailureError, WorkflowHandle
+from temporalio.exceptions import CancelledError
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.interface import AdaptateurAgent
@@ -55,8 +56,16 @@ REGLAGES_ESSAI = Reglages(
     fenetre_suivi=timedelta(0),
     intervalle_suivi=timedelta(minutes=10),
     regroupement_escalades=timedelta(0),
+    intervalle_ordonnancement=timedelta(minutes=7),
 )
-"""Observation instantanée des passes simulées ; minuteries en temps simulé."""
+"""Observation instantanée des passes simulées ; minuteries en temps simulé.
+
+Tour de garde du projet à 7 minutes, et non 5 comme la relecture d'une fusion : armées ensemble,
+les deux minuteries tombaient au même instant simulé, et le serveur de test perdait la tâche quand
+l'une annulait l'autre (RL-9, ADR 0002)."""
+
+DELAI_ANNULATION = 60.0
+"""Attente maximale, en temps réel, de l'arrêt d'un workflow annulé."""
 
 
 @dataclass
@@ -215,16 +224,32 @@ class Banc:
         return creer_worker(self.client, self.file, [*activites, *self.remplacements])
 
     async def annuler(self, handle: WorkflowHandle[Any, Any]) -> None:
-        """Annule un workflow au repos, ses enfants aussi.
+        """Annule un workflow au repos, ses enfants aussi, et attend sa fin, horloge arrêtée.
 
-        Si une activité se termine pendant que le workflow demande son arrêt, le serveur de test du
-        SDK 1.37.0 refuse la tâche (`ACTIVITY_UNKNOWN`) et ne la représente jamais : l'essai attend
-        sans fin (RL-9). Un vrai serveur la représente. Attendre un effet en base ne suffit pas : il
-        est écrit avant que l'activité rende son résultat."""
-        async with asyncio.timeout(60.0):
+        Si une activité se termine ou si une minuterie se déclenche pendant que le workflow demande
+        son arrêt, le serveur de test du SDK 1.37.0 refuse la tâche et ne la représente jamais :
+        l'essai attend sans fin (RL-9). Un vrai serveur la représente. Attendre un effet en base ne
+        suffit pas : il est écrit avant que l'activité rende son résultat."""
+        await self.repos(handle)
+        await handle.cancel()
+        try:
+            await self.fin(handle)
+        except WorkflowFailureError as echec:
+            if not isinstance(echec.cause, CancelledError):
+                raise
+
+    async def repos(self, handle: WorkflowHandle[Any, Any]) -> None:
+        """Attend que ni ce workflow ni ses enfants n'aient de tâche ou d'activité en cours."""
+        async with asyncio.timeout(DELAI_ANNULATION):
             while not await self._au_repos(handle):
                 await asyncio.sleep(0.02)
-        await handle.cancel()
+
+    async def fin(self, handle: WorkflowHandle[Any, Any], delai: float = DELAI_ANNULATION) -> None:
+        """Attend la fin d'un workflow **sans saut de temps**. `result()` sur la poignée rendue par
+        `start_workflow` laisse l'horloge simulée courir jusqu'à la prochaine minuterie, de ce
+        workflow ou d'un autre ; celle que rend `get_workflow_handle` n'y touche pas."""
+        sans_saut = self.client.get_workflow_handle(handle.id, run_id=handle.result_run_id)
+        await asyncio.wait_for(sans_saut.result(), delai)
 
     async def _au_repos(self, handle: WorkflowHandle[Any, Any]) -> bool:
         activites: set[int] = set()

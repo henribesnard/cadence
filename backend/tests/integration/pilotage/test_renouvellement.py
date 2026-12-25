@@ -48,6 +48,7 @@ Fabrique = async_sessionmaker[AsyncSession]
 
 SUGGESTION = 90
 LIMITE = 600
+RAFALE = 120
 DELAI_MAX = 60.0
 REGLAGES = dataclasses.replace(
     REGLAGES_ESSAI,
@@ -99,14 +100,15 @@ async def renouvele(client: Client, workflow_id: str, fois: int = 1) -> None:
     await attendre(fait)
 
 
-async def verifier_historiques(client: Client, *identifiants: str) -> None:
-    """Chaque exécution est restée loin de la limite, et se rejoue sans écart."""
+async def verifier_historiques(client: Client, *identifiants: str, rafale: int = 0) -> None:
+    """Chaque exécution est restée loin de la limite, et se rejoue sans écart. `rafale` : signaux
+    envoyés d'un coup, qui peuvent tous tomber dans la même exécution (un événement chacun)."""
     replayer = Replayer(workflows=list(WORKFLOWS), data_converter=pydantic_data_converter)
     for identifiant in identifiants:
         for execution in await executions(client, identifiant):
             poignee = client.get_workflow_handle(identifiant, run_id=execution.run_id)
             historique = await poignee.fetch_history()
-            assert len(historique.events) < 3 * SUGGESTION, identifiant
+            assert len(historique.events) < 3 * SUGGESTION + rafale, identifiant
             await replayer.replay_workflow(historique)
 
 
@@ -241,7 +243,7 @@ async def test_acces_epuise_rafale_de_signaux_et_ci_lente(
         assert await passes(fabrique, projet_id) == []
 
         avant = len(await executions(temporal_limite, projet))
-        for rang in range(120):
+        for rang in range(RAFALE):
             await handle.signal("interrupteur_arret", rang % 2 == 0)
         await arreter_projet(fabrique, handle, projet_id, True)
         assert len(await executions(temporal_limite, projet)) > avant  # renouvelé sous la rafale
@@ -272,4 +274,4 @@ async def test_acces_epuise_rafale_de_signaux_et_ci_lente(
         bilan = await fin(handle)
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     await verifier_sans_doublon(banc, projet_id)
-    await verifier_historiques(temporal_limite, projet, session)
+    await verifier_historiques(temporal_limite, projet, session, rafale=RAFALE)

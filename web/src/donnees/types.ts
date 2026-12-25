@@ -662,6 +662,8 @@ export interface PlanCourant {
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
   passes: Passe[];
   attente: AttentePlan | null;
+  /** Plan approuvé, projet jamais démarré (moteur en panne à ce moment) : le porteur relance. */
+  a_demarrer: boolean;
 }
 
 // --- Livraison d'un projet terminé (session 29) ---------------------------------------

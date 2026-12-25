@@ -113,6 +113,45 @@ test("réponse à une escalade : refusée en clair, la question reste ouverte", 
   await expect(page.getByRole("heading", { name: "Réponse enregistrée" })).toBeVisible();
 });
 
+test("plan approuvé, moteur perdu avant le démarrage : le porteur démarre ensuite le projet", async ({
+  page,
+}) => {
+  test.slow();
+  const nom = "Projet panne e2e";
+  const cree = await page.request.post("/api/projets", {
+    data: { nom, depot: "exemple/panne-e2e" },
+  });
+  expect(cree.status()).toBe(201);
+  const { id } = (await cree.json()) as { id: string };
+  await page.request.post(`/api/projets/${id}/specification`, {
+    data: { commit_sha: "a".repeat(40) },
+  });
+  cote_serveur("planifier", id, "--pause", "0");
+
+  await page.goto("/plan/approbation");
+  await attendreEcran(page, "Critique et approbation du plan");
+  await page.getByRole("button", { name: PROJET }).first().click();
+  await page.getByRole("menuitem", { name: new RegExp(nom) }).click();
+
+  // La panne tombe entre l'approbation enregistrée et le démarrage du projet.
+  cote_serveur("moteur", "coupe", "--demande", "demarrage");
+  await page.getByRole("button", { name: "Approuver le plan" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Approuver et lancer" }).click();
+  const refus = page.getByText(/^Le plan est approuvé, mais le moteur de Cadence ne répond pas/);
+  await expect(refus).toBeVisible();
+  const demarrer = page.getByRole("button", { name: "Démarrer le projet" });
+  await expect(demarrer).toBeEnabled();
+  await capturer(page, "94-moteur-injoignable-plan-approuve");
+
+  // Le moyen de démarrer reste là après un rechargement.
+  cote_serveur("moteur", "retabli");
+  await page.reload();
+  await expect(page.getByText(/^Plan approuvé, mais le projet n'a pas démarré/)).toBeVisible();
+  await demarrer.click();
+  await expect(page.getByText(/les premières sessions démarrent/)).toBeVisible();
+  await expect(demarrer).toHaveCount(0);
+});
+
 test("RL-8 : lever un jalon d'un projet en pause ne promet pas de démarrage", async ({ page }) => {
   for (const numero of ["03", "04", "05", "06"]) cote_serveur("transition", numero, "FUSIONNEE");
   cote_serveur("transition", "07", "PLANIFIEE");

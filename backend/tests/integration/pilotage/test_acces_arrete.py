@@ -124,9 +124,12 @@ def journalise(
 
 
 async def avancer(env: WorkflowEnvironment, duree: timedelta) -> None:
+    """Fait passer `duree`, puis deux minutes : l'horloge s'arrête entre deux relectures de la
+    base (toutes les 5 min), jamais pendant l'une d'elles (RL-9, ADR 0002)."""
     for _ in range(int(duree / timedelta(minutes=30))):
         await env.sleep(timedelta(minutes=30))
         await asyncio.sleep(0.05)
+    await env.sleep(timedelta(minutes=2))
 
 
 async def test_planification_attend_la_reinitialisation_publiee(

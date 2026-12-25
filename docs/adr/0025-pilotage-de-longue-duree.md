@@ -47,7 +47,7 @@ Croissance mesurée aux intervalles de production (temps simulé ; vrai serveur 
 | `RecapitulatifWorkflow` | 22 | plus de 6 ans | rien à faire |
 | `EscaladeWorkflow` | 0 après la relance de 72 h | sans limite | rien à faire |
 | `PasseWorkflow` | environ 11 par observation | bornée par la durée maximale d'une passe (3 h) | rien à faire |
-| Planification, livraison, en attente d'un accès | au plus 60, contre 360 | plus de 2 ans, contre 5 mois | garde de 6 h au lieu d'une heure, la base étant veillée |
+| Planification, livraison, en attente d'un accès | 82 à 86, contre 360 | environ 1 an et 7 mois, contre 5 mois | garde de 6 h au lieu d'une heure, la base étant veillée |
 | `ReconciliationWorkflow` | renouvelé chaque jour | sans limite | déjà en place |
 
 ## Décisions : la base fait foi
@@ -56,7 +56,8 @@ Croissance mesurée aux intervalles de production (temps simulé ; vrai serveur 
 8. **L'arrêt est relu à la porte.** Il l'est avant d'accorder un créneau, puis au choix du modèle (juste avant la passe) et dans l'activité de fusion, juste avant l'appel à GitHub. Une passe déjà lancée va à son terme, comme pour toute pause.
 9. **L'arrêt d'urgence ne se lève jamais seul** : seul le porteur change la colonne que le pilotage relit.
 10. **Hors des sessions**, la planification et la livraison n'ont pas de tour de garde. Pendant une attente, une activité relit la base toutes les cinq minutes par les relances de Temporal, sans allonger l'historique.
-11. **L'API ne répond plus 500.** Demande consignée : 200, avec `moteur_joignable: false`, et l'écran dit ce qui se passera. Demande que seul un workflow peut traiter : 503 avec un message en français, et rien n'est fait.
+11. **L'API ne répond plus 500.** Demande consignée : 200, avec `moteur_joignable: false`, et l'écran dit ce qui se passera. Demande que seul un workflow peut traiter : 503 avec un message en français, et rien n'est fait. Une telle demande n'est consignée qu'**après** l'accord de Temporal : refusée, elle ne laisse aucune trace qui la donnerait pour faite.
+12. **Plan approuvé, projet non démarré.** Si la panne tombe entre l'approbation enregistrée et le démarrage, l'API le dit (`a_demarrer`) et l'écran du plan propose « Démarrer le projet ». C'est la même route : elle ne démarre jamais deux fois.
 
 | Action du porteur | Pendant une panne |
 | --- | --- |

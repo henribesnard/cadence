@@ -217,6 +217,11 @@ class PlanDetail(PlanLu):
         "adaptateur, accès, coût ou consommation et motif d'échec.",
     )
     attente: AttentePlan | None = None
+    a_demarrer: bool = Field(
+        default=False,
+        description="Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas "
+        "à ce moment-là : approuver de nouveau le démarre.",
+    )
 
 
 class PlanificationDemarree(BaseModel):

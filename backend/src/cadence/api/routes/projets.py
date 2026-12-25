@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
@@ -107,7 +107,11 @@ async def consigner(
     cible: str | None = None,
     session_id: uuid.UUID | None = None,
 ) -> None:
-    """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel)."""
+    """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel).
+
+    Une demande que la base retient est consignée **avant** le signal, dans la transaction de son
+    effet. Une demande que Temporal seul prend en charge l'est **après** son accord : refusée, elle
+    ne laisse aucune trace qui la donnerait pour faite (ADR 0025)."""
     contenu = {k: v for k, v in (donnees or {}).items()}
     await auditer(
         bd,
@@ -302,13 +306,11 @@ async def verifier_protection(
     """Crée les règles absentes sans modifier celles qui existent, puis relit GitHub. Le
     résultat arrive dans le journal et dans `protection` de l'accueil du projet."""
     projet = await projet_ou_404(bd, ctx, projet_id)
-    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
-    await bd.commit()
-    return VerificationProtection(
-        demarree=await ctx.pilote.verifier_protection(
-            EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
-        )
+    demarree = await ctx.pilote.verifier_protection(
+        EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
     )
+    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
+    return VerificationProtection(demarree=demarree)
 
 
 @routeur.get(
@@ -379,8 +381,6 @@ async def lancer_planification(
             status.HTTP_409_CONFLICT,
             "Déclarez d'abord la spécification du projet : la planification part d'elle.",
         )
-    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
-    await bd.commit()
     demarree = await ctx.pilote.demarrer_planification(
         EntreePlanification(
             projet_id=projet.id,
@@ -396,6 +396,7 @@ async def lancer_planification(
             reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
+    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
     return PlanificationDemarree(demarree=demarree)
 
 
@@ -419,6 +420,8 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
         attente=await _attente(bd, plan),
+        a_demarrer=plan.etat == "APPROUVE"
+        and await _plan_jamais_demarre(bd, ctx, projet_id) is not None,
         passes=[
             masquer_modele(lue, ctx.valeurs_secretes)
             for lue in await passes_lues(
@@ -559,17 +562,20 @@ async def approuver_plan(
 async def _plan_jamais_demarre(
     bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID
 ) -> Plan | None:
-    """Plan approuvé pendant une panne de Temporal : le pilotage n'a pas pu démarrer."""
-    journal: bool | None = await bd.scalar(
-        select(
-            exists().where(
+    """Plan approuvé pendant une panne de Temporal : le pilotage n'a pas pu démarrer. Le journal
+    porte l'approbation, jamais le démarrage."""
+    types = set(
+        await bd.scalars(
+            select(Evenement.type)
+            .where(
                 Evenement.organisation_id == ctx.organisation_id,
                 Evenement.projet_id == projet_id,
-                Evenement.type == "projet.demarre",
+                Evenement.type.in_(("humain.plan.approuve", "projet.demarre")),
             )
+            .distinct()
         )
     )
-    if journal:
+    if types != {"humain.plan.approuve"}:
         return None
     plan: Plan | None = await bd.scalar(
         select(Plan)
@@ -602,7 +608,7 @@ async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanA
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Le plan est approuvé, mais le moteur de Cadence ne répond pas : le projet n'a pas "
-            "démarré. Approuvez de nouveau dans quelques minutes pour le démarrer.",
+            "démarré. Choisissez « Démarrer le projet » dans quelques minutes.",
         ) from None
     # Pause ou arrêt d'urgence déjà demandés : le pilotage les lit en base avant tout lancement.
     return PlanApprouve(plan=lu, pilotage_demarre=demarre)

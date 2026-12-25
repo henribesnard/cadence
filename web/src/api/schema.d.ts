@@ -2386,6 +2386,12 @@ export interface components {
      * @description Plan et sa critique, pour l'écran de critique et d'approbation (session 22).
      */
     PlanDetail: {
+      /**
+       * A Demarrer
+       * @description Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.
+       * @default false
+       */
+      a_demarrer: boolean;
       /** Approuve Le */
       approuve_le: string | null;
       /** Approuve Par */

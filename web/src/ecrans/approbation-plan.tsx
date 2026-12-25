@@ -18,6 +18,7 @@ import {
   Hourglass,
   Lightbulb,
   PencilLine,
+  Play,
   ShieldCheck,
   TriangleExclamationPoint,
   Undo2,
@@ -474,6 +475,22 @@ function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Ap
   );
 }
 
+/** Plan approuvé pendant une panne du moteur : la même demande démarre le projet. */
+function ActionDemarrer({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
+  if (!plan.a_demarrer || approuver.isSuccess) return null;
+  return (
+    <Button
+      disabled={approuver.isPending}
+      onClick={() => {
+        approuver.mutate();
+      }}
+    >
+      <Play aria-hidden="true" />
+      {approuver.isPending ? "Démarrage en cours…" : "Démarrer le projet"}
+    </Button>
+  );
+}
+
 /** Renvoi d'un premier plan au planificateur (RP-4) : le motif s'écrit dans l'escalade ouverte. */
 function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   const { data = [] } = useEscalades("OUVERTE");
@@ -493,7 +510,7 @@ function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   );
 }
 
-function RetourApprobation({ approuver }: { approuver: Approbation }) {
+function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   if (approuver.isSuccess) {
     return (
       <Message
@@ -503,7 +520,8 @@ function RetourApprobation({ approuver }: { approuver: Approbation }) {
     );
   }
   if (approuver.isError) {
-    return <Message etat="erreur" texte={`Approbation refusée : ${approuver.error.message}`} />;
+    const prefixe = plan.a_demarrer ? "" : "Approbation refusée : ";
+    return <Message etat="erreur" texte={`${prefixe}${approuver.error.message}`} />;
   }
   return null;
 }
@@ -517,6 +535,9 @@ function description(plan: PlanCourant): string {
         ? "La spécification a changé, ou des retours de livraison sont à traiter. Relisez les changements du plan, puis approuvez la PR [PLAN] ou rejetez-la depuis l'escalade."
         : "Relisez la critique et le plan, puis approuvez la PR [PLAN] ou demandez une révision au planificateur, avec votre motif. Aucune session ne démarre avant.";
     case "APPROUVE":
+      if (plan.a_demarrer) {
+        return "Plan approuvé, mais le projet n'a pas démarré : le moteur de Cadence ne répondait pas.";
+      }
       return `Approuvé${plan.approuve_par ? ` par ${plan.approuve_par}` : ""} : les sessions suivent le plan.`;
     default:
       return "Cette version du plan n'est plus en vigueur.";
@@ -552,11 +573,12 @@ export function EcranApprobationPlan() {
             <>
               <ActionRenvoyer plan={plan} />
               <ActionApprouver plan={plan} approuver={approuver} />
+              <ActionDemarrer plan={plan} approuver={approuver} />
             </>
           ) : null
         }
       />
-      <RetourApprobation approuver={approuver} />
+      {plan ? <RetourApprobation plan={plan} approuver={approuver} /> : null}
       <BandeauEscalades filtre={(e) => e.session_numero === null && e.categorie !== "BUDGET"} />
       {plan === null ? (
         <DemarrageProjet />

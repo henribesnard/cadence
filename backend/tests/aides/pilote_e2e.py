@@ -84,7 +84,9 @@ from cadence.pilotage.types import (
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
 MOTEUR_COUPE = Path(tempfile.gettempdir()) / "cadence-e2e-moteur-coupe"
-"""Fichier présent : Temporal ne répond plus (`serveur_e2e moteur coupe`), l'API tourne."""
+"""Fichier présent : Temporal ne répond plus (`serveur_e2e moteur coupe`), l'API tourne.
+Il peut nommer la seule demande coupée (`moteur coupe --demande demarrage`) : la panne tombe alors
+entre l'approbation du plan et le démarrage du projet."""
 MOTIF_ABANDON = "sans objet : la session ou le projet est terminé"
 
 
@@ -98,7 +100,8 @@ class PiloteE2E(FauxPilote):
     _essai: asyncio.Task[None] | None = None
 
     def _appeler(self, *appel: Any) -> None:
-        self.injoignable = MOTEUR_COUPE.exists()
+        coupee = MOTEUR_COUPE.read_text() if MOTEUR_COUPE.exists() else None
+        self.injoignable = coupee is not None and coupee in ("", appel[0])
         super()._appeler(*appel)
 
     def _fabrique(self) -> async_sessionmaker[AsyncSession]:

@@ -316,7 +316,8 @@ async def test_escalade_annulee_pendant_une_panne_est_close(
         handle = await ouvrir(banc, entree(projet_id, organisation, "Position ?"))
         await attendre(lambda: journal(fabrique, projet_id, "notification.echouee"))
         await handle.cancel()
-        vue = await asyncio.wait_for(handle.result(), DELAI_MAX)
+        await banc.fin(handle)
+        vue = await handle.result()
     assert vue.etat == "ANNULEE"
     assert await escalades_ouvertes(fabrique, projet_id) == []
 
@@ -354,8 +355,11 @@ async def test_recapitulatif_arrete_avec_son_lot_l_envoie(
         await attendre(en_lot)
         assert banc.notifieur.courriels == []
         if close_avant:
+            avant = await env.get_current_time()
             await banc.annuler(handle)
-            await handle.result()
+            # L'horloge n'a pas sauté à l'heure du récapitulatif : le lot est encore à envoyer.
+            assert await env.get_current_time() - avant < timedelta(minutes=10)
+            assert banc.notifieur.courriels == []
         await banc.annuler(recapitulatif)
         with pytest.raises(WorkflowFailureError):
             await asyncio.wait_for(recapitulatif.result(), DELAI_MAX)
@@ -427,7 +431,7 @@ async def test_recapitulatif_arrete_pendant_l_envoi_un_seul_courriel(
         notifieur.arrive.set()
         await attendre(lambda: journal(fabrique, projet_id, "notification.envoyee"))
         with pytest.raises(WorkflowFailureError):
-            await asyncio.wait_for(recapitulatif.result(), DELAI_MAX)
+            await banc.fin(recapitulatif)
         assert len(notifieur.courriels) == 1
         assert len(await journal(fabrique, projet_id, "notification.envoyee")) == 1
         await banc.annuler(handle)

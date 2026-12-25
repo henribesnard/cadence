@@ -3235,6 +3235,12 @@
       "PlanDetail": {
         "description": "Plan et sa critique, pour l'écran de critique et d'approbation (session 22).",
         "properties": {
+          "a_demarrer": {
+            "default": false,
+            "description": "Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.",
+            "title": "A Demarrer",
+            "type": "boolean"
+          },
           "approuve_le": {
             "anyOf": [
               {

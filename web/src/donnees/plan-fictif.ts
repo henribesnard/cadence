@@ -10,6 +10,7 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
   if (scenario === "vide") return null;
   return {
     attente: null,
+    a_demarrer: false,
     version: 2,
     etat: "PROPOSE",
     pr_numero: 42,

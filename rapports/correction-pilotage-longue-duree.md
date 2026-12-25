@@ -107,3 +107,66 @@ Recette par une nouvelle session (`sessions/correction-pilotage-longue-duree.rec
 4. Panne longue, puis plusieurs demandes contradictoires (pause, reprise, pause) : la dernière doit gagner.
 5. Renouvellement pendant qu'une session attend une zone occupée par une autre : aucun essai dédié.
 6. Annulation d'une session après un renouvellement du projet (modification du plan).
+
+---
+
+## Correction n° 1 (2026-12-25)
+
+Demandée par la recette n° 1 (`rapports/correction-pilotage-longue-duree.recette.md`), refusée pour B1.
+
+**État : terminé et prêt pour la recette n° 2.** B1, R2, R3 et R4 sont corrigés. R1 est hors de cette passe.
+
+### B1 — seconde cause de RL-9 (essais seulement)
+
+- **Cause confirmée.** `handle.result()`, sur la poignée rendue par `start_workflow`, laisse l'horloge simulée courir. Elle peut sauter à la minuterie d'un autre workflow ; si celle-ci se déclenche pendant une annulation, le serveur d'essai perd la tâche.
+- **Correction dans l'aide commune**, pas dans le seul essai signalé : `Banc.annuler` attend maintenant la fin du workflow annulé, horloge arrêtée (`Banc.fin`). Les 30 essais environ qui annulent un workflow en profitent. Trois autres annulaient directement puis attendaient `result()` : même correction.
+- **Aucun essai affaibli.** Une fin autre qu'une annulation reste une erreur. L'essai signalé vérifie en plus que l'horloge n'a pas bougé et qu'aucun courriel n'est parti.
+- Relus et laissés tels quels : les essais qui attendent un résultat puis appellent `terminate()`. Un arrêt forcé ne demande aucune réponse au workflow.
+- **Défaut sans rattrapage possible.** Après ce refus, l'état interne du serveur d'essai reste abîmé : même un nouveau signal ne débloque pas le workflow (6 fois sur 6). Il faut donc éviter la coïncidence.
+
+| Mesure, 12 en parallèle, machine de 4 cœurs | Avant | Après |
+| --- | --- | --- |
+| L'horloge saute pendant l'essai signalé | 23 sur 96 | 0 sur 96 |
+| `test_essai_livraison.py` entier, échec ou blocage | 1 sur 96 (recette) | 0 sur 204 |
+
+**Même défaut dans d'autres essais.** Trois passages de toute la suite du pilotage, quatre lots en parallèle, ont montré 5 pertes, là où c'est le produit qui annule. Aucun effet sur un vrai serveur, qui représente la tâche.
+
+| Essai, 12 en parallèle | `main` | PR recettée | Après | Cause et correction, dans les essais |
+| --- | --- | --- | --- | --- |
+| `test_fusion_en_attente_reverifiee_par_minuterie` | 1 sur 84 | 8 sur 84 | 0 sur 84 | **Aggravé par la PR.** Relecture de fusion et tour de garde, cinq minutes chacun, échus au même instant simulé. Tour de garde simulé porté à 7 minutes |
+| `test_specification_modifiee_deux_fois…` | 4 sur 84 | 7 sur 84 (mesuré avec B1 corrigé) | 0 sur 84 | Question annulée pendant qu'elle s'ouvrait. L'essai attend qu'elle soit ouverte |
+| `test_acces_arrete.py` (deux essais) | non mesuré à part | 2 pertes vues | 0 en trois passages | L'horloge s'arrêtait pile sur une relecture de cinq minutes. Elle s'arrête maintenant deux minutes après |
+
+Aussi corrigé : `test_acces_epuise_rafale_de_signaux_et_ci_lente` a échoué une fois (273 événements pour une borne de 270). La borne oubliait les 120 signaux que l'essai envoie d'un coup ; elle les compte maintenant, et reste sous la limite de 600.
+
+### Réserves
+
+| # | Constat reproduit | Correction | Vérification |
+| --- | --- | --- | --- |
+| R2 | Planification, protection, livraison et essai d'un accès laissaient une trace malgré le 503 | Ces quatre demandes ne sont consignées qu'après l'accord de Temporal | Journal **et** audit comparés avant et après chaque refus ; échec constaté avant la correction |
+| R3 | Deux chiffres de l'ADR 0025 | 82 à 86 événements par jour, environ 1 an et 7 mois | Mesure de la recette ; 51 200 / 86 = 595 jours |
+| R4 | Réel : l'API savait démarrer le projet, mais l'écran cachait le bouton | L'API dit que le projet reste à démarrer (`a_demarrer`) ; l'écran du plan le dit et propose « Démarrer le projet » | Vrai Temporal arrêté entre l'approbation et le démarrage, puis relancé : projet démarré une seule fois. Parcours dans le navigateur, captures dans la PR |
+
+Pour R4, la règle s'appuie sur le journal : approbation du porteur présente, démarrage absent. Aucune table ni colonne nouvelle.
+
+### Contrôles rejoués
+
+| Suite | Résultat |
+| --- | --- |
+| `test_essai_livraison.py`, 17 passages × 12 en parallèle | 204 réussis sur 204 |
+| Pilotage entier (297 essais), trois passages, quatre lots en parallèle | 890 réussis sur 891. Restant : `test_arret_a_80…`, voir « Limites » |
+| Intégration API ; unitaires | 113 et 1 902 réussis |
+| Vitest ; Playwright `9-moteur-injoignable` | 251 et 7 réussis |
+| ruff, mypy, lint-imports, schéma OpenAPI, lint et typage de l'interface | sans erreur |
+
+Non rejoués ici : `moteur_neutre` (image absente de cet environnement) et le bout en bout, laissés à la CI.
+
+### Limites
+
+- **Un essai peut encore perdre sa tâche sous forte charge** : `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee`, 2 fois sur 60 ici, 1 échec sur 30 sur `main`. Le produit y ouvre une question et l'annule deux millisecondes plus tard. Antérieur à la PR. **Suite proposée** : comprendre pourquoi cette question s'ouvre pour rien.
+- Si l'écriture au journal échoue juste après l'accord de Temporal, la demande est faite sans trace humaine. Le workflow consigne de toute façon son propre démarrage ou son résultat.
+- Le serveur d'essai garde son défaut : un nouvel essai qui annule un workflow doit passer par `Banc.annuler` (ADR 0002).
+
+### Prochaine étape
+
+Recette n° 2 par une nouvelle session, limitée à B1, à R2, R3 et R4, et à la CI.

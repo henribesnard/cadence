@@ -86,8 +86,9 @@ CtxDep = Annotated[Contexte, Depends(contexte)]
 async def base(ctx: CtxDep) -> AsyncIterator[AsyncSession]:
     """Session ORM d'une requête, validée **avant** l'envoi de la réponse si tout a réussi.
 
-    Une route peut valider plus tôt (`await bd.commit()`) pour consigner l'action avant de
-    la transmettre au pilotage (RG-11) ; une erreur annule ce qui n'est pas encore validé.
+    Une route peut valider plus tôt (`await bd.commit()`) pour consigner l'action avant de la
+    signaler au pilotage, qui relit la base (RG-11) ; une erreur annule ce qui n'est pas
+    encore validé.
     """
     async with ctx.fabrique() as bd:
         yield bd

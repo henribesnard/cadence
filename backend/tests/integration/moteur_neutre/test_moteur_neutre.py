@@ -292,7 +292,7 @@ async def test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle
         assert passerelle.alias_actifs() == [alias_cle(passe_id)]
         await handle.cancel()
         with pytest.raises(WorkflowFailureError):
-            await asyncio.wait_for(handle.result(), DELAI_PASSE)
+            await banc.fin(handle, DELAI_PASSE)
 
     (passe,) = [p for _, p in await passes(fabrique, projet_id)]
     assert passe.etat == "ANNULEE"

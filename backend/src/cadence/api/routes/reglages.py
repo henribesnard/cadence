@@ -324,15 +324,14 @@ async def essayer_acces(
     accès arrêté : ce serait un appel au-delà du seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
     await _refuser_acces_arrete(ctx, acces)
-    await consigner(
-        bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
-    )
-    await bd.commit()
     lance = await ctx.pilote.demarrer_essai_acces(
         EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id)
     )
     if not lance:
         raise HTTPException(status.HTTP_409_CONFLICT, "Un test de cet accès est déjà en cours.")
+    await consigner(
+        bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
+    )
     return EssaiAccesLu(etat="EN_COURS")
 
 
