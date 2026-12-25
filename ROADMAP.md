@@ -500,7 +500,7 @@ Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-28 et 20 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-28 et 26 réserves des recettes de S-30, de #44, #45, #46 et #47). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
 
 ### Correction transverse — recette sur le poste, lot 2
 

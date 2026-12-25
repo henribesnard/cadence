@@ -73,6 +73,12 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-13 | #46, recette n° 2 | Après un démarrage accepté, un rechargement peut redire brièvement « le projet n'a pas démarré » |
 | RL-14 | #46, correction n° 2 | Essai `test_session_fermee_pendant_la_passe_passe_annulee_et_cle_revoquee` (`test_fermeture_session.py`) : 1 échec sur 3 passages (`KeyError`), non reproduit. Il ferme sans doute la session avant le démarrage de l'agent simulé ; attendre aussi son lancement |
 | RL-15 | #46, recette n° 3, R11 | Aucun essai ne voit la suppression presque complète du tour de garde du pilotage ; identique avant #46. Ajouter un essai dédié |
+| RL-16 | #47, recette n° 1, R1, **majeure** | Une réponse envoyée worker arrêté est perdue si Temporal redémarre avant son retour, et le message dit à tort « Inutile de la renvoyer ». La consigner en base et la rattraper, comme les demandes de #46. **En tête du lot 3** |
+| RL-17 | #47, recette n° 1, R2 | Plan différentiel : « Je modifie la PR moi-même » ou une réponse libre ferme la question sans la rouvrir. Lu dans le code, à reproduire |
+| RL-18 | #47, recette n° 1, R3 | Au-delà de cent fois la limite, l'escalade refuse et renvoie à Réglages sans l'annoncer pendant la saisie |
+| RL-19 | #47, recette n° 1, R4 | `docs/DEVELOPPEMENT.md` : ajouter à la mise à jour d'un poste la sauvegarde commune de PostgreSQL et de Temporal (commandes éprouvées dans le rapport de recette) |
+| RL-20 | #47, recette n° 1, R5 | Projet archivé : « Arrêt d'urgence », « Limites » et « Gérer » paraissent actifs ; l'API les refuse |
+| RL-21 | #47, recette n° 1, R6 (commentaire de #47) | `test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle` se bloque parfois sur le serveur d'essai de Temporal (famille RL-9 ; 0 sur 380 avec un vrai serveur) : utiliser `banc.annuler` |
 
 ## 3. À vérifier en réel
 
