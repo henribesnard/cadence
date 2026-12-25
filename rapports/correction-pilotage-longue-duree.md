@@ -178,3 +178,37 @@ Non rejoués ici : `moteur_neutre` (image absente de cet environnement) et le bo
 ### Prochaine étape
 
 Recette n° 2 par une nouvelle session, limitée à B1, à R2, R3 et R4, et à la CI.
+
+## Correction n° 2 (2026-12-25)
+
+Demandée par la recette n° 2, refusée pour B2. **Essais seulement : aucun code produit modifié.**
+
+**État : corrigé, contrôles en cours.**
+
+### B2 — l'essai de la reprise à l'heure annoncée ne voyait plus une reprise en retard
+
+- **Cause.** Ma correction n° 1 a porté le tour de garde simulé de 5 à 7 min pour tous les essais. Un tour tombait alors à 301 min, dans la minute de tolérance de cet essai, dont la fenêtre dure 300 min. Une reprise en retard passait donc pour une reprise à l'heure. Je n'avais pas rejoué les essais avec le défaut qu'ils gardent.
+- **Correction.** L'essai a son propre tour de garde, 3 h (`GARDE_ESPACEE`) : les tours tombent 3 h et 6 h après l'arrêt, la reprise est attendue à 5 h. Une reprise manquée arrive une heure trop tard, quel que soit le départ. L'essai ne dépend plus d'une coïncidence, ni de la valeur commune.
+- **Pourquoi pas 8 min pour tous.** Cette valeur ne ferait que déplacer la coïncidence. La valeur commune reste donc à 7 min, déjà éprouvée par la recette n° 2.
+
+| Preuve | Résultat |
+| --- | --- |
+| Défaut remis dans une copie (`_attente()` renvoie `garde`) | Détecté 12 fois sur 12, sur la vérification de l'heure |
+| Même essai, code sain, mêmes conditions | Réussi 12 fois sur 12 |
+
+### R10 — borne de `test_renouvellement.py`
+
+La borne de 390 événements ne vaut plus que pour le projet, qui reçoit la rafale de 120 signaux. La session garde 270.
+
+### Contrôles rejoués
+
+En cours : suite entière du pilotage, trois passages.
+
+### Limites
+
+- R6 reste ouverte : cet essai peut encore perdre sa tâche dans le serveur d'essai sous forte charge.
+- Les autres réserves de la recette n° 2 sont hors de cette passe.
+
+### Prochaine étape
+
+Recette n° 3 par une nouvelle session, limitée à B2, à R10 et à la CI.
