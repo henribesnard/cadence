@@ -3,12 +3,12 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service (correction transverse) |
-| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), fusionné le 2026-12-24 (#45). Le reste forme le lot 2, après S-31 |
-| Dépend de | S-31 terminée et lot 1 fusionné (lot 2) |
+| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), fusionné le 2026-12-24 (#45). Pilotage de longue durée : #46, fusionnée le 2026-12-25. Lot 2 : [`correction-recette-poste-lot2.md`](correction-recette-poste-lot2.md), lancé le 2026-12-25 sans attendre la fin de S-31. Le reste forme le lot 3, après S-31 |
+| Dépend de | S-31 terminée et lot 2 fusionné (lot 3) |
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
-| Branche | `session/correction-recette-poste` (lot 2) |
-| Recette | `sessions/correction-recette-poste.recette.md` (lot 2), à écrire à la clôture de la liste |
+| Branche | `session/correction-recette-poste` (lot 3) |
+| Recette | `sessions/correction-recette-poste.recette.md` (lot 3), à écrire à la clôture de la liste |
 
 ## Objectif
 
@@ -79,7 +79,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 
 ## Priorités
 
-Lot 1 d'abord, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.
+Lots 1 et 2 d'abord, puis le reste. Aucun test désactivé, ignoré ou supprimé. Un défaut non corrigé est reporté avec sa raison dans le rapport.
 
 ## Pour mémoire : retours sur le projet d'essai
 
