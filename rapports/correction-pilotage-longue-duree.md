@@ -183,7 +183,7 @@ Recette n° 2 par une nouvelle session, limitée à B1, à R2, R3 et R4, et à l
 
 Demandée par la recette n° 2, refusée pour B2. **Essais seulement : aucun code produit modifié.**
 
-**État : corrigé, contrôles en cours.**
+**État : terminé et prêt pour la recette n° 3.**
 
 ### B2 — l'essai de la reprise à l'heure annoncée ne voyait plus une reprise en retard
 
@@ -202,11 +202,18 @@ La borne de 390 événements ne vaut plus que pour le projet, qui reçoit la raf
 
 ### Contrôles rejoués
 
-En cours : suite entière du pilotage, trois passages.
+| Suite | Résultat |
+| --- | --- |
+| Pilotage entier (297 essais), trois passages, quatre lots en parallèle | 890 réussis sur 891 ; l'échec est décrit sous « Limites » |
+| Relecture d'une fusion, 12 en parallèle | 96 réussis sur 96 |
+| `test_acces_epuise_rafale…`, 12 en parallèle | 24 réussis sur 24 |
+| `test_arret_a_80…`, 12 en parallèle, deux séries | 116 réussis sur 120 |
+| ruff, mypy | sans erreur |
 
 ### Limites
 
-- R6 reste ouverte : cet essai peut encore perdre sa tâche dans le serveur d'essai sous forte charge.
+- **R6 reste ouverte**, moins fréquente ici : 4 échecs sur 120, contre 8 sur 60 dans la recette n° 2 (machine et charge différentes, à ne pas comparer de trop près). Tous sont des délais dépassés. Traces gardées pour la seconde série seulement : même endroit (`laisser_tourner`), `ACTIVITY_UNKNOWN` pour l'un, « Activity not found on completion » pour l'autre.
+- **Autre essai instable, vu une fois** : `test_session_fermee_pendant_la_passe_passe_annulee_et_cle_revoquee` (`KeyError`). D'après le code, il ferme la session dès que la clé est ouverte, parfois avant que l'agent simulé démarre, puis cherche une passe jamais lancée. Course non reproduite. Fichier non modifié par la PR, donc laissé tel quel. **Suite proposée** : attendre aussi le lancement de l'agent.
 - Les autres réserves de la recette n° 2 sont hors de cette passe.
 
 ### Prochaine étape
