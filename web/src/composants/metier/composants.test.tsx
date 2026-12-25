@@ -94,6 +94,7 @@ describe("FormulaireReponse : relever une limite (RP-23)", () => {
     await utilisateur.click(screen.getAllByRole("radio")[0]!);
     const champ = screen.getByLabelText("Nouvelle limite");
     expect(champ).toHaveValue("380");
+    expect(screen.getByText(/^380,00\s€, × 1,52 par rapport à 250,00\s€$/)).toBeVisible();
 
     await utilisateur.clear(champ);
     await utilisateur.click(screen.getByRole("button", { name: "Relever la limite…" }));

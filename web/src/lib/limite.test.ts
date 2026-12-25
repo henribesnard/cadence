@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LimiteEscalade } from "@/donnees/types";
 
-import { demandeUneLimite, erreurMontant } from "./limite";
+import { demandeUneLimite, erreurMontant, relireMontant } from "./limite";
 
 const LIMITE: LimiteEscalade = {
   option: "A",
@@ -38,6 +38,22 @@ describe("relever une limite (RP-23)", () => {
     expect(erreurMontant(LIMITE, "26,04")).toMatch(/il faut plus de/);
     expect(erreurMontant(LIMITE, "26,05")).toBeNull();
     expect(erreurMontant(LIMITE, "51 000 000")).toBeNull();
+  });
+
+  it("relit le montant en clair, avec son rapport à l'ancienne limite", () => {
+    const relu = (...a: Parameters<typeof relireMontant>) =>
+      relireMontant(...a)?.replace(/\s/g, " ") ?? null;
+    expect(relu("60000000", "jetons", 30_000_000)).toBe(
+      "60 000 000 jetons (60 millions), × 2 par rapport à 30 000 000",
+    );
+    expect(relu("33 500 000", "jetons")).toBe("33 500 000 jetons (33,5 millions)");
+    expect(relu("40", "usd_cli", 25)).toBe(
+      "40,00 $ indicatifs, × 1,6 par rapport à 25,00 $ indicatifs",
+    );
+    expect(relu("125", "EUR", 250)).toBe("125,00 €, × 0,5 par rapport à 250,00 €");
+    expect(relu("25", "usd_cli", 25)).toBe("25,00 $ indicatifs");
+    expect(relu("93", "%", 80)).toBe("93 %");
+    for (const rien of ["", "beaucoup", "0", "-4"]) expect(relu(rien, "jetons", 30)).toBeNull();
   });
 
   it("borne un seuil d'arrêt à 100 %", () => {

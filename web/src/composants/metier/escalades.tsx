@@ -19,7 +19,7 @@ import {
   formaterRelatif,
   LIBELLES_CATEGORIE,
 } from "@/lib/format";
-import { demandeUneLimite, erreurMontant } from "@/lib/limite";
+import { demandeUneLimite, erreurMontant, relireMontant } from "@/lib/limite";
 import { annonceEscalade } from "@/lib/notifications";
 import { lireMontant } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
@@ -207,6 +207,7 @@ function ChampLimite({
   onChange: (v: string) => void;
 }) {
   const id = useId();
+  const relu = relireMontant(valeur, limite.unite, limite.actuelle);
   return (
     <div className="space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-3.5">
       <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -235,9 +236,12 @@ function ChampLimite({
             onChange(e.target.value);
           }}
           aria-invalid={erreur ? true : undefined}
-          aria-describedby={`${id}-aide`}
+          aria-describedby={`${id}-relu ${id}-aide`}
           className="chiffres bg-card sm:max-w-60"
         />
+        <p id={`${id}-relu`} className="chiffres text-sm font-medium break-words empty:hidden">
+          {relu}
+        </p>
         <p
           id={`${id}-aide`}
           className={cn(
