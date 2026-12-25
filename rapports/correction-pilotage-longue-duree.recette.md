@@ -209,3 +209,200 @@ Images de passe construites depuis une copie adaptée au proxy de la session clo
 ## Prochaine étape
 
 Correction n° 1 sur la même branche : B1, et de préférence R2 et R3. Puis recette n° 2, limitée à B1 (répétition d'au moins 96 exécutions sous charge), à la CI et aux réserves traitées.
+
+## Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-pilotage-longue-duree.recette.md` |
+| Type | Recette n° 2, après la correction n° 1 |
+| PR | #46 |
+| Commit recetté | `1e808f8` |
+| Date | 2026-12-25 |
+| Agent | Claude Code, session distincte de celles du développement et de la recette n° 1 |
+| Environnement | `CLOUD`, Docker |
+| Secrets utilisés | aucun |
+| **Verdict** | **REFUSÉE** : un essai existant est affaibli (critère 8) |
+
+### En bref
+
+- **Le produit est bon.** B1, R2 et R4 sont corrigés, et aucun défaut nouveau du pilotage n'a été trouvé.
+- **Ce qui bloque est un réglage d'essai.** Passer le tour de garde simulé de 5 à 7 min rend `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee` presque aveugle au défaut qu'il garde (B2).
+- La correction attendue tient en une valeur d'essai. La recette suivante pourra se limiter à B2, à la CI et aux suites du pilotage.
+
+### Défaut bloquant
+
+#### B2 — L'essai de la reprise à l'heure annoncée ne détecte plus une reprise tardive
+
+| | |
+| --- | --- |
+| Essai | `tests/integration/pilotage/test_quotas_par_acces.py`, `test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee` |
+| Ce qu'il garde | Le travail reprend à l'heure annoncée au porteur, et non au tour de garde suivant |
+| Changement en cause | `REGLAGES_ESSAI` (`tests/aides/pilotage.py`) : `intervalle_ordonnancement` de 5 à 7 min |
+| Attendu | L'essai échoue si le pilotage ignore l'heure de reprise |
+| Obtenu | Il réussit presque toujours |
+
+**Reproduction.** Dans une copie jetable, `_attente()` de `src/cadence/pilotage/projet.py` renvoie `garde` au lieu de tenir compte de `self._reprise`. Puis lancer l'essai.
+
+| Code des essais | Le défaut est-il détecté ? |
+| --- | --- |
+| `main` (5 min) | 4 fois sur 4 |
+| PR remise à 5 min | 3 fois sur 3, puis 9 départs simulés sur 10 |
+| **PR (7 min)** | **0 fois sur 3, puis 1 départ simulé sur 10** |
+| PR à 8 min | 4 fois sur 4 |
+
+**Cause.** La fenêtre de quota dure 5 h, soit 300 min. Avec 7 min, le 43e tour de garde tombe à 301 min : juste dans la minute de tolérance de l'essai. Avec 5 min, le tour suivant arrive à 305 min, hors tolérance.
+
+**Aucun autre essai ne prend le relais.** Avec ce défaut, les autres essais du pilotage que j'ai joués et les tests unitaires passent. Seul `test_worker_redemarre_pendant_l_attente[False]` le voit, environ une fois sur deux.
+
+**Piste, mesurée mais non appliquée.** Un tour de garde de 8 min rend l'essai de nouveau sensible (tour à 304 min), et la relecture d'une fusion reste stable : 96 sur 96 sous charge. Les autres essais du pilotage n'ont pas été rejoués à 8 min. Autre voie : garder 7 min et donner à cet essai son propre tour de garde.
+
+### Réserves
+
+Toutes mineures.
+
+| # | Constat | Attendu |
+| --- | --- | --- |
+| R1 | Reprise de la recette n° 1, toujours ouverte : worker arrêté mais Temporal en marche, une réponse reste sans retour | Un délai et un message |
+| R6 | Le même essai `test_arret_a_80…` reste instable sous charge : 8 échecs sur 60, contre 7 sur 60 sur `main` et 8 sur 60 avec la PR remise à 5 min. Le passage à 7 min ne le stabilise donc pas. Toujours au même endroit (`laisser_tourner`, 4 h simulées) ; les 5 premiers échecs de la PR portent `ACTIVITY_UNKNOWN`, perte propre au serveur d'essai | À stabiliser |
+| R7 | L'alerte « 80 % du quota atteint » s'ouvre à la fin du projet puis s'annule 0,7 à 2 s plus tard, aussi sur un vrai serveur (15 sur 15). **Aucun courriel** avec le regroupement de production de 10 s (0 sur 15). Si la fin tarde plus de 10 s, un courriel peut partir ; son contenu est alors exact. Antérieur | Ne pas ouvrir l'alerte quand plus rien n'est à lancer |
+| R8 | Écriture en base coupée juste après l'accord de Temporal : la demande est bien exécutée, l'écran affiche une erreur. Un nouvel essai la consigne, sauf pour la livraison (409, « déjà en préparation ») : la demande du porteur manque alors au journal. Le workflow consigne tout de même l'ouverture de la clôture | Garder la trace de l'auteur |
+| R9 | Après un démarrage accepté, tant que le worker ne l'a pas consigné, un rechargement affiche encore « le projet n'a pas démarré » et son bouton. Un nouveau clic est sans effet | Message d'attente |
+| R10 | `test_renouvellement.py` : la borne passe de 270 à 390 aussi pour la session, alors que la rafale ne vise que le projet | Borne relevée pour le seul projet |
+| R11 | Supprimer presque entièrement le tour de garde n'est vu ni par `test_jalons.py` ni par `test_signaux_perdus.py`. Identique sur `main` | Un essai dédié |
+
+### Points demandés
+
+#### 1. B1 et répétitions sous charge
+
+Machine de 4 cœurs, 12 exécutions en parallèle.
+
+| Essais | Réussis |
+| --- | --- |
+| `test_essai_livraison.py` | **120 sur 120**, aucun blocage |
+| Relecture d'une fusion et spécification modifiée deux fois | 96 sur 96 |
+| `test_acces_arrete.py` | 24 sur 24 |
+| `test_renouvellement.py` | 24 sur 24 |
+| `test_arret_a_80…`, PR | 52 sur 60 (R6) |
+| `test_arret_a_80…`, `main` | 53 sur 60 |
+| `test_arret_a_80…`, PR remise à 5 min | 52 sur 60 |
+
+**B1 est corrigé.**
+
+#### 2. Chaque essai détecte-t-il encore son défaut ?
+
+Correctif retiré dans une copie jetable, un défaut à la fois.
+
+| Défaut remis | Détecté |
+| --- | --- |
+| Relecture d'une fusion sans minuterie | ✅ |
+| Projet ou session jamais renouvelé ; projet renouvelé trop tard (420 événements) | ✅ la borne de 390 reste utile |
+| Attente d'un accès sans reprise | ✅ les deux minutes ajoutées ne masquent rien |
+| Changement de réglages ignoré | ✅ |
+| Récapitulatif sans envoi final ; courriel en double (RL-7) ; escalade annulée non close | ✅ |
+| Bouton de démarrage jamais proposé (R4) | ✅ |
+| **Heure de reprise ignorée** | ❌ **B2** |
+
+#### 3. Relecture d'une fusion : seul le serveur d'essai perd la tâche
+
+J'ai provoqué la coïncidence : la minuterie arrive à échéance pendant la tâche qui l'annule.
+
+| Serveur | Tâches perdues |
+| --- | --- |
+| Serveur d'essai | 8 sur 8 |
+| Vrai serveur Temporal | **0 sur 200** |
+
+Avec Cadence sur le vrai serveur et des minuteries rendues égales, 120 projets sur 120 ont fusionné, sans tâche refusée. Le produit n'est pas touché.
+
+#### 4. L'alerte à 80 %
+
+Voir R7. Ce n'est pas un blocage : aucun courriel inutile avec les réglages de production, tous les projets se terminent, et le comportement précède la PR.
+
+#### 5. R2 : plus de trace mensongère
+
+Temporal réellement arrêté : planification, protection, essai d'un accès et livraison répondent 503 et n'ajoutent rien au journal ni à l'audit. ✅ Pour l'écriture coupée juste après l'accord, voir R8.
+
+#### 6. R4 : « Démarrer le projet »
+
+Joué au navigateur, avec la vraie API et Temporal arrêté entre l'approbation et le démarrage.
+
+| Cas | Résultat |
+| --- | --- |
+| Panne | Message clair et bouton, aussi dans un second onglet |
+| Seconde panne | Message après 9,9 s, bouton de nouveau actif |
+| Double clic et second onglet en même temps | Un seul démarrage, aucune passe en double, projet mené au bout |
+| Projet terminé | Bouton absent ; appel direct refusé (409) |
+| 1 280 et 390 px, clair et sombre | Sans débordement, captures regardées |
+
+#### 7. Non-régression
+
+- Rejeu des historiques de `main` : 88 sur 88.
+- Reprise réelle de l'ancien worker par le nouveau : projet mené au bout, sans doublon.
+- Code produit changé depuis `d9b5d60` relu en entier : aucun changement des workflows.
+
+### Commandes rejouées
+
+| Suite | Résultat |
+| --- | --- |
+| ruff (check et format), mypy, lint-imports, OpenAPI ; lint et typage de l'interface | sans erreur |
+| `tests/unitaires` | 1 902 réussis |
+| Intégration : pilotage, en quatre lots | 250 réussis |
+| Intégration : API, contrôles, racine | 182 réussis |
+| Intégration : bac à sable, CLI par abonnement, moteur neutre | 37 réussis |
+| `tests/bout_en_bout` | 12 réussis, rejoués seuls (2 échecs pendant les séries sous charge, voir « Écarts ») |
+| Vitest | 251 réussis |
+| Playwright : fictif, API réelle, bout en bout | 146, 95 et 3 réussis (API réelle rejouée seule, voir « Écarts ») |
+| gitleaks sur les commits de la PR | aucune fuite |
+
+CI de `1e808f8` : 8 jobs sur 8, « integration » en 24 min 21 s (26 à 30 min sur `main` lors de la recette n° 1).
+
+### Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | #45 |
+| Périmètre respecté | ✅ | |
+| CI verte, tests rejoués | ✅ | |
+| Aucun test désactivé | ✅ | Aucun saut ajouté ; affaiblissement : B2 |
+| Aucun secret, aucune donnée réelle, aucun détail sensible d'infrastructure | ✅ | |
+| Éléments « non vérifié » listés | ✅ | |
+| Journal sur `main` complet ; la PR ne modifie ni `ROADMAP.md` ni le `README.md` | ✅ | |
+| `organisation_id` ; écrans conformes | ✅ | Aucune table |
+| Ne pas réinventer | ✅ | |
+
+### Checklist spécifique
+
+| # | Critère | Bloquant | Résultat | Preuve |
+| --- | --- | --- | --- | --- |
+| 1 à 4 | RP-21 : renouvellement, attentes, rafales, croissance | oui | ✅ | Recette n° 1 ; workflows inchangés depuis ; suites rejouées, point 2 |
+| 5 | RP-22, vraies pannes | oui | ✅ | Recette n° 1 ; points 5 et 6 |
+| 6 | Écran et API exacts | oui | ✅ | Points 5 et 6, réserves R8 et R9 |
+| 7 | Rejeu et reprise ancien → nouveau worker | oui | ✅ | Point 7 |
+| 8 | Suite et CI vertes, **aucun test affaibli**, durée | oui | ❌ | **B2** |
+| 8 bis | RL-7 et RL-9 | oui | ✅ | Point 1 ; blocage provoqué : recette n° 1 |
+| 9 | Mécanismes de Temporal | oui | ✅ | Recette n° 1 ; point 7 |
+| 10 | Écrans à 1 280 et 390 px, clair et sombre | non | ✅ | Point 6 |
+
+### Mise à jour du poste
+
+La procédure de la recette n° 1 reste valable sans changement pour #45 et #46, **après la fusion de #46** et **après la livraison v1** du projet d'essai.
+
+### Non vérifié / hypothèses
+
+- Suite complète du pilotage avec un tour de garde de 8 min.
+- Croissance sur 60 jours et longues pannes : non rejouées, mesures de la recette n° 1 reprises car les workflows n'ont pas changé.
+- Vrai dépôt GitHub ; procédure sur le poste.
+
+### Écarts et problèmes rencontrés
+
+- `tests/bout_en_bout`, joué d'abord en même temps que mes séries : `test_livraison_iteration_puis_cloture` et `test_redemarrage_du_worker_pendant_une_passe` ont échoué, avec des événements absents du journal lu. Rejoués seuls : 12 sur 12. **Cause probable** : l'API ne lit le journal que jusqu'à la plus ancienne transaction ouverte sur tout le serveur PostgreSQL (ADR 0014), et mes suites partageaient ce serveur. J'ai vérifié qu'une transaction dans une autre base retarde bien cette lecture ; je n'ai pas reproduit les deux échecs ainsi. Ce code n'est pas modifié par la PR.
+- Playwright avec l'API réelle, sous la même charge : un dépassement des 30 s pendant l'analyse d'accessibilité (`7-quotas-par-acces.spec.ts`, 1 280 px). Rejoué seul : 95 sur 95.
+- Scripts, copies modifiées et captures jetables, non livrés.
+
+### Conclusion
+
+Non fusionnable en l'état : le produit est conforme, mais un essai qui garde une promesse faite au porteur ne la garde plus.
+
+### Prochaine étape
+
+Correction n° 2 sur la même branche : B2, puis rejouer la mutation ci-dessus, la série « relecture d'une fusion » sous charge et la suite du pilotage ; R10 de préférence. Ensuite recette n° 3, limitée à ces points et à la CI.
