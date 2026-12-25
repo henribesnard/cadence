@@ -13,7 +13,7 @@
 | Branche | `session/33-dialogue-cadence` |
 | Commit de départ | `af6c13c` |
 | Dernier commit | voir la PR |
-| PR | #PRNUM |
+| PR | #48 |
 
 ### État à la fin de l'étape
 
