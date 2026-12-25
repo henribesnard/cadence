@@ -25,6 +25,8 @@ from cadence.adaptateurs.verification_acces import VerificateurAcces, Verificate
 from cadence.api.identite import Coffre2FA, FournisseurIdentite
 from cadence.api.pilote import Pilote
 from cadence.config import Configuration
+from cadence.passerelle.client import Passerelle
+from cadence.passerelle.inference import Inference
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import Audit, Utilisateur
 
@@ -46,6 +48,9 @@ class Contexte:
     """Coffre des clés et jetons saisis (`CADENCE_COFFRE_CLE`) ; absent : saisie refusée."""
     verificateur: VerificateurAcces = field(default_factory=VerificateurHttp)
     """Test de validité des accès (adaptateur, seul à connaître les fournisseurs)."""
+    passerelle: Passerelle | None = None
+    """Passerelle LLM (clés virtuelles) de l'assistant ; absente : pas de texte libre."""
+    inference: Inference | None = None
     flux_ouverts: dict[uuid.UUID, int] = field(default_factory=dict)
     """Flux SSE ouverts par compte dans ce processus (plafond, `routes.journal`)."""
 
@@ -64,6 +69,8 @@ class Connecte:
     categories: tuple[str, ...]
     expire: float = 0.0
     """Fin de la session (horodatage Unix)."""
+    par_assistant: bool = False
+    """Action confirmée par lui dans le dialogue, préparée par l'assistant (session 33)."""
 
     @property
     def est_admin(self) -> bool:

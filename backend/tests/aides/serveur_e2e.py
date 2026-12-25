@@ -1,9 +1,10 @@
 """Backend de test des essais de bout en bout de l'interface (session 11).
 
 L'interface est essayée contre la **vraie** API (routes, base PostgreSQL, journal, flux SSE
-par `LISTEN/NOTIFY`) ; seuls deux éléments extérieurs sont remplacés, comme dans les tests
+par `LISTEN/NOTIFY`) ; seuls ces éléments extérieurs sont remplacés, comme dans les tests
 d'intégration de l'API :
 
+- le modèle de langue du dialogue, par `ModeleDeDemonstration` (session 33) ;
 - GitHub, par `FausseIdentite` (`/auth/connexion?login=x` authentifie `x`) ;
 - le pilotage Temporal, par `PiloteE2E` (`aides.pilote_e2e`) : une réponse à une escalade et
   un abandon ont l'effet qu'ils ont en production (décision consignée, puis transition décidée
@@ -21,6 +22,8 @@ python -m aides.serveur_e2e escalade 06 "Question posée au porteur ?"
 python -m aides.serveur_e2e choix 04 --modele m --adaptateur claude_code --acces a --aucun
 python -m aides.serveur_e2e planifier <projet_id> --pause 1.5
 python -m aides.serveur_e2e forfait mon-abonnement 85 --minutes 90
+python -m aides.serveur_e2e dialogue                 # projet du dialogue ; rend ses identifiants
+python -m aides.serveur_e2e dialogue --passe <projet> <session>
 python -m aides.serveur_e2e escalade 06 "Question ?" --bloquer --option "Oui" --option "Non" \
     --recommandation "A" --contexte "Ligne 1" --contexte "Ligne 2"
 ```
@@ -42,9 +45,11 @@ Tout est fictif (jeu `cadence-demo`) ; aucune valeur secrète réelle n'est util
 
 import argparse
 import asyncio
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -57,6 +62,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from aides.api import application_de_test, configuration_api
+from aides.dialogue import Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
+from aides.modele import ModeleDeDemonstration
+from aides.passerelle import SEL_ESSAI, FaussePasserelle
 from aides.pilote_e2e import MOTEUR_COUPE, PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
@@ -66,6 +74,7 @@ from cadence.adaptateurs.verification_acces import (
     Verification,
 )
 from cadence.api.metriques import FUSEAU_BUDGET
+from cadence.api.routes.systeme import grille_tarifaire
 from cadence.config import Configuration
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, EtatCompteRendu, TypePasse
@@ -122,8 +131,64 @@ def _environnement() -> dict[str, str]:
     return environnement
 
 
+MODELES_DIALOGUE = ("dialogue-cher", "dialogue-simple")
+GRILLE_E2E = Path(tempfile.gettempdir()) / "cadence-e2e-grille.yaml"
+
+
+def _ecrire_grille() -> None:
+    """La grille du dépôt, plus un tarif fictif pour les modèles du dialogue."""
+    du_depot = (RACINE_BACKEND.parent / "config" / "grille-tarifaire.yaml").read_text("utf-8")
+    GRILLE_E2E.write_text(
+        du_depot.rstrip("\n")
+        + "\n"
+        + "".join(
+            f'  {m}: {{fournisseur: essai, entree_eur_par_million: "1", '
+            'sortie_eur_par_million: "3"}\n'
+            for m in MODELES_DIALOGUE
+        ),
+        "utf-8",
+    )
+
+
 def _configuration(tableau: str = "http://localhost:4173") -> Configuration:
-    return configuration_api(_environnement(), ORGANISATION_DEMO, CADENCE_DASHBOARD_URL=tableau)
+    return configuration_api(
+        _environnement(),
+        ORGANISATION_DEMO,
+        CADENCE_DASHBOARD_URL=tableau,
+        CADENCE_GRILLE_TARIFAIRE=str(GRILLE_E2E),
+        CADENCE_PASSERELLE_URL="http://passerelle.exemple.test",
+        CADENCE_PASSERELLE_CLE_MAITRE="cle-maitre-factice",
+        CADENCE_PASSERELLE_SEL_CLES=SEL_ESSAI,
+    )
+
+
+async def dialogue() -> str:
+    """Projet du dialogue (session 33) : limite atteinte, et une question ouverte."""
+    moteur = creer_moteur(_configuration())
+    try:
+        fabrique = fabrique_de_sessions(moteur)
+        jeu = await creer_jeu(fabrique, ORGANISATION_DEMO, "essai", MODELES_DIALOGUE)
+        question = await ouvrir_escalade(fabrique, jeu)
+        return json.dumps(
+            {
+                "projet": str(jeu.projet),
+                "session": str(jeu.session),
+                "acces": str(jeu.claude),
+                "question": str(question),
+            }
+        )
+    finally:
+        await moteur.dispose()
+
+
+async def passe_du_dialogue(projet: uuid.UUID, session: uuid.UUID) -> None:
+    """Une passe démarre sur l'accès relevé : la reprise devient constatable."""
+    moteur = creer_moteur(_configuration())
+    try:
+        jeu = Jeu(ORGANISATION_DEMO, projet, session, projet, projet, projet, datetime.now(UTC))
+        await demarrer_passe(fabrique_de_sessions(moteur), jeu, "grand")
+    finally:
+        await moteur.dispose()
 
 
 async def _recreer_base() -> None:
@@ -181,11 +246,19 @@ class VerificateurE2E:
 
 
 def servir(port: int, tableau: str) -> None:
+    _ecrire_grille()
     configuration = _configuration(tableau)
     moteur = creer_moteur(configuration)
     fabrique = fabrique_de_sessions(moteur)
     pilote = PiloteE2E(fabrique=fabrique, organisation_id=ORGANISATION_DEMO)
-    application = application_de_test(configuration, fabrique, pilote, VerificateurE2E())
+    application = application_de_test(
+        configuration,
+        fabrique,
+        pilote,
+        VerificateurE2E(),
+        passerelle=FaussePasserelle(grille_tarifaire(GRILLE_E2E)),
+        inference=ModeleDeDemonstration(),
+    )
     serveur = uvicorn.Server(
         uvicorn.Config(
             application, host="127.0.0.1", port=port, root_path=RACINE_API, log_level="warning"
@@ -712,6 +785,8 @@ def main(argv: list[str] | None = None) -> None:
     commande_moteur.add_argument("--demande", default="", help="seule demande coupée")
     commande_jalon = sous.add_parser("jalon")
     commande_jalon.add_argument("code")
+    commande_dialogue = sous.add_parser("dialogue")
+    commande_dialogue.add_argument("--passe", nargs=2, type=uuid.UUID)
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -730,6 +805,11 @@ def main(argv: list[str] | None = None) -> None:
             MOTEUR_COUPE.unlink(missing_ok=True)
     elif arguments.commande == "jalon":
         asyncio.run(jalon_a_faire(arguments.code))
+    elif arguments.commande == "dialogue":
+        if arguments.passe:
+            asyncio.run(passe_du_dialogue(*arguments.passe))
+        else:
+            print(asyncio.run(dialogue()))
     elif arguments.commande == "servir":
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":

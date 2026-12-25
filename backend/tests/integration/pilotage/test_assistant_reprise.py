@@ -1,0 +1,102 @@
+"""Relever une limite depuis le dialogue relance vraiment le travail (session 33).
+
+Le workflow réel attend un accès ; l'action confirmée passe par la réponse à l'escalade ouverte,
+la même qu'à l'écran, et « a repris » n'est dit qu'une fois une passe démarrée.
+"""
+
+import asyncio
+import json
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.testing import WorkflowEnvironment
+
+from aides.pilotage import Banc, creer_projet, etats_sessions, evenements, passes
+from cadence.adaptateurs.simule import Scenario
+from cadence.domaine.etats.modele import Etat
+from cadence.persistance.modeles import Decision
+from integration.pilotage.test_api_pilotage import _api
+from integration.pilotage.test_budgets import (
+    DELAI_MAX,
+    GRILLE_GRATUITE,
+    attendre,
+    escalades_budget,
+    laisser_tourner,
+    regler_budget,
+)
+from integration.pilotage.test_limite_depuis_escalade import (
+    LES_DEUX_ACCES,
+    UNE_SESSION,
+    D,
+    consommer,
+    limite_en_base,
+)
+
+
+async def test_relever_depuis_le_dialogue_relance_le_projet(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    await regler_budget(fabrique, projet_id, organisation, acces=LES_DEUX_ACCES)
+    await consommer(env, fabrique, projet_id, claude_abonnement="26.04", mistral_vibe="33518765")
+    banc = Banc(
+        env.client, fabrique, Scenario(quota_par_passe=(D(1), "requetes")), grille=GRILLE_GRATUITE
+    )
+    url = f"/projets/{projet_id}/assistant"
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+
+        async def en_attente() -> bool:
+            types = [e.type for _, e in await evenements(fabrique, projet_id)]
+            return (
+                await etats_sessions(fabrique, projet_id) == {"01": "EN_RECETTE"}
+                and "projet.en_attente" in types
+                and len(await escalades_budget(fabrique, projet_id)) == 4
+            )
+
+        await attendre(en_attente)
+        await laisser_tourner(env)
+        async for api in _api(banc, fabrique, organisation):
+
+            async def demander(corps: dict[str, Any], api: Any = api) -> dict[str, Any]:
+                reponse = await api.post(f"{url}/messages", json=corps)
+                assert reponse.status_code == 200, reponse.text
+                return dict(json.loads(reponse.text.splitlines()[-1])["echange"])
+
+            arret = (await demander({"texte": "Pourquoi c'est arrêté ?"}))["reponse"]
+            assert arret["titre"] == "La session 01 attend un accès aux modèles."
+            assert len(arret["lignes"]) == 2
+            suggestion = arret["suggestion"]
+            assert suggestion["libelle"] == "Double la limite de claude-abonnement"
+            prepare = await demander(
+                {"texte": suggestion["libelle"], "action": suggestion["action"]}
+            )
+            assert any("question ouverte" in e for e in prepare["action"]["carte"]["effets"])
+            await laisser_tourner(env)
+            assert len(await passes(fabrique, projet_id)) == 1  # sans clic, rien ne part
+            assert await limite_en_base(fabrique, projet_id, "claude-abonnement") == 25
+
+            chemin = f"{url}/actions/{prepare['action']['id']}/confirmation"
+            faite = await api.post(chemin)
+            assert faite.status_code == 200, faite.text
+            assert faite.json()["etat"] == "FAITE", faite.text
+            assert await limite_en_base(fabrique, projet_id, "claude-abonnement") == 50
+            # Un seul accès de recette suffit : le projet repart et se termine seul.
+            bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+            echanges = (await api.get(url)).json()["echanges"]
+            suivi = echanges[-1]["action"]["suivi"]
+            assert suivi["etat"] == "REPRISE", suivi
+            assert suivi["message"].startswith("La session 01 a repris à ")
+
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    repondues = [e for e in await escalades_budget(fabrique, projet_id) if e.etat == "REPONDUE"]
+    async with fabrique() as bd:
+        for escalade in repondues:
+            assert await bd.scalar(select(Decision).where(Decision.escalade_id == escalade.id))
+    releves = [e for _, e in await evenements(fabrique, projet_id) if e.type == "limite.relevee"]
+    assert [(e.donnees["acces"], D(e.donnees["apres"])) for e in releves] == [
+        ("claude-abonnement", D(50))
+    ]
+    assert len(repondues) == 1

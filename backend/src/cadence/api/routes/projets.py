@@ -121,6 +121,8 @@ async def consigner(
     effet. Une demande que Temporal seul prend en charge l'est **après** son accord : refusée, elle
     ne laisse aucune trace qui la donnerait pour faite (ADR 0025)."""
     contenu = {k: v for k, v in (donnees or {}).items()}
+    if connecte.par_assistant:
+        contenu["prepare_par"] = "assistant"
     await auditer(
         bd,
         ctx.organisation_id,

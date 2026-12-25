@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
 
+from cadence.domaine.assistant import QuestionFrequente
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
 from cadence.github.faits import EtatProtection
 
@@ -1050,3 +1051,180 @@ class IndicateursLus(BaseModel):
     cout_par_session_fusionnee_eur: Decimal | None
     passes_par_session: Decimal | None
     par_modele: list[TauxModeleLu]
+
+
+# --- Dialogue avec Cadence (session 33, ADR 0027) --------------------------------------------
+
+
+class _Demande(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ReleverLimite(_Demande):
+    type: Literal["RELEVER_LIMITE"] = "RELEVER_LIMITE"
+    limite: Annotated[str, Field(max_length=400)]
+    montant: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None = None
+    multiplier: Annotated[Decimal, Field(gt=1, le=100, decimal_places=2)] | None = None
+
+
+class MettreEnPause(_Demande):
+    type: Literal["PAUSE"] = "PAUSE"
+
+
+class Reprendre(_Demande):
+    type: Literal["REPRISE"] = "REPRISE"
+
+
+class ExclureModele(_Demande):
+    type: Literal["EXCLURE_MODELE"] = "EXCLURE_MODELE"
+    agent_id: uuid.UUID
+
+
+class ReintegrerModele(_Demande):
+    type: Literal["REINTEGRER_MODELE"] = "REINTEGRER_MODELE"
+    agent_id: uuid.UUID
+
+
+class ChangerHeureRecapitulatif(_Demande):
+    type: Literal["HEURE_RECAPITULATIF"] = "HEURE_RECAPITULATIF"
+    heure: time
+
+
+ActionDemandee = Annotated[
+    ReleverLimite
+    | MettreEnPause
+    | Reprendre
+    | ExclureModele
+    | ReintegrerModele
+    | ChangerHeureRecapitulatif,
+    Field(discriminator="type"),
+]
+"""Liste fermée (`domaine.assistant.TypeAction`) : tout autre type est refusé par le schéma."""
+
+EcranCadence = Literal[
+    "PLAN",
+    "APPROBATION",
+    "LIVRAISON",
+    "COUTS",
+    "REGLAGES",
+    "JOURNAL",
+    "ESCALADES",
+    "ESCALADE",
+    "SESSION",
+]
+
+
+class LienEcran(BaseModel):
+    libelle: str
+    ecran: EcranCadence
+    cle: str | None = Field(default=None, description="Escalade ou numéro de session visés.")
+
+
+class LigneReponse(BaseModel):
+    titre: str
+    detail: str | None = None
+    alerte: str | None = Field(default=None, description="Ex. « Limite atteinte ».")
+    code: bool = Field(default=False, description="Le titre est un identifiant (police fixe).")
+
+
+class SuggestionAction(BaseModel):
+    libelle: str
+    action: ActionDemandee
+
+
+class ReponseAssistant(BaseModel):
+    """Réponse affichée telle quelle, en texte simple : jamais interprétée comme du HTML."""
+
+    provenance: Literal["CALCUL", "IA", "REGLE"]
+    titre: str | None = None
+    texte: str | None = None
+    lignes: list[LigneReponse] = Field(default_factory=list)
+    reprise: str | None = Field(default=None, description="Ex. « 31 décembre à 9 h ».")
+    suite: str | None = None
+    avertissement: str | None = None
+    suggestion: SuggestionAction | None = None
+    bouton: LienEcran | None = None
+    sources: list[LienEcran] = Field(default_factory=list)
+    lu_le: datetime
+
+
+class ValeurCarte(BaseModel):
+    valeur: str
+    precision: str | None = None
+
+
+class CarteAction(BaseModel):
+    titre: str
+    cible: str | None = None
+    avant: ValeurCarte
+    apres: ValeurCarte
+    effets: list[str]
+
+
+EtatAction = Literal["PROPOSEE", "EN_COURS", "FAITE", "REFUSEE", "ANNULEE"]
+
+
+class SuiviAction(BaseModel):
+    """Ce qui est constaté après une action qui doit relancer le travail."""
+
+    etat: Literal["ENREGISTREE", "REPRISE", "EN_ATTENTE"] = Field(
+        description="`REPRISE` : une passe a réellement démarré depuis la confirmation."
+    )
+    message: str
+
+
+class ActionLue(BaseModel):
+    id: uuid.UUID
+    type: str
+    etat: EtatAction
+    carte: CarteAction
+    resultat: str | None = None
+    suivi: SuiviAction | None = None
+
+
+class EchangeLu(BaseModel):
+    id: uuid.UUID
+    question: str
+    etat: Literal["EN_COURS", "TERMINE", "ERREUR", "ARRETE"]
+    reponse: ReponseAssistant | None
+    action: ActionLue | None
+    cree_le: datetime
+
+
+class TexteLibre(BaseModel):
+    disponible: bool
+    titre: str | None = Field(default=None, description="Pourquoi il ne l'est pas.")
+    motif: str | None = None
+
+
+class ConversationLue(BaseModel):
+    echanges: list[EchangeLu]
+    texte_libre: TexteLibre
+    plafond_eur: Decimal
+    depense_eur: Decimal = Field(description="Dépense de l'assistant ce mois-ci.")
+    conservation_jours: int
+
+
+class QuestionPosee(BaseModel):
+    """Une question libre, une question fréquente ou une action proposée par un bouton."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    texte: Annotated[str, Field(min_length=1, max_length=2000)]
+    frequente: QuestionFrequente | None = None
+    action: ActionDemandee | None = None
+    escalade_id: uuid.UUID | None = Field(
+        default=None, description="Question ouverte à l'écran, pour « cette question »."
+    )
+
+
+class FragmentReponse(BaseModel):
+    """Une ligne JSON du flux d'une réponse (`application/x-ndjson`)."""
+
+    type: Literal["ETAPE", "TEXTE", "FIN", "ERREUR"]
+    texte: str | None = None
+    echange: EchangeLu | None = None
+
+
+class PlafondAssistant(BaseModel):
+    plafond_eur: Annotated[Decimal, Field(ge=0, le=100, max_digits=12, decimal_places=2)]
