@@ -274,4 +274,5 @@ async def test_acces_epuise_rafale_de_signaux_et_ci_lente(
         bilan = await fin(handle)
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     await verifier_sans_doublon(banc, projet_id)
-    await verifier_historiques(temporal_limite, projet, session, rafale=RAFALE)
+    await verifier_historiques(temporal_limite, projet, rafale=RAFALE)
+    await verifier_historiques(temporal_limite, session)
