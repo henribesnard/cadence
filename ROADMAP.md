@@ -494,11 +494,11 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-22 et 13 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-22 et 14 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai.
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
-🔵 En cours, lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22 et RL-8. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
+🔵 En cours, lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22, RL-7 à RL-9. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -20,5 +20,6 @@ Tu es l'agent de recette. Tu n'as pas développé cette correction. Tu ne modifi
 | 6 | RP-22 : écran et API exacts pendant la panne et après ; seconde demande sans impasse. | oui |
 | 7 | Rejeu des historiques de `main` et reprise réelle ancien → nouveau worker, projet à historique déjà long compris. | oui |
 | 8 | Suite et CI vertes ; aucun test affaibli ; durée de la CI comparée à `main`. | oui |
+| 8 bis | RL-7 et RL-9 : cause établie ; `test_essai_livraison.py` répété sous charge sans échec ni blocage ; un blocage provoqué fait échouer la CI en nommant le test. | oui |
 | 9 | Mécanismes de Temporal utilisés selon sa documentation ; aucun mécanisme maison superflu. | oui |
 | 10 | RL-8 et écrans touchés lisibles à 1 280 px et 390 px, thèmes clair et sombre. | non |

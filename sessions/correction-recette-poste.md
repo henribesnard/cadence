@@ -60,6 +60,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-6 | #45, recette n° 1 | L'option « Laisser bloquée » apparaît parfois en double dans une escalade de périmètre |
 | RL-7 | #45, recette n° 1 | `test_recapitulatif_arrete_avec_son_lot_l_envoie[True]` reçoit parfois deux courriels au lieu d'un (sous charge : 2 échecs sur 21 sur la branche, 1 sur 21 sur `main`) ; établir si le doublon est réel pour le porteur |
 | RL-8 | #45, recette n° 2, R3 | Après une levée, « la session pourra démarrer » s'affiche même si le projet est en pause |
+| RL-9 | CI de `main`, `3690aa6` | Le job « integration » s'est bloqué 1 h 30 après `test_escalades_masquage.py`, donc sans doute dans `test_essai_livraison.py`, le fichier de RL-7 ; annulé à la main. Aucun `timeout-minutes` ni délai par test. **Traité à part** avec RL-7 : [session](correction-pilotage-longue-duree.md) |
 
 ## 3. À vérifier en réel
 

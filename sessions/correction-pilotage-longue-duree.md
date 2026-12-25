@@ -37,7 +37,8 @@ Corriger sans attendre le lot 2 les deux défauts majeurs qui rendent le pilotag
    - L'arrêt d'urgence reste prioritaire et ne se lève jamais seul.
    - Cherche les autres actions qui écrivent en base puis envoient un signal (réponse à une escalade, plan, livraison, budgets) : même règle, ou justification.
 3. **RL-8** : le message de levée d'un jalon dit la vérité quand le projet est en pause.
-4. Documentation : ADR sur le renouvellement du pilotage, architecture, exploitation (ce que voit le porteur, rien à surveiller à la main), procédure de mise à jour du poste.
+4. **RL-7 et RL-9, ajoutés le 2026-12-25** : CI de `main` bloquée (exécution 51684087538), sans doute dans `test_essai_livraison.py`, et courriel récapitulatif parfois en double dans ce même fichier. Trouver la cause, dire si elle touche le produit ou seulement le test, la corriger ; ajouter un délai au job et un délai par test, pour qu'un blocage échoue en nommant le test. Aucun test ignoré ni relancé en boucle.
+5. Documentation : ADR sur le renouvellement du pilotage, architecture, exploitation (ce que voit le porteur, rien à surveiller à la main), procédure de mise à jour du poste.
 
 ## Contraintes
 
