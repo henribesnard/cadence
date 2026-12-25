@@ -231,6 +231,9 @@ export interface Jalon {
 /** Jalon levé. `moteur_joignable` faux : Cadence reprendra seule au retour du moteur. */
 export interface JalonLeve extends Jalon {
   moteur_joignable: boolean;
+  /** État du projet à ce moment-là : en pause ou à l'arrêt, la session débloquée attend (RL-8). */
+  pause: boolean;
+  arret_urgence: boolean;
 }
 
 export interface Agent {
@@ -659,6 +662,8 @@ export interface PlanCourant {
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
   passes: Passe[];
   attente: AttentePlan | null;
+  /** Plan approuvé, projet jamais démarré (moteur en panne à ce moment) : le porteur relance. */
+  a_demarrer: boolean;
 }
 
 // --- Livraison d'un projet terminé (session 29) ---------------------------------------

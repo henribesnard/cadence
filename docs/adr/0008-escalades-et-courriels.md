@@ -55,7 +55,8 @@ La session ajoute la décision au prompt des passes suivantes et le fichier à `
 Un par projet (`recapitulatif-{projet}`), démarré par `ProjetWorkflow`. Les escalades non urgentes lui sont confiées par le signal `a_recapituler` ; à l'heure choisie (`Reglages.heure_recapitulatif`, 8 h par défaut, fuseau `Reglages.fuseau`), il envoie un seul courriel avec les nouvelles escalades encore ouvertes et un rappel des autres questions ouvertes du projet. Rien de nouveau : pas de courriel.
 
 - **Constaté** : `zoneinfo` est restreint par le bac à sable des workflows du SDK 1.37.0 (`_RestrictedProxy`). L'instant du prochain récapitulatif est donc calculé par une activité (`instant_recapitulatif`), dont le résultat est consigné dans l'historique (rejeu déterministe), plutôt qu'en levant la restriction.
-- Pas de `continue_as_new` : l'historique grandit d'environ dix événements par jour (minuterie, deux activités), soit quelques milliers par an, loin de la limite de Temporal. À revoir avec la suite proposée de S-06 sur `continue_as_new`.
+- Pas de `continue_as_new` : l'historique grandit de 22 événements par jour (mesuré), soit plus de six ans avant la limite de Temporal. Il survit au renouvellement du projet (ADR 0025).
+- **Un envoi commencé n'est pas refait (RL-7).** Le récapitulatif s'arrête à un changement de phase ou à la fin du projet. S'il était justement en train d'envoyer le courriel du jour, il abandonnait cet envoi et en lançait un second : le porteur recevait deux fois le même courriel. Il attend maintenant l'issue du premier, cinq minutes au plus.
 - Les **relances** partent toujours individuellement, quelle que soit la catégorie : elles sont au plus deux par escalade et le § 2.6 les fixe à 24 h et 72 h, ce qu'un récapitulatif quotidien ne respecterait pas.
 
 ### 6. Envoi des courriels : bibliothèque standard

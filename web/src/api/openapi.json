@@ -141,6 +141,119 @@
         "title": "AccesCreation",
         "type": "object"
       },
+      "AccesEnregistre": {
+        "properties": {
+          "arret_pct": {
+            "description": "Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.",
+            "title": "Arret Pct",
+            "type": "string"
+          },
+          "cle_enregistree": {
+            "default": false,
+            "title": "Cle Enregistree",
+            "type": "boolean"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modeles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "moteur_joignable": {
+            "default": true,
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Mensuel Eur"
+          },
+          "quotas": {
+            "items": {},
+            "title": "Quotas",
+            "type": "array"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VALIDE",
+                  "INVALIDE",
+                  "NON_TESTABLE",
+                  "INJOIGNABLE",
+                  "QUOTA_EPUISE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          },
+          "verification_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Detail"
+          },
+          "verifie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifie Le"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "fournisseur",
+          "type_acces",
+          "modeles",
+          "plafond_mensuel_eur",
+          "arret_pct",
+          "quotas"
+        ],
+        "title": "AccesEnregistre",
+        "type": "object"
+      },
       "AccesLu": {
         "description": "Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée\net le résultat de son dernier test.",
         "properties": {
@@ -296,6 +409,12 @@
       },
       "ActionTransmise": {
         "properties": {
+          "moteur_joignable": {
+            "default": true,
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          },
           "signal_transmis": {
             "title": "Signal Transmis",
             "type": "boolean"
@@ -1548,6 +1667,12 @@
             "title": "Arret Urgence",
             "type": "boolean"
           },
+          "moteur_joignable": {
+            "default": true,
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          },
           "pause": {
             "title": "Pause",
             "type": "boolean"
@@ -1797,6 +1922,11 @@
       },
       "JalonLeve": {
         "properties": {
+          "arret_urgence": {
+            "description": "Projet en arrêt d'urgence (qui comprend la pause).",
+            "title": "Arret Urgence",
+            "type": "boolean"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -1845,6 +1975,11 @@
             "description": "Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur.",
             "title": "Moteur Joignable",
             "type": "boolean"
+          },
+          "pause": {
+            "description": "Projet en pause : rien ne démarre avant sa reprise.",
+            "title": "Pause",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1854,7 +1989,9 @@
           "etat",
           "leve_par",
           "leve_le",
-          "moteur_joignable"
+          "moteur_joignable",
+          "pause",
+          "arret_urgence"
         ],
         "title": "JalonLeve",
         "type": "object"
@@ -3098,6 +3235,12 @@
       "PlanDetail": {
         "description": "Plan et sa critique, pour l'écran de critique et d'approbation (session 22).",
         "properties": {
+          "a_demarrer": {
+            "default": false,
+            "description": "Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.",
+            "title": "A Demarrer",
+            "type": "boolean"
+          },
           "approuve_le": {
             "anyOf": [
               {
@@ -4217,6 +4360,87 @@
           "heure_recapitulatif"
         ],
         "title": "Reglages",
+        "type": "object"
+      },
+      "ReglagesEnregistres": {
+        "properties": {
+          "budget_mensuel_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Mensuel Eur"
+          },
+          "budget_total_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Total Eur"
+          },
+          "heure_recapitulatif": {
+            "description": "Heure locale (fuseau du porteur) du récapitulatif quotidien.",
+            "format": "time",
+            "title": "Heure Recapitulatif",
+            "type": "string"
+          },
+          "moteur_joignable": {
+            "default": true,
+            "description": "Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.",
+            "title": "Moteur Joignable",
+            "type": "boolean"
+          },
+          "parallelisme_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallelisme Max",
+            "type": "integer"
+          },
+          "plafond_passe_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Passe Eur"
+          },
+          "recettes_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Recettes Max",
+            "type": "integer"
+          },
+          "seuils_alerte": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Seuils Alerte",
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget_total_eur",
+          "budget_mensuel_eur",
+          "plafond_passe_eur",
+          "seuils_alerte",
+          "parallelisme_max",
+          "recettes_max",
+          "heure_recapitulatif"
+        ],
+        "title": "ReglagesEnregistres",
         "type": "object"
       },
       "ReponseEscaladeEntree": {
@@ -6071,7 +6295,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AccesLu"
+                  "$ref": "#/components/schemas/AccesEnregistre"
                 }
               }
             },
@@ -6134,7 +6358,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AccesLu"
+                  "$ref": "#/components/schemas/AccesEnregistre"
                 }
               }
             },
@@ -7814,7 +8038,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Reglages-Output"
+                  "$ref": "#/components/schemas/ReglagesEnregistres"
                 }
               }
             },

@@ -23,6 +23,8 @@ import { MODE_API } from "./mode";
 import { creerPlanFictif } from "./plan-fictif";
 import type {
   ActionTransmise,
+  BudgetEnregistre,
+  MarcheChangee,
   ExportJournal,
   JournalLu,
   PlanificationLancee,
@@ -210,7 +212,13 @@ const apiFictive = {
     repondre<JalonLeve>(() => {
       const jalon = jeu.jalons.find((j) => j.id === jalonId) ?? introuvable("Jalon");
       jalon.etat = "LEVE";
-      return { ...jalon, moteur_joignable: true };
+      const projet = jeu.projets[0];
+      return {
+        ...jalon,
+        moteur_joignable: true,
+        pause: projet !== undefined && projet.marche !== "EN_COURS",
+        arret_urgence: projet?.marche === "ARRETE",
+      };
     }),
 
   listerEscalades: (projetId: string, etat?: EtatEscalade) =>
@@ -245,10 +253,10 @@ const apiFictive = {
     }),
 
   changerMarche: (projetId: string, pause: boolean) =>
-    repondre<Projet>(() => {
+    repondre<MarcheChangee>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       projet.marche = pause ? "EN_PAUSE" : "EN_COURS";
-      return projet;
+      return { projet, moteur_joignable: true };
     }),
 
   listerAgents: () => repondre<Agent[]>(() => jeu.agents),
@@ -282,7 +290,7 @@ const apiFictive = {
         introuvable("Session");
       session.etat = "EN_DEVELOPPEMENT";
       session.laissee_bloquee = false;
-      return { signal_transmis: true };
+      return { signal_transmis: true, moteur_joignable: true };
     }),
 
   revoquerNiveauInferieur: (projetId: string) =>
@@ -315,7 +323,7 @@ const apiFictive = {
         resume: `Session ${numero} : ${ETATS[avant].libelleCourt} → Abandonnée.`,
         cout_eur: null,
       });
-      return { signal_transmis: true };
+      return { signal_transmis: true, moteur_joignable: true };
     }),
 
   listerCouts: (projetId: string) =>
@@ -367,7 +375,7 @@ const apiFictive = {
     }),
 
   enregistrerBudget: (projetId: string, budget: ReglagesBudget) =>
-    repondre<ReglagesBudget>(() => {
+    repondre<BudgetEnregistre>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       const refus = incoherenceBudget(budget);
       if (refus !== null) throw new ErreurApi(refus, 422);
@@ -380,7 +388,7 @@ const apiFictive = {
         heure_recapitulatif: budget.heure_recapitulatif,
       });
       plafondsPasse.set(projetId, budget.plafond_passe_eur);
-      return budgetDuProjet(projet);
+      return { ...budgetDuProjet(projet), moteur_joignable: true };
     }),
 
   ajouterAcces: (_projetId: string, saisie: SaisieAcces) =>
@@ -504,7 +512,7 @@ const apiFictive = {
     repondre<ActionTransmise>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       projet.marche = "ARRETE";
-      return { signal_transmis: true };
+      return { signal_transmis: true, moteur_joignable: true };
     }),
 
   lireLivraison: () => repondre<LivraisonProjet>(() => livraisonFictive.lire()),

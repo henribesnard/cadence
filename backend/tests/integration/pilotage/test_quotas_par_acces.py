@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
@@ -15,7 +16,15 @@ from temporalio.client import Client
 from temporalio.testing import WorkflowEnvironment
 
 from aides.faux_runner import FauxRunner
-from aides.pilotage import Banc, SessionJouet, creer_projet, etats_sessions, evenements, passes
+from aides.pilotage import (
+    REGLAGES_ESSAI,
+    Banc,
+    SessionJouet,
+    creer_projet,
+    etats_sessions,
+    evenements,
+    passes,
+)
 from cadence.adaptateurs.claude_code import AdaptateurClaudeCode
 from cadence.adaptateurs.cli_abonnement import JetonAbonnement, ParametresCli
 from cadence.adaptateurs.conteneur import AccesDepot
@@ -37,6 +46,9 @@ from unitaires.adaptateurs.test_forfait import journaux
 D = Decimal
 RECETTES = ["simule-recette-a", "simule-recette-b", "simule-recette-c"]
 UNE_REQUETE = Scenario(quota_par_passe=(D(1), "requetes"))
+GARDE_ESPACEE = replace(REGLAGES_ESSAI, intervalle_ordonnancement=timedelta(hours=3))
+"""Tours de garde 3 h et 6 h après l'arrêt, donc loin d'une reprise à 5 h : seule l'heure
+annoncée peut faire repartir le projet à temps."""
 
 
 def abonnement(quotas: list[dict[str, Any]], modeles: list[str]) -> dict[str, Any]:
@@ -66,7 +78,7 @@ async def test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee(
     await regler_budget(fabrique, projet_id, organisation, acces=(abonnement([quota], RECETTES),))
     banc = Banc(env.client, fabrique, scenario=UNE_REQUETE, grille=GRILLE_GRATUITE)
     async with banc.worker():
-        handle = await banc.demarrer(projet_id, organisation, parallelisme_max=1)
+        handle = await banc.demarrer(projet_id, organisation, GARDE_ESPACEE, parallelisme_max=1)
 
         async def arrete() -> bool:
             etats = await etats_sessions(fabrique, projet_id)
@@ -91,7 +103,7 @@ async def test_arret_a_80_pour_cent_puis_reprise_seule_a_l_heure_annoncee(
     premiere, seconde = sorted(liste, key=lambda p: p.debut or datetime.max.replace(tzinfo=UTC))
     assert premiere.fin is not None and seconde.debut is not None
     # La fenêtre glissante se libère 5 h après la dépense ; la passe repart dans la minute
-    # suivante, pas au tour de garde de 5 min.
+    # suivante, pas au tour de garde (une heure plus tard, `GARDE_ESPACEE`).
     assert timedelta(0) <= seconde.debut - reprise < timedelta(minutes=1)
     assert sorted((await etats_sessions(fabrique, projet_id)).values()) == ["FUSIONNEE"] * 2
 
@@ -104,7 +116,7 @@ async def test_worker_redemarre_pendant_l_attente(
 ) -> None:
     """Serveur Temporal réel : le worker s'arrête pendant l'attente d'une reprise publiée par
     le fournisseur, puis revient, avant ou après l'heure. L'arrêt et la reprise ne sont
-    journalisés qu'une fois et le projet va à son terme (tour de garde : 5 min)."""
+    journalisés qu'une fois et le projet va à son terme (tour de garde : 7 min)."""
     projet_id, organisation = await creer_projet(
         fabrique, [SessionJouet("01", "Socle", fichiers=("src/a/**",))]
     )

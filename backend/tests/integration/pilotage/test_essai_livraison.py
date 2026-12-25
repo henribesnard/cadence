@@ -10,7 +10,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 import pytest
@@ -181,7 +181,7 @@ async def test_pr_du_plan_refusee_par_github_puis_reessayee(
         await repondre_escalade(env.client, projet_id, refus.id, ReponseEscalade("A"))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         assert len(banc.adaptateur.passes) == 2
-        await handle.cancel()
+        await banc.annuler(handle)
         with pytest.raises(WorkflowFailureError):
             await handle.result()
 
@@ -197,7 +197,7 @@ async def test_question_de_produit_du_planificateur_toujours_posee(
         handle = await banc.planifier(projet_id, organisation)
         [posee] = await attendre(lambda: escalades_ouvertes(fabrique, projet_id))
         assert "quel comportement retenir" in posee.question
-        await handle.cancel()
+        await banc.annuler(handle)
         with pytest.raises(WorkflowFailureError):
             await handle.result()
 
@@ -269,7 +269,7 @@ async def test_questions_ouvertes_ensemble_un_seul_courriel(
         [evenement] = await annonce()
         assert len(evenement.donnees["escalades"]) == 3
         for e in await escalades_ouvertes(fabrique, projet_id):
-            await env.client.get_workflow_handle(id_escalade(projet_id, e.id)).cancel()
+            await banc.annuler(env.client.get_workflow_handle(id_escalade(projet_id, e.id)))
 
 
 async def test_question_repondue_dans_la_fenetre_aucun_courriel(
@@ -300,7 +300,7 @@ async def test_panne_du_serveur_de_courriel_dite_puis_rattrapee(
         assert "ConnectionRefusedError" in echec.donnees["motif"]
         await env.sleep(timedelta(minutes=5))
         await attendre(lambda: journal(fabrique, projet_id, "notification.envoyee"))
-        await handle.cancel()
+        await banc.annuler(handle)
         await handle.result()
     assert len(notifieur.courriels) == 1 and notifieur.essais == 3
     assert len(await journal(fabrique, projet_id, "notification.echouee")) == 1
@@ -316,7 +316,8 @@ async def test_escalade_annulee_pendant_une_panne_est_close(
         handle = await ouvrir(banc, entree(projet_id, organisation, "Position ?"))
         await attendre(lambda: journal(fabrique, projet_id, "notification.echouee"))
         await handle.cancel()
-        vue = await asyncio.wait_for(handle.result(), DELAI_MAX)
+        await banc.fin(handle)
+        vue = await handle.result()
     assert vue.etat == "ANNULEE"
     assert await escalades_ouvertes(fabrique, projet_id) == []
 
@@ -354,16 +355,86 @@ async def test_recapitulatif_arrete_avec_son_lot_l_envoie(
         await attendre(en_lot)
         assert banc.notifieur.courriels == []
         if close_avant:
-            await handle.cancel()
-            await handle.result()
-        await recapitulatif.cancel()
+            avant = await env.get_current_time()
+            await banc.annuler(handle)
+            # L'horloge n'a pas sauté à l'heure du récapitulatif : le lot est encore à envoyer.
+            assert await env.get_current_time() - avant < timedelta(minutes=10)
+            assert banc.notifieur.courriels == []
+        await banc.annuler(recapitulatif)
         with pytest.raises(WorkflowFailureError):
-            await asyncio.wait_for(recapitulatif.result(), DELAI_MAX)
+            await banc.fin(recapitulatif)
         [courriel] = banc.notifieur.courriels
         assert "Question non bloquante ?" in courriel.corps
         assert ("sans objet" in courriel.sujet) is close_avant
         if not close_avant:
-            await handle.cancel()
+            await banc.annuler(handle)
+
+
+@dataclass
+class NotifieurLent(NotifieurMemoire):
+    """Le premier courriel reste en route jusqu'à `arrive` ; les suivants partent aussitôt."""
+
+    en_route: asyncio.Event = field(default_factory=asyncio.Event)
+    arrive: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def envoyer(self, courriel: Courriel) -> None:
+        if not self.en_route.is_set():
+            self.en_route.set()
+            await self.arrive.wait()
+        await super().envoyer(courriel)
+
+
+async def test_recapitulatif_arrete_pendant_l_envoi_un_seul_courriel(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """RL-7 : la fin de phase arrive quand le courriel du jour est déjà en route. Il va à son
+    terme et n'est pas refait."""
+    notifieur = NotifieurLent()
+    banc = Banc(env.client, fabrique, notifieur=notifieur)
+    projet_id, organisation = await creer_projet(fabrique, [])
+    async with banc.worker():
+        recapitulatif = await _recapitulatif(banc, projet_id, organisation)
+        e = entree(
+            projet_id,
+            organisation,
+            "Question non bloquante ?",
+            suspend=False,
+            recapitulatif_workflow_id=recapitulatif.id,
+        )
+        handle = await ouvrir(banc, e)
+
+        async def en_lot() -> bool:
+            return bool(await recapitulatif.query(RecapitulatifWorkflow.en_attente))
+
+        await attendre(en_lot)
+
+        # Jusqu'à l'échéance, pas au-delà : l'envoi retenu dépasserait sinon son propre délai.
+        async def minuteries() -> list[Any]:
+            histoire = await recapitulatif.fetch_history()
+            return [e for e in histoire.events if e.HasField("timer_started_event_attributes")]
+
+        [minuterie] = await attendre(minuteries)
+        duree = minuterie.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+        echeance = minuterie.event_time.ToDatetime(UTC) + duree
+        await env.sleep(echeance - await env.get_current_time() + timedelta(seconds=1))
+        await asyncio.wait_for(notifieur.en_route.wait(), DELAI_MAX)
+        await recapitulatif.cancel()
+
+        async def annulation_traitee() -> bool:
+            histoire = await recapitulatif.fetch_history()
+            types = [e.WhichOneof("attributes") for e in histoire.events]
+            demande = "workflow_execution_cancel_requested_event_attributes"
+            return "workflow_task_completed_event_attributes" in types[types.index(demande) :]
+
+        await attendre(annulation_traitee)
+        await asyncio.sleep(0.5)  # un second envoi, s'il partait, serait arrivé
+        notifieur.arrive.set()
+        await attendre(lambda: journal(fabrique, projet_id, "notification.envoyee"))
+        with pytest.raises(WorkflowFailureError):
+            await banc.fin(recapitulatif)
+        assert len(notifieur.courriels) == 1
+        assert len(await journal(fabrique, projet_id, "notification.envoyee")) == 1
+        await banc.annuler(handle)
 
 
 @pytest.mark.parametrize("cible", [None, "recapitulatif-deja-termine"])
@@ -376,6 +447,6 @@ async def test_sans_recapitulatif_l_escalade_part_seule(
     async with banc.worker():
         handle = await ouvrir(banc, e)
         await attendre(lambda: journal(fabrique, projet_id, "notification.envoyee"))
-        await handle.cancel()
+        await banc.annuler(handle)
         await handle.result()
     assert len(banc.notifieur.courriels) == 1

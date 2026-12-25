@@ -15,6 +15,10 @@ Sources d'événements :
 Les événements sont traités un par un, dans l'ordre d'arrivée. Chaque transition est
 écrite en base avec son événement de journal (`enregistrer_transition`). Une transition
 non prévue crée une escalade technique : jamais de passage silencieux (`spec` § 3.4).
+
+Historique borné (ADR 0025) : au repos (aucune passe, aucun événement en attente), la session se
+renouvelle par `continue_as_new` quand Temporal le suggère ; à la demande du projet (signal
+`ceder`), elle rend son état et une nouvelle exécution la reprend.
 """
 
 import asyncio
@@ -96,8 +100,9 @@ with workflow.unsafe.imports_passed_through():
         niveau_inferieur_accepte,
         niveau_projet_accepte,
     )
-    from cadence.github.faits import FaitsFusion
-    from cadence.pilotage.escalade import EscaladeWorkflow
+    from cadence.github.faits import MOTIF_PROJET_ARRETE, FaitsFusion
+    from cadence.pilotage.enfants import Detachable, Enfant, Parent, detacher
+    from cadence.pilotage.escalade import MOTIF_ANNULATION_PARENT, EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.regles import (
@@ -124,6 +129,7 @@ with workflow.unsafe.imports_passed_through():
         EntreeEscalade,
         EntreePasse,
         EntreeSession,
+        EtatSession,
         Issue,
         IssuePasse,
         LectureFaitsFusion,
@@ -153,6 +159,8 @@ PATCH_REPONSE_PRISE_EN_COMPTE = "session-reponse-prise-en-compte"
 PATCH_ESSAIS_RECETTE = "session-essais-recette"
 """Suffixé du numéro de la recette, demandé à son lancement : une recette déjà partie sans
 cette consigne n'est pas jugée dessus."""
+PATCH_RENOUVELLEMENT = "session-renouvellement"
+"""Suffixé du rang de la demande : historique renouvelé quand Temporal le suggère (ADR 0025)."""
 PATCH_NIVEAU_PROJET = "session-niveau-projet"
 """Versions (`workflow.patched`), demandées seulement au moment où la nouvelle règle change
 une commande. Un identifiant demandé pendant un rejeu sans marqueur reste faux pour toute la
@@ -191,9 +199,10 @@ class _PasseLancee:
 
 
 @workflow.defn(name="SessionWorkflow")
-class SessionWorkflow:
+class SessionWorkflow(Detachable, Parent):
     @workflow.init
     def __init__(self, entree: EntreeSession) -> None:
+        super().__init__()
         self._entree = entree
         self._session = Session(
             entree.numero,
@@ -213,8 +222,9 @@ class SessionWorkflow:
         self._derniere_issue: IssuePasse | None = None
         self._taches: list[asyncio.Task[None]] = []
         self._rappels: list[asyncio.Task[None]] = []
-        self._escalades: list[Any] = []
-        self._escalade_plan: Any = None
+        self._escalades: list[Enfant] = []
+        self._escalades_par_id: dict[UUID, Enfant] = {}
+        self._escalade_plan: Enfant | None = None
         """Escalade « changement de spécification » qui bloque la session (session 23)."""
         self._decisions: list[DecisionConsignee] = []
         """Décisions du porteur consignées pour cette session, réinjectées dans les prompts."""
@@ -237,11 +247,11 @@ class SessionWorkflow:
         suivant (D-P4-3). Vidé par une passe conforme."""
         self._niveau_inferieur = False
         """Option « accepter un niveau inférieur » retenue par le porteur (D-P4-4)."""
-        self._escalade_niveau: Any = None
+        self._escalade_niveau: Enfant | None = None
         """Escalade « aucun modèle » que « pour tout le projet » résout aussi (D-P5-4)."""
         self._alertes = RegistreAlertes[UUID]()
         """Alertes Sécurité soumises au porteur et ses réponses (règles du domaine)."""
-        self._escalades_alertes: dict[UUID, Any] = {}
+        self._escalades_alertes: dict[UUID, Enfant] = {}
         self._alertes_tues: tuple[Alerte, ...] = ()
         """Alertes présentes dans la PR au dernier contrôle, tues sur réponse du porteur."""
         self._motif_alerte: str | None = None
@@ -259,6 +269,129 @@ class SessionWorkflow:
         """Fichiers que chaque escalade ouverte propose d'autoriser (DP-12)."""
         self._fichiers_autorises: tuple[str, ...] = ()
         """Fichiers ajoutés aux zones de cette session par le porteur."""
+        self._fusion_arretee = False
+        """Fusion retenue par une pause ou un arrêt d'urgence, déjà dite au journal."""
+        self._cession = False
+        """Le projet demande à cette exécution de céder la place (signal `ceder`)."""
+        self._nb_renouvellements = 0
+        if entree.reprise is not None:
+            self._reprendre(entree.reprise)
+
+    # --- Historique borné (ADR 0025) ---------------------------------------------------
+
+    def _reprendre(self, etat: EtatSession) -> None:
+        """Repart exactement où l'exécution précédente s'est arrêtée."""
+        self._session = etat.session
+        self._sequence = etat.sequence
+        self._nb_passes = etat.nb_passes
+        self._cout = etat.cout_eur
+        self._commit_depart = etat.commit_depart
+        self._pr_numero = etat.pr_numero
+        self._sha_verifie = etat.sha_verifie
+        self._agents_ayant_touche = set(etat.agents_ayant_touche)
+        self._passe_precedente_agent = etat.agent_precedent
+        self._historique = list(etat.historique)
+        self._decisions = list(etat.decisions)
+        self._derniere_issue = etat.derniere_issue
+        self._motifs_rejet = etat.motifs_rejet
+        self._risques = etat.risques
+        self._niveau_inferieur = etat.niveau_inferieur
+        self._fichiers_autorises = etat.fichiers_autorises
+        self._a_autoriser = dict(etat.a_autoriser)
+        ouvertes = {i: self._poignee_escalade(i) for i in etat.escalades_ouvertes}
+        self._escalades = list(ouvertes.values())
+        self._escalade_plan = ouvertes.get(etat.escalade_plan) if etat.escalade_plan else None
+        self._escalade_niveau = ouvertes.get(etat.escalade_niveau) if etat.escalade_niveau else None
+        self._alertes = etat.alertes
+        self._escalades_alertes = {
+            i: ouvertes.get(i) or self._poignee_escalade(i)
+            for i, _ in etat.alertes.escalades_en_attente
+        }
+        self._alertes_tues = etat.alertes_tues
+        self._motif_alerte = etat.motif_alerte
+        self._fusion_retenue = etat.fusion_retenue
+        self._laissee_bloquee = etat.laissee_bloquee
+        self._attente_fusion = etat.attente_fusion
+        self._attente_signalee = etat.attente_signalee
+        self._fusion_arretee = etat.fusion_arretee
+        self._detache = etat.detache
+        self._annulation_a_ignorer = etat.annulation_a_ignorer
+
+    def _etat_a_transmettre(self) -> EtatSession:
+        ouvertes = {i: e for i, e in self._escalades_par_id.items() if not e.done()}
+
+        def identifiant(escalade: Enfant | None) -> UUID | None:
+            return next((i for i, e in ouvertes.items() if e is escalade), None)
+
+        return EtatSession(
+            session=self._session,
+            sequence=self._sequence,
+            nb_passes=self._nb_passes,
+            cout_eur=self._cout,
+            commit_depart=self._commit_depart,
+            pr_numero=self._pr_numero,
+            sha_verifie=self._sha_verifie,
+            agents_ayant_touche=tuple(sorted(self._agents_ayant_touche)),
+            agent_precedent=self._passe_precedente_agent,
+            # Une attente de fusion répète la même transition à chaque relecture : une seule suffit.
+            historique=tuple(
+                t for i, t in enumerate(self._historique) if i == 0 or t != self._historique[i - 1]
+            ),
+            decisions=tuple(self._decisions),
+            derniere_issue=self._derniere_issue,
+            motifs_rejet=self._motifs_rejet,
+            risques=self._risques,
+            niveau_inferieur=self._niveau_inferieur,
+            fichiers_autorises=self._fichiers_autorises,
+            a_autoriser=dict(self._a_autoriser),
+            escalades_ouvertes=tuple(ouvertes),
+            escalade_plan=identifiant(self._escalade_plan),
+            escalade_niveau=identifiant(self._escalade_niveau),
+            alertes=self._alertes,
+            alertes_tues=self._alertes_tues,
+            motif_alerte=self._motif_alerte,
+            fusion_retenue=self._fusion_retenue,
+            laissee_bloquee=self._laissee_bloquee,
+            attente_fusion=self._attente_fusion,
+            attente_signalee=self._attente_signalee,
+            fusion_arretee=self._fusion_arretee,
+            rappel_fusion=any(not r.done() for r in self._rappels),
+            detache=self._detache,
+            annulation_a_ignorer=self._annulation_a_ignorer,
+        )
+
+    def _poignee_escalade(self, escalade_id: UUID, poignee: Any = None) -> Enfant:
+        enfant = Enfant(
+            self,
+            id_escalade(self._entree.projet_id, escalade_id),
+            poignee,
+            arret=("annuler", MOTIF_ANNULATION_PARENT),
+        )
+        self._escalades_par_id[escalade_id] = enfant
+        return enfant
+
+    def _au_repos(self) -> bool:
+        return (
+            not self._file
+            and not self._reverifier_fusion
+            and self._passe is None
+            and all(t.done() for t in self._taches)
+            and workflow.all_handlers_finished()
+            and not self._session.est_finale
+        )
+
+    def _a_renouveler(self) -> bool:
+        if not workflow.info().is_continue_as_new_suggested():
+            return False
+        self._nb_renouvellements += 1
+        return workflow.patched(f"{PATCH_RENOUVELLEMENT}-{self._nb_renouvellements}")
+
+    @workflow.signal(name="ceder")
+    def ceder(self) -> None:
+        """Session démarrée avant l'ADR 0025 : Temporal l'arrêterait de force au
+        renouvellement du projet. Elle se termine d'elle-même en rendant son état ; le projet
+        la redémarre aussitôt, sous le même identifiant."""
+        self._cession = True
 
     # --- Signaux et requêtes ---------------------------------------------------------
 
@@ -379,11 +512,29 @@ class SessionWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeSession) -> VueSession:
+        return await self._abriter(self._derouler(entree))
+
+    async def _derouler(self, entree: EntreeSession) -> VueSession:
+        if entree.reprise is not None and entree.reprise.rappel_fusion:
+            self._rappels.append(asyncio.create_task(self._rappel_fusion()))
         while not self._session.est_finale:
-            await workflow.wait_condition(lambda: bool(self._file) or self._reverifier_fusion)
+            if self._au_repos() and (self._cession or self._a_renouveler()):
+                await detacher(self._escalades)
+                if self._au_repos():  # rien n'est arrivé pendant ce temps
+                    etat = self._etat_a_transmettre()
+                    if self._cession:
+                        return dataclasses.replace(self.vue(), passation=etat)
+                    workflow.continue_as_new(dataclasses.replace(entree, reprise=etat))
+            await workflow.wait_condition(
+                lambda: (
+                    bool(self._file)
+                    or self._reverifier_fusion
+                    or (self._cession and self._au_repos())
+                )
+            )
             if self._file:
                 await self._traiter(self._file.pop(0))
-            else:
+            elif self._reverifier_fusion:
                 self._reverifier_fusion = False
                 if self._session.etat is Etat.A_FUSIONNER:
                     await self._verifier_fusion()
@@ -605,6 +756,10 @@ class SessionWorkflow:
                 case _:
                     continue
             self._choix = await self._choisir(type_passe, changer)
+            if self._choix.projet_arrete:
+                # Pause ou arrêt d'urgence demandé depuis que le créneau a été accordé, sans que
+                # le projet l'ait encore vu (panne de Temporal) : le créneau est rendu (RP-22).
+                return None
             if self._choix.modele is None:
                 return AucunModele(self._choix.justification)
             if self._choix.en_attente_budget:
@@ -897,7 +1052,13 @@ class SessionWorkflow:
         try:
             self._sha_fusion = await self._activite(
                 "fusionner",
-                DemandeFusion(self._branche, self._sha_verifie, titre, self._entree.depot),
+                DemandeFusion(
+                    self._branche,
+                    self._sha_verifie,
+                    titre,
+                    self._entree.depot,
+                    self._entree.projet_id,
+                ),
                 result_type=str,
             )
         except ActivityError as erreur:
@@ -905,6 +1066,9 @@ class SessionWorkflow:
             if not (isinstance(cause, ApplicationError) and cause.type == "FusionRefusee"):
                 raise
             motif = str(cause.details[0]) if cause.details else ""
+            if motif == MOTIF_PROJET_ARRETE:
+                await self._retenir_fusion()
+                return False
             await self._journaliser(
                 "fusion.refusee",
                 ACTEUR_ORCHESTRATEUR,
@@ -918,7 +1082,22 @@ class SessionWorkflow:
                 )
                 self._rappels.append(asyncio.create_task(self._rappel_fusion()))
             return False
+        self._fusion_arretee = False
         return True
+
+    async def _retenir_fusion(self) -> None:
+        """Projet en pause ou en arrêt d'urgence : rien n'est fusionné. La reprise relance la
+        vérification (`ci_changee`, envoyé par le projet) ; le rappel suffit si ce signal se
+        perd. Ce temps ne compte pas comme une attente anormale."""
+        self._attente_fusion = None
+        if not self._fusion_arretee:
+            self._fusion_arretee = True
+            await self._journaliser(
+                "fusion.retenue",
+                ACTEUR_ORCHESTRATEUR,
+                {"branche": self._branche, "motif": MOTIF_PROJET_ARRETE},
+            )
+        self._rappels.append(asyncio.create_task(self._rappel_fusion()))
 
     async def _suivre_attente_fusion(self, evenement: Evenement) -> None:
         """Une attente de fusion n'est jamais muette ni sans fin (`spec` § 2.5, RG-04).
@@ -1022,7 +1201,7 @@ class SessionWorkflow:
             if bloquante
             else f"Rien n'est bloqué : la session {entree.numero} continue."
         )
-        handle = await workflow.start_child_workflow(
+        poignee = await workflow.start_child_workflow(
             EscaladeWorkflow.run,
             EntreeEscalade(
                 escalade_id=escalade_id,
@@ -1045,6 +1224,7 @@ class SessionWorkflow:
             id=id_escalade(entree.projet_id, escalade_id),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
+        handle = self._poignee_escalade(escalade_id, poignee)
         self._escalades.append(handle)
         if alertes is not None:
             self._escalades_alertes[escalade_id] = handle

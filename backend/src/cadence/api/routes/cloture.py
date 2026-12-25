@@ -158,8 +158,6 @@ async def preparer(
     motif = await _motif(bd, ctx, projet, clotures[0] if clotures else None)
     if motif is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, motif)
-    await consigner(bd, ctx, admin, "livraison.preparee", projet_id)
-    await bd.commit()
     demarree = await ctx.pilote.demarrer_cloture(
         EntreeCloture(
             projet.id,
@@ -169,6 +167,7 @@ async def preparer(
             ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
+    await consigner(bd, ctx, admin, "livraison.preparee", projet_id)
     return ClotureDemarree(demarree=demarree)
 
 

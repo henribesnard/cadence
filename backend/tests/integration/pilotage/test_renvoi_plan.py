@@ -152,7 +152,7 @@ async def test_pas_d_approbation_pendant_la_revision(
         await repondre_escalade(env.client, projet_id, besoin.id, ReponseEscalade("A"))
         nouvelle = await validation(fabrique, projet_id, premiere.id)
         assert "Révision n° 1" in (nouvelle.contexte or "")
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 async def test_nombre_de_renvois_limite_et_explique(
@@ -171,7 +171,7 @@ async def test_nombre_de_renvois_limite_et_explique(
             question = await validation(fabrique, projet_id, question.id)
         assert tuple(question.options) == OPTIONS_VALIDATION
         assert f"déjà renvoyé ce plan {RENVOIS_MAX} fois" in (question.contexte or "")
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 @pytest.mark.parametrize("reponse", [ReponseEscalade("B"), ReponseEscalade(None, "Bien vu")])

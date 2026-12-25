@@ -68,6 +68,7 @@ import {
   lireMontant,
 } from "@/lib/reglages";
 import { erreurCourriel } from "@/lib/courriel";
+import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 
@@ -385,7 +386,9 @@ function ArretUrgence({ projet, reglages }: { projet: Projet; reglages: Reglages
         ton: "succes",
         texte: r.signal_transmis
           ? "Arrêt d'urgence actif : plus aucune passe ne démarre."
-          : "Arrêt d'urgence enregistré ; il s'appliquera au démarrage du pilotage.",
+          : !r.moteur_joignable
+            ? `Arrêt d'urgence enregistré. ${ARRET_MOTEUR_INJOIGNABLE}`
+            : "Arrêt d'urgence enregistré ; il s'appliquera au démarrage du pilotage.",
       });
     } catch (err) {
       setRetour({ ton: "erreur", texte: messageDErreur(err) });
@@ -393,8 +396,13 @@ function ArretUrgence({ projet, reglages }: { projet: Projet; reglages: Reglages
   };
   const reprendre = async () => {
     try {
-      await reprise.mutateAsync();
-      setRetour({ ton: "succes", texte: "Projet repris : les lancements reprennent." });
+      const r = await reprise.mutateAsync();
+      setRetour({
+        ton: "succes",
+        texte: r.moteur_joignable
+          ? "Projet repris : les lancements reprennent."
+          : `Reprise enregistrée. ${MOTEUR_INJOIGNABLE}`,
+      });
     } catch (err) {
       setRetour({ ton: "erreur", texte: messageDErreur(err) });
     }
@@ -563,7 +571,11 @@ function FormulaireReglages({
         abonnements: r.notifications.abonnements,
       }));
       setTente(false);
-      setMessage("Réglages enregistrés : l'ordonnancement les applique dès maintenant.");
+      setMessage(
+        r.budget.moteur_joignable
+          ? "Réglages enregistrés : l'ordonnancement les applique dès maintenant."
+          : `Réglages enregistrés. ${MOTEUR_INJOIGNABLE}`,
+      );
     } catch (err) {
       setRefus(messageDErreur(err));
     }

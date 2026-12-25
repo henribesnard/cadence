@@ -932,6 +932,7 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     differentiel: versDifferentiel(plan.differentiel),
     passes: (plan.passes ?? []).map((p) => versPasse(p, "")),
     attente: plan.attente ?? null,
+    a_demarrer: plan.a_demarrer,
   };
 }
 

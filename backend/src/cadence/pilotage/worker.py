@@ -67,6 +67,7 @@ from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.bonjour import BonjourWorkflow
 from cadence.pilotage.cloture import ClotureWorkflow
+from cadence.pilotage.commandes import ActivitesCommandes
 from cadence.pilotage.escalade import EscaladeWorkflow, RecapitulatifWorkflow
 from cadence.pilotage.essai_acces import EssaiAccesWorkflow
 from cadence.pilotage.github import (
@@ -159,9 +160,10 @@ def activites_du_pilotage(
         *ActivitesPersistance(fabrique).toutes(),
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget).toutes(),
-        *ActivitesDepot(depots, verrou, parametres.secrets).toutes(),
+        *ActivitesDepot(depots, verrou, parametres.secrets, fabrique).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
         *ActivitesProtection(fabrique, depots, verification_apps).toutes(),
+        *ActivitesCommandes(fabrique).toutes(),
         *ActivitesCloture(fabrique, depots, verrou, parametres.secrets).toutes(),
         *ActivitesAgent(
             adaptateurs,

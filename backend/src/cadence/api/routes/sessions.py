@@ -11,8 +11,8 @@ from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
 from cadence.api.documents import documents_de_session
 from cadence.api.journal import masquer_modele
 from cadence.api.passes import passes_lues
-from cadence.api.pilote import PilotageInjoignable
-from cadence.api.routes.projets import consigner
+from cadence.api.pilote import prevenir
+from cadence.api.routes.projets import consigner, projet_ou_404
 from cadence.api.schemas import (
     ActionTransmise,
     ChoixModeleLu,
@@ -147,10 +147,10 @@ async def abandonner(
         session_id=session.id,
     )
     await bd.commit()
-    transmis = await ctx.pilote.signaler_session(
-        session.projet_id, session.numero, "abandon", admin.acteur
+    transmis, joignable = await prevenir(
+        ctx.pilote.signaler_session(session.projet_id, session.numero, "abandon", admin.acteur)
     )
-    return ActionTransmise(signal_transmis=transmis)
+    return ActionTransmise(signal_transmis=transmis, moteur_joignable=joignable)
 
 
 @routeur.post("/sessions/{session_id}/reprendre", summary="Reprendre une session laissée bloquée")
@@ -180,10 +180,10 @@ async def reprendre(
         session_id=session.id,
     )
     await bd.commit()
-    transmis = await ctx.pilote.signaler_session(
-        session.projet_id, session.numero, "reprise", admin.acteur
+    transmis, joignable = await prevenir(
+        ctx.pilote.signaler_session(session.projet_id, session.numero, "reprise", admin.acteur)
     )
-    return ActionTransmise(signal_transmis=transmis)
+    return ActionTransmise(signal_transmis=transmis, moteur_joignable=joignable)
 
 
 @routeur.post("/jalons/{jalon_id}/lever", summary="Lever un jalon humain")
@@ -209,9 +209,11 @@ async def lever(jalon_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep) ->
     lu = JalonLu.model_validate(jalon)
     projet_id = jalon.projet_id
     await bd.commit()  # avant le signal : le pilotage relit la base
-    try:
-        await ctx.pilote.signaler_projet(projet_id, "jalons_changes")
-        joignable = True
-    except PilotageInjoignable:
-        joignable = False
-    return JalonLeve(**lu.model_dump(), moteur_joignable=joignable)
+    _, joignable = await prevenir(ctx.pilote.signaler_projet(projet_id, "jalons_changes"))
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    return JalonLeve(
+        **lu.model_dump(),
+        moteur_joignable=joignable,
+        pause=projet.pause,
+        arret_urgence=projet.arret_urgence,
+    )

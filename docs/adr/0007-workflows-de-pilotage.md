@@ -29,6 +29,8 @@ Signaux de `SessionWorkflow` : `dependances_evaluees`, `creneau_libre` (envoyés
 
 **Écart à la spécification (§ 3.4)** : la fin d'une passe n'arrive pas par des signaux `passe_terminee` / `verdict` mais par le **résultat du workflow enfant** `PasseWorkflow`. C'est plus sûr (le résultat est rattaché à la passe qui l'a produit, sans risque de signal orphelin) et tout aussi durable. Un résultat d'une passe déjà arrêtée (abandon, blocage) est écarté et journalisé (`passe.resultat_ignore`). Les signaux de la spécification restent l'entrée des faits externes (session 14 : webhooks GitHub → signaux).
 
+Depuis l'ADR 0025, un projet ou une session de longue durée renouvelle son historique (`continue_as_new`). Le résultat d'un enfant démarré avant un renouvellement n'arrive plus au parent : l'enfant dit sa fin par le signal `enfant_clos`, et le parent relit la base.
+
 Les événements reçus sont rangés dans une liste en mémoire du workflow et traités un par un (`workflow.wait_condition`). C'est le schéma ordinaire de traitement des signaux dans un workflow Temporal (l'état est reconstruit par rejeu de l'historique), pas une file d'attente externe.
 
 ### 3. Suivi d'une passe : activité courte à battements de cœur et minuterie durable

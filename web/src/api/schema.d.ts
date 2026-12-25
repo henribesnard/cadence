@@ -1181,6 +1181,49 @@ export interface components {
        */
       valeur: string;
     };
+    /** AccesEnregistre */
+    AccesEnregistre: {
+      /**
+       * Arret Pct
+       * @description Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.
+       */
+      arret_pct: string;
+      /**
+       * Cle Enregistree
+       * @default false
+       */
+      cle_enregistree: boolean;
+      /** Fournisseur */
+      fournisseur: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Modeles */
+      modeles: string[];
+      /**
+       * Moteur Joignable
+       * @description Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.
+       * @default true
+       */
+      moteur_joignable: boolean;
+      /** Nom */
+      nom: string;
+      /** Plafond Mensuel Eur */
+      plafond_mensuel_eur: string | null;
+      /** Quotas */
+      quotas: unknown[];
+      /** Type Acces */
+      type_acces: string;
+      /** Verification */
+      verification?:
+        ("VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE") | null;
+      /** Verification Detail */
+      verification_detail?: string | null;
+      /** Verifie Le */
+      verifie_le?: string | null;
+    };
     /**
      * AccesLu
      * @description Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
@@ -1242,6 +1285,12 @@ export interface components {
     };
     /** ActionTransmise */
     ActionTransmise: {
+      /**
+       * Moteur Joignable
+       * @description Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.
+       * @default true
+       */
+      moteur_joignable: boolean;
       /** Signal Transmis */
       signal_transmis: boolean;
     };
@@ -1739,6 +1788,12 @@ export interface components {
     EtatPilotage: {
       /** Arret Urgence */
       arret_urgence: boolean;
+      /**
+       * Moteur Joignable
+       * @description Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.
+       * @default true
+       */
+      moteur_joignable: boolean;
       /** Pause */
       pause: boolean;
       /**
@@ -1848,6 +1903,11 @@ export interface components {
     };
     /** JalonLeve */
     JalonLeve: {
+      /**
+       * Arret Urgence
+       * @description Projet en arrêt d'urgence (qui comprend la pause).
+       */
+      arret_urgence: boolean;
       /** Code */
       code: string;
       /**
@@ -1871,6 +1931,11 @@ export interface components {
        * @description Faux si le moteur (Temporal) n'a pas répondu. Le jalon est levé quand même : le pilotage le relit seul, au plus tard cinq minutes après le retour du moteur.
        */
       moteur_joignable: boolean;
+      /**
+       * Pause
+       * @description Projet en pause : rien ne démarre avant sa reprise.
+       */
+      pause: boolean;
     };
     /** JalonLu */
     JalonLu: {
@@ -2321,6 +2386,12 @@ export interface components {
      * @description Plan et sa critique, pour l'écran de critique et d'approbation (session 22).
      */
     PlanDetail: {
+      /**
+       * A Demarrer
+       * @description Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.
+       * @default false
+       */
+      a_demarrer: boolean;
       /** Approuve Le */
       approuve_le: string | null;
       /** Approuve Par */
@@ -2762,6 +2833,33 @@ export interface components {
        * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
        */
       heure_recapitulatif: string;
+      /** Parallelisme Max */
+      parallelisme_max: number;
+      /** Plafond Passe Eur */
+      plafond_passe_eur: string | null;
+      /** Recettes Max */
+      recettes_max: number;
+      /** Seuils Alerte */
+      seuils_alerte: string[];
+    };
+    /** ReglagesEnregistres */
+    ReglagesEnregistres: {
+      /** Budget Mensuel Eur */
+      budget_mensuel_eur: string | null;
+      /** Budget Total Eur */
+      budget_total_eur: string | null;
+      /**
+       * Heure Recapitulatif
+       * Format: time
+       * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
+       */
+      heure_recapitulatif: string;
+      /**
+       * Moteur Joignable
+       * @description Faux si le moteur (Temporal) n'a pas répondu. La demande est enregistrée quand même : elle s'applique seule, au plus tard cinq minutes après son retour.
+       * @default true
+       */
+      moteur_joignable: boolean;
       /** Parallelisme Max */
       parallelisme_max: number;
       /** Plafond Passe Eur */
@@ -3804,7 +3902,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["AccesLu"];
+          "application/json": components["schemas"]["AccesEnregistre"];
         };
       };
       /** @description Validation Error */
@@ -3840,7 +3938,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["AccesLu"];
+          "application/json": components["schemas"]["AccesEnregistre"];
         };
       };
       /** @description Validation Error */
@@ -4790,7 +4888,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Reglages-Output"];
+          "application/json": components["schemas"]["ReglagesEnregistres"];
         };
       };
       /** @description Validation Error */

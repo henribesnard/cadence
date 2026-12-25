@@ -103,7 +103,7 @@ async def couts(
 
 
 async def laisser_tourner(env: WorkflowEnvironment, heures: int = 2) -> None:
-    """Fait passer du temps simulé : la boucle d'ordonnancement tourne toutes les 5 min."""
+    """Fait passer du temps simulé : la boucle d'ordonnancement tourne toutes les 7 min."""
     for _ in range(heures * 2):
         await env.sleep(timedelta(minutes=30))
         await asyncio.sleep(0.05)

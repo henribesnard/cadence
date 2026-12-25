@@ -198,7 +198,7 @@ async def test_question_bloquante_cree_une_escalade_et_suspend(
 
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("B"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
-        await handle.cancel()
+        await banc.annuler(handle)
 
     passes = await _passes_planification(fabrique, projet_id)
     assert len(passes) == 2
@@ -253,7 +253,7 @@ async def test_plan_invalide_refuse_avant_proposition(
         # Relancer : les erreurs sont transmises au planificateur, qui rend un plan valide.
         await repondre_escalade(env.client, projet_id, technique.id, ReponseEscalade("A"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
-        await handle.cancel()
+        await banc.annuler(handle)
     passes = await _passes_planification(fabrique, projet_id)
     assert len(passes) == 3
     assert (
@@ -289,7 +289,7 @@ async def test_echec_technique_du_planificateur_puis_relance(
         assert "a échoué" in technique.question
         await repondre_escalade(env.client, projet_id, technique.id, ReponseEscalade("A"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
-        await handle.cancel()
+        await banc.annuler(handle)
     passes = await _passes_planification(fabrique, projet_id)
     assert [p.etat for p in passes] == ["ECHEC", "TERMINEE", "TERMINEE"]
 
@@ -332,7 +332,7 @@ async def test_plan_modifie_et_devenu_invalide_refuse_a_l_approbation(
         assert not banc.depot.branche("plan/v1").fusionnee
         assert "plan.approbation_refusee" in await _types(fabrique, projet_id)
         assert await etats_sessions(fabrique, projet_id) == {}
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 async def test_aucun_lancement_sans_plan_approuve(
@@ -407,7 +407,7 @@ async def test_planificateur_bloque_escalade_puis_reprise(
             env.client, projet_id, besoin.id, ReponseEscalade("A", "Témoin-D1 : retenir A")
         )
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))
-        await handle.cancel()
+        await banc.annuler(handle)
     passes = await _passes_planification(fabrique, projet_id)
     assert [p.etat for p in passes] == ["TERMINEE", "BLOQUEE", "TERMINEE"]
     # La décision consignée (option et commentaire) est remise à la passe relancée, comme
@@ -443,7 +443,7 @@ async def test_validation_refusee_rouvre_une_escalade_avec_le_motif(
         assert nouvelle.contexte is not None and "cycle de dépendances" in nouvelle.contexte
         assert await _etat_plan(fabrique, projet_id) == "PROPOSE"
         assert not banc.depot.branche("plan/v1").fusionnee
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 async def _escalade_autre_que(

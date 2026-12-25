@@ -52,12 +52,12 @@ from pathlib import Path
 from typing import NoReturn
 
 import uvicorn
-from sqlalchemy import make_url, select, text
+from sqlalchemy import make_url, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from aides.api import application_de_test, configuration_api
-from aides.pilote_e2e import PiloteE2E
+from aides.pilote_e2e import MOTEUR_COUPE, PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
 from cadence.adaptateurs.verification_acces import (
@@ -83,7 +83,7 @@ from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Session, Utilisateur
+from cadence.persistance.modeles import Acces, Agent, Jalon, Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance, enregistrer_releves
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
@@ -662,6 +662,20 @@ async def escalade(
         await moteur.dispose()
 
 
+async def jalon_a_faire(code: str) -> None:
+    """Remet un jalon en attente (un essai précédent l'a levé)."""
+    moteur = creer_moteur(_configuration())
+    try:
+        async with fabrique_de_sessions(moteur)() as bd, bd.begin():
+            await bd.execute(
+                update(Jalon)
+                .where(Jalon.projet_id == PROJET_DEMO, Jalon.code == code)
+                .values(etat="A_FAIRE", leve_par=None, leve_le=None)
+            )
+    finally:
+        await moteur.dispose()
+
+
 def main(argv: list[str] | None = None) -> None:
     analyseur = argparse.ArgumentParser(prog="serveur_e2e", description=__doc__)
     sous = analyseur.add_subparsers(dest="commande", required=True)
@@ -693,6 +707,11 @@ def main(argv: list[str] | None = None) -> None:
     commande_forfait.add_argument("acces")
     commande_forfait.add_argument("taux", type=Decimal)
     commande_forfait.add_argument("--minutes", type=int, default=90)
+    commande_moteur = sous.add_parser("moteur")
+    commande_moteur.add_argument("etat", choices=["coupe", "retabli"])
+    commande_moteur.add_argument("--demande", default="", help="seule demande coupée")
+    commande_jalon = sous.add_parser("jalon")
+    commande_jalon.add_argument("code")
     commande_escalade = sous.add_parser("escalade")
     commande_escalade.add_argument("numero")
     commande_escalade.add_argument("question")
@@ -702,7 +721,15 @@ def main(argv: list[str] | None = None) -> None:
     commande_escalade.add_argument("--bloquer", action="store_true")
     arguments = analyseur.parse_args(argv)
     if arguments.commande == "preparer":
+        MOTEUR_COUPE.unlink(missing_ok=True)
         preparer()
+    elif arguments.commande == "moteur":
+        if arguments.etat == "coupe":
+            MOTEUR_COUPE.write_text(arguments.demande)
+        else:
+            MOTEUR_COUPE.unlink(missing_ok=True)
+    elif arguments.commande == "jalon":
+        asyncio.run(jalon_a_faire(arguments.code))
     elif arguments.commande == "servir":
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":

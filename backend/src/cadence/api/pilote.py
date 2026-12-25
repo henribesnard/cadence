@@ -6,7 +6,9 @@ est l'interface ; `PiloteTemporal` la réalise avec le client Temporal. Les test
 des routes utilisent un pilote en mémoire, les tests d'intégration le vrai.
 """
 
+import contextlib
 import uuid
+from collections.abc import Awaitable, Iterator
 from datetime import timedelta
 from enum import StrEnum
 from typing import Any, Protocol
@@ -16,6 +18,7 @@ from temporalio.client import (
     WorkflowExecutionStatus,
     WorkflowFailureError,
     WorkflowUpdateFailedError,
+    WorkflowUpdateRPCTimeoutOrCancelledError,
 )
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ActivityError, WorkflowAlreadyStartedError
@@ -67,7 +70,50 @@ DELAI_SIGNAL = timedelta(seconds=10)
 
 
 class PilotageInjoignable(Exception):
-    """Temporal ne répond pas : le signal n'est pas parti, ou son envoi n'est pas confirmé."""
+    """Temporal ne répond pas : la demande n'est pas partie, ou son envoi n'est pas confirmé.
+
+    Une demande déjà consignée en base s'applique au retour de Temporal, qui la relit (ADR 0025).
+    Sinon l'API répond 503 et rien n'est fait (`MESSAGE_INJOIGNABLE`)."""
+
+
+MESSAGE_INJOIGNABLE = (
+    "Le moteur de Cadence ne répond pas : votre demande n'a pas été prise en compte. "
+    "Recommencez dans quelques minutes."
+)
+
+STATUTS_INJOIGNABLE = frozenset(
+    {
+        RPCStatusCode.UNAVAILABLE,
+        RPCStatusCode.DEADLINE_EXCEEDED,
+        RPCStatusCode.CANCELLED,
+        RPCStatusCode.RESOURCE_EXHAUSTED,
+        RPCStatusCode.ABORTED,
+        RPCStatusCode.INTERNAL,
+        RPCStatusCode.UNKNOWN,
+    }
+)
+
+
+@contextlib.contextmanager
+def joindre_temporal() -> Iterator[None]:
+    """Traduit une panne de Temporal en `PilotageInjoignable` ; laisse passer ses refus."""
+    try:
+        yield
+    except WorkflowUpdateRPCTimeoutOrCancelledError as erreur:
+        raise PilotageInjoignable("Temporal ne répond pas") from erreur
+    except RPCError as erreur:
+        if erreur.status not in STATUTS_INJOIGNABLE:
+            raise
+        raise PilotageInjoignable("Temporal ne répond pas") from erreur
+
+
+async def prevenir(envoi: Awaitable[bool]) -> tuple[bool, bool]:
+    """Signale une demande **déjà consignée en base** : (reçue, moteur joignable). Une panne de
+    Temporal n'est pas une erreur : le pilotage relit la base à son retour."""
+    try:
+        return await envoi, True
+    except PilotageInjoignable:
+        return False, False
 
 
 class EtatEssai(StrEnum):
@@ -155,11 +201,12 @@ class PiloteTemporal:
     async def _signaler(self, workflow_id: str, signal: str, arguments: tuple[Any, ...]) -> bool:
         handle = self.client.get_workflow_handle(workflow_id)
         try:
-            await handle.signal(signal, args=arguments, rpc_timeout=DELAI_SIGNAL)
+            with joindre_temporal():
+                await handle.signal(signal, args=arguments, rpc_timeout=DELAI_SIGNAL)
         except RPCError as erreur:
             if erreur.status is RPCStatusCode.NOT_FOUND:
                 return False
-            raise PilotageInjoignable("Temporal ne répond pas") from erreur
+            raise
         return True
 
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
@@ -174,22 +221,25 @@ class PiloteTemporal:
 
     async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
         try:
-            await self.client.start_workflow(
-                ClotureWorkflow.run,
-                entree,
-                id=id_cloture(entree.projet_id),
-                task_queue=self.file_de_taches,
-                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
-            )
+            with joindre_temporal():
+                await self.client.start_workflow(
+                    ClotureWorkflow.run,
+                    entree,
+                    id=id_cloture(entree.projet_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
         except WorkflowAlreadyStartedError:
             return False
         return True
 
     async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
         try:
-            refus: str | None = await self.client.get_workflow_handle(
-                id_cloture(projet_id)
-            ).execute_update("verifier_tag", nom)
+            with joindre_temporal():
+                refus: str | None = await self.client.get_workflow_handle(
+                    id_cloture(projet_id)
+                ).execute_update("verifier_tag", nom)
         except WorkflowUpdateFailedError as echec:
             return str(echec.cause) if echec.cause else "Le nom du tag n'a pas pu être vérifié."
         except RPCError as erreur:
@@ -206,38 +256,46 @@ class PiloteTemporal:
     async def repondre_escalade(
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
-        return await repondre_escalade(self.client, projet_id, escalade_id, reponse)
+        with joindre_temporal():
+            return await repondre_escalade(self.client, projet_id, escalade_id, reponse)
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         try:
-            await self.client.start_workflow(
-                ProjetWorkflow.run,
-                entree,
-                id=id_projet(entree.projet_id),
-                task_queue=self.file_de_taches,
-                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
-            )
+            with joindre_temporal():
+                await self.client.start_workflow(
+                    ProjetWorkflow.run,
+                    entree,
+                    id=id_projet(entree.projet_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
         except WorkflowAlreadyStartedError:
             return False
         return True
 
     async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
         try:
-            await self.client.start_workflow(
-                EssaiAccesWorkflow.run,
-                entree,
-                id=id_essai_acces(entree.acces_id),
-                task_queue=self.file_de_taches,
-                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
-                execution_timeout=DUREE_MAX_ESSAI,
-            )
+            with joindre_temporal():
+                await self.client.start_workflow(
+                    EssaiAccesWorkflow.run,
+                    entree,
+                    id=id_essai_acces(entree.acces_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                    execution_timeout=DUREE_MAX_ESSAI,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
         except WorkflowAlreadyStartedError:
             return False
         return True
 
     async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
         try:
-            description = await self.client.get_workflow_handle(id_essai_acces(acces_id)).describe()
+            with joindre_temporal():
+                description = await self.client.get_workflow_handle(
+                    id_essai_acces(acces_id)
+                ).describe(rpc_timeout=DELAI_SIGNAL)
         except RPCError as erreur:
             if erreur.status is RPCStatusCode.NOT_FOUND:
                 return EtatEssai.AUCUN
@@ -250,14 +308,15 @@ class PiloteTemporal:
 
     async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
         try:
-            lus = await self.client.execute_workflow(
-                AccesDepotWorkflow.run,
-                depot,
-                id=id_acces_depot(depot),
-                task_queue=self.file_de_taches,
-                id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
-                execution_timeout=DUREE_MAX_CONTROLE,
-            )
+            with joindre_temporal():
+                lus = await self.client.execute_workflow(
+                    AccesDepotWorkflow.run,
+                    depot,
+                    id=id_acces_depot(depot),
+                    task_queue=self.file_de_taches,
+                    id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                    execution_timeout=DUREE_MAX_CONTROLE,
+                )
         except WorkflowFailureError as echec:
             if isinstance(echec.cause, ActivityError):
                 # Le worker a essayé : GitHub n'a pas répondu dans le délai.
@@ -267,26 +326,30 @@ class PiloteTemporal:
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
         try:
-            await self.client.start_workflow(
-                ProtectionWorkflow.run,
-                entree,
-                id=id_protection(entree.projet_id),
-                task_queue=self.file_de_taches,
-                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
-            )
+            with joindre_temporal():
+                await self.client.start_workflow(
+                    ProtectionWorkflow.run,
+                    entree,
+                    id=id_protection(entree.projet_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
         except WorkflowAlreadyStartedError:
             return False
         return True
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
         try:
-            await self.client.start_workflow(
-                PlanificationWorkflow.run,
-                entree,
-                id=id_planification(entree.projet_id),
-                task_queue=self.file_de_taches,
-                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
-            )
+            with joindre_temporal():
+                await self.client.start_workflow(
+                    PlanificationWorkflow.run,
+                    entree,
+                    id=id_planification(entree.projet_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
         except WorkflowAlreadyStartedError:
             return False
         return True
@@ -294,14 +357,16 @@ class PiloteTemporal:
     async def approuver_plan(
         self, projet_id: uuid.UUID, demande: DemandeApprobation
     ) -> PlanApprouveResultat | None:
-        return await approuver_plan(self.client, projet_id, demande)
+        with joindre_temporal():
+            return await approuver_plan(self.client, projet_id, demande)
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         if not self.secret_webhook:
             return Accuse(503, "webhooks non configurés")
-        return await recevoir_livraison(
-            self.client, self.file_de_taches, self.secret_webhook, entetes, corps
-        )
+        with joindre_temporal():  # GitHub garde la livraison : elle peut être renvoyée
+            return await recevoir_livraison(
+                self.client, self.file_de_taches, self.secret_webhook, entetes, corps
+            )
 
 
 __all__ = ["ApprobationRefusee", "Pilote", "PiloteTemporal", "approuver_plan"]

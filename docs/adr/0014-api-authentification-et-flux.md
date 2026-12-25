@@ -21,11 +21,13 @@ Aucune route ne change l'état d'une session : elle **consigne** l'action humain
 | Action | Transmission Temporal |
 | --- | --- |
 | Approuver le plan | démarrage de `ProjetWorkflow` (`id_projet`, refus du doublon) ; interrupteur si le projet est en pause |
-| Pause, reprise, arrêt d'urgence | signal existant `interrupteur_arret` ; `projet.pause` en base |
+| Pause, reprise, arrêt d'urgence | signal existant `interrupteur_arret` ; `projet.pause` en base, relue par le pilotage (ADR 0025) |
 | Lever un jalon | nouveau signal `jalons_changes` : le projet relit les jalons (`charger_plan`) au tour suivant. Le signal ne fait qu'accélérer : la base fait foi, et le tour de garde relit les jalons tant que l'un d'eux retient une session. Si Temporal ne répond pas, la levée est acquise et la réponse porte `moteur_joignable: false` ; la rejouer renvoie le signal |
 | Abandonner une session | signal existant `abandon` (le domaine arrête la passe en cours) |
 | Répondre à une escalade | mise à jour existante `repondre` d'`EscaladeWorkflow` (RG-11 : la décision est consignée par le workflow avant d'être réinjectée) |
 | Webhook GitHub | `recevoir_livraison` de la session 14 (signature HMAC, idempotence) |
+
+Si Temporal ne répond pas, une demande consignée est acquise (`moteur_joignable: false`) et s'applique à son retour ; une demande que seul un workflow peut traiter est refusée (503). Détail par action : ADR 0025.
 
 Un workflow absent (projet pas encore démarré) n'est pas une erreur : l'état est en base, la réponse le dit (`signal_transmis: false`), et il est appliqué au démarrage.
 

@@ -14,8 +14,9 @@ from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Context
 from cadence.api.journal import masquer_modele
 from cadence.api.notifications import notifications_du_projet
 from cadence.api.passes import passes_lues
-from cadence.api.pilote import ApprobationRefusee
+from cadence.api.pilote import ApprobationRefusee, PilotageInjoignable, prevenir
 from cadence.api.schemas import (
+    AccesEnregistre,
     AccesLu,
     AccesModification,
     AttentePlan,
@@ -35,6 +36,7 @@ from cadence.api.schemas import (
     ProtectionLue,
     QuotaSaisi,
     Reglages,
+    ReglagesEnregistres,
     SecretLu,
     SessionLue,
     SpecificationDeclaration,
@@ -105,7 +107,11 @@ async def consigner(
     cible: str | None = None,
     session_id: uuid.UUID | None = None,
 ) -> None:
-    """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel)."""
+    """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel).
+
+    Une demande que la base retient est consignée **avant** le signal, dans la transaction de son
+    effet. Une demande que Temporal seul prend en charge l'est **après** son accord : refusée, elle
+    ne laisse aucune trace qui la donnerait pour faite (ADR 0025)."""
     contenu = {k: v for k, v in (donnees or {}).items()}
     await auditer(
         bd,
@@ -300,13 +306,11 @@ async def verifier_protection(
     """Crée les règles absentes sans modifier celles qui existent, puis relit GitHub. Le
     résultat arrive dans le journal et dans `protection` de l'accueil du projet."""
     projet = await projet_ou_404(bd, ctx, projet_id)
-    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
-    await bd.commit()
-    return VerificationProtection(
-        demarree=await ctx.pilote.verifier_protection(
-            EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
-        )
+    demarree = await ctx.pilote.verifier_protection(
+        EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
     )
+    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
+    return VerificationProtection(demarree=demarree)
 
 
 @routeur.get(
@@ -377,8 +381,6 @@ async def lancer_planification(
             status.HTTP_409_CONFLICT,
             "Déclarez d'abord la spécification du projet : la planification part d'elle.",
         )
-    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
-    await bd.commit()
     demarree = await ctx.pilote.demarrer_planification(
         EntreePlanification(
             projet_id=projet.id,
@@ -394,6 +396,7 @@ async def lancer_planification(
             reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
+    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
     return PlanificationDemarree(demarree=demarree)
 
 
@@ -417,6 +420,8 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
         attente=await _attente(bd, plan),
+        a_demarrer=plan.etat == "APPROUVE"
+        and await _plan_jamais_demarre(bd, ctx, projet_id) is not None,
         passes=[
             masquer_modele(lue, ctx.valeurs_secretes)
             for lue in await passes_lues(
@@ -510,7 +515,10 @@ async def approuver_plan(
         .with_for_update()
     )
     if plan is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
+        approuve = await _plan_jamais_demarre(bd, ctx, projet_id)
+        if approuve is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
+        return await _demarrer_pilotage(ctx, projet, approuve)
     sessions = list(
         await bd.execute(
             select(Session.id, Session.numero).where(
@@ -548,20 +556,62 @@ async def approuver_plan(
     await bd.flush()
     await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": plan.version})
     await bd.commit()
-    demarre = await ctx.pilote.demarrer_projet(
-        EntreeProjet(
-            projet_id=projet.id,
-            organisation_id=org,
-            depot=projet.depot,
-            adaptateur=CATALOGUE_ORGANISATION,
-            parallelisme_max=projet.parallelisme_max,
-            recettes_max=projet.recettes_max,
-            reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
+    return await _demarrer_pilotage(ctx, projet, plan)
+
+
+async def _plan_jamais_demarre(
+    bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID
+) -> Plan | None:
+    """Plan approuvé pendant une panne de Temporal : le pilotage n'a pas pu démarrer. Le journal
+    porte l'approbation, jamais le démarrage."""
+    types = set(
+        await bd.scalars(
+            select(Evenement.type)
+            .where(
+                Evenement.organisation_id == ctx.organisation_id,
+                Evenement.projet_id == projet_id,
+                Evenement.type.in_(("humain.plan.approuve", "projet.demarre")),
+            )
+            .distinct()
         )
     )
-    if demarre and (projet.pause or projet.arret_urgence):
-        await ctx.pilote.signaler_projet(projet.id, "interrupteur_arret", True)
-    return PlanApprouve(plan=PlanLu.model_validate(plan), pilotage_demarre=demarre)
+    if types != {"humain.plan.approuve"}:
+        return None
+    plan: Plan | None = await bd.scalar(
+        select(Plan)
+        .where(
+            Plan.organisation_id == ctx.organisation_id,
+            Plan.projet_id == projet_id,
+            Plan.etat == "APPROUVE",
+        )
+        .order_by(Plan.version.desc())
+        .limit(1)
+    )
+    return plan
+
+
+async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanApprouve:
+    lu = PlanLu.model_validate(plan)
+    try:
+        demarre = await ctx.pilote.demarrer_projet(
+            EntreeProjet(
+                projet_id=projet.id,
+                organisation_id=ctx.organisation_id,
+                depot=projet.depot,
+                adaptateur=CATALOGUE_ORGANISATION,
+                parallelisme_max=projet.parallelisme_max,
+                recettes_max=projet.recettes_max,
+                reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
+            )
+        )
+    except PilotageInjoignable:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Le plan est approuvé, mais le moteur de Cadence ne répond pas : le projet n'a pas "
+            "démarré. Choisissez « Démarrer le projet » dans quelques minutes.",
+        ) from None
+    # Pause ou arrêt d'urgence déjà demandés : le pilotage les lit en base avant tout lancement.
+    return PlanApprouve(plan=lu, pilotage_demarre=demarre)
 
 
 async def _interrupteur(
@@ -583,10 +633,15 @@ async def _interrupteur(
         bd, ctx, admin, action, projet_id, {"pause": pause, "arret_urgence": arret_urgence}
     )
     await bd.commit()
-    transmis = await ctx.pilote.signaler_projet(
-        projet_id, "interrupteur_arret", pause or arret_urgence
+    transmis, joignable = await prevenir(
+        ctx.pilote.signaler_projet(projet_id, "interrupteur_arret", pause or arret_urgence)
     )
-    return EtatPilotage(pause=pause, arret_urgence=arret_urgence, signal_transmis=transmis)
+    return EtatPilotage(
+        pause=pause,
+        arret_urgence=arret_urgence,
+        signal_transmis=transmis,
+        moteur_joignable=joignable,
+    )
 
 
 @routeur.post("/projets/{projet_id}/pause", summary="Mettre le projet en pause")
@@ -679,10 +734,13 @@ async def revoquer_niveau_inferieur(
     projet.niveau_inferieur_accepte_par = None
     await consigner(bd, ctx, admin, "niveau_inferieur.revoque", projet_id)
     await bd.commit()
-    await ctx.pilote.signaler_projet(
-        projet_id,
-        "reglages_modifies",
-        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    # Moteur injoignable : rien à dire, le réglage est relu en base à chaque lancement.
+    await prevenir(
+        ctx.pilote.signaler_projet(
+            projet_id,
+            "reglages_modifies",
+            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+        )
     )
 
 
@@ -694,7 +752,7 @@ async def lire_reglages(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: Connect
 @routeur.put("/projets/{projet_id}/reglages", summary="Modifier les réglages du projet")
 async def modifier_reglages(
     projet_id: uuid.UUID, corps: Reglages, bd: BdDep, ctx: CtxDep, admin: AdminDep
-) -> Reglages:
+) -> ReglagesEnregistres:
     """Budgets et seuils relus par l'ordonnancement dès le tour suivant, provoqué aussitôt
     (signal `reglages_modifies`) ; parallélisme et heure du récapitulatif transmis au
     pilotage. Les recettes maximales s'appliquent au prochain démarrage du pilotage."""
@@ -711,12 +769,14 @@ async def modifier_reglages(
     }
     await consigner(bd, ctx, admin, "reglages.modifies", projet_id, changes)
     await bd.commit()
-    await ctx.pilote.signaler_projet(
-        projet_id,
-        "reglages_modifies",
-        ReglagesModifies(corps.parallelisme_max, corps.heure_recapitulatif),
+    _, joignable = await prevenir(
+        ctx.pilote.signaler_projet(
+            projet_id,
+            "reglages_modifies",
+            ReglagesModifies(corps.parallelisme_max, corps.heure_recapitulatif),
+        )
     )
-    return corps
+    return ReglagesEnregistres(**corps.model_dump(), moteur_joignable=joignable)
 
 
 def quotas_en_base(quotas: list[QuotaSaisi]) -> list[dict[str, Any]]:
@@ -780,7 +840,7 @@ async def modifier_acces(
     bd: BdDep,
     ctx: CtxDep,
     admin: AdminDep,
-) -> AccesLu:
+) -> AccesEnregistre:
     projet = await projet_ou_404(bd, ctx, projet_id)
     acces = await bd.scalar(
         select(Acces).where(
@@ -818,12 +878,15 @@ async def modifier_acces(
         cible=str(acces.id),
     )
     await bd.commit()
-    await ctx.pilote.signaler_projet(
-        projet_id,
-        "reglages_modifies",
-        ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+    _, joignable = await prevenir(
+        ctx.pilote.signaler_projet(
+            projet_id,
+            "reglages_modifies",
+            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+        )
     )
-    return await acces_lu(bd, ctx, acces)
+    lu = await acces_lu(bd, ctx, acces)
+    return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 
 
 @routeur.get(

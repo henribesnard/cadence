@@ -24,10 +24,12 @@ l'activité de production `clore_essai_acces` : ni conteneur, ni CLI, ni jeton.
 """
 
 import asyncio
+import tempfile
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -81,6 +83,10 @@ from cadence.pilotage.types import (
 )
 
 ACTEUR_ORCHESTRATEUR = "orchestrateur"
+MOTEUR_COUPE = Path(tempfile.gettempdir()) / "cadence-e2e-moteur-coupe"
+"""Fichier présent : Temporal ne répond plus (`serveur_e2e moteur coupe`), l'API tourne.
+Il peut nommer la seule demande coupée (`moteur coupe --demande demarrage`) : la panne tombe alors
+entre l'approbation du plan et le démarrage du projet."""
 MOTIF_ABANDON = "sans objet : la session ou le projet est terminé"
 
 
@@ -92,6 +98,11 @@ class PiloteE2E(FauxPilote):
     organisation_id: uuid.UUID | None = None
     depot: FauxDepot = field(default_factory=FauxDepot)
     _essai: asyncio.Task[None] | None = None
+
+    def _appeler(self, *appel: Any) -> None:
+        coupee = MOTEUR_COUPE.read_text() if MOTEUR_COUPE.exists() else None
+        self.injoignable = coupee is not None and coupee in ("", appel[0])
+        super()._appeler(*appel)
 
     def _fabrique(self) -> async_sessionmaker[AsyncSession]:
         if self.fabrique is None or self.organisation_id is None:  # pragma: no cover
@@ -111,7 +122,7 @@ class PiloteE2E(FauxPilote):
     async def repondre_escalade(
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
-        self.appels.append(("reponse", projet_id, escalade_id, reponse))
+        self._appeler("reponse", projet_id, escalade_id, reponse)
         async with self._fabrique()() as bd:
             escalade = await bd.scalar(
                 select(Escalade).where(

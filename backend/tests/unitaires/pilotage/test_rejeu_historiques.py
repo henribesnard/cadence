@@ -50,6 +50,14 @@ approuver ; session bloquée par son périmètre, passe en cours, session qui at
 zone ; livraison ; session retenue par un jalon).
 `apres/` : les mêmes, menés à leur terme par un worker du code actuel (les deux codes s'y suivent) ;
 `projet_jalon_sans_signal` : la même attente, jalon levé en base sans que le signal arrive (B1).
+
+`longue_duree/` : historique qui dépasse déjà le seuil de renouvellement
+(`aides.historiques_longue_duree`). `avant/` : code de `main` (`d8b59bc`), une session par attente
+(question, passe, jalon, CI de la fusion, zone). `apres/` : la première exécution de chacun, reprise
+par le code actuel jusqu'à son renouvellement (RP-21).
+
+`recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
+(`aides.historiques_recapitulatif`, RL-7).
 """
 
 from pathlib import Path
@@ -141,6 +149,16 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
             )
         ),
         ("recette_poste/apres/projet_jalon_sans_signal.json", "projet_attente_jalon"),
+        ("recapitulatif_arrete_pendant_envoi.json", "recapitulatif-arrete-pendant-envoi"),
+        *(
+            (f"longue_duree/{moment}/{nom}.json", nom)
+            for moment in ("avant", "apres")
+            for nom in (
+                "projet",
+                "recapitulatif",
+                *(f"session_{numero}" for numero in ("01", "02", "03", "04", "05")),
+            )
+        ),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:

@@ -18,7 +18,10 @@ ou abandonnée) ; l'escalade passe `ANNULEE`.
 `RecapitulatifWorkflow` (identifiant `recapitulatif-{projet}`) : reçoit les escalades non
 urgentes (signal `a_recapituler`) et les envoie ensemble, une fois par jour, à l'heure
 choisie par le porteur (minuterie Temporal). Il ne garde que la liste du jour : son
-historique grandit d'une dizaine d'événements par jour, sans `continue_as_new` (ADR 0008).
+historique grandit d'une vingtaine d'événements par jour, sans `continue_as_new` (ADR 0008).
+
+Les deux sont `Detachable` : ils continuent quand le workflow qui les a démarrés renouvelle son
+historique (ADR 0025).
 """
 
 import asyncio
@@ -49,6 +52,7 @@ with workflow.unsafe.imports_passed_through():
         valider_reponse,
         verifier_options,
     )
+    from cadence.pilotage.enfants import Detachable
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES
     from cadence.pilotage.regles import id_escalade
@@ -71,13 +75,22 @@ with workflow.unsafe.imports_passed_through():
 PATCH_ENVOI_FINAL = "recapitulatif-envoi-final"
 """Version (`workflow.patched`) : un récapitulatif déjà arrêté se rejoue tel quel."""
 
+PATCH_ENVOI_UNIQUE = "recapitulatif-envoi-unique"
+"""Version (`workflow.patched`) : un arrêt déjà survenu pendant un envoi se rejoue tel quel."""
+
+PATCH_PARENT_EN_PASSATION = "escalade-parent-en-passation"
+"""Version (`workflow.patched`) : la session à prévenir change d'exécution (ADR 0025)."""
+
+PASSATION_MAX = timedelta(minutes=1)
+ATTENTE_PASSATION = timedelta(seconds=2)
+
 ENVOI_FINAL_MAX = timedelta(minutes=5)
 
 MOTIF_ANNULATION_PARENT = "sans objet : la session ou le projet est terminé"
 
 
 @workflow.defn(name="EscaladeWorkflow")
-class EscaladeWorkflow:
+class EscaladeWorkflow(Detachable):
     @workflow.init
     def __init__(self, entree: EntreeEscalade) -> None:
         self._entree = entree
@@ -139,10 +152,22 @@ class EscaladeWorkflow:
         self._decision = decision
         # RG-11 : la décision est consignée ; le workflow qui attend peut reprendre.
         if entree.workflow_a_prevenir is not None and entree.signal_reponse is not None:
-            await workflow.get_external_workflow_handle(entree.workflow_a_prevenir).signal(
-                entree.signal_reponse, decision
-            )
+            await self._transmettre(entree.workflow_a_prevenir, entree.signal_reponse, decision)
         return decision
+
+    @staticmethod
+    async def _transmettre(cible: str, signal: str, decision: DecisionConsignee) -> None:
+        """Entre deux exécutions d'une session démarrée avant l'ADR 0025, personne ne reçoit le
+        signal pendant quelques instants : la décision, déjà consignée, est représentée."""
+        limite = workflow.now() + PASSATION_MAX
+        while True:
+            try:
+                await workflow.get_external_workflow_handle(cible).signal(signal, decision)
+                return
+            except FailureError:
+                if workflow.now() >= limite or not workflow.patched(PATCH_PARENT_EN_PASSATION):
+                    raise
+            await workflow.sleep(ATTENTE_PASSATION)
 
     @repondre.validator
     def _valider_repondre(self, reponse: ReponseEscalade) -> None:
@@ -161,6 +186,9 @@ class EscaladeWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeEscalade) -> VueEscalade:
+        return await self._abriter(self._derouler(entree))
+
+    async def _derouler(self, entree: EntreeEscalade) -> VueEscalade:
         try:
             verifier_options(entree.options)
         except ValueError as erreur:
@@ -277,7 +305,7 @@ class EscaladeWorkflow:
 
 
 @workflow.defn(name="RecapitulatifWorkflow")
-class RecapitulatifWorkflow:
+class RecapitulatifWorkflow(Detachable):
     @workflow.init
     def __init__(self, entree: EntreeRecapitulatif) -> None:
         self._nouvelles: list[uuid.UUID] = []
@@ -286,6 +314,7 @@ class RecapitulatifWorkflow:
         self._heure_changee = False
         self._envoi: tuple[uuid.UUID, tuple[uuid.UUID, ...]] | None = None
         """Envoi commencé : (événement, escalades). Repris tel quel s'il est interrompu."""
+        self._arret = False
 
     @workflow.signal(name="heure_recapitulatif")
     def heure_recapitulatif(self, heure: time) -> None:
@@ -298,6 +327,11 @@ class RecapitulatifWorkflow:
         if escalade_id not in self._nouvelles:
             self._nouvelles.append(escalade_id)
 
+    @workflow.signal(name="arreter")
+    def arreter(self) -> None:
+        """Fin du projet, demandée à un récapitulatif détaché : même effet que l'annulation."""
+        self._arret = True
+
     @workflow.query(name="heure")
     def heure(self) -> time:
         """Heure locale du prochain récapitulatif (réglée par le porteur)."""
@@ -309,6 +343,9 @@ class RecapitulatifWorkflow:
 
     @workflow.run
     async def run(self, entree: EntreeRecapitulatif) -> None:
+        await self._abriter(self._derouler(entree))
+
+    async def _derouler(self, entree: EntreeRecapitulatif) -> None:
         try:
             await self._boucle(entree)
         except BaseException as erreur:
@@ -323,16 +360,21 @@ class RecapitulatifWorkflow:
                 with contextlib.suppress(ActivityError):
                     await self._envoyer(entree, limite=ENVOI_FINAL_MAX)
             raise
+        if self._nouvelles:
+            with contextlib.suppress(ActivityError):
+                await self._envoyer(entree, limite=ENVOI_FINAL_MAX)
 
     async def _boucle(self, entree: EntreeRecapitulatif) -> None:
         reglages = entree.reglages
-        while True:
+        while not self._arret:
             maintenant = workflow.now()
             # Le fuseau (base tz du système) n'est pas lisible depuis le bac à sable des
             # workflows : une activité calcule l'instant, consigné dans l'historique.
             prochain: datetime = await workflow.execute_activity(
                 "instant_recapitulatif",
-                DemandeInstantRecapitulatif(maintenant, self._heure, reglages.fuseau),
+                DemandeInstantRecapitulatif(
+                    maintenant, self._heure, reglages.fuseau, entree.projet_id
+                ),
                 result_type=datetime,
                 start_to_close_timeout=COURTE,
                 retry_policy=RELANCES,
@@ -340,9 +382,9 @@ class RecapitulatifWorkflow:
             self._heure_changee = False
             with contextlib.suppress(TimeoutError):
                 await workflow.wait_condition(
-                    lambda: self._heure_changee, timeout=prochain - maintenant
+                    lambda: self._heure_changee or self._arret, timeout=prochain - maintenant
                 )
-            if self._heure_changee:
+            if self._heure_changee or self._arret:
                 continue
             if not self._nouvelles:
                 continue
@@ -353,7 +395,7 @@ class RecapitulatifWorkflow:
         if self._envoi is None or self._envoi[1] != lot:
             self._sequence += 1
             self._envoi = (nouvel_id(self._sequence), lot)
-        await workflow.execute_activity(
+        envoi = workflow.start_activity(
             "envoyer_recapitulatif",
             DemandeRecapitulatif(
                 evenement_id=self._envoi[0],
@@ -368,7 +410,26 @@ class RecapitulatifWorkflow:
             schedule_to_close_timeout=limite,
             retry_policy=RELANCES,
         )
-        # Retirées seulement une fois annoncées : une annulation pendant l'envoi ne perd rien.
+        try:
+            await asyncio.shield(envoi)
+        except asyncio.CancelledError:
+            if not workflow.patched(PATCH_ENVOI_UNIQUE):
+                envoi.cancel()
+                await envoi
+                raise
+            # Annuler l'activité n'arrête pas un courriel déjà en route : un second envoi le
+            # doublerait (RL-7). Celui qui est commencé va donc à son terme, et n'est pas refait.
+            await workflow.wait([envoi], timeout=ENVOI_FINAL_MAX.total_seconds())
+            if not envoi.done():
+                envoi.cancel()
+            elif envoi.exception() is not None:
+                raise  # rien n'est parti : l'envoi final s'en charge
+            self._retirer(lot)
+            raise
+        # Retirées seulement une fois annoncées : un échec ne perd rien.
+        self._retirer(lot)
+
+    def _retirer(self, lot: tuple[uuid.UUID, ...]) -> None:
         self._envoi = None
         self._nouvelles = [e for e in self._nouvelles if e not in lot]
 

@@ -1,5 +1,5 @@
 /** Jalons humains que le porteur peut lever (RP-19). Code pur, testé. */
-import type { Jalon, Session } from "@/donnees/types";
+import type { Jalon, MarcheProjet, Session } from "@/donnees/types";
 
 import { ETATS_TERMINES } from "./etats";
 
@@ -35,9 +35,24 @@ export function jalonsALever(jalons: Jalon[], sessions: Session[]): JalonALever[
     .sort((a, b) => Number(b.attendu) - Number(a.attendu));
 }
 
-/** Ce qui se passe quand le jalon est levé, dit avant de confirmer. */
-export function effetDeLaLevee({ retenues, debloquees }: JalonALever): string {
+/**
+ * Ce qui se passe quand le jalon est levé, dit avant de confirmer et répété après. Un projet en
+ * pause ou à l'arrêt ne lance rien : la phrase dit ce qui manque encore (RL-8).
+ */
+export function effetDeLaLevee(
+  { retenues, debloquees }: JalonALever,
+  marche: MarcheProjet = "EN_COURS",
+): string {
   const numeros = (liste: Session[]) => liste.map((s) => s.numero).join(", ");
+  if (debloquees.length > 0 && marche !== "EN_COURS") {
+    const partiront =
+      debloquees.length === 1
+        ? `la session ${numeros(debloquees)} pourra démarrer`
+        : `les sessions ${numeros(debloquees)} pourront démarrer`;
+    return marche === "ARRETE"
+      ? `Le projet est en arrêt d'urgence : ${partiront} quand vous aurez levé l'arrêt.`
+      : `Le projet est en pause : ${partiront} quand vous l'aurez repris.`;
+  }
   if (debloquees.length === 1) return `La session ${numeros(debloquees)} pourra démarrer.`;
   if (debloquees.length > 1) return `Les sessions ${numeros(debloquees)} pourront démarrer.`;
   if (retenues.length > 0)

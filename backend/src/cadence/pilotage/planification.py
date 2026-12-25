@@ -92,7 +92,13 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.github.faits import ProtectionDepot
     from cadence.github.protection import contexte_de_protection
-    from cadence.pilotage.attente_acces import PATCH_ATTENTE, PATCH_QUOTA_EN_COURS, delai
+    from cadence.pilotage.attente_acces import (
+        PATCH_ATTENTE,
+        PATCH_QUOTA_EN_COURS,
+        PATCH_VEILLE,
+        attendre,
+        delai,
+    )
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
@@ -134,6 +140,7 @@ with workflow.unsafe.imports_passed_through():
         PlanVerifie,
         RefBranche,
         ReglagesModifies,
+        VeilleReglages,
     )
 
 PATCH_PR_PLAN = "planification-pr-du-plan"
@@ -193,6 +200,7 @@ class PlanificationWorkflow:
         self._decision_validation: DecisionConsignee | None = None
         self._reglages_changes = 0
         """Signaux `reglages_modifies` reçus : une limite a pu être relevée."""
+        self._veilles = 0
         self._modeles_epuises: set[str] = set()
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
         self._signale_par_le_planificateur: tuple[str, ...] = ()
@@ -722,13 +730,20 @@ class PlanificationWorkflow:
             elif not attente.porteur and question is not None:
                 await self._annuler_question(question)
                 question = None
-            with contextlib.suppress(TimeoutError):
-                await workflow.wait_condition(
-                    lambda vus=changes, posee=question: (  # type: ignore[misc]
-                        self._reglages_changes != vus or posee in self._decisions
-                    ),
-                    timeout=delai(attente, workflow.now()),
+            veille = None
+            self._veilles += 1  # une réponse lue pendant un rejeu vaut pour toute la vie
+            if choix.empreinte_reglages and workflow.patched(f"{PATCH_VEILLE}-{self._veilles}"):
+                veille = (
+                    "attendre_reglages",
+                    VeilleReglages(entree.projet_id, choix.empreinte_reglages),
                 )
+            await attendre(
+                lambda vus=changes, posee=question: (  # type: ignore[misc]
+                    self._reglages_changes != vus or posee in self._decisions
+                ),
+                veille,
+                delai(attente, workflow.now(), veille is not None),
+            )
             if question in self._decisions:
                 decision = self._decisions.pop(question)
                 question = None

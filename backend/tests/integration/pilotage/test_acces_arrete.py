@@ -124,9 +124,12 @@ def journalise(
 
 
 async def avancer(env: WorkflowEnvironment, duree: timedelta) -> None:
+    """Fait passer `duree`, puis deux minutes : l'horloge s'arrête entre deux relectures de la
+    base (toutes les 5 min), jamais pendant l'une d'elles (RL-9, ADR 0002)."""
     for _ in range(int(duree / timedelta(minutes=30))):
         await env.sleep(timedelta(minutes=30))
         await asyncio.sleep(0.05)
+    await env.sleep(timedelta(minutes=2))
 
 
 async def test_planification_attend_la_reinitialisation_publiee(
@@ -150,7 +153,7 @@ async def test_planification_attend_la_reinitialisation_publiee(
         assert await escalades_ouvertes(fabrique, projet_id) == []
         await avancer(env, timedelta(hours=2))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     [attente] = await du_type(fabrique, projet_id, "planification.en_attente_acces")
     assert datetime.fromisoformat(attente["reprise"]) == fin
     assert attente["acces"] == "claude" and attente["etape"] == "critique"
@@ -180,7 +183,7 @@ async def test_planification_arretee_entre_la_critique_et_le_plan(
         assert len(await hors_session(fabrique, projet_id)) == 1
         await avancer(env, timedelta(hours=3))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     [attente] = await du_type(fabrique, projet_id, "planification.en_attente_acces")
     assert attente["etape"] == "plan"
     critique, plan = await hors_session(fabrique, projet_id)
@@ -221,7 +224,7 @@ async def test_planification_repart_des_que_la_limite_est_relevee(
             "reglages_modifies", ReglagesModifies(3, HEURE)
         )
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     assert attente["reprise"] is not None  # premier jour du mois suivant
     premiere = (await hors_session(fabrique, projet_id))[0]
     assert premiere.debut is not None and premiere.debut - avant < timedelta(minutes=5)
@@ -264,7 +267,7 @@ async def test_planification_sans_heure_de_reprise_previent_le_porteur(
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         ouvertes = await escalades_ouvertes(fabrique, projet_id)
         assert [e.categorie for e in ouvertes] == ["VALIDATION_PLAN"]
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 async def test_verification_finale_attend_puis_repart_seule(
@@ -346,7 +349,7 @@ async def test_worker_redemarre_pendant_l_attente_du_planificateur(
         await asyncio.sleep(max(0.0, (fin - datetime.now(UTC)).total_seconds()) + 1)
     async with banc.worker():
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     assert len(await du_type(fabrique, projet_id, "planification.en_attente_acces")) == 1
     premiere = (await hors_session(fabrique, projet_id))[0]
     assert premiere.debut is not None and premiere.debut >= fin
@@ -381,7 +384,7 @@ async def test_quota_epuise_pendant_une_passe_de_planification(
         assert await escalades_ouvertes(fabrique, projet_id) == []
         await avancer(env, timedelta(hours=6))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     passes = await hors_session(fabrique, projet_id)
     assert [p.etat for p in passes] == ["ECHEC", "TERMINEE", "TERMINEE"]
     await _relancee_a_l_heure(fabrique, projet_id, "planification.en_attente_acces")
@@ -425,7 +428,7 @@ async def test_pr_du_plan_ouverte_par_cadence_sur_un_acces_arrete(
         assert len(await hors_session(fabrique, projet_id)) == 1
         await avancer(env, timedelta(hours=6))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     _, plan = await hors_session(fabrique, projet_id)
     [ouverte] = await du_type(fabrique, projet_id, "plan.pr_ouverte")
     assert plan.fin is not None

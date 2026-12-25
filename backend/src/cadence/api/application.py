@@ -30,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
 from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
-from cadence.api.pilote import Pilote, PiloteTemporal
+from cadence.api.pilote import MESSAGE_INJOIGNABLE, PilotageInjoignable, Pilote, PiloteTemporal
 from cadence.api.routes import (
     administration,
     authentification,
@@ -141,6 +141,12 @@ def creer_application(
         """Erreurs de validation **sans** la valeur saisie (`input`), en français : une clé
         d'API mal formée ne doit jamais revenir dans la réponse ni dans un journal."""
         return JSONResponse({"detail": erreurs_publiees(erreur.errors())}, status_code=422)
+
+    @application.exception_handler(PilotageInjoignable)
+    async def moteur_injoignable(_: Request, __: PilotageInjoignable) -> JSONResponse:
+        """Action que Temporal devait prendre en charge aussitôt : rien n'est fait, dit en clair.
+        Celles que la base suffit à retenir ne passent pas ici (`prevenir`)."""
+        return JSONResponse({"detail": MESSAGE_INJOIGNABLE}, status_code=503)
 
     application.add_middleware(
         SessionMiddleware,

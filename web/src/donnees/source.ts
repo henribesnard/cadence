@@ -55,7 +55,16 @@ export interface ExportJournal {
 export interface ActionTransmise {
   /** Faux si le pilotage du projet ne tourne pas : la demande est consignée, sans effet immédiat. */
   signal_transmis: boolean;
+  /** Faux si le moteur ne répond pas : la demande, enregistrée, s'applique seule à son retour. */
+  moteur_joignable: boolean;
 }
+
+export interface MarcheChangee {
+  projet: Projet;
+  moteur_joignable: boolean;
+}
+
+export type BudgetEnregistre = ReglagesBudget & { moteur_joignable: boolean };
 
 export interface PlanificationLancee {
   /** Faux si une planification tourne déjà pour ce projet. */
@@ -90,7 +99,7 @@ export interface SourceDonnees {
     id: string,
     reponse: { option: string | null; commentaire: string },
   ) => Promise<Escalade>;
-  changerMarche: (projetId: string, pause: boolean) => Promise<Projet>;
+  changerMarche: (projetId: string, pause: boolean) => Promise<MarcheChangee>;
   listerAgents: () => Promise<Agent[]>;
   listerEvenements: (projetId: string) => Promise<Evenement[]>;
   /** Journal filtré, du plus récent au plus ancien. */
@@ -110,7 +119,7 @@ export interface SourceDonnees {
   lireIndicateurs: (projetId: string) => Promise<Indicateurs>;
   lireReglages: (projetId: string) => Promise<Reglages>;
   /** Budgets, seuils, parallélisme et heure du récapitulatif ; refus expliqué en français. */
-  enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<ReglagesBudget>;
+  enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<BudgetEnregistre>;
   ajouterAcces: (projetId: string, saisie: SaisieAcces) => Promise<AccesModeles>;
   remplacerCle: (
     projetId: string,

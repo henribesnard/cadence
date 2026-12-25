@@ -1,5 +1,6 @@
 """Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
 
+import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -8,10 +9,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
-from temporalio.client import Client, WorkflowHandle
+from temporalio.client import Client, WorkflowFailureError, WorkflowHandle
+from temporalio.exceptions import CancelledError
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.interface import AdaptateurAgent
@@ -54,8 +56,16 @@ REGLAGES_ESSAI = Reglages(
     fenetre_suivi=timedelta(0),
     intervalle_suivi=timedelta(minutes=10),
     regroupement_escalades=timedelta(0),
+    intervalle_ordonnancement=timedelta(minutes=7),
 )
-"""Observation instantanée des passes simulées ; minuteries en temps simulé."""
+"""Observation instantanée des passes simulées ; minuteries en temps simulé.
+
+Tour de garde du projet à 7 minutes, et non 5 comme la relecture d'une fusion : armées ensemble,
+les deux minuteries tombaient au même instant simulé, et le serveur de test perdait la tâche quand
+l'une annulait l'autre (RL-9, ADR 0002)."""
+
+DELAI_ANNULATION = 60.0
+"""Attente maximale, en temps réel, de l'arrêt d'un workflow annulé."""
 
 
 @dataclass
@@ -213,6 +223,55 @@ class Banc:
         activites = [a for a in activites if _nom_activite(a) not in noms]
         return creer_worker(self.client, self.file, [*activites, *self.remplacements])
 
+    async def annuler(self, handle: WorkflowHandle[Any, Any]) -> None:
+        """Annule un workflow au repos, ses enfants aussi, et attend sa fin, horloge arrêtée.
+
+        Si une activité se termine ou si une minuterie se déclenche pendant que le workflow demande
+        son arrêt, le serveur de test du SDK 1.37.0 refuse la tâche et ne la représente jamais :
+        l'essai attend sans fin (RL-9). Un vrai serveur la représente. Attendre un effet en base ne
+        suffit pas : il est écrit avant que l'activité rende son résultat."""
+        await self.repos(handle)
+        await handle.cancel()
+        try:
+            await self.fin(handle)
+        except WorkflowFailureError as echec:
+            if not isinstance(echec.cause, CancelledError):
+                raise
+
+    async def repos(self, handle: WorkflowHandle[Any, Any]) -> None:
+        """Attend que ni ce workflow ni ses enfants n'aient de tâche ou d'activité en cours."""
+        async with asyncio.timeout(DELAI_ANNULATION):
+            while not await self._au_repos(handle):
+                await asyncio.sleep(0.02)
+
+    async def fin(self, handle: WorkflowHandle[Any, Any], delai: float = DELAI_ANNULATION) -> None:
+        """Attend la fin d'un workflow **sans saut de temps**. `result()` sur la poignée rendue par
+        `start_workflow` laisse l'horloge simulée courir jusqu'à la prochaine minuterie, de ce
+        workflow ou d'un autre ; celle que rend `get_workflow_handle` n'y touche pas."""
+        sans_saut = self.client.get_workflow_handle(handle.id, run_id=handle.result_run_id)
+        await asyncio.wait_for(sans_saut.result(), delai)
+
+    async def _au_repos(self, handle: WorkflowHandle[Any, Any]) -> bool:
+        activites: set[int] = set()
+        enfants: set[str] = set()
+        tache = False
+        async for e in handle.fetch_history_events():
+            nom = (e.WhichOneof("attributes") or "").removesuffix("_event_attributes")
+            if nom == "activity_task_scheduled":
+                activites.add(e.event_id)
+            elif nom.startswith("activity_task_") and nom.endswith(
+                ("_completed", "_failed", "_timed_out", "_canceled")
+            ):
+                activites.discard(getattr(e, f"{nom}_event_attributes").scheduled_event_id)
+            elif nom in ("workflow_task_scheduled", "workflow_task_completed"):
+                tache = nom == "workflow_task_scheduled"
+            elif nom.startswith("child_workflow_execution_"):
+                enfant = getattr(e, f"{nom}_event_attributes").workflow_execution.workflow_id
+                (enfants.add if nom.endswith("_started") else enfants.discard)(enfant)
+        if tache or activites:
+            return False
+        return all([await self._au_repos(self.client.get_workflow_handle(e)) for e in enfants])
+
     async def planifier(
         self,
         projet_id: uuid.UUID,
@@ -246,20 +305,45 @@ class Banc:
         adaptateur: str = ADAPTATEUR_SIMULE,
         **options: Any,
     ) -> WorkflowHandle[ProjetWorkflow, BilanProjet]:
-        """Démarre le pilotage du projet, avec les agents simulés sauf mention contraire."""
+        """Démarre le pilotage du projet, avec les agents simulés sauf mention contraire.
+
+        Comme l'API, il part des réglages du projet en base, que le workflow relit à chaque tour
+        (RP-22) : le parallélisme et l'heure demandés par l'essai y sont donc écrits."""
+        entree = EntreeProjet(
+            projet_id=projet_id,
+            organisation_id=organisation_id,
+            depot=self.depot.nom,
+            adaptateur=adaptateur,
+            reglages=reglages,
+            **options,
+        )
+        async with self.fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Projet)
+                .where(Projet.id == projet_id)
+                .values(
+                    parallelisme_max=entree.parallelisme_max,
+                    heure_recapitulatif=reglages.heure_recapitulatif,
+                )
+            )
         return await self.client.start_workflow(
             ProjetWorkflow.run,
-            EntreeProjet(
-                projet_id=projet_id,
-                organisation_id=organisation_id,
-                depot=self.depot.nom,
-                adaptateur=adaptateur,
-                reglages=reglages,
-                **options,
-            ),
+            entree,
             id=id_projet(projet_id),
             task_queue=self.file,
         )
+
+
+async def arreter_projet(
+    fabrique: async_sessionmaker[AsyncSession],
+    handle: WorkflowHandle[Any, Any],
+    projet_id: uuid.UUID,
+    arret: bool,
+) -> None:
+    """Pause ou reprise, comme l'API : écrite en base, puis signalée au pilotage."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).where(Projet.id == projet_id).values(pause=arret))
+    await handle.signal("interrupteur_arret", arret)
 
 
 async def evenements(

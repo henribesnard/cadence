@@ -69,26 +69,29 @@ class FauxPilote:
     appels: list[tuple[Any, ...]] = field(default_factory=list)
     en_cours: bool = True
     injoignable: bool = False
-    """Temporal ne répond pas : un signal au projet lève `PilotageInjoignable`."""
+    """Temporal ne répond pas : toute demande lève `PilotageInjoignable`."""
     refus: str | None = None
     """Message de `ReponseRefusee` à lever à la prochaine réponse d'escalade."""
 
-    async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
-        self.appels.append(("projet", projet_id, signal, *arguments))
+    def _appeler(self, *appel: Any) -> None:
+        self.appels.append(appel)
         if self.injoignable:
             raise PilotageInjoignable
+
+    async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
+        self._appeler("projet", projet_id, signal, *arguments)
         return self.en_cours
 
     async def signaler_session(
         self, projet_id: uuid.UUID, numero: str, signal: str, *arguments: Any
     ) -> bool:
-        self.appels.append(("session", projet_id, numero, signal, *arguments))
+        self._appeler("session", projet_id, numero, signal, *arguments)
         return self.en_cours
 
     async def repondre_escalade(
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
-        self.appels.append(("reponse", projet_id, escalade_id, reponse))
+        self._appeler("reponse", projet_id, escalade_id, reponse)
         if self.refus is not None:
             raise ReponseRefusee(self.refus)
         return DecisionConsignee(
@@ -100,46 +103,48 @@ class FauxPilote:
         )
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
-        self.appels.append(("demarrage", entree))
+        self._appeler("demarrage", entree)
         return True
 
     refus_tag: str | None = None
     """Motif de refus rendu par la prochaine vérification d'un nom de tag."""
 
     async def demarrer_cloture(self, entree: EntreeCloture) -> bool:
-        self.appels.append(("cloture", entree))
+        self._appeler("cloture", entree)
         return True
 
     async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
-        self.appels.append(("verification_tag", projet_id, nom))
+        self._appeler("verification_tag", projet_id, nom)
         return self.refus_tag
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
-        self.appels.append(("livraison", entetes.get("x-github-delivery"), corps))
+        self._appeler("livraison", entetes.get("x-github-delivery"), corps)
         return Accuse(202, "livraison prise en charge")
 
     essai: EtatEssai = EtatEssai.AUCUN
     """Où en est l'essai d'un accès par abonnement (session 30)."""
 
     async def demarrer_essai_acces(self, entree: EntreeEssaiAcces) -> bool:
-        self.appels.append(("essai", entree))
+        self._appeler("essai", entree)
         if self.essai is EtatEssai.EN_COURS:
             return False
         self.essai = EtatEssai.EN_COURS
         return True
 
     async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+        if self.injoignable:
+            raise PilotageInjoignable
         return self.essai
 
     acces: tuple[AccesApp, ...] | None = ()
     """Accès des Apps au dépôt demandé (RP-1) ; `None` : le worker ne répond pas."""
 
     async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
-        self.appels.append(("acces_apps", depot))
+        self._appeler("acces_apps", depot)
         return self.acces
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
-        self.appels.append(("protection", entree))
+        self._appeler("protection", entree)
         return self.en_cours
 
     planification: PlanApprouveResultat | str | None = None
@@ -147,13 +152,13 @@ class FauxPilote:
     (aucune planification en cours : approbation directe par l'API)."""
 
     async def demarrer_planification(self, entree: EntreePlanification) -> bool:
-        self.appels.append(("planification", entree))
+        self._appeler("planification", entree)
         return self.en_cours
 
     async def approuver_plan(
         self, projet_id: uuid.UUID, demande: DemandeApprobation
     ) -> PlanApprouveResultat | None:
-        self.appels.append(("approbation", projet_id, demande))
+        self._appeler("approbation", projet_id, demande)
         if isinstance(self.planification, str):
             raise ApprobationRefusee(self.planification)
         return self.planification

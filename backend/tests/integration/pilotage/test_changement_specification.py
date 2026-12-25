@@ -208,8 +208,10 @@ async def escalades(
 async def demarrer_pilotage(
     banc: Banc, projet_id: uuid.UUID, organisation: uuid.UUID
 ) -> WorkflowHandle[Any, Any]:
-    """Pilotage sans créneau : les sessions gardent leur état, aucune passe ne part."""
-    handle = await banc.demarrer(projet_id, organisation, parallelisme_max=0)
+    """Pilotage en pause : les sessions gardent leur état, aucune passe ne part."""
+    async with banc.fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).where(Projet.id == projet_id).values(pause=True))
+    handle = await banc.demarrer(projet_id, organisation)
     await attendre(lambda: _evenement(banc, projet_id, "projet.demarre"))
     return handle
 
@@ -377,6 +379,8 @@ async def test_specification_modifiee_deux_fois_une_seule_proposition_a_jour(
         await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V2, 2)
         await attendre(lambda: plan_a_l_etat(fabrique, projet_id, 2, "PROPOSE"))
         await attendre(lambda: sessions_a(fabrique, projet_id, {"03": "BLOQUEE", "04": "BLOQUEE"}))
+        # La validation de la v2 finit de s'ouvrir avant d'être annulée (RL-9, ADR 0002).
+        await banc.repos(env.client.get_workflow_handle(id_planification(projet_id)))
 
         await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V3, 3)
         await attendre(lambda: plan_a_l_etat(fabrique, projet_id, 3, "PROPOSE"))

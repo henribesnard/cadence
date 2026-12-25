@@ -12,6 +12,7 @@ import dataclasses
 import logging
 from typing import Any
 
+from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
 from temporalio.worker import (
     ActivityInboundInterceptor,
     ExecuteActivityInput,
@@ -55,6 +56,11 @@ class _CorrelationActivite(ActivityInboundInterceptor):
         with correler(**identifiants(input.args)):
             try:
                 return await self.next.execute_activity(input)
+            except ApplicationError as erreur:
+                # Veille en base sans rien de neuf (ADR 0025) : pas un échec, rien à signaler.
+                if erreur.category is not ApplicationErrorCategory.BENIGN:
+                    journal.warning("Activité en échec", exc_info=True)
+                raise
             except Exception:
                 # La ligne « Completing activity as failed » du SDK est écrite hors de ce
                 # contexte (sans session, passe ni trace) : celle-ci porte la corrélation
