@@ -56,6 +56,12 @@ zone ; livraison ; session retenue par un jalon).
 (question, passe, jalon, CI de la fusion, zone). `apres/` : la première exécution de chacun, reprise
 par le code actuel jusqu'à son renouvellement (RP-21).
 
+`poste_lot2/` : lot 2 de la recette sur le poste (`aides.historiques_poste_lot2`), depuis le code
+antérieur à #45 (`anterieur_45/`, celui du poste) et depuis `8dacdde` (`main/`). `avant/` :
+livraison à « Vos essais » avec trois retours non envoyés, et projet arrêté par ses limites.
+`apres/` : repris par le code actuel, limite relevée depuis l'escalade, livraison
+archivée, restaurée, puis itérée.
+
 `recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
 (`aides.historiques_recapitulatif`, RL-7).
 """
@@ -157,6 +163,18 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
                 "projet",
                 "recapitulatif",
                 *(f"session_{numero}" for numero in ("01", "02", "03", "04", "05")),
+            )
+        ),
+        *(
+            (f"poste_lot2/{code}/{moment}/{nom}.json", nom)
+            for code in ("anterieur_45", "main")
+            for moment in ("avant", "apres")
+            for nom in (
+                "projet_livraison",
+                "cloture_en_essai",
+                "projet_limite",
+                "session_limite",
+                "recapitulatif_limite",
             )
         ),
     ],

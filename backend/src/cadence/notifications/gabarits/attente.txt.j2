@@ -1,0 +1,16 @@
+Bonjour,
+
+Le projet n'avance plus : il attend un accès, un budget ou un quota.
+
+Projet : {{ projet }}
+En attente depuis le : {{ depuis }}
+Reprise prévue : {{ reprise or "aucune, tant que la limite n'est pas relevée" }}
+
+Ce qui attend
+{% for a in attentes %}  - {{ a }}
+{% endfor %}
+Vous pouvez relever la limite, ou laisser attendre : {{ lien }}
+
+Vous ne recevrez pas d'autre message pour cette attente. Tout repart seul dès que possible.
+
+{% include "_pied.txt.j2" %}

@@ -6,6 +6,7 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 
 {% include "_regles.md.j2" %}
 
+{% include "_sessions_suivantes.md.j2" %}
 ## Ce que tu fais
 
 1. Pars d'un environnement propre : récupère la branche `{{ branche }}`, puis rejoue toi-même l'installation et toute la suite de tests indiquées dans la pull request.
@@ -20,6 +21,9 @@ Tu es l'agent de recette de cette session. Tu n'as ni développé ni corrigé ce
 {% else %}
 3. Vérifie chaque critère d'acceptation toi-même, preuve à l'appui ; ne te fie pas au rapport de développement.
 4. Déroule la checklist spécifique et ses essais négatifs.
+{% endif %}
+{% if sessions_suivantes %}
+   **Compare les tests ajoutés aux sessions suivantes.** Lis les tests ajoutés ou modifiés par la branche (`git diff origin/main...HEAD`), puis l'objectif et les critères de chaque session listée plus haut. Pour chaque test, demande-toi s'il échouera quand l'une d'elles livrera ce qu'elle promet : route, page, méthode HTTP, fichier, table, lien ou commande encore absents (« aucune route », « GET renvoie 405 », liste exacte). Un tel test est un **défaut bloquant**, verdict `REFUSÉE`, même si un critère de la session semble le demander : la session suivante serait arrêtée par son périmètre. Nomme le test, la session gênée et ce que le test doit vérifier à la place. Une interdiction durable, posée par la spécification, n'est pas un défaut. Reporte cette comparaison dans `essais`, même sans défaut trouvé.
 {% endif %}
 {% if fichiers_autorises %}
    Le porteur a élargi le périmètre de cette session à : {% for f in fichiers_autorises %}`{{ f }}`{% if not loop.last %}, {% endif %}{% endfor %}.

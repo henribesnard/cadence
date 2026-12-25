@@ -52,8 +52,15 @@ with workflow.unsafe.imports_passed_through():
         valider_reponse,
         verifier_options,
     )
+    from cadence.domaine.etats.modele import CategorieEscalade
+    from cadence.domaine.limites import (
+        MESSAGE_MONTANT_AILLEURS,
+        MESSAGE_SANS_MONTANT,
+        lettre_relever,
+    )
     from cadence.pilotage.enfants import Detachable
     from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.mises_a_jour import Delais, mettre_a_jour
     from cadence.pilotage.passe import COURTE, RELANCES
     from cadence.pilotage.regles import id_escalade
     from cadence.pilotage.types import (
@@ -127,7 +134,10 @@ class EscaladeWorkflow(Detachable):
         self._reponse_en_cours = True
         await workflow.wait_condition(lambda: self._creee)
         entree = self._entree
-        texte = texte_decision(entree.options, normalisee)
+        relevement = reponse.relevement
+        texte = texte_decision(
+            entree.options, normalisee, relevement.phrase if relevement is not None else None
+        )
         maintenant = workflow.now()
         fichier: FichierDecision = await self._activite(
             "ecrire_decision",
@@ -144,6 +154,7 @@ class EscaladeWorkflow(Detachable):
                 auteur=reponse.auteur,
                 horodatage=maintenant,
                 fichier=fichier,
+                relevement=relevement,
             ),
         )
         decision = DecisionConsignee(
@@ -171,7 +182,16 @@ class EscaladeWorkflow(Detachable):
 
     @repondre.validator
     def _valider_repondre(self, reponse: ReponseEscalade) -> None:
-        self._valider(reponse)
+        """Refusé avant d'entrer dans l'historique. Le montant n'est exigé qu'ici : une réponse
+        sans montant acceptée par une version antérieure se rejoue telle quelle."""
+        normalisee = self._valider(reponse)
+        if self._entree.categorie is not CategorieEscalade.BUDGET:
+            return
+        a_relever = lettre_relever(self._entree.options)
+        if a_relever is not None and normalisee.choix == a_relever and reponse.relevement is None:
+            raise ReponseInvalide(MESSAGE_SANS_MONTANT)
+        if reponse.relevement is not None and normalisee.choix != a_relever:
+            raise ReponseInvalide(MESSAGE_MONTANT_AILLEURS)
 
     @workflow.signal(name="annuler")
     def annuler(self, motif: str) -> None:
@@ -442,13 +462,18 @@ class ReponseRefusee(Exception):
 
 
 async def repondre_escalade(
-    client: Client, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    client: Client,
+    projet_id: uuid.UUID,
+    escalade_id: uuid.UUID,
+    reponse: ReponseEscalade,
+    delais: Delais | None = None,
 ) -> DecisionConsignee:
-    """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`."""
+    """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`,
+    ou `SansConfirmation` au bout de `delais`."""
     handle = client.get_workflow_handle(id_escalade(projet_id, escalade_id))
     try:
-        decision: DecisionConsignee = await handle.execute_update(
-            "repondre", reponse, result_type=DecisionConsignee
+        decision: DecisionConsignee = await mettre_a_jour(
+            handle, "repondre", reponse, DecisionConsignee, delais
         )
         return decision
     except WorkflowUpdateFailedError as erreur:

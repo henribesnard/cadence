@@ -85,31 +85,38 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 ### Mettre à jour et exploiter un poste
 
-Le projet peut rester en attente pendant la mise à jour : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
+**Une seule procédure**, pour les corrections #45, #46 et le lot 2 de la recette sur le poste. Le projet peut rester en attente, y compris à « Livré, à vous d'essayer » avec des retours non envoyés : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
 
-1. Répondre aux alertes Sécurité ouvertes, et noter l'état lu avec les commandes ci-dessus.
-2. Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter le worker et l'API (Ctrl+C).
-3. `git checkout main && git pull origin main`, `uv sync --frozen`, `make migrer` ; reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) si leur Dockerfile a changé, ce qui est le cas avec la session 30 ; dans `web/`, `pnpm install --frozen-lockfile`.
-4. Relancer l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin des variables `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
-5. Relire l'état, puis reprendre le projet.
+1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
+2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
+3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révision 0014, archivage : deux colonnes facultatives). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle. Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+4. **Relancer** ensemble l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+5. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
-**Lot 1 de la recette sur le poste.** À appliquer **après la livraison v1** du projet d'essai. Aucune migration, aucune variable nouvelle, aucune image à reconstruire. Avant de relancer le worker, vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4). Au premier tour du pilotage, Cadence protège `main` : **dès lors, plus de poussée directe sur `main`**, passer par une PR. Contrôler le résultat dans Réglages → « Protection de main ». Un projet dont le pilotage est terminé n'est pas rattrapé tout seul : y cliquer sur « Vérifier de nouveau ». Une question d'approbation de plan ouverte avant la mise à jour garde ses deux options : répondre « Laisser le plan en attente » la rouvre avec l'option de renvoi. Un jalon humain déjà attendu est annoncé au premier tour et se lève dans « Ce qui vous attend » ou sur le Plan.
+Ce qui change au premier démarrage :
 
-**Pilotage de longue durée.** Aucune migration, aucune variable nouvelle, aucune image à reconstruire.
+- Cadence protège `main` : **plus de poussée directe**, passer par une PR. Un projet dont le pilotage est terminé n'est pas rattrapé seul : cliquer sur « Vérifier de nouveau ».
+- Une question de plan ouverte avant la mise à jour garde ses deux options. Répondre « Je modifie la PR moi-même » la rouvre avec l'option de renvoi.
+- Un jalon humain déjà attendu est annoncé et se lève dans « Ce qui vous attend » ou sur le Plan.
+- Une escalade Budget déjà ouverte propose tout de suite la nouvelle limite : inutile de passer par Réglages.
+- Un historique long est rattrapé seul, une fois les passes finies. Dans l'interface de Temporal, un même `projet-…` montre alors plusieurs exécutions « Continued as New » et une « Running » : c'est normal. « Terminated » ne l'est pas : le signaler, ne rien recréer.
 
-1. Laisser **Temporal et PostgreSQL démarrés** ; suivre les étapes 1 à 5 ci-dessus. Attendre la fin de la passe en cours évite un délai, sans être obligatoire.
-2. Arrêter l'ancien worker **avant** de lancer le nouveau : jamais les deux à la fois.
-3. Mettre à jour l'API, le worker et l'interface ensemble.
-4. Ne rien terminer ni relancer à la main dans Temporal. Un projet en cours, même à l'historique long, est rattrapé seul : dès que ses passes sont finies, chaque session change d'exécution, puis le projet se renouvelle.
+Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant.
 
-Retour en arrière : une fois un projet renouvelé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant.
+### Navigateur intégré de VS Code
 
-Rien n'est à surveiller. Dans l'interface de Temporal, un même `projet-…` montre plusieurs exécutions, toutes « Continued as New » sauf la dernière, « Running » : c'est normal. Un projet « Terminated » ne l'est pas : le signaler, ne rien recréer.
+Constaté pendant S-31 : dans le navigateur intégré de VS Code, le suivi en direct s'est figé, puis la page est restée blanche. Chrome n'était pas touché. L'affichage est revenu une fois le relais distant de VS Code désactivé et le port 5173 non transféré. Cause exacte non établie.
+
+- Ouvrir de préférence l'interface dans un navigateur ordinaire, à l'adresse affichée par Vite.
+- Sinon, dans la vue « Ports » de VS Code, arrêter le transfert du port 5173 et désactiver le transfert automatique (réglage `remote.autoForwardPorts`, `non vérifié` dans la documentation officielle).
+- Si le suivi se tait plus de 40 secondes, Cadence affiche « Suivi en direct interrompu », relit l'écran toutes les 40 secondes et rouvre le flux. Le bandeau disparaît au premier message reçu.
+
+### Ce que vous devez voir
 
 | Étape | Résultat attendu |
 | --- | --- |
 | Réglages, « Tester la clé » d'une clé d'API | « Valide » |
-| Réglages, accès par **abonnement** (Claude Code, Vibe) | « Non testé » tant que vous n'avez pas cliqué sur « Tester l'abonnement » : l'essai est un appel minimal qui consomme un peu de forfait. Il est refusé si l'accès est arrêté, avec l'heure de reprise |
+| Réglages, accès par **abonnement** (Claude Code, Vibe) | « Non testé » tant que vous n'avez pas cliqué sur « Tester l'abonnement » : l'essai est un appel minimal qui consomme un peu de forfait. Un modèle arrêté n'est pas essayé ; refusé si tous le sont, avec l'heure de reprise |
 | Vue d'ensemble, quand rien n'attend | La phrase nomme les canaux prêts et l'heure du récapitulatif. « Aucune notification n'est configurée » : compléter l'environnement de l'API et du worker |
 | Question qui arrête le travail | Courriel dans la minute ; l'escalade affiche « Vous avez été prévenu par courriel ». En développement, le lire dans Mailpit (<http://127.0.0.1:8025>) |
 | Question qui n'arrête rien | Récapitulatif quotidien, à l'heure choisie dans Réglages ; l'escalade affiche sa date |
@@ -117,6 +124,9 @@ Rien n'est à surveiller. Dans l'interface de Temporal, un même `projet-…` mo
 | Vérification finale | **Refusée** seulement si un critère d'acceptation marqué bloquant échoue ou si un défaut est classé bloquant. Des défauts « majeurs » ou « mineurs » donnent « Validée avec réserves », et rejoignent les retours à envoyer. Ne pas prévoir l'issue d'après les défauts déjà connus |
 | Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
 | Jalon humain attendu | Un seul courriel (ou le canal choisi pour « Jalon humain »), sans relance ; carte dans « Ce qui vous attend » jusqu'à ce qu'il soit levé. La session part alors seule. Si Temporal est arrêté à ce moment-là, l'écran le dit : le jalon est levé, et le projet repart au plus tard cinq minutes après le retour de Temporal, sans rien refaire |
+| Limite atteinte | L'escalade montre l'actuelle et la nouvelle limite, préremplie : confirmer, le projet reprend seul. La Vue d'ensemble nomme la session retenue, la raison, l'heure de reprise et l'action. Un seul courriel si l'attente dure |
+| Projet créé par erreur | Réglages → « Archivage ». Il se retrouve et se restaure depuis « Projets archivés » ; rien n'est supprimé |
+| Worker arrêté pendant une réponse | En dix secondes environ : « transmise, mais non confirmée ». Relancer le worker ; ne répondre de nouveau que si la question est encore posée |
 | Temporal arrêté pendant une action | Pause, reprise, arrêt d'urgence, réglages, jalon, abandon et reprise d'une session : l'écran dit que la demande est enregistrée. Relancer Temporal suffit : elle s'applique dans les cinq minutes, et rien ne part avant qu'un arrêt demandé soit relu. Réponse à une question, plan ou livraison : l'écran dit que rien n'est pris en compte ; recommencer après le retour. Plan approuvé sans que le projet ait démarré : « Démarrer le projet », sur l'écran du plan |
 | Réglages, « Protection de main » | « `main` est protégée », avec la date de relecture. Sinon, la cause et l'action à faire |
 | Premier plan proposé | « Demander une révision » : motif obligatoire, nouvelle proposition dans la même PR |

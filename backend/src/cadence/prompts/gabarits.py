@@ -133,6 +133,15 @@ class RisquePrompt(_Contexte):
     texte: str = Field(min_length=1)
 
 
+class SessionSuivantePrompt(_Contexte):
+    """Session du plan encore à faire : ses tests et ses livrables sont à venir (RP-20)."""
+
+    numero: str = Field(min_length=1)
+    nom: str = Field(min_length=1)
+    fichier: str | None = None
+    zones: tuple[str, ...] = ()
+
+
 class ContexteSession(_Commun):
     """Contexte des passes de session : développement, recette, correction, mise à jour."""
 
@@ -152,6 +161,8 @@ class ContexteSession(_Commun):
     """Zones de fichiers déclarées : le contrôle de périmètre refuse le reste."""
     fichiers_autorises: tuple[str, ...] = ()
     """Fichiers ajoutés à ce périmètre par le porteur, pour cette session (DP-12)."""
+    sessions_suivantes: tuple[SessionSuivantePrompt, ...] = ()
+    """Autres sessions non terminées : un test ne fige pas ce qu'elles changeront (RP-20)."""
 
 
 class ReponsePrompt(_Contexte):

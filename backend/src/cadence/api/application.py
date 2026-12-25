@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -28,9 +28,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
+from cadence.api.archivage import refuser_projet_archive
 from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
-from cadence.api.pilote import MESSAGE_INJOIGNABLE, PilotageInjoignable, Pilote, PiloteTemporal
+from cadence.api.pilote import (
+    MESSAGE_EN_COURS,
+    MESSAGE_INJOIGNABLE,
+    MESSAGE_NON_CONFIRMEE,
+    PilotageInjoignable,
+    Pilote,
+    PiloteTemporal,
+)
 from cadence.api.routes import (
     administration,
     authentification,
@@ -54,6 +62,7 @@ from cadence.observabilite.journaux import configurer_journaux, correler
 from cadence.observabilite.traces import configurer_traces
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.coffre import Coffre
+from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.worker import connecter
 
 TITRE = "API de Cadence"
@@ -148,6 +157,12 @@ def creer_application(
         Celles que la base suffit à retenir ne passent pas ici (`prevenir`)."""
         return JSONResponse({"detail": MESSAGE_INJOIGNABLE}, status_code=503)
 
+    @application.exception_handler(SansConfirmation)
+    async def non_confirmee(_: Request, erreur: SansConfirmation) -> JSONResponse:
+        """La réponse est chez Temporal, le worker ne l'a pas encore traitée (RL-10)."""
+        message = MESSAGE_EN_COURS if erreur.acceptee else MESSAGE_NON_CONFIRMEE
+        return JSONResponse({"detail": message}, status_code=503)
+
     application.add_middleware(
         SessionMiddleware,
         secret_key=configuration.api_cle_session.get_secret_value(),
@@ -184,6 +199,8 @@ def creer_application(
             reponse: Response = await suite(requete)
         return reponse
 
+    # Routes qui modifient un projet : refusées s'il est archivé (RP-2).
+    DU_PROJET = (projets, cloture, reglages, sessions, escalades)
     for module in (
         systeme,
         authentification,
@@ -196,7 +213,10 @@ def creer_application(
         journal,
         administration,
     ):
-        application.include_router(module.routeur)
+        application.include_router(
+            module.routeur,
+            dependencies=[Depends(refuser_projet_archive)] if module in DU_PROJET else [],
+        )
     # Traces : une span par requête, parente des démarrages et signaux Temporal (session 25).
     FastAPIInstrumentor.instrument_app(application, excluded_urls="sante,metrics")
     return application

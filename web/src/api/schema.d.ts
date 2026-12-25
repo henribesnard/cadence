@@ -331,7 +331,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Projets de l'organisation */
+    /**
+     * Projets de l'organisation
+     * @description Projets archivés compris (`archive_le`) : l'interface les range à part.
+     */
     get: operations["lister_projets_get"];
     put?: never;
     /**
@@ -453,10 +456,31 @@ export interface paths {
      * Tester un abonnement par un appel minimal de sa CLI officielle
      * @description Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
      *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
-     *     accès arrêté : ce serait un appel au-delà du seuil réglé.
+     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+     *     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/archivage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Archiver le projet (réversible, sans rien effacer)
+     * @description Le projet quitte les listes ; ses passes en cours sont arrêtées proprement, plus rien n'y
+     *     démarre et personne n'est prévenu. Rien n'est supprimé, ni ici ni sur GitHub (ADR 0026).
+     */
+    post: operations["archiver_projets__projet_id__archivage_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -908,6 +932,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/restauration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restaurer un projet archivé
+     * @description Le projet reprend où il en était : questions, livraison et réserves comprises. Une pause
+     *     posée avant l'archivage reste posée. Refusé (409) si un autre projet a pris son dépôt.
+     */
+    post: operations["restaurer_projets__projet_id__restauration_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/secrets": {
     parameters: {
       query?: never;
@@ -1283,6 +1328,12 @@ export interface components {
        */
       quotas: components["schemas"]["QuotaSaisi"][];
     };
+    /**
+     * ActionAttente
+     * @description Ce que le porteur peut faire pour que le projet avance (RP-24).
+     * @enum {string}
+     */
+    ActionAttente: "RELEVER_LIMITE" | "REPONDRE" | "LEVER_JALON" | "REPRENDRE_SESSION";
     /** ActionTransmise */
     ActionTransmise: {
       /**
@@ -1351,6 +1402,37 @@ export interface components {
        * @description `null` : le porteur doit relever une limite.
        */
       reprise: string | null;
+    };
+    /**
+     * AttenteProjet
+     * @description Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24).
+     */
+    AttenteProjet: {
+      action: components["schemas"]["ActionAttente"];
+      /** Depuis */
+      depuis: string | null;
+      /**
+       * Escalade Id
+       * @description Escalade où agir ; `null` : dans Réglages ou sur la fiche.
+       */
+      escalade_id?: string | null;
+      /**
+       * Etape
+       * @enum {string}
+       */
+      etape: "SESSIONS" | "PLANIFICATION" | "VERIFICATION_FINALE";
+      /**
+       * Raison
+       * @description Prêt à afficher.
+       */
+      raison: string;
+      /**
+       * Reprise
+       * @description Reprise automatique prévue ; `null` : aucune heure connue.
+       */
+      reprise?: string | null;
+      /** Sessions */
+      sessions?: components["schemas"]["SessionEnAttente"][];
     };
     /** AuditLu */
     AuditLu: {
@@ -1689,6 +1771,7 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      limite?: components["schemas"]["LimiteLue"] | null;
       notification?: components["schemas"]["NotificationEscaladeLue"] | null;
       /** Options */
       options: unknown[];
@@ -2034,6 +2117,42 @@ export interface components {
        * @description Unité rapportée par la CLI, si elle diffère de celle de la limite.
        */
       unite_rapportee: string | null;
+    };
+    /**
+     * LimiteLue
+     * @description La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).
+     */
+    LimiteLue: {
+      /** Actuelle */
+      actuelle: string;
+      /** Consomme */
+      consomme: string;
+      /** Empechement */
+      empechement: string | null;
+      /** Libelle */
+      libelle: string;
+      /**
+       * Minimum
+       * @description La nouvelle valeur doit le dépasser.
+       */
+      minimum: string;
+      /**
+       * Option
+       * @description Lettre de l'option qui demande la nouvelle valeur.
+       */
+      option: string;
+      /**
+       * Proposee
+       * @description `null` : rien à relever, voir `empechement`.
+       */
+      proposee: string | null;
+      /**
+       * Seuil
+       * @description Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.
+       */
+      seuil: boolean;
+      /** Unite */
+      unite: string;
     };
     /**
      * LivraisonLue
@@ -2522,8 +2641,17 @@ export interface components {
     };
     /** ProjetDetail */
     ProjetDetail: {
+      /**
+       * Archive Le
+       * @description Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.
+       */
+      archive_le?: string | null;
+      /** Archive Par */
+      archive_par?: string | null;
       /** Arret Urgence */
       arret_urgence: boolean;
+      /** @description Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou il est en pause. */
+      attente?: components["schemas"]["AttenteProjet"] | null;
       /**
        * Cloture Etat
        * @description Où en est la dernière livraison ; `null` si aucune (session 29).
@@ -2608,6 +2736,13 @@ export interface components {
     };
     /** ProjetLu */
     ProjetLu: {
+      /**
+       * Archive Le
+       * @description Projet archivé : plus rien n'y démarre ; `null` s'il ne l'est pas.
+       */
+      archive_le?: string | null;
+      /** Archive Par */
+      archive_par?: string | null;
       /** Arret Urgence */
       arret_urgence: boolean;
       /**
@@ -2875,6 +3010,16 @@ export interface components {
       choix?: string | null;
       /** Commentaire */
       commentaire?: string | null;
+      /**
+       * Limite Vue
+       * @description Limite affichée au porteur : refusée si elle a changé depuis.
+       */
+      limite_vue?: number | string | null;
+      /**
+       * Nouvelle Limite
+       * @description Avec l'option « Relever… » seulement.
+       */
+      nouvelle_limite?: number | string | null;
     };
     /**
      * ResultatEnvoi
@@ -3035,6 +3180,20 @@ export interface components {
        * Format: uuid
        */
       projet_id: string;
+    };
+    /** SessionEnAttente */
+    SessionEnAttente: {
+      /** Nom */
+      nom: string;
+      /** Numero */
+      numero: string;
+      /** Raison */
+      raison: string;
+      /**
+       * Type Passe
+       * @description Passe retenue ; `null` : pas encore choisie.
+       */
+      type_passe: string | null;
     };
     /** SessionLivreeLue */
     SessionLivreeLue: {
@@ -4116,6 +4275,37 @@ export interface operations {
       };
     };
   };
+  archiver_projets__projet_id__archivage_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjetDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   arret_urgence_projets__projet_id__arret_urgence_post: {
     parameters: {
       query?: never;
@@ -4920,6 +5110,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EtatPilotage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restaurer_projets__projet_id__restauration_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjetDetail"];
         };
       };
       /** @description Validation Error */

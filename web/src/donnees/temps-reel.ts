@@ -23,7 +23,7 @@ import { EVENEMENTS_RECENTS } from "./api-reelle";
 import { versEvenement } from "./conversion";
 import { MODE_API, URL_API } from "./mode";
 import { cles } from "./requetes";
-import { signalerInjoignable, signalerJoignable } from "./serveur";
+import { signalerInjoignable, signalerJoignable, signalerSuivi } from "./serveur";
 import { expirationConnue } from "./session-interface";
 import type { Evenement, Session } from "./types";
 
@@ -53,6 +53,11 @@ export const TYPES_TEMPS_REEL = [
   "projet.pause",
   "projet.reprise",
   "projet.arret_urgence",
+  // Archivage (RP-2) et démarrage accepté (RL-13).
+  "projet.archive",
+  "humain.projet.archivage",
+  "humain.projet.restauration",
+  "humain.projet.demarrage",
   "projet.niveau_inferieur_accepte",
   "humain.niveau_inferieur.revoque",
   "humain.projet.pause",
@@ -104,6 +109,11 @@ export const TYPES_TEMPS_REEL = [
   "humain.protection.demandee",
   // Livraison (session 29) : vérification finale, tag, essais, retours et validation.
   "projet.cloture",
+  // Attente dite à l'accueil (RP-24) et limites relevées depuis une escalade (RP-23).
+  "projet.en_attente",
+  "projet.attente_finie",
+  "limite.relevee",
+  "limite.non_relevee",
   "cloture.ouverte",
   "cloture.recette_relancee",
   "cloture.en_attente_acces",
@@ -177,7 +187,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     ];
   }
   if (sujet.startsWith("jalon.")) {
-    return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }];
+    return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }, projet];
   }
   const planCourant: Invalidation = { queryKey: cles.plan(projetId) };
   if (sujet === "plan.approuve") {
@@ -192,7 +202,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [planCourant, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet.startsWith("modele.")) return plan;
-  if (/^(budget|reglages)\./.test(sujet)) {
+  if (/^(budget|reglages|limite)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages, ...consommation];
   }
   if (/^(projet|niveau_inferieur)\./.test(sujet)) {
@@ -214,6 +224,8 @@ export function ajouterEvenement(client: QueryClient, projetId: string, brut: Ev
 }
 
 const DELAI_REGROUPEMENT_MS = 150;
+/** Plus de deux battements manqués (un toutes les 15 s) : le flux ne transmet plus. */
+export const SILENCE_MAX_MS = 40_000;
 /** Avance du renouvellement du flux sur sa fermeture par le serveur. */
 const MARGE_FLUX_MS = 15_000;
 
@@ -242,6 +254,18 @@ export function useTempsReel(projetId: string | null): void {
       for (const i of invalidations) enAttente.set(JSON.stringify(i), i);
       minuterie ??= setTimeout(vider, DELAI_REGROUPEMENT_MS);
     };
+    // Flux muet : le dire, relire tout le projet et rouvrir. Tant qu'il reste muet, l'écran est
+    // ainsi relu à chaque délai ; le premier message reçu lève l'avertissement.
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const veiller = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => {
+        if (onlineManager.isOnline()) signalerSuivi(true);
+        void client.invalidateQueries({ queryKey: ["projets", projetId] });
+        setGeneration((g) => g + 1);
+      }, SILENCE_MAX_MS);
+    };
+    veiller();
     const fermer = ouvrirFlux(
       URL_API,
       projetId,
@@ -257,6 +281,10 @@ export function useTempsReel(projetId: string | null): void {
         },
         surErreur: () => {
           signalerInjoignable();
+        },
+        surSignal: () => {
+          signalerSuivi(false);
+          veiller();
         },
       },
     );
@@ -278,6 +306,7 @@ export function useTempsReel(projetId: string | null): void {
     return () => {
       desabonner();
       clearTimeout(renouvellement);
+      clearTimeout(silence);
       fermer();
       if (minuterie !== null) clearTimeout(minuterie);
     };

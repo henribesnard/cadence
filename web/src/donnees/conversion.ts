@@ -14,6 +14,7 @@ import type {
   LimiteAcces,
   Agent,
   CanalNotification,
+  AttenteProjet,
   CategorieEscalade,
   Defaut,
   Escalade,
@@ -23,6 +24,7 @@ import type {
   Livraison,
   LivraisonProjet,
   Notifications,
+  LimiteEscalade,
   NotificationEscalade,
   NotificationsProjet,
   Passe,
@@ -70,6 +72,8 @@ export function versProjet(
     nom: detail.nom,
     depot: detail.depot,
     etat: detail.etat,
+    archive_le: detail.archive_le ?? null,
+    archive_par: detail.archive_par ?? null,
     marche: detail.arret_urgence ? "ARRETE" : detail.pause ? "EN_PAUSE" : "EN_COURS",
     // Sans plafond, l'API rend `null` : ne surtout pas le lire comme un plafond de 0 €.
     budget_total_eur: versNombre(reglages?.budget_total_eur),
@@ -101,6 +105,20 @@ export function versProjet(
     cloture_question: detail.cloture_question,
     cloture_refusee: detail.cloture_refusee,
     cloture_message: detail.cloture_message ?? null,
+    attente: versAttente(detail.attente),
+  };
+}
+
+function versAttente(lue: S["AttenteProjet"] | null | undefined): AttenteProjet | null {
+  if (!lue) return null;
+  return {
+    ...lue,
+    sessions: (lue.sessions ?? []).map((s) => ({
+      ...s,
+      type_passe: s.type_passe as TypePasse | null,
+    })),
+    reprise: lue.reprise ?? null,
+    escalade_id: lue.escalade_id ?? null,
   };
 }
 
@@ -344,7 +362,7 @@ const CATEGORIES: Record<S["EscaladeLue"]["categorie"], CategorieEscalade> = {
   SECURITE: "SECURITE",
   CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
   LIVRAISON: "LIVRAISON",
-  TECHNIQUE: "CHOIX_TECHNIQUE",
+  TECHNIQUE: "TECHNIQUE",
 };
 
 /**
@@ -404,6 +422,17 @@ export function versNotificationsProjet(lues: S["NotificationsProjet"]): Notific
   };
 }
 
+function versLimiteARelever(lue: S["LimiteLue"] | null | undefined): LimiteEscalade | null {
+  if (!lue) return null;
+  return {
+    ...lue,
+    actuelle: Number(lue.actuelle),
+    consomme: Number(lue.consomme),
+    minimum: Number(lue.minimum),
+    proposee: versNombre(lue.proposee),
+  };
+}
+
 export function versEscalade(
   escalade: S["EscaladeLue"],
   numeroDeSession: (sessionId: string) => string | null,
@@ -441,6 +470,7 @@ export function versEscalade(
     repondu_par: escalade.repondu_par ?? null,
     decision_fichier: escalade.decision_fichier ?? null,
     notification: versNotificationEscalade(escalade.notification),
+    limite: versLimiteARelever(escalade.limite),
   };
 }
 
@@ -619,6 +649,28 @@ export function resumerEvenement(
       return `Tag ${texte(donnees.tag)} posé sur le code livré.`;
     case "tag.refuse":
       return `Tag non posé : ${phrase([texte(donnees.motif)])}`;
+    case "projet.en_attente": {
+      const raison = texteOuNul(
+        (donnees.sessions as { raison?: unknown }[] | undefined)?.[0]?.raison,
+      );
+      return ["Rien n'avance pour l'instant.", raison].filter(Boolean).join(" ");
+    }
+    case "projet.attente_finie":
+      return "Le travail reprend : ce qui était attendu est arrivé.";
+    case "projet.archive":
+      return Number(donnees.passes_arretees) > 0
+        ? "Projet archivé : les passes en cours sont arrêtées."
+        : "Projet archivé : aucune passe n'était en cours.";
+    case "projet.archivage":
+      return "Archivage du projet demandé.";
+    case "projet.restauration":
+      return "Projet restauré : il reprend là où il s'était arrêté.";
+    case "projet.demarrage":
+      return "Démarrage du projet accepté.";
+    case "limite.relevee":
+      return `Limite relevée depuis l'escalade${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
+    case "limite.non_relevee":
+      return `Limite non relevée : ${phrase([texte(donnees.motif)])}`;
     case "projet.pause":
       return "Projet mis en pause.";
     case "projet.reprise":
@@ -1088,27 +1140,23 @@ const CATEGORIES_API: Record<CategorieEscalade, S["AbonnementLu"]["categorie"]> 
   BUDGET: "BUDGET",
   SECURITE: "SECURITE",
   CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
+  TECHNIQUE: "TECHNIQUE",
   LIVRAISON: "LIVRAISON",
 };
 
-/**
- * Notifications de l'API vers l'écran. La catégorie technique de l'API (`TECHNIQUE`) n'a pas
- * de libellé propre à l'écran (elle s'affiche comme « Choix technique ») : elle n'est pas
- * proposée seule, pour ne pas montrer deux lignes « Choix technique ».
- */
+/** Notifications de l'API vers l'écran, une ligne par catégorie (RP-12). */
 export function versNotifications(n: S["NotificationsLues"]): Notifications {
   return {
     courriel: n.courriel ?? null,
-    abonnements: n.abonnements
-      .filter((a) => a.categorie !== "TECHNIQUE")
-      .map((a) => ({ categorie: CATEGORIES[a.categorie], canal: CANAUX_ECRAN[a.canal] })),
-    categories: n.categories
-      .filter((c) => c.categorie !== "TECHNIQUE")
-      .map((c) => ({
-        categorie: CATEGORIES[c.categorie],
-        libelle: c.libelle,
-        immediat: c.immediat,
-      })),
+    abonnements: n.abonnements.map((a) => ({
+      categorie: CATEGORIES[a.categorie],
+      canal: CANAUX_ECRAN[a.canal],
+    })),
+    categories: n.categories.map((c) => ({
+      categorie: CATEGORIES[c.categorie],
+      libelle: c.libelle,
+      immediat: c.immediat,
+    })),
   };
 }
 

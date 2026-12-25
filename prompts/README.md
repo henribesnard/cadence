@@ -14,6 +14,7 @@ Gabarits Jinja2 des ordres de passe (`spec/SPECIFICATION.md` § 3.8), rendus par
 | `rappel_compte_rendu.md.j2` | Relance unique quand le compte rendu est absent ou invalide |
 | `_github.md.j2`, `_ouvrir_pr.md.j2`, `_reprise.md.j2` | Accès à GitHub avec les outils de l'image, ouverture d'une PR, intégration de `main` au début d'une reprise ; incluses par tous les gabarits concernés, planification et recette finale comprises |
 | `_regles.md.j2`, `_session.md.j2`, `_compte_rendu.md.j2` | Parties communes incluses par les gabarits ci-dessus |
+| `_sessions_suivantes.md.j2` | Sessions du plan encore à faire, lues en base : un test ne fige pas ce qu'elles doivent changer, et la recette le vérifie (RP-20) |
 | `_format_plan.md.j2` | Format du plan et du rapport de critique remis au planificateur, recopié mot pour mot de [`docs/FORMAT-PLAN.md`](../docs/FORMAT-PLAN.md) (le dépôt produit ne contient pas la documentation de Cadence) ; un test interdit toute divergence |
 | `modeles/AGENTS.md.j2` | Fichier de règles unique posé dans chaque dépôt produit |
 | `references/*.yaml` | Sessions de référence pour évaluer les modèles (session 21) |

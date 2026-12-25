@@ -40,9 +40,19 @@ const SITUATIONS: Partial<Record<EtatLivraison, Situation>> = {
 export function situationProjet(
   p: Pick<
     Projet,
-    "etat" | "marche" | "plan_execute" | "cloture_etat" | "cloture_question" | "cloture_refusee"
+    | "etat"
+    | "marche"
+    | "plan_execute"
+    | "cloture_etat"
+    | "cloture_question"
+    | "cloture_refusee"
+    | "attente"
+    | "archive_le"
   >,
 ): Situation {
+  if (p.archive_le) {
+    return { libelle: "Archivé", ton: "info", vivant: false, lancements: false };
+  }
   if (p.etat === "CLOTURE") {
     return { libelle: "Clôturé", ton: "succes", vivant: false, lancements: false };
   }
@@ -51,6 +61,9 @@ export function situationProjet(
   }
   if (p.marche === "EN_PAUSE") {
     return { libelle: "En pause", ton: "alerte", vivant: false, lancements: true };
+  }
+  if (p.attente) {
+    return { libelle: "En attente", ton: "alerte", vivant: false, lancements: true };
   }
   if (!p.plan_execute) {
     return { libelle: "En cours", ton: "succes", vivant: true, lancements: true };

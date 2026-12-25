@@ -349,7 +349,7 @@ def test_texte_escalade_100_pourcent_d_un_acces() -> None:
     assert "20,00\u00a0€ sur 20,00\u00a0€ (100\u202f%)" in texte.contexte
     assert "l'accès « mistral-studio »" in texte.bloque
     assert texte.options == (
-        "Relever la limite dans Réglages (20,00\u00a0€ aujourd'hui)",
+        "Relever la limite (20,00\u00a0€ aujourd'hui)",
         "Attendre la période suivante (le 01/01/2027)",
         "Basculer sur un autre accès (vibe) : automatique dès qu'un de ses modèles convient",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
@@ -362,7 +362,7 @@ def test_texte_escalade_80_pourcent_du_total() -> None:
     franchi = seuils_franchis(liste, (D(80),))[0]
     texte = texte_escalade(franchi, liste, (), MAINTENANT, PARIS)
     assert texte.options == (
-        "Relever la limite dans Réglages (10,00\u00a0€ aujourd'hui)",
+        "Relever la limite (10,00\u00a0€ aujourd'hui)",
         "Ne rien changer pour l'instant",
     )
     assert texte.recommandation == "Ne rien changer pour l'instant"
@@ -384,7 +384,7 @@ def test_texte_escalade_quota_glissant() -> None:
     ) in texte.options
     # Session 30 : la limite d'un abonnement se règle désormais dans Réglages (elle ne se
     # réglait dans aucun écran auparavant) : l'option est proposée, dans son unité.
-    assert "Relever la limite dans Réglages (3,00\u00a0requetes aujourd'hui)" in texte.options
+    assert "Relever la limite (3,00\u00a0requetes aujourd'hui)" in texte.options
 
 
 # --- Prochaine passe et ordonnancement ------------------------------------------------

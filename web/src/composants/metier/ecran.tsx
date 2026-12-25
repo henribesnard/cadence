@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Hand } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { useEscalades } from "@/donnees/requetes";
+import { useEscalades, useProjet } from "@/donnees/requetes";
 import type { Escalade } from "@/donnees/types";
 import { lienEscalade } from "@/lib/escalades";
 import { cn } from "@/lib/utils";
@@ -50,8 +50,10 @@ export function BandeauEscalades({
   className?: string;
 }) {
   const { data } = useEscalades("OUVERTE");
+  const { data: projet } = useProjet();
   const liste = (data ?? []).filter(filtre ?? (() => true));
-  if (liste.length === 0) return null;
+  // Projet archivé : ses questions attendent la restauration, pas le porteur (RP-2).
+  if (liste.length === 0 || projet?.archive_le) return null;
   const visibles = liste.slice(0, 3);
   return (
     <section

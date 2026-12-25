@@ -81,6 +81,8 @@ for (const [largeur, hauteur] of [
       await troisieme.getByLabel("Limite", { exact: true }).fill("30");
       await troisieme.getByLabel("Unité").click();
       await page.getByRole("option", { name: "$ indicatifs" }).click();
+      // La valeur saisie est relue en clair (RP-23).
+      await expect(troisieme.getByText(/^30,00\s\$ indicatifs$/)).toBeVisible();
       await troisieme.getByRole("button", { name: "Affiner la limite 3" }).click();
       await troisieme.getByLabel("Modèle concerné").click();
       await page.getByRole("option", { name: "claude-sonnet" }).click();

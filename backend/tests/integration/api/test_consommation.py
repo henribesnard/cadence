@@ -369,8 +369,8 @@ async def test_essai_refuse_sur_un_acces_arrete(
     projet: uuid.UUID,
     pilote: FauxPilote,
 ) -> None:
-    """D1 : le test d'un abonnement est aussi un appel ; aucun au-delà du seuil réglé, même si
-    un seul des modèles est arrêté (le worker choisit celui qu'il essaie)."""
+    """D1 : le test d'un abonnement est aussi un appel ; aucun au-delà du seuil réglé. Un seul
+    modèle arrêté n'empêche pas d'essayer l'autre, seul transmis au worker (RQ-4)."""
     quota = {"unite": "usd_cli", "limite": "10", "fenetre": "HEURE", "nb": 5, "arret": "80"}
     acces_id = await declarer(fabrique, organisation, projet, quotas=[quota])
     await depenser(fabrique, organisation, projet, acces_id, "8")
@@ -381,12 +381,25 @@ async def test_essai_refuse_sur_un_acces_arrete(
     assert "Reprise automatique le " in refus.json()["detail"]
     async with fabrique() as bd, bd.begin():
         await bd.execute(
+            update(Acces)
+            .where(Acces.id == acces_id)
+            .values(quotas=[{**quota, "modele": m} for m in ("opus-x", "sonnet-x")])
+        )
+    await depenser(fabrique, organisation, projet, acces_id, "8", modele="sonnet-x")
+    assert (await admin.post(url)).status_code == 409  # les deux sont arrêtés
+    assert [a for a in pilote.appels if a[0] == "essai"] == []
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
             update(Acces).where(Acces.id == acces_id).values(quotas=[{**quota, "modele": "opus-x"}])
         )
-    assert (await admin.post(url)).status_code == 409
-    assert [a for a in pilote.appels if a[0] == "essai"] == []
+    assert (await admin.post(url)).status_code == 202
+    [(_, entree)] = [a for a in pilote.appels if a[0] == "essai"]
+    assert entree.modeles_arretes == ("opus-x",)
+    pilote.appels.clear()
+    pilote.essai = EtatEssai.AUCUN
     releve = await admin.patch(
-        f"/projets/{projet}/acces/{acces_id}", json={"quotas": [{**quota, "arret": "90"}]}
+        f"/projets/{projet}/acces/{acces_id}",
+        json={"quotas": [{**quota, "limite": "20", "arret": "90"}]},
     )
     assert releve.status_code == 200, releve.text
     assert (await admin.post(url)).status_code == 202

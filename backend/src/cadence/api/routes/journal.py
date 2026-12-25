@@ -32,6 +32,9 @@ routeur = APIRouter(tags=["journal"])
 
 LIMITE_EXPORT = 100_000
 ATTENTE_MAX_FLUX = 2.0
+BATTEMENT_FLUX = 15.0
+"""Sans rien à dire, le flux envoie `battement` à cet intervalle (secondes). Un relais qui garde
+la connexion ouverte sans rien transmettre se voit ainsi à l'écran (RP-10)."""
 """Secondes entre deux relectures du flux sans notification (horizon retenu, notification
 perdue) : la notification `pg_notify` rend la diffusion immédiate dans le cas courant."""
 LOT_FLUX = 200
@@ -151,6 +154,8 @@ async def _flux(
         if charge == cible:
             reveil.set()
 
+    horloge = asyncio.get_running_loop().time
+    dernier_envoi = horloge()
     ecoute = await asyncpg.connect(_dsn(ctx))
     try:
         await ecoute.add_listener(CANAL_EVENEMENTS, notification)
@@ -168,6 +173,11 @@ async def _flux(
                     LOT_FLUX,
                     ctx.valeurs_secretes,
                 )
+            if lot:
+                dernier_envoi = horloge()
+            elif horloge() - dernier_envoi >= BATTEMENT_FLUX:
+                dernier_envoi = horloge()
+                yield ServerSentEvent(event="battement", data={})
             for evenement in lot:
                 curseur = Curseur.lire(evenement.curseur)
                 yield ServerSentEvent(

@@ -169,6 +169,38 @@ async def test_iteration_plan_ecrit_et_pr_deja_ouverte_le_signalement_est_montre
         assert cloture is not None and cloture.numero == 1
 
 
+class BloqueDeuxFois(PlanificateurBloque):
+    """Plan complet écrit puis question de produit, puis accès manquant sans rien réécrire."""
+
+    def _planification(self, passe: PasseSimulee) -> ResultatPasse:
+        deuxieme = passe.rang == 5
+        self.rang = 5 if deuxieme else 4
+        self.categorie = "SECRET_OU_ACCES" if deuxieme else "DECISION_PRODUIT"
+        self.ecrit = "rien" if deuxieme else "plan"
+        return super()._planification(passe)
+
+
+async def test_plan_ecrit_a_une_passe_precedente_pas_de_question_inutile(
+    env: WorkflowEnvironment, fabrique: Fabrique
+) -> None:
+    """RL-2 : l'accès manquant ne change rien au plan déjà complet ; il est proposé, en disant
+    qu'une réponse du porteur est arrivée après son écriture."""
+    banc = Banc(env.client, fabrique)
+    banc.agent = BloqueDeuxFois(banc.depot, banc.scenario)
+    async with banc.worker():
+        projet_id, posee = await _jusqu_a_la_question(banc)
+        assert posee.question == QUESTION and posee.categorie == "DECISION_PRODUIT"
+        await repondre_escalade(banc.client, projet_id, posee.id, ReponseEscalade("A"))
+
+        async def suivante() -> Escalade | None:
+            ouvertes = await escalades_ouvertes(fabrique, projet_id)
+            return next((e for e in ouvertes if e.categorie != "LIVRAISON"), None)
+
+        validation = await attendre(suivante)
+        assert "Approuvez-vous le plan" in validation.question
+        assert "répondu à ces questions après l'écriture" in (validation.contexte or "")
+
+
 @pytest.mark.parametrize(
     "cas", ["premiere planification", "main porte deja un plan", "branche restee"]
 )

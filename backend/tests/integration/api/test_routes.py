@@ -365,6 +365,8 @@ async def test_plan_approuve_moteur_injoignable_puis_demarre(
     reponse = await admin.post(chemin)
     assert reponse.status_code == 200, reponse.text
     assert reponse.json()["pilotage_demarre"] is True
+    # RL-13 : dès l'accord de Temporal, sans attendre le premier événement du pilotage.
+    assert await a_demarrer() == ("APPROUVE", False)
     async with fabrique() as bd, bd.begin():
         organisation = (await bd.get_one(Projet, jeu.projet)).organisation_id
         await JournalRepository(bd, organisation).ajouter(

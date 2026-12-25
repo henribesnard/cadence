@@ -27,7 +27,7 @@ import {
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
 import { useActionReglages, useConsommation } from "@/donnees/requetes";
-import type { AccesModeles, FenetreLimite, ReglagesLimites } from "@/donnees/types";
+import type { AccesModeles, FenetreLimite, LimiteAcces, ReglagesLimites } from "@/donnees/types";
 import {
   erreursLimite,
   libelleFenetre,
@@ -41,12 +41,14 @@ import {
   type SaisieLimite,
 } from "@/lib/acces";
 import { formaterDateCourte, formaterTaux } from "@/lib/format";
+import { relireMontant } from "@/lib/limite";
 import { cn } from "@/lib/utils";
 
 /** Champ avec son aide courte, remplacée par le refus de saisie quand il y en a un. */
 function ChampTexte({
   libelle,
   aide,
+  relu,
   erreur,
   suffixe,
   valeur,
@@ -56,6 +58,8 @@ function ChampTexte({
 }: {
   libelle: string;
   aide: string;
+  /** La valeur en cours de frappe, relue en clair. */
+  relu?: string | null;
   erreur?: string | undefined;
   suffixe?: string;
   valeur: string;
@@ -78,7 +82,7 @@ function ChampTexte({
           }}
           placeholder={placeholder}
           aria-invalid={erreur ? true : undefined}
-          aria-describedby={`${id}-aide`}
+          aria-describedby={relu ? `${id}-relu ${id}-aide` : `${id}-aide`}
           className={cn("chiffres bg-card", suffixe && "pr-8")}
         />
         {suffixe ? (
@@ -90,6 +94,11 @@ function ChampTexte({
           </span>
         ) : null}
       </div>
+      {relu ? (
+        <p id={`${id}-relu`} className="chiffres text-xs font-medium break-words">
+          {relu}
+        </p>
+      ) : null}
       <p
         id={`${id}-aide`}
         className={cn("text-xs", erreur ? "text-etat-critique-texte" : "text-muted-foreground")}
@@ -157,6 +166,7 @@ function Grille({ children }: { children: ReactNode }) {
 function ChampsLimite({
   rang,
   limite: l,
+  ancienne,
   acces,
   signaler,
   onChange,
@@ -164,6 +174,8 @@ function ChampsLimite({
 }: {
   rang: number;
   limite: SaisieLimite;
+  /** Limite enregistrée que cette saisie modifie. */
+  ancienne: LimiteAcces | undefined;
   acces: AccesModeles;
   signaler: boolean;
   onChange: (l: SaisieLimite) => void;
@@ -267,6 +279,11 @@ function ChampsLimite({
           <ChampTexte
             libelle="Limite"
             aide={abonnement ? "Quantité qui vaut 100 %." : "Montant qui vaut 100 %."}
+            relu={relireMontant(
+              l.limite,
+              abonnement ? unite : "EUR",
+              ancienne?.unite === l.unite ? ancienne.limite : null,
+            )}
             erreur={erreurs.limite}
             {...(abonnement ? {} : { suffixe: "€" })}
             valeur={l.limite}
@@ -333,6 +350,11 @@ function ChampsLimite({
                 <ChampTexte
                   libelle="Forfait déclaré"
                   aide="Facultatif : quantité incluse dans la fenêtre, si vous la connaissez."
+                  relu={relireMontant(
+                    l.limite,
+                    unite,
+                    ancienne?.unite === l.unite ? ancienne.limite : null,
+                  )}
                   erreur={erreurs.limite}
                   placeholder="Inconnu"
                   valeur={l.limite}
@@ -448,6 +470,7 @@ export function DialogueLimites({
                 aide="Jamais dépassé par un lancement. Vide : sans plafond."
                 suffixe="€"
                 placeholder="Sans plafond"
+                relu={relireMontant(plafond, "EUR", acces.plafond_mensuel_eur)}
                 valeur={plafond}
                 onChange={setPlafond}
               />
@@ -470,6 +493,7 @@ export function DialogueLimites({
               key={l.id}
               rang={i + 1}
               limite={l}
+              ancienne={acces.limites.find((_, rang) => l.id === `initiale-${String(rang)}`)}
               acces={acces}
               signaler={tente}
               onChange={(nouvelle) => {

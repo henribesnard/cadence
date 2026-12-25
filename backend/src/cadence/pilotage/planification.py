@@ -96,11 +96,13 @@ with workflow.unsafe.imports_passed_through():
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
         PATCH_VEILLE,
+        Annonce,
         attendre,
         delai,
     )
     from cadence.pilotage.escalade import EscaladeWorkflow
     from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.mises_a_jour import Delais, mettre_a_jour
     from cadence.pilotage.passe import COURTE, RELANCES, PasseWorkflow
     from cadence.pilotage.projet import ProjetWorkflow
     from cadence.pilotage.protection import PATCH_PROTECTION, proteger_le_depot
@@ -139,6 +141,7 @@ with workflow.unsafe.imports_passed_through():
         PlanOuvert,
         PlanVerifie,
         RefBranche,
+        RefProjet,
         ReglagesModifies,
         VeilleReglages,
     )
@@ -208,6 +211,11 @@ class PlanificationWorkflow:
         self._protection: ProtectionDepot | None = None
         self._validations = 0
         self._renvois: list[DecisionConsignee] = []
+        self._plan_ecrit = False
+        """Une passe a poussé un plan depuis le dernier renvoi du porteur (RL-2)."""
+        self._reponses_apres_plan: list[str] = []
+        """Questions auxquelles le porteur a répondu après l'écriture de ce plan."""
+        self._planificateur_bloque = False
         """Motifs du porteur pour un premier plan renvoyé (RP-4), du plus ancien au plus récent."""
         self._sha_propose: str | None = None
         self._fichiers_du_porteur: set[str] = set()
@@ -533,6 +541,7 @@ class PlanificationWorkflow:
     async def _plan_valide(self, critique: Critique, reponses: tuple[Reponse, ...]) -> IssuePasse:
         """Passe de plan jusqu'à un plan valide (ou abandon) ; rend l'issue de la passe."""
         self._phase = PHASE_PLANIFICATION
+        self._plan_ecrit, self._reponses_apres_plan = False, []
         await self._etat("EN_PREPARATION", "PLANIFICATION", "planification.plan_demande")
         erreurs: tuple[str, ...] = ()
         while True:
@@ -627,7 +636,12 @@ class PlanificationWorkflow:
             id=id_passe_planification(entree.projet_id, plan.version, self._nb_passes),
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
+        if issue.arretee:
+            return None  # la suivante attend la restauration (`_choisir_modele`)
         compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
+        pousses = issue.faits.fichiers_passe if issue.faits is not None else ()
+        if etape is Etape.PLAN and plan_ecrit(pousses):
+            self._plan_ecrit, self._reponses_apres_plan = True, []
         if issue.issue is Issue.TERMINEE and compte_rendu is not None:
             if compte_rendu.etat is EtatCompteRendu.TERMINEE:
                 return issue
@@ -653,6 +667,7 @@ class PlanificationWorkflow:
                 self._phase = PHASE_SUSPENDUE
                 await workflow.wait_condition(lambda: escalade_id in self._decisions)
                 self._consignees.append(self._decisions[escalade_id])
+                self._reponses_apres_plan.append(besoin.question)
                 self._phase = PHASE_ANALYSE if etape is Etape.CRITIQUE else PHASE_PLANIFICATION
                 return None
         if (
@@ -678,6 +693,7 @@ class PlanificationWorkflow:
         libère seul (RG-07)."""
         entree = self._entree
         annoncee: AttenteAcces | None = None
+        annonce: Annonce | None = None
         question: Any = None
         while True:
             changes = self._reglages_changes
@@ -694,6 +710,9 @@ class PlanificationWorkflow:
                 ),
                 ChoixModele,
             )
+            if choix.projet_archive:  # absent des historiques d'avant l'archivage (RP-2)
+                await self._attendre_restauration()
+                continue
             attente = choix.attente
             if attente is None or not workflow.patched(PATCH_ATTENTE):
                 if question is not None:
@@ -705,6 +724,13 @@ class PlanificationWorkflow:
                     )
                 return choix
             self._modeles_epuises.clear()
+            if annonce is None:
+                annonce = Annonce(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    entree.reglages.fuseau,
+                    "Planification",
+                )
             if attente != annoncee:
                 annoncee = attente
                 await self._journaliser(
@@ -730,25 +756,41 @@ class PlanificationWorkflow:
             elif not attente.porteur and question is not None:
                 await self._annuler_question(question)
                 question = None
-            veille = None
+            veille, limite = None, delai(attente, workflow.now())
             self._veilles += 1  # une réponse lue pendant un rejeu vaut pour toute la vie
             if choix.empreinte_reglages and workflow.patched(f"{PATCH_VEILLE}-{self._veilles}"):
                 veille = (
                     "attendre_reglages",
                     VeilleReglages(entree.projet_id, choix.empreinte_reglages),
                 )
+                limite = delai(attente, workflow.now(), veille=True)
             await attendre(
                 lambda vus=changes, posee=question: (  # type: ignore[misc]
                     self._reglages_changes != vus or posee in self._decisions
                 ),
                 veille,
-                delai(attente, workflow.now(), veille is not None),
+                limite,
+                # Une question posée a déjà prévenu.
+                annonce.pendant(attente, self._veilles, self._nouvel_id)
+                if question is None
+                else None,
             )
             if question in self._decisions:
                 decision = self._decisions.pop(question)
                 question = None
                 if abandon_demande(decision.texte):
                     raise Abandon(decision)
+
+    async def _attendre_restauration(self) -> None:
+        """Projet archivé : rien ne part avant sa restauration, relue en base ou signalée."""
+        vus = self._reglages_changes
+        await attendre(
+            lambda: self._reglages_changes != vus,
+            (
+                "attendre_restauration",
+                RefProjet(self._entree.projet_id, self._entree.organisation_id),
+            ),
+        )
 
     async def _annuler_question(self, escalade_id: Any) -> None:
         """Question devenue sans objet : l'accès est de nouveau disponible."""
@@ -765,15 +807,16 @@ class PlanificationWorkflow:
 
     async def _plan_deja_pousse(self, issue: IssuePasse) -> bool:
         """L'agent se dit bloqué par un accès ou par l'ouverture de sa PR, mais le plan qu'il a
-        poussé **pendant cette passe** change le plan en vigueur et passe tous les contrôles :
-        une nouvelle passe ne ferait que le réécrire. Sinon, sa question est posée."""
+        poussé, pendant cette passe ou une précédente du même plan (RL-2), change le plan en
+        vigueur et passe tous les contrôles : une nouvelle passe ne ferait que le réécrire.
+        Sinon, sa question est posée."""
         compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
         besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
         # Numéro de passe : une réponse `patched` lue pendant un rejeu vaut pour toute la vie
         # du workflow, elle ne doit pas s'étendre à la passe suivante.
         if (
             not blocage_apres_le_plan([(b.categorie, b.question) for b in besoins])
-            or not plan_ecrit(issue.faits.fichiers_passe if issue.faits is not None else ())
+            or not self._plan_ecrit
             or not workflow.patched(f"{PATCH_PR_PLAN}-{self._nb_passes}")
         ):
             return False
@@ -789,6 +832,7 @@ class PlanificationWorkflow:
         compte_rendu = issue.resultat.compte_rendu if issue.resultat else None
         besoins = compte_rendu.besoins_humains if compte_rendu is not None else ()
         self._signale_par_le_planificateur = tuple(b.question for b in besoins)
+        self._planificateur_bloque = self._recupere(issue)
         if numero is not None or not workflow.patched(PATCH_PR_PLAN):
             return numero
         entree, plan = self._entree, self._plan
@@ -861,9 +905,16 @@ class PlanificationWorkflow:
             contexte += "\n" + explication_renvois(len(self._renvois))
         if self._signale_par_le_planificateur:
             contexte += (
-                "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez qu'il "
-                "est complet ; il signalait :\n"
-                + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
+                "\nLe planificateur s'est déclaré bloqué après avoir écrit ce plan. Vérifiez "
+                "qu'il est complet ; il signalait :\n"
+                if self._planificateur_bloque
+                else "\nLe planificateur a terminé ce plan et signale :\n"
+            ) + "\n".join(f"- {q}" for q in self._signale_par_le_planificateur)
+        if self._reponses_apres_plan:
+            contexte += (
+                "\nVous avez répondu à ces questions après l'écriture de ce plan, qui n'a pas été "
+                "repris depuis. Vérifiez qu'il en tient compte, sinon renvoyez-le ou corrigez "
+                "la PR :\n" + "\n".join(f"- {q}" for q in self._reponses_apres_plan)
             )
         if self._protection is not None and not self._protection.protegee:
             contexte += "\nAttention, le dépôt n'est pas protégé.\n" + contexte_de_protection(
@@ -1151,7 +1202,10 @@ class PlanificationWorkflow:
 
 
 async def approuver_plan(
-    client: Client, projet_id: uuid.UUID, demande: DemandeApprobation
+    client: Client,
+    projet_id: uuid.UUID,
+    demande: DemandeApprobation,
+    delais: Delais | None = None,
 ) -> PlanApprouveResultat | None:
     """Mise à jour `approuver` de `PlanificationWorkflow` (API et revue GitHub).
 
@@ -1160,8 +1214,8 @@ async def approuver_plan(
     """
     handle = client.get_workflow_handle(id_planification(projet_id))
     try:
-        resultat: PlanApprouveResultat = await handle.execute_update(
-            "approuver", demande, result_type=PlanApprouveResultat
+        resultat: PlanApprouveResultat = await mettre_a_jour(
+            handle, "approuver", demande, PlanApprouveResultat, delais
         )
     except WorkflowUpdateFailedError as echec:
         cause = echec.cause

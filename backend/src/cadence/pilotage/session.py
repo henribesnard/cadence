@@ -1194,7 +1194,8 @@ class SessionWorkflow(Detachable, Parent):
         )
         if details:
             contexte += f"\n{details}"
-        reprise = "" if OPTION_LAISSER_BLOQUEE in options else ", qui la fait reprendre"
+        peut_rester = any(o.startswith(OPTION_LAISSER_BLOQUEE) for o in options)
+        reprise = "" if peut_rester else ", qui la fait reprendre"
         bloque = bloque or (
             f"La session {entree.numero} est bloquée jusqu'à votre réponse{reprise} ; "
             "les autres sessions continuent."
@@ -1292,6 +1293,12 @@ class SessionWorkflow(Detachable, Parent):
                 f"Vous avez répondu « Secret réel » {cause} : dans cette session, « Faux positif "
                 f"vérifié » n'écarte plus aucun secret : {', '.join(confirmees)}"
             )
+        suite = (
+            "Cadence ne révoque aucun secret : faites-le vous-même chez son fournisseur, avant de "
+            "répondre. La session reprend dès votre réponse, que l'agent reçoit pour corriger sa "
+            "branche."
+        )
+        details = f"{details}\n{suite}" if details else suite
         options: tuple[str, ...] = (
             f"{OPTION_SECRET_REEL} : le révoquer, nettoyer l'historique de la branche, "
             "puis reprendre",

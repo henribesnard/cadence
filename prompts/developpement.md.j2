@@ -6,6 +6,7 @@ Tu es l'agent de développement de cette session. Tu travailles seul, sans perso
 
 {% include "_regles.md.j2" %}
 
+{% include "_sessions_suivantes.md.j2" %}
 ## Ce que tu fais
 
 {% if session.reparation %}
@@ -20,6 +21,7 @@ Tu es l'agent de développement de cette session. Tu travailles seul, sans perso
 4. Vérifie toi-même chaque critère de la réparation (`REP1` à `REP3`) et note la preuve (commande, test, observation).
 {% else %}
 3. Réalise les livrables du fichier de session, avec leurs tests automatisés. Lance toute la suite de tests et les contrôles du dépôt avant de pousser.
+   Un test vérifie ce que ta session **livre**, jamais ce qui n'existe **pas encore** : pas de « aucune route », de « GET renvoie 405 », de liste exacte de routes, de fichiers, de tables ou de liens qu'une autre session complétera. Un tel test bloquerait la session suivante, qui n'a pas le droit d'y toucher. Si un critère demande de constater une absence provisoire, constate-la par une commande citée en preuve, sans l'écrire dans un test. Une interdiction **durable**, posée par la spécification (accès refusé, donnée masquée), se teste normalement.
 4. Vérifie toi-même chaque critère d'acceptation et note la preuve (commande, test, observation).
 {% endif %}
 5. Écris le rapport `{{ session.rapport }}` d'après `rapports/MODELE.md`, commite-le et pousse la branche.

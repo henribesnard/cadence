@@ -15,10 +15,10 @@ from fastapi import APIRouter, Query
 from sqlalchemy import Date, cast, func, select
 
 from cadence.adaptateurs.notes_forfait import note_forfait
-from cadence.api.contexte import BdDep, ConnecteDep, Contexte, CtxDep
+from cadence.api.contexte import BdDep, ConnecteDep, CtxDep
+from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.api.routes.projets import projet_ou_404
-from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import (
     ArretLu,
     ConsommationAcces,
@@ -32,13 +32,11 @@ from cadence.domaine.budgets import (
     Perimetre,
     SourceMesure,
     arrets,
-    enveloppes,
     releves_sans_limite,
     suivi_par_modele,
 )
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.persistance.modeles import Acces, Cout
-from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 
 routeur = APIRouter(tags=["consommation"])
 
@@ -65,24 +63,6 @@ def _jauge(e: Enveloppe) -> JaugeLue:
         unite_quantite=e.unite_quantite,
         releve_le=e.releve_le,
         unite_rapportee=e.unite_rapportee,
-    )
-
-
-async def limites_du_projet(
-    ctx: Contexte, projet_id: uuid.UUID, maintenant: datetime
-) -> tuple[DonneesBudget, tuple[Enveloppe, ...]]:
-    """Les enveloppes que le pilotage applique, à cet instant."""
-    lecteur = ActivitesBudget(
-        ctx.fabrique, grille_tarifaire(ctx.configuration.grille_tarifaire), ctx.valeurs_secretes
-    )
-    donnees = await lecteur.lire(ctx.organisation_id, projet_id, maintenant)
-    return donnees, enveloppes(
-        donnees.plafonds,
-        donnees.depenses,
-        maintenant,
-        ZoneInfo(FUSEAU_BUDGET),
-        donnees.signalements,
-        donnees.releves,
     )
 
 

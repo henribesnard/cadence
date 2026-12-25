@@ -2,7 +2,12 @@
 
 import pytest
 
-from cadence.domaine.escalades import OPTION_LAISSER_BLOQUEE, Reponse, texte_decision
+from cadence.domaine.escalades import (
+    OPTION_LAISSER_BLOQUEE,
+    Reponse,
+    laisser_bloquee,
+    texte_decision,
+)
 from cadence.domaine.perimetre import (
     FICHIERS_AUTORISABLES_MAX,
     OPTION_AUTORISER,
@@ -260,6 +265,31 @@ def test_une_seule_option_autorise_et_c_est_celle_de_cadence(options: tuple[str,
 def test_autres_formules_d_autorisation_remplacees(option: str) -> None:
     question = question_au_porteur((option, "Livrer sans"), None, [EXTENSION], ("app/web/",))
     assert option not in question.options and "Livrer sans" in question.options
+
+
+CAS_08 = (
+    f"Autoriser {EXTENSION} pour la session 08",
+    "Livrer sans cette route",
+    "Ne pas autoriser : la session reste bloquée, la CI reste rouge",
+    "Laisser la session bloquée et reprendre après la 09",
+)
+
+
+def test_laisser_bloquee_une_seule_fois() -> None:
+    """RL-6, session 08 : l'option de l'agent et celle de Cadence ne se répètent plus."""
+    question = question_au_porteur(CAS_08, None, [EXTENSION], ("app/web/",))
+    assert [o for o in question.options if "bloquée" in o] == [question.options[-1]]
+    assert "Livrer sans cette route" in question.options
+    assert all(f"- {o}" in question.details for o in CAS_08[2:])
+    assert "ne relance rien" in question.details
+
+
+def test_laisser_bloquee_dite_autrement_est_executee() -> None:
+    """« Garder la session bloquée » relançait la session : le libellé dit maintenant l'effet."""
+    options = question_au_porteur(("Garder la session 08 bloquée", "B"), None, (), ()).options
+    assert options[0] == "B" and laisser_bloquee(texte_decision(options, Reponse("B")))
+    seules = ("Laisser la session bloquée", "Garder la session bloquée")
+    assert question_au_porteur(seules, None, (), ()).options == seules
 
 
 def test_une_decision_de_produit_garde_ses_options() -> None:

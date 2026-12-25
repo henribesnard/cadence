@@ -57,6 +57,7 @@ import type {
   Escalade,
   EssaiAcces,
   EtatEscalade,
+  ReponseEscalade,
   Evenement,
   FiltresJournal,
   Jalon,
@@ -250,14 +251,17 @@ async function lireEscalade(id: string): Promise<Escalade> {
  * puis débloque ce qui attendait. L'interface ne décide d'aucune transition : elle relit
  * l'escalade une fois la décision consignée.
  */
-async function repondreEscalade(
-  id: string,
-  reponse: { option: string | null; commentaire: string },
-): Promise<Escalade> {
+async function repondreEscalade(id: string, reponse: ReponseEscalade): Promise<Escalade> {
   const decision = await lire(
     client.POST("/escalades/{escalade_id}/reponse", {
       params: { path: { escalade_id: id } },
-      body: { choix: reponse.option, commentaire: reponse.commentaire || null },
+      body: {
+        choix: reponse.option,
+        commentaire: reponse.commentaire || null,
+        ...(reponse.limite
+          ? { nouvelle_limite: reponse.limite.nouvelle, limite_vue: reponse.limite.vue }
+          : {}),
+      },
     }),
   );
   return { ...(await lireEscalade(id)), suite: decision.suite ?? null };
@@ -561,6 +565,15 @@ function chemin(projetId: string) {
 }
 
 export const apiReelle: SourceDonnees = {
+  archiverProjet: async (projetId: string): Promise<Projet> => {
+    await lire(client.POST("/projets/{projet_id}/archivage", chemin(projetId)));
+    return lireProjet(projetId);
+  },
+  restaurerProjet: async (projetId: string): Promise<Projet> => {
+    await lire(client.POST("/projets/{projet_id}/restauration", chemin(projetId)));
+    return lireProjet(projetId);
+  },
+
   listerProjets: async (): Promise<Projet[]> =>
     (await lire(client.GET("/projets"))).map(versProjetResume),
 

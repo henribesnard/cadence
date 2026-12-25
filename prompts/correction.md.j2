@@ -6,12 +6,13 @@ Tu es l'agent de correction de cette session. Une recette a refusé (ou validé 
 
 {% include "_regles.md.j2" %}
 
+{% include "_sessions_suivantes.md.j2" %}
 ## Ce que tu fais
 
 1. Lis `AGENTS.md`, {% if session.reparation %}le dernier échec de la CI de `main`{% else %}`{{ session.fichier }}`{% endif %}, puis le rapport de recette `{{ session.rapport_recette }}` : chaque défaut y figure avec ses étapes, l'attendu, l'obtenu et sa gravité.
 2. Reste sur la branche `{{ branche }}` : nouveaux commits uniquement, sans réécriture d'historique ni poussée forcée.
 {% include "_reprise.md.j2" %}
-3. Corrige chaque défaut bloquant, puis les autres s'ils restent dans le périmètre. Ajoute un test qui aurait détecté chaque défaut corrigé.
+3. Corrige chaque défaut bloquant, puis les autres s'ils restent dans le périmètre. Ajoute un test qui aurait détecté chaque défaut corrigé. Aucun test ne fige une absence provisoire (« aucune route », « GET renvoie 405 », liste exacte) qu'une autre session du plan doit changer.
 4. Ne modifie pas le rapport de recette. Complète `{{ session.rapport }}` (section de la passe de correction) et pousse.
 5. Vérifie de nouveau chaque {% if session.reparation %}critère de la réparation (`REP1` à `REP3`){% else %}critère d'acceptation{% endif %}, preuve à l'appui.
 

@@ -50,11 +50,17 @@ l'attente n'ajoute rien à l'historique du workflow."""
 
 
 async def projet_arrete(bd: AsyncSession, projet_id: uuid.UUID) -> bool:
-    """Projet en pause ou en arrêt d'urgence."""
-    ligne = (
-        await bd.execute(select(Projet.pause, Projet.arret_urgence).where(Projet.id == projet_id))
-    ).one_or_none()
-    return ligne is not None and (ligne.pause or ligne.arret_urgence)
+    """Projet en pause, en arrêt d'urgence ou archivé."""
+    projet = await bd.scalar(select(Projet).where(Projet.id == projet_id))
+    return projet is not None and arrete(projet)
+
+
+def arrete(projet: Projet) -> bool:
+    return projet.pause or projet.arret_urgence or projet.archive_le is not None
+
+
+async def projet_archive(bd: AsyncSession, projet_id: uuid.UUID) -> bool:
+    return (await bd.scalar(select(Projet.archive_le).where(Projet.id == projet_id))) is not None
 
 
 async def lire_commandes(
@@ -77,7 +83,7 @@ async def lire_commandes(
         .distinct()
     )
     return CommandesPorteur(
-        arret=projet.pause or projet.arret_urgence,
+        arret=arrete(projet),
         parallelisme_max=projet.parallelisme_max,
         heure_recapitulatif=projet.heure_recapitulatif,
         jalons_ouverts=tuple(sorted(ouverts)),
@@ -171,6 +177,13 @@ class ActivitesCommandes:
             if await projet_arrete(bd, ref.projet_id):
                 raise _pas_encore("projet en pause ou en arrêt d'urgence")
 
+    @activity.defn(name="attendre_restauration")
+    async def attendre_restauration(self, ref: RefProjet) -> None:
+        """Réussit quand le projet n'est plus archivé (RP-2)."""
+        async with self.fabrique() as bd:
+            if await projet_archive(bd, ref.projet_id):
+                raise _pas_encore("projet archivé")
+
     @activity.defn(name="attendre_reglages")
     async def attendre_reglages(self, veille: VeilleReglages) -> None:
         """Réussit quand les réglages ne sont plus ceux du dernier choix de modèle."""
@@ -179,4 +192,4 @@ class ActivitesCommandes:
                 raise _pas_encore("réglages inchangés")
 
     def toutes(self) -> Sequence[Any]:
-        return [self.attendre_reprise, self.attendre_reglages]
+        return [self.attendre_reprise, self.attendre_restauration, self.attendre_reglages]

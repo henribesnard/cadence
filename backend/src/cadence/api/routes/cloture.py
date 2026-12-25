@@ -14,7 +14,7 @@ from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep
 from cadence.api.journal import masquer_modele
 from cadence.api.passes import passes_lues
 from cadence.api.routes.escalades import repondre
-from cadence.api.routes.projets import consigner, projet_ou_404
+from cadence.api.routes.projets import consigner, consigner_accepte, projet_ou_404
 from cadence.api.schemas import (
     ClotureDemarree,
     ClotureLue,
@@ -39,9 +39,10 @@ from cadence.domaine.cloture import (
     refus_de_validation,
 )
 from cadence.domaine.etats.modele import Etat, TypePasse
+from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Cloture, Escalade, Passe, Projet, Retour, Session
 from cadence.pilotage.activites_cloture import retour_du_domaine
-from cadence.pilotage.types import CATALOGUE_ORGANISATION, EntreeCloture
+from cadence.pilotage.types import CATALOGUE_ORGANISATION, DemandeLivraison, EntreeCloture
 from cadence.pilotage.types import Reglages as ReglagesPilotage
 
 routeur = APIRouter(tags=["livraison"])
@@ -108,7 +109,10 @@ async def lire(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> 
             tag_pose_le=courante.tag_pose_le,
             tag_pose_par=courante.tag_pose_par,
             message=courante.message,
-            escalade_id=courante.escalade_id,
+            # Tant que l'escalade n'est pas écrite, aucune réponse n'est possible (RQ-5).
+            escalade_id=await bd.scalar(
+                select(Escalade.id).where(Escalade.id == courante.escalade_id)
+            ),
             valide_par=courante.valide_par,
             rapport=courante.rapport,  # type: ignore[arg-type]  # validé par Pydantic
             guide=courante.guide,
@@ -158,6 +162,7 @@ async def preparer(
     motif = await _motif(bd, ctx, projet, clotures[0] if clotures else None)
     if motif is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, motif)
+    demande_id = uuid7()
     demarree = await ctx.pilote.demarrer_cloture(
         EntreeCloture(
             projet.id,
@@ -165,9 +170,13 @@ async def preparer(
             projet.depot,
             CATALOGUE_ORGANISATION,
             ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
+            DemandeLivraison(demande_id, admin.acteur),
         )
     )
-    await consigner(bd, ctx, admin, "livraison.preparee", projet_id)
+    # Une livraison déjà ouverte n'a pas lu cette demande : elle garde sa propre ligne.
+    await consigner_accepte(
+        bd, ctx, admin, "livraison.preparee", projet_id, evenement_id=demande_id
+    )
     return ClotureDemarree(demarree=demarree)
 
 

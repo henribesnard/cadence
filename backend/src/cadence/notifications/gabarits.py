@@ -137,6 +137,27 @@ def rendre_jalon(
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
+def rendre_attente(
+    projet: str,
+    attentes: Sequence[str],
+    depuis: str,
+    reprise: str | None,
+    lien: str,
+    secrets: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Rien n'avance et l'attente dure (RP-24) : (sujet, corps)."""
+    corps = _corps(
+        "attente.txt.j2",
+        projet=projet,
+        attentes=list(attentes),
+        depuis=depuis,
+        reprise=reprise,
+        lien=lien,
+    )
+    sujet = _sujet(projet, "Le projet attend", attentes[0], secrets)
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
 def rendre_relance(
     fiche: FicheEscalade,
     rang: int,

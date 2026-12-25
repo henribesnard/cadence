@@ -21,7 +21,8 @@ import type {
   Session,
 } from "./types";
 
-export type Scenario = "nominal" | "extreme" | "revision" | "jalon" | "vide" | ScenarioLivraison;
+export type Scenario =
+  "nominal" | "extreme" | "revision" | "jalon" | "attente" | "vide" | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -707,7 +708,7 @@ function escaladesSansDecision(): Escalade[] {
       options: [
         {
           code: "A",
-          titre: "Relever le budget mensuel à 350 €",
+          titre: "Relever la limite (250,00 € aujourd'hui)",
           consequences: "Le rythme actuel est conservé jusqu'à la fin du mois.",
         },
         {
@@ -724,6 +725,17 @@ function escaladesSansDecision(): Escalade[] {
         },
       ],
       recommandation: "B",
+      limite: {
+        option: "A",
+        libelle: "plafond mensuel du projet",
+        actuelle: 250,
+        consomme: 205.3,
+        minimum: 250,
+        proposee: 380,
+        unite: "EUR",
+        seuil: false,
+        empechement: null,
+      },
       bloque: "Rien pour l'instant ; les lancements s'arrêteront à 100 %.",
       echeance: dans(60 * 48),
       etat: "OUVERTE",
@@ -943,6 +955,7 @@ export const CATEGORIES_NOTIFICATION: CategorieNotification[] = [
   { categorie: "BUDGET", libelle: "Budget", immediat: true },
   { categorie: "SECURITE", libelle: "Sécurité", immediat: true },
   { categorie: "CHOIX_TECHNIQUE", libelle: "Choix technique structurant", immediat: false },
+  { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
   {
     categorie: "LIVRAISON",
     libelle: "Livraison",
@@ -1219,6 +1232,80 @@ function jeuRevision(): JeuDeDonnees {
   };
 }
 
+/** Cas réel RP-23 et RP-24 : les accès de recette sont arrêtés, une session attend. */
+function jeuAttente(): JeuDeDonnees {
+  const base = jeuNominal();
+  const enRecette = base.sessions.find((s) => s.etat === "EN_RECETTE");
+  const raison =
+    "Un modèle ne peut pas vérifier son propre travail : devstral-medium a développé cette session. Limite atteinte : quota « usd_cli » de l'abonnement « claude-abonnement » (décembre). Reprise automatique le 01/01/2027 à 00:00.";
+  return {
+    ...base,
+    projets: base.projets.map((p, i) =>
+      i > 0
+        ? p
+        : {
+            ...p,
+            marche: "EN_COURS",
+            attente: {
+              etape: "SESSIONS",
+              depuis: ilYA(95),
+              raison,
+              sessions: enRecette
+                ? [{ numero: enRecette.numero, nom: enRecette.nom, type_passe: "RECETTE", raison }]
+                : [],
+              reprise: "2026-12-31T23:00:00Z",
+              action: "RELEVER_LIMITE",
+              escalade_id: "es-quota",
+            },
+          },
+    ),
+    passes: base.passes.map((p) =>
+      p.etat === "EN_COURS" ? { ...p, etat: "TERMINEE", fin: ilYA(100) } : p,
+    ),
+    escalades: [
+      {
+        id: "es-quota",
+        projet_id: PROJET_PRINCIPAL.id,
+        session_numero: null,
+        categorie: "BUDGET",
+        titre: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        contexte: [
+          "Consommé : 26,04 $ indicatifs sur 25,00 $ indicatifs.",
+          "Reprise automatique le 01/01/2027 à 00:00.",
+        ],
+        question: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        options: [
+          {
+            code: "A",
+            titre: "Relever la limite (25,00 $ indicatifs aujourd'hui)",
+            consequences: "",
+          },
+          { code: "B", titre: "Attendre la période suivante", consequences: "" },
+          { code: "C", titre: "Mettre le projet en pause", consequences: "" },
+        ],
+        recommandation: "A",
+        limite: {
+          option: "A",
+          libelle: "quota « usd_cli » de l'abonnement « claude-abonnement » (décembre)",
+          actuelle: 25,
+          consomme: 26.04,
+          minimum: 26.04,
+          proposee: 40,
+          unite: "usd_cli",
+          seuil: false,
+          empechement: null,
+        },
+        bloque: "Aucune passe ne démarre sur cet accès.",
+        echeance: null,
+        etat: "OUVERTE",
+        cree_le: ilYA(95),
+        reponse: null,
+        repondu_le: null,
+      },
+    ],
+  };
+}
+
 function jeuVide(): JeuDeDonnees {
   return {
     projets: [
@@ -1303,7 +1390,7 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
             id: "es-livraison",
             projet_id: PROJET_PRINCIPAL.id,
             session_numero: null,
-            categorie: scenario === "echec" ? "CHOIX_TECHNIQUE" : "LIVRAISON",
+            categorie: scenario === "echec" ? "TECHNIQUE" : "LIVRAISON",
             titre:
               scenario === "essais"
                 ? "Livraison 1 (v1.0.0) : validez-vous le produit ?"
@@ -1338,6 +1425,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuRevision();
     case "jalon":
       return jeuJalon();
+    case "attente":
+      return jeuAttente();
     case "vide":
       return jeuVide();
     default:

@@ -12,6 +12,7 @@ import type {
   FiltresJournal,
   Notifications,
   SaisieProjet,
+  ReponseEscalade,
 } from "./types";
 
 export const cles = {
@@ -342,11 +343,8 @@ export type LeveeDeJalon = ReturnType<typeof useLeverJalon>;
 export function useRepondreEscalade() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (variables: { id: string; option: string | null; commentaire: string }) =>
-      api.repondreEscalade(variables.id, {
-        option: variables.option,
-        commentaire: variables.commentaire,
-      }),
+    mutationFn: ({ id, ...reponse }: { id: string } & ReponseEscalade) =>
+      api.repondreEscalade(id, reponse),
     onSuccess: async () => {
       await client.invalidateQueries();
     },

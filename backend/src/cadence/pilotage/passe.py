@@ -38,6 +38,7 @@ activités : `workflow.now()` et les minuteries de Temporal seulement.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 from collections.abc import Awaitable
 from datetime import datetime, timedelta
@@ -94,6 +95,8 @@ RELANCES_MESURE = RetryPolicy(
 """Relances de la mesure tant que la passerelle n'a pas écrit tout son lot de dépenses."""
 
 
+MOTIF_ARCHIVAGE = "arrêtée : le projet a été archivé pendant la passe"
+
 TYPES_A_CI = frozenset({TypePasse.DEVELOPPEMENT, TypePasse.CORRECTION, TypePasse.MISE_A_JOUR})
 """Passes jugées sur la CI de leur branche."""
 
@@ -121,6 +124,12 @@ class PasseWorkflow:
         """Pourquoi l'Orchestrateur rejette la passe que l'agent dit terminée (D-P4-3)."""
         self._poignee: PoigneePasse | None = None
         """Agent lancé (`demarrer_passe`) : il doit être arrêté si la passe est annulée."""
+        self._arret = False
+        """Le projet vient d'être archivé : la passe s'arrête et le dit à son parent (RP-2)."""
+
+    @workflow.signal(name="arreter")
+    def arreter(self) -> None:
+        self._arret = True
 
     def _nouvel_id(self) -> Any:
         self._sequence += 1
@@ -166,6 +175,7 @@ class PasseWorkflow:
                 zones=entree.ordre.zones,
                 recette_finale=entree.recette_finale,
                 fichiers_autorises=entree.fichiers_autorises,
+                projet_id=entree.projet_id,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,
@@ -293,6 +303,11 @@ class PasseWorkflow:
             self._etat = EtatPasse.ECHEC
             arret = ResultatPasse(None, cout_eur=self._depense, motif_echec=motif)
             return IssuePasse(Issue.ECHEC, resultat=arret, motif=motif)
+        if etat is None and self._arret:
+            await self._annuler(poignee)
+            await self._clore(entree, "ANNULEE", None, MOTIF_ARCHIVAGE)
+            self._etat = EtatPasse.ECHEC
+            return IssuePasse(Issue.ECHEC, motif=MOTIF_ARCHIVAGE, arretee=True)
         if etat is None:
             await self._annuler(poignee)
             motif = f"RG-06 : durée maximale dépassée ({reglages.duree_max_passe})"
@@ -435,7 +450,8 @@ class PasseWorkflow:
             await workflow.sleep(min(reglages.intervalle_ci, restant))
 
     async def _suivre(self, poignee: PoigneePasse, entree: EntreePasse) -> EtatPasse | None:
-        """Observe la passe jusqu'à sa fin ; `None` si le délai maximal est dépassé."""
+        """Observe la passe jusqu'à sa fin ; `None` si le délai maximal est dépassé ou si le
+        projet vient d'être archivé."""
         reglages = entree.reglages
         echeance = workflow.now() + reglages.duree_max_passe
         while True:
@@ -454,7 +470,10 @@ class PasseWorkflow:
                 )
             )
             if etat is not EtatPasse.EN_COURS:
+                self._arret = False  # finie d'elle-même : son résultat compte
                 return etat
+            if self._arret:
+                return None
             if entree.plafond_passe_eur is not None:
                 # Avec une clé, la dépense est celle que compte la passerelle LLM.
                 depense: Decimal | None = await self._abriter(
@@ -472,7 +491,10 @@ class PasseWorkflow:
             restant = echeance - workflow.now()
             if restant <= timedelta(0):
                 return None
-            await workflow.sleep(min(reglages.intervalle_suivi, restant))
+            with contextlib.suppress(TimeoutError):
+                await workflow.wait_condition(
+                    lambda: self._arret, timeout=min(reglages.intervalle_suivi, restant)
+                )
 
     @staticmethod
     def _motif_plafond(depense: Decimal, entree: EntreePasse) -> str:
