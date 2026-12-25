@@ -61,6 +61,7 @@ from cadence.pilotage.activites_archivage import ActivitesArchivage, retenir_les
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_cloture import ActivitesCloture
 from cadence.pilotage.activites_controles import ActivitesControles, ParametresControles
+from cadence.pilotage.activites_dialogue import ActivitesDialogue
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_essai import ActivitesEssai
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
@@ -89,6 +90,7 @@ from cadence.pilotage.protection import (
     VerificationApps,
     verification_des_apps,
 )
+from cadence.pilotage.purge_dialogue import PurgeDialogueWorkflow, planifier_purge
 from cadence.pilotage.session import SessionWorkflow
 
 WORKFLOWS: Sequence[type] = (
@@ -106,6 +108,7 @@ WORKFLOWS: Sequence[type] = (
     ProtectionWorkflow,
     AccesDepotWorkflow,
     ArchivageWorkflow,
+    PurgeDialogueWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -179,6 +182,7 @@ def activites_du_pilotage(
             fabrique,
         ).toutes(),
         *ActivitesEssai(fabrique, adaptateurs).toutes(),
+        *ActivitesDialogue(fabrique).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
@@ -384,8 +388,36 @@ def adaptateurs_du_worker(
     return adaptateurs
 
 
+def exiger_le_sel(configuration: Configuration) -> None:
+    """Sans le sel, aucune passe n'aurait de clé virtuelle : refus au démarrage, pas en route."""
+    if configuration.passerelle_active and configuration.passerelle_sel_cles is None:
+        raise ConfigurationInvalide(
+            "configuration invalide : le worker a besoin de CADENCE_PASSERELLE_SEL_CLES avec "
+            "CADENCE_PASSERELLE_URL et CADENCE_PASSERELLE_CLE_MAITRE (toutes ou aucune)"
+        )
+
+
+def passerelle_du_worker(
+    configuration: Configuration,
+    fabrique: async_sessionmaker[AsyncSession],
+    grille: GrilleTarifaire,
+) -> ActivitesPasserelle:
+    """Clés virtuelles des passes, si la passerelle est configurée (session 17)."""
+    url, cle, sel = (
+        configuration.passerelle_url,
+        configuration.passerelle_cle_maitre,
+        configuration.passerelle_sel_cles,
+    )
+    if url is None or cle is None or sel is None:
+        return ActivitesPasserelle(fabrique, grille)
+    return ActivitesPasserelle(
+        fabrique, grille, ClientPasserelle(url, cle.get_secret_value()), sel.get_secret_value()
+    )
+
+
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
+    exiger_le_sel(configuration)
     grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
     moteur = creer_moteur(configuration)
@@ -409,21 +441,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
             ),
         )
     notifieur = NotifieurSmtp(configuration)
-    passerelle = ActivitesPasserelle(fabrique, grille)
-    if configuration.passerelle_active:
-        passerelle = ActivitesPasserelle(
-            fabrique,
-            grille,
-            ClientPasserelle(
-                configuration.passerelle_url or "",
-                configuration.passerelle_cle_maitre.get_secret_value()
-                if configuration.passerelle_cle_maitre
-                else "",
-            ),
-            configuration.passerelle_sel_cles.get_secret_value()
-            if configuration.passerelle_sel_cles
-            else None,
-        )
+    passerelle = passerelle_du_worker(configuration, fabrique, grille)
     adaptateurs = adaptateurs_du_worker(configuration, depot)
     activites = activites_du_pilotage(
         fabrique,
@@ -441,6 +459,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     try:
+        await planifier_purge(client, configuration.temporal_task_queue)
         async with worker:
             print(
                 f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",

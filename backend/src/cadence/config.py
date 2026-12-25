@@ -339,7 +339,8 @@ class Configuration(BaseSettings):
     ] = False
 
     # --- Passerelle LLM (session 17, docs/adr/0015-passerelle-llm.md) --------------------
-    # Toutes trois ou aucune : sans passerelle, aucune passe n'a de clé virtuelle.
+    # Toutes ou aucune ; le sel ne sert qu'au worker. Sans passerelle, aucune passe n'a de clé
+    # virtuelle.
     passerelle_url: Annotated[
         str | None, Field(description="Adresse de l'API de la passerelle LiteLLM.")
     ] = None
@@ -410,6 +411,7 @@ class Configuration(BaseSettings):
             self.moteur_neutre_image is not None
             and self.moteur_neutre_url_passerelle is not None
             and self.passerelle_active
+            and self.passerelle_sel_cles is not None
             and self.github_agents_actif
         )
 
@@ -424,12 +426,8 @@ class Configuration(BaseSettings):
 
     @property
     def passerelle_active(self) -> bool:
-        """Vrai si la passerelle LLM est entièrement configurée."""
-        return None not in (
-            self.passerelle_url,
-            self.passerelle_cle_maitre,
-            self.passerelle_sel_cles,
-        )
+        """Vrai si la passerelle LLM peut être appelée. Le worker exige en plus le sel."""
+        return None not in (self.passerelle_url, self.passerelle_cle_maitre)
 
     @model_validator(mode="after")
     def _verifier_agent_simule(self) -> "Configuration":
@@ -446,10 +444,11 @@ class Configuration(BaseSettings):
             v is not None
             for v in (self.passerelle_url, self.passerelle_cle_maitre, self.passerelle_sel_cles)
         ]
-        if any(renseignees) and not all(renseignees):
+        # Le sel ne sert qu'au worker, qui l'exige à son démarrage ; l'API s'en passe.
+        if any(renseignees) and not all(renseignees[:2]):
             raise ValueError(
-                "passerelle LLM : CADENCE_PASSERELLE_URL, CADENCE_PASSERELLE_CLE_MAITRE et "
-                "CADENCE_PASSERELLE_SEL_CLES vont ensemble (toutes ou aucune)"
+                "passerelle LLM : CADENCE_PASSERELLE_URL et CADENCE_PASSERELLE_CLE_MAITRE vont "
+                "ensemble (toutes ou aucune), avec CADENCE_PASSERELLE_SEL_CLES pour le worker"
             )
         return self
 

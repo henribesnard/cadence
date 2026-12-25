@@ -47,6 +47,8 @@ from cadence.pilotage.activites_budget import (
 )
 from cadence.pilotage.limites import LimiteEnBase, limite_de_l_escalade, relever
 
+SUITE_REPREND = "La limite est relevée : le travail en attente reprend seul."
+
 
 async def limites_du_projet(
     ctx: Contexte, projet_id: uuid.UUID, maintenant: datetime
@@ -119,6 +121,25 @@ def _refus(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
+async def controler_relevement(
+    ctx: Contexte,
+    projet_id: uuid.UUID,
+    trouvee: LimiteEnBase,
+    montant: Decimal,
+    vue: Decimal | None,
+) -> Relevement:
+    """Contrôle la nouvelle valeur, puis l'essaie à blanc ; refuse (409) en disant pourquoi.
+    Partagé par la réponse à une escalade et par l'assistant (session 33)."""
+    try:
+        controler_montant(trouvee.limite, montant, vue)
+        relevement = trouvee.relevement(montant)
+        async with ctx.fabrique() as essai:  # à blanc : jamais validé
+            await relever(essai, ctx.organisation_id, projet_id, relevement, datetime.now(UTC))
+    except (RelevementRefuse, BudgetInvalide) as refus:
+        raise _refus(str(refus)) from None
+    return relevement
+
+
 async def relevement_demande(
     bd: AsyncSession,
     ctx: Contexte,
@@ -144,16 +165,9 @@ async def relevement_demande(
     trouvee = (await limites_des_escalades(bd, ctx, [escalade])).get(escalade.id)
     if trouvee is None:
         raise _refus(MESSAGE_LIMITE_RETIREE)
-    try:
-        controler_montant(trouvee.limite, corps.nouvelle_limite, corps.limite_vue)
-        relevement = trouvee.relevement(corps.nouvelle_limite)
-        async with ctx.fabrique() as essai:  # à blanc : jamais validé
-            await relever(
-                essai, ctx.organisation_id, escalade.projet_id, relevement, datetime.now(UTC)
-            )
-    except (RelevementRefuse, BudgetInvalide) as refus:
-        raise _refus(str(refus)) from None
-    return relevement
+    return await controler_relevement(
+        ctx, escalade.projet_id, trouvee, corps.nouvelle_limite, corps.limite_vue
+    )
 
 
 async def suite_du_relevement(
@@ -195,4 +209,4 @@ async def suite_du_relevement(
     )
     if projet is not None and (projet.pause or projet.arret_urgence):
         return "La limite est relevée. Le projet reste en pause : reprenez-le quand vous voulez."
-    return "La limite est relevée : le travail en attente reprend seul."
+    return SUITE_REPREND

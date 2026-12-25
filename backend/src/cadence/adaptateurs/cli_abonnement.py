@@ -61,6 +61,7 @@ from cadence.bac_a_sable.runner import (
     Runner,
     SecretInjecte,
 )
+from cadence.domaine.budgets import UNITE_DOLLARS_CLI
 from cadence.domaine.etats.modele import TypePasse
 
 DEBUT_AGENT = "cadence:debut-agent"
@@ -71,7 +72,7 @@ EXPORT = "cadence:export"
 """Fichier d'export de la CLI (JSON, Vibe : `export.json`), en base64 sur une ligne."""
 MARQUEURS = (DEBUT_AGENT, FIN_AGENT, SORTIE, EXPORT)
 
-UNITE_COUT_CLI = "usd_cli"
+UNITE_COUT_CLI = UNITE_DOLLARS_CLI
 """Unité de la consommation rapportée : coût indicatif en dollars que la CLI calcule
 elle-même (`cost_usd` de Vibe, `total_cost_usd` de Claude Code). L'abonnement n'est pas
 facturé à l'usage ; c'est la seule mesure que les deux CLI rendent (quota déclaré par le

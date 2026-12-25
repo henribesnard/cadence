@@ -89,7 +89,7 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
-3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révision 0014, archivage : deux colonnes facultatives). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle. Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révision 0015, dialogue : trois tables, une colonne et un rôle PostgreSQL ; le compte utilisé doit pouvoir créer un rôle, ce qui est le cas de celui du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
 4. **Relancer** ensemble l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
 5. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
@@ -125,6 +125,8 @@ Constaté pendant S-31 : dans le navigateur intégré de VS Code, le suivi en di
 | Nom de version | Celui qu'annonce le produit ; un écart est signalé avant de poser le tag |
 | Jalon humain attendu | Un seul courriel (ou le canal choisi pour « Jalon humain »), sans relance ; carte dans « Ce qui vous attend » jusqu'à ce qu'il soit levé. La session part alors seule. Si Temporal est arrêté à ce moment-là, l'écran le dit : le jalon est levé, et le projet repart au plus tard cinq minutes après le retour de Temporal, sans rien refaire |
 | Limite atteinte | L'escalade montre l'actuelle et la nouvelle limite, préremplie : confirmer, le projet reprend seul. La Vue d'ensemble nomme la session retenue, la raison, l'heure de reprise et l'action. Un seul courriel si l'attente dure |
+| Bulle « Demander à Cadence » | « Pourquoi c'est arrêté ? » répond même quand tous les accès sont arrêtés. Une question libre demande une clé d'API utilisable ; sinon, l'écran dit pourquoi |
+| Limite relevée depuis la bulle | « C'est enregistré », puis « La session … a repris à … » quand une session arrêtée par cette limite est vraiment repartie sur cet accès. Si la limite n'arrêtait rien, aucune reprise n'est évoquée. Au Journal : « Préparé par l'assistant » |
 | Projet créé par erreur | Réglages → « Archivage ». Il se retrouve et se restaure depuis « Projets archivés » ; rien n'est supprimé |
 | Worker arrêté pendant une réponse | En dix secondes environ : « transmise, mais non confirmée ». Relancer le worker ; ne répondre de nouveau que si la question est encore posée |
 | Temporal arrêté pendant une action | Pause, reprise, arrêt d'urgence, réglages, jalon, abandon et reprise d'une session : l'écran dit que la demande est enregistrée. Relancer Temporal suffit : elle s'applique dans les cinq minutes, et rien ne part avant qu'un arrêt demandé soit relu. Réponse à une question, plan ou livraison : l'écran dit que rien n'est pris en compte ; recommencer après le retour. Plan approuvé sans que le projet ait démarré : « Démarrer le projet », sur l'écran du plan |
@@ -309,7 +311,31 @@ uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM r
 
 - `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
 - Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
-- Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées.
+- Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées. Il refuse de démarrer si seul le sel manque.
+
+## Dialogue avec Cadence (session 33)
+
+Choix et limites : [`adr/0027-dialogue-avec-cadence.md`](adr/0027-dialogue-avec-cadence.md).
+
+**Questions fréquentes** : rien à configurer. **Questions libres**, il faut :
+
+- la passerelle démarrée et `CADENCE_PASSERELLE_URL` et `_CLE_MAITRE` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker (le sel, `_SEL_CLES`, reste au worker) ;
+- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi ;
+- cet accès dans la configuration de la passerelle (`cadence-passerelle configurer`) et sous sa limite.
+
+Le plafond se règle dans Réglages → « Assistant ». La purge des échanges de plus de 30 jours est une planification Temporal (`cadence-purge-dialogue`), créée au démarrage du worker.
+
+```bash
+cd backend
+uv run pytest --no-cov tests/integration/api/test_assistant.py           # garanties du code, modèle simulé
+uv run pytest --no-cov tests/integration/pilotage/test_assistant_reprise.py  # vraie reprise dans Temporal
+uv run pytest --no-cov tests/integration/pilotage/test_passerelle_litellm.py # vrai LiteLLM, modèle simulé (Docker)
+cd ../web
+pnpm exec playwright test e2e/dialogue.spec.ts                           # tous les états, données fictives
+pnpm exec playwright test -c playwright.api.config.ts 9b-dialogue        # vraie API, modèle simulé
+```
+
+États fictifs à parcourir : `/catalogue`, « Dialogue avec Cadence ».
 
 ## Catalogue et sélection des modèles (session 21)
 

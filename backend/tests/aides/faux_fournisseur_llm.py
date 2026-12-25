@@ -10,6 +10,9 @@ Il garde chaque requête reçue (modèle, jetons, en-tête `Authorization`) et l
 `GET /requetes` : les tests vérifient ainsi que la passerelle appelle le fournisseur avec la
 clé du fournisseur, jamais avec la clé virtuelle de la passe.
 
+Avec `stream`, il rend la même réponse au fil de l'eau (SSE), usage compris ; avec `tools`, il
+appelle le premier outil, arguments coupés en deux morceaux (dialogue, session 33).
+
 Bibliothèque standard seulement (`http.server`) : il tourne tel quel dans le conteneur de
 l'image LiteLLM (`python faux_fournisseur_llm.py [port]`), sans installation ni réseau.
 C'est un double de test, pas un composant du service.
@@ -71,6 +74,49 @@ def completion(corps: dict[str, Any], numero: int) -> dict[str, Any]:
     }
 
 
+ARGUMENTS_OUTIL = '{"question": "AVANCEMENT"}'
+
+
+def morceaux(corps: dict[str, Any], numero: int) -> list[dict[str, Any]]:
+    """La réponse de `completion`, en `chat.completion.chunk` au format OpenAI."""
+    entiere = completion(corps, numero)
+    tete = {k: entiere[k] for k in ("id", "created", "model")}
+    tete["object"] = "chat.completion.chunk"
+    outils = corps.get("tools") or []
+    deltas: list[dict[str, Any]]
+    if outils:
+        nom = outils[0]["function"]["name"]
+        milieu = len(ARGUMENTS_OUTIL) // 2
+        deltas = [
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": f"appel-{numero}",
+                        "type": "function",
+                        "function": {"name": nom, "arguments": ARGUMENTS_OUTIL[:milieu]},
+                    }
+                ],
+            },
+            {
+                "tool_calls": [
+                    {"index": 0, "function": {"arguments": ARGUMENTS_OUTIL[milieu:]}},
+                ]
+            },
+        ]
+    else:
+        mots = entiere["choices"][0]["message"]["content"].split()
+        deltas = [{"content": f"{mot} "} for mot in mots]
+    rendus = [
+        {**tete, "choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in deltas
+    ]
+    fin = "tool_calls" if outils else "stop"
+    rendus.append({**tete, "choices": [{"index": 0, "delta": {}, "finish_reason": fin}]})
+    rendus.append({**tete, "choices": [], "usage": entiere["usage"]})
+    return rendus
+
+
 class Gestionnaire(BaseHTTPRequestHandler):
     recues: ClassVar[list[dict[str, Any]]] = []
 
@@ -81,6 +127,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(donnees)))
         self.end_headers()
         self.wfile.write(donnees)
+
+    def _diffuser(self, rendus: list[dict[str, Any]]) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()  # HTTP/1.0 : la fin de la connexion termine la réponse
+        for rendu in rendus:
+            self.wfile.write(f"data: {json.dumps(rendu)}\n\n".encode())
+            self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
 
     def do_GET(self) -> None:
         if self.path == "/requetes":
@@ -105,6 +160,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 "authorization": self.headers.get("Authorization", ""),
             }
         )
+        if corps.get("stream"):
+            self._diffuser(morceaux(corps, len(self.recues)))
+            return
         self._repondre(200, reponse)
 
     def log_message(self, format: str, *args: Any) -> None:

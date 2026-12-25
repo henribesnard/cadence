@@ -158,8 +158,8 @@ async def test_cas_reel_les_deux_limites_se_relevent_depuis_l_escalade(
     ]
     [claude] = [e for e in lues if e.etat == "REPONDUE" and "claude" in e.question]
     assert claude.reponse == (
-        "Option A : Relever la limite (25,00\u00a0usd_cli aujourd'hui) — nouvelle limite : "
-        "40,00\u00a0usd_cli (au lieu de 25,00\u00a0usd_cli)"
+        "Option A : Relever la limite (25,00\u00a0$ aujourd'hui) — nouvelle limite : "
+        "40,00\u00a0$ (au lieu de 25,00\u00a0$)"
     )
     async with fabrique() as bd:
         assert await bd.scalar(select(Decision).where(Decision.escalade_id == claude.id))

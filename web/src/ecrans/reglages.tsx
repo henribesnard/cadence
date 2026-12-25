@@ -45,6 +45,7 @@ import { messageDErreur } from "@/donnees/erreurs";
 import {
   useActionReglages,
   useAgents,
+  useConversation,
   useEnregistrerNotifications,
   useNotifications,
   useProjet,
@@ -69,12 +70,15 @@ import {
   lireMontant,
 } from "@/lib/reglages";
 import { erreurCourriel } from "@/lib/courriel";
+import { formaterEuros } from "@/lib/format";
 import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 
 const ETATS_TERMINES = new Set(["FUSIONNEE", "ABANDONNEE"]);
 const AUTOMATIQUE = "automatique";
+/** Même borne que l'API (`PlafondAssistant`). */
+const PLAFOND_ASSISTANT_MAX = 100;
 
 const texteMontant = (m: number | null) => (m === null ? "" : String(m));
 
@@ -309,6 +313,73 @@ function NiveauInferieurProjet({ projet }: { projet: Projet }) {
         )}
       >
         {retour?.texte}
+      </p>
+    </div>
+  );
+}
+
+/** Plafond mensuel des questions libres (session 33) ; commun à tous les projets. */
+function PlafondAssistant({ archive }: { archive: boolean }) {
+  const { data } = useConversation();
+  const [saisie, setSaisie] = useState<string | null>(null);
+  const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
+  const reglage = useActionReglages((projetId, plafond: number) =>
+    api.reglerPlafondAssistant(projetId, plafond),
+  );
+  if (!data) return <p className="text-sm text-muted-foreground">Lecture du plafond…</p>;
+  const actuel = Number(data.plafond_eur);
+  const valeur = saisie ?? String(actuel).replace(".", ",");
+  const montant = lireMontant(valeur);
+  const valide = montant !== null && montant >= 0 && montant <= PLAFOND_ASSISTANT_MAX;
+
+  const enregistrer = async () => {
+    setRetour(null);
+    if (!valide) {
+      setRetour({
+        ton: "erreur",
+        texte: `Indiquez un montant entre 0 et ${String(PLAFOND_ASSISTANT_MAX)} €.`,
+      });
+      return;
+    }
+    try {
+      await reglage.mutateAsync(montant);
+      setSaisie(null);
+      setRetour({ ton: "succes", texte: "Plafond enregistré." });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+
+  return (
+    <div className="max-w-sm space-y-3">
+      <ChampEuros
+        libelle="Plafond mensuel de l'assistant"
+        valeur={valeur}
+        onChange={setSaisie}
+        aide={`${formaterEuros(Number(data.depense_eur))} dépensés ce mois-ci. Commun à tous vos projets ; 0 désactive les questions libres.`}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        disabled={reglage.isPending || archive}
+        onClick={() => void enregistrer()}
+      >
+        {reglage.isPending ? "Enregistrement…" : "Enregistrer le plafond"}
+      </Button>
+      <p
+        aria-live="polite"
+        className={cn(
+          "text-sm",
+          retour?.ton === "erreur"
+            ? "font-medium text-etat-critique-texte"
+            : "text-etat-succes-texte",
+        )}
+      >
+        {retour?.texte}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Vos échanges sont gardés {data.conservation_jours} jours et s'effacent depuis la bulle. Les
+        actions confirmées restent au Journal.
       </p>
     </div>
   );
@@ -705,6 +776,14 @@ function FormulaireReglages({
           description="Clés d'API et abonnements, chacun avec ses limites. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
         >
           <ListeAcces acces={reglages.acces} />
+        </Bloc>
+
+        <Bloc
+          id="assistant"
+          titre="Assistant"
+          description="La bulle « Demander à Cadence ». Les questions fréquentes ne coûtent rien ; les questions libres passent par une clé d'API du projet et comptent aussi dans la limite de cette clé."
+        >
+          <PlafondAssistant archive={Boolean(projet.archive_le)} />
         </Bloc>
 
         <Bloc

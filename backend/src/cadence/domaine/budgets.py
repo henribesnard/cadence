@@ -34,6 +34,8 @@ SEUILS_DEFAUT: tuple[Decimal, ...] = (Decimal(80), Decimal(100))
 """`spec` § 4.4 : seuils d'alerte par défaut, en pourcentage du plafond."""
 EUR = "EUR"
 """Unité des enveloppes en euros ; les quotas d'abonnement ont leur propre unité."""
+UNITE_DOLLARS_CLI = "usd_cli"
+"""Dollars indicatifs rapportés par une CLI officielle ; affichés « $ »."""
 POURCENT = "%"
 """Unité des enveloppes d'un forfait suivi en pourcentage (session 30)."""
 
@@ -468,6 +470,11 @@ class Enveloppe:
         return "/".join(parties)
 
     @property
+    def cle_sans_periode(self) -> str:
+        """Identifiant de la limite elle-même : le même le mois suivant."""
+        return self.cle.removesuffix(self.periode)
+
+    @property
     def taux(self) -> Decimal:
         """Consommation en pourcentage du plafond ; un plafond nul est atteint d'emblée."""
         if self.limite <= 0:
@@ -504,10 +511,8 @@ class Enveloppe:
             case Perimetre.QUOTA if self.unite == EUR:
                 return f"plafond de l'accès « {self.acces} » ({_duree(self)}{modele})"
             case Perimetre.QUOTA:
-                return (
-                    f"quota « {self.unite} » de l'abonnement « {self.acces} » "
-                    f"({_duree(self)}{modele})"
-                )
+                unite = "en dollars" if self.unite == UNITE_DOLLARS_CLI else f"« {self.unite} »"
+                return f"quota {unite} de l'abonnement « {self.acces} » ({_duree(self)}{modele})"
             case Perimetre.QUOTA_EPUISE:
                 return (
                     f"quota de l'abonnement « {self.acces} » (épuisé, signalé par sa CLI{modele})"
@@ -1006,12 +1011,13 @@ def enveloppe_bloquante(
     d'arrêt est atteint ou, pour une enveloppe en euros, quand le coût engagé plus le coût
     estimé de la passe le dépasserait (RG-07). Les autres accès ne sont pas concernés.
     """
-    return next(iter(_bloquantes(liste, acces, cout_estime_eur, modele)), None)
+    return next(iter(enveloppes_bloquantes(liste, acces, cout_estime_eur, modele)), None)
 
 
-def _bloquantes(
+def enveloppes_bloquantes(
     liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal, modele: str | None
 ) -> list[Enveloppe]:
+    """Toutes les enveloppes qui interdisent de lancer la passe (`enveloppe_bloquante`)."""
     return [
         e
         for e in liste
@@ -1046,7 +1052,7 @@ def blocage(
     liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal, modele: str | None
 ) -> Blocage | None:
     """Toutes les limites atteintes doivent se libérer : la plus tardive donne la reprise."""
-    bloquantes = _bloquantes(liste, acces, cout_estime_eur, modele)
+    bloquantes = enveloppes_bloquantes(liste, acces, cout_estime_eur, modele)
     if not bloquantes:
         return None
 
@@ -1310,11 +1316,14 @@ def nombre_fr(valeur: Decimal, decimales: int) -> str:
     return f"{signe}{texte},{fraction}" if fraction else f"{signe}{texte}"
 
 
+SYMBOLES = {EUR: "€", UNITE_DOLLARS_CLI: "$"}
+
+
 def montant_fr(valeur: Decimal, unite: str = EUR) -> str:
     """« 1 234,50 € », ou « 3,00 requetes » pour un quota."""
     if unite == POURCENT:
         return pourcentage_fr(valeur)
-    return f"{nombre_fr(valeur, 2)}{ESPACE_INSECABLE}{'€' if unite == EUR else unite}"
+    return f"{nombre_fr(valeur, 2)}{ESPACE_INSECABLE}{SYMBOLES.get(unite, unite)}"
 
 
 def pourcentage_fr(valeur: Decimal) -> str:

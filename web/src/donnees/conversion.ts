@@ -517,6 +517,12 @@ export function resumerEvenement(
   donnees: Record<string, unknown>,
   session: string | null,
 ): string {
+  const resume = resumer(type, donnees, session);
+  // Qui a demandé (l'acteur de la ligne) et qui a préparé (session 33).
+  return donnees.prepare_par === "assistant" ? `${resume} Préparé par l'assistant.` : resume;
+}
+
+function resumer(type: string, donnees: Record<string, unknown>, session: string | null): string {
   const dans = session ? ` (session ${session})` : "";
   const sur = session ? `Session ${session} : ` : "";
   // Une action humaine (`humain.x`) se raconte comme l'événement `x` du pilotage.
@@ -668,7 +674,11 @@ export function resumerEvenement(
     case "projet.demarrage":
       return "Démarrage du projet accepté.";
     case "limite.relevee":
-      return `Limite relevée depuis l'escalade${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
+      return `Limite relevée${type.startsWith("humain.") ? "" : " depuis l'escalade"}${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
+    case "agent.modifie":
+      return `Modèle ${texte(donnees.modele)} ${donnees.exclu === true ? "exclu" : "réintégré"}.`;
+    case "assistant.plafond":
+      return `Plafond de l'assistant : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, "EUR")} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, "EUR")} par mois.`;
     case "limite.non_relevee":
       return `Limite non relevée : ${phrase([texte(donnees.motif)])}`;
     case "projet.pause":

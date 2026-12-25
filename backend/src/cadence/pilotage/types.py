@@ -925,6 +925,10 @@ class AttenteAcces:
     reprise: datetime | None = None
     porteur: bool = False
     """Rien ne se libère seul : le porteur doit relever une limite."""
+    limites: tuple[str, ...] = field(default=(), compare=False)
+    """Toutes les limites qui retiennent les modèles possibles (`Enveloppe.cle_sans_periode`),
+    pour dire ce qu'un relèvement libère (session 33). Vide dans les historiques antérieurs ;
+    hors comparaison : une limite de plus n'est pas une nouvelle attente."""
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,7 @@
  * noms sont inventés. Trois scénarios servent à l'examen et aux essais négatifs :
  * `nominal`, `extreme` (200 sessions, titres très longs, budget dépassé) et `vide`.
  */
+import { etatDialogue } from "./dialogue-fictif";
 import { dans, ilYA } from "./horloge";
 import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
@@ -22,7 +23,7 @@ import type {
 } from "./types";
 
 export type Scenario =
-  "nominal" | "extreme" | "revision" | "jalon" | "attente" | "vide" | ScenarioLivraison;
+  "nominal" | "extreme" | "revision" | "jalon" | "attente" | "acces" | "vide" | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -1180,6 +1181,122 @@ function jeuJalon(): JeuDeDonnees {
   };
 }
 
+/**
+ * Exemples du dialogue (session 33) : tout attend la session 11, dont les deux accès sont
+ * arrêtés. L'action confirmée double la limite de Claude et la session repart.
+ */
+function jeuAcces(): JeuDeDonnees {
+  const jeu = jeuNominal();
+  const reprise = etatDialogue() === "action-faite";
+  const RESTANTES = ["11", "14", "19", "20"];
+  const quantite = (
+    unite: string,
+    limite: number,
+    fenetre: LimiteAcces["fenetre"],
+  ): LimiteAcces => ({
+    mode: "QUANTITE",
+    unite,
+    limite,
+    fenetre,
+    nb: 1,
+    arret: 100,
+    ancre: "2026-12-10T09:00",
+    modele: null,
+    etalon: null,
+  });
+  const acces = (nom: string, fournisseur: string, modele: string) => ({
+    id: `ac-${nom}`,
+    nom,
+    fournisseur,
+    type: "ABONNEMENT" as const,
+    modeles: [modele],
+    plafond_mensuel_eur: null,
+    arret_pct: 100,
+    cle_enregistree: true,
+    verification: "VALIDE" as const,
+    verification_detail: null,
+    verifie_le: ilYA(60 * 24 * 3),
+  });
+  const evenement = (id: string, min: number, resume: string, acteur: string): Evenement => ({
+    id,
+    horodatage: ilYA(min),
+    type: "ACCES_ARRETE",
+    acteur,
+    session_numero: null,
+    resume,
+    cout_eur: null,
+  });
+  return {
+    ...jeu,
+    projets: [
+      {
+        ...PROJET_PRINCIPAL,
+        budget_total_eur: 60,
+        budget_mensuel_eur: 15,
+        cout_engage_eur: 7.4,
+        cout_mois_eur: 3.1,
+      },
+      PROJET_SECONDAIRE,
+    ],
+    sessions: jeu.sessions.map((s) => {
+      if (s.numero === "11")
+        return { ...s, etat: reprise ? "EN_DEVELOPPEMENT" : "PRETE", pr_numero: null };
+      if (s.numero === "19") return { ...s, dependances: ["11", ...s.dependances] };
+      return RESTANTES.includes(s.numero) ? s : { ...s, etat: "FUSIONNEE" };
+    }),
+    passes: [
+      ...jeu.passes.filter((p) => p.etat !== "EN_COURS"),
+      ...(reprise
+        ? [{ ...passe("11", 1, "DEVELOPPEMENT", "ag-claude-code", 1, null, 0), cout_eur: null }]
+        : []),
+    ],
+    escalades: [],
+    evenements: [
+      ...(reprise
+        ? [
+            evenement(
+              "ev-dialogue",
+              0,
+              "Limite de `claude-abonnement` relevée de 25 $ à 50 $ par semaine. Demandée par vous, préparée par l'assistant.",
+              "Porteur de projet",
+            ),
+          ]
+        : []),
+      evenement(
+        "ev-claude",
+        174,
+        "Accès `claude-abonnement` arrêté : limite de la semaine atteinte.",
+        "Orchestrateur",
+      ),
+      evenement(
+        "ev-vibe",
+        60 * 20,
+        "Accès `mistral-vibe` arrêté : limite du mois atteinte.",
+        "Orchestrateur",
+      ),
+    ],
+    reglages: {
+      ...jeu.reglages,
+      acces: [
+        {
+          ...acces("claude-abonnement", "anthropic", "claude-sonnet"),
+          limites: [quantite("usd_cli", reprise ? 50 : 25, "SEMAINE")],
+        },
+        {
+          ...acces("mistral-vibe", "mistral", "devstral-vibe"),
+          limites: [quantite("jetons", 30_000_000, "MOIS")],
+        },
+        {
+          ...acces("mistral-studio", "mistral", "mistral-small"),
+          type: "CLE_API",
+          plafond_mensuel_eur: etatDialogue() === "sans-acces" ? 3 : 15,
+          limites: [],
+        },
+      ],
+    },
+  };
+}
+
 function jeuRevision(): JeuDeDonnees {
   const base = jeuNominal();
   return {
@@ -1237,7 +1354,7 @@ function jeuAttente(): JeuDeDonnees {
   const base = jeuNominal();
   const enRecette = base.sessions.find((s) => s.etat === "EN_RECETTE");
   const raison =
-    "Un modèle ne peut pas vérifier son propre travail : devstral-medium a développé cette session. Limite atteinte : quota « usd_cli » de l'abonnement « claude-abonnement » (décembre). Reprise automatique le 01/01/2027 à 00:00.";
+    "Un modèle ne peut pas vérifier son propre travail : devstral-medium a développé cette session. Limite atteinte : quota en dollars de l'abonnement « claude-abonnement » (décembre). Reprise automatique le 01/01/2027 à 00:00.";
   return {
     ...base,
     projets: base.projets.map((p, i) =>
@@ -1268,12 +1385,12 @@ function jeuAttente(): JeuDeDonnees {
         projet_id: PROJET_PRINCIPAL.id,
         session_numero: null,
         categorie: "BUDGET",
-        titre: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        titre: "100 % du quota en dollars de l'abonnement « claude-abonnement » : que faire ?",
         contexte: [
           "Consommé : 26,04 $ indicatifs sur 25,00 $ indicatifs.",
           "Reprise automatique le 01/01/2027 à 00:00.",
         ],
-        question: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        question: "100 % du quota en dollars de l'abonnement « claude-abonnement » : que faire ?",
         options: [
           {
             code: "A",
@@ -1286,7 +1403,7 @@ function jeuAttente(): JeuDeDonnees {
         recommandation: "A",
         limite: {
           option: "A",
-          libelle: "quota « usd_cli » de l'abonnement « claude-abonnement » (décembre)",
+          libelle: "quota en dollars de l'abonnement « claude-abonnement » (décembre)",
           actuelle: 25,
           consomme: 26.04,
           minimum: 26.04,
@@ -1425,6 +1542,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuRevision();
     case "jalon":
       return jeuJalon();
+    case "acces":
+      return jeuAcces();
     case "attente":
       return jeuAttente();
     case "vide":

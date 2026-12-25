@@ -41,6 +41,7 @@ from cadence.api.pilote import (
 )
 from cadence.api.routes import (
     administration,
+    assistant,
     authentification,
     cloture,
     consommation,
@@ -60,6 +61,8 @@ from cadence.config import (
 )
 from cadence.observabilite.journaux import configurer_journaux, correler
 from cadence.observabilite.traces import configurer_traces
+from cadence.passerelle.client import ClientPasserelle, Passerelle
+from cadence.passerelle.inference import ClientInference, Inference
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.coffre import Coffre
 from cadence.pilotage.mises_a_jour import SansConfirmation
@@ -108,6 +111,8 @@ def creer_application(
     fabrique: async_sessionmaker[AsyncSession],
     identite: FournisseurIdentite | None = None,
     verificateur: VerificateurAcces | None = None,
+    passerelle: Passerelle | None = None,
+    inference: Inference | None = None,
 ) -> FastAPI:
     """Assemble l'application ; lève `ConfigurationInvalide` s'il manque une variable."""
     configuration.exiger_api()
@@ -123,6 +128,13 @@ def creer_application(
             configuration.github_oauth_url,
             configuration.github_api_url,
         )
+    if configuration.passerelle_active and passerelle is None:
+        assert configuration.passerelle_url is not None  # noqa: S101 (vérifié par la configuration)
+        assert configuration.passerelle_cle_maitre is not None  # noqa: S101
+        passerelle = ClientPasserelle(
+            configuration.passerelle_url, configuration.passerelle_cle_maitre.get_secret_value()
+        )
+        inference = inference or ClientInference(configuration.passerelle_url)
     application = FastAPI(
         title=TITRE,
         version=VERSION,
@@ -143,6 +155,8 @@ def creer_application(
             else None
         ),
         verificateur=verificateur or VerificateurHttp(),
+        passerelle=passerelle,
+        inference=inference,
     )
 
     @application.exception_handler(RequestValidationError)
@@ -200,7 +214,7 @@ def creer_application(
         return reponse
 
     # Routes qui modifient un projet : refusées s'il est archivé (RP-2).
-    DU_PROJET = (projets, cloture, reglages, sessions, escalades)
+    DU_PROJET = (projets, cloture, reglages, sessions, escalades, assistant)
     for module in (
         systeme,
         authentification,
@@ -210,6 +224,7 @@ def creer_application(
         consommation,
         sessions,
         escalades,
+        assistant,
         journal,
         administration,
     ):
