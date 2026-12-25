@@ -17,6 +17,9 @@ for (const [theme, colorScheme] of [
       });
       const page = await contexte.newPage();
       const capturer = async (nom: string) => {
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+        });
         await page.waitForTimeout(350); // animations d'entrée
         expect(await analyserAccessibilite(page)).toEqual([]);
         expect(

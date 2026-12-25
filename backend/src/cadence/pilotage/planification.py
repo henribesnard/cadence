@@ -756,8 +756,6 @@ class PlanificationWorkflow:
             elif not attente.porteur and question is not None:
                 await self._annuler_question(question)
                 question = None
-            if question is None:  # sinon, la question a déjà prévenu
-                await annonce.dire(attente, self._veilles, self._nouvel_id)
             veille, limite = None, delai(attente, workflow.now())
             self._veilles += 1  # une réponse lue pendant un rejeu vaut pour toute la vie
             if choix.empreinte_reglages and workflow.patched(f"{PATCH_VEILLE}-{self._veilles}"):
@@ -766,14 +764,16 @@ class PlanificationWorkflow:
                     VeilleReglages(entree.projet_id, choix.empreinte_reglages),
                 )
                 limite = delai(attente, workflow.now(), veille=True)
-            if question is None:
-                limite = annonce.limite(limite)
             await attendre(
                 lambda vus=changes, posee=question: (  # type: ignore[misc]
                     self._reglages_changes != vus or posee in self._decisions
                 ),
                 veille,
                 limite,
+                # Une question posée a déjà prévenu.
+                annonce.pendant(attente, self._veilles, self._nouvel_id)
+                if question is None
+                else None,
             )
             if question in self._decisions:
                 decision = self._decisions.pop(question)

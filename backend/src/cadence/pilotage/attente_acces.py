@@ -7,7 +7,7 @@ signaux de Temporal, l'heure de reprise ou un changement dans Réglages.
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -56,20 +56,21 @@ class Annonce:
         self._depuis = workflow.now()
         self._faite = False
 
-    def limite(self, duree: timedelta) -> timedelta:
-        """`duree`, écourtée pour prévenir à temps."""
+    def pendant(
+        self, attente: AttenteAcces, rang: int, nouvel_id: Callable[[], UUID]
+    ) -> tuple[timedelta, Callable[[], Awaitable[bool]]] | None:
+        """Quand et comment prévenir pendant `attendre` ; rien si c'est fait."""
         if self._faite:
-            return duree
-        reste = self._depuis + ATTENTE_LONGUE - workflow.now()
-        return max(min(duree, reste), ATTENTE_MIN)
+            return None
+        reste = max(self._depuis + ATTENTE_LONGUE - workflow.now(), ATTENTE_MIN)
+        return reste, lambda: self.dire(attente, rang, nouvel_id)
 
-    async def dire(self, attente: AttenteAcces, rang: int, nouvel_id: Callable[[], UUID]) -> None:
-        maintenant = workflow.now()
-        if self._faite or maintenant < self._depuis + ATTENTE_LONGUE:
-            return
+    async def dire(self, attente: AttenteAcces, rang: int, nouvel_id: Callable[[], UUID]) -> bool:
+        """Prévient. Faux dans un historique antérieur : l'attente s'arrête alors là où elle
+        s'arrêtait, pour rejouer les mêmes commandes."""
         self._faite = True
         if not workflow.patched(f"{PATCH_ANNONCE}-{rang}"):
-            return
+            return False
         try:
             await workflow.execute_activity(
                 "annoncer_attente",
@@ -79,7 +80,7 @@ class Annonce:
                     (f"{self._quoi} : {attente.texte}",),
                     self._depuis,
                     attente.reprise,
-                    maintenant,
+                    workflow.now(),
                     self._fuseau,
                 ),
                 start_to_close_timeout=COURTE,
@@ -90,6 +91,7 @@ class Annonce:
             if is_cancelled_exception(erreur):
                 raise
             # Une messagerie en panne ne retient pas le travail ; l'échec est au journal.
+        return True
 
 
 def delai(attente: AttenteAcces, maintenant: datetime, veille: bool = False) -> timedelta:
@@ -104,22 +106,43 @@ async def attendre(
     condition: Callable[[], bool],
     veille: tuple[str, Any] | None,
     limite: timedelta | None = None,
+    prevenir: tuple[timedelta, Callable[[], Awaitable[bool]]] | None = None,
 ) -> bool:
     """Attend `condition`, posée par un signal, au plus `limite`. Vrai si c'est la `veille`
     (nom et entrée d'une activité de `commandes`) qui a vu le changement en base : le signal
-    s'est perdu pendant une panne de Temporal."""
-    if veille is None:
+    s'est perdu pendant une panne de Temporal.
+
+    `prevenir` (échéance, annonce) : le porteur est averti pendant la même attente. Ni la veille
+    ni la lecture des limites ne sont relancées pour cela : l'historique s'allonge à peine."""
+    activite = None
+    if veille is not None:
+        nom, entree = veille
+        activite = workflow.start_activity(
+            nom, entree, start_to_close_timeout=COURTE, retry_policy=RELECTURE
+        )
+
+    def vue() -> bool:
+        return activite is not None and activite.done()
+
+    async def finie(duree: timedelta | None) -> bool:
         with contextlib.suppress(TimeoutError):
-            await workflow.wait_condition(condition, timeout=limite)
+            await workflow.wait_condition(lambda: condition() or vue(), timeout=duree)
+            return True
         return False
-    nom, entree = veille
-    activite = workflow.start_activity(
-        nom, entree, start_to_close_timeout=COURTE, retry_policy=RELECTURE
-    )
+
     try:
-        with contextlib.suppress(TimeoutError):
-            await workflow.wait_condition(lambda: condition() or activite.done(), timeout=limite)
-        return activite.done()
+        if prevenir is not None and (limite is None or prevenir[0] < limite):
+            echeance, annoncer = prevenir
+            fin = workflow.now() + limite if limite is not None else None
+            if await finie(echeance) or not await annoncer():
+                return vue()
+            if fin is not None:
+                limite = fin - workflow.now()
+                if limite <= timedelta(0):
+                    return vue()
+        await finie(limite)
+        return vue()
     finally:
-        activite.cancel()
-        await asyncio.gather(activite, return_exceptions=True)
+        if activite is not None:
+            activite.cancel()
+            await asyncio.gather(activite, return_exceptions=True)

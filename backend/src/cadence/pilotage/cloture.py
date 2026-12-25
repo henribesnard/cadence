@@ -382,12 +382,12 @@ class ClotureWorkflow:
                     entree.reglages.fuseau,
                     "Vérification finale du produit",
                 )
-            await annonce.dire(attente, self._veilles, self._nouvel_id)
             veille = self._veille_reglages()
             await attendre(
                 lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
                 veille,
-                annonce.limite(delai(attente, workflow.now(), veille is not None)),
+                delai(attente, workflow.now(), veille is not None),
+                annonce.pendant(attente, self._veilles, self._nouvel_id),
             )
 
     async def _attendre_la_reprise(self) -> None:

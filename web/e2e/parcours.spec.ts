@@ -189,6 +189,11 @@ test("archiver puis restaurer un projet, au clavier (RP-2)", async ({ page }) =>
   const bandeau = page.getByRole("region", { name: "Projet archivé" });
   await expect(bandeau).toContainText("Rien ne s'y lance");
   await expect(page.getByRole("switch", { name: /projet/i })).toHaveCount(0);
+  // En haut de page, comme les autres écrans : axe juge trop petite une case à demi cachée sous
+  // la barre fixe, ce qui dépend de la position du défilement.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
   await page.waitForTimeout(350);
   expect(await analyserAccessibilite(page)).toEqual([]);
   await bandeau.getByRole("button", { name: "Restaurer le projet" }).focus();
