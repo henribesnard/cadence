@@ -809,7 +809,6 @@ class EchangeAssistant(Base):
     __tablename__ = "echange_assistant"
     __table_args__ = (
         dans("etat", ETATS_ECHANGE),
-        CheckConstraint("reserve_eur >= 0", name="reserve_eur"),
         Index(
             "ix_echange_assistant_projet_id_utilisateur_id_cree_le",
             "projet_id",
@@ -823,11 +822,6 @@ class EchangeAssistant(Base):
     question: Mapped[str] = mapped_column(Text)
     etat: Mapped[str] = mapped_column(String(20), server_default="EN_COURS")
     reponse: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    reserve_eur: Mapped[Decimal] = mapped_column(
-        Numeric(12, 6),
-        server_default="0",
-        comment="Coût maximal retenu sur le plafond pendant que la réponse s'écrit.",
-    )
 
 
 class ActionAssistant(Base):
@@ -844,4 +838,9 @@ class ActionAssistant(Base):
     )
     carte: Mapped[dict[str, Any]] = mapped_column(comment="Avant, après et effet affichés.")
     confirmee_le: Mapped[datetime | None]
+    arretees: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        comment="Sessions que la limite relevée arrêtait à la confirmation, et son accès : les "
+        "seules dont la reprise est annoncée.",
+    )
     resultat: Mapped[str | None] = mapped_column(Text)

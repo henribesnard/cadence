@@ -17,15 +17,16 @@ ment est l'essai principal de ce module.
 import asyncio
 import json
 import logging
+import secrets
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.assistant import reponses
@@ -33,6 +34,7 @@ from cadence.api.assistant.acces import (
     JETONS_CONTEXTE_MAX,
     JETONS_REPONSE_MAX,
     AccesRetenu,
+    depense_de,
 )
 from cadence.api.assistant.actions import SCHEMA, ActionPreparee, ActionRefusee, preparer
 from cadence.api.assistant.conversation import echange_lu, enregistrer
@@ -56,7 +58,7 @@ from cadence.domaine.budgets import Perimetre, cout_jetons
 from cadence.notifications.masquage import masquer
 from cadence.passerelle.client import ErreurPasserelle, PasserelleIndisponible
 from cadence.passerelle.inference import AppelOutil, Texte, Usage
-from cadence.passerelle.regles import PRECISION_COUT, cle_de_passe, empreinte, modele_passerelle
+from cadence.passerelle.regles import empreinte, modele_passerelle
 from cadence.persistance.modeles import (
     Agent,
     Cout,
@@ -175,7 +177,7 @@ class Dialogue:
             tache.cancel()
 
     async def _ecrire(self, file: asyncio.Queue[FragmentReponse | None]) -> None:
-        cle = cle_de_passe(self._sel(), self.echange.id)
+        cle = f"sk-cadence-{secrets.token_urlsafe(32)}"  # jamais recalculée : au hasard, sans sel
         resultat: _Resultat | None = None
         etat = "ERREUR"
         try:
@@ -215,10 +217,6 @@ class Dialogue:
 
     # --- Clé virtuelle et dépense ---------------------------------------------------------
 
-    def _sel(self) -> str:
-        sel = self.ctx.configuration.passerelle_sel_cles
-        return sel.get_secret_value() if sel is not None else ""
-
     async def _ouvrir(self, cle: str) -> None:
         """Une clé par réponse, plafonnée à la réserve : LiteLLM refuse au-delà."""
         assert self.ctx.passerelle is not None  # noqa: S101 (vérifié par `choisir`)
@@ -236,8 +234,9 @@ class Dialogue:
         )
 
     async def _clore(self, cle: str) -> None:
-        """Compte la dépense, puis supprime la clé. Un appel coupé sans usage connu est compté
-        d'après la passerelle, à défaut au coût maximal retenu : jamais à zéro."""
+        """Ramène la dépense comptée d'avance à son coût réel, puis supprime la clé. Un appel
+        coupé sans usage connu est compté d'après la passerelle, à défaut au coût maximal
+        retenu : jamais à zéro."""
         assert self.ctx.passerelle is not None  # noqa: S101
         cout = cout_jetons(self.retenu.tarif, self.compte.entree, self.compte.sortie) or Decimal(0)
         mesure = not self.compte.ouvert
@@ -249,24 +248,12 @@ class Dialogue:
             except (PasserelleIndisponible, ErreurPasserelle):
                 pass
             cout = max(cout, vue) if vue else self.retenu.cout_max
-        if cout > 0:
-            async with self.ctx.fabrique() as bd, bd.begin():
-                bd.add(
-                    Cout(
-                        organisation_id=self.ctx.organisation_id,
-                        projet_id=self.projet.id,
-                        acces_id=self.retenu.acces_id,
-                        fournisseur=self.retenu.fournisseur,
-                        montant_eur=cout.quantize(PRECISION_COUT, rounding=ROUND_HALF_UP),
-                        quantite=Decimal(self.compte.entree + self.compte.sortie)
-                        if mesure
-                        else None,
-                        unite="jetons" if mesure else None,
-                        source="MESURE" if mesure else "ESTIME",
-                        modele=self.retenu.modele,
-                        assistant=True,
-                    )
-                )
+        jetons = self.compte.entree + self.compte.sortie if mesure else None
+        async with self.ctx.fabrique() as bd, bd.begin():
+            if cout > 0:
+                await bd.merge(depense_de(self.echange, self.retenu, cout, jetons))
+            else:  # aucun appel n'est parti
+                await bd.execute(delete(Cout).where(Cout.id == self.echange.id))
         try:
             await self.ctx.passerelle.supprimer_cle(f"{PREFIXE_ALIAS}{self.echange.id}")
         except (PasserelleIndisponible, ErreurPasserelle) as erreur:

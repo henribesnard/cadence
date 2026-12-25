@@ -14,8 +14,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import assert_never
 
 from fastapi import HTTPException, status
-from pydantic import TypeAdapter
-from sqlalchemy import func, select
+from pydantic import BaseModel, TypeAdapter
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.assistant.reponses import (
@@ -23,7 +23,7 @@ from cadence.api.assistant.reponses import (
     escalades_ouvertes,
     rythme,
 )
-from cadence.api.attente import attente_du_projet
+from cadence.api.attente import attente_du_projet, sessions_arretees_par
 from cadence.api.contexte import Connecte, Contexte
 from cadence.api.limites import (
     SUITE_REPREND,
@@ -34,7 +34,6 @@ from cadence.api.limites import (
 )
 from cadence.api.routes import administration, escalades, projets
 from cadence.api.schemas import (
-    ActionAttente,
     ActionDemandee,
     AgentModification,
     CarteAction,
@@ -62,7 +61,7 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.limites import Relevement, limite_a_relever
 from cadence.notifications.masquage import masquer
-from cadence.persistance.modeles import Acces, Agent, Passe, Projet, Session
+from cadence.persistance.modeles import Acces, Agent, Evenement, Passe, Projet, Session
 from cadence.persistance.repositories import AgentRepository, JournalRepository
 from cadence.pilotage.commandes import arrete
 from cadence.pilotage.limites import LimiteEnBase, relever
@@ -82,21 +81,42 @@ class ActionPreparee:
     carte: CarteAction
 
 
+class Arretees(BaseModel):
+    """Ce qu'une limite arrêtait au moment où le porteur a confirmé son relèvement."""
+
+    sessions: list[str]
+    acces: str | None
+    """`None` : limite du projet, quel que soit l'accès."""
+    modeles: list[str] | None = None
+    """`None` : tous les modèles de l'accès."""
+
+    def sert_a(self, depart: "_Depart") -> bool:
+        return self.acces in (None, depart.acces) and (
+            self.modeles is None or depart.modele in self.modeles
+        )
+
+
 def _exiger_admin(connecte: Connecte) -> None:
     if not connecte.est_admin:
         raise ActionRefusee("Seul un administrateur peut changer un réglage du projet.")
 
 
 async def preparer(
-    bd: AsyncSession, ctx: Contexte, connecte: Connecte, projet: Projet, demande: ActionDemandee
+    bd: AsyncSession,
+    ctx: Contexte,
+    connecte: Connecte,
+    projet: Projet,
+    demande: ActionDemandee,
+    vue: ValeurCarte | None = None,
 ) -> ActionPreparee:
-    """Contrôle la demande et décrit son effet ; ne change rien."""
+    """Contrôle la demande et décrit son effet ; ne change rien. `vue` : la valeur « avant » de
+    la carte que le porteur confirme ; refuse si elle n'est plus la bonne."""
     _exiger_admin(connecte)
     if projet.archive_le is not None:
         raise ActionRefusee("Le projet est archivé : restaurez-le avant de le modifier.")
     match demande:
         case ReleverLimite():
-            return (await _relevement(bd, ctx, projet, demande)).preparee
+            return (await _relevement(bd, ctx, projet, demande, vue)).preparee
         case MettreEnPause():
             return _pause(projet, demande)
         case Reprendre():
@@ -116,6 +136,9 @@ async def preparer(
 class _Relevement:
     preparee: ActionPreparee
     relevement: Relevement
+    enveloppe: Enveloppe
+    arretees: list[str]
+    """Sessions que cette limite arrête en ce moment."""
     escalade_id: uuid.UUID | None
     option: str | None
 
@@ -152,12 +175,22 @@ async def _limite_visee(
 
 
 async def _relevement(
-    bd: AsyncSession, ctx: Contexte, projet: Projet, demande: ReleverLimite
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet: Projet,
+    demande: ReleverLimite,
+    vue: ValeurCarte | None = None,
 ) -> _Relevement:
     if (demande.montant is None) == (demande.multiplier is None):
         raise ActionRefusee("Dites la nouvelle limite, ou par combien la multiplier.")
     visee, plafonds, liste, escalade_id = await _limite_visee(bd, ctx, projet, demande.limite)
     limite, e = visee.limite, visee.enveloppe
+    precision = "du forfait" if limite.seuil else rythme(e)
+    if e.cible is not None:
+        precision += f", modèle {e.cible}"
+    avant = ValeurCarte(valeur=quantite_fr(limite.actuelle, e.unite), precision=precision)
+    if vue is not None and vue != avant:
+        raise ActionRefusee(PERIMEE.format(avant=avant.valeur))
     montant = demande.montant
     if montant is None:
         assert demande.multiplier is not None  # noqa: S101 (vérifié ci-dessus)
@@ -166,40 +199,43 @@ async def _relevement(
         relevement = await controler_relevement(ctx, projet.id, visee, montant, None)
     except HTTPException as refus:
         raise ActionRefusee(str(refus.detail)) from None
-    effets = await _effets(bd, ctx, projet, plafonds, liste, e, relevement)
+    # Une limite qui n'est plus atteinte n'arrête plus rien, même si le pilotage ne l'a pas encore
+    # écrit ; en euros, le reste peut être trop petit pour la passe : le pilotage seul le sait.
+    arretees = (
+        await sessions_arretees_par(bd, ctx, projet, e.cle_sans_periode)
+        if e.atteinte or e.unite == EUR
+        else []
+    )
+    effets = _effets(projet, plafonds, liste, e, relevement, arretees)
     if escalade_id is not None:
         effets.append("Votre réponse est aussi enregistrée à la question ouverte sur cette limite.")
     quoi = "le seuil d'arrêt" if limite.seuil else "la limite"
-    precision = "du forfait" if limite.seuil else rythme(e)
-    if e.cible is not None:
-        precision += f", modèle {e.cible}"
     return _Relevement(
         ActionPreparee(
             ReleverLimite(limite=demande.limite, montant=montant),
             CarteAction(
                 titre=f"Relever {quoi}",
                 cible=e.acces or "Budget du projet",
-                avant=ValeurCarte(
-                    valeur=quantite_fr(limite.actuelle, e.unite), precision=precision
-                ),
+                avant=avant,
                 apres=ValeurCarte(valeur=quantite_fr(montant, e.unite), precision=precision),
                 effets=effets,
             ),
         ),
         relevement,
+        e,
+        arretees,
         escalade_id,
         limite.option or None,
     )
 
 
-async def _effets(
-    bd: AsyncSession,
-    ctx: Contexte,
+def _effets(
     projet: Projet,
     plafonds: PlafondsProjet,
     liste: Sequence[Enveloppe],
     e: Enveloppe,
     r: Relevement,
+    numeros: Sequence[str],
 ) -> list[str]:
     """Ce que le relèvement change vraiment, d'après les mêmes règles que le pilotage."""
     apres = replace(e, arret=r.apres) if r.seuil else replace(e, limite=r.apres)
@@ -209,22 +245,22 @@ async def _effets(
     effets = []
     if arrete(projet):
         effets.append("Le projet reste en pause : rien ne repart avant que vous le repreniez.")
-    elif not e.atteinte:
+    elif not e.atteinte and not numeros:
         effets.append("Cette limite n'arrête rien aujourd'hui.")
     elif autre is not None:
         effets.append(f"Rien ne repart encore : autre limite atteinte, {autre.libelle}.")
+    elif numeros:
+        qui = "La session" if len(numeros) == 1 else "Les sessions"
+        effets.append(
+            f"{qui} {', '.join(numeros)} "
+            f"{'pourra' if len(numeros) == 1 else 'pourront'} repartir : Cadence vérifie "
+            "la reprise après votre confirmation."
+        )
     else:
-        attente = await attente_du_projet(bd, ctx, projet)
-        numeros = [s.numero for s in attente.sessions] if attente is not None else []
-        if attente is not None and attente.action is ActionAttente.RELEVER_LIMITE and numeros:
-            qui = "La session" if len(numeros) == 1 else "Les sessions"
-            effets.append(
-                f"{qui} {', '.join(numeros)} "
-                f"{'pourra' if len(numeros) == 1 else 'pourront'} repartir : Cadence vérifie "
-                "la reprise après votre confirmation."
-            )
-        else:
-            effets.append("Les lancements arrêtés par cette limite pourront repartir.")
+        effets.append(
+            "Aucune session n'attend à cause d'elle en ce moment ; elle ne retiendra plus les "
+            "prochaines passes."
+        )
     reste = max(apres.plafond - e.consomme, Decimal(0))
     fin = (
         f" jusqu'au {jour_fr(e.reinitialisation, FUSEAU)}"
@@ -349,6 +385,15 @@ PERIMEE = (
 MOTEUR_ABSENT = " Le moteur de Cadence ne répond pas : il en tiendra compte à son retour."
 
 
+async def _verrouiller(bd: AsyncSession, ctx: Contexte, projet: Projet) -> None:
+    """Une confirmation à la fois dans l'organisation, jusqu'à ce que son effet soit validé : la
+    suivante relit la valeur qu'elle a laissée. Le verrou tient aussi quand la limite est écrite
+    par le pilotage, en réponse à l'escalade."""
+    cle = int.from_bytes(ctx.organisation_id.bytes[:8], "big", signed=True)
+    await bd.execute(select(func.pg_advisory_xact_lock(cle)))
+    await bd.refresh(projet)
+
+
 async def executer(
     bd: AsyncSession,
     ctx: Contexte,
@@ -356,14 +401,18 @@ async def executer(
     projet: Projet,
     demande: ActionDemandee,
     carte: CarteAction,
-) -> str:
-    """Applique l'action et rend ce qui est fait. Lève `ActionRefusee` si elle ne vaut plus."""
+) -> tuple[str, Arretees | None]:
+    """Applique l'action ; rend ce qui est fait et les sessions dont suivre la reprise. Lève
+    `ActionRefusee` si elle ne vaut plus."""
     connecte = replace(connecte, par_assistant=True)
-    actuelle = await preparer(bd, ctx, connecte, projet, demande)
+    await _verrouiller(bd, ctx, projet)
+    actuelle = await preparer(bd, ctx, connecte, projet, demande, carte.avant)
     if actuelle.carte.avant != carte.avant:
         raise ActionRefusee(PERIMEE.format(avant=actuelle.carte.avant.valeur))
     try:
-        return await _appliquer(bd, ctx, connecte, projet, demande, carte)
+        if isinstance(demande, ReleverLimite):
+            return await _relever(bd, ctx, connecte, projet, demande, carte)
+        return await _appliquer(bd, ctx, connecte, projet, demande, carte), None
     except HTTPException as refus:
         if refus.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
             raise
@@ -375,12 +424,14 @@ async def _appliquer(
     ctx: Contexte,
     connecte: Connecte,
     projet: Projet,
-    demande: ActionDemandee,
+    demande: MettreEnPause
+    | Reprendre
+    | ExclureModele
+    | ReintegrerModele
+    | ChangerHeureRecapitulatif,
     carte: CarteAction,
 ) -> str:
     match demande:
-        case ReleverLimite():
-            return await _relever(bd, ctx, connecte, projet, demande)
         case MettreEnPause():
             etat = await projets.pause(projet.id, bd, ctx, connecte)
             return "Le projet est en pause." + ("" if etat.moteur_joignable else MOTEUR_ABSENT)
@@ -418,9 +469,24 @@ async def _appliquer(
 
 
 async def _relever(
-    bd: AsyncSession, ctx: Contexte, connecte: Connecte, projet: Projet, demande: ReleverLimite
-) -> str:
-    r = await _relevement(bd, ctx, projet, demande)
+    bd: AsyncSession,
+    ctx: Contexte,
+    connecte: Connecte,
+    projet: Projet,
+    demande: ReleverLimite,
+    carte: CarteAction,
+) -> tuple[str, Arretees | None]:
+    r = await _relevement(bd, ctx, projet, demande, carte.avant)
+    e = r.enveloppe
+    arretees = (
+        Arretees(
+            sessions=r.arretees,
+            acces=e.acces,
+            modeles=sorted(e.modeles) if e.modeles is not None else None,
+        )
+        if r.arretees
+        else None
+    )
     nouvelle = r.preparee.carte.apres
     fait = f"Limite à {nouvelle.valeur} {nouvelle.precision}."
     if r.escalade_id is not None:
@@ -437,13 +503,15 @@ async def _relever(
             ctx,
             connecte,
         )
-        return _sans_promesse(decision.suite, fait)
+        return _constat(decision.suite, fait, arretees)
     try:
         avant = await relever(bd, ctx.organisation_id, projet.id, r.relevement, datetime.now(UTC))
     except BudgetInvalide as refus:
         raise ActionRefusee(str(refus)) from None
     if avant is None:
         raise ActionRefusee("Cette limite est déjà aussi haute : rien n'a été changé.")
+    if avant != r.relevement.avant:  # changée dans Réglages entre la lecture et le verrou
+        raise ActionRefusee(PERIMEE.format(avant=quantite_fr(avant, r.relevement.unite)))
     await projets.consigner(
         bd,
         ctx,
@@ -462,12 +530,16 @@ async def _relever(
     await bd.commit()
     joignable = await projets.annoncer_reglages(ctx, projet)
     suite = await suite_du_relevement(bd, ctx, projet.id, r.relevement)
-    return _sans_promesse(suite, fait) + ("" if joignable else MOTEUR_ABSENT)
+    dit, suivies = _constat(suite, fait, arretees)
+    return dit + ("" if joignable else MOTEUR_ABSENT), suivies
 
 
-def _sans_promesse(suite: str | None, fait: str) -> str:
-    """La reprise n'est annoncée qu'une fois constatée (`suivre`), jamais d'avance."""
-    return fait if suite is None or suite == SUITE_REPREND else suite
+def _constat(
+    suite: str | None, fait: str, arretees: Arretees | None
+) -> tuple[str, Arretees | None]:
+    """La reprise n'est annoncée qu'une fois constatée (`suivre`), jamais d'avance. Si autre chose
+    retient encore l'accès, il n'y a pas de reprise à suivre : la limite n'a pas suffi."""
+    return (fait, arretees) if suite is None or suite == SUITE_REPREND else (suite, None)
 
 
 # --- Vérifier la reprise réelle -----------------------------------------------------------
@@ -476,53 +548,130 @@ DELAI_CONSTAT = timedelta(seconds=30)
 """Le pilotage a ce délai pour refaire son tour avant qu'on dise que rien n'est reparti."""
 
 
+@dataclass(frozen=True)
+class _Depart:
+    """Première passe d'une session depuis la confirmation."""
+
+    debut: datetime | None
+    modele: str | None
+    acces: str | None
+    """Accès réellement employé, tel que consigné au lancement (`modele.choisi`)."""
+
+
+async def _departs(
+    bd: AsyncSession, ctx: Contexte, projet: Projet, depuis: datetime
+) -> dict[str, _Depart]:
+    """Par session, dans l'ordre des départs."""
+    debut = func.coalesce(Passe.debut, Passe.cree_le)
+    acces = (
+        select(Evenement.donnees["acces"].astext)
+        .where(
+            Evenement.organisation_id == ctx.organisation_id,
+            Evenement.session_id == Passe.session_id,
+            Evenement.type == "modele.choisi",
+            Evenement.donnees["numero_passe"].astext == cast(Passe.numero, String),
+        )
+        .order_by(Evenement.xact.desc(), Evenement.rang.desc())
+        .limit(1)
+        .correlate(Passe)
+        .scalar_subquery()
+    )
+    lignes = await bd.execute(
+        select(Session.numero, Passe.debut, Passe.modele, acces)
+        .join(Session, Session.id == Passe.session_id)
+        .where(
+            Passe.organisation_id == ctx.organisation_id,
+            Session.projet_id == projet.id,
+            debut >= depuis,
+        )
+        .order_by(debut)
+    )
+    departs: dict[str, _Depart] = {}
+    for numero, commence, modele, nom in lignes.tuples():
+        departs.setdefault(numero, _Depart(commence, modele, nom))
+    return departs
+
+
+def _a(debut: datetime | None) -> str:
+    return f" à {heure_fr(debut, FUSEAU)}" if debut is not None else ""
+
+
 async def suivre(
     bd: AsyncSession,
     ctx: Contexte,
     projet: Projet,
     demande: ActionDemandee,
     confirmee_le: datetime,
+    arretees: Arretees | None,
 ) -> SuiviAction | None:
-    """« A repris » n'est dit que si une passe a démarré depuis la confirmation ; pour un accès,
-    une passe qui se sert d'un de ses modèles."""
-    if not isinstance(demande, ReleverLimite | Reprendre):
+    """Ce qui a vraiment redémarré. Pour une limite, seules comptent les sessions qu'elle arrêtait
+    à la confirmation, et leur premier départ : « a repris » exige qu'il se soit servi de cette
+    limite. Aucune session arrêtée par elle : aucune reprise n'est évoquée."""
+    if isinstance(demande, Reprendre):
+        departs = await _departs(bd, ctx, projet, confirmee_le)
+        if departs:  # en pause, aucune passe ne démarre : la première vient de la reprise
+            numero, premier = next(iter(departs.items()))
+            return SuiviAction(
+                etat="REPRISE",
+                message=f"Le projet a repris : une passe de la session {numero} a démarré"
+                f"{_a(premier.debut)}.",
+            )
+        return await _rien_encore(bd, ctx, projet, confirmee_le, [], [])
+    if not isinstance(demande, ReleverLimite) or arretees is None:
         return None
-    requete = (
-        select(Session.numero, Passe.debut)
-        .join(Session, Session.id == Passe.session_id)
-        .where(
-            Passe.organisation_id == ctx.organisation_id,
-            Session.projet_id == projet.id,
-            func.coalesce(Passe.debut, Passe.cree_le) >= confirmee_le,
-        )
-        .order_by(func.coalesce(Passe.debut, Passe.cree_le))
-        .limit(1)
-    )
-    if isinstance(demande, ReleverLimite):
-        _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
-        visee = next((e for e in liste if e.cle_sans_periode == demande.limite), None)
-        if visee is not None and visee.acces is not None:
-            lignes = await bd.execute(
-                select(Acces.nom, Acces.modeles).where(
-                    Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id
-                )
+    departs = await _departs(bd, ctx, projet, confirmee_le)
+    reprises, autrement, attendues = [], [], []
+    for numero in arretees.sessions:
+        depart = departs.get(numero)
+        if depart is None:
+            attendues.append(numero)
+        elif arretees.sert_a(depart):
+            reprises.append(f"La session {numero} a repris{_a(depart.debut)}.")
+        else:
+            par = f", par l'accès « {depart.acces} »" if depart.acces else ""
+            autrement.append(
+                f"La session {numero} est repartie{_a(depart.debut)} sans se servir de cette "
+                f"limite{par}."
             )
-            modeles = next(
-                (m for nom, m in lignes if masquer(nom, ctx.valeurs_secretes) == visee.acces), []
-            )
-            requete = requete.where(Passe.modele.in_(modeles))
-    repartie = (await bd.execute(requete)).tuples().first()
-    if repartie is not None:
-        numero, debut = repartie
-        quand = f" à {heure_fr(debut, FUSEAU)}" if debut is not None else ""
-        return SuiviAction(etat="REPRISE", message=f"La session {numero} a repris{quand}.")
+    dites = reprises + autrement
+    if attendues:
+        return await _rien_encore(bd, ctx, projet, confirmee_le, attendues, dites)
+    return SuiviAction(etat="REPRISE" if reprises else "AUTREMENT", message=" ".join(dites))
+
+
+async def _rien_encore(
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet: Projet,
+    confirmee_le: datetime,
+    attendues: Sequence[str],
+    dites: Sequence[str],
+) -> SuiviAction:
+    """`attendues` : sessions pas encore reparties ; `dites` : ce qui est déjà constaté."""
     attente = await attente_du_projet(bd, ctx, projet)
-    if attente is not None and datetime.now(UTC) - confirmee_le > DELAI_CONSTAT:
-        raison = masquer(attente.raison, ctx.valeurs_secretes)
+    en_pause = arrete(projet)
+    if not en_pause and datetime.now(UTC) - confirmee_le <= DELAI_CONSTAT:
         return SuiviAction(
-            etat="EN_ATTENTE", message=f"Rien n'est reparti pour l'instant. {raison}"
+            etat="ENREGISTREE",
+            message=" ".join(
+                (*dites, "Votre demande est enregistrée. Reprise en cours de vérification.")
+            ),
         )
+    if en_pause:
+        raison = "Le projet est en pause : reprenez-le quand vous voulez."
+    elif attente is not None:
+        siennes = [s.raison for s in attente.sessions if s.numero in attendues]
+        raison = masquer((siennes or [attente.raison])[0], ctx.valeurs_secretes)
+    else:
+        raison = ""
+    if dites:
+        plusieurs = len(attendues) > 1
+        constat = (
+            f"{'Les sessions' if plusieurs else 'La session'} {', '.join(attendues)} "
+            f"{'attendent' if plusieurs else 'attend'} encore."
+        )
+    else:
+        constat = "Rien n'est reparti pour l'instant."
     return SuiviAction(
-        etat="ENREGISTREE",
-        message="Votre demande est enregistrée. Reprise en cours de vérification.",
+        etat="EN_ATTENTE", message=" ".join(t for t in (*dites, constat, raison) if t)
     )

@@ -26,6 +26,10 @@ D = Decimal
 Fabrique = async_sessionmaker[AsyncSession]
 
 
+LIMITE_CLAUDE = "QUOTA/claude-abonnement/usd_cli/1SEMAINE/"
+"""`Enveloppe.cle_sans_periode` de la limite du cas."""
+
+
 @dataclass
 class Jeu:
     """Le cas de la fiche : la session 11 attend `claude-abonnement`, à 26,04 $ sur 25 $."""
@@ -118,6 +122,7 @@ async def creer_jeu(
                             "numero": "11",
                             "type_passe": "RECETTE",
                             "raison": "Limite atteinte : claude-abonnement.",
+                            "limites": [LIMITE_CLAUDE],
                         }
                     ],
                 },
@@ -128,15 +133,33 @@ async def creer_jeu(
         )
 
 
-async def demarrer_passe(fabrique: Fabrique, jeu: Jeu, modele: str) -> None:
+async def demarrer_passe(
+    fabrique: Fabrique,
+    jeu: Jeu,
+    modele: str = "grand",
+    acces: str | None = "claude-abonnement",
+    session: uuid.UUID | None = None,
+) -> None:
+    """Une passe et le choix de modèle que le pilotage consigne à son lancement."""
+    session = session or jeu.session
     async with fabrique() as bd, bd.begin():
         numero = await bd.scalar(
-            select(func.count()).select_from(Passe).where(Passe.session_id == jeu.session)
+            select(func.count()).select_from(Passe).where(Passe.session_id == session)
+        )
+        bd.add(
+            Evenement(
+                organisation_id=jeu.organisation,
+                projet_id=jeu.projet,
+                session_id=session,
+                acteur="orchestrateur",
+                type="modele.choisi",
+                donnees={"numero_passe": (numero or 0) + 1, "modele": modele, "acces": acces},
+            )
         )
         bd.add(
             Passe(
                 organisation_id=jeu.organisation,
-                session_id=jeu.session,
+                session_id=session,
                 type="RECETTE",
                 numero=(numero or 0) + 1,
                 etat="TERMINEE",
@@ -158,8 +181,7 @@ async def ouvrir_escalade(fabrique: Fabrique, jeu: Jeu, **valeurs: Any) -> uuid.
         escalade = Escalade(
             organisation_id=jeu.organisation,
             projet_id=jeu.projet,
-            session_id=jeu.session,
-            **{**base, **valeurs},
+            **{"session_id": jeu.session, **base, **valeurs},
         )
         bd.add(escalade)
         await bd.flush()

@@ -58,6 +58,16 @@ async def test_relever_depuis_le_dialogue_relance_le_projet(
 
         await attendre(en_attente)
         await laisser_tourner(env)
+        # Le pilotage dit quelles limites retiennent la session : toutes, pas la seule annoncée.
+        [dite] = [
+            e.donnees
+            for _, e in await evenements(fabrique, projet_id)
+            if e.type == "projet.en_attente"
+        ]
+        assert dite["sessions"][0]["limites"] == [
+            "QUOTA/claude-abonnement/usd_cli/",
+            "QUOTA/mistral-vibe/jetons/",
+        ]
         async for api in _api(banc, fabrique, organisation):
 
             async def demander(corps: dict[str, Any], api: Any = api) -> dict[str, Any]:
@@ -100,3 +110,35 @@ async def test_relever_depuis_le_dialogue_relance_le_projet(
         ("claude-abonnement", D(50))
     ]
     assert len(repondues) == 1
+
+
+async def test_projet_jamais_arrete_ne_reprend_pas(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """D1 de la recette n° 1 : 20 $ sur 25 $, rien d'arrêté. Le projet démarre après le
+    relèvement : aucune reprise n'est annoncée, ni pendant, ni après."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    await regler_budget(fabrique, projet_id, organisation, acces=LES_DEUX_ACCES)
+    await consommer(env, fabrique, projet_id, claude_abonnement="20")
+    banc = Banc(
+        env.client, fabrique, Scenario(quota_par_passe=(D(1), "requetes")), grille=GRILLE_GRATUITE
+    )
+    url = f"/projets/{projet_id}/assistant"
+    action = {
+        "type": "RELEVER_LIMITE",
+        "limite": "QUOTA/claude-abonnement/usd_cli/",
+        "multiplier": "2",
+    }
+    async with banc.worker():
+        async for api in _api(banc, fabrique, organisation):
+            reponse = await api.post(f"{url}/messages", json={"texte": "Double", "action": action})
+            prepare = json.loads(reponse.text.splitlines()[-1])["echange"]["action"]
+            assert "Cette limite n'arrête rien aujourd'hui." in prepare["carte"]["effets"]
+            faite = (await api.post(f"{url}/actions/{prepare['id']}/confirmation")).json()
+            assert (faite["etat"], faite["suivi"]) == ("FAITE", None), faite
+            handle = await banc.demarrer(projet_id, organisation)
+            bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+            [echange] = (await api.get(url)).json()["echanges"]
+            assert echange["action"]["suivi"] is None
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert len(await passes(fabrique, projet_id)) >= 2

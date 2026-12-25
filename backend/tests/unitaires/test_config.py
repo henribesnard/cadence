@@ -5,6 +5,7 @@ import pytest
 from aides.secrets_factices import fausse_cle_privee
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.pilotage import worker
+from cadence.pilotage.worker import exiger_le_sel
 
 URL_VALIDE = "postgresql+asyncpg://utilisateur:motdepasse-factice@127.0.0.1:5432/base"
 COMPLET = {
@@ -156,7 +157,19 @@ def test_passerelle_complete_et_secrets_masques() -> None:
     assert "sk-maitre-factice-0000" not in repr(configuration)
 
 
-@pytest.mark.parametrize("absente", sorted(PASSERELLE))
+def test_l_api_se_passe_du_sel_pas_le_worker() -> None:
+    """Le sel ne sert qu'aux clés des passes : le worker l'exige à son démarrage."""
+    sans_sel = {k: v for k, v in PASSERELLE.items() if k != "CADENCE_PASSERELLE_SEL_CLES"}
+    configuration = charger_configuration({**COMPLET, **sans_sel})
+    assert configuration.passerelle_active
+    with pytest.raises(ConfigurationInvalide, match="CADENCE_PASSERELLE_SEL_CLES") as erreur:
+        exiger_le_sel(configuration)
+    assert "sk-maitre-factice-0000" not in str(erreur.value)
+    exiger_le_sel(charger_configuration({**COMPLET, **PASSERELLE}))
+    exiger_le_sel(charger_configuration(COMPLET))
+
+
+@pytest.mark.parametrize("absente", ["CADENCE_PASSERELLE_CLE_MAITRE", "CADENCE_PASSERELLE_URL"])
 def test_passerelle_incomplete_refusee(absente: str) -> None:
     partielle = {k: v for k, v in PASSERELLE.items() if k != absente}
     with pytest.raises(ConfigurationInvalide, match="toutes ou aucune") as erreur:

@@ -1167,8 +1167,9 @@ EtatAction = Literal["PROPOSEE", "EN_COURS", "FAITE", "REFUSEE", "ANNULEE"]
 class SuiviAction(BaseModel):
     """Ce qui est constaté après une action qui doit relancer le travail."""
 
-    etat: Literal["ENREGISTREE", "REPRISE", "EN_ATTENTE"] = Field(
-        description="`REPRISE` : une passe a réellement démarré depuis la confirmation."
+    etat: Literal["ENREGISTREE", "REPRISE", "EN_ATTENTE", "AUTREMENT"] = Field(
+        description="`REPRISE` : ce que l'action débloquait a réellement redémarré grâce à elle. "
+        "`AUTREMENT` : reparti, mais sans se servir de la limite relevée."
     )
     message: str
 

@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.api.assistant.actions import SCHEMA, ActionPreparee, suivre
+from cadence.api.assistant.actions import SCHEMA, ActionPreparee, Arretees, suivre
 from cadence.api.contexte import Connecte, Contexte
 from cadence.api.schemas import ActionLue, CarteAction, EchangeLu, ReponseAssistant
 from cadence.domaine.assistant import CONSERVATION, DUREE_MAX_REPONSE
@@ -79,7 +79,8 @@ async def action_lue(
     demande = SCHEMA.validate_python(action.demande)
     suivi = None
     if action.etat == "FAITE" and action.confirmee_le is not None:
-        suivi = await suivre(bd, ctx, projet, demande, action.confirmee_le)
+        arretees = Arretees.model_validate(action.arretees) if action.arretees else None
+        suivi = await suivre(bd, ctx, projet, demande, action.confirmee_le, arretees)
     etat, resultat = action.etat, action.resultat
     if etat == "EN_COURS" and action.confirmee_le is not None and action.confirmee_le < perime():
         etat, resultat = "REFUSEE", INTERROMPUE
@@ -118,7 +119,7 @@ async def enregistrer(
         if connu is None:
             espace.add(echange)
             connu = echange
-        connu.etat, connu.reponse, connu.reserve_eur = etat, contenu, 0  # type: ignore[assignment]
+        connu.etat, connu.reponse = etat, contenu
         await espace.flush()
         action = None
         if preparee is not None:
@@ -189,14 +190,19 @@ async def prendre_action(
 
 
 async def clore_action(
-    ctx: Contexte, action: ActionAssistant, etat: str, resultat: str | None = None
+    ctx: Contexte,
+    action: ActionAssistant,
+    etat: str,
+    resultat: str | None = None,
+    arretees: Arretees | None = None,
 ) -> ActionAssistant:
+    liste = arretees.model_dump(mode="json") if arretees is not None else None
     async with espace_assistant(ctx.fabrique, ctx.organisation_id) as espace:
         connue = await espace.get(ActionAssistant, action.id)
         if connue is None:  # conversation effacée entre-temps : l'action, elle, est au Journal
-            action.etat, action.resultat = etat, resultat
+            action.etat, action.resultat, action.arretees = etat, resultat, liste
             return action
-        connue.etat, connue.resultat = etat, resultat
+        connue.etat, connue.resultat, connue.arretees = etat, resultat, liste
         if etat == "PROPOSEE":
             connue.confirmee_le = None
         return connue

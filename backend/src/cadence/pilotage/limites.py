@@ -109,6 +109,7 @@ async def relever(
         select(Projet)
         .where(Projet.id == projet_id, Projet.organisation_id == organisation_id)
         .with_for_update()
+        .execution_options(populate_existing=True)  # déjà lu avant le verrou : le relire
     )
     acces = list(
         await bd.scalars(
@@ -116,6 +117,7 @@ async def relever(
             .where(Acces.projet_id == projet_id, Acces.organisation_id == organisation_id)
             .order_by(Acces.nom)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     )
     vise = next((a for a in acces if str(a.id) == relevement.acces_id), None)

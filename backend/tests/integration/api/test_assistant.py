@@ -5,6 +5,7 @@ suivies à la lettre, des montants absurdes et des réponses coupées.
 """
 
 import asyncio
+import contextlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -15,16 +16,20 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote, application_de_test, configuration_api
-from aides.dialogue import Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
+from aides.dialogue import LIMITE_CLAUDE, Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
 from aides.modele import USAGE, FauxModele, outil, texte
-from aides.passerelle import SEL_ESSAI, FaussePasserelle
+from aides.passerelle import FaussePasserelle
+from cadence.api import limites as limites_api
+from cadence.api.assistant.dialogue import Dialogue
 from cadence.api.routes.systeme import grille_tarifaire
+from cadence.api.schemas import DecisionLue
 from cadence.config import Configuration
 from cadence.domaine.assistant import CONSERVATION
+from cadence.domaine.limites import limite_a_relever
 from cadence.passerelle.client import PasserelleIndisponible
 from cadence.passerelle.inference import AppelOutil, Texte
 from cadence.persistance.assistant import espace_assistant
@@ -40,10 +45,12 @@ from cadence.persistance.modeles import (
     Projet,
     Session,
 )
+from cadence.pilotage import limites as limites_pilotage
 from cadence.pilotage.activites_dialogue import ActivitesDialogue
 from integration.api.conftest import Connexion
 
 D = Decimal
+ACTIONS = "cadence.api.assistant.actions"
 Fabrique = async_sessionmaker[AsyncSession]
 SECRET = "-".join(("sk", "valeur", "factice", "propre", "a", "cet", "essai", "0123456789"))
 GRILLE = """
@@ -72,7 +79,6 @@ def config_api(
         environnement,
         organisation,
         CADENCE_GRILLE_TARIFAIRE=str(grille),
-        CADENCE_PASSERELLE_SEL_CLES=SEL_ESSAI,
         CADENCE_PASSERELLE_URL="http://passerelle.exemple.test",
         CADENCE_PASSERELLE_CLE_MAITRE=SECRET,
     )
@@ -226,11 +232,11 @@ async def test_double_la_limite_puis_confirmer(
     assert trace.donnees["prepare_par"] == "assistant"
     assert (trace.donnees["avant"], trace.donnees["apres"]) == ("25", "50.00")
 
-    # Une passe d'un autre modèle ne prouve rien ; une passe de cet accès, oui.
-    await demarrer_passe(fabrique, jeu, "un-autre")
+    # Une passe d'une autre session ne prouve rien ; une passe de celle-ci sur cet accès, oui.
+    await demarrer_passe(fabrique, jeu, session=await autre_session(fabrique, jeu, "12"))
     [relu] = [e for e in (await admin.get(jeu.url)).json()["echanges"] if e["action"]]
     assert relu["action"]["suivi"]["etat"] == "ENREGISTREE"
-    await demarrer_passe(fabrique, jeu, "grand")
+    await demarrer_passe(fabrique, jeu)
     [relu] = [e for e in (await admin.get(jeu.url)).json()["echanges"] if e["action"]]
     assert relu["action"]["suivi"]["etat"] == "REPRISE"
     assert relu["action"]["suivi"]["message"].startswith("La session 11 a repris à ")
@@ -652,6 +658,78 @@ async def test_reponse_illisible_du_premier_appel(
     assert r["action"] is None and r["reponse"]["provenance"] == "IA"
 
 
+async def test_api_tuee_en_pleine_reponse_la_depense_reste(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    modele: FauxModele,
+    fabrique: Fabrique,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R3 : le coût maximal est en base avant tout appel ; personne ne le ramène au réel."""
+
+    async def jamais(*_: Any) -> None:
+        raise SystemError("processus tué")
+
+    vues: list[list[Cout]] = []
+    ouvrir = Dialogue._ouvrir
+
+    async def ouvrir_et_regarder(dialogue: Dialogue, cle: str) -> None:
+        vues.append(await depenses(fabrique, jeu))
+        await ouvrir(dialogue, cle)
+
+    monkeypatch.setattr(Dialogue, "_ouvrir", ouvrir_et_regarder)
+    monkeypatch.setattr(Dialogue, "_clore", jamais)
+    modele.scenario = [outil("afficher_reponse", question="DEPENSES")]
+    with contextlib.suppress(Exception):
+        await demander(admin, jeu, "Raconte")
+    [[avant]] = vues
+    [reste] = await depenses(fabrique, jeu)
+    assert reste.id == avant.id and reste.montant_eur == avant.montant_eur > 0
+    assert (reste.source, reste.acces_id) == ("ESTIME", jeu.cle_api)
+    assert D((await admin.get(jeu.url)).json()["depense_eur"]) == reste.montant_eur
+
+
+async def test_reste_trop_petit_n_est_pas_une_limite_atteinte(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """R2 : la raison dite est la vraie, pour la clé comme pour le projet."""
+
+    async def motif(depense: str) -> str:
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(delete(Cout).where(Cout.acces_id == jeu.cle_api))
+            bd.add(
+                Cout(
+                    organisation_id=jeu.organisation,
+                    projet_id=jeu.projet,
+                    acces_id=jeu.cle_api,
+                    fournisseur="essai",
+                    montant_eur=D(depense),
+                    source="MESURE",
+                )
+            )
+        return str((await admin.get(jeu.url)).json()["texte_libre"]["motif"])
+
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Acces).where(Acces.id == jeu.cle_api).values(plafond_mensuel_eur=D(1))
+        )
+    assert "n'a pas atteint sa limite, mais il n'y reste pas assez" in await motif("0.999")
+    assert "a atteint sa limite. Retour prévu le 1er" in await motif("1")
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Acces).values(plafond_mensuel_eur=None))
+        await bd.execute(update(Projet).values(budget_total_eur=D(1)))
+    assert await motif("0.999") == (
+        "Il ne reste pas assez de budget dans le projet pour une question."
+    )
+    assert await motif("1") == "Le budget du projet est atteint."
+
+
+async def test_un_montant_refuse_se_dit_en_dollars(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+    r = await demander(admin, jeu, "Relève", action=relevement(LIMITE_CLAUDE, 26))
+    assert r["action"] is None
+    assert "$" in r["reponse"]["texte"] and "usd_cli" not in json.dumps(r["reponse"])
+
+
 async def test_modele_trop_lent(
     admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -693,6 +771,310 @@ async def test_action_perimee_refusee(
     refusee = await confirmer(admin, jeu, r)
     assert refusee["etat"] == "REFUSEE" and "a changé" in refusee["resultat"]
     assert await limite_de(fabrique, jeu.claude) == 30
+
+
+@pytest.mark.parametrize("escalade", [False, True])
+async def test_actions_simultanees_une_seule_faite(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: Fabrique,
+    pilote: FauxPilote,
+    monkeypatch: pytest.MonkeyPatch,
+    escalade: bool,
+) -> None:
+    """D2 : quatre cartes « Avant 25 $ » confirmées ensemble. Une passe, les autres sont périmées,
+    que la limite soit écrite par l'API ou par le pilotage en réponse à l'escalade."""
+    cle = await cle_de_limite(admin, jeu)
+    if escalade:
+        await deux_questions_sur_la_limite(fabrique, jeu, cle, pilote, monkeypatch)
+    cartes = [
+        await demander(admin, jeu, "Relève", action=relevement(cle, m)) for m in (50, 60, 70, 80)
+    ]
+    faites = await asyncio.gather(*(confirmer(admin, jeu, c) for c in cartes))
+    assert sorted(f["etat"] for f in faites) == ["FAITE", "REFUSEE", "REFUSEE", "REFUSEE"]
+    [reussie] = [f for f in faites if f["etat"] == "FAITE"]
+    assert f"{await limite_de(fabrique, jeu.claude):.0f} $" == reussie["carte"]["apres"]["valeur"]
+    for refusee in (f for f in faites if f["etat"] == "REFUSEE"):
+        assert "a changé depuis" in refusee["resultat"], refusee
+        assert refusee["suivi"] is None
+
+
+async def test_reglages_change_entre_la_lecture_et_l_ecriture(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La valeur est comparée sous le verrou de la ligne, pas seulement avant."""
+    r = await demander(admin, jeu, "Relève", action=relevement(await cle_de_limite(admin, jeu), 50))
+    relever = limites_pilotage.relever
+
+    async def devancee(*arguments: Any) -> Any:
+        await poser_limite(fabrique, jeu, "30")
+        return await relever(*arguments)
+
+    monkeypatch.setattr(f"{ACTIONS}.relever", devancee)
+    refusee = await confirmer(admin, jeu, r)
+    assert refusee["etat"] == "REFUSEE" and "30 $ maintenant" in refusee["resultat"]
+    assert await limite_de(fabrique, jeu.claude) == 30
+
+
+# --- « A repris » : seulement ce que cette limite arrêtait ---------------------------------------
+
+
+def relevement(cle: str, montant: int | str) -> dict[str, Any]:
+    return {"type": "RELEVER_LIMITE", "limite": cle, "montant": str(montant)}
+
+
+async def poser_limite(fabrique: Fabrique, jeu: Jeu, limite: str) -> None:
+    quota = {"unite": "usd_cli", "limite": limite, "fenetre": "SEMAINE", "nb": 1}
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Acces).where(Acces.id == jeu.claude).values(quotas=[quota]))
+
+
+async def deux_questions_sur_la_limite(
+    fabrique: Fabrique,
+    jeu: Jeu,
+    cle: str,
+    pilote: FauxPilote,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deux questions ouvertes sur la même limite (80 % et 100 %) ; la réponse à l'une est écrite
+    par le pilotage, qui la clôt et laisse l'autre ouverte jusqu'à son prochain tour."""
+    ids = [
+        await ouvrir_escalade(
+            fabrique,
+            jeu,
+            categorie="BUDGET",
+            session_id=None,
+            question=f"{seuil} % du quota : que faire ?",
+            options=["Relever la limite (25,00 $ aujourd'hui)", "Attendre"],
+        )
+        for seuil in (80, 100)
+    ]
+    limites = limites_api.limites_des_escalades
+
+    async def reliees(bd: AsyncSession, ctx: Any, ouvertes: Any) -> Any:
+        assert await limites(bd, ctx, []) == {}
+        donnees, liste = await limites_api.limites_du_projet(ctx, jeu.projet, datetime.now(UTC))
+        e = next(e for e in liste if e.cle_sans_periode == cle)
+        limite = limites_pilotage.LimiteEnBase(
+            limite_a_relever("A", e, donnees.plafonds), e, jeu.claude
+        )
+        return {o.id: limite for o in ouvertes if o.id in ids}
+
+    async def repondre(
+        escalade_id: uuid.UUID, corps: Any, bd: AsyncSession, *_: Any
+    ) -> DecisionLue:
+        await asyncio.sleep(0.05)  # le temps d'un aller-retour avec le moteur
+        async with fabrique() as autre, autre.begin():
+            ligne = await autre.get(Escalade, escalade_id)
+            assert ligne is not None
+            ligne.etat = "REPONDUE"
+        await poser_limite(fabrique, jeu, f"{corps.nouvelle_limite:f}")
+        await bd.commit()
+        return DecisionLue(
+            escalade_id=escalade_id, fichier="decisions/x.md", commit="a" * 40, auteur="porteur"
+        )
+
+    monkeypatch.setattr(f"{ACTIONS}.limites_des_escalades", reliees)
+    monkeypatch.setattr(f"{ACTIONS}.escalades.repondre", repondre)
+
+
+async def autre_session(fabrique: Fabrique, jeu: Jeu, numero: str) -> uuid.UUID:
+    async with fabrique() as bd, bd.begin():
+        session = Session(
+            organisation_id=jeu.organisation,
+            projet_id=jeu.projet,
+            numero=numero,
+            nom=f"Session {numero}",
+            etat="EN_RECETTE",
+        )
+        bd.add(session)
+        await bd.flush()
+        return session.id
+
+
+async def pilotage_dit(fabrique: Fabrique, jeu: Jeu, **sessions: list[str]) -> None:
+    """Le pilotage écrit ce qu'il attend : par session, les limites qui la retiennent. Sans
+    session, le travail avance."""
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Evenement(
+                organisation_id=jeu.organisation,
+                projet_id=jeu.projet,
+                acteur="orchestrateur",
+                type="projet.en_attente" if sessions else "projet.attente_finie",
+                donnees={
+                    "sessions": [
+                        {"numero": n.removeprefix("s"), "raison": f"Raison {n}.", "limites": cles}
+                        for n, cles in sessions.items()
+                    ]
+                }
+                if sessions
+                else {},
+            )
+        )
+
+
+async def plus_tard(fabrique: Fabrique, jeu: Jeu) -> None:
+    """Le délai de constat est passé."""
+    async with espace_assistant(fabrique, jeu.organisation) as espace:
+        await espace.execute(
+            update(ActionAssistant).values(
+                confirmee_le=ActionAssistant.confirmee_le - timedelta(minutes=2)
+            )
+        )
+
+
+async def suivi(client: httpx.AsyncClient, jeu: Jeu) -> dict[str, Any] | None:
+    echanges = (await client.get(jeu.url)).json()["echanges"]
+    [action] = [e["action"] for e in echanges if e["action"]]
+    lu: dict[str, Any] | None = action["suivi"]
+    return lu
+
+
+async def relever(client: httpx.AsyncClient, jeu: Jeu, cle: str, montant: int) -> dict[str, Any]:
+    r = await demander(client, jeu, "Relève", action=relevement(cle, montant))
+    faite = await confirmer(client, jeu, r)
+    assert faite["etat"] == "FAITE", faite
+    return faite
+
+
+async def test_projet_pas_demarre_aucune_reprise(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """D1, cas 1 : 26,04 $ sur 30 $, rien d'arrêté ; le projet démarre après la confirmation."""
+    await poser_limite(fabrique, jeu, "30")
+    await pilotage_dit(fabrique, jeu)
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert "Cette limite n'arrête rien aujourd'hui." in faite["carte"]["effets"]
+    assert faite["suivi"] is None
+    await demarrer_passe(fabrique, jeu)
+    assert await suivi(admin, jeu) is None
+
+
+async def test_plafond_du_projet_non_atteint_aucune_reprise(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """D1, cas 2 : plafond mensuel relevé de 10 à 20 €, session en travail normal."""
+    await pilotage_dit(fabrique, jeu)
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).values(budget_mensuel_eur=D(10)))
+    faite = await relever(admin, jeu, "PROJET_MENSUEL/projet/EUR/", 20)
+    assert faite["suivi"] is None
+    await demarrer_passe(fabrique, jeu, "modele-simple", "essai-api")
+    assert await suivi(admin, jeu) is None
+
+
+async def test_repartie_par_un_autre_acces(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """D1, cas 3 : le même modèle, servi par une clé d'API, relance la session."""
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert faite["suivi"]["etat"] == "ENREGISTREE"
+    await demarrer_passe(fabrique, jeu, "grand", "essai-api")
+    lu = await suivi(admin, jeu)
+    assert lu is not None and lu["etat"] == "AUTREMENT"
+    assert "sans se servir de cette limite, par l'accès « essai-api »" in lu["message"]
+    # Une passe suivante sur l'accès relevé ne change rien : la session n'attendait plus.
+    await demarrer_passe(fabrique, jeu)
+    assert await suivi(admin, jeu) == lu
+
+
+async def test_limite_relevee_mais_insuffisante(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """Une autre limite du même accès l'arrête encore : dite, et aucune reprise évoquée."""
+    quotas = [
+        {"unite": "usd_cli", "limite": "25", "fenetre": "SEMAINE", "nb": 1},
+        {"unite": "usd_cli", "limite": "20", "fenetre": "MOIS", "nb": 1},
+    ]
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Acces).where(Acces.id == jeu.claude).values(quotas=quotas))
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert "reste arrêté par une autre" in faite["resultat"]
+    assert "usd_cli" not in json.dumps(faite)
+    assert faite["suivi"] is None
+
+
+async def test_relevee_mais_trop_juste_pour_la_passe(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """Le pilotage estime la passe trop chère pour le reste : rien n'est reparti, et on le dit."""
+    await relever(admin, jeu, LIMITE_CLAUDE, 27)
+    await plus_tard(fabrique, jeu)
+    lu = await suivi(admin, jeu)
+    assert lu == {
+        "etat": "EN_ATTENTE",
+        "message": "Rien n'est reparti pour l'instant. Limite atteinte : claude-abonnement.",
+    }
+
+
+async def test_deux_sessions_une_seule_repart(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    await autre_session(fabrique, jeu, "12")
+    treize = await autre_session(fabrique, jeu, "13")
+    await pilotage_dit(
+        fabrique, jeu, s11=[LIMITE_CLAUDE], s12=[LIMITE_CLAUDE, "AUTRE"], s13=["AUTRE"]
+    )
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert any("Les sessions 11, 12 pourront" in e for e in faite["carte"]["effets"])
+    await demarrer_passe(fabrique, jeu, session=treize)  # cette limite ne l'arrêtait pas
+    assert (lu := await suivi(admin, jeu)) is not None and "a repris" not in lu["message"]
+    await demarrer_passe(fabrique, jeu)
+    await pilotage_dit(fabrique, jeu, s12=["AUTRE"], s13=["AUTRE"])
+    await plus_tard(fabrique, jeu)
+    lu = await suivi(admin, jeu)
+    assert lu is not None and lu["etat"] == "EN_ATTENTE"
+    assert lu["message"].startswith("La session 11 a repris à ")
+    assert lu["message"].endswith(". La session 12 attend encore. Raison s12.")
+    assert "13" not in lu["message"].split("repris à")[1].split(".", 1)[1]
+
+
+async def test_projet_en_pause(admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique) -> None:
+    """En pause à la confirmation : c'est la pause qui arrête. Mis en pause après : on le dit."""
+
+    async def poser_pause(pause: bool) -> None:
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(update(Projet).values(pause=pause))
+
+    await poser_pause(True)
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert "Le projet reste en pause" in faite["resultat"] and faite["suivi"] is None
+    await poser_pause(False)
+    await demarrer_passe(fabrique, jeu)
+    assert await suivi(admin, jeu) is None
+    assert (await admin.delete(jeu.url)).status_code == 204
+
+    await poser_limite(fabrique, jeu, "26")
+    await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    await poser_pause(True)
+    lu = await suivi(admin, jeu)
+    assert lu is not None and lu["etat"] == "EN_ATTENTE"
+    assert "Le projet est en pause" in lu["message"]
+
+
+async def test_journal_du_pilotage_anterieur_ou_perime(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """Attente écrite avant cette version, sans les limites en cause : rien n'est supposé."""
+    await pilotage_dit(fabrique, jeu, s11=[])
+    faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
+    assert any("Aucune session n'attend à cause d'elle" in e for e in faite["carte"]["effets"])
+    assert faite["suivi"] is None
+
+
+async def test_reprendre_dit_que_le_projet_a_repris(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).values(pause=True))
+    await demarrer_passe(fabrique, jeu)  # avant la reprise : ne compte pas
+    r = await demander(admin, jeu, "Reprends", action={"type": "REPRISE"})
+    assert (await confirmer(admin, jeu, r))["suivi"]["etat"] == "ENREGISTREE"
+    await demarrer_passe(fabrique, jeu)
+    lu = await suivi(admin, jeu)
+    assert lu is not None and lu["etat"] == "REPRISE"
+    assert lu["message"].startswith("Le projet a repris : une passe de la session 11 a démarré à ")
 
 
 async def test_annulee_ne_se_confirme_plus(

@@ -75,19 +75,11 @@ def upgrade() -> None:
         sa.Column("question", sa.Text(), nullable=False),
         sa.Column("etat", sa.String(length=20), server_default="EN_COURS", nullable=False),
         sa.Column("reponse", postgresql.JSONB(), nullable=True),
-        sa.Column(
-            "reserve_eur",
-            sa.Numeric(12, 6),
-            server_default="0",
-            nullable=False,
-            comment="Coût maximal retenu sur le plafond pendant que la réponse s'écrit.",
-        ),
         *_dates(),
         sa.CheckConstraint(
             "etat IN ('EN_COURS', 'TERMINE', 'ERREUR', 'ARRETE')",
             name=op.f("ck_echange_assistant_etat"),
         ),
-        sa.CheckConstraint("reserve_eur >= 0", name=op.f("ck_echange_assistant_reserve_eur")),
         _cle("echange_assistant", "projet_id", "projet"),
         _cle("echange_assistant", "utilisateur_id", "utilisateur"),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_echange_assistant")),
@@ -108,6 +100,13 @@ def upgrade() -> None:
             "carte", postgresql.JSONB(), nullable=False, comment="Avant, après et effet affichés."
         ),
         sa.Column("confirmee_le", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "arretees",
+            postgresql.JSONB(),
+            nullable=True,
+            comment="Sessions que la limite relevée arrêtait à la confirmation, et son accès : les "
+            "seules dont la reprise est annoncée.",
+        ),
         sa.Column("resultat", sa.Text(), nullable=True),
         *_dates(),
         sa.CheckConstraint(
@@ -137,18 +136,41 @@ def upgrade() -> None:
         "echange_assistant",
         ["projet_id", "utilisateur_id", "cree_le"],
     )
-    # Le rôle est commun à toutes les bases du serveur : il peut déjà exister.
+    # Le rôle est commun à toutes les bases du serveur : il peut déjà exister. Le compte doit
+    # pouvoir le prendre ; un refus de PostgreSQL ne dirait pas quoi faire, celui-ci si.
     op.execute(
         f"""
-        DO $$ BEGIN
-          IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
-            BEGIN
-              CREATE ROLE {ROLE} NOLOGIN;
-            EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
-            END;
-            EXECUTE format('GRANT USAGE ON SCHEMA %I TO {ROLE}', current_schema());
-            GRANT SELECT, INSERT, UPDATE, DELETE ON {", ".join(TABLES)} TO {ROLE};
+        DO $$
+        DECLARE compte text := current_user;
+        BEGIN
+          IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = compte) THEN
+            RETURN;
           END IF;
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{ROLE}') THEN
+              BEGIN
+                CREATE ROLE {ROLE} NOLOGIN;
+              EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+              END;
+            END IF;
+            BEGIN
+              SET LOCAL ROLE {ROLE};
+              EXECUTE format('SET LOCAL ROLE %I', compte);
+            EXCEPTION WHEN insufficient_privilege THEN
+              EXECUTE format('GRANT {ROLE} TO %I', compte);
+            END;
+          EXCEPTION WHEN insufficient_privilege THEN
+            RAISE EXCEPTION USING
+              ERRCODE = 'insufficient_privilege',
+              MESSAGE = 'Migration 0015 : le compte PostgreSQL « ' || compte || ' » ignore '
+                'l''isolation par ligne (BYPASSRLS) et n''a pas le droit de créer ou de prendre '
+                'le rôle « {ROLE} », nécessaire dans ce cas. Rien n''a été modifié.',
+              HINT = 'Avec un compte administrateur : CREATE ROLE {ROLE} NOLOGIN; (s''il '
+                'n''existe pas), puis GRANT {ROLE} TO ' || quote_ident(compte) || '; et '
+                'relancez la migration.';
+          END;
+          EXECUTE format('GRANT USAGE ON SCHEMA %I TO {ROLE}', current_schema());
+          GRANT SELECT, INSERT, UPDATE, DELETE ON {", ".join(TABLES)} TO {ROLE};
         END $$
         """  # noqa: S608 (constantes de cette migration)
     )

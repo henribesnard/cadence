@@ -7,10 +7,12 @@ Les migrations sont lancées comme en production (`python -m alembic`, sous-proc
 import asyncio
 import subprocess
 import sys
+import uuid
 from decimal import Decimal as D
 from pathlib import Path
 
-from sqlalchemy import text
+import pytest
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from cadence.persistance.modeles import Base
@@ -172,3 +174,47 @@ def test_quotas_du_poste_repris_par_0013_et_retour_arriere(base_vierge: dict[str
         ("studio", None, None, 0, D("13.50")),
         ("vibe", "jetons", 50_000_000, 1, None),
     ]
+
+
+@pytest.mark.parametrize("cas", ["sans_droit", "role_donne", "peut_creer"])
+def test_0015_compte_qui_ignore_l_isolation(base_vierge: dict[str, str], cas: str) -> None:
+    """R5 de la recette de S-33 : un compte `BYPASSRLS` a besoin du rôle `cadence_assistant`. S'il
+    ne peut ni le créer ni le prendre, la migration dit quoi faire et ne change rien."""
+    url = make_url(base_vierge["CADENCE_DATABASE_URL"])
+    admin, compte = url.render_as_string(hide_password=False), f"essai_{uuid.uuid4().hex[:12]}"
+    mot = uuid.uuid4().hex
+    droit = "CREATEROLE" if cas == "peut_creer" else "NOCREATEROLE"
+    asyncio.run(
+        _executer(
+            admin,
+            f"CREATE ROLE {compte} LOGIN BYPASSRLS {droit} PASSWORD '{mot}'",
+            f'GRANT ALL ON DATABASE "{url.database}" TO {compte}',
+            f"GRANT ALL ON SCHEMA public TO {compte}",
+            # Commun au serveur : il existe déjà si une autre base d'essai a été migrée.
+            "DO $$ BEGIN CREATE ROLE cadence_assistant NOLOGIN; "
+            "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
+            *([f"GRANT cadence_assistant TO {compte}"] if cas == "role_donne" else []),
+            *(
+                [f"GRANT cadence_assistant TO {compte} WITH ADMIN OPTION"]
+                if cas == "peut_creer"
+                else []
+            ),
+        )
+    )
+    sien = url.set(username=compte, password=mot).render_as_string(hide_password=False)
+    environnement = {**base_vierge, "CADENCE_DATABASE_URL": sien}
+    try:
+        _alembic(environnement, "upgrade", "0014")
+        if cas == "sans_droit":
+            with pytest.raises(AssertionError) as echec:
+                _alembic(environnement, "upgrade", "head")
+            assert "n'a pas le droit de créer ou de prendre le rôle" in str(echec.value)
+            assert f"GRANT cadence_assistant TO {compte}" in str(echec.value)
+            assert mot not in str(echec.value)
+            tables, _, revision = asyncio.run(_etat(admin))
+            assert revision == "0014" and "echange_assistant" not in tables
+        else:
+            _alembic(environnement, "upgrade", "head")
+            asyncio.run(_executer(sien, "SET ROLE cadence_assistant"))
+    finally:
+        asyncio.run(_executer(admin, f"DROP OWNED BY {compte} CASCADE", f"DROP ROLE {compte}"))

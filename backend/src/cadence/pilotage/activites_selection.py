@@ -33,6 +33,7 @@ from cadence.domaine.budgets import (
     TypeAcces,
     blocage,
     enveloppes,
+    enveloppes_bloquantes,
     premier_libere,
     texte_blocage,
 )
@@ -105,6 +106,11 @@ def attente_d_un_acces(
     blocages = (
         blocage(liste, c.acces, c.estimation.montant_eur, c.modele) for c in choix.candidats
     )
+    limites = {
+        e.cle_sans_periode
+        for c in choix.candidats
+        for e in enveloppes_bloquantes(liste, c.acces, c.estimation.montant_eur, c.modele)
+    }
     premier = premier_libere(b for b in blocages if b is not None)
     if premier is None:  # pragma: no cover (appelé quand tous sont arrêtés)
         return None
@@ -114,6 +120,7 @@ def attente_d_un_acces(
         texte=texte_blocage(premier, fuseau),
         reprise=premier.reprise,
         porteur=premier.porteur,
+        limites=tuple(sorted(limites)),
     )
 
 

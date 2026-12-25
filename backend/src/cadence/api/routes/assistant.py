@@ -240,7 +240,7 @@ async def confirmer_action(
     projet = await projet_ou_404(bd, ctx, projet_id)
     action = await conversation.prendre_action(ctx, admin, projet_id, action_id, "EN_COURS")
     try:
-        resultat = await executer(
+        resultat, arretees = await executer(
             bd,
             ctx,
             admin,
@@ -257,7 +257,7 @@ async def confirmer_action(
         await conversation.clore_action(ctx, action, "PROPOSEE")
         raise
     else:
-        action = await conversation.clore_action(ctx, action, "FAITE", resultat)
+        action = await conversation.clore_action(ctx, action, "FAITE", resultat, arretees)
     return await conversation.action_lue(bd, ctx, projet, action)
 
 

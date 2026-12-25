@@ -9,7 +9,7 @@ limites de la clé et du projet, comme toute dépense.
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -20,17 +20,19 @@ from cadence.api.contexte import Contexte
 from cadence.api.limites import limites_du_projet
 from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import TexteLibre
-from cadence.domaine.assistant import DUREE_MAX_REPONSE, jour_fr, quantite_fr
+from cadence.domaine.assistant import jour_fr, quantite_fr
 from cadence.domaine.budgets import (
     EUR,
+    Blocage,
     TarifModele,
-    arrets,
+    blocage,
     cout_jetons,
     debut_mois_suivant,
-    enveloppe_bloquante,
+    premier_libere,
 )
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.notifications.masquage import masquer
+from cadence.passerelle.regles import PRECISION_COUT
 from cadence.persistance.assistant import espace_assistant
 from cadence.persistance.modeles import (
     Acces,
@@ -65,13 +67,30 @@ def _indisponible(titre: str, motif: str) -> TexteLibre:
 SANS_ACCES = "Questions libres indisponibles"
 
 
+def _motif_d_arret(arret: Blocage) -> str:
+    """Limite atteinte, ou reste trop petit pour une question : deux raisons différentes."""
+    e = arret.enveloppe
+    if e.acces is None:
+        motif = (
+            "Le budget du projet est atteint."
+            if e.atteinte
+            else "Il ne reste pas assez de budget dans le projet pour une question."
+        )
+    elif e.atteinte:
+        motif = "La clé d'API utilisée par l'assistant a atteint sa limite."
+    else:
+        motif = (
+            "La clé d'API utilisée par l'assistant n'a pas atteint sa limite, mais il n'y reste "
+            "pas assez pour une question."
+        )
+    if arret.reprise is not None:
+        motif += f" Retour prévu le {jour_fr(arret.reprise, FUSEAU)}."
+    return motif
+
+
 async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesRetenu | TexteLibre:
     """L'accès et le modèle, ou pourquoi il n'y en a pas."""
-    if (
-        ctx.passerelle is None
-        or ctx.inference is None
-        or ctx.configuration.passerelle_sel_cles is None
-    ):
+    if ctx.passerelle is None or ctx.inference is None:
         return _indisponible(
             SANS_ACCES,
             "La passerelle vers les modèles n'est pas configurée sur ce poste.",
@@ -116,20 +135,15 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
             "abonnements ne servent qu'aux agents.",
         )
     _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
+    blocages = []
     for c in sorted(candidats, key=lambda c: (c.cout_max, c.nom, c.modele)):
         nom = masquer(c.nom, ctx.valeurs_secretes)
-        if enveloppe_bloquante(liste, nom, c.cout_max, c.modele) is None:
+        if (arret := blocage(liste, nom, c.cout_max, c.modele)) is None:
             return c
-    noms = {masquer(c.nom, ctx.valeurs_secretes) for c in candidats}
-    reprises = [a.reprise for a in arrets(liste) if a.acces in noms]
-    connues = [r for r in reprises if r is not None]
-    if any(e.acces is None and e.atteinte for e in liste):
-        motif = "Le budget du projet est atteint."
-    else:
-        motif = "La clé d'API utilisée par l'assistant a atteint sa limite."
-        if connues:
-            motif += f" Retour prévu le {jour_fr(min(connues), FUSEAU)}."
-    return _indisponible(SANS_ACCES, motif)
+        blocages.append(arret)
+    premier = premier_libere(blocages)
+    assert premier is not None  # noqa: S101 (un blocage par candidat)
+    return _indisponible(SANS_ACCES, _motif_d_arret(premier))
 
 
 # --- Plafond mensuel de l'assistant ------------------------------------------------------
@@ -193,27 +207,42 @@ def plafond_atteint(plafond: Decimal, depense: Decimal) -> TexteLibre:
     )
 
 
+def depense_de(
+    echange: EchangeAssistant, retenu: AccesRetenu, montant: Decimal, jetons: int | None = None
+) -> Cout:
+    """La ligne de dépense d'une réponse ; sans `jetons`, le montant est une estimation haute."""
+    return Cout(
+        id=echange.id,
+        organisation_id=echange.organisation_id,
+        projet_id=echange.projet_id,
+        acces_id=retenu.acces_id,
+        fournisseur=retenu.fournisseur,
+        montant_eur=montant.quantize(PRECISION_COUT, rounding=ROUND_HALF_UP),
+        quantite=Decimal(jetons) if jetons is not None else None,
+        unite="jetons" if jetons is not None else None,
+        source="MESURE" if jetons is not None else "ESTIME",
+        modele=retenu.modele,
+        assistant=True,
+    )
+
+
 async def reserver(
     bd: AsyncSession, ctx: Contexte, retenu: AccesRetenu, echange: EchangeAssistant
 ) -> TexteLibre | None:
-    """Enregistre la question en retenant son coût maximal sur le plafond, ou dit pourquoi non.
+    """Enregistre la question et compte d'avance son coût maximal, ou dit pourquoi non.
 
-    Le réglage est verrouillé : deux onglets ne peuvent pas dépenser le même reste. La dépense
-    est relue sous ce verrou, après les réserves : une réponse qui se termine à cet instant
-    écrit son coût avant de rendre sa réserve, elle est donc comptée au moins une fois."""
+    Le réglage est verrouillé : deux onglets ne peuvent pas dépenser le même reste. La ligne de
+    dépense porte l'identifiant de l'échange ; elle est ramenée au coût réel à la fin de la
+    réponse. Si l'API est tuée entre-temps, elle reste au maximum : jamais perdue."""
     async with espace_assistant(ctx.fabrique, ctx.organisation_id) as espace:
         plafond = (await _reglage(espace, ctx.organisation_id)).plafond_mensuel_eur
-        reserves = await espace.scalar(
-            select(func.coalesce(func.sum(EchangeAssistant.reserve_eur), 0)).where(
-                EchangeAssistant.etat == "EN_COURS",
-                EchangeAssistant.cree_le > datetime.now(UTC) - 2 * DUREE_MAX_REPONSE,
-            )
-        )
         depense = await depense_du_mois(bd, ctx.organisation_id)
-        if depense + Decimal(reserves or 0) + retenu.cout_max > plafond:
+        if depense + retenu.cout_max > plafond:
             return plafond_atteint(plafond, depense)
-        echange.reserve_eur = retenu.cout_max
         espace.add(echange)
+        await espace.flush()
+        bd.add(depense_de(echange, retenu, retenu.cout_max))
+        await bd.commit()
     return None
 
 

@@ -892,7 +892,13 @@ class ProjetWorkflow(Parent):
             return
         prevues = {n: budget.attentes[n] for n in retenues}
         sessions = tuple(
-            {"numero": n, "type_passe": p.type_passe.value, "raison": p.raison}
+            {
+                "numero": n,
+                "type_passe": p.type_passe.value,
+                "raison": p.raison,
+                # Absentes des historiques antérieurs, qui se rejouent donc à l'identique.
+                **({"limites": list(p.attente.limites)} if p.attente.limites else {}),
+            }
             for n, p in prevues.items()
         )
         attentes = [p.attente for p in prevues.values()]

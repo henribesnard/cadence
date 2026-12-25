@@ -64,7 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from aides.api import application_de_test, configuration_api
 from aides.dialogue import Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
 from aides.modele import ModeleDeDemonstration
-from aides.passerelle import SEL_ESSAI, FaussePasserelle
+from aides.passerelle import FaussePasserelle
 from aides.pilote_e2e import MOTEUR_COUPE, PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
@@ -158,7 +158,6 @@ def _configuration(tableau: str = "http://localhost:4173") -> Configuration:
         CADENCE_GRILLE_TARIFAIRE=str(GRILLE_E2E),
         CADENCE_PASSERELLE_URL="http://passerelle.exemple.test",
         CADENCE_PASSERELLE_CLE_MAITRE="cle-maitre-factice",
-        CADENCE_PASSERELLE_SEL_CLES=SEL_ESSAI,
     )
 
 

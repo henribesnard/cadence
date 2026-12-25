@@ -75,6 +75,22 @@ async def attente_du_projet(
     )
 
 
+async def sessions_arretees_par(
+    bd: AsyncSession, ctx: Contexte, projet: Projet, cle: str
+) -> list[str]:
+    """Sessions que cette limite (`Enveloppe.cle_sans_periode`) arrête, d'après le pilotage :
+    il écrit au journal, avec chaque attente, les limites qui retiennent la prochaine passe.
+    Aucune si le projet est en pause ou si le travail avance."""
+    attente = await attente_du_projet(bd, ctx, projet)
+    dernier = await _dernier(bd, projet, Evenement.type.in_((EN_ATTENTE, ATTENTE_FINIE)))
+    if attente is None or dernier is None or dernier.type != EN_ATTENTE:
+        return []
+    visees = {
+        str(s["numero"]) for s in dernier.donnees.get("sessions", []) if cle in s.get("limites", [])
+    }
+    return [s.numero for s in attente.sessions if s.numero in visees]
+
+
 async def _dernier(bd: AsyncSession, projet: Projet, critere: Any) -> Evenement | None:
     dernier: Evenement | None = await bd.scalar(
         select(Evenement)
