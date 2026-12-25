@@ -1,6 +1,6 @@
 /**
- * Maquette du dialogue avec Cadence (session 33, étape A) : état demandé par l'URL,
- * `?dialogue=<état>`. Jamais lu quand l'interface est branchée sur l'API.
+ * Dialogue avec Cadence (session 33) sur données fictives : état demandé par l'URL,
+ * `?dialogue=<état>`, pour l'examen, les captures et les essais. Jamais lu quand l'interface est branchée sur l'API.
  */
 import { MODE_API } from "./mode";
 

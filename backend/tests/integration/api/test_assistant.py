@@ -7,7 +7,6 @@ suivies à la lettre, des montants absurdes et des réponses coupées.
 import asyncio
 import json
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +19,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote, application_de_test, configuration_api
+from aides.dialogue import Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
 from aides.modele import USAGE, FauxModele, outil, texte
 from aides.passerelle import SEL_ESSAI, FaussePasserelle
 from cadence.api.routes.systeme import grille_tarifaire
@@ -37,8 +37,6 @@ from cadence.persistance.modeles import (
     EchangeAssistant,
     Escalade,
     Evenement,
-    Passe,
-    Plan,
     Projet,
     Session,
 )
@@ -101,104 +99,6 @@ def application(
     return application_de_test(
         config_api, fabrique, pilote, passerelle=passerelle, inference=modele
     )
-
-
-@dataclass
-class Jeu:
-    """Le cas de la fiche : la session 11 attend `claude-abonnement`, à 26,04 $ sur 25 $."""
-
-    organisation: uuid.UUID
-    projet: uuid.UUID
-    session: uuid.UUID
-    claude: uuid.UUID
-    cle_api: uuid.UUID
-    agent: uuid.UUID
-    reprise: datetime
-
-    @property
-    def url(self) -> str:
-        return f"/projets/{self.projet}/assistant"
-
-
-async def creer_jeu(fabrique: Fabrique, organisation: uuid.UUID) -> Jeu:
-    reprise = datetime.now(UTC).replace(microsecond=0) + timedelta(days=3)
-    async with fabrique() as bd, bd.begin():
-        projet = Projet(
-            organisation_id=organisation, nom="Jouet", depot="exemple/jouet", etat="EXECUTION"
-        )
-        bd.add(projet)
-        await bd.flush()
-        commun: dict[str, Any] = {"organisation_id": organisation, "projet_id": projet.id}
-        plan = Plan(**commun, version=1, etat="APPROUVE")
-        bd.add(plan)
-        session = Session(**commun, numero="11", nom="Paiement", etat="EN_RECETTE")
-        claude = Acces(
-            **commun,
-            nom="claude-abonnement",
-            fournisseur="anthropic",
-            type_acces="abonnement",
-            modeles=["grand"],
-            quotas=[{"unite": "usd_cli", "limite": "25", "fenetre": "SEMAINE", "nb": 1}],
-        )
-        cle_api = Acces(
-            **commun,
-            nom="essai-api",
-            fournisseur="essai",
-            type_acces="cle_api",
-            modeles=["modele-cher", "modele-simple"],
-            quotas=[],
-        )
-        agents = [
-            Agent(
-                organisation_id=organisation,
-                adaptateur=adaptateur,
-                fournisseur=fournisseur,
-                modele=nom,
-                type_acces=type_,
-                appel_outils=True,
-            )
-            for adaptateur, fournisseur, nom, type_ in (
-                ("claude_code", "anthropic", "grand", "abonnement"),
-                ("openhands", "essai", "modele-cher", "cle_api"),
-                ("openhands", "essai", "modele-simple", "cle_api"),
-            )
-        ]
-        bd.add_all([session, claude, cle_api, *agents])
-        await bd.flush()
-        bd.add(
-            Cout(
-                **commun,
-                acces_id=claude.id,
-                fournisseur="anthropic",
-                montant_eur=D(0),
-                quantite=D("26.04"),
-                unite="usd_cli",
-                source="MESURE",
-                modele="grand",
-            )
-        )
-        bd.add(
-            Evenement(
-                **commun,
-                acteur="orchestrateur",
-                type="projet.en_attente",
-                donnees={
-                    "acces": ["claude-abonnement"],
-                    "depuis": datetime.now(UTC).isoformat(),
-                    "reprise": reprise.isoformat(),
-                    "sessions": [
-                        {
-                            "numero": "11",
-                            "type_passe": "RECETTE",
-                            "raison": "Limite atteinte : claude-abonnement.",
-                        }
-                    ],
-                },
-            )
-        )
-        return Jeu(
-            organisation, projet.id, session.id, claude.id, cle_api.id, agents[0].id, reprise
-        )
 
 
 @pytest.fixture
@@ -334,44 +234,6 @@ async def test_double_la_limite_puis_confirmer(
     [relu] = [e for e in (await admin.get(jeu.url)).json()["echanges"] if e["action"]]
     assert relu["action"]["suivi"]["etat"] == "REPRISE"
     assert relu["action"]["suivi"]["message"].startswith("La session 11 a repris à ")
-
-
-async def demarrer_passe(fabrique: Fabrique, jeu: Jeu, modele: str) -> None:
-    async with fabrique() as bd, bd.begin():
-        numero = await bd.scalar(
-            select(func.count()).select_from(Passe).where(Passe.session_id == jeu.session)
-        )
-        bd.add(
-            Passe(
-                organisation_id=jeu.organisation,
-                session_id=jeu.session,
-                type="RECETTE",
-                numero=(numero or 0) + 1,
-                etat="TERMINEE",
-                modele=modele,
-                debut=datetime.now(UTC),
-            )
-        )
-
-
-async def ouvrir_escalade(fabrique: Fabrique, jeu: Jeu, **valeurs: Any) -> uuid.UUID:
-    base: dict[str, Any] = {
-        "categorie": "DECISION_PRODUIT",
-        "question": "Quelle devise afficher ?",
-        "contexte": "La spécification ne le dit pas.",
-        "options": ["Euro seulement", "Euro et dollar"],
-        "recommandation": "A",
-    }
-    async with fabrique() as bd, bd.begin():
-        escalade = Escalade(
-            organisation_id=jeu.organisation,
-            projet_id=jeu.projet,
-            session_id=jeu.session,
-            **{**base, **valeurs},
-        )
-        bd.add(escalade)
-        await bd.flush()
-        return escalade.id
 
 
 async def test_que_repondre_explique_sans_repondre(

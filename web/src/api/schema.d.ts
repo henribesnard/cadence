@@ -2138,6 +2138,20 @@ export interface components {
       /** Taux */
       taux: string;
     };
+    /**
+     * FragmentReponse
+     * @description Une ligne JSON du flux d'une réponse (`application/x-ndjson`).
+     */
+    FragmentReponse: {
+      echange?: components["schemas"]["EchangeLu"] | null;
+      /** Texte */
+      texte?: string | null;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "ETAPE" | "TEXTE" | "FIN" | "ERREUR";
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -4885,13 +4899,13 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Suite de `FragmentReponse`, une par ligne ; la dernière porte l'échange complet. */
+      /** @description Suite de fragments, un par ligne ; le dernier porte l'échange complet. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/x-ndjson": string;
+          "application/x-ndjson": components["schemas"]["FragmentReponse"];
         };
       };
       /** @description Validation Error */

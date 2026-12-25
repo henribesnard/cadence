@@ -2164,6 +2164,47 @@
         "title": "ForfaitPublie",
         "type": "object"
       },
+      "FragmentReponse": {
+        "description": "Une ligne JSON du flux d'une réponse (`application/x-ndjson`).",
+        "properties": {
+          "echange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EchangeLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "texte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texte"
+          },
+          "type": {
+            "enum": [
+              "ETAPE",
+              "TEXTE",
+              "FIN",
+              "ERREUR"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "FragmentReponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8084,11 +8125,12 @@
             "content": {
               "application/x-ndjson": {
                 "schema": {
+                  "$ref": "#/components/schemas/FragmentReponse",
                   "type": "string"
                 }
               }
             },
-            "description": "Suite de `FragmentReponse`, une par ligne ; la dernière porte l'échange complet."
+            "description": "Suite de fragments, un par ligne ; le dernier porte l'échange complet."
           },
           "422": {
             "content": {

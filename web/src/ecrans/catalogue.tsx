@@ -116,8 +116,8 @@ export function EcranCatalogue() {
 
       {import.meta.env.VITE_API_URL ? null : (
         <Bloc
-          titre="Maquette : dialogue avec Cadence"
-          description="Session 33, étape A. Données fictives, rien n'est branché."
+          titre="Dialogue avec Cadence"
+          description="Les états de la bulle et du panneau, sur données fictives."
         >
           <ul className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
             {Object.entries(ETATS_DIALOGUE).map(([etat, { libelle, chemin }]) => (

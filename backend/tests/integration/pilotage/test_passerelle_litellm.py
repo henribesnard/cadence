@@ -39,7 +39,8 @@ from cadence.adaptateurs.interface import OrdreDePasse
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.passerelle.client import ClientPasserelle
+from cadence.passerelle.client import ClientPasserelle, ErreurPasserelle
+from cadence.passerelle.inference import AppelOutil, ClientInference, Texte, Usage
 from cadence.passerelle.regles import (
     AccesCleApi,
     RouteFournisseur,
@@ -259,6 +260,45 @@ async def test_cle_revoquee_refusee_et_revocation_idempotente(litellm: Litellm) 
     assert (await appeler(litellm.url, cle, modele, "bonjour", 2)).status_code == 401
     # Une clé inconnue n'existe pas pour la passerelle.
     assert await client.etat_cle(empreinte("sk-cadence-inconnue-0000000000")) is None
+
+
+async def test_dialogue_flux_outil_et_budget_a_travers_la_passerelle(litellm: Litellm) -> None:
+    """Session 33 : le client du dialogue contre le vrai LiteLLM, avec un modèle simulé."""
+    cle, alias = await creer(litellm, D("0.01"))
+    modele = modele_passerelle(ACCES, "faux-modele")
+    inference = ClientInference(litellm.url)
+    messages = [{"role": "user", "content": "un deux trois"}]
+    outil = {
+        "type": "function",
+        "function": {"name": "afficher_reponse", "parameters": {"type": "object"}},
+    }
+
+    recus = [f async for f in inference.repondre(cle, modele, messages, [outil], jetons_max=4)]
+    [appel] = [f for f in recus if isinstance(f, AppelOutil)]
+    assert (appel.nom, json.loads(appel.arguments)) == (
+        "afficher_reponse",
+        {"question": "AVANCEMENT"},
+    )
+    assert Usage(3, 4) in recus
+
+    recus = [f async for f in inference.repondre(cle, modele, messages, jetons_max=4)]
+    textes = [f.texte for f in recus if isinstance(f, Texte)]
+    assert len(textes) > 1 and "".join(textes).split() == ["ok"] * 4
+    assert Usage(3, 4) in recus
+
+    # Le budget de la clé tient même si le code du dialogue se trompait, puis elle ne sert plus.
+    async with asyncio.timeout(30):
+        while True:
+            try:
+                async for _ in inference.repondre(cle, modele, messages, jetons_max=30):
+                    pass
+            except ErreurPasserelle:
+                break
+            await asyncio.sleep(0.3)
+    assert await litellm.client().supprimer_cle(alias) is True
+    with pytest.raises(ErreurPasserelle):
+        async for _ in inference.repondre(cle, modele, messages, jetons_max=1):
+            pass
 
 
 async def test_couts_remontes_egaux_aux_jetons_du_fournisseur_et_a_la_grille(

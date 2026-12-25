@@ -823,6 +823,31 @@ describe("erreurs de l'API (réserve R4 de S-13)", () => {
   });
 });
 
+describe("actions préparées par l'assistant (session 33)", () => {
+  const relevee = {
+    acces: "claude-abonnement",
+    avant: "25",
+    apres: "50.00",
+    unite: "EUR",
+  };
+  it("dit qui a préparé, seulement quand c'est l'assistant", () => {
+    expect(
+      resumerEvenement("humain.limite.relevee", { ...relevee, prepare_par: "assistant" }, null),
+    ).toMatch(/^Limite relevée \(claude-abonnement\) : 25.* → 50.*\. Préparé par l'assistant\.$/);
+    expect(resumerEvenement("limite.relevee", relevee, null)).toMatch(
+      /^Limite relevée depuis l'escalade .*[^t]\.$/,
+    );
+  });
+  it("raconte le plafond et le modèle", () => {
+    expect(resumerEvenement("humain.assistant.plafond", { avant: "2", apres: "5" }, null)).toMatch(
+      /^Plafond de l'assistant : 2.* → 5.* par mois\.$/,
+    );
+    expect(resumerEvenement("humain.agent.modifie", { modele: "m", exclu: true }, null)).toBe(
+      "Modèle m exclu.",
+    );
+  });
+});
+
 describe("passe rejetée et consommation d'un abonnement (passe 4 du pilote réel)", () => {
   it("reprend les motifs de rejet publiés par l'API", () => {
     expect(versPasse({ ...passe, motifs_rejet: ["RG-08 : 3 avant, 2 après"] }, "01")).toMatchObject(

@@ -5,6 +5,7 @@ import type { JalonALever } from "@/lib/jalons";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
+import type { Conversation } from "./dialogue";
 export type { MarcheChangee } from "./source";
 import type {
   ChoixLivraison,
@@ -36,6 +37,7 @@ export const cles = {
   consommation: (id: string) => ["projets", id, "consommation"] as const,
   indicateurs: (id: string) => ["projets", id, "indicateurs"] as const,
   reglages: (id: string) => ["projets", id, "reglages"] as const,
+  conversation: (id: string) => ["projets", id, "assistant"] as const,
   plan: (id: string) => ["projets", id, "plan"] as const,
   livraison: (id: string) => ["projets", id, "livraison"] as const,
   notifications: ["moi", "notifications"] as const,
@@ -301,6 +303,27 @@ export function useReglages() {
     queryKey: cles.reglages(projetId),
     queryFn: () => api.lireReglages(projetId),
     enabled: projetId !== "",
+  });
+}
+
+/** Rythme de relecture : on attend de constater une vraie reprise, ou la fin d'une réponse. */
+function relecture(conversation: Conversation | undefined): number | false {
+  const echanges = conversation?.echanges ?? [];
+  if (echanges.some((e) => e.etat === "EN_COURS" || e.action?.etat === "EN_COURS")) return 3_000;
+  const suivis = echanges.map((e) => e.action?.suivi?.etat);
+  if (suivis.includes("ENREGISTREE")) return 4_000;
+  return suivis.includes("EN_ATTENTE") ? 15_000 : false;
+}
+
+/** Conversation avec Cadence (session 33), relue tant qu'une reprise reste à constater. */
+export function useConversation(actif = true) {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.conversation(projetId),
+    queryFn: () => api.lireConversation(projetId),
+    enabled: actif && projetId !== "",
+    staleTime: 0,
+    refetchInterval: (requete) => relecture(requete.state.data),
   });
 }
 

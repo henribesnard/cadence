@@ -35,6 +35,14 @@ import type {
   VerificationCle,
 } from "./types";
 
+import type {
+  ActionPreparee,
+  Conversation,
+  Echange,
+  FragmentReponse,
+  QuestionPosee,
+} from "./dialogue";
+
 export interface FicheSessionLue {
   session: Session;
   passes: Passe[];
@@ -168,4 +176,18 @@ export interface SourceDonnees {
   supprimerRetour: (projetId: string, retourId: string) => Promise<void>;
   /** Répond à la question ouverte de la livraison ; un refus revient avec sa raison. */
   deciderLivraison: (projetId: string, choix: ChoixLivraison, tag?: string) => Promise<void>;
+  /** Dialogue avec Cadence (session 33) : mes échanges, et si le texte libre est disponible. */
+  lireConversation: (projetId: string) => Promise<Conversation>;
+  /** Rend l'échange complet ; `surFragment` reçoit les étapes et le texte au fil de l'eau. */
+  poserQuestion: (
+    projetId: string,
+    question: QuestionPosee,
+    surFragment: (fragment: FragmentReponse) => void,
+    arret: AbortSignal,
+  ) => Promise<Echange>;
+  confirmerAction: (projetId: string, actionId: string) => Promise<ActionPreparee>;
+  annulerAction: (projetId: string, actionId: string) => Promise<ActionPreparee>;
+  effacerConversation: (projetId: string) => Promise<void>;
+  /** Plafond mensuel de l'assistant, commun à tous les projets ; 0 le désactive. */
+  reglerPlafondAssistant: (projetId: string, plafondEur: number) => Promise<void>;
 }

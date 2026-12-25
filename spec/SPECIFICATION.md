@@ -153,6 +153,8 @@ Une escalade est créée quand un agent le demande dans son compte rendu, ou qua
 
 Actions disponibles pour le porteur : mettre en pause ou reprendre le projet, arrêter une passe, relancer une session, changer l'agent d'une session, abandonner une session, lever un jalon, fusionner ou refuser manuellement.
 
+**Dialogue avec Cadence** *(session 33)*. Une bulle, sur les écrans d'un projet, répond aux questions du porteur et prépare des réglages. Les questions fréquentes (avancement, arrêt, dépenses, à faire) sont calculées par le code, sans IA. Les questions libres passent par une clé d'API du projet, dans un plafond mensuel propre à l'assistant. Chaque réponse cite ses sources et dit si une IA l'a rédigée. Le modèle ne décide rien : le code vérifie l'action proposée, l'écran montre avant, après et effet, et **rien ne change sans la confirmation du porteur**. Approuver un plan, accepter une livraison, fusionner, lever un jalon ou toucher à une clé restent dans leur écran. Les échanges sont gardés 30 jours et effaçables ; les actions confirmées restent au Journal.
+
 ### 2.8 Notifications
 
 Canaux : courriel, notification mobile (application ou ntfy), Slack ou Teams (webhook), issue GitHub. Le porteur choisit les canaux par catégorie. Chaque notification contient un lien direct vers l'élément à traiter et ne contient jamais de valeur de secret. Une escalade affiche par quel canal et quand le porteur a été prévenu ou le sera, et dit si l'envoi a échoué ou si aucun canal n'est configuré ; l'interface ne promet que ce que Cadence a constaté.
@@ -367,6 +369,7 @@ class AdaptateurAgent(Protocol):
 | `POST /sessions/{id}/relancer` · `/abandonner` · `/changer-agent` | Actions sur une session. |
 | `GET /escalades?etat=OUVERTE` · `POST /escalades/{id}/reponse` | File des escalades et réponse. |
 | `POST /jalons/{id}/lever` | Lever un jalon humain. |
+| `GET` · `DELETE /projets/{id}/assistant` · `POST …/messages` · `POST …/actions/{id}/confirmation` · `/annulation` · `PUT …/plafond` | Dialogue avec Cadence : lire, effacer, demander (réponse au fil de l'eau), confirmer ou annuler une action, régler le plafond. *(Session 33.)* |
 | `GET /projets/{id}/evenements` (SSE) | Flux temps réel du tableau de bord. |
 | `POST /webhooks/github` | Réception des événements GitHub. |
 
@@ -449,6 +452,7 @@ Chaque lot est livrable et utilisable seul ; le lot 3 suffit déjà à automatis
 | Limites par accès | Mode, seuil d'arrêt, fenêtre et modèle réglables par accès ; reprise automatique, heure du fournisseur prioritaire (3.9) | Décidé le 21/12/2026 |
 | Clôture d'un projet | Tag proposé par Cadence et choisi par le porteur, guide de test, attente des retours et nouvelles itérations (2.3, étape 7) | Décidé le 22/12/2026 |
 | Budget | Configuré par le porteur dans le tableau de bord ; toute limite atteinte lui est remontée par une escalade | Décidé le 05/12/2026 |
+| Dialogue avec Cadence | Bulle en bas à droite, réduite à une icône pendant le défilement sur téléphone ; nom « Cadence » ; échanges gardés 30 jours et effaçables ; reprise annoncée seulement une fois constatée ; plafond de 2 € par mois au départ, réglable (2.7) | Décidé le 25/12/2026 |
 | Projet pilote | Projet jouet d'abord (lots 1 à 3), puis un premier vrai projet planifié depuis sa seule spécification : l'application `ma-petite-ecole` (lots 4 à 6), au lieu des sessions restantes de Preuve NIS2 | Décidé le 05/12/2026, modifié le 21/12/2026 |
 
 **Budget dans le tableau de bord.** La vue Réglages permet de fixer, en euros : un plafond total par projet, un plafond mensuel par projet, un plafond mensuel par clé d'API, et un plafond par passe (filet contre l'emballement). Les abonnements se règlent en pourcentage du forfait ou en quantité, avec un seuil d'arrêt et une reprise automatique (3.9, session 30). Le porteur choisit aussi les seuils d'alerte (par défaut 80 % et 100 %). Chaque seuil franchi déclenche une escalade de catégorie Budget, envoyée immédiatement (2.6). À 100 %, aucune passe ne démarre sur le périmètre concerné ; les passes en cours se terminent, sauf celle qui dépasse son propre plafond, arrêtée net. L'escalade propose : relever la limite (nouveau montant demandé et confirmé dans le tableau de bord, appliqué par Cadence), attendre le mois suivant, ou laisser l'Orchestrateur se replier sur un autre modèle dont la clé a encore du budget.

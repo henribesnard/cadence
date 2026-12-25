@@ -49,7 +49,13 @@ from cadence.persistance.modeles import Escalade, Projet
 
 routeur = APIRouter(tags=["assistant"])
 
-NDJSON = "application/x-ndjson"
+
+class FluxNdjson(StreamingResponse):
+    """Une ligne JSON (`FragmentReponse`) par fragment."""
+
+    media_type = "application/x-ndjson"
+
+
 QUESTION_MASQUEE = "[message non gardé : il semblait contenir une clé]"
 
 
@@ -155,18 +161,17 @@ async def _reponse_directe(
 @routeur.post(
     "/projets/{projet_id}/assistant/messages",
     summary="Poser une question (réponse au fil de l'eau, une ligne JSON par fragment)",
-    response_class=StreamingResponse,
+    response_class=FluxNdjson,
     responses={
         200: {
-            "description": "Suite de `FragmentReponse`, une par ligne ; la dernière porte "
-            "l'échange complet.",
-            "content": {NDJSON: {"schema": {"type": "string"}}},
+            "model": FragmentReponse,
+            "description": "Suite de fragments, un par ligne ; le dernier porte l'échange complet.",
         }
     },
 )
 async def poser_question(
     projet_id: uuid.UUID, corps: QuestionPosee, bd: BdDep, ctx: CtxDep, connecte: ConnecteDep
-) -> StreamingResponse:
+) -> FluxNdjson:
     projet = await projet_ou_404(bd, ctx, projet_id)
     escalade = await _escalade_a_l_ecran(bd, ctx, projet, corps.escalade_id)
     directe = await _reponse_directe(bd, ctx, connecte, projet, corps, escalade)
@@ -213,14 +218,13 @@ async def poser_question(
     return _flux(fin())
 
 
-def _flux(fragments: AsyncIterator[FragmentReponse]) -> StreamingResponse:
+def _flux(fragments: AsyncIterator[FragmentReponse]) -> FluxNdjson:
     async def lignes() -> AsyncIterator[str]:
         async for fragment in fragments:
             yield fragment.model_dump_json() + "\n"
 
-    return StreamingResponse(
+    return FluxNdjson(
         lignes(),
-        media_type=NDJSON,
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 

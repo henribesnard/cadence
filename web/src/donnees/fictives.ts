@@ -1182,7 +1182,7 @@ function jeuJalon(): JeuDeDonnees {
 }
 
 /**
- * Maquette du dialogue (session 33) : tout attend la session 11, dont les deux accès sont
+ * Exemples du dialogue (session 33) : tout attend la session 11, dont les deux accès sont
  * arrêtés. L'action confirmée double la limite de Claude et la session repart.
  */
 function jeuAcces(): JeuDeDonnees {

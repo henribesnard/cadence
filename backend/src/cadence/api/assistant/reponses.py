@@ -232,11 +232,13 @@ def _duree(e: Enveloppe) -> tuple[str, str]:
     """(« cette semaine », « par semaine ») : la période écoulée et le rythme de la limite."""
     match e.fenetre:
         case Fenetre.HEURE:
-            return f"sur {e.nb} h", f"par {e.nb} h"
+            return (
+                "cette dernière heure" if e.nb == 1 else f"ces {e.nb} dernières heures"
+            ), f"par {e.nb} h"
         case Fenetre.SEMAINE if e.nb == 1:
-            return ("cette semaine" if e.ancree else "sur 7 jours"), "par semaine"
+            return ("cette semaine" if e.ancree else "ces 7 derniers jours"), "par semaine"
         case Fenetre.SEMAINE:
-            return f"sur {e.nb} semaines", f"par {e.nb} semaines"
+            return f"ces {e.nb} dernières semaines", f"par {e.nb} semaines"
         case Fenetre.MOIS:
             return "ce mois-ci", "par mois"
         case _:

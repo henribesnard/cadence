@@ -15,7 +15,7 @@ backend/                 Service Python (uv)
     adaptateurs/         Agents : simule, moteur_neutre, cli_abonnement (vibe, claude_code…), humain
     github/              Client GitHub App, webhooks, réconciliation, fusion
     bac_a_sable/         Runner de conteneurs de passe, configuration du proxy de sortie
-    passerelle/          Pilotage de la passerelle LLM (clés virtuelles, coûts)
+    passerelle/          Pilotage de la passerelle LLM (clés virtuelles, coûts), appels du dialogue
     controles/           Contrôles après passe (périmètre, tests, secrets, dépendances)
     notifications/       Courriel, webhooks, ntfy, issues GitHub
     api/                 FastAPI : REST, authentification, SSE
@@ -52,5 +52,7 @@ Identifiants techniques en anglais (`repository`, `client`, `handler`). Les **te
 - La base fait foi pour ce que demande le porteur : l'API consigne, puis signale. Un signal perdu ne change rien au résultat, seulement au délai ([ADR 0025](adr/0025-pilotage-de-longue-duree.md)).
 - Un projet s'archive et se restaure ; il ne se supprime pas. Archivé, il se lit seulement ([ADR 0026](adr/0026-limites-et-archivage.md)).
 - Tout workflow qui peut durer borne son historique par `continue_as_new`, quand Temporal le suggère, ou justifie par une mesure qu'il n'en a pas besoin (même ADR).
+- Le modèle du dialogue ne voit jamais à la fois un texte d'agent ou de dépôt et un outil. Il propose ; le code vérifie ; le porteur confirme ; les commandes existantes appliquent ([ADR 0027](adr/0027-dialogue-avec-cadence.md)).
+- Les tables de l'assistant ne se lisent que par `espace_assistant`, isolées par organisation par PostgreSQL (même ADR).
 - Chaque action automatique produit un `evenement` (déclencheur, acteur, données, coût).
 - Configuration par variables d'environnement validées au démarrage (`pydantic-settings`) ; liste complète dans `.env.example`.
