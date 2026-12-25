@@ -102,7 +102,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ⬜ À faire | |
+| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | 🔵 En cours (étape A, maquette) | |
 
 ## Jalons humains
 
@@ -565,3 +565,9 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | 2 | 2026-12-23 18:30 → 19:46 | Correction n° 1 | Claude Code / CLOUD | #43 (e0f5358) | terminée, à recetter | D1 : un accès arrêté ne lance plus aucune passe, planification, critique, vérification finale et test d'un accès compris ; chacune reprend seule à l'heure annoncée. D2 : la vérification finale attend au lieu de poser une question. D3 : l'écran et la documentation disent que Vibe affiche son usage et pourquoi Cadence ne le lit pas ; `console.mistral.ai` reste fermé. Réserves traitées sauf R4, raison écrite au rapport. `main` intégrée avec #44. Reprises réelles depuis la version du poste (`e8e303a`) et depuis `main` (`3d4f9a0`) réussies, CI 8/8. **Non vérifié** : vrais abonnements du porteur. | `rapports/30-quotas-par-acces.md` |
 | 2 | 2026-12-23 19:47 → 21:17 | Recette n° 2 | Claude Code / CLOUD | #43 (e0f5358), d1f7eb6 | VALIDÉE AVEC RÉSERVES | D1 à D3 corrigés : un accès arrêté ne lance plus aucune passe, liste des chemins refaite sans oubli. Code de #44 intact. Neuf reprises réelles depuis `e8e303a` et neuf depuis `main`, quotas inchangés, rejeu sans écart. CI rouge une fois sur le commit du rapport : défaut passager déjà présent sur `main`, prouvé. Réserves : R1 longue attente non notifiée, R2 session de réparation en trop, R3 première reprise jusqu'à 5 min en retard, R4 test d'un abonnement refusé si un seul modèle est arrêté, R5 question de livraison visible un instant avant son escalade. **Non vérifié** : vrais abonnements du porteur. | [rapport](rapports/30-quotas-par-acces.recette.md) |
 | — | 2026-12-23 21:17 | Fusion | Claude Code / CLOUD (agent de recette) | #43 → e6a6a67 (squash) | fusionnée | PR #43 fusionnée. S-31 est débloquée. **Au porteur** : mettre le poste à jour (migration 0013 et deux images à reconstruire) selon la procédure de la recette n° 2. Suites : R1 à R5. | [rapport](rapports/30-quotas-par-acces.recette.md) |
+
+### S-33 — Dialogue avec Cadence
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-25 13:33 | Développement, étape A (maquette) | Claude Code / CLOUD | | en cours | Maquette seule, sans attendre le lot 2 (décision du porteur du 2026-12-25). L'étape B attend le lot 2 et la validation du porteur. | |
