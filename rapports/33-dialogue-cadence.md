@@ -1,5 +1,59 @@
 # Rapport de fin de session — [S-33] Dialogue avec Cadence
 
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/33-dialogue-cadence.md`, après la recette n° 1 (`REFUSÉE`) |
+| Type | Correction n° 1 |
+| Date | 2026-12-25 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Secrets utilisés | aucun |
+| Branche | `session/33-dialogue-cadence-v2` |
+| Commit de départ | `e2fd306` |
+| Dernier commit | voir la PR |
+| PR | #49 |
+
+### État à la fin de la passe
+
+D1 et D2 corrigés, R1 à R6 traitées. Prêt pour la recette n° 2. **Aucun vrai modèle n'a répondu.**
+
+### Ce qui a changé
+
+| Point | Correction | Vérification |
+| --- | --- | --- |
+| **D1** Fausse reprise | Le pilotage écrit au Journal, avec chaque attente, quelles limites retiennent chaque session. À la confirmation, l'API y lit les sessions arrêtées par cette limite. Elle ne suit qu'elles, et seulement par un accès que cette limite bloquait. Aucune : l'écran ne parle pas de reprise | Projet pas démarré (API et vrai workflow), plafond non atteint, autre accès, reprise réelle (vrai workflow), limite insuffisante (deux formes), deux sessions dont une repart, pause avant et après |
+| **D2** Confirmations simultanées | Une confirmation à la fois par organisation (verrou PostgreSQL), et ancienne valeur relue sous le verrou de sa ligne | Quatre cartes « Avant 25 $ » confirmées ensemble, avec et sans escalade : une faite, trois périmées. Sans le verrou, l'essai échoue |
+| **R1** « C'est fait » écrit par un modèle | Sous tout texte de modèle : « Cette réponse n'a rien changé dans le projet, quoi qu'elle en dise. », dès l'écriture | Vitest et `9b-dialogue.spec.ts` |
+| **R2** Messages | Limite atteinte et reste insuffisant sont distingués ; « $ » au lieu de `usd_cli` | `test_assistant.py` |
+| **R3** API tuée en pleine réponse | Le coût maximal est écrit comme dépense avant l'appel, puis ramené au réel. Tuée, la dépense reste comptée au maximum | Fin de réponse empêchée : la dépense reste |
+| **R4** Sel | Retiré de l'API : la clé temporaire est tirée au hasard. Le worker refuse de démarrer sans lui si la passerelle est configurée | `test_config.py` |
+| **R5** Droit de créer un rôle | La migration s'arrête, dit les commandes à lancer et ne change rien | Vrai compte `BYPASSRLS`, trois cas |
+| **R6** Accessibilité | Ordinateur : panneau non modal, Tab en sort. Téléphone : panneau modal. ADR 0027, décision 13 | Clavier et page masquée, aux deux tailles |
+
+Le pilotage gagne une donnée dans un événement, aucune activité ni étape : les historiques existants se rejouent.
+
+### À éprouver en recette
+
+- Les trois cas de D1, rejoués depuis le rapport de recette, et la reprise réelle.
+- D2 avec quatre actions confirmées ensemble.
+- Tab, Échap et changement de taille du panneau.
+- **Limite assumée.** Si une autre session travaille au moment de la confirmation, le pilotage n'écrit pas d'attente : l'écran ne parle alors d'aucune reprise, même si une session repart ensuite.
+
+### Non vérifié
+
+- Tout ce qui demande un vrai modèle (voir l'étape B), et le lecteur d'écran.
+
+### Problèmes rencontrés
+
+- `test_blocage_par_changement_de_specification_pendant_une_passe` a échoué une fois ici, trois suites tournant ensemble. Seul, il passe trois fois sur trois. Cause non établie ; essai non modifié.
+- Rouvrir le panneau au changement de taille le ramenait en haut de la conversation. Vu sur les captures, corrigé, couvert par un essai.
+
+### Prochaine étape
+
+Recette n° 2 par un autre agent. Étapes du poste : « À faire sur le poste » ci-dessous, à jour.
+
 ## Étape B : développement
 
 | Champ | Valeur |
@@ -58,11 +112,12 @@ Aucun.
 
 ### À faire sur le poste
 
-Procédure habituelle (`docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste »), avec trois points propres à cette session :
+Procédure habituelle (`docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste »), avec quatre points propres à cette session :
 
 1. `make migrer` applique la révision 0015, qui crée un rôle PostgreSQL.
-2. Donner à l'**API** les variables de la passerelle déjà connues du worker : `CADENCE_PASSERELLE_URL`, `CADENCE_PASSERELLE_CLE_MAITRE`, `CADENCE_PASSERELLE_SEL_CLES`, et `CADENCE_GRILLE_TARIFAIRE`.
+2. Donner à l'**API** trois variables déjà connues du worker : `CADENCE_PASSERELLE_URL`, `CADENCE_PASSERELLE_CLE_MAITRE` et `CADENCE_GRILLE_TARIFAIRE`. Le sel reste au worker.
 3. Vérifier que la grille porte le tarif d'un modèle d'un accès par clé d'API du projet.
+4. Redémarrer l'API **et le worker** : sans le nouveau worker, aucune reprise n'est annoncée.
 
 Sans les points 2 et 3, les questions fréquentes répondent ; les questions libres disent pourquoi elles sont fermées.
 

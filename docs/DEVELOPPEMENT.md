@@ -126,7 +126,7 @@ Constaté pendant S-31 : dans le navigateur intégré de VS Code, le suivi en di
 | Jalon humain attendu | Un seul courriel (ou le canal choisi pour « Jalon humain »), sans relance ; carte dans « Ce qui vous attend » jusqu'à ce qu'il soit levé. La session part alors seule. Si Temporal est arrêté à ce moment-là, l'écran le dit : le jalon est levé, et le projet repart au plus tard cinq minutes après le retour de Temporal, sans rien refaire |
 | Limite atteinte | L'escalade montre l'actuelle et la nouvelle limite, préremplie : confirmer, le projet reprend seul. La Vue d'ensemble nomme la session retenue, la raison, l'heure de reprise et l'action. Un seul courriel si l'attente dure |
 | Bulle « Demander à Cadence » | « Pourquoi c'est arrêté ? » répond même quand tous les accès sont arrêtés. Une question libre demande une clé d'API utilisable ; sinon, l'écran dit pourquoi |
-| Limite relevée depuis la bulle | « C'est enregistré », puis « La session … a repris à … » quand une passe a vraiment démarré. Au Journal : « Préparé par l'assistant » |
+| Limite relevée depuis la bulle | « C'est enregistré », puis « La session … a repris à … » quand une session arrêtée par cette limite est vraiment repartie sur cet accès. Si la limite n'arrêtait rien, aucune reprise n'est évoquée. Au Journal : « Préparé par l'assistant » |
 | Projet créé par erreur | Réglages → « Archivage ». Il se retrouve et se restaure depuis « Projets archivés » ; rien n'est supprimé |
 | Worker arrêté pendant une réponse | En dix secondes environ : « transmise, mais non confirmée ». Relancer le worker ; ne répondre de nouveau que si la question est encore posée |
 | Temporal arrêté pendant une action | Pause, reprise, arrêt d'urgence, réglages, jalon, abandon et reprise d'une session : l'écran dit que la demande est enregistrée. Relancer Temporal suffit : elle s'applique dans les cinq minutes, et rien ne part avant qu'un arrêt demandé soit relu. Réponse à une question, plan ou livraison : l'écran dit que rien n'est pris en compte ; recommencer après le retour. Plan approuvé sans que le projet ait démarré : « Démarrer le projet », sur l'écran du plan |
@@ -311,7 +311,7 @@ uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM r
 
 - `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
 - Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
-- Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées.
+- Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées. Il refuse de démarrer si seul le sel manque.
 
 ## Dialogue avec Cadence (session 33)
 
@@ -319,7 +319,7 @@ Choix et limites : [`adr/0027-dialogue-avec-cadence.md`](adr/0027-dialogue-avec-
 
 **Questions fréquentes** : rien à configurer. **Questions libres**, il faut :
 
-- la passerelle démarrée et `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE`, `_SEL_CLES` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker ;
+- la passerelle démarrée et `CADENCE_PASSERELLE_URL` et `_CLE_MAITRE` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker (le sel, `_SEL_CLES`, reste au worker) ;
 - dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi ;
 - cet accès dans la configuration de la passerelle (`cadence-passerelle configurer`) et sous sa limite.
 
