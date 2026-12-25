@@ -657,6 +657,16 @@ export function resumerEvenement(
     }
     case "projet.attente_finie":
       return "Le travail reprend : ce qui était attendu est arrivé.";
+    case "projet.archive":
+      return Number(donnees.passes_arretees) > 0
+        ? "Projet archivé : les passes en cours sont arrêtées."
+        : "Projet archivé : aucune passe n'était en cours.";
+    case "projet.archivage":
+      return "Archivage du projet demandé.";
+    case "projet.restauration":
+      return "Projet restauré : il reprend là où il s'était arrêté.";
+    case "projet.demarrage":
+      return "Démarrage du projet accepté.";
     case "limite.relevee":
       return `Limite relevée depuis l'escalade${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
     case "limite.non_relevee":

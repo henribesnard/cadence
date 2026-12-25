@@ -1229,6 +1229,12 @@ class LectureApprobation:
 
 
 @dataclass(frozen=True)
+class DemandeLivraison:
+    evenement_id: uuid.UUID
+    acteur: str
+
+
+@dataclass(frozen=True)
 class EntreeCloture:
     """Démarrage de `ClotureWorkflow` : fin de `ProjetWorkflow`, ou API pour un projet terminé
     avant la session 29."""
@@ -1239,6 +1245,8 @@ class EntreeCloture:
     adaptateur: str
     """Source des agents, sans valeur par défaut (voir `EntreeProjet.adaptateur`)."""
     reglages: Reglages = field(default_factory=Reglages)
+    demande: DemandeLivraison | None = None
+    """Demande du porteur, écrite au journal par le workflow si l'API n'a pas pu (RL-12)."""
 
 
 @dataclass(frozen=True)
@@ -1251,6 +1259,8 @@ class RefCloture:
     depot: str
     evenement_id: uuid.UUID
     horodatage: datetime
+    demande: DemandeLivraison | None = None
+    """À l'ouverture seulement."""
 
 
 @dataclass(frozen=True)
@@ -1490,6 +1500,8 @@ class EntreeEssaiAcces:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
     acces_id: uuid.UUID
+    modeles_arretes: tuple[str, ...] = ()
+    """Arrêtés par leur propre limite au moment de la demande : un autre est essayé (RQ-4)."""
 
 
 @dataclass(frozen=True)

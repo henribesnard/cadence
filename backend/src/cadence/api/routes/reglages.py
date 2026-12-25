@@ -24,6 +24,7 @@ from cadence.api.pilote import EtatEssai, prevenir
 from cadence.api.routes.projets import (
     acces_lu,
     consigner,
+    consigner_accepte,
     controler_acces,
     plafonds_du_projet,
     projet_ou_404,
@@ -43,7 +44,7 @@ from cadence.api.schemas import (
     SessionLue,
     VerificationLue,
 )
-from cadence.domaine.budgets import EUR, blocage, texte_blocage
+from cadence.domaine.budgets import EUR, blocage, premier_libere, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.identifiants import uuid7
@@ -297,17 +298,30 @@ def _essai_lu(acces: Acces, etat: EtatEssai) -> EssaiAccesLu:
     )
 
 
-async def _refuser_acces_arrete(ctx: Contexte, acces: Acces) -> None:
-    """Refusé dès qu'un modèle de l'accès est arrêté : le worker choisit le modèle essayé."""
+async def _modeles_arretes(bd: AsyncSession, ctx: Contexte, acces: Acces) -> tuple[str, ...]:
+    """Modèles de l'accès à ne pas essayer. Refusé (409) si aucun ne peut l'être (RQ-4)."""
     _, liste = await limites_du_projet(ctx, acces.projet_id, datetime.now(UTC))
-    modeles: list[str | None] = [*acces.modeles] or [None]
-    for modele in modeles:
-        arret = blocage(liste, acces.nom, Decimal(0), modele)
-        if arret is not None:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                f"Test impossible pour l'instant. {texte_blocage(arret, ZoneInfo(FUSEAU_BUDGET))}",
-            )
+    # Seuls les modèles du catalogue s'essaient ; sans catalogue, le worker dira pourquoi.
+    essayables = await bd.scalars(
+        select(Agent.modele)
+        .where(
+            Agent.organisation_id == ctx.organisation_id,
+            Agent.type_acces == "abonnement",
+            Agent.fournisseur == acces.fournisseur,
+            Agent.modele.in_(acces.modeles),
+        )
+        .distinct()
+    )
+    modeles: list[str | None] = [*essayables] or [*acces.modeles] or [None]
+    arrets = {m: blocage(liste, acces.nom, Decimal(0), m) for m in modeles}
+    if all(arrets.values()):
+        arret = premier_libere(a for a in arrets.values() if a is not None)
+        assert arret is not None  # noqa: S101 (au moins un modèle, tous arrêtés)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Test impossible pour l'instant. {texte_blocage(arret, ZoneInfo(FUSEAU_BUDGET))}",
+        )
+    return tuple(sorted(m for m, arret in arrets.items() if m is not None and arret is not None))
 
 
 @routeur.post(
@@ -320,16 +334,16 @@ async def essayer_acces(
 ) -> EssaiAccesLu:
     """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
-    accès arrêté : ce serait un appel au-delà du seuil réglé."""
+    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+    arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
-    await _refuser_acces_arrete(ctx, acces)
+    arretes = await _modeles_arretes(bd, ctx, acces)
     lance = await ctx.pilote.demarrer_essai_acces(
-        EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id)
+        EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id, arretes)
     )
     if not lance:
         raise HTTPException(status.HTTP_409_CONFLICT, "Un test de cet accès est déjà en cours.")
-    await consigner(
+    await consigner_accepte(
         bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
     )
     return EssaiAccesLu(etat="EN_COURS")

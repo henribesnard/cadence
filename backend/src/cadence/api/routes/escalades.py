@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
 from cadence.api.journal import masquer_modele
@@ -15,7 +16,11 @@ from cadence.api.limites import (
     suite_du_relevement,
 )
 from cadence.api.notifications import decrire_escalades
-from cadence.api.routes.projets import annoncer_reglages, consigner, projet_ou_404
+from cadence.api.routes.projets import (
+    annoncer_reglages,
+    consigner_accepte,
+    projet_ou_404,
+)
 from cadence.api.schemas import (
     CategorieEscalade,
     DecisionLue,
@@ -162,21 +167,28 @@ async def repondre(
             donnees={"motif": str(refus)},
         )
         raise HTTPException(status.HTTP_409_CONFLICT, str(refus)) from None
-    await consigner(
+    # Lus avant : une base coupée après l'accord de Temporal n'en fait pas une erreur (RL-12).
+    suite = _suite(escalade.options, corps)
+    projet_id, session_id = escalade.projet_id, escalade.session_id
+    await consigner_accepte(
         bd,
         ctx,
         connecte,
         "escalade.reponse",
-        escalade.projet_id,
+        projet_id,
         {"escalade": str(escalade_id), "decision": decision.fichier, "choix": corps.choix},
         cible=str(escalade_id),
-        session_id=escalade.session_id,
+        session_id=session_id,
     )
-    suite = _suite(escalade.options, corps)
     if relevement is not None:
-        await bd.commit()
-        await annoncer_reglages(ctx, await projet_ou_404(bd, ctx, escalade.projet_id))
-        suite = await suite_du_relevement(bd, ctx, escalade.projet_id, relevement)
+        try:
+            await annoncer_reglages(ctx, await projet_ou_404(bd, ctx, projet_id))
+            suite = await suite_du_relevement(bd, ctx, projet_id, relevement)
+        except (SQLAlchemyError, OSError):
+            suite = (
+                "Votre réponse est enregistrée, mais la base ne répond plus : vérifiez la limite "
+                "dans Réglages dans quelques minutes."
+            )
     return DecisionLue(
         escalade_id=decision.escalade_id,
         fichier=decision.fichier,

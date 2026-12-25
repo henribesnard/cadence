@@ -60,6 +60,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.pilotage.enfants import Detachable
     from cadence.pilotage.journal import nouvel_id
+    from cadence.pilotage.mises_a_jour import Delais, mettre_a_jour
     from cadence.pilotage.passe import COURTE, RELANCES
     from cadence.pilotage.regles import id_escalade
     from cadence.pilotage.types import (
@@ -461,13 +462,18 @@ class ReponseRefusee(Exception):
 
 
 async def repondre_escalade(
-    client: Client, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    client: Client,
+    projet_id: uuid.UUID,
+    escalade_id: uuid.UUID,
+    reponse: ReponseEscalade,
+    delais: Delais | None = None,
 ) -> DecisionConsignee:
-    """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`."""
+    """Transmet la réponse du porteur ; rend la décision consignée ou lève `ReponseRefusee`,
+    ou `SansConfirmation` au bout de `delais`."""
     handle = client.get_workflow_handle(id_escalade(projet_id, escalade_id))
     try:
-        decision: DecisionConsignee = await handle.execute_update(
-            "repondre", reponse, result_type=DecisionConsignee
+        decision: DecisionConsignee = await mettre_a_jour(
+            handle, "repondre", reponse, DecisionConsignee, delais
         )
         return decision
     except WorkflowUpdateFailedError as erreur:

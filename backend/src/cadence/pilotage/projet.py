@@ -158,6 +158,8 @@ PATCH_ENFANTS = "projet-enfants-detachables"
 permet de survivre au renouvellement du projet."""
 PATCH_RENOUVELLEMENT = "projet-renouvellement"
 """Suffixé du numéro de tour : historique renouvelé quand Temporal le suggère (ADR 0025)."""
+PATCH_ALERTE_UTILE = "projet-alerte-de-seuil-utile"
+"""Suffixé du numéro de tour : pas d'alerte de budget quand il ne reste rien à lancer (RL-11)."""
 PATCH_SIGNAL_PENDANT_LE_TOUR = "projet-signal-pendant-le-tour"
 """Suffixé du numéro de tour : un signal reçu pendant un tour en provoque un autre aussitôt."""
 ANNONCES_MAX = timedelta(minutes=1)
@@ -1117,6 +1119,14 @@ class ProjetWorkflow(Parent):
                 await workflow.get_external_workflow_handle(
                     id_escalade(self._entree.projet_id, escalade_id)
                 ).signal("annuler", MOTIF_LIMITE_LIBEREE)
+        if (
+            budget.alertes
+            and self._rien_a_lancer()
+            and workflow.patched(f"{PATCH_ALERTE_UTILE}-{self._tours}")
+        ):
+            # Alerte sans objet si le projet se termine : elle s'ouvrirait pour être annulée
+            # aussitôt (RL-11). Non consignée, elle revient au tour suivant s'il reste une passe.
+            return
         for alerte in budget.alertes:
             await self._journaliser("budget.seuil_franchi", dict(alerte.donnees))
             texte = alerte.texte
@@ -1131,6 +1141,15 @@ class ProjetWorkflow(Parent):
                     suspensive=False,
                 )
             )
+
+    def _rien_a_lancer(self) -> bool:
+        """Toutes les sessions sont closes, à fusionner, ou en cours de dernière recette."""
+        return all(
+            v.etat in ETATS_FINAUX
+            or v.etat is Etat.A_FUSIONNER
+            or (v.etat is Etat.EN_RECETTE and v.passe_en_cours)
+            for v in self._vues.values()
+        )
 
     def _estimation(self, numero: str, budget: EtatBudget) -> Estimation | None:
         """Estimation de la prochaine passe, si elle a été calculée pour cette passe-là.

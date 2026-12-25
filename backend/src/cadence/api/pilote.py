@@ -30,6 +30,7 @@ from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.essai_acces import DUREE_MAX_ESSAI, EssaiAccesWorkflow
 from cadence.pilotage.github import Accuse, recevoir_livraison
+from cadence.pilotage.mises_a_jour import Delais, SansConfirmation, mettre_a_jour
 from cadence.pilotage.planification import (
     ApprobationRefusee,
     PlanificationWorkflow,
@@ -82,6 +83,16 @@ class PilotageInjoignable(Exception):
 MESSAGE_INJOIGNABLE = (
     "Le moteur de Cadence ne répond pas : votre demande n'a pas été prise en compte. "
     "Recommencez dans quelques minutes."
+)
+
+MESSAGE_NON_CONFIRMEE = (
+    "Votre réponse est transmise, mais l'exécuteur de Cadence (worker) ne l'a pas confirmée : il "
+    "semble arrêté. Inutile de la renvoyer : elle s'appliquera à son retour et l'écran se mettra "
+    "à jour. Si la question est encore posée ensuite, répondez de nouveau."
+)
+MESSAGE_EN_COURS = (
+    "Votre réponse est acceptée, mais son enregistrement prend plus de temps que prévu. Inutile "
+    "de la renvoyer : l'écran se mettra à jour dès qu'il est terminé."
 )
 
 STATUTS_INJOIGNABLE = frozenset(
@@ -145,7 +156,8 @@ class Pilote(Protocol):
     async def repondre_escalade(
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
-        """Transmet la réponse ; lève `ReponseRefusee` (message en français) si refusée."""
+        """Transmet la réponse ; lève `ReponseRefusee` (message en français) si refusée,
+        `SansConfirmation` si le worker ne répond pas (RL-10)."""
         ...
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
@@ -244,9 +256,15 @@ class PiloteTemporal:
     async def verifier_tag(self, projet_id: uuid.UUID, nom: str) -> str | None:
         try:
             with joindre_temporal():
-                refus: str | None = await self.client.get_workflow_handle(
-                    id_cloture(projet_id)
-                ).execute_update("verifier_tag", nom)
+                refus: str | None = await mettre_a_jour(
+                    self.client.get_workflow_handle(id_cloture(projet_id)),
+                    "verifier_tag",
+                    nom,
+                    None,
+                    Delais(),
+                )
+        except SansConfirmation:  # simple vérification : la réponse n'est pas partie
+            raise PilotageInjoignable("le worker ne répond pas") from None
         except WorkflowUpdateFailedError as echec:
             return str(echec.cause) if echec.cause else "Le nom du tag n'a pas pu être vérifié."
         except RPCError as erreur:
@@ -264,7 +282,7 @@ class PiloteTemporal:
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
         with joindre_temporal():
-            return await repondre_escalade(self.client, projet_id, escalade_id, reponse)
+            return await repondre_escalade(self.client, projet_id, escalade_id, reponse, Delais())
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         try:
@@ -377,7 +395,9 @@ class PiloteTemporal:
         self, projet_id: uuid.UUID, demande: DemandeApprobation
     ) -> PlanApprouveResultat | None:
         with joindre_temporal():
-            return await approuver_plan(self.client, projet_id, demande)
+            return await approuver_plan(
+                self.client, projet_id, demande, Delais(resultat=timedelta(minutes=2))
+            )
 
     async def recevoir_livraison(self, entetes: dict[str, str], corps: bytes) -> Accuse:
         if not self.secret_webhook:

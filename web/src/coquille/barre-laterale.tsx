@@ -21,7 +21,7 @@ import {
 } from "@/composants/ui/dropdown-menu";
 import { Skeleton } from "@/composants/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
-import { useEscalades, useProjets } from "@/donnees/requetes";
+import { useEscalades, useProjet, useProjets } from "@/donnees/requetes";
 import { useProjetCourant } from "@/lib/projet-courant";
 import type { Projet } from "@/donnees/types";
 import { cn } from "@/lib/utils";
@@ -160,7 +160,8 @@ export function LiensNavigation({
   onNaviguer?: () => void;
 }) {
   const { data: escalades } = useEscalades("OUVERTE");
-  const enAttente = escalades?.length ?? 0;
+  const { data: projet } = useProjet();
+  const enAttente = projet?.archive_le ? 0 : (escalades?.length ?? 0);
   return (
     <nav aria-label="Navigation principale">
       <ul className="space-y-0.5">

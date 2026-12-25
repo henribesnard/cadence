@@ -23,7 +23,7 @@ import { EVENEMENTS_RECENTS } from "./api-reelle";
 import { versEvenement } from "./conversion";
 import { MODE_API, URL_API } from "./mode";
 import { cles } from "./requetes";
-import { signalerInjoignable, signalerJoignable } from "./serveur";
+import { signalerInjoignable, signalerJoignable, signalerSuivi } from "./serveur";
 import { expirationConnue } from "./session-interface";
 import type { Evenement, Session } from "./types";
 
@@ -53,6 +53,11 @@ export const TYPES_TEMPS_REEL = [
   "projet.pause",
   "projet.reprise",
   "projet.arret_urgence",
+  // Archivage (RP-2) et démarrage accepté (RL-13).
+  "projet.archive",
+  "humain.projet.archivage",
+  "humain.projet.restauration",
+  "humain.projet.demarrage",
   "projet.niveau_inferieur_accepte",
   "humain.niveau_inferieur.revoque",
   "humain.projet.pause",
@@ -219,6 +224,8 @@ export function ajouterEvenement(client: QueryClient, projetId: string, brut: Ev
 }
 
 const DELAI_REGROUPEMENT_MS = 150;
+/** Plus de deux battements manqués (un toutes les 15 s) : le flux ne transmet plus. */
+export const SILENCE_MAX_MS = 40_000;
 /** Avance du renouvellement du flux sur sa fermeture par le serveur. */
 const MARGE_FLUX_MS = 15_000;
 
@@ -247,6 +254,18 @@ export function useTempsReel(projetId: string | null): void {
       for (const i of invalidations) enAttente.set(JSON.stringify(i), i);
       minuterie ??= setTimeout(vider, DELAI_REGROUPEMENT_MS);
     };
+    // Flux muet : le dire, relire tout le projet et rouvrir. Tant qu'il reste muet, l'écran est
+    // ainsi relu à chaque délai ; le premier message reçu lève l'avertissement.
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const veiller = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => {
+        if (onlineManager.isOnline()) signalerSuivi(true);
+        void client.invalidateQueries({ queryKey: ["projets", projetId] });
+        setGeneration((g) => g + 1);
+      }, SILENCE_MAX_MS);
+    };
+    veiller();
     const fermer = ouvrirFlux(
       URL_API,
       projetId,
@@ -262,6 +281,10 @@ export function useTempsReel(projetId: string | null): void {
         },
         surErreur: () => {
           signalerInjoignable();
+        },
+        surSignal: () => {
+          signalerSuivi(false);
+          veiller();
         },
       },
     );
@@ -283,6 +306,7 @@ export function useTempsReel(projetId: string | null): void {
     return () => {
       desabonner();
       clearTimeout(renouvellement);
+      clearTimeout(silence);
       fermer();
       if (minuterie !== null) clearTimeout(minuterie);
     };

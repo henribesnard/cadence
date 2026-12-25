@@ -8,6 +8,7 @@ aucune opération ne le déplace ni ne le supprime.
 import dataclasses
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -284,6 +285,14 @@ class ActivitesCloture:
                 projet.etat = ETAT_PROJET[EtatCloture.RECETTE_FINALE]
                 await bd.flush()
                 await self._reprendre_brouillons(bd, ref, precedente)
+                if ref.demande is not None:  # sans effet si l'API l'a déjà écrite
+                    await self._evenement(
+                        bd,
+                        replace(ref, evenement_id=ref.demande.evenement_id),
+                        "humain.livraison.preparee",
+                        {},
+                        ref.demande.acteur,
+                    )
                 await self._evenement(
                     bd, ref, "cloture.ouverte", {"livraison": cloture.numero, "commit": tete}
                 )

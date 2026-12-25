@@ -31,7 +31,14 @@ from cadence.adaptateurs.verification_acces import VerificateurAcces, Verificate
 from cadence.api.archivage import refuser_projet_archive
 from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
-from cadence.api.pilote import MESSAGE_INJOIGNABLE, PilotageInjoignable, Pilote, PiloteTemporal
+from cadence.api.pilote import (
+    MESSAGE_EN_COURS,
+    MESSAGE_INJOIGNABLE,
+    MESSAGE_NON_CONFIRMEE,
+    PilotageInjoignable,
+    Pilote,
+    PiloteTemporal,
+)
 from cadence.api.routes import (
     administration,
     authentification,
@@ -55,6 +62,7 @@ from cadence.observabilite.journaux import configurer_journaux, correler
 from cadence.observabilite.traces import configurer_traces
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.coffre import Coffre
+from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.worker import connecter
 
 TITRE = "API de Cadence"
@@ -148,6 +156,12 @@ def creer_application(
         """Action que Temporal devait prendre en charge aussitôt : rien n'est fait, dit en clair.
         Celles que la base suffit à retenir ne passent pas ici (`prevenir`)."""
         return JSONResponse({"detail": MESSAGE_INJOIGNABLE}, status_code=503)
+
+    @application.exception_handler(SansConfirmation)
+    async def non_confirmee(_: Request, erreur: SansConfirmation) -> JSONResponse:
+        """La réponse est chez Temporal, le worker ne l'a pas encore traitée (RL-10)."""
+        message = MESSAGE_EN_COURS if erreur.acceptee else MESSAGE_NON_CONFIRMEE
+        return JSONResponse({"detail": message}, status_code=503)
 
     application.add_middleware(
         SessionMiddleware,

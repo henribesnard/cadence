@@ -528,7 +528,7 @@ const apiFictive = {
     repondre<Projet>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       return Object.assign(projet, {
-        archive_le: new Date().toISOString(),
+        archive_le: maintenant().toISOString(),
         archive_par: "porteur",
       });
     }),

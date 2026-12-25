@@ -3,7 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ErreurApi, estInjoignable } from "@/donnees/erreurs";
-import { signalerInjoignable, signalerJoignable } from "@/donnees/serveur";
+import { signalerInjoignable, signalerJoignable, signalerSuivi } from "@/donnees/serveur";
 
 import { BandeauConnexion, DUREE_RETABLIE_MS } from "./etat-serveur";
 
@@ -30,6 +30,18 @@ describe("serveur injoignable", () => {
     expect(onlineManager.isOnline()).toBe(false);
     signalerJoignable();
     expect(onlineManager.isOnline()).toBe(true);
+  });
+
+  it("dit que le suivi en direct est interrompu, jusqu'au premier message reçu (RP-10)", () => {
+    render(<BandeauConnexion />);
+    act(() => {
+      signalerSuivi(true);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/Suivi en direct interrompu.*40 secondes/);
+    act(() => {
+      signalerSuivi(false);
+    });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("affiche le bandeau de connexion perdue, puis « rétablie », puis plus rien", () => {

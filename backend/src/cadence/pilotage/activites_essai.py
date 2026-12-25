@@ -45,7 +45,7 @@ class ActivitesEssai:
         return acces
 
     async def _cli(
-        self, bd: AsyncSession, acces: Acces
+        self, bd: AsyncSession, acces: Acces, arretes: tuple[str, ...]
     ) -> tuple[AdaptateurCliAbonnement | None, str | None]:
         """CLI officielle et modèle de l'accès, d'après le catalogue des agents : celle qui
         sert ses passes, jamais une correspondance écrite en dur."""
@@ -55,7 +55,7 @@ class ActivitesEssai:
                 Agent.organisation_id == acces.organisation_id,
                 Agent.type_acces == "abonnement",
                 Agent.fournisseur == acces.fournisseur,
-                Agent.modele.in_(acces.modeles),
+                Agent.modele.in_([m for m in acces.modeles if m not in arretes]),
             )
             .order_by(Agent.exclu, Agent.modele, Agent.adaptateur)
         )
@@ -70,7 +70,7 @@ class ActivitesEssai:
             acces = await self._acces(bd, ordre.entree)
             if acces.type_acces != "abonnement":
                 raise DonneeIntrouvable("seul un accès par abonnement s'essaie par sa CLI")
-            adaptateur, modele = await self._cli(bd, acces)
+            adaptateur, modele = await self._cli(bd, acces, ordre.entree.modeles_arretes)
         if adaptateur is None:
             return ResultatEssai(
                 IssueEssai.NON_TESTABLE,
@@ -86,7 +86,7 @@ class ActivitesEssai:
         r = cloture.resultat
         async with self.fabrique() as bd, bd.begin():
             acces = await self._acces(bd, cloture.entree)
-            _, modele = await self._cli(bd, acces)
+            _, modele = await self._cli(bd, acces, cloture.entree.modeles_arretes)
             acces.verification = r.issue.value
             acces.verification_detail = r.message
             acces.verifie_le = cloture.instant

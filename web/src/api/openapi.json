@@ -6897,7 +6897,7 @@
         ]
       },
       "post": {
-        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un\naccès arrêté : ce serait un appel au-delà du seuil réglé.",
+        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle\narrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.",
         "operationId": "essayer_acces_projets__projet_id__acces__acces_id__essai_post",
         "parameters": [
           {

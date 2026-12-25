@@ -456,8 +456,8 @@ export interface paths {
      * Tester un abonnement par un appel minimal de sa CLI officielle
      * @description Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
      *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Refusé sur un
-     *     accès arrêté : ce serait un appel au-delà du seuil réglé.
+     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+     *     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
     delete?: never;

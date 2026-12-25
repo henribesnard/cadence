@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import dataclasses
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -265,7 +266,9 @@ class ClotureWorkflow:
 
     async def _derouler(self) -> EtatCloture:
         ouverte: ClotureOuverte = await self._activite(
-            "ouvrir_cloture", self._ref(), ClotureOuverte
+            "ouvrir_cloture",
+            replace(self._ref(), demande=self._entree.demande),
+            ClotureOuverte,
         )
         self._ouverte = ouverte
         if self._arret is None:

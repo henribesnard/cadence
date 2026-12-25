@@ -1,5 +1,7 @@
 """Projets : création, spécification, approbation du plan, pilotage global et réglages."""
 
+import contextlib
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -8,6 +10,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.attente import attente_du_projet
@@ -89,6 +93,7 @@ from cadence.pilotage.types import (
 )
 from cadence.pilotage.types import Reglages as ReglagesPilotage
 
+journal = logging.getLogger(__name__)
 routeur = APIRouter(tags=["projets"])
 
 
@@ -108,6 +113,7 @@ async def consigner(
     donnees: Mapping[str, object] | None = None,
     cible: str | None = None,
     session_id: uuid.UUID | None = None,
+    evenement_id: uuid.UUID | None = None,
 ) -> None:
     """Action humaine : ligne d'audit **et** événement du journal du projet (flux temps réel).
 
@@ -124,9 +130,52 @@ async def consigner(
         cible=cible,
         donnees=contenu,
     )
-    await JournalRepository(bd, ctx.organisation_id).ajouter(
-        projet_id, f"humain.{action}", connecte.acteur, contenu, session_id=session_id
+    if evenement_id is None:
+        await JournalRepository(bd, ctx.organisation_id).ajouter(
+            projet_id, f"humain.{action}", connecte.acteur, contenu, session_id=session_id
+        )
+        return
+    # Le workflow l'écrit aussi, sous le même identifiant : une seule ligne au journal.
+    await bd.execute(
+        insert(Evenement)
+        .values(
+            id=evenement_id,
+            organisation_id=ctx.organisation_id,
+            projet_id=projet_id,
+            type=f"humain.{action}",
+            acteur=connecte.acteur,
+            donnees=contenu,
+        )
+        .on_conflict_do_nothing(index_elements=[Evenement.id])
     )
+
+
+async def consigner_accepte(
+    bd: AsyncSession,
+    ctx: Contexte,
+    connecte: Connecte,
+    action: str,
+    projet_id: uuid.UUID,
+    donnees: Mapping[str, object] | None = None,
+    cible: str | None = None,
+    session_id: uuid.UUID | None = None,
+    evenement_id: uuid.UUID | None = None,
+) -> None:
+    """`consigner` pour une demande que Temporal vient d'accepter : elle **est** partie. Une base
+    coupée à cet instant n'en fait pas une erreur à l'écran (RL-12)."""
+    try:
+        await consigner(
+            bd, ctx, connecte, action, projet_id, donnees, cible, session_id, evenement_id
+        )
+        await bd.commit()
+    except (SQLAlchemyError, OSError) as erreur:
+        journal.warning(
+            "Demande %s acceptée par Temporal mais non consignée : %s",
+            action,
+            type(erreur).__name__,
+        )
+        with contextlib.suppress(SQLAlchemyError, OSError):
+            await bd.rollback()
 
 
 async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) -> list[ProjetLu]:
@@ -142,6 +191,7 @@ async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) ->
     clotures = {
         projet_id: {
             "cloture_etat": etat,
+            # Seulement si l'escalade existe : on peut alors y répondre (RQ-5).
             "cloture_question": escalade_id is not None,
             "cloture_refusee": verdict == "REFUSEE",
             "cloture_message": message if escalade_id is not None else None,
@@ -150,10 +200,11 @@ async def projets_lus(bd: AsyncSession, ctx: Contexte, projets: list[Projet]) ->
             select(
                 Cloture.projet_id,
                 Cloture.etat,
-                Cloture.escalade_id,
+                Escalade.id,
                 Cloture.rapport["recette"]["verdict"].as_string(),
                 Cloture.message,
             )
+            .outerjoin(Escalade, Escalade.id == Cloture.escalade_id)
             .where(Cloture.organisation_id == org, Cloture.projet_id.in_(ids))
             .order_by(Cloture.numero)
         )
@@ -320,7 +371,9 @@ async def verifier_protection(
     demarree = await ctx.pilote.verifier_protection(
         EntreeProtection(projet.id, ctx.organisation_id, projet.depot)
     )
-    await consigner(bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot})
+    await consigner_accepte(
+        bd, ctx, admin, "protection.demandee", projet_id, {"depot": projet.depot}
+    )
     return VerificationProtection(demarree=demarree)
 
 
@@ -407,7 +460,7 @@ async def lancer_planification(
             reglages=ReglagesPilotage(heure_recapitulatif=projet.heure_recapitulatif),
         )
     )
-    await consigner(bd, ctx, admin, "planification.lancee", projet_id)
+    await consigner_accepte(bd, ctx, admin, "planification.lancee", projet_id)
     return PlanificationDemarree(demarree=demarree)
 
 
@@ -529,7 +582,7 @@ async def approuver_plan(
         approuve = await _plan_jamais_demarre(bd, ctx, projet_id)
         if approuve is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
-        return await _demarrer_pilotage(ctx, projet, approuve)
+        return await _demarrer_pilotage(bd, ctx, admin, projet, approuve)
     sessions = list(
         await bd.execute(
             select(Session.id, Session.numero).where(
@@ -567,7 +620,7 @@ async def approuver_plan(
     await bd.flush()
     await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": plan.version})
     await bd.commit()
-    return await _demarrer_pilotage(ctx, projet, plan)
+    return await _demarrer_pilotage(bd, ctx, admin, projet, plan)
 
 
 async def _plan_jamais_demarre(
@@ -581,7 +634,9 @@ async def _plan_jamais_demarre(
             .where(
                 Evenement.organisation_id == ctx.organisation_id,
                 Evenement.projet_id == projet_id,
-                Evenement.type.in_(("humain.plan.approuve", "projet.demarre")),
+                Evenement.type.in_(
+                    ("humain.plan.approuve", "humain.projet.demarrage", "projet.demarre")
+                ),
             )
             .distinct()
         )
@@ -601,8 +656,10 @@ async def _plan_jamais_demarre(
     return plan
 
 
-async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanApprouve:
-    lu = PlanLu.model_validate(plan)
+async def _demarrer_pilotage(
+    bd: AsyncSession, ctx: Contexte, admin: Connecte, projet: Projet, plan: Plan
+) -> PlanApprouve:
+    lu, version = PlanLu.model_validate(plan), plan.version
     try:
         demarre = await ctx.pilote.demarrer_projet(
             EntreeProjet(
@@ -621,6 +678,8 @@ async def _demarrer_pilotage(ctx: Contexte, projet: Projet, plan: Plan) -> PlanA
             "Le plan est approuvé, mais le moteur de Cadence ne répond pas : le projet n'a pas "
             "démarré. Choisissez « Démarrer le projet » dans quelques minutes.",
         ) from None
+    # Accepté : ne plus dire « le projet n'a pas démarré » avant même son premier événement (RL-13).
+    await consigner_accepte(bd, ctx, admin, "projet.demarrage", projet.id, {"version": version})
     # Pause ou arrêt d'urgence déjà demandés : le pilotage les lit en base avant tout lancement.
     return PlanApprouve(plan=lu, pilotage_demarre=demarre)
 
