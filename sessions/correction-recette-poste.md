@@ -68,6 +68,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-11 | #46, recette n° 2 | L'alerte « 80 % du quota » s'ouvre puis s'annule en fin de projet ; un courriel inutile est possible si la fin tarde plus de 10 s. L'essai `test_arret_a_80…` reste instable sous forte charge (8 sur 60, 7 sur 60 sur `main`) |
 | RL-12 | #46, recette n° 2 | Écriture coupée juste après l'accord de Temporal : la demande est exécutée, mais l'écran affiche une erreur ; pour une livraison, la demande du porteur manque au journal |
 | RL-13 | #46, recette n° 2 | Après un démarrage accepté, un rechargement peut redire brièvement « le projet n'a pas démarré » |
+| RL-14 | #46, correction n° 2 | Essai `test_session_fermee_pendant_la_passe_passe_annulee_et_cle_revoquee` (`test_fermeture_session.py`) : 1 échec sur 3 passages (`KeyError`), non reproduit. Il ferme sans doute la session avant le démarrage de l'agent simulé ; attendre aussi son lancement |
 
 ## 3. À vérifier en réel
 
