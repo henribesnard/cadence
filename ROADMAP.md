@@ -500,7 +500,7 @@ Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-25 et 19 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai.
+Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-25 et 20 réserves des recettes de S-30, de #44 et de #45). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai.
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 

@@ -69,6 +69,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-12 | #46, recette n° 2 | Écriture coupée juste après l'accord de Temporal : la demande est exécutée, mais l'écran affiche une erreur ; pour une livraison, la demande du porteur manque au journal |
 | RL-13 | #46, recette n° 2 | Après un démarrage accepté, un rechargement peut redire brièvement « le projet n'a pas démarré » |
 | RL-14 | #46, correction n° 2 | Essai `test_session_fermee_pendant_la_passe_passe_annulee_et_cle_revoquee` (`test_fermeture_session.py`) : 1 échec sur 3 passages (`KeyError`), non reproduit. Il ferme sans doute la session avant le démarrage de l'agent simulé ; attendre aussi son lancement |
+| RL-15 | #46, recette n° 3, R11 | Aucun essai ne voit la suppression presque complète du tour de garde du pilotage ; identique avant #46. Ajouter un essai dédié |
 
 ## 3. À vérifier en réel
 
