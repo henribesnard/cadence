@@ -773,11 +773,18 @@ describe("réglages (session 13)", () => {
         { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
       ],
     });
-    expect(lues.abonnements).toEqual([{ categorie: "SECRET_ACCES", canal: "ISSUE" }]);
-    expect(lues.categories.map((c) => c.categorie)).toEqual(["SECRET_ACCES"]);
+    // RP-12 : la catégorie technique a sa ligne et son abonnement ne se perd pas à l'enregistrement.
+    expect(lues.abonnements).toEqual([
+      { categorie: "SECRET_ACCES", canal: "ISSUE" },
+      { categorie: "TECHNIQUE", canal: "COURRIEL" },
+    ]);
+    expect(lues.categories.map((c) => c.categorie)).toEqual(["SECRET_ACCES", "TECHNIQUE"]);
     expect(depuisNotifications({ courriel: " ", abonnements: lues.abonnements })).toEqual({
       courriel: null,
-      abonnements: [{ categorie: "SECRET_OU_ACCES", canal: "ISSUE_GITHUB" }],
+      abonnements: [
+        { categorie: "SECRET_OU_ACCES", canal: "ISSUE_GITHUB" },
+        { categorie: "TECHNIQUE", canal: "COURRIEL" },
+      ],
     });
   });
 

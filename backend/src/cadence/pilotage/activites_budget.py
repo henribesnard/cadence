@@ -10,7 +10,9 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 `ProjetWorkflow` du même projet ne réescalade pas un seuil déjà signalé.
 """
 
-from collections.abc import Mapping, Sequence
+import uuid
+from bisect import bisect_left
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -52,10 +54,12 @@ from cadence.domaine.budgets import (
     variation_seuils,
     verifier_plafonds,
 )
-from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.escalades import EtatEscalade
+from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
+from cadence.domaine.planification import OPTIONS_SANS_ACCES
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
-from cadence.persistance.modeles import Cout, Evenement, Passe, Projet, Session
+from cadence.persistance.modeles import Cout, Escalade, Evenement, Passe, Projet, Session
 from cadence.persistance.modeles import ReleveForfait as ReleveBd
 from cadence.pilotage.commandes import lire_commandes
 from cadence.pilotage.types import (
@@ -158,6 +162,46 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
     except BudgetInvalide as erreur:
         raise BudgetIncoherent(str(erreur)) from None
     return plafonds
+
+
+async def seuils_des_escalades(
+    bd: AsyncSession,
+    organisation_id: uuid.UUID,
+    projet_id: uuid.UUID,
+    escalades: Iterable[Escalade],
+) -> dict[uuid.UUID, Mapping[str, Any]]:
+    """Le seuil au journal qui a ouvert chaque escalade Budget du projet.
+
+    `ProjetWorkflow` journalise le seuil puis ouvre aussitôt l'escalade, avec des identifiants
+    croissants : le dernier seuil qui précède une escalade est le sien. Vrai aussi des escalades
+    ouvertes avant le lot 2, qui ne portent pas d'autre lien."""
+    concernees = [
+        e
+        for e in escalades
+        if e.categorie == CategorieEscalade.BUDGET.value
+        and e.session_id is None
+        and list(e.options)[:1] != [OPTIONS_SANS_ACCES[0]]  # posée par la planification
+    ]
+    if not concernees:
+        return {}
+    lignes = list(
+        await bd.execute(
+            select(Evenement.id, Evenement.donnees)
+            .where(
+                Evenement.organisation_id == organisation_id,
+                Evenement.projet_id == projet_id,
+                Evenement.type == EVENEMENT_SEUIL_FRANCHI,
+            )
+            .order_by(Evenement.id)
+        )
+    )
+    identifiants = [ligne.id for ligne in lignes]
+    lies: dict[uuid.UUID, Mapping[str, Any]] = {}
+    for escalade in concernees:
+        rang = bisect_left(identifiants, escalade.id)
+        if rang:
+            lies[escalade.id] = lignes[rang - 1].donnees
+    return lies
 
 
 @dataclass(frozen=True)
@@ -396,7 +440,7 @@ class ActivitesBudget:
                 texte_marge(m, liste, plafonds.acces, quand, ou),
                 m.enveloppe,
                 "marge",
-                {"sessions": ", ".join(m.numeros)},
+                {"sessions": ", ".join(m.numeros), "estime": f"{m.estime_max_eur:f}"},
             )
             for m in marges
             if m.cle not in signales
@@ -414,7 +458,29 @@ class ActivitesBudget:
             reprise=prochaine_reprise(liste, lecture.maintenant),
             refus_sans_repetition=True,
             commandes=commandes,
+            sans_objet=await self._sans_objet(lecture, courants),
         )
+
+    async def _sans_objet(
+        self, lecture: LectureBudget, courants: Set[str]
+    ) -> tuple[uuid.UUID, ...]:
+        """Escalades encore ouvertes dont la limite n'est plus atteinte : relevée dans Réglages ou
+        depuis une autre escalade du même accès, ou libérée seule."""
+        async with self.fabrique() as bd:
+            ouvertes = list(
+                await bd.scalars(
+                    select(Escalade).where(
+                        Escalade.organisation_id == lecture.organisation_id,
+                        Escalade.projet_id == lecture.projet_id,
+                        Escalade.categorie == CategorieEscalade.BUDGET.value,
+                        Escalade.etat == EtatEscalade.OUVERTE.value,
+                    )
+                )
+            )
+            lies = await seuils_des_escalades(
+                bd, lecture.organisation_id, lecture.projet_id, ouvertes
+            )
+        return tuple(sorted(i for i, d in lies.items() if str(d.get("cle")) not in courants))
 
     def _mouvements(
         self, arretes: Mapping[str, Mapping[str, Any]], liste: Sequence[Enveloppe]

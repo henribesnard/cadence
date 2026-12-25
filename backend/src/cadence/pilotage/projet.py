@@ -161,6 +161,7 @@ ANNONCES_MAX = timedelta(minutes=1)
 """Attente des annonces en cours d'envoi avant un renouvellement ; au-delà, l'exécution
 suivante les refait (une annonce déjà partie n'est pas renvoyée)."""
 
+MOTIF_LIMITE_LIBEREE = "sans objet : cette limite n'est plus atteinte"
 MOTIF_PROTEGE = "sans objet : la branche `main` est protégée"
 
 NOM_REPARATION = "Réparation de la CI de main"
@@ -1030,6 +1031,12 @@ class ProjetWorkflow(Parent):
         """Un seuil franchi pour la première fois : journalisé puis escaladé, une seule fois."""
         for cle in budget.retablis:
             await self._journaliser("budget.seuil_retabli", {"cle": cle})
+        for escalade_id in budget.sans_objet:
+            # Sans `patched` : le champ est vide dans les historiques antérieurs.
+            with contextlib.suppress(FailureError):  # répondue entre-temps
+                await workflow.get_external_workflow_handle(
+                    id_escalade(self._entree.projet_id, escalade_id)
+                ).signal("annuler", MOTIF_LIMITE_LIBEREE)
         for alerte in budget.alertes:
             await self._journaliser("budget.seuil_franchi", dict(alerte.donnees))
             texte = alerte.texte

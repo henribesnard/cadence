@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
 from cadence.config import Configuration
+from cadence.domaine.budgets import BudgetInvalide
 from cadence.domaine.escalades import (
     RELANCES,
     EtatEscalade,
@@ -34,6 +35,7 @@ from cadence.domaine.escalades import (
     regle,
 )
 from cadence.domaine.etats.modele import CategorieEscalade
+from cadence.domaine.limites import Relevement
 from cadence.domaine.notifications import (
     COURRIEL,
     ISSUE_GITHUB,
@@ -73,6 +75,7 @@ from cadence.persistance.modeles import (
     SessionJalon,
 )
 from cadence.pilotage.activites import DonneeIntrouvable
+from cadence.pilotage.limites import relever
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
@@ -101,6 +104,8 @@ LigneEscalade = tuple[Escalade, str | None, str | None]
 """Une escalade, avec le numéro et le nom de sa session s'il y en a une."""
 
 OUVERTURE = "ouverture"
+LIMITE_RELEVEE = "limite.relevee"
+LIMITE_NON_RELEVEE = "limite.non_relevee"
 
 
 @dataclass(frozen=True)
@@ -334,6 +339,47 @@ class ActivitesEscalade:
                     ecriture.horodatage,
                     {"escalade": e.escalade_id, "fichier": ecriture.fichier.chemin},
                 )
+            if ecriture.relevement is not None:
+                await self._relever(bd, ecriture, ecriture.relevement)
+
+    async def _relever(
+        self, bd: AsyncSession, ecriture: EcritureDecision, relevement: Relevement
+    ) -> None:
+        """Nouvelle limite confirmée par le porteur (RP-23), avec la décision ou pas du tout. Une
+        limite devenue impossible (retirée ou contredite dans Réglages depuis la saisie) n'est pas
+        relevée : la décision reste, le journal dit pourquoi et l'API le répète au porteur."""
+        e = ecriture.escalade
+        donnees = {
+            "escalade": e.escalade_id,
+            "acces": self._masquer(relevement.acces) if relevement.acces else None,
+            "modele": relevement.modele,
+            "perimetre": relevement.perimetre.value,
+            "reglage": "seuil d'arrêt" if relevement.seuil else "limite",
+            "unite": relevement.unite,
+            "apres": f"{relevement.apres:f}",
+        }
+        try:
+            async with bd.begin_nested():
+                avant = await relever(
+                    bd, e.organisation_id, e.projet_id, relevement, ecriture.horodatage
+                )
+        except BudgetInvalide as refus:
+            type_, suite = LIMITE_NON_RELEVEE, {"motif": self._masquer(str(refus))}
+        else:
+            if avant is None:
+                return  # déjà aussi haute : activité rejouée, ou Réglages l'a devancée
+            type_, suite = LIMITE_RELEVEE, {"avant": f"{avant:f}"}
+        await _evenement(
+            bd,
+            uuid7_derive(ecriture.evenement_id, "limite"),
+            e.organisation_id,
+            e.projet_id,
+            None,
+            type_,
+            ecriture.auteur,
+            ecriture.horodatage,
+            {**donnees, **suite},
+        )
 
     @activity.defn(name="annuler_escalade")
     async def annuler_escalade(self, annulation: AnnulationEscalade) -> None:

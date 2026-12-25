@@ -79,6 +79,59 @@ describe("FormulaireReponse", () => {
   });
 });
 
+describe("FormulaireReponse : relever une limite (RP-23)", () => {
+  const budget = jeu.escalades.find((e) => e.id === "es-budget")!;
+
+  it("préremplit, montre avant et après, et n'envoie qu'après confirmation", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse escalade={budget} enCours={false} onRepondre={onRepondre} />
+      </div>,
+    );
+    expect(screen.getByText(/Un commentaire ne change aucune limite/)).toBeVisible();
+    await utilisateur.click(screen.getAllByRole("radio")[0]!);
+    const champ = screen.getByLabelText("Nouvelle limite");
+    expect(champ).toHaveValue("380");
+
+    await utilisateur.clear(champ);
+    await utilisateur.click(screen.getByRole("button", { name: "Relever la limite…" }));
+    expect(screen.getByText("Indiquez la nouvelle valeur.")).toBeVisible();
+    await utilisateur.type(champ, "100");
+    expect(champ).toHaveAttribute("aria-invalid", "true");
+    await utilisateur.clear(champ);
+    await utilisateur.type(champ, "400,50");
+    await utilisateur.click(screen.getByRole("button", { name: "Relever la limite…" }));
+    expect(screen.getByText(/Relever la limite de/)).toHaveTextContent(/250,00.*400,50/);
+    expect(onRepondre).not.toHaveBeenCalled();
+
+    await utilisateur.click(screen.getByRole("button", { name: "Confirmer et reprendre" }));
+    expect(onRepondre).toHaveBeenCalledWith({
+      option: "A",
+      commentaire: "",
+      limite: { nouvelle: 400.5, vue: 250 },
+    });
+  });
+
+  it("dit pourquoi et n'envoie rien quand la limite n'existe plus", async () => {
+    const utilisateur = userEvent.setup();
+    const onRepondre = vi.fn();
+    await rendre(
+      <div data-testid="racine-test">
+        <FormulaireReponse
+          escalade={{ ...budget, limite: null }}
+          enCours={false}
+          onRepondre={onRepondre}
+        />
+      </div>,
+    );
+    await utilisateur.click(screen.getAllByRole("radio")[0]!);
+    expect(screen.getByText(/n'existe plus dans Réglages/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Envoyer la réponse" })).toBeDisabled();
+  });
+});
+
 describe("FormulaireReponse : réponse libre", () => {
   it("permet de ne retenir aucune option et exige alors un texte", async () => {
     const utilisateur = userEvent.setup();

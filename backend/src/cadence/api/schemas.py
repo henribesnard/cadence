@@ -892,6 +892,20 @@ class NotificationsProjet(BaseModel):
     heure_recapitulatif: time
 
 
+class LimiteLue(BaseModel):
+    """La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23)."""
+
+    option: str = Field(description="Lettre de l'option qui demande la nouvelle valeur.")
+    libelle: str
+    actuelle: Decimal
+    consomme: Decimal
+    minimum: Decimal = Field(description="La nouvelle valeur doit le dépasser.")
+    proposee: Decimal | None = Field(description="`null` : rien à relever, voir `empechement`.")
+    unite: str
+    seuil: bool = Field(description="Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.")
+    empechement: str | None
+
+
 class EscaladeLue(Lecture):
     id: uuid.UUID
     projet_id: uuid.UUID
@@ -911,11 +925,20 @@ class EscaladeLue(Lecture):
     decision_fichier: str | None = None
     """Fichier de décision consigné dans le dépôt (`decisions/…`, RG-11), une fois répondue."""
     notification: NotificationEscaladeLue | None = None
+    limite: LimiteLue | None = None
+    """Limite à relever en répondant, tant que l'escalade est ouverte."""
 
 
 class ReponseEscaladeEntree(BaseModel):
     choix: Annotated[str | None, Field(max_length=100)] = None
     commentaire: Annotated[str | None, Field(max_length=5000)] = None
+    nouvelle_limite: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None = (
+        Field(default=None, description="Avec l'option « Relever… » seulement.")
+    )
+    limite_vue: Decimal | None = Field(
+        default=None,
+        description="Limite affichée au porteur : refusée si elle a changé depuis.",
+    )
 
 
 class DecisionLue(BaseModel):

@@ -1350,6 +1350,16 @@
             "title": "Id",
             "type": "string"
           },
+          "limite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimiteLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notification": {
             "anyOf": [
               {
@@ -2234,6 +2244,78 @@
           "unite_rapportee"
         ],
         "title": "JaugeLue",
+        "type": "object"
+      },
+      "LimiteLue": {
+        "description": "La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).",
+        "properties": {
+          "actuelle": {
+            "title": "Actuelle",
+            "type": "string"
+          },
+          "consomme": {
+            "title": "Consomme",
+            "type": "string"
+          },
+          "empechement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empechement"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "minimum": {
+            "description": "La nouvelle valeur doit le dépasser.",
+            "title": "Minimum",
+            "type": "string"
+          },
+          "option": {
+            "description": "Lettre de l'option qui demande la nouvelle valeur.",
+            "title": "Option",
+            "type": "string"
+          },
+          "proposee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : rien à relever, voir `empechement`.",
+            "title": "Proposee"
+          },
+          "seuil": {
+            "description": "Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.",
+            "title": "Seuil",
+            "type": "boolean"
+          },
+          "unite": {
+            "title": "Unite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option",
+          "libelle",
+          "actuelle",
+          "consomme",
+          "minimum",
+          "proposee",
+          "unite",
+          "seuil",
+          "empechement"
+        ],
+        "title": "LimiteLue",
         "type": "object"
       },
       "LivraisonLue": {
@@ -4468,6 +4550,37 @@
               }
             ],
             "title": "Commentaire"
+          },
+          "limite_vue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limite affichée au porteur : refusée si elle a changé depuis.",
+            "title": "Limite Vue"
+          },
+          "nouvelle_limite": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Avec l'option « Relever… » seulement.",
+            "title": "Nouvelle Limite"
           }
         },
         "title": "ReponseEscaladeEntree",

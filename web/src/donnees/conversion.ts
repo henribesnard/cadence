@@ -23,6 +23,7 @@ import type {
   Livraison,
   LivraisonProjet,
   Notifications,
+  LimiteEscalade,
   NotificationEscalade,
   NotificationsProjet,
   Passe,
@@ -344,7 +345,7 @@ const CATEGORIES: Record<S["EscaladeLue"]["categorie"], CategorieEscalade> = {
   SECURITE: "SECURITE",
   CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
   LIVRAISON: "LIVRAISON",
-  TECHNIQUE: "CHOIX_TECHNIQUE",
+  TECHNIQUE: "TECHNIQUE",
 };
 
 /**
@@ -404,6 +405,17 @@ export function versNotificationsProjet(lues: S["NotificationsProjet"]): Notific
   };
 }
 
+function versLimiteARelever(lue: S["LimiteLue"] | null | undefined): LimiteEscalade | null {
+  if (!lue) return null;
+  return {
+    ...lue,
+    actuelle: Number(lue.actuelle),
+    consomme: Number(lue.consomme),
+    minimum: Number(lue.minimum),
+    proposee: versNombre(lue.proposee),
+  };
+}
+
 export function versEscalade(
   escalade: S["EscaladeLue"],
   numeroDeSession: (sessionId: string) => string | null,
@@ -441,6 +453,7 @@ export function versEscalade(
     repondu_par: escalade.repondu_par ?? null,
     decision_fichier: escalade.decision_fichier ?? null,
     notification: versNotificationEscalade(escalade.notification),
+    limite: versLimiteARelever(escalade.limite),
   };
 }
 
@@ -1088,27 +1101,23 @@ const CATEGORIES_API: Record<CategorieEscalade, S["AbonnementLu"]["categorie"]> 
   BUDGET: "BUDGET",
   SECURITE: "SECURITE",
   CHOIX_TECHNIQUE: "CHOIX_TECHNIQUE",
+  TECHNIQUE: "TECHNIQUE",
   LIVRAISON: "LIVRAISON",
 };
 
-/**
- * Notifications de l'API vers l'écran. La catégorie technique de l'API (`TECHNIQUE`) n'a pas
- * de libellé propre à l'écran (elle s'affiche comme « Choix technique ») : elle n'est pas
- * proposée seule, pour ne pas montrer deux lignes « Choix technique ».
- */
+/** Notifications de l'API vers l'écran, une ligne par catégorie (RP-12). */
 export function versNotifications(n: S["NotificationsLues"]): Notifications {
   return {
     courriel: n.courriel ?? null,
-    abonnements: n.abonnements
-      .filter((a) => a.categorie !== "TECHNIQUE")
-      .map((a) => ({ categorie: CATEGORIES[a.categorie], canal: CANAUX_ECRAN[a.canal] })),
-    categories: n.categories
-      .filter((c) => c.categorie !== "TECHNIQUE")
-      .map((c) => ({
-        categorie: CATEGORIES[c.categorie],
-        libelle: c.libelle,
-        immediat: c.immediat,
-      })),
+    abonnements: n.abonnements.map((a) => ({
+      categorie: CATEGORIES[a.categorie],
+      canal: CANAUX_ECRAN[a.canal],
+    })),
+    categories: n.categories.map((c) => ({
+      categorie: CATEGORIES[c.categorie],
+      libelle: c.libelle,
+      immediat: c.immediat,
+    })),
   };
 }
 

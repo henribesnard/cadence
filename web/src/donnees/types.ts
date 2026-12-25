@@ -46,6 +46,7 @@ export type CategorieEscalade =
   | "BUDGET"
   | "SECURITE"
   | "CHOIX_TECHNIQUE"
+  | "TECHNIQUE"
   | "LIVRAISON";
 export type EtatEscalade = "OUVERTE" | "REPONDUE" | "ANNULEE";
 
@@ -289,6 +290,32 @@ export interface Escalade {
   notification?: NotificationEscalade | null;
   /** Ce qui se passe après la réponse, quand elle ne suffit pas à débloquer. */
   suite?: string | null;
+  /** Limite à relever en répondant (escalade Budget ouverte), telle qu'elle est en base. */
+  limite?: LimiteEscalade | null;
+}
+
+/** Limite qu'une escalade propose de relever (RP-23). */
+export interface LimiteEscalade {
+  /** Lettre de l'option qui demande la nouvelle valeur. */
+  option: string;
+  libelle: string;
+  actuelle: number;
+  consomme: number;
+  /** La nouvelle valeur doit le dépasser pour que le travail reprenne. */
+  minimum: number;
+  proposee: number | null;
+  unite: string;
+  /** Vrai : c'est le seuil d'arrêt d'un forfait, en pourcentage. */
+  seuil: boolean;
+  /** Pourquoi rien ne peut être relevé d'ici. */
+  empechement: string | null;
+}
+
+export interface ReponseEscalade {
+  option: string | null;
+  commentaire: string;
+  /** Avec l'option « Relever… » seulement : nouvelle valeur et valeur affichée au porteur. */
+  limite?: { nouvelle: number; vue: number } | null;
 }
 
 export type EtatAnnonce =

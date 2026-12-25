@@ -1689,6 +1689,7 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      limite?: components["schemas"]["LimiteLue"] | null;
       notification?: components["schemas"]["NotificationEscaladeLue"] | null;
       /** Options */
       options: unknown[];
@@ -2034,6 +2035,42 @@ export interface components {
        * @description Unité rapportée par la CLI, si elle diffère de celle de la limite.
        */
       unite_rapportee: string | null;
+    };
+    /**
+     * LimiteLue
+     * @description La limite qu'une escalade Budget propose de relever, telle qu'elle est en base (RP-23).
+     */
+    LimiteLue: {
+      /** Actuelle */
+      actuelle: string;
+      /** Consomme */
+      consomme: string;
+      /** Empechement */
+      empechement: string | null;
+      /** Libelle */
+      libelle: string;
+      /**
+       * Minimum
+       * @description La nouvelle valeur doit le dépasser.
+       */
+      minimum: string;
+      /**
+       * Option
+       * @description Lettre de l'option qui demande la nouvelle valeur.
+       */
+      option: string;
+      /**
+       * Proposee
+       * @description `null` : rien à relever, voir `empechement`.
+       */
+      proposee: string | null;
+      /**
+       * Seuil
+       * @description Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.
+       */
+      seuil: boolean;
+      /** Unite */
+      unite: string;
     };
     /**
      * LivraisonLue
@@ -2875,6 +2912,16 @@ export interface components {
       choix?: string | null;
       /** Commentaire */
       commentaire?: string | null;
+      /**
+       * Limite Vue
+       * @description Limite affichée au porteur : refusée si elle a changé depuis.
+       */
+      limite_vue?: number | string | null;
+      /**
+       * Nouvelle Limite
+       * @description Avec l'option « Relever… » seulement.
+       */
+      nouvelle_limite?: number | string | null;
     };
     /**
      * ResultatEnvoi

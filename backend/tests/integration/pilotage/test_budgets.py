@@ -146,7 +146,7 @@ async def test_plafond_total_atteint_aucun_lancement_et_une_escalade_par_seuil(
     assert journal.count("budget.seuil_franchi") == 2
     assert "budget.lancements_refuses" in journal
     assert escalades[1].options == [
-        "Relever la limite dans Réglages (0,20\u00a0€ aujourd'hui)",
+        "Relever la limite (0,20\u00a0€ aujourd'hui)",
         "Ne rien changer : les lancements restent suspendus sur ce périmètre",
     ]
     # Les escalades Budget ne suspendent pas le projet : la limite relevée suffit.

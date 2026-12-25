@@ -2,18 +2,26 @@ import { Link } from "@tanstack/react-router";
 
 import { estEnRetard, ICONES_CATEGORIE, lienEscalade } from "@/lib/escalades";
 import { ArrowRight, Bell, BellOff, CalendarClock, Sparkles } from "lucide-react";
-import { useId, useState, type SubmitEvent } from "react";
+import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
+import { Input } from "@/composants/ui/input";
 import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { Textarea } from "@/composants/ui/textarea";
-import type { CategorieEscalade, Escalade } from "@/donnees/types";
+import type { CategorieEscalade, Escalade, LimiteEscalade, ReponseEscalade } from "@/donnees/types";
 import { blocsContexte, resumeContexte } from "@/lib/contexte";
-import { formaterDateExacte, formaterRelatif, LIBELLES_CATEGORIE } from "@/lib/format";
+import {
+  formaterDateExacte,
+  formaterQuantite,
+  formaterRelatif,
+  LIBELLES_CATEGORIE,
+} from "@/lib/format";
+import { demandeUneLimite, erreurMontant } from "@/lib/limite";
 import { annonceEscalade } from "@/lib/notifications";
+import { lireMontant } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
 export function BadgeCategorie({ categorie }: { categorie: CategorieEscalade }) {
@@ -186,6 +194,109 @@ export function CarteEscalade({
 /** Marque posée par le service sur les options qui exigent un commentaire. */
 const MOTIF_OBLIGATOIRE = "(motif obligatoire)";
 
+/** Nouvelle valeur d'une limite : ce qu'elle vaut, ce qui est consommé, ce qu'elle deviendra. */
+function ChampLimite({
+  limite,
+  valeur,
+  erreur,
+  onChange,
+}: {
+  limite: LimiteEscalade;
+  valeur: string;
+  erreur: string | null;
+  onChange: (v: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-3.5">
+      <dl className="grid grid-cols-2 gap-3 text-sm">
+        <div>
+          <dt className="text-xs text-muted-foreground">Aujourd'hui</dt>
+          <dd className="chiffres font-semibold">
+            {formaterQuantite(limite.actuelle, limite.unite)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Déjà consommé</dt>
+          <dd className="chiffres font-semibold">
+            {formaterQuantite(limite.consomme, limite.unite)}
+          </dd>
+        </div>
+      </dl>
+      <div className="space-y-1.5">
+        <Label htmlFor={id}>{limite.seuil ? "Nouveau seuil d'arrêt (%)" : "Nouvelle limite"}</Label>
+        <Input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={valeur}
+          onChange={(e) => {
+            onChange(e.target.value);
+          }}
+          aria-invalid={erreur ? true : undefined}
+          aria-describedby={`${id}-aide`}
+          className="chiffres bg-card sm:max-w-60"
+        />
+        <p
+          id={`${id}-aide`}
+          className={cn(
+            "text-xs break-words",
+            erreur ? "font-medium text-etat-critique-texte" : "text-muted-foreground",
+          )}
+        >
+          {erreur ?? `S'applique au ${limite.libelle}. Vous confirmerez avant l'envoi.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Avant, après, et ce qui suit : rien n'est changé sans ce second geste. */
+function ConfirmationLimite({
+  limite,
+  nouvelle,
+  enCours,
+  onModifier,
+}: {
+  limite: LimiteEscalade;
+  nouvelle: number;
+  enCours: boolean;
+  onModifier: () => void;
+}) {
+  const titre = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    titre.current?.focus();
+  }, []);
+  return (
+    <div className="space-y-3 rounded-xl border border-primary/50 bg-primary/5 p-3.5">
+      <p ref={titre} tabIndex={-1} className="text-sm font-semibold break-words outline-none">
+        {limite.seuil ? "Relever le seuil d'arrêt" : "Relever la limite"} de{" "}
+        <span className="chiffres">{formaterQuantite(limite.actuelle, limite.unite)}</span> à{" "}
+        <span className="chiffres">{formaterQuantite(nouvelle, limite.unite)}</span> ?
+      </p>
+      <p className="text-sm break-words text-muted-foreground">
+        Le réglage change pour le {limite.libelle} et le restera ensuite. Le travail en attente
+        reprend seul.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={enCours} className="w-full sm:w-auto">
+          {enCours ? "Envoi…" : "Confirmer et reprendre"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={enCours}
+          onClick={onModifier}
+          className="w-full sm:w-auto"
+        >
+          Modifier
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function FormulaireReponse({
   escalade,
   enCours,
@@ -193,11 +304,14 @@ export function FormulaireReponse({
 }: {
   escalade: Escalade;
   enCours: boolean;
-  onRepondre: (reponse: { option: string | null; commentaire: string }) => void;
+  onRepondre: (reponse: ReponseEscalade) => void;
 }) {
   const [option, setOption] = useState<string>(escalade.recommandation);
   const [commentaire, setCommentaire] = useState("");
   const [vide, setVide] = useState(false);
+  const [saisie, setSaisie] = useState<string | null>(null);
+  const [signaler, setSignaler] = useState(false);
+  const [aConfirmer, setAConfirmer] = useState(false);
   const idCommentaire = useId();
   const idLegende = useId();
   const idAide = useId();
@@ -210,9 +324,39 @@ export function FormulaireReponse({
   // Un commentaire joint suspend la validation d'une livraison.
   const valide = escalade.categorie === "LIVRAISON" && /^valider/i.test(retenue?.titre ?? "");
 
+  // Une limite se relève par une valeur saisie et confirmée, jamais par un commentaire (RP-23).
+  const relever = escalade.categorie === "BUDGET" && demandeUneLimite(retenue);
+  const limite = relever && escalade.limite?.option === option ? escalade.limite : null;
+  const empechement = !relever
+    ? null
+    : limite
+      ? limite.empechement
+      : "Cette limite n'existe plus dans Réglages : choisissez une autre option.";
+  const montant =
+    saisie ?? (limite?.proposee == null ? "" : String(limite.proposee).replace(".", ","));
+  const erreurLimite = limite && !empechement ? erreurMontant(limite, montant) : null;
+  const nouvelle = lireMontant(montant);
+
+  const choisir = (code: string) => {
+    setOption(code);
+    setVide(false);
+    setAConfirmer(false);
+  };
+
   const envoyer = (e: SubmitEvent) => {
     e.preventDefault();
+    if (enCours || empechement) return;
     const texte = commentaire.trim();
+    if (limite) {
+      if (erreurLimite || nouvelle === null) {
+        setSignaler(true);
+      } else if (aConfirmer) {
+        onRepondre({ option, commentaire: texte, limite: { nouvelle, vue: limite.actuelle } });
+      } else {
+        setAConfirmer(true);
+      }
+      return;
+    }
     if (!texte && (!retenue || motifObligatoire)) {
       setVide(true);
       return;
@@ -247,10 +391,7 @@ export function FormulaireReponse({
           <RadioGroup
             aria-labelledby={idLegende}
             value={option}
-            onValueChange={(v) => {
-              setOption(v);
-              setVide(false);
-            }}
+            onValueChange={choisir}
             className="mt-3 grid grid-cols-1 gap-2.5"
           >
             {escalade.options.map((o) => {
@@ -264,8 +405,7 @@ export function FormulaireReponse({
                   onClick={(e) => {
                     // Radix réémet des clics sur ses entrées cachées : on les ignore.
                     if (e.target instanceof HTMLInputElement) return;
-                    setOption(o.code);
-                    setVide(false);
+                    choisir(o.code);
                   }}
                   className={cn(
                     "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-3.5 transition-colors hover:bg-accent/60",
@@ -279,7 +419,7 @@ export function FormulaireReponse({
                     className="mt-0.5"
                     // Motif ARIA : une flèche déplace le focus et coche l'option.
                     onFocus={() => {
-                      setOption(o.code);
+                      if (o.code !== option) choisir(o.code);
                     }}
                   />
                   <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
@@ -313,6 +453,25 @@ export function FormulaireReponse({
           <TexteAgent>{escalade.question}</TexteAgent>
         </p>
       )}
+      {empechement ? (
+        <p
+          role="status"
+          className="rounded-lg border border-etat-alerte/40 bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte"
+        >
+          {empechement}
+        </p>
+      ) : null}
+      {limite && !empechement ? (
+        <ChampLimite
+          limite={limite}
+          valeur={montant}
+          erreur={signaler || saisie !== null ? erreurLimite : null}
+          onChange={(v) => {
+            setSaisie(v);
+            setAConfirmer(false);
+          }}
+        />
+      ) : null}
       <div className="space-y-1.5">
         <Label htmlFor={idCommentaire}>
           {motifObligatoire
@@ -350,7 +509,9 @@ export function FormulaireReponse({
           </p>
         ) : null}
         <p id={idAide} className="text-xs text-muted-foreground">
-          Votre réponse est consignée comme décision du projet avant d'être utilisée par les agents.
+          {escalade.categorie === "BUDGET"
+            ? "Consigné avec votre décision. Un commentaire ne change aucune limite : seule la valeur saisie avec l'option « Relever… » s'applique."
+            : "Votre réponse est consignée comme décision du projet avant d'être utilisée par les agents."}
         </p>
       </div>
       {valide && commentaire.trim() ? (
@@ -363,10 +524,30 @@ export function FormulaireReponse({
           maintenant, effacez-le.
         </p>
       ) : null}
+      {limite && aConfirmer && nouvelle !== null ? (
+        <ConfirmationLimite
+          limite={limite}
+          nouvelle={nouvelle}
+          enCours={enCours}
+          onModifier={() => {
+            setAConfirmer(false);
+          }}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={enCours} className="w-full sm:w-auto">
-          {enCours ? "Envoi…" : "Envoyer la réponse"}
-        </Button>
+        {aConfirmer ? null : (
+          <Button
+            type="submit"
+            disabled={enCours || empechement !== null}
+            className="w-full sm:w-auto"
+          >
+            {enCours
+              ? "Envoi…"
+              : limite
+                ? `Relever ${limite.seuil ? "le seuil" : "la limite"}…`
+                : "Envoyer la réponse"}
+          </Button>
+        )}
         {avecOptions ? (
           <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <span>
@@ -380,7 +561,7 @@ export function FormulaireReponse({
                 size="sm"
                 className="h-auto px-0 text-xs"
                 onClick={() => {
-                  setOption("");
+                  choisir("");
                 }}
               >
                 Ne retenir aucune option

@@ -181,6 +181,8 @@ export const LIBELLES_VERDICT: Record<ValeurVerdict, string> = {
   REFUSEE: "Recette refusée",
 };
 
+/** Les mêmes que dans les courriels : `cadence.domaine.escalades.REGLES` (RP-12, essai du
+ * service `test_libelles_des_categories`). */
 export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
   DECISION_PRODUIT: "Décision produit",
   SECRET_ACCES: "Secret ou accès",
@@ -189,7 +191,8 @@ export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
   PLAFOND_PASSES: "Plafond de passes",
   BUDGET: "Budget",
   SECURITE: "Sécurité",
-  CHOIX_TECHNIQUE: "Choix technique",
+  CHOIX_TECHNIQUE: "Choix technique structurant",
+  TECHNIQUE: "Incident technique",
   LIVRAISON: "Livraison",
 };
 

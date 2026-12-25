@@ -8,8 +8,14 @@ from sqlalchemy import select
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
 from cadence.api.journal import masquer_modele
+from cadence.api.limites import (
+    limite_lue,
+    limites_des_escalades,
+    relevement_demande,
+    suite_du_relevement,
+)
 from cadence.api.notifications import decrire_escalades
-from cadence.api.routes.projets import consigner
+from cadence.api.routes.projets import annoncer_reglages, consigner, projet_ou_404
 from cadence.api.schemas import (
     CategorieEscalade,
     DecisionLue,
@@ -20,6 +26,7 @@ from cadence.api.schemas import (
 from cadence.domaine.cloture import Choix, lettre_de, validation_commentee
 from cadence.persistance.modeles import Decision, Escalade
 from cadence.pilotage.escalade import ReponseRefusee
+from cadence.pilotage.limites import LimiteEnBase
 from cadence.pilotage.types import ReponseEscalade
 
 routeur = APIRouter(tags=["escalades"])
@@ -43,7 +50,8 @@ async def lister(
         requete = requete.where(Escalade.categorie == categorie)
     lignes = list(await bd.scalars(requete.order_by(Escalade.cree_le.desc(), Escalade.id)))
     fichiers = await _fichiers_decision(bd, ctx, [e.id for e in lignes])
-    lues = [_lue(e, fichiers.get(e.id)) for e in lignes]
+    limites = await limites_des_escalades(bd, ctx, lignes)
+    lues = [_lue(e, fichiers.get(e.id), limites.get(e.id)) for e in lignes]
     await decrire_escalades(bd, ctx, lues)
     return [masquer_modele(e, ctx.valeurs_secretes) for e in lues]
 
@@ -62,9 +70,10 @@ async def _fichiers_decision(
     return {escalade: fichier for escalade, fichier in lignes.tuples()}
 
 
-def _lue(escalade: Escalade, fichier: str | None) -> EscaladeLue:
+def _lue(escalade: Escalade, fichier: str | None, limite: LimiteEnBase | None) -> EscaladeLue:
     lue = EscaladeLue.model_validate(escalade)
     lue.decision_fichier = fichier
+    lue.limite = limite_lue(limite) if limite is not None else None
     return lue
 
 
@@ -83,7 +92,8 @@ async def _escalade(bd: BdDep, ctx: CtxDep, escalade_id: uuid.UUID) -> Escalade:
 async def obtenir(escalade_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> EscaladeLue:
     escalade = await _escalade(bd, ctx, escalade_id)
     fichiers = await _fichiers_decision(bd, ctx, [escalade.id])
-    lue = _lue(escalade, fichiers.get(escalade.id))
+    limites = await limites_des_escalades(bd, ctx, [escalade])
+    lue = _lue(escalade, fichiers.get(escalade.id), limites.get(escalade.id))
     await decrire_escalades(bd, ctx, [lue])
     return masquer_modele(lue, ctx.valeurs_secretes)
 
@@ -126,12 +136,16 @@ async def repondre(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choisissez une option ou écrivez une réponse."
         )
+    relevement = await relevement_demande(bd, ctx, connecte, escalade, corps)
     try:
         decision = await ctx.pilote.repondre_escalade(
             escalade.projet_id,
             escalade_id,
             ReponseEscalade(
-                choix=corps.choix, commentaire=corps.commentaire, auteur=connecte.acteur
+                choix=corps.choix,
+                commentaire=corps.commentaire,
+                auteur=connecte.acteur,
+                relevement=relevement,
             ),
         )
     except ReponseRefusee as refus:
@@ -155,10 +169,15 @@ async def repondre(
         cible=str(escalade_id),
         session_id=escalade.session_id,
     )
+    suite = _suite(escalade.options, corps)
+    if relevement is not None:
+        await bd.commit()
+        await annoncer_reglages(ctx, await projet_ou_404(bd, ctx, escalade.projet_id))
+        suite = await suite_du_relevement(bd, ctx, escalade.projet_id, relevement)
     return DecisionLue(
         escalade_id=decision.escalade_id,
         fichier=decision.fichier,
         commit=decision.commit,
         auteur=decision.auteur,
-        suite=_suite(escalade.options, corps),
+        suite=suite,
     )

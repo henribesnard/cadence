@@ -1381,11 +1381,11 @@ def _options(
     fuseau: tzinfo,
 ) -> list[str]:
     """Options d'une escalade Budget (`spec` § 4.4)."""
-    options = [f"Relever la limite dans Réglages ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
+    options = [f"Relever la limite ({montant_fr(env.limite, env.unite)} aujourd'hui)"]
     if env.unite == POURCENT:
         options = (
-            [f"Relever le seuil d'arrêt dans Réglages ({pourcentage_fr(env.arret)} aujourd'hui)"]
-            if env.arret < CENT
+            [f"Relever le seuil d'arrêt ({pourcentage_fr(env.arret)} aujourd'hui)"]
+            if env.arret < CENT and env.consomme < CENT
             else []
         )
     if env.perimetre is Perimetre.QUOTA_EPUISE:

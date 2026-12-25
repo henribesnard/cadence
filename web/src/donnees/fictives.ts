@@ -707,7 +707,7 @@ function escaladesSansDecision(): Escalade[] {
       options: [
         {
           code: "A",
-          titre: "Relever le budget mensuel à 350 €",
+          titre: "Relever la limite (250,00 € aujourd'hui)",
           consequences: "Le rythme actuel est conservé jusqu'à la fin du mois.",
         },
         {
@@ -724,6 +724,17 @@ function escaladesSansDecision(): Escalade[] {
         },
       ],
       recommandation: "B",
+      limite: {
+        option: "A",
+        libelle: "plafond mensuel du projet",
+        actuelle: 250,
+        consomme: 205.3,
+        minimum: 250,
+        proposee: 380,
+        unite: "EUR",
+        seuil: false,
+        empechement: null,
+      },
       bloque: "Rien pour l'instant ; les lancements s'arrêteront à 100 %.",
       echeance: dans(60 * 48),
       etat: "OUVERTE",
@@ -943,6 +954,7 @@ export const CATEGORIES_NOTIFICATION: CategorieNotification[] = [
   { categorie: "BUDGET", libelle: "Budget", immediat: true },
   { categorie: "SECURITE", libelle: "Sécurité", immediat: true },
   { categorie: "CHOIX_TECHNIQUE", libelle: "Choix technique structurant", immediat: false },
+  { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
   {
     categorie: "LIVRAISON",
     libelle: "Livraison",
@@ -1303,7 +1315,7 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
             id: "es-livraison",
             projet_id: PROJET_PRINCIPAL.id,
             session_numero: null,
-            categorie: scenario === "echec" ? "CHOIX_TECHNIQUE" : "LIVRAISON",
+            categorie: scenario === "echec" ? "TECHNIQUE" : "LIVRAISON",
             titre:
               scenario === "essais"
                 ? "Livraison 1 (v1.0.0) : validez-vous le produit ?"

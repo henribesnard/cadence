@@ -695,6 +695,19 @@ async def plafonds_du_projet(
     )
 
 
+async def annoncer_reglages(ctx: Contexte, projet: Projet) -> bool:
+    """Réglages **déjà validés en base** : le pilotage les relit aussitôt. Faux si le moteur est
+    injoignable ; il les relira à son retour."""
+    _, joignable = await prevenir(
+        ctx.pilote.signaler_projet(
+            projet.id,
+            "reglages_modifies",
+            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
+        )
+    )
+    return joignable
+
+
 def controler_saisie(plafonds: PlafondsProjet) -> None:
     """Refus explicite (422, message en français) d'une saisie incohérente (domaine)."""
     try:
@@ -735,13 +748,7 @@ async def revoquer_niveau_inferieur(
     await consigner(bd, ctx, admin, "niveau_inferieur.revoque", projet_id)
     await bd.commit()
     # Moteur injoignable : rien à dire, le réglage est relu en base à chaque lancement.
-    await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
-        )
-    )
+    await annoncer_reglages(ctx, projet)
 
 
 @routeur.get("/projets/{projet_id}/reglages", summary="Réglages du projet")
@@ -769,13 +776,7 @@ async def modifier_reglages(
     }
     await consigner(bd, ctx, admin, "reglages.modifies", projet_id, changes)
     await bd.commit()
-    _, joignable = await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(corps.parallelisme_max, corps.heure_recapitulatif),
-        )
-    )
+    joignable = await annoncer_reglages(ctx, projet)
     return ReglagesEnregistres(**corps.model_dump(), moteur_joignable=joignable)
 
 
@@ -878,13 +879,7 @@ async def modifier_acces(
         cible=str(acces.id),
     )
     await bd.commit()
-    _, joignable = await prevenir(
-        ctx.pilote.signaler_projet(
-            projet_id,
-            "reglages_modifies",
-            ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
-        )
-    )
+    joignable = await annoncer_reglages(ctx, projet)
     lu = await acces_lu(bd, ctx, acces)
     return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 

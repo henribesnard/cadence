@@ -27,6 +27,7 @@ from cadence.domaine.etats.modele import (
     TypePasse,
 )
 from cadence.domaine.etats.modele import Session as SessionDomaine
+from cadence.domaine.limites import Relevement
 from cadence.domaine.ordonnancement import PARALLELISME_MAX_DEFAUT
 from cadence.domaine.planification import Critique, Etape, Reponse, ResumePlan
 from cadence.domaine.selection import TexteAucunCandidat
@@ -217,6 +218,8 @@ class ReponseEscalade:
     choix: str | None = None
     commentaire: str | None = None
     auteur: str = ACTEUR_PORTEUR
+    relevement: Relevement | None = None
+    """Nouvelle limite confirmée par le porteur (RP-23), contrôlée par l'API."""
 
 
 @dataclass(frozen=True)
@@ -793,6 +796,8 @@ class EcritureDecision:
     auteur: str
     horodatage: datetime
     fichier: FichierDecision
+    relevement: Relevement | None = None
+    """Limite à relever dans la même transaction (RP-23)."""
 
 
 @dataclass(frozen=True)
@@ -897,6 +902,8 @@ class EtatBudget:
     historiques d'avant la correction n° 1 de la session 30)."""
     commandes: CommandesPorteur | None = None
     """Absentes des historiques antérieurs : le tour se rejoue alors sans elles."""
+    sans_objet: tuple[uuid.UUID, ...] = ()
+    """Escalades Budget encore ouvertes dont la limite n'est plus atteinte (RP-23)."""
 
 
 @dataclass(frozen=True)
