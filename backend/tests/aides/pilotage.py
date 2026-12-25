@@ -1,5 +1,6 @@
 """Outils communs aux tests du pilotage : projet jouet en base et banc d'essai Temporal."""
 
+import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -212,6 +213,39 @@ class Banc:
         noms = {_nom_activite(a) for a in self.remplacements}
         activites = [a for a in activites if _nom_activite(a) not in noms]
         return creer_worker(self.client, self.file, [*activites, *self.remplacements])
+
+    async def annuler(self, handle: WorkflowHandle[Any, Any]) -> None:
+        """Annule un workflow au repos, ses enfants aussi.
+
+        Si une activité se termine pendant que le workflow demande son arrêt, le serveur de test du
+        SDK 1.37.0 refuse la tâche (`ACTIVITY_UNKNOWN`) et ne la représente jamais : l'essai attend
+        sans fin (RL-9). Un vrai serveur la représente. Attendre un effet en base ne suffit pas : il
+        est écrit avant que l'activité rende son résultat."""
+        async with asyncio.timeout(60.0):
+            while not await self._au_repos(handle):
+                await asyncio.sleep(0.02)
+        await handle.cancel()
+
+    async def _au_repos(self, handle: WorkflowHandle[Any, Any]) -> bool:
+        activites: set[int] = set()
+        enfants: set[str] = set()
+        tache = False
+        async for e in handle.fetch_history_events():
+            nom = (e.WhichOneof("attributes") or "").removesuffix("_event_attributes")
+            if nom == "activity_task_scheduled":
+                activites.add(e.event_id)
+            elif nom.startswith("activity_task_") and nom.endswith(
+                ("_completed", "_failed", "_timed_out", "_canceled")
+            ):
+                activites.discard(getattr(e, f"{nom}_event_attributes").scheduled_event_id)
+            elif nom in ("workflow_task_scheduled", "workflow_task_completed"):
+                tache = nom == "workflow_task_scheduled"
+            elif nom.startswith("child_workflow_execution_"):
+                enfant = getattr(e, f"{nom}_event_attributes").workflow_execution.workflow_id
+                (enfants.add if nom.endswith("_started") else enfants.discard)(enfant)
+        if tache or activites:
+            return False
+        return all([await self._au_repos(self.client.get_workflow_handle(e)) for e in enfants])
 
     async def planifier(
         self,

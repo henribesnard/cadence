@@ -47,6 +47,7 @@ dev = [
     "pytest-cov==7.1.0",
     "import-linter==2.17",
     "pytest-asyncio==1.5.0",
+    "pytest-timeout==2.4.0",
     "types-pyyaml==6.0.12.20261206",
     "hypothesis==6.170.32",
     "mitmproxy==12.3.1",
@@ -121,6 +122,11 @@ addopts = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 asyncio_default_test_loop_scope = "function"
+# Un test bloqué arrête la suite en donnant sa pile, au lieu de retenir la CI (RL-9) ; avec `-v`,
+# comme en CI, la dernière ligne le nomme. Trois fois la durée du plus long (94 s en CI). Méthode
+# `thread` : avec `signal`, le démontage du test pouvait rester bloqué à son tour (constaté).
+timeout = 300
+timeout_method = "thread"
 
 [tool.coverage.run]
 branch = true

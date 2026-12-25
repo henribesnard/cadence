@@ -151,7 +151,7 @@ async def test_planificateur_reel_conclut_critique_puis_plan(
 
         await attendre(validation_ouverte)
         escalades = await escalades_ouvertes(fabrique, projet_id)
-        await handle.cancel()
+        await banc.annuler(handle)
     passes = await _passes(fabrique, projet_id)
     assert [p.etat for p in passes] == ["TERMINEE", "TERMINEE"]
     assert [e.categorie for e in escalades] == [CategorieEscalade.VALIDATION_PLAN.value]
@@ -195,7 +195,7 @@ async def test_depot_hors_installation_echec_et_escalade_sans_relance_sans_fin(
         await attendre(escalade_ouverte)
         # Relevée avant l'annulation, qui ferme les escalades (même course que B1).
         [technique] = await escalades_ouvertes(fabrique, projet_id)
-        await handle.cancel()
+        await banc.annuler(handle)
     assert technique.categorie == CategorieEscalade.TECHNIQUE.value
     assert technique.contexte is not None
     assert "GitHub 422" in technique.contexte

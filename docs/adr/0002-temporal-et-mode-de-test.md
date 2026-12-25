@@ -21,6 +21,7 @@ La spécification retient Temporal auto-hébergé (§ 3.1) et des tests de workf
 | Image `temporalio/temporal` (CLI officielle, serveur de dev + interface web) | 1.10.1 | 2026-11-13 | Docker Hub (API des tags), tag égal à `latest` à cette date |
 | Image `axllent/mailpit` (SMTP de test) | v1.34.1 | 2026-11-30 | Docker Hub, tag égal à `latest` à cette date |
 | `pytest-asyncio` | 1.5.0 | 2026-11-12 | PyPI, dernière version |
+| `pytest-timeout` | 2.4.0 | 2025-05-05 | PyPI, dernière version (vérifiée le 2026-12-25), licence MIT |
 | `pyyaml` / `types-pyyaml` (test du compose) | 6.0.4 / 6.0.12.20261206 | 2026-11-20 / 2026-12-06 | PyPI, dernières versions |
 
 ### Serveur local : `temporal server start-dev` en conteneur
@@ -55,3 +56,10 @@ Constats faits dans les docstrings du SDK 1.37.0 installé (`temporalio/testing/
 
 - Choix entre `start_time_skipping()` et `start_time_skipping_v2()`, et accès réseau au téléchargement de leur binaire depuis la CI et l'environnement cloud : à trancher en session 06.
 - Dates de publication des images Docker : lues dans le champ `last_updated` de l'API de Docker Hub (date de dernière poussée du tag), pas dans des notes de version.
+
+## Ajout du 2026-12-25 : essais bloqués (RL-9)
+
+- **Constaté** (SDK 1.37.0, serveur de test à saut de temps) : si une activité se termine au moment où le workflow demande son arrêt, ce serveur refuse la tâche (`ACTIVITY_UNKNOWN`) et ne la représente jamais. L'essai attend alors sans fin. Un vrai serveur Temporal représente la tâche : 500 annulations sur 500 menées à leur terme, dont 10 tâches refusées puis représentées. Le produit n'est donc pas touché.
+- **Règle** : en temps simulé, annuler un workflow par `Banc.annuler`, qui attend qu'il soit au repos. Un effet visible en base ne suffit pas : il est écrit avant que l'activité rende son résultat.
+- **Délai par test** : 300 secondes (`pytest-timeout`), trois fois le plus long. Méthode `thread` : la suite s'arrête aussitôt et, avec `-v`, sa dernière ligne nomme le test. Avec `signal`, le démontage du test pouvait rester bloqué à son tour (constaté 4 fois sur 8 vrais blocages).
+- **Délai par job** : `timeout-minutes` partout dans la CI.

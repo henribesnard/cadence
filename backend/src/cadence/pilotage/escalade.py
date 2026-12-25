@@ -75,6 +75,9 @@ with workflow.unsafe.imports_passed_through():
 PATCH_ENVOI_FINAL = "recapitulatif-envoi-final"
 """Version (`workflow.patched`) : un récapitulatif déjà arrêté se rejoue tel quel."""
 
+PATCH_ENVOI_UNIQUE = "recapitulatif-envoi-unique"
+"""Version (`workflow.patched`) : un arrêt déjà survenu pendant un envoi se rejoue tel quel."""
+
 PATCH_PARENT_EN_PASSATION = "escalade-parent-en-passation"
 """Version (`workflow.patched`) : la session à prévenir change d'exécution (ADR 0025)."""
 
@@ -392,7 +395,7 @@ class RecapitulatifWorkflow(Detachable):
         if self._envoi is None or self._envoi[1] != lot:
             self._sequence += 1
             self._envoi = (nouvel_id(self._sequence), lot)
-        await workflow.execute_activity(
+        envoi = workflow.start_activity(
             "envoyer_recapitulatif",
             DemandeRecapitulatif(
                 evenement_id=self._envoi[0],
@@ -407,7 +410,26 @@ class RecapitulatifWorkflow(Detachable):
             schedule_to_close_timeout=limite,
             retry_policy=RELANCES,
         )
-        # Retirées seulement une fois annoncées : une annulation pendant l'envoi ne perd rien.
+        try:
+            await asyncio.shield(envoi)
+        except asyncio.CancelledError:
+            if not workflow.patched(PATCH_ENVOI_UNIQUE):
+                envoi.cancel()
+                await envoi
+                raise
+            # Annuler l'activité n'arrête pas un courriel déjà en route : un second envoi le
+            # doublerait (RL-7). Celui qui est commencé va donc à son terme, et n'est pas refait.
+            await workflow.wait([envoi], timeout=ENVOI_FINAL_MAX.total_seconds())
+            if not envoi.done():
+                envoi.cancel()
+            elif envoi.exception() is not None:
+                raise  # rien n'est parti : l'envoi final s'en charge
+            self._retirer(lot)
+            raise
+        # Retirées seulement une fois annoncées : un échec ne perd rien.
+        self._retirer(lot)
+
+    def _retirer(self, lot: tuple[uuid.UUID, ...]) -> None:
         self._envoi = None
         self._nouvelles = [e for e in self._nouvelles if e not in lot]
 

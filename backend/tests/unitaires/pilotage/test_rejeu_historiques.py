@@ -55,6 +55,9 @@ zone ; livraison ; session retenue par un jalon).
 (`aides.historiques_longue_duree`). `avant/` : code de `main` (`d8b59bc`), une session par attente
 (question, passe, jalon, CI de la fusion, zone). `apres/` : la première exécution de chacun, reprise
 par le code actuel jusqu'à son renouvellement (RP-21).
+
+`recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
+(`aides.historiques_recapitulatif`, RL-7).
 """
 
 from pathlib import Path
@@ -146,6 +149,7 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
             )
         ),
         ("recette_poste/apres/projet_jalon_sans_signal.json", "projet_attente_jalon"),
+        ("recapitulatif_arrete_pendant_envoi.json", "recapitulatif-arrete-pendant-envoi"),
         *(
             (f"longue_duree/{moment}/{nom}.json", nom)
             for moment in ("avant", "apres")

@@ -154,7 +154,7 @@ async def test_planification_repart_sans_signal(
         releve = await env.get_current_time()
         await avancer(env, timedelta(minutes=30))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     debut = (await hors_session(fabrique, projet_id))[0].debut
     assert debut is not None and debut - releve <= timedelta(minutes=6)
 

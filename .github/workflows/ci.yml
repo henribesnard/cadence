@@ -36,6 +36,7 @@ jobs:
   ruff:
     name: ruff (lint et format)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +52,7 @@ jobs:
   mypy:
     name: mypy (typage strict)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +67,7 @@ jobs:
   pytest:
     name: pytest (tests unitaires, architecture)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,11 +80,12 @@ jobs:
       - run: uv run lint-imports --no-cache
       # Sans services : la couverture (seuil 90 %) est contrôlée par le job `integration`,
       # qui exécute la suite complète.
-      - run: uv run pytest tests/unitaires --no-cov
+      - run: uv run pytest tests/unitaires --no-cov -v
 
   integration:
     name: integration (PostgreSQL, Temporal, Docker, suite complète et couverture)
     runs-on: ubuntu-24.04
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +124,7 @@ jobs:
       # Rapport JUnit publié en artefact `junit` : la convention que lisent les contrôles
       # après passe (RG-08) dans les dépôts pilotés par Cadence.
       # Les scénarios de bout en bout (session 24) ont leur propre job, `bout-en-bout`.
-      - run: uv run pytest --ignore=tests/bout_en_bout --junitxml=junit/backend.xml
+      - run: uv run pytest -v --ignore=tests/bout_en_bout --junitxml=junit/backend.xml
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
       # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
@@ -188,7 +192,7 @@ jobs:
           docker build --quiet --tag cadence-passe-python:test ../infra/images/passe-python
           docker pull --quiet "$(uv run python -c 'from cadence.bac_a_sable.configuration import IMAGE_PROXY; print(IMAGE_PROXY)')"
       - name: Scénarios de bout en bout (pytest)
-        run: uv run pytest tests/bout_en_bout --no-cov --junitxml=junit/bout-en-bout.xml
+        run: uv run pytest tests/bout_en_bout --no-cov -v --junitxml=junit/bout-en-bout.xml
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
@@ -234,6 +238,7 @@ jobs:
   gitleaks:
     name: gitleaks (recherche de secrets)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: .
@@ -258,6 +263,7 @@ jobs:
   web:
     name: web (lint, typage, tests, build, e2e et accessibilité)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -303,6 +309,7 @@ jobs:
   web-api:
     name: web-api (écrans branchés sur l'API réelle, flux SSE, axe-core)
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: web

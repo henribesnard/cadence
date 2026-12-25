@@ -16,7 +16,7 @@
 
 ## État à la fin de la session
 
-Terminé et prêt pour la recette : RP-21, RP-22 et RL-8 sont corrigés.
+Terminé et prêt pour la recette : RP-21, RP-22, RL-7, RL-8 et RL-9 sont corrigés.
 
 ## Ce qui a été fait
 
@@ -28,7 +28,9 @@ Terminé et prêt pour la recette : RP-21, RP-22 et RL-8 sont corrigés.
 | RP-22 | Le pilotage relit en base, à chaque tour, pause, réglages, jalons, abandons et reprises. L'arrêt est relu avant chaque lancement et juste avant chaque fusion | `integration/pilotage/test_signaux_perdus.py`, `bout_en_bout/test_demandes_pendant_panne.py` |
 | RP-22, API et écrans | Plus de 500 : demande enregistrée (200, `moteur_joignable: false`) ou refusée en clair (503). L'écran dit ce qui se passera | `integration/api/test_routes.py`, `web/e2e-api/9-moteur-injoignable.spec.ts` |
 | RL-8 | Projet en pause : le message dit que la session partira à la reprise | `jalons.test.ts`, `composants.test.tsx`, `9-moteur-injoignable.spec.ts` |
-| Documentation | ADR 0025 (décisions, mesures, sources), ADR 0007, 0008 et 0014, architecture, exploitation et mise à jour du poste | — |
+| RL-7 | Le récapitulatif arrêté pendant l'envoi du courriel du jour en lançait un second. Il attend maintenant l'issue du premier | `test_essai_livraison.py::test_recapitulatif_arrete_pendant_l_envoi_un_seul_courriel`, rejeu d'un historique de `main` |
+| RL-9 | Essais : annulation d'un workflow au repos seulement. CI : délai de 300 s par test, qui nomme le test bloqué, et délai par job | `test_essai_livraison.py` répété sous charge |
+| Documentation | ADR 0025 (décisions, mesures, sources), ADR 0002, 0007, 0008 et 0014, architecture, exploitation et mise à jour du poste | — |
 
 ## Critères d'acceptation
 
@@ -40,8 +42,9 @@ Terminé et prêt pour la recette : RP-21, RP-22 et RL-8 sont corrigés.
 | Rien de relancé ni en double | ✅ | Même test : passes, fusions, courriels et questions comptés |
 | Longue durée | ✅ | Seuils réels de Temporal : 9 renouvellements avec une fusion en attente, 6 avec un jalon, 5 en pause, 4 119 événements au plus par exécution. Seuil abaissé à 200 : 65 renouvellements avec un jalon, soit ce que feraient environ 54 jours. Chaque projet est ensuite allé au bout, sans passe en double |
 | Reprise réelle ancien → nouveau worker | ✅ | Projet long de `main` (644 événements, seuil abaissé à 150) repris par le nouveau code : quatre exécutions, aucune passe relancée, aucun doublon |
-| Rejeu des historiques de `main` | ✅ | 87 rejeux, dont 14 nouveaux historiques |
+| Rejeu des historiques de `main` | ✅ | 88 rejeux, dont 15 nouveaux historiques |
 | Demandes pendant une vraie panne | ✅ | Arrêt d'urgence, réglages, abandon, reprise : appliqués au retour, aucune passe entre-temps |
+| RL-7 et RL-9 : cause établie | ✅ | Voir « RL-7 et RL-9 » |
 | Aucun test affaibli | ✅ | Voir « Tests existants modifiés » |
 | CI allongée de moins de deux minutes | à lire sur la PR | Tests ajoutés mesurés ici : 55 s dans `integration`, 52 s dans `bout-en-bout`, 1 min dans `web-api`, trois jobs parallèles |
 
@@ -50,8 +53,23 @@ Terminé et prêt pour la recette : RP-21, RP-22 et RL-8 sont corrigés.
 - **Croissance** : tableau de l'ADR 0025. Projet : 4 896 événements par jour, contre 6 624 sur `main` quand un jalon est attendu. Sans correction, limite atteinte en 8 à 10 jours.
 - **Délai après une panne** : première décision du projet moins de 3 s après le retour si un tour était dû, cinq minutes au plus sinon. Une activité coupée en plein appel attend une minute de plus : c'est son délai maximal chez Temporal.
 
+## RL-7 et RL-9
+
+Même situation de départ : un workflow est annulé pendant qu'il envoie un courriel.
+
+- **RL-7 touche le produit.** Le doublon est réel pour le porteur, dans un cas rare : le projet change de phase ou se termine à la seconde où part le courriel du jour. Reproduit à coup sûr sur `main` (2 courriels), corrigé (1).
+- **RL-9 ne touche que les essais.** Le serveur de test du SDK perd la tâche quand l'activité se termine à l'instant de l'annulation. Un vrai serveur la représente : 500 annulations sur 500 menées à leur terme. Deux tests de `test_essai_livraison.py` se bloquaient ainsi ; les autres essais qui annulent un workflow suivent maintenant la même règle.
+
+| `test_essai_livraison.py`, 12 exécutions en parallèle | `main` | PR |
+| --- | --- | --- |
+| Blocages | 5 sur 48 | 0 sur 60 |
+| Deux courriels | 4 sur 48 | 0 sur 60 |
+
+Délai par test : éprouvé sur les vrais blocages de `main`, avec un délai abaissé à 30 s. Trois sur trois coupés, test nommé. Conséquence : la suite s'arrête au test bloqué, sans rapport JUnit ni couverture.
+
 ## Tests existants modifiés
 
+- Sept fichiers d'essais du pilotage : `handle.cancel()` devient `banc.annuler(handle)`, qui attend le repos ; vérifications inchangées. La course de RL-7 a désormais son propre essai, déterministe.
 - `test_api_pilotage.py` et `test_pilote_e2e.py` : la réponse porte un champ de plus, `moteur_joignable`.
 - `test_changement_specification.py` : le projet était figé par un parallélisme de 0, valeur que la base interdit et que le pilotage relit désormais. Il est figé par la pause ; les vérifications sont inchangées.
 - `test_protection_depot.py` et les aides : une pause ou un réglage est écrit en base avant d'être signalé, comme le fait l'API.

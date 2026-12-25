@@ -63,7 +63,7 @@ async def test_depot_protege_avant_le_premier_agent(
     async with banc.worker():
         handle = await banc.planifier(projet_id, organisation)
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     types = [e.type for _, e in await evenements(fabrique, projet_id)]
     assert types.count(EVENEMENT_PROTEGE) == 1
     assert types.index(EVENEMENT_PROTEGE) < types.index("passe.lancee")
@@ -146,7 +146,7 @@ async def test_validation_du_plan_dit_que_le_depot_n_est_pas_protege(
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         [validation] = await escalades_ouvertes(fabrique, projet_id)
         assert "Administration" in (validation.contexte or "")
-        await handle.cancel()
+        await banc.annuler(handle)
 
 
 async def test_github_en_panne_ne_retient_pas_la_planification(
@@ -159,7 +159,7 @@ async def test_github_en_panne_ne_retient_pas_la_planification(
         handle = await banc.planifier(projet_id, organisation)
         await env.sleep(timedelta(minutes=6))  # relances de Temporal épuisées
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
     etats = [
         e.donnees["etat"]
         for _, e in await evenements(fabrique, projet_id)

@@ -196,6 +196,6 @@ async def test_premiere_planification_sans_plan_ecrit(
         assert posee.question == QUESTION
         await repondre_escalade(banc.client, projet_id, posee.id, ReponseEscalade("A"))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
-        await handle.cancel()
+        await banc.annuler(handle)
         with pytest.raises(WorkflowFailureError):
             await handle.result()
