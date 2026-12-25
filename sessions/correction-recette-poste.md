@@ -65,6 +65,9 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-8 | #45, recette n° 2, R3 | Après une levée, « la session pourra démarrer » s'affiche même si le projet est en pause |
 | RL-9 | CI de `main`, `3690aa6` | Le job « integration » s'est bloqué 1 h 30 après `test_escalades_masquage.py`, donc sans doute dans `test_essai_livraison.py`, le fichier de RL-7 ; annulé à la main. Aucun `timeout-minutes` ni délai par test. **Traité à part** avec RL-7 : [session](correction-pilotage-longue-duree.md) |
 | RL-10 | #46, recette n° 1, R1 | Worker arrêté mais Temporal en marche : la réponse à une question reste sans retour à l'écran pendant au moins 75 s, puis est bien prise en compte |
+| RL-11 | #46, recette n° 2 | L'alerte « 80 % du quota » s'ouvre puis s'annule en fin de projet ; un courriel inutile est possible si la fin tarde plus de 10 s. L'essai `test_arret_a_80…` reste instable sous forte charge (8 sur 60, 7 sur 60 sur `main`) |
+| RL-12 | #46, recette n° 2 | Écriture coupée juste après l'accord de Temporal : la demande est exécutée, mais l'écran affiche une erreur ; pour une livraison, la demande du porteur manque au journal |
+| RL-13 | #46, recette n° 2 | Après un démarrage accepté, un rechargement peut redire brièvement « le projet n'a pas démarré » |
 
 ## 3. À vérifier en réel
 
