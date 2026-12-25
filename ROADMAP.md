@@ -498,11 +498,11 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
-🔵 En cours, lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22, RL-7 à RL-9. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
+🟡 En recette (#46). Lancée le 2026-12-24 sur décision du porteur, avant le lot 2 : RP-21, RP-22, RL-7 à RL-9. [Session](sessions/correction-pilotage-longue-duree.md), [recette](sessions/correction-pilotage-longue-duree.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-24 23:10 (UTC) | Correction transverse | Claude Code / CLOUD | branche `session/correction-pilotage-longue-duree` | en cours | RP-21, RP-22 et RL-8 | `rapports/correction-pilotage-longue-duree.md` (sur la branche) |
+| 1 | 2026-12-24 23:10 → 2026-12-25 02:46 (UTC) | Correction transverse | Claude Code / CLOUD | #46 (`d9b5d60`) | terminée, à recetter | RP-21, RP-22 et RL-7 à RL-9 corrigés ; CI verte. Le pilotage renouvelle son historique, un projet déjà en cours est rattrapé seul ; les demandes faites pendant une panne de Temporal s'appliquent à son retour. RL-7 touchait le produit (courriel en double, cas rare), RL-9 seulement les essais. Essais ajoutés : 77 à 103 s dans « integration ». Tant que #46 n'est pas fusionnée, la CI de `main` peut encore se bloquer sur `test_essai_livraison.py` | `rapports/correction-pilotage-longue-duree.md` (sur la branche) |
 
 ### Correction transverse — recette sur le poste, lot 1
 
