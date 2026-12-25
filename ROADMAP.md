@@ -102,7 +102,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
-| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | 🔵 En cours (maquette à valider par le porteur) | #48 |
+| 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | 🔵 En cours (étape B, maquette validée) | #48 |
 
 ## Jalons humains
 
@@ -573,3 +573,4 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-25 13:33 → 14:12 | Développement, étape A (maquette) | Claude Code / CLOUD | #48 (brouillon) | terminée (étape A) | Maquette de la bulle et du panneau, onze états, données fictives, absente de la version branchée sur l'API. CI 8/8. **Au porteur** : valider la maquette et trancher trois questions (place, nom, conservation). L'étape B attend cette validation et la fusion du lot 2. | `rapports/33-dialogue-cadence.md` (branche de la PR) |
+| 2 | 2026-12-25 16:42 → … (UTC) | Développement, étape B | Claude Code / CLOUD | #48 (brouillon) | en cours | Maquette validée par le porteur (bulle en bas à droite, nom « Cadence », conversation gardée 30 jours, plafond de 2 € par mois). Développement complet selon la fiche. | |
