@@ -208,8 +208,10 @@ async def escalades(
 async def demarrer_pilotage(
     banc: Banc, projet_id: uuid.UUID, organisation: uuid.UUID
 ) -> WorkflowHandle[Any, Any]:
-    """Pilotage sans créneau : les sessions gardent leur état, aucune passe ne part."""
-    handle = await banc.demarrer(projet_id, organisation, parallelisme_max=0)
+    """Pilotage en pause : les sessions gardent leur état, aucune passe ne part."""
+    async with banc.fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).where(Projet.id == projet_id).values(pause=True))
+    handle = await banc.demarrer(projet_id, organisation)
     await attendre(lambda: _evenement(banc, projet_id, "projet.demarre"))
     return handle
 

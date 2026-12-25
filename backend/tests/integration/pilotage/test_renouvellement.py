@@ -11,7 +11,8 @@ import dataclasses
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -36,10 +37,12 @@ from aides.pilotage import (
 from aides.temporal_propre import ServeurTemporal, serveur_temporal
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.persistance.modeles import Evenement, Jalon, Projet, Session, SessionJalon
-from cadence.pilotage.regles import id_projet, id_recapitulatif, id_session
+from cadence.persistance.modeles import Acces, Evenement, Jalon, Projet, Session, SessionJalon
+from cadence.pilotage.regles import DEVELOPPEURS_SIMULES, id_projet, id_recapitulatif, id_session
 from cadence.pilotage.types import ReponseEscalade
 from cadence.pilotage.worker import WORKFLOWS
+from integration.pilotage.test_acces_arrete import depenser
+from integration.pilotage.test_budgets import GRILLE_GRATUITE, regler_budget
 
 Fabrique = async_sessionmaker[AsyncSession]
 
@@ -83,7 +86,7 @@ async def executions(client: Client, workflow_id: str) -> list[Any]:
     return sorted(lues, key=lambda e: e.start_time)
 
 
-async def renouvele(client: Client, workflow_id: str, fois: int = 2) -> None:
+async def renouvele(client: Client, workflow_id: str, fois: int = 1) -> None:
     """Attend que ce workflow se renouvelle encore `fois` fois."""
     avant = len(await executions(client, workflow_id))
 
@@ -178,7 +181,7 @@ async def test_projet_mene_au_bout_par_plusieurs_renouvellements(
     async with banc.worker():
         handle = await banc.demarrer(projet_id, organisation, REGLAGES)
         projet = id_projet(projet_id)
-        await renouvele(temporal_limite, projet)  # passe en cours
+        await renouvele(temporal_limite, projet, fois=2)  # passe en cours
 
         async def question() -> bool:
             return bool(await escalades_ouvertes(fabrique, projet_id, "02"))
@@ -206,3 +209,67 @@ async def test_projet_mene_au_bout_par_plusieurs_renouvellements(
         id_recapitulatif(projet_id),
         *(id_session(projet_id, n) for n in ("01", "02", "03", "04")),
     )
+
+
+async def test_acces_epuise_rafale_de_signaux_et_ci_lente(
+    temporal_limite: Client, fabrique: Fabrique
+) -> None:
+    """Renouvellements pendant l'attente d'un accès épuisé, sous une rafale de pauses et de
+    reprises, puis pendant que la CI d'une fusion tourne : là, la session se renouvelle."""
+    projet_id, organisation = await creer_projet(
+        fabrique, [SessionJouet("01", "Socle", fichiers=("src/a/**",))]
+    )
+    acces = {
+        "nom": "cle",
+        "fournisseur": "simule",
+        "type_acces": "cle_api",
+        "modeles": [
+            *DEVELOPPEURS_SIMULES,
+            "simule-recette-a",
+            "simule-recette-b",
+            "simule-recette-c",
+        ],
+        "plafond_mensuel_eur": Decimal(1),
+    }
+    await regler_budget(fabrique, projet_id, organisation, acces=(acces,))
+    await depenser(fabrique, projet_id, datetime.now(UTC), "1")
+    banc = Banc(temporal_limite, fabrique, Scenario(etats_en_cours=5), grille=GRILLE_GRATUITE)
+    projet, session = id_projet(projet_id), id_session(projet_id, "01")
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation, REGLAGES)
+        await renouvele(temporal_limite, projet)  # accès épuisé
+        assert await passes(fabrique, projet_id) == []
+
+        avant = len(await executions(temporal_limite, projet))
+        for rang in range(120):
+            await handle.signal("interrupteur_arret", rang % 2 == 0)
+        await arreter_projet(fabrique, handle, projet_id, True)
+        assert len(await executions(temporal_limite, projet)) > avant  # renouvelé sous la rafale
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Acces).where(Acces.projet_id == projet_id).values(plafond_mensuel_eur=9)
+            )
+        await renouvele(temporal_limite, projet)
+        assert await passes(fabrique, projet_id) == []  # dernière demande : pause
+
+        await arreter_projet(fabrique, handle, projet_id, False)
+
+        async def recette_lancee() -> bool:
+            return len(await passes(fabrique, projet_id)) == 2
+
+        await attendre(recette_lancee)
+        [branche] = banc.depot.branches.values()
+        # La CI de la tête de PR tourne sans fin, avant comme après le rapport de recette.
+        banc.depot.lenteur_ci = branche.lectures_ci = 10**9
+
+        async def a_fusionner() -> bool:
+            return (await etats_sessions(fabrique, projet_id))["01"] == "A_FUSIONNER"
+
+        await attendre(a_fusionner)
+        await renouvele(temporal_limite, session)
+        assert (await etats_sessions(fabrique, projet_id))["01"] == "A_FUSIONNER"
+        branche.lectures_ci = 0
+        bilan = await fin(handle)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    await verifier_sans_doublon(banc, projet_id)
+    await verifier_historiques(temporal_limite, projet, session)

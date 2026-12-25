@@ -296,7 +296,12 @@ async def test_arret_d_urgence_suspend_tout_lancement_en_moins_de_5_secondes(
             assert await handle.query(ProjetWorkflow.interrupteur) is False
             debut = time.monotonic()
             arret = await api.post(f"/projets/{projet_id}/arret-urgence")
-            assert arret.json() == {"pause": True, "arret_urgence": True, "signal_transmis": True}
+            assert arret.json() == {
+                "pause": True,
+                "arret_urgence": True,
+                "signal_transmis": True,
+                "moteur_joignable": True,
+            }
 
             async def interrupteur_actif(
                 h: WorkflowHandle[ProjetWorkflow, BilanProjet] = handle,
@@ -316,6 +321,7 @@ async def test_arret_d_urgence_suspend_tout_lancement_en_moins_de_5_secondes(
                 "pause": False,
                 "arret_urgence": False,
                 "signal_transmis": True,
+                "moteur_joignable": True,
             }
             bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
     assert bilan.etats == {"01": Etat.FUSIONNEE}

@@ -41,6 +41,8 @@ import { maintenant } from "./horloge";
 import { URL_API } from "./mode";
 import type {
   ActionTransmise,
+  BudgetEnregistre,
+  MarcheChangee,
   ExportJournal,
   JournalLu,
   PlanificationLancee,
@@ -403,15 +405,14 @@ async function lireReglages(projetId: string): Promise<Reglages> {
 async function enregistrerBudget(
   projetId: string,
   budget: ReglagesBudget,
-): Promise<ReglagesBudget> {
-  return versBudget(
-    await lire(
-      client.PUT("/projets/{projet_id}/reglages", {
-        params: { path: { projet_id: projetId } },
-        body: depuisBudget(budget),
-      }),
-    ),
+): Promise<BudgetEnregistre> {
+  const lu = await lire(
+    client.PUT("/projets/{projet_id}/reglages", {
+      params: { path: { projet_id: projetId } },
+      body: depuisBudget(budget),
+    }),
   );
+  return { ...versBudget(lu), moteur_joignable: lu.moteur_joignable };
 }
 
 /** La valeur n'est gardée que le temps de l'envoi ; la réponse ne la contient jamais. */
@@ -597,7 +598,12 @@ export const apiReelle: SourceDonnees = {
     const leve = await lire(
       client.POST("/jalons/{jalon_id}/lever", { params: { path: { jalon_id: jalonId } } }),
     );
-    return { ...versJalon(leve), moteur_joignable: leve.moteur_joignable };
+    return {
+      ...versJalon(leve),
+      moteur_joignable: leve.moteur_joignable,
+      pause: leve.pause,
+      arret_urgence: leve.arret_urgence,
+    };
   },
 
   listerEscalades,
@@ -609,14 +615,14 @@ export const apiReelle: SourceDonnees = {
   revoquerNiveauInferieur,
   verifierProtection,
 
-  changerMarche: async (projetId: string, pause: boolean): Promise<Projet> => {
+  changerMarche: async (projetId: string, pause: boolean): Promise<MarcheChangee> => {
     const params = { params: { path: { projet_id: projetId } } };
-    await lire(
+    const { moteur_joignable } = await lire(
       pause
         ? client.POST("/projets/{projet_id}/pause", params)
         : client.POST("/projets/{projet_id}/reprendre", params),
     );
-    return lireProjet(projetId);
+    return { projet: await lireProjet(projetId), moteur_joignable };
   },
 
   listerAgents,

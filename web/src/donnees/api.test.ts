@@ -38,8 +38,8 @@ describe("API fictive", () => {
   });
 
   it("met le projet en pause puis le reprend", async () => {
-    expect((await api.changerMarche("pr-facturation", true)).marche).toBe("EN_PAUSE");
-    expect((await api.changerMarche("pr-facturation", false)).marche).toBe("EN_COURS");
+    expect((await api.changerMarche("pr-facturation", true)).projet.marche).toBe("EN_PAUSE");
+    expect((await api.changerMarche("pr-facturation", false)).projet.marche).toBe("EN_COURS");
   });
 });
 

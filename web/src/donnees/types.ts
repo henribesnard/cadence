@@ -231,6 +231,9 @@ export interface Jalon {
 /** Jalon levé. `moteur_joignable` faux : Cadence reprendra seule au retour du moteur. */
 export interface JalonLeve extends Jalon {
   moteur_joignable: boolean;
+  /** État du projet à ce moment-là : en pause ou à l'arrêt, la session débloquée attend (RL-8). */
+  pause: boolean;
+  arret_urgence: boolean;
 }
 
 export interface Agent {

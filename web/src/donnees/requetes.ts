@@ -5,6 +5,7 @@ import type { JalonALever } from "@/lib/jalons";
 import { useProjetCourant } from "@/lib/projet-courant";
 
 import { api } from "./api";
+export type { MarcheChangee } from "./source";
 import type {
   ChoixLivraison,
   EtatEscalade,
@@ -402,12 +403,16 @@ export function useDeciderLivraison() {
   });
 }
 
+/** Pause ou reprise en cours ou passée, lue par `RetourMarche` d'où qu'elle ait été demandée. */
+export const cleMarche = (projetId: string) => ["marche", projetId] as const;
+
 export function useChangerMarche() {
   const client = useQueryClient();
   const { projetId } = useProjetCourant();
   return useMutation({
+    mutationKey: cleMarche(projetId),
     mutationFn: (pause: boolean) => api.changerMarche(projetId, pause),
-    onSuccess: (projet) => {
+    onSuccess: ({ projet }) => {
       client.setQueryData(cles.projet(projetId), projet);
       void client.invalidateQueries({ queryKey: cles.projets, exact: true });
     },

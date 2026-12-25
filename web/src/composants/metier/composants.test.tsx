@@ -22,6 +22,12 @@ import { Depense } from "./valeurs";
 
 const jeu = creerJeu("nominal");
 const escalade = jeu.escalades.find((e) => e.id === "es-paiement")!;
+const LEVE = {
+  etat: "LEVE" as const,
+  moteur_joignable: true,
+  pause: false,
+  arret_urgence: false,
+};
 
 describe("BadgeEtat", () => {
   it.each([...ETATS_SESSION])("%s : libellé, icône et couleur", async (etat) => {
@@ -222,6 +228,8 @@ describe("JalonsDuPlan (RP-19)", () => {
       ...jalons[0]!,
       etat: "LEVE",
       moteur_joignable: true,
+      pause: false,
+      arret_urgence: false,
     });
     await rendre(
       <div data-testid="racine-test">
@@ -251,9 +259,18 @@ describe("JalonsDuPlan (RP-19)", () => {
   it.each([
     [
       "moteur arrêté : le jalon est levé, et le message le dit",
-      (jalon: Jalon) =>
-        Promise.resolve({ ...jalon, etat: "LEVE" as const, moteur_joignable: false }),
+      (jalon: Jalon) => Promise.resolve({ ...jalon, ...LEVE, moteur_joignable: false }),
       /Jalon H01 levé\. Le moteur de Cadence ne répond pas.*cinq minutes.*La session 09 pourra démarrer\. Vous n'avez rien à refaire\./,
+    ],
+    [
+      "projet en pause : rien ne démarre avant sa reprise (RL-8)",
+      (jalon: Jalon) => Promise.resolve({ ...jalon, ...LEVE, pause: true }),
+      /^Jalon H01 levé\. Le projet est en pause : la session 09 pourra démarrer quand vous l'aurez repris\.$/,
+    ],
+    [
+      "arrêt d'urgence : rien ne démarre avant qu'il soit levé (RL-8)",
+      (jalon: Jalon) => Promise.resolve({ ...jalon, ...LEVE, pause: true, arret_urgence: true }),
+      /^Jalon H01 levé\. Le projet est en arrêt d'urgence : la session 09 pourra démarrer quand vous aurez levé l'arrêt\.$/,
     ],
     [
       "réponse perdue : rien n'est affirmé",

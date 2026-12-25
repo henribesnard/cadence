@@ -53,7 +53,7 @@ class Detachable:
                 break
         except ContinueAsNewError:
             raise
-        except BaseException:
+        except (Exception, asyncio.CancelledError):  # pas `GeneratorExit` : éviction du cache
             await self._prevenir_de_la_fin()
             raise
         await self._prevenir_de_la_fin()

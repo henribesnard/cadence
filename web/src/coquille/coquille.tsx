@@ -15,6 +15,7 @@ import { BarreSuperieure } from "./barre-superieure";
 import { AnnonceFinDeSession } from "./fin-de-session";
 import { PaletteCommandes } from "./palette-commandes";
 import { DialogueRaccourcis, FournisseurRaccourcis } from "./raccourcis";
+import { RetourMarche } from "./retour-marche";
 
 const CLE_REPLI = "cadence-barre-repliee";
 
@@ -111,6 +112,7 @@ export function Coquille() {
           <BarreLaterale replie={replie} onBasculer={basculer} />
           <div className="flex min-w-0 flex-1 flex-col">
             <BarreSuperieure />
+            <RetourMarche />
             {MODE_API ? <AnnonceFinDeSession /> : null}
             <main
               id="contenu"

@@ -1,8 +1,9 @@
 """Temporal arrêté pour de vrai (RP-22) : ce que le porteur demande pendant la panne s'applique à
 son retour, sans autre action, et rien ne part avant que l'arrêt n'ait été relu.
 
-Les actions passent par l'API HTTP réelle, branchée sur un serveur Temporal propre au module,
-arrêté puis relancé avec son historique.
+Les actions passent par l'API HTTP réelle, branchée sur un serveur Temporal propre à l'essai,
+arrêté puis relancé avec son historique. Les signaux perdus un à un sont éprouvés en temps simulé
+dans `integration/pilotage/test_signaux_perdus.py`.
 """
 
 import asyncio
@@ -15,10 +16,9 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from temporalio import activity
-from temporalio.testing import WorkflowEnvironment
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from temporalio.client import Client
 
 from aides.api import FausseIdentite, client_http, configuration_api, connecter
 from aides.pilotage import (
@@ -32,26 +32,21 @@ from aides.pilotage import (
 )
 from aides.temporal_propre import ServeurTemporal, serveur_temporal
 from cadence.adaptateurs.simule import Scenario
+from cadence.api import pilote
 from cadence.api.application import creer_application
 from cadence.api.pilote import PiloteTemporal
 from cadence.domaine.etats.modele import Etat
-from cadence.github.faits import FaitsFusion
-from cadence.github.faux_depot import depots_simules
-from cadence.persistance.modeles import Projet, Session, Utilisateur
+from cadence.persistance.modeles import Session, Utilisateur
 from cadence.pilotage import commandes
-from cadence.pilotage.activites import ActivitesDepot
-from cadence.pilotage.activites_budget import ActivitesBudget
-from cadence.pilotage.activites_selection import ActivitesSelection
-from cadence.pilotage.types import ChoixModele, DemandeSelection, LectureFaitsFusion
 from integration.conftest import environnement_integration
 
 Fabrique = async_sessionmaker[AsyncSession]
-DELAI_MAX = 60.0
-TOUR = timedelta(milliseconds=500)
+DELAI_MAX = 150.0
+TOUR = timedelta(seconds=2)
 """Tour de garde de l'essai (cinq minutes en production)."""
 REGLAGES = dataclasses.replace(
     REGLAGES_ESSAI,
-    intervalle_suivi=timedelta(milliseconds=200),
+    intervalle_suivi=timedelta(seconds=3),
     intervalle_ordonnancement=TOUR,
     intervalle_fusion=TOUR,
 )
@@ -60,6 +55,13 @@ SESSIONS = [
     SessionJouet("02", "Suite", ("01",), ("src/b/**",)),
     SessionJouet("03", "Retirée", ("01",), ("src/c/**",)),
 ]
+
+
+@pytest.fixture
+async def fabrique(url_base: str) -> AsyncIterator[Fabrique]:
+    moteur = create_async_engine(url_base)
+    yield async_sessionmaker(moteur, expire_on_commit=False)
+    await moteur.dispose()
 
 
 @pytest.fixture(scope="module")
@@ -91,10 +93,19 @@ async def attendre(condition: Any, delai: float = DELAI_MAX) -> None:
             await asyncio.sleep(0.05)
 
 
-async def ecrire(fabrique: Fabrique, projet_id: uuid.UUID, **valeurs: Any) -> None:
-    """Demande dont le signal ne partira jamais."""
-    async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Projet).where(Projet.id == projet_id).values(**valeurs))
+async def arreter_entre_deux_tours(
+    serveur: ServeurTemporal, client: Client, projet_id: uuid.UUID
+) -> None:
+    """Arrête Temporal quand aucune activité ne tourne : le résultat d'une activité interrompue se
+    perd, et Temporal ne la relance qu'au bout de son délai (une minute)."""
+
+    async def au_repos() -> bool:
+        ouverts = client.list_workflows("ExecutionStatus = 'Running'")
+        lus = [await client.get_workflow_handle(w.id).describe() async for w in ouverts]
+        return not any(d.raw_description.pending_activities for d in lus if str(projet_id) in d.id)
+
+    await attendre(au_repos)
+    await serveur.arreter()
 
 
 async def test_demandes_pendant_une_panne(
@@ -104,14 +115,15 @@ async def test_demandes_pendant_une_panne(
     seconde. Aucune passe ni fusion entre l'arrêt et la reprise."""
     # En production la panne dure plus que ce délai ; ici elle tient en quelques secondes.
     monkeypatch.setattr(commandes, "DELAI_SIGNAL_PERDU", timedelta(0))
+    monkeypatch.setattr(pilote, "DELAI_SIGNAL", timedelta(seconds=2))
     projet_id, organisation = await creer_projet(fabrique, SESSIONS)
-    banc = Banc(await serveur.connecter(), fabrique, Scenario(etats_en_cours=5))
+    banc = Banc(await serveur.connecter(), fabrique, Scenario(etats_en_cours=1))
 
     async def compter() -> int:
         return len(await passes(fabrique, projet_id))
 
     async def en_cours() -> bool:
-        return await compter() == 1
+        return len(banc.adaptateur.lancements()) == 1
 
     async def passe_finie() -> bool:
         return all(p.etat != "EN_COURS" for _, p in await passes(fabrique, projet_id))
@@ -123,8 +135,9 @@ async def test_demandes_pendant_une_panne(
         projet = f"/projets/{projet_id}"
         handle = await banc.demarrer(projet_id, organisation, REGLAGES)
         await attendre(en_cours)
+        await asyncio.sleep(1)  # la passe attend sa prochaine observation, dans deux secondes
 
-        await serveur.arreter()
+        await arreter_entre_deux_tours(serveur, banc.client, projet_id)
         reglages = (await client.get(f"{projet}/reglages")).json()
         async with fabrique() as bd:
             session = await bd.scalar(
@@ -143,14 +156,14 @@ async def test_demandes_pendant_une_panne(
         await serveur.redemarrer()
         await attendre(passe_finie)  # la passe déjà partie se termine
         await attendre(abandonnee)
-        await asyncio.sleep(6 * TOUR.total_seconds())
+        await asyncio.sleep(3 * TOUR.total_seconds())
         assert await compter() == 1
         assert not any(
             e.type == "session.fusionnee" for _, e in await evenements(fabrique, projet_id)
         )
         assert (await client.get(projet)).json()["arret_urgence"] is True
 
-        await serveur.arreter()
+        await arreter_entre_deux_tours(serveur, banc.client, projet_id)
         reprise = await client.post(f"{projet}/reprendre")
         assert reprise.status_code == 200 and reprise.json()["moteur_joignable"] is False
         await serveur.redemarrer()
@@ -162,70 +175,6 @@ async def test_demandes_pendant_une_panne(
     }
     lancements = banc.adaptateur.lancements()
     assert len(lancements) == len(set(lancements)) == await compter()
-
-
-async def test_arret_vu_juste_avant_la_fusion(env: WorkflowEnvironment, fabrique: Fabrique) -> None:
-    """La pause arrive entre la vérification de la PR et sa fusion, et son signal s'est perdu : la
-    base est relue, rien n'est fusionné, le journal le dit une fois ; la reprise, sans signal elle
-    non plus, suffit."""
-    projet_id, organisation = await creer_projet(fabrique, SESSIONS[:1])
-    pauses: list[LectureFaitsFusion] = []
-
-    @activity.defn(name="faits_fusion")
-    async def faits_puis_pause(lecture: LectureFaitsFusion) -> FaitsFusion:
-        if not pauses:
-            await ecrire(fabrique, projet_id, pause=True)
-        pauses.append(lecture)
-        return await depot.faits_fusion(lecture)
-
-    banc = Banc(env.client, fabrique, remplacements=(faits_puis_pause,))
-    depot = ActivitesDepot(depots_simules(banc.depot))
-    async with banc.worker():
-        handle = await banc.demarrer(projet_id, organisation)
-
-        async def retenue() -> bool:
-            return "fusion.retenue" in await types_journal(fabrique, projet_id)
-
-        await attendre(retenue)
-        await env.sleep(timedelta(hours=2))
-        types = await types_journal(fabrique, projet_id)
-        assert types.count("fusion.retenue") == 1 and "session.fusionnee" not in types
-        assert "fusion.attente" not in types  # attente voulue par le porteur : pas une anomalie
-        await ecrire(fabrique, projet_id, pause=False)
-        await env.sleep(timedelta(minutes=10))
-        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
-    assert bilan.etats == {"01": Etat.FUSIONNEE}
-
-
-async def test_arret_vu_au_choix_du_modele(env: WorkflowEnvironment, fabrique: Fabrique) -> None:
-    """La pause arrive juste après que le projet a accordé le créneau : aucune passe ne part."""
-    projet_id, organisation = await creer_projet(fabrique, SESSIONS[:1])
-    banc = Banc(env.client, fabrique)
-    budget = ActivitesBudget(fabrique, banc.grille)
-    selection = ActivitesSelection(fabrique, banc.grille, budget)
-    choix: list[ChoixModele] = []
-
-    @activity.defn(name="choisir_modele")
-    async def pause_puis_choix(demande: DemandeSelection) -> ChoixModele:
-        if not choix:
-            await ecrire(fabrique, projet_id, arret_urgence=True, pause=True)
-        choix.append(await selection.choisir_modele(demande))
-        return choix[-1]
-
-    banc.remplacements = (pause_puis_choix,)
-    async with banc.worker():
-        handle = await banc.demarrer(projet_id, organisation)
-
-        async def choisi() -> bool:
-            return bool(choix)
-
-        await attendre(choisi)
-        await env.sleep(timedelta(hours=1))
-        assert await passes(fabrique, projet_id) == [] and len(choix) == 1
-        await ecrire(fabrique, projet_id, arret_urgence=False, pause=False)
-        await env.sleep(timedelta(minutes=10))
-        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
-    assert bilan.etats == {"01": Etat.FUSIONNEE}
 
 
 async def types_journal(fabrique: Fabrique, projet_id: uuid.UUID) -> list[str]:

@@ -50,6 +50,7 @@ import { libelleAdaptateur } from "@/donnees/conversion";
 import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { liensDepot } from "@/lib/liens-depot";
+import { MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { cn } from "@/lib/utils";
 
 function Complexite({ niveau }: { niveau: 1 | 2 | 3 }) {
@@ -195,7 +196,9 @@ function ActionAbandonner({
           texte={
             abandonner.data.signal_transmis
               ? "Abandon demandé : il est consigné et appliqué par le pilotage."
-              : "Abandon consigné. Le pilotage du projet est à l'arrêt : il l'appliquera à sa reprise."
+              : !abandonner.data.moteur_joignable
+                ? `Abandon enregistré. ${MOTEUR_INJOIGNABLE}`
+                : "Abandon consigné. Le pilotage du projet est à l'arrêt : il l'appliquera à sa reprise."
           }
         />
       ) : null}
@@ -233,7 +236,9 @@ function ActionReprendre({ numero }: { numero: string }) {
           texte={
             reprendre.data.signal_transmis
               ? "Reprise demandée : elle est consignée et appliquée par le pilotage."
-              : "Reprise consignée. Le pilotage du projet est à l'arrêt : il l'appliquera à son retour."
+              : !reprendre.data.moteur_joignable
+                ? `Reprise enregistrée. ${MOTEUR_INJOIGNABLE}`
+                : "Reprise consignée. Le pilotage du projet est à l'arrêt : il l'appliquera à son retour."
           }
         />
       ) : null}

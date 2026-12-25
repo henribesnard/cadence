@@ -15,13 +15,14 @@ import {
 } from "@/composants/ui/alert-dialog";
 import { Button } from "@/composants/ui/button";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useLeverJalon, type LeveeDeJalon } from "@/donnees/requetes";
+import { useLeverJalon, useProjet, type LeveeDeJalon } from "@/donnees/requetes";
 import type { Jalon, Session } from "@/donnees/types";
 import { effetDeLaLevee, jalonsALever, type JalonALever } from "@/lib/jalons";
 import { cn } from "@/lib/utils";
 
 export function MessageLevee({ levee }: { levee: LeveeDeJalon }) {
   const code = levee.variables?.jalon.code ?? "";
+  const marche = levee.data?.arret_urgence ? "ARRETE" : levee.data?.pause ? "EN_PAUSE" : "EN_COURS";
   return (
     <div role="status" className="empty:hidden">
       {levee.isError ? (
@@ -33,11 +34,11 @@ export function MessageLevee({ levee }: { levee: LeveeDeJalon }) {
         <p className="rounded-lg border border-etat-alerte/40 bg-etat-alerte-fond p-3 text-sm text-etat-alerte-texte">
           Jalon {code} levé. Le moteur de Cadence ne répond pas pour le moment : votre action est
           enregistrée, et il en tiendra compte dans les cinq minutes qui suivent son retour.{" "}
-          {effetDeLaLevee(levee.variables)} Vous n'avez rien à refaire.
+          {effetDeLaLevee(levee.variables, marche)} Vous n'avez rien à refaire.
         </p>
       ) : levee.isSuccess ? (
         <p className="rounded-lg border border-etat-succes/40 bg-etat-succes-fond p-3 text-sm">
-          Jalon {code} levé. {effetDeLaLevee(levee.variables)}
+          Jalon {code} levé. {effetDeLaLevee(levee.variables, marche)}
         </p>
       ) : null}
     </div>
@@ -46,6 +47,7 @@ export function MessageLevee({ levee }: { levee: LeveeDeJalon }) {
 
 export function CarteJalon({ aLever, levee }: { aLever: JalonALever; levee: LeveeDeJalon }) {
   const { jalon, retenues, attendu } = aLever;
+  const { data: projet } = useProjet();
   const enCours = levee.isPending && levee.variables.jalon.id === jalon.id;
   return (
     <article
@@ -103,7 +105,7 @@ export function CarteJalon({ aLever, levee }: { aLever: JalonALever; levee: Leve
                   <p className="font-medium text-foreground">
                     <TexteAgent>{jalon.libelle}</TexteAgent>
                   </p>
-                  <p>{effetDeLaLevee(aLever)}</p>
+                  <p>{effetDeLaLevee(aLever, projet?.marche)}</p>
                   <p>
                     Confirmez seulement si c'est fait : Cadence ne le vérifie pas, et un jalon levé
                     ne peut pas être remis en attente.

@@ -48,6 +48,13 @@ describe("jalonsALever (RP-19)", () => {
     ]);
     expect(liste[0]!.retenues.map((s) => s.numero)).toEqual(["02", "03"]);
     expect(effetDeLaLevee(liste[0]!)).toBe("La session 02 pourra démarrer.");
+    // RL-8 : projet en pause ou à l'arrêt, rien ne part à la levée du jalon.
+    expect(effetDeLaLevee(liste[0]!, "EN_PAUSE")).toBe(
+      "Le projet est en pause : la session 02 pourra démarrer quand vous l'aurez repris.",
+    );
+    expect(effetDeLaLevee(liste[0]!, "ARRETE")).toBe(
+      "Le projet est en arrêt d'urgence : la session 02 pourra démarrer quand vous aurez levé l'arrêt.",
+    );
   });
 
   it("ne promet pas le départ d'une session retenue par un second jalon", () => {
