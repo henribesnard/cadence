@@ -504,10 +504,11 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — recette sur le poste, lot 2
 
-🟡 À développer. [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
+🔵 En cours. [Session](sessions/correction-recette-poste-lot2.md), [recette](sessions/correction-recette-poste-lot2.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-25 12:21 (UTC) | Développement | Claude Code / CLOUD | branche `session/correction-recette-poste-lot2`, départ `eee5902` | en cours | | |
 
 ### Correction transverse — pilotage de longue durée et pannes de Temporal
 
