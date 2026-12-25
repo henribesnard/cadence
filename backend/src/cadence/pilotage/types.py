@@ -597,6 +597,19 @@ class VueSession:
 
 
 @dataclass(frozen=True)
+class AttenteEnCours:
+    """Rien ne peut avancer (RP-24) : ce qui a été dit au porteur, et depuis quand."""
+
+    attente_id: uuid.UUID
+    depuis: datetime
+    sessions: tuple[dict[str, Any], ...] = ()
+    """Tel que journalisé dans `projet.en_attente`."""
+    reprise: datetime | None = None
+    annoncee: bool = False
+    """Le porteur a été prévenu : une seule fois par attente."""
+
+
+@dataclass(frozen=True)
 class EtatProjet:
     """Ce qu'une exécution de `ProjetWorkflow` transmet à la suivante (ADR 0025).
 
@@ -629,6 +642,7 @@ class EtatProjet:
     dernier_refus: str | None = None
     demandes_transmises: tuple[uuid.UUID, ...] = ()
     enfants_clos: tuple[str, ...] = ()
+    attente: AttenteEnCours | None = None
 
 
 @dataclass(frozen=True)
@@ -878,6 +892,34 @@ class VeilleReglages:
 
 
 @dataclass(frozen=True)
+class AttenteAcces:
+    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
+
+    acces: str | None
+    """`None` : limite du projet entier."""
+    motif: str
+    texte: str
+    """Phrase montrée au porteur, heure de reprise comprise."""
+    reprise: datetime | None = None
+    porteur: bool = False
+    """Rien ne se libère seul : le porteur doit relever une limite."""
+
+
+@dataclass(frozen=True)
+class AttentePrevue:
+    """Pourquoi la prochaine passe d'une session ne peut pas partir (RP-24)."""
+
+    type_passe: TypePasse
+    attente: AttenteAcces
+    precision: str = ""
+    """Modèles écartés pour une autre raison que la limite : exclus, ou qui ont développé."""
+
+    @property
+    def raison(self) -> str:
+        return " ".join(t for t in (self.precision, self.attente.texte) if t)
+
+
+@dataclass(frozen=True)
 class EtatBudget:
     """Budgets du projet à un instant : enveloppes, estimations et seuils (`domaine.budgets`)."""
 
@@ -902,6 +944,9 @@ class EtatBudget:
     historiques d'avant la correction n° 1 de la session 30)."""
     commandes: CommandesPorteur | None = None
     """Absentes des historiques antérieurs : le tour se rejoue alors sans elles."""
+    attentes: dict[str, AttentePrevue] = field(default_factory=dict)
+    """Sessions dont tous les modèles possibles sont arrêtés (RP-24) ; vide dans les historiques
+    antérieurs : le tour se rejoue alors sans rien annoncer."""
     sans_objet: tuple[uuid.UUID, ...] = ()
     """Escalades Budget encore ouvertes dont la limite n'est plus atteinte (RP-23)."""
 
@@ -919,6 +964,22 @@ class AnnonceJalons:
     projet_id: uuid.UUID
     organisation_id: uuid.UUID
     sessions: tuple[str, ...]
+    maintenant: datetime
+    fuseau: str
+
+
+@dataclass(frozen=True)
+class AnnonceAttente:
+    """Entrée de `annoncer_attente` : rien n'avance depuis un moment (RP-24)."""
+
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    attente_id: uuid.UUID
+    """Une seule annonce par attente, même si l'activité est rejouée."""
+    raisons: tuple[str, ...]
+    """Une par session, prête à lire."""
+    depuis: datetime
+    reprise: datetime | None
     maintenant: datetime
     fuseau: str
 
@@ -1355,20 +1416,6 @@ class EcartModele:
     modele: str
     motif: str
     detail: str
-
-
-@dataclass(frozen=True)
-class AttenteAcces:
-    """Tous les modèles possibles sont sur un accès arrêté : ce qui bloque, et jusqu'à quand."""
-
-    acces: str | None
-    """`None` : limite du projet entier."""
-    motif: str
-    texte: str
-    """Phrase montrée au porteur, heure de reprise comprise."""
-    reprise: datetime | None = None
-    porteur: bool = False
-    """Rien ne se libère seul : le porteur doit relever une limite."""
 
 
 @dataclass(frozen=True)

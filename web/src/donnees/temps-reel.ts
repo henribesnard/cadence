@@ -104,6 +104,11 @@ export const TYPES_TEMPS_REEL = [
   "humain.protection.demandee",
   // Livraison (session 29) : vérification finale, tag, essais, retours et validation.
   "projet.cloture",
+  // Attente dite à l'accueil (RP-24) et limites relevées depuis une escalade (RP-23).
+  "projet.en_attente",
+  "projet.attente_finie",
+  "limite.relevee",
+  "limite.non_relevee",
   "cloture.ouverte",
   "cloture.recette_relancee",
   "cloture.en_attente_acces",
@@ -177,7 +182,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     ];
   }
   if (sujet.startsWith("jalon.")) {
-    return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }];
+    return [{ queryKey: cles.jalons(projetId) }, { queryKey: cles.sessions(projetId) }, projet];
   }
   const planCourant: Invalidation = { queryKey: cles.plan(projetId) };
   if (sujet === "plan.approuve") {
@@ -192,7 +197,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [planCourant, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet.startsWith("modele.")) return plan;
-  if (/^(budget|reglages)\./.test(sujet)) {
+  if (/^(budget|reglages|limite)\./.test(sujet)) {
     return [projet, { queryKey: cles.projets, exact: true }, reglages, ...consommation];
   }
   if (/^(projet|niveau_inferieur)\./.test(sujet)) {

@@ -43,6 +43,7 @@ Fabrique = async_sessionmaker[AsyncSession]
 D = Decimal
 HEURE = REGLAGES_ESSAI.heure_recapitulatif
 PLANIFICATEUR = "simule-planificateur"
+NOTIFICATIONS = ("notification.envoyee", "notification.non_envoyee")
 RECETTES = ["simule-recette-a", "simule-recette-b", "simule-recette-c"]
 FORFAIT = {"mode": "FORFAIT", "fenetre": "HEURE", "nb": 5, "arret": "80"}
 
@@ -114,6 +115,12 @@ async def hors_session(fabrique: Fabrique, projet_id: uuid.UUID) -> list[Passe]:
         )
 
 
+async def annonces(fabrique: Fabrique, projet_id: uuid.UUID) -> int:
+    """Avertissements « le projet attend » (RP-24)."""
+    lus = [d for t in NOTIFICATIONS for d in await du_type(fabrique, projet_id, t)]
+    return len([d for d in lus if d.get("objet") == "attente"])
+
+
 def journalise(
     fabrique: Fabrique, projet_id: uuid.UUID, type_: str, nombre: int = 1
 ) -> Callable[[], Awaitable[bool]]:
@@ -151,9 +158,11 @@ async def test_planification_attend_la_reinitialisation_publiee(
         await avancer(env, timedelta(hours=2))
         assert await hors_session(fabrique, projet_id) == []
         assert await escalades_ouvertes(fabrique, projet_id) == []
+        assert await annonces(fabrique, projet_id) == 1  # deux heures d'attente : une annonce
         await avancer(env, timedelta(hours=2))
         await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
         await banc.annuler(handle)
+    assert await annonces(fabrique, projet_id) == 1
     [attente] = await du_type(fabrique, projet_id, "planification.en_attente_acces")
     assert datetime.fromisoformat(attente["reprise"]) == fin
     assert attente["acces"] == "claude" and attente["etape"] == "critique"
@@ -256,6 +265,9 @@ async def test_planification_sans_heure_de_reprise_previent_le_porteur(
         await avancer(env, timedelta(hours=3))
         [question] = await escalades_ouvertes(fabrique, projet_id)
         assert question.categorie == "BUDGET" and "plafond total" in str(question.contexte)
+        # La question a déjà prévenu : pas d'autre annonce, ni de relecture en boucle.
+        assert await annonces(fabrique, projet_id) == 0
+        assert (await handle.describe()).history_length < 200
         assert await hors_session(fabrique, projet_id) == []
         await regler_budget(fabrique, projet_id, organisation, budget_total_eur=D(50))
         if par_reglages:
@@ -289,6 +301,7 @@ async def test_verification_finale_attend_puis_repart_seule(
         assert await escalades_ouvertes(fabrique, projet_id) == []
         cloture = await cloture_courante(fabrique, projet_id)
         assert cloture is not None and cloture.escalade_id is None
+        assert await annonces(fabrique, projet_id) == 1
         assert cloture.message is not None and "Reprise automatique le " in cloture.message
         await avancer(env, timedelta(hours=2))
         question = await attendre_question(fabrique, projet_id, "TAG_A_CHOISIR")

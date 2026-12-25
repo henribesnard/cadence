@@ -93,6 +93,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from cadence.github.faits import ProtectionDepot
     from cadence.github.protection import OPTIONS_PROTECTION, contexte_de_protection
+    from cadence.pilotage.attente_acces import ATTENTE_LONGUE
     from cadence.pilotage.enfants import Enfant, Parent, detacher
     from cadence.pilotage.escalade import (
         MOTIF_ANNULATION_PARENT,
@@ -106,7 +107,9 @@ with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.session import SessionWorkflow
     from cadence.pilotage.types import (
         ACTEUR_ORCHESTRATEUR,
+        AnnonceAttente,
         AnnonceJalons,
+        AttenteEnCours,
         BilanProjet,
         CommandesPorteur,
         ContexteChoix,
@@ -234,6 +237,8 @@ class ProjetWorkflow(Parent):
         """Le dernier tour a trouvé le projet arrêté."""
         self._demandes_transmises: set[UUID] = set()
         """Demandes sur une session relues au journal et déjà représentées."""
+        self._attente_en_cours: AttenteEnCours | None = None
+        """Rien ne peut avancer, tel que dit au porteur (RP-24)."""
         if entree.reprise is not None:
             self._reprendre(entree.reprise)
 
@@ -269,6 +274,7 @@ class ProjetWorkflow(Parent):
             self._decisions[escalade_id] = decision
         self._refus_transmis = etat.dernier_refus
         self._demandes_transmises = set(etat.demandes_transmises)
+        self._attente_en_cours = etat.attente
 
     def _etat_a_transmettre(self) -> EtatProjet:
         enfants = (self._recapitulatif, *self._escalades.values(), *self._handles.values())
@@ -303,6 +309,7 @@ class ProjetWorkflow(Parent):
             else {},
             dernier_refus=repr(refus) if refus is not None else self._refus_transmis,
             demandes_transmises=tuple(sorted(self._demandes_transmises)),
+            attente=self._attente_en_cours,
             enfants_clos=tuple(
                 sorted(e.id for e in enfants if e is not None and e.id in self._clos)
             ),
@@ -363,6 +370,10 @@ class ProjetWorkflow(Parent):
             if not annonce.done():
                 annonce.cancel()
                 self._jalons_annonces -= numeros
+                if not numeros and self._attente_en_cours is not None:
+                    self._attente_en_cours = dataclasses.replace(
+                        self._attente_en_cours, annoncee=False
+                    )
         await asyncio.gather(*(a for a, _ in self._annonces), return_exceptions=True)
         self._annonces.clear()
 
@@ -817,6 +828,7 @@ class ProjetWorkflow(Parent):
             await self._creer_reparation(decision)
             return True
         await self._journaliser_refus(decision.budget_insuffisant, budget)
+        await self._dire_l_attente(decision, budget)
         for numero in decision.a_rendre_pretes:
             if numero in self._en_attente:
                 continue
@@ -855,6 +867,74 @@ class ProjetWorkflow(Parent):
             self._en_attente.add(numero)
             await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
+
+    async def _dire_l_attente(self, decision: Decision, budget: EtatBudget) -> None:
+        """Rien ne peut avancer : l'écrit au journal, d'où l'écran le lit, puis prévient le
+        porteur une fois si cela dure (RP-24). Sans effet au rejeu d'un historique antérieur :
+        `attentes` y est toujours vide."""
+        if self._arret:
+            return  # l'arrêt est déjà dit ; l'attente reprendra où elle en était
+        retenues = [n for n in decision.budget_insuffisant if n in budget.attentes]
+        avance = (
+            decision.lancements
+            or decision.a_rendre_pretes
+            or decision.a_estimer
+            or self._en_attente
+            or any(v.passe_en_cours for v in self._vues.values())
+        )
+        connue = self._attente_en_cours
+        if avance or not retenues:
+            if connue is not None:
+                self._attente_en_cours = None
+                await self._journaliser("projet.attente_finie", {})
+            return
+        prevues = {n: budget.attentes[n] for n in retenues}
+        sessions = tuple(
+            {"numero": n, "type_passe": p.type_passe.value, "raison": p.raison}
+            for n, p in prevues.items()
+        )
+        attentes = [p.attente for p in prevues.values()]
+        reprise = min((a.reprise for a in attentes if a.reprise is not None), default=None)
+        maintenant = workflow.now()
+        if connue is None or (connue.sessions, connue.reprise) != (sessions, reprise):
+            self._sequence += 1
+            connue = AttenteEnCours(
+                attente_id=connue.attente_id if connue else nouvel_id(self._sequence),
+                depuis=connue.depuis if connue else maintenant,
+                sessions=sessions,
+                reprise=reprise,
+                annoncee=connue.annoncee if connue else False,
+            )
+            self._attente_en_cours = connue
+            await self._journaliser(
+                "projet.en_attente",
+                {
+                    "sessions": list(sessions),
+                    "acces": sorted({a.acces for a in attentes if a.acces is not None}),
+                    "reprise": reprise.isoformat() if reprise else None,
+                    "depuis": connue.depuis.isoformat(),
+                },
+            )
+        if connue.annoncee or maintenant < connue.depuis + ATTENTE_LONGUE:
+            return
+        self._attente_en_cours = dataclasses.replace(connue, annoncee=True)
+        entree = self._entree
+        annonce = workflow.start_activity(  # en tâche de fond, comme les jalons
+            "annoncer_attente",
+            AnnonceAttente(
+                entree.projet_id,
+                entree.organisation_id,
+                connue.attente_id,
+                tuple(f"Session {s['numero']} : {s['raison']}" for s in sessions),
+                connue.depuis,
+                reprise,
+                maintenant,
+                entree.reglages.fuseau,
+            ),
+            start_to_close_timeout=COURTE,
+            retry_policy=RELANCES,
+        )
+        self._annonces.append((annonce, frozenset()))
 
     async def _appliquer(self, commandes: CommandesPorteur, *, a_jour: bool) -> None:
         """Applique ce que la base dit des demandes du porteur (RP-22).

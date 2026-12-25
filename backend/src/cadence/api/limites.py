@@ -9,19 +9,22 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import Connecte, Contexte
-from cadence.api.routes.consommation import limites_du_projet
+from cadence.api.metriques import FUSEAU_BUDGET
+from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import LimiteLue, ReponseEscaladeEntree
 from cadence.domaine.budgets import (
     BudgetInvalide,
     Enveloppe,
     PlafondsProjet,
     enveloppe_bloquante,
+    enveloppes,
     montant_fr,
 )
 from cadence.domaine.escalades import EtatEscalade
@@ -37,8 +40,30 @@ from cadence.domaine.limites import (
 )
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces, Escalade, Projet
-from cadence.pilotage.activites_budget import seuils_des_escalades
+from cadence.pilotage.activites_budget import (
+    ActivitesBudget,
+    DonneesBudget,
+    seuils_des_escalades,
+)
 from cadence.pilotage.limites import LimiteEnBase, limite_de_l_escalade, relever
+
+
+async def limites_du_projet(
+    ctx: Contexte, projet_id: uuid.UUID, maintenant: datetime
+) -> tuple[DonneesBudget, tuple[Enveloppe, ...]]:
+    """Les enveloppes que le pilotage applique, à cet instant."""
+    lecteur = ActivitesBudget(
+        ctx.fabrique, grille_tarifaire(ctx.configuration.grille_tarifaire), ctx.valeurs_secretes
+    )
+    donnees = await lecteur.lire(ctx.organisation_id, projet_id, maintenant)
+    return donnees, enveloppes(
+        donnees.plafonds,
+        donnees.depenses,
+        maintenant,
+        ZoneInfo(FUSEAU_BUDGET),
+        donnees.signalements,
+        donnees.releves,
+    )
 
 
 def _options(escalade: Escalade) -> list[str]:

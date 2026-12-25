@@ -57,6 +57,7 @@ from cadence.domaine.budgets import (
 from cadence.domaine.escalades import EtatEscalade
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.domaine.planification import OPTIONS_SANS_ACCES
+from cadence.domaine.selection import MotifEcart
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Escalade, Evenement, Passe, Projet, Session
@@ -64,6 +65,7 @@ from cadence.persistance.modeles import ReleveForfait as ReleveBd
 from cadence.pilotage.commandes import lire_commandes
 from cadence.pilotage.types import (
     AlerteBudget,
+    AttentePrevue,
     ChoixModele,
     DemandeSelection,
     EtatBudget,
@@ -224,6 +226,23 @@ class Selection(Protocol):
     async def prevoir(
         self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
     ) -> ChoixModele: ...
+
+
+def _autres_ecarts(choix: ChoixModele) -> str:
+    """Modèles qui auraient pu partir sans une règle ou un choix du porteur (RP-24)."""
+
+    def noms(motif: MotifEcart) -> str:
+        return ", ".join(sorted({e.modele for e in choix.ecartes if e.motif == motif.value}))
+
+    phrases = []
+    if developpeurs := noms(MotifEcart.A_DEVELOPPE):
+        phrases.append(
+            f"Un modèle ne peut pas vérifier son propre travail : {developpeurs} a développé "
+            "cette session."
+        )
+    if exclus := noms(MotifEcart.EXCLU):
+        phrases.append(f"Exclu par vous dans Réglages : {exclus}.")
+    return " ".join(phrases)
 
 
 class ActivitesBudget:
@@ -398,6 +417,7 @@ class ActivitesBudget:
         estimations: dict[str, Estimation] = {}
         acces_des_sessions: dict[str, str] = {}
         modeles_prevus: dict[str, str | None] = {}
+        attentes: dict[str, AttentePrevue] = {}
         for prevision in lecture.previsions:
             choix = await self._modele_prevu(lecture, prevision, donnees, liste)
             modele = choix.modele if choix is not None else None
@@ -413,6 +433,10 @@ class ActivitesBudget:
             # modèle peut être servi par deux accès de types différents (session 21).
             if choix is not None and choix.acces is not None:
                 acces_des_sessions[prevision.numero] = choix.acces
+            if choix is not None and choix.attente is not None:
+                attentes[prevision.numero] = AttentePrevue(
+                    prevision.type_passe, choix.attente, _autres_ecarts(choix)
+                )
         franchis = seuils_franchis(liste, plafonds.seuils)
         marges = marges_insuffisantes(
             liste,
@@ -458,6 +482,7 @@ class ActivitesBudget:
             reprise=prochaine_reprise(liste, lecture.maintenant),
             refus_sans_repetition=True,
             commandes=commandes,
+            attentes=attentes,
             sans_objet=await self._sans_objet(lecture, courants),
         )
 

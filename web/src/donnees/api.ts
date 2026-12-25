@@ -89,6 +89,7 @@ export function scenarioCourant(): Scenario {
   return valeur === "extreme" ||
     valeur === "revision" ||
     valeur === "jalon" ||
+    valeur === "attente" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur

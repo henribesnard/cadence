@@ -14,6 +14,7 @@ import type {
   LimiteAcces,
   Agent,
   CanalNotification,
+  AttenteProjet,
   CategorieEscalade,
   Defaut,
   Escalade,
@@ -102,6 +103,20 @@ export function versProjet(
     cloture_question: detail.cloture_question,
     cloture_refusee: detail.cloture_refusee,
     cloture_message: detail.cloture_message ?? null,
+    attente: versAttente(detail.attente),
+  };
+}
+
+function versAttente(lue: S["AttenteProjet"] | null | undefined): AttenteProjet | null {
+  if (!lue) return null;
+  return {
+    ...lue,
+    sessions: (lue.sessions ?? []).map((s) => ({
+      ...s,
+      type_passe: s.type_passe as TypePasse | null,
+    })),
+    reprise: lue.reprise ?? null,
+    escalade_id: lue.escalade_id ?? null,
   };
 }
 
@@ -632,6 +647,18 @@ export function resumerEvenement(
       return `Tag ${texte(donnees.tag)} posé sur le code livré.`;
     case "tag.refuse":
       return `Tag non posé : ${phrase([texte(donnees.motif)])}`;
+    case "projet.en_attente": {
+      const raison = texteOuNul(
+        (donnees.sessions as { raison?: unknown }[] | undefined)?.[0]?.raison,
+      );
+      return ["Rien n'avance pour l'instant.", raison].filter(Boolean).join(" ");
+    }
+    case "projet.attente_finie":
+      return "Le travail reprend : ce qui était attendu est arrivé.";
+    case "limite.relevee":
+      return `Limite relevée depuis l'escalade${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
+    case "limite.non_relevee":
+      return `Limite non relevée : ${phrase([texte(donnees.motif)])}`;
     case "projet.pause":
       return "Projet mis en pause.";
     case "projet.reprise":

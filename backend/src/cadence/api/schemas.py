@@ -8,6 +8,7 @@ second facteur est enregistré, sans jamais le rendre.
 import uuid
 from datetime import date, datetime, time
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
@@ -149,6 +150,38 @@ class VerificationProtection(BaseModel):
     demarree: bool = Field(description="`false` si une vérification est déjà en cours.")
 
 
+class ActionAttente(StrEnum):
+    """Ce que le porteur peut faire pour que le projet avance (RP-24)."""
+
+    RELEVER_LIMITE = "RELEVER_LIMITE"
+    REPONDRE = "REPONDRE"
+    LEVER_JALON = "LEVER_JALON"
+    REPRENDRE_SESSION = "REPRENDRE_SESSION"
+
+
+class SessionEnAttente(BaseModel):
+    numero: str
+    nom: str
+    type_passe: str | None = Field(description="Passe retenue ; `null` : pas encore choisie.")
+    raison: str
+
+
+class AttenteProjet(BaseModel):
+    """Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24)."""
+
+    etape: Literal["SESSIONS", "PLANIFICATION", "VERIFICATION_FINALE"]
+    depuis: datetime | None
+    raison: str = Field(description="Prêt à afficher.")
+    sessions: list[SessionEnAttente] = Field(default_factory=list)
+    reprise: datetime | None = Field(
+        default=None, description="Reprise automatique prévue ; `null` : aucune heure connue."
+    )
+    action: ActionAttente
+    escalade_id: uuid.UUID | None = Field(
+        default=None, description="Escalade où agir ; `null` : dans Réglages ou sur la fiche."
+    )
+
+
 class ProjetDetail(ProjetLu):
     protection: ProtectionLue | None = Field(
         default=None,
@@ -159,6 +192,11 @@ class ProjetDetail(ProjetLu):
         default=None,
         description="Niveau de modèle inférieur accepté pour tout le projet, en réponse à "
         "l'escalade « Aucun modèle disponible » ; `null` si jamais accepté ou révoqué.",
+    )
+    attente: AttenteProjet | None = Field(
+        default=None,
+        description="Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou "
+        "il est en pause.",
     )
     sessions_par_etat: dict[str, int]
     escalades_ouvertes: int

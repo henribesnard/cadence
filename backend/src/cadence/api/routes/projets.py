@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.api.attente import attente_du_projet
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.journal import masquer_modele
 from cadence.api.notifications import notifications_du_projet
@@ -190,6 +191,7 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
     specification = await ProjetRepository(bd, org).derniere_specification(projet.id)
     return ProjetDetail(
         protection=await _protection(bd, projet),
+        attente=await attente_du_projet(bd, ctx, projet),
         **(await projets_lus(bd, ctx, [projet]))[0].model_dump(),
         niveau_inferieur=(
             NiveauInferieurAccepte(

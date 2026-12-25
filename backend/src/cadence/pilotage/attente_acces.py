@@ -10,13 +10,15 @@ import contextlib
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from temporalio import workflow
+from temporalio.exceptions import ActivityError, is_cancelled_exception
 
 with workflow.unsafe.imports_passed_through():
     from cadence.pilotage.commandes import RELECTURE
-    from cadence.pilotage.passe import COURTE
-    from cadence.pilotage.types import AttenteAcces
+    from cadence.pilotage.passe import COURTE, RELANCES
+    from cadence.pilotage.types import AnnonceAttente, AttenteAcces
 
 PATCH_ATTENTE = "attente-acces-arrete"
 """Version (`workflow.patched`) : aucune passe hors session sur un accès arrêté. Demandée
@@ -36,6 +38,58 @@ GARDE_VEILLEE = timedelta(hours=6)
 """La même, quand une veille guette déjà les réglages : moins de 90 événements par jour au
 lieu de 360, soit environ un an et sept mois d'attente avant la limite de Temporal."""
 ATTENTE_MIN = timedelta(seconds=1)
+
+ATTENTE_LONGUE = timedelta(minutes=30)
+"""Au-delà, le porteur est prévenu, une seule fois par attente (RP-24)."""
+PATCH_ANNONCE = "annonce-attente"
+"""Suffixé du rang de l'attente : une attente longue déjà rejouée n'annonce rien."""
+ANNONCE_MAX = timedelta(minutes=5)
+
+
+class Annonce:
+    """L'avertissement d'une attente hors session : au plus un, quand elle dure."""
+
+    def __init__(self, projet_id: UUID, organisation_id: UUID, fuseau: str, quoi: str) -> None:
+        self._ref = (projet_id, organisation_id)
+        self._fuseau = fuseau
+        self._quoi = quoi
+        self._depuis = workflow.now()
+        self._faite = False
+
+    def limite(self, duree: timedelta) -> timedelta:
+        """`duree`, écourtée pour prévenir à temps."""
+        if self._faite:
+            return duree
+        reste = self._depuis + ATTENTE_LONGUE - workflow.now()
+        return max(min(duree, reste), ATTENTE_MIN)
+
+    async def dire(self, attente: AttenteAcces, rang: int, nouvel_id: Callable[[], UUID]) -> None:
+        maintenant = workflow.now()
+        if self._faite or maintenant < self._depuis + ATTENTE_LONGUE:
+            return
+        self._faite = True
+        if not workflow.patched(f"{PATCH_ANNONCE}-{rang}"):
+            return
+        try:
+            await workflow.execute_activity(
+                "annoncer_attente",
+                AnnonceAttente(
+                    *self._ref,
+                    nouvel_id(),
+                    (f"{self._quoi} : {attente.texte}",),
+                    self._depuis,
+                    attente.reprise,
+                    maintenant,
+                    self._fuseau,
+                ),
+                start_to_close_timeout=COURTE,
+                schedule_to_close_timeout=ANNONCE_MAX,
+                retry_policy=RELANCES,
+            )
+        except ActivityError as erreur:
+            if is_cancelled_exception(erreur):
+                raise
+            # Une messagerie en panne ne retient pas le travail ; l'échec est au journal.
 
 
 def delai(attente: AttenteAcces, maintenant: datetime, veille: bool = False) -> timedelta:

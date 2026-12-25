@@ -407,6 +407,17 @@
         "title": "AccesModification",
         "type": "object"
       },
+      "ActionAttente": {
+        "description": "Ce que le porteur peut faire pour que le projet avance (RP-24).",
+        "enum": [
+          "RELEVER_LIMITE",
+          "REPONDRE",
+          "LEVER_JALON",
+          "REPRENDRE_SESSION"
+        ],
+        "title": "ActionAttente",
+        "type": "string"
+      },
       "ActionTransmise": {
         "properties": {
           "moteur_joignable": {
@@ -562,6 +573,81 @@
           "reprise"
         ],
         "title": "AttentePlan",
+        "type": "object"
+      },
+      "AttenteProjet": {
+        "description": "Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24).",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionAttente"
+          },
+          "depuis": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depuis"
+          },
+          "escalade_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Escalade où agir ; `null` : dans Réglages ou sur la fiche.",
+            "title": "Escalade Id"
+          },
+          "etape": {
+            "enum": [
+              "SESSIONS",
+              "PLANIFICATION",
+              "VERIFICATION_FINALE"
+            ],
+            "title": "Etape",
+            "type": "string"
+          },
+          "raison": {
+            "description": "Prêt à afficher.",
+            "title": "Raison",
+            "type": "string"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reprise automatique prévue ; `null` : aucune heure connue.",
+            "title": "Reprise"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionEnAttente"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "etape",
+          "depuis",
+          "raison",
+          "action"
+        ],
+        "title": "AttenteProjet",
         "type": "object"
       },
       "AuditLu": {
@@ -3714,6 +3800,17 @@
             "title": "Arret Urgence",
             "type": "boolean"
           },
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteProjet"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou il est en pause."
+          },
           "cloture_etat": {
             "anyOf": [
               {
@@ -4958,6 +5055,42 @@
           "passes"
         ],
         "title": "SessionDetail",
+        "type": "object"
+      },
+      "SessionEnAttente": {
+        "properties": {
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero": {
+            "title": "Numero",
+            "type": "string"
+          },
+          "raison": {
+            "title": "Raison",
+            "type": "string"
+          },
+          "type_passe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passe retenue ; `null` : pas encore choisie.",
+            "title": "Type Passe"
+          }
+        },
+        "required": [
+          "numero",
+          "nom",
+          "type_passe",
+          "raison"
+        ],
+        "title": "SessionEnAttente",
         "type": "object"
       },
       "SessionLivreeLue": {

@@ -51,6 +51,7 @@ with workflow.unsafe.imports_passed_through():
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
         PATCH_VEILLE,
+        Annonce,
         attendre,
         delai,
     )
@@ -343,6 +344,8 @@ class ClotureWorkflow:
         """Modèle de la vérification finale. Tous sur un accès arrêté : attend la reprise,
         dite à l'écran Livraison, sans passe ni question (RG-07). Rend la main sans modèle
         utilisable si rien ne se libère seul : le porteur décide."""
+        entree = self._entree
+        annonce: Annonce | None = None
         while True:
             await self._attendre_la_reprise()
             choix, independante = await self._choisir_modele(ouverte)
@@ -366,11 +369,19 @@ class ClotureWorkflow:
                     message=f"La vérification finale attend. {attente.texte}",
                     reprise=attente.reprise,
                 )
+            if annonce is None:
+                annonce = Annonce(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    entree.reglages.fuseau,
+                    "Vérification finale du produit",
+                )
+            await annonce.dire(attente, self._veilles, self._nouvel_id)
             veille = self._veille_reglages()
             await attendre(
                 lambda: self._reglages_changes != self._reglages_lus or bool(self._arret),
                 veille,
-                delai(attente, workflow.now(), veille is not None),
+                annonce.limite(delai(attente, workflow.now(), veille is not None)),
             )
 
     async def _attendre_la_reprise(self) -> None:

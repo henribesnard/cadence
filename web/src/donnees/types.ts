@@ -90,6 +90,20 @@ export interface Projet {
   cloture_refusee: boolean;
   /** Dernier refus ou incident de la livraison, à lire avant de décider. */
   cloture_message?: string | null;
+  /** Ce qui est attendu quand rien ne peut avancer ; `null` : il avance, ou il est en pause. */
+  attente?: AttenteProjet | null;
+}
+
+export interface AttenteProjet {
+  etape: "SESSIONS" | "PLANIFICATION" | "VERIFICATION_FINALE";
+  depuis: string | null;
+  raison: string;
+  sessions: { numero: string; nom: string; type_passe: TypePasse | null; raison: string }[];
+  /** Reprise automatique prévue ; `null` : aucune heure connue. */
+  reprise: string | null;
+  action: "RELEVER_LIMITE" | "REPONDRE" | "LEVER_JALON" | "REPRENDRE_SESSION";
+  /** Escalade où agir ; `null` : dans Réglages ou sur la fiche de la session. */
+  escalade_id: string | null;
 }
 
 /** Décision « Accepter un modèle de niveau inférieur pour tout le projet » (révocable). */

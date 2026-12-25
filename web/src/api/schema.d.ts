@@ -1283,6 +1283,12 @@ export interface components {
        */
       quotas: components["schemas"]["QuotaSaisi"][];
     };
+    /**
+     * ActionAttente
+     * @description Ce que le porteur peut faire pour que le projet avance (RP-24).
+     * @enum {string}
+     */
+    ActionAttente: "RELEVER_LIMITE" | "REPONDRE" | "LEVER_JALON" | "REPRENDRE_SESSION";
     /** ActionTransmise */
     ActionTransmise: {
       /**
@@ -1351,6 +1357,37 @@ export interface components {
        * @description `null` : le porteur doit relever une limite.
        */
       reprise: string | null;
+    };
+    /**
+     * AttenteProjet
+     * @description Rien ne peut avancer : ce qui est attendu, jusqu'à quand, et l'action possible (RP-24).
+     */
+    AttenteProjet: {
+      action: components["schemas"]["ActionAttente"];
+      /** Depuis */
+      depuis: string | null;
+      /**
+       * Escalade Id
+       * @description Escalade où agir ; `null` : dans Réglages ou sur la fiche.
+       */
+      escalade_id?: string | null;
+      /**
+       * Etape
+       * @enum {string}
+       */
+      etape: "SESSIONS" | "PLANIFICATION" | "VERIFICATION_FINALE";
+      /**
+       * Raison
+       * @description Prêt à afficher.
+       */
+      raison: string;
+      /**
+       * Reprise
+       * @description Reprise automatique prévue ; `null` : aucune heure connue.
+       */
+      reprise?: string | null;
+      /** Sessions */
+      sessions?: components["schemas"]["SessionEnAttente"][];
     };
     /** AuditLu */
     AuditLu: {
@@ -2561,6 +2598,8 @@ export interface components {
     ProjetDetail: {
       /** Arret Urgence */
       arret_urgence: boolean;
+      /** @description Ce que le projet attend quand rien ne peut avancer ; `null` : il avance, ou il est en pause. */
+      attente?: components["schemas"]["AttenteProjet"] | null;
       /**
        * Cloture Etat
        * @description Où en est la dernière livraison ; `null` si aucune (session 29).
@@ -3082,6 +3121,20 @@ export interface components {
        * Format: uuid
        */
       projet_id: string;
+    };
+    /** SessionEnAttente */
+    SessionEnAttente: {
+      /** Nom */
+      nom: string;
+      /** Numero */
+      numero: string;
+      /** Raison */
+      raison: string;
+      /**
+       * Type Passe
+       * @description Passe retenue ; `null` : pas encore choisie.
+       */
+      type_passe: string | null;
     };
     /** SessionLivreeLue */
     SessionLivreeLue: {

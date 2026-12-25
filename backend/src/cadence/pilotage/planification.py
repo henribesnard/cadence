@@ -96,6 +96,7 @@ with workflow.unsafe.imports_passed_through():
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
         PATCH_VEILLE,
+        Annonce,
         attendre,
         delai,
     )
@@ -678,6 +679,7 @@ class PlanificationWorkflow:
         libère seul (RG-07)."""
         entree = self._entree
         annoncee: AttenteAcces | None = None
+        annonce: Annonce | None = None
         question: Any = None
         while True:
             changes = self._reglages_changes
@@ -705,6 +707,13 @@ class PlanificationWorkflow:
                     )
                 return choix
             self._modeles_epuises.clear()
+            if annonce is None:
+                annonce = Annonce(
+                    entree.projet_id,
+                    entree.organisation_id,
+                    entree.reglages.fuseau,
+                    "Planification",
+                )
             if attente != annoncee:
                 annoncee = attente
                 await self._journaliser(
@@ -730,19 +739,24 @@ class PlanificationWorkflow:
             elif not attente.porteur and question is not None:
                 await self._annuler_question(question)
                 question = None
-            veille = None
+            if question is None:  # sinon, la question a déjà prévenu
+                await annonce.dire(attente, self._veilles, self._nouvel_id)
+            veille, limite = None, delai(attente, workflow.now())
             self._veilles += 1  # une réponse lue pendant un rejeu vaut pour toute la vie
             if choix.empreinte_reglages and workflow.patched(f"{PATCH_VEILLE}-{self._veilles}"):
                 veille = (
                     "attendre_reglages",
                     VeilleReglages(entree.projet_id, choix.empreinte_reglages),
                 )
+                limite = delai(attente, workflow.now(), veille=True)
+            if question is None:
+                limite = annonce.limite(limite)
             await attendre(
                 lambda vus=changes, posee=question: (  # type: ignore[misc]
                     self._reglages_changes != vus or posee in self._decisions
                 ),
                 veille,
-                delai(attente, workflow.now(), veille is not None),
+                limite,
             )
             if question in self._decisions:
                 decision = self._decisions.pop(question)

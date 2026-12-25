@@ -18,9 +18,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.api.pilote import EtatEssai, prevenir
-from cadence.api.routes.consommation import limites_du_projet
 from cadence.api.routes.projets import (
     acces_lu,
     consigner,

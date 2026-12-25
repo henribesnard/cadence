@@ -53,6 +53,7 @@ from cadence.notifications.gabarits import (
     FicheDecision,
     FicheEscalade,
     formater_instant,
+    rendre_attente,
     rendre_court,
     rendre_decision,
     rendre_escalade,
@@ -79,6 +80,7 @@ from cadence.pilotage.limites import relever
 from cadence.pilotage.regles import en_json
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
+    AnnonceAttente,
     AnnonceJalons,
     AnnulationEscalade,
     DemandeInstantRecapitulatif,
@@ -911,6 +913,38 @@ class ActivitesEscalade:
             envois += await self._diffuser(envoi, canaux)
         return envois
 
+    @activity.defn(name="annoncer_attente")
+    async def annoncer_attente(self, annonce: AnnonceAttente) -> bool:
+        """Prévient le porteur, une fois, que rien n'avance depuis un moment (RP-24)."""
+        async with self.fabrique() as bd:
+            projet = await self._nom_projet(bd, annonce.projet_id)
+            canaux = await self._canaux(
+                bd, annonce.organisation_id, [CategorieEscalade.BUDGET.value]
+            )
+        lien = self.parametres.lien_tableau_de_bord
+        sujet, corps = rendre_attente(
+            projet,
+            annonce.raisons,
+            formater_instant(annonce.depuis, annonce.fuseau),
+            formater_instant(annonce.reprise, annonce.fuseau) if annonce.reprise else None,
+            lien,
+            self.parametres.secrets,
+        )
+        return await self._diffuser(
+            Envoi(
+                evenement_id=uuid7_derive(annonce.attente_id, "annonce"),
+                organisation_id=annonce.organisation_id,
+                projet_id=annonce.projet_id,
+                session_id=None,
+                horodatage=annonce.maintenant,
+                sujet=sujet,
+                corps=corps,
+                court=rendre_court(sujet, lien, self.parametres.secrets),
+                donnees={"objet": "attente"},
+            ),
+            canaux,
+        )
+
     @activity.defn(name="instant_recapitulatif")
     async def instant_recapitulatif(self, demande: DemandeInstantRecapitulatif) -> datetime:
         """Prochain récapitulatif, à l'heure locale du porteur (changements d'heure compris)."""
@@ -999,6 +1033,7 @@ class ActivitesEscalade:
             self.annuler_escalade,
             self.ecrire_decision,
             self.notifier_escalade,
+            self.annoncer_attente,
             self.annoncer_jalons,
             self.instant_recapitulatif,
             self.envoyer_recapitulatif,
