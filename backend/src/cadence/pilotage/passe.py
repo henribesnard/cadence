@@ -166,6 +166,7 @@ class PasseWorkflow:
                 zones=entree.ordre.zones,
                 recette_finale=entree.recette_finale,
                 fichiers_autorises=entree.fichiers_autorises,
+                projet_id=entree.projet_id,
             ),
             result_type=PromptRendu,
             start_to_close_timeout=COURTE,

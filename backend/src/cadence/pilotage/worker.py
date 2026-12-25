@@ -170,6 +170,7 @@ def activites_du_pilotage(
             (controles or ParametresControles()).artefact_junit,
             depots,
             domaines_paquets,
+            fabrique,
         ).toutes(),
         *ActivitesEssai(fabrique, adaptateurs).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),

@@ -25,6 +25,7 @@ from cadence.prompts.gabarits import (
     RisquePrompt,
     SessionLivreePrompt,
     SessionPrompt,
+    SessionSuivantePrompt,
     rendre,
     version,
 )
@@ -499,6 +500,39 @@ def test_perimetre_elargi_dit_au_developpeur_et_au_recetteur() -> None:
     assert "fichiers_hors_zones" not in recette
     ordinaire = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
     assert "élargi" not in ordinaire
+
+
+SUIVANTES = CONTEXTE_SESSION.model_copy(
+    update={
+        "sessions_suivantes": (
+            SessionSuivantePrompt(
+                numero="08",
+                nom="API de consultation",
+                fichier="sessions/08-consultation.md",
+                zones=("app/bookings.py",),
+            ),
+        )
+    }
+)
+
+
+def test_ne_pas_figer_une_absence_provisoire() -> None:
+    """RP-20 : trois sessions sur huit du projet d'essai arrêtées par un test « aucune route »
+    ou « GET renvoie 405 » écrit par une session précédente."""
+    ligne = "- Session 08, API de consultation (`sessions/08-consultation.md`) : `app/bookings.py`"
+    for gabarit in (Gabarit.DEVELOPPEMENT, Gabarit.CORRECTION, Gabarit.RECETTE):
+        texte = rendre(gabarit, SUIVANTES).texte
+        assert ligne in texte
+        assert "\n\n\n" not in texte
+        assert "GET renvoie 405" in texte and "aucune route" in texte
+    recette = rendre(Gabarit.RECETTE, SUIVANTES).texte
+    assert "Compare les tests ajoutés aux sessions suivantes" in recette
+    assert "défaut bloquant" in recette and "interdiction durable" in recette
+    # Dernière session du plan : rien à comparer.
+    seule = rendre(Gabarit.RECETTE, CONTEXTE_SESSION).texte
+    assert "sessions suivantes" not in seule and "sessions du plan changeront" not in seule
+    plan = rendre(Gabarit.PLANIFICATION, CONTEXTES[Gabarit.PLANIFICATION]).texte
+    assert "tester une absence provisoire" in plan
 
 
 def test_le_plan_declare_les_tests_existants_a_adapter() -> None:

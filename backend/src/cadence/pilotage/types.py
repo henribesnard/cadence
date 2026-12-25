@@ -484,6 +484,18 @@ class DemandePrompt:
     recette_finale: ConsigneRecetteFinale | None = None
     fichiers_autorises: tuple[str, ...] = ()
     """Fichiers ajoutés au périmètre de la session par le porteur (DP-12)."""
+    projet_id: uuid.UUID | None = None
+    """Pour lire les sessions du plan encore à faire (RP-20) ; absent des demandes anciennes."""
+
+
+@dataclass(frozen=True)
+class SessionSuivante:
+    """Session du plan encore à faire, dite aux agents (RP-20)."""
+
+    numero: str
+    nom: str
+    zones: tuple[str, ...] = ()
+    fichier: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,12 @@
+{#- Sessions du plan encore à faire (RP-20) : lues en base, jamais devinées. -#}
+{% if sessions_suivantes %}
+## Ce que d'autres sessions du plan changeront
+
+Ces sessions ne sont pas terminées. Elles ajouteront ou changeront du comportement, dans les fichiers indiqués ; leur périmètre leur interdit de toucher aux tests d'une autre session.
+
+{% for s in sessions_suivantes %}
+- Session {{ s.numero }}, {{ s.nom }}{% if s.fichier %} (`{{ s.fichier }}`){% endif %}{% if s.zones %} : {% for z in s.zones %}`{{ z }}`{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+
+{% endfor %}
+
+{% endif %}
