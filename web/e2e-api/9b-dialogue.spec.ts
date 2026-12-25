@@ -129,6 +129,9 @@ test("« Que dois-je répondre à cette question ? » : explique sans répondre"
   await demander(page, "Que dois-je répondre à cette question ?");
   await expect(panneau(page).getByText("A. Euro seulement : un seul prix.")).toBeVisible();
   await expect(panneau(page).getByText("Rédigé par une IA, d'après vos données")).toBeVisible();
+  await expect(
+    panneau(page).getByText("Cette réponse n'a rien changé dans le projet, quoi qu'elle en dise."),
+  ).toBeVisible();
   await capturer(page, "6-question");
   const lue = await page.request.get(`/api/escalades/${jeu.question}`);
   expect(JSON.stringify(await lue.json())).toContain('"OUVERTE"');

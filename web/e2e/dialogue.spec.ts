@@ -99,6 +99,51 @@ test("au clavier : ouvrir, demander, préparer, confirmer, fermer", async ({ pag
   await expect(bulle).toBeFocused();
 });
 
+/** Le modèle retenu (ADR 0027) : à côté de l'écran sur ordinateur, par-dessus sur téléphone. */
+for (const [appareil, largeur, modal] of [
+  ["ordinateur", 1280, false],
+  ["téléphone", 390, true],
+] as const) {
+  test(`Tab sur ${appareil} : ${modal ? "reste dans" : "sort"} du panneau`, async ({ page }) => {
+    await page.setViewportSize({ width: largeur, height: 844 });
+    await ouvrir(page, "bulle");
+    await page.getByRole("button", { name: "Demander à Cadence" }).click();
+    const panneau = page.getByRole("dialog", { name: "Cadence" });
+    const dedans = () => panneau.evaluate((p) => p.contains(document.activeElement));
+    await panneau.getByRole("button", { name: "Fermer" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    expect(await dedans()).toBe(modal);
+    // Le reste de l'écran est masqué aux lecteurs d'écran seulement quand le panneau le couvre.
+    await expect(page.getByRole("main")).toHaveCount(modal ? 0 : 1);
+    await expect(async () => {
+      await page.keyboard.press("Tab");
+      expect(await dedans()).toBe(true);
+    }).toPass();
+    // Tourner l'appareil change de modèle sans fermer le panneau.
+    await page.setViewportSize({ width: modal ? 1280 : 390, height: 844 });
+    await expect(page.getByRole("main")).toHaveCount(modal ? 1 : 0);
+    await expect(panneau).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Demander à Cadence" })).toBeFocused();
+  });
+}
+
+test("changer de taille garde la dernière question en vue", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await ouvrir(page, "bulle");
+  await page.getByRole("button", { name: "Demander à Cadence" }).click();
+  const panneau = page.getByRole("dialog", { name: "Cadence" });
+  await panneau.getByRole("button", { name: "Pourquoi c'est arrêté ?" }).click();
+  await expect(panneau.getByText("Calculé par Cadence, sans IA")).toHaveCount(1);
+  await panneau.getByRole("textbox", { name: "Votre question" }).fill("Double la limite de Claude");
+  await page.keyboard.press("Enter");
+  await expect(panneau.getByRole("button", { name: "Confirmer" })).toBeVisible();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(panneau.getByText("Vous : Double la limite de Claude")).toBeInViewport();
+  }
+});
+
 test("sur téléphone, la bulle se réduit au défilement et ne cache rien en bas", async ({
   page,
 }) => {

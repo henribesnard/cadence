@@ -43,7 +43,7 @@ import { formaterEuros } from "@/lib/format";
 import { useProjetCourant } from "@/lib/projet-courant";
 import { cn } from "@/lib/utils";
 
-import { CarteAction, Reponse, TexteSimple, type Gestes } from "./reponse";
+import { CarteAction, Reponse, RienDeChange, TexteSimple, type Gestes } from "./reponse";
 
 const LONGUEUR_MAX = 2000;
 
@@ -58,6 +58,12 @@ function useMedia(requete: string): boolean {
     },
     () => window.matchMedia(requete).matches,
   );
+}
+
+/** La dernière question reste en haut, dès qu'elle s'affiche : la réponse se lit depuis son début.
+ *  Vaut aussi quand le panneau se rouvre ou change de taille. */
+function derniere(question: HTMLLIElement | null) {
+  question?.scrollIntoView({ block: "start" });
 }
 
 /** Vrai tant que la page est défilée, sauf tout en bas, où une réserve attend la bulle. */
@@ -272,7 +278,6 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
   const bulle = useRef<HTMLButtonElement>(null);
   const champ = useRef<HTMLTextAreaElement>(null);
   const titre = useRef<HTMLHeadingElement>(null);
-  const derniere = useRef<HTMLLIElement>(null);
   const dejaOuvert = useRef(false);
 
   const { enCours, refus, oublierRefus, poser, arreter } = useQuestions(projetId, () => {
@@ -307,11 +312,6 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
     if (ouvert) dejaOuvert.current = true;
     else if (dejaOuvert.current) bulle.current?.focus();
   }, [ouvert]);
-
-  // La dernière question reste en haut : la réponse se lit depuis son début.
-  useEffect(() => {
-    derniere.current?.scrollIntoView({ block: "start" });
-  }, [rang, ouvert, telephone]);
 
   const demander = (question: QuestionPosee) => {
     const texte = question.texte.trim();
@@ -359,7 +359,14 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
           {reduite ? null : "Demander à Cadence"}
         </Button>
       )}
-      <Sheet open={ouvert} onOpenChange={setOuvert} modal={telephone}>
+      {/* Radix ne masque l'écran aux lecteurs d'écran qu'à l'ouverture : passer d'une taille à
+          l'autre rouvre le panneau dans le bon modèle. */}
+      <Sheet
+        key={telephone ? "modal" : "a-cote"}
+        open={ouvert}
+        onOpenChange={setOuvert}
+        modal={telephone}
+      >
         <SheetContent
           side="right"
           showCloseButton={false}
@@ -376,220 +383,235 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
             e.preventDefault();
           }}
         >
-          <header className="flex items-center gap-1 border-b py-2.5 pr-2.5 pl-4">
-            <div className="min-w-0 flex-1">
-              <SheetTitle ref={titre} tabIndex={-1} className="outline-none">
-                Cadence
-              </SheetTitle>
-              <SheetDescription className="truncate text-xs">Projet {nom}</SheetDescription>
-            </div>
-            {vide ? null : (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground"
-                disabled={occupe || effacement.isPending}
-                onClick={() => {
-                  effacement.mutate();
-                }}
-              >
-                <Trash2 aria-hidden="true" />
-                Effacer
-              </Button>
-            )}
-            <SheetClose asChild>
-              <Button variant="ghost" size="icon" aria-label="Fermer">
-                <X aria-hidden="true" />
-              </Button>
-            </SheetClose>
-          </header>
-
+          {/* Radix fait tourner Tab dans le panneau même non modal. Sur ordinateur, le clavier passe
+              à l'écran d'à côté, comme la souris (ADR 0027) : la touche ne lui parvient pas. */}
           <div
-            role="region"
-            aria-label="Conversation"
-            tabIndex={0}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 text-sm focus-visible:-outline-offset-2"
+            role="presentation"
+            className="contents"
+            onKeyDown={(e) => {
+              if (!telephone && e.key === "Tab") e.stopPropagation();
+            }}
           >
-            {vide && conversation.isPending ? (
-              <p className="flex items-center gap-2 text-muted-foreground">
-                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-                Chargement de la conversation…
-              </p>
-            ) : null}
-            {vide && conversation.isError ? (
-              <EtatErreur
-                description="La conversation n'a pas pu être chargée."
-                className="sm:flex-col sm:items-start"
-                onReessayer={() => void conversation.refetch()}
-              />
-            ) : null}
-            {vide && conversation.data ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="text-base font-semibold">Que voulez-vous savoir ?</p>
-                  <p className="mt-1 text-muted-foreground">
-                    {libre?.disponible
-                      ? "Choisissez une question ou écrivez la vôtre. Je peux aussi préparer un réglage : rien ne change sans votre confirmation."
-                      : "Ces réponses sont calculées par Cadence, sans IA. Elles restent disponibles et ne coûtent rien."}
+            <header className="flex items-center gap-1 border-b py-2.5 pr-2.5 pl-4">
+              <div className="min-w-0 flex-1">
+                <SheetTitle ref={titre} tabIndex={-1} className="outline-none">
+                  Cadence
+                </SheetTitle>
+                <SheetDescription className="truncate text-xs">Projet {nom}</SheetDescription>
+              </div>
+              {vide ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  disabled={occupe || effacement.isPending}
+                  onClick={() => {
+                    effacement.mutate();
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Effacer
+                </Button>
+              )}
+              <SheetClose asChild>
+                <Button variant="ghost" size="icon" aria-label="Fermer">
+                  <X aria-hidden="true" />
+                </Button>
+              </SheetClose>
+            </header>
+
+            <div
+              role="region"
+              aria-label="Conversation"
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 text-sm focus-visible:-outline-offset-2"
+            >
+              {vide && conversation.isPending ? (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                  Chargement de la conversation…
+                </p>
+              ) : null}
+              {vide && conversation.isError ? (
+                <EtatErreur
+                  description="La conversation n'a pas pu être chargée."
+                  className="sm:flex-col sm:items-start"
+                  onReessayer={() => void conversation.refetch()}
+                />
+              ) : null}
+              {vide && conversation.data ? (
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-base font-semibold">Que voulez-vous savoir ?</p>
+                    <p className="mt-1 text-muted-foreground">
+                      {libre?.disponible
+                        ? "Choisissez une question ou écrivez la vôtre. Je peux aussi préparer un réglage : rien ne change sans votre confirmation."
+                        : "Ces réponses sont calculées par Cadence, sans IA. Elles restent disponibles et ne coûtent rien."}
+                    </p>
+                  </div>
+                  <BoutonsQuestions questions={questions} demander={demander} />
+                  <p className="text-xs text-muted-foreground">
+                    Vos échanges sont gardés {conversation.data.conservation_jours} jours. Vous
+                    pouvez les effacer à tout moment.
                   </p>
                 </div>
-                <BoutonsQuestions questions={questions} demander={demander} />
-                <p className="text-xs text-muted-foreground">
-                  Vos échanges sont gardés {conversation.data.conservation_jours} jours. Vous pouvez
-                  les effacer à tout moment.
-                </p>
-              </div>
-            ) : null}
-            {/* Toujours présent : un lecteur d'écran n'annonce que ce qui arrive dans un journal
+              ) : null}
+              {/* Toujours présent : un lecteur d'écran n'annonce que ce qui arrive dans un journal
                 qu'il connaît déjà. */}
-            <div role="log" aria-label="Échanges">
-              {vide ? null : (
-                <ol className="space-y-4">
-                  {echanges.flatMap((e) => [
-                    <Question key={`q-${e.id}`} ref={e.id === rang ? derniere : undefined}>
-                      {e.question}
-                    </Question>,
-                    <SuiteDEchange
-                      key={`r-${e.id}`}
-                      echange={e}
-                      gestes={gestes}
-                      reessayer={() => {
-                        demander({ texte: e.question });
-                      }}
-                    />,
-                  ])}
-                  {enCours ? (
-                    <>
-                      <Question ref={derniere}>{enCours.question.texte}</Question>
-                      <li className={CARTE} aria-busy="true">
-                        <div className="flex items-center gap-2">
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="size-4 shrink-0 animate-spin text-primary"
-                          />
-                          <span className="flex-1">{enCours.etape}</span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSaisie(enCours.question.texte);
-                              arreter();
-                              champ.current?.focus();
-                            }}
-                          >
-                            Arrêter
-                          </Button>
-                        </div>
-                        {enCours.texte ? <TexteSimple>{enCours.texte}</TexteSimple> : null}
-                      </li>
-                    </>
-                  ) : null}
-                  {refus ? (
-                    <>
-                      <Question ref={derniere}>{refus.question.texte}</Question>
-                      <li>
-                        <EtatErreur
-                          titre="Pas de réponse"
-                          description={`${refus.message} Rien n'a changé dans le projet.`}
-                          className="sm:flex-col sm:items-start"
-                          onReessayer={() => {
-                            demander(refus.question);
-                          }}
-                        />
-                      </li>
-                    </>
-                  ) : null}
-                </ol>
-              )}
-            </div>
-            {erreurGeste ? (
-              <p role="alert" className="mt-3 font-medium text-etat-critique-texte">
-                {messageDErreur(erreurGeste)}
-              </p>
-            ) : null}
-          </div>
-
-          <footer className="space-y-2 border-t bg-background p-3 sm:rounded-b-2xl">
-            {libre && !libre.disponible ? (
-              <div className="rounded-lg border border-etat-alerte/50 bg-etat-alerte-fond p-3 text-sm">
-                <p className="font-semibold text-etat-alerte-texte">{libre.titre}</p>
-                <p className="mt-0.5">{libre.motif}</p>
-                <Link
-                  to="/reglages"
-                  hash="assistant"
-                  onClick={gestes.naviguer}
-                  className="mt-1 inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4"
-                >
-                  Ouvrir Réglages
-                </Link>
-              </div>
-            ) : (
-              <form
-                className="flex items-end gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  demander({ texte: saisie });
-                }}
-              >
-                <Textarea
-                  ref={champ}
-                  rows={1}
-                  value={saisie}
-                  maxLength={LONGUEUR_MAX}
-                  aria-label="Votre question"
-                  placeholder="Écrivez votre question…"
-                  className="max-h-32 min-h-10 resize-none bg-card"
-                  onChange={(e) => {
-                    setSaisie(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                    e.preventDefault();
-                    demander({ texte: saisie });
-                  }}
-                />
-                <Button
-                  type="submit"
-                  size="icon-lg"
-                  aria-label="Envoyer"
-                  disabled={saisie.trim() === "" || occupe}
-                >
-                  <SendHorizontal aria-hidden="true" />
-                </Button>
-              </form>
-            )}
-            <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3">
-              {vide ? null : (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="-ml-1" disabled={occupe}>
-                      Questions fréquentes
-                      <ChevronDown aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" side="top">
-                    {questions.map((q) => (
-                      <DropdownMenuItem
-                        key={q.texte}
-                        className="py-2"
-                        onSelect={() => {
-                          demander(q);
+              <div role="log" aria-label="Échanges">
+                {vide ? null : (
+                  <ol className="space-y-4">
+                    {echanges.flatMap((e) => [
+                      <Question key={`q-${e.id}`} ref={e.id === rang ? derniere : undefined}>
+                        {e.question}
+                      </Question>,
+                      <SuiteDEchange
+                        key={`r-${e.id}`}
+                        echange={e}
+                        gestes={gestes}
+                        reessayer={() => {
+                          demander({ texte: e.question });
                         }}
-                      >
-                        {q.texte}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-              {conversation.data ? (
-                <p className="chiffres px-1 text-xs whitespace-nowrap text-muted-foreground">
-                  Assistant : {formaterEuros(Number(conversation.data.depense_eur))} sur{" "}
-                  {formaterEuros(Number(conversation.data.plafond_eur))} ce mois-ci
+                      />,
+                    ])}
+                    {enCours ? (
+                      <>
+                        <Question ref={derniere}>{enCours.question.texte}</Question>
+                        <li className={CARTE} aria-busy="true">
+                          <div className="flex items-center gap-2">
+                            <LoaderCircle
+                              aria-hidden="true"
+                              className="size-4 shrink-0 animate-spin text-primary"
+                            />
+                            <span className="flex-1">{enCours.etape}</span>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setSaisie(enCours.question.texte);
+                                arreter();
+                                champ.current?.focus();
+                              }}
+                            >
+                              Arrêter
+                            </Button>
+                          </div>
+                          {enCours.texte ? (
+                            <>
+                              <TexteSimple>{enCours.texte}</TexteSimple>
+                              <RienDeChange />
+                            </>
+                          ) : null}
+                        </li>
+                      </>
+                    ) : null}
+                    {refus ? (
+                      <>
+                        <Question ref={derniere}>{refus.question.texte}</Question>
+                        <li>
+                          <EtatErreur
+                            titre="Pas de réponse"
+                            description={`${refus.message} Rien n'a changé dans le projet.`}
+                            className="sm:flex-col sm:items-start"
+                            onReessayer={() => {
+                              demander(refus.question);
+                            }}
+                          />
+                        </li>
+                      </>
+                    ) : null}
+                  </ol>
+                )}
+              </div>
+              {erreurGeste ? (
+                <p role="alert" className="mt-3 font-medium text-etat-critique-texte">
+                  {messageDErreur(erreurGeste)}
                 </p>
               ) : null}
             </div>
-          </footer>
+
+            <footer className="space-y-2 border-t bg-background p-3 sm:rounded-b-2xl">
+              {libre && !libre.disponible ? (
+                <div className="rounded-lg border border-etat-alerte/50 bg-etat-alerte-fond p-3 text-sm">
+                  <p className="font-semibold text-etat-alerte-texte">{libre.titre}</p>
+                  <p className="mt-0.5">{libre.motif}</p>
+                  <Link
+                    to="/reglages"
+                    hash="assistant"
+                    onClick={gestes.naviguer}
+                    className="mt-1 inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4"
+                  >
+                    Ouvrir Réglages
+                  </Link>
+                </div>
+              ) : (
+                <form
+                  className="flex items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    demander({ texte: saisie });
+                  }}
+                >
+                  <Textarea
+                    ref={champ}
+                    rows={1}
+                    value={saisie}
+                    maxLength={LONGUEUR_MAX}
+                    aria-label="Votre question"
+                    placeholder="Écrivez votre question…"
+                    className="max-h-32 min-h-10 resize-none bg-card"
+                    onChange={(e) => {
+                      setSaisie(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      demander({ texte: saisie });
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    size="icon-lg"
+                    aria-label="Envoyer"
+                    disabled={saisie.trim() === "" || occupe}
+                  >
+                    <SendHorizontal aria-hidden="true" />
+                  </Button>
+                </form>
+              )}
+              <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3">
+                {vide ? null : (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm" className="-ml-1" disabled={occupe}>
+                        Questions fréquentes
+                        <ChevronDown aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top">
+                      {questions.map((q) => (
+                        <DropdownMenuItem
+                          key={q.texte}
+                          className="py-2"
+                          onSelect={() => {
+                            demander(q);
+                          }}
+                        >
+                          {q.texte}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+                {conversation.data ? (
+                  <p className="chiffres px-1 text-xs whitespace-nowrap text-muted-foreground">
+                    Assistant : {formaterEuros(Number(conversation.data.depense_eur))} sur{" "}
+                    {formaterEuros(Number(conversation.data.plafond_eur))} ce mois-ci
+                  </p>
+                ) : null}
+              </div>
+            </footer>
+          </div>
         </SheetContent>
       </Sheet>
     </>

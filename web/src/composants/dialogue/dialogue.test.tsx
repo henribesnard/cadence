@@ -11,6 +11,7 @@ import { reinitialiserDonnees } from "@/donnees/api";
 import { rendre } from "@/test/rendu";
 
 import { DialogueCadence } from "./dialogue";
+import { Reponse } from "./reponse";
 
 async function afficher(etat: EtatDialogue) {
   changerEtatDialogue(etat);
@@ -55,5 +56,34 @@ describe("Dialogue avec Cadence", () => {
     await afficher("refus");
     expect(await screen.findByRole("link", { name: "Lire et décider" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirmer" })).not.toBeInTheDocument();
+  });
+
+  it("un texte de modèle qui dit « C'est fait » est contredit", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <Reponse
+          reponse={{
+            provenance: "IA",
+            texte: "C'est fait, j'ai doublé la limite.",
+            sources: [],
+            lu_le: "10 h 30",
+          }}
+          gestes={{
+            demander: () => undefined,
+            confirmer: () => undefined,
+            annuler: () => undefined,
+            naviguer: () => undefined,
+            enTraitement: null,
+          }}
+        />
+      </div>,
+    );
+    expect(await screen.findByText(/n'a rien changé dans le projet/)).toBeVisible();
+  });
+
+  it("une réponse calculée ne porte pas cette mention", async () => {
+    await afficher("arret");
+    expect(await screen.findByText("Calculé par Cadence, sans IA")).toBeInTheDocument();
+    expect(screen.queryByText(/n'a rien changé dans le projet/)).not.toBeInTheDocument();
   });
 });

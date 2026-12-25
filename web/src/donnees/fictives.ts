@@ -1354,7 +1354,7 @@ function jeuAttente(): JeuDeDonnees {
   const base = jeuNominal();
   const enRecette = base.sessions.find((s) => s.etat === "EN_RECETTE");
   const raison =
-    "Un modèle ne peut pas vérifier son propre travail : devstral-medium a développé cette session. Limite atteinte : quota « usd_cli » de l'abonnement « claude-abonnement » (décembre). Reprise automatique le 01/01/2027 à 00:00.";
+    "Un modèle ne peut pas vérifier son propre travail : devstral-medium a développé cette session. Limite atteinte : quota en dollars de l'abonnement « claude-abonnement » (décembre). Reprise automatique le 01/01/2027 à 00:00.";
   return {
     ...base,
     projets: base.projets.map((p, i) =>
@@ -1385,12 +1385,12 @@ function jeuAttente(): JeuDeDonnees {
         projet_id: PROJET_PRINCIPAL.id,
         session_numero: null,
         categorie: "BUDGET",
-        titre: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        titre: "100 % du quota en dollars de l'abonnement « claude-abonnement » : que faire ?",
         contexte: [
           "Consommé : 26,04 $ indicatifs sur 25,00 $ indicatifs.",
           "Reprise automatique le 01/01/2027 à 00:00.",
         ],
-        question: "100 % du quota « usd_cli » de l'abonnement « claude-abonnement » : que faire ?",
+        question: "100 % du quota en dollars de l'abonnement « claude-abonnement » : que faire ?",
         options: [
           {
             code: "A",
@@ -1403,7 +1403,7 @@ function jeuAttente(): JeuDeDonnees {
         recommandation: "A",
         limite: {
           option: "A",
-          libelle: "quota « usd_cli » de l'abonnement « claude-abonnement » (décembre)",
+          libelle: "quota en dollars de l'abonnement « claude-abonnement » (décembre)",
           actuelle: 25,
           consomme: 26.04,
           minimum: 26.04,

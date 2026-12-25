@@ -3678,10 +3678,10 @@ export interface components {
     SuiviAction: {
       /**
        * Etat
-       * @description `REPRISE` : une passe a réellement démarré depuis la confirmation.
+       * @description `REPRISE` : ce que l'action débloquait a réellement redémarré grâce à elle. `AUTREMENT` : reparti, mais sans se servir de la limite relevée.
        * @enum {string}
        */
-      etat: "ENREGISTREE" | "REPRISE" | "EN_ATTENTE";
+      etat: "ENREGISTREE" | "REPRISE" | "EN_ATTENTE" | "AUTREMENT";
       /** Message */
       message: string;
     };

@@ -6138,11 +6138,12 @@
         "description": "Ce qui est constaté après une action qui doit relancer le travail.",
         "properties": {
           "etat": {
-            "description": "`REPRISE` : une passe a réellement démarré depuis la confirmation.",
+            "description": "`REPRISE` : ce que l'action débloquait a réellement redémarré grâce à elle. `AUTREMENT` : reparti, mais sans se servir de la limite relevée.",
             "enum": [
               "ENREGISTREE",
               "REPRISE",
-              "EN_ATTENTE"
+              "EN_ATTENTE",
+              "AUTREMENT"
             ],
             "title": "Etat",
             "type": "string"

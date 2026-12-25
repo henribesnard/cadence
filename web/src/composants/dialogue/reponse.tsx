@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleSlash,
   Clock,
+  Info,
   LoaderCircle,
   OctagonX,
   ShieldCheck,
@@ -124,6 +125,16 @@ export function TexteSimple({ children }: { children: string }) {
   );
 }
 
+/** Sous tout texte rédigé par un modèle : il peut écrire « C'est fait », il ne fait rien. */
+export function RienDeChange() {
+  return (
+    <p className="flex items-start gap-2 rounded-lg bg-muted p-2.5 font-medium">
+      <CircleSlash aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <span>Cette réponse n'a rien changé dans le projet, quoi qu'elle en dise.</span>
+    </p>
+  );
+}
+
 function Lignes({ lignes }: { lignes: NonNullable<ReponseCadence["lignes"]> }) {
   return (
     <ul className="divide-y rounded-lg border px-3">
@@ -187,8 +198,12 @@ function Resultat({
 
 /** La reprise n'est dite qu'une fois constatée par le serveur. */
 function Suivi({ suivi }: { suivi: NonNullable<ActionPreparee["suivi"]> }) {
-  const Icone =
-    suivi.etat === "REPRISE" ? CircleCheck : suivi.etat === "ENREGISTREE" ? Clock : TriangleAlert;
+  const Icone = {
+    REPRISE: CircleCheck,
+    ENREGISTREE: Clock,
+    EN_ATTENTE: TriangleAlert,
+    AUTREMENT: Info,
+  }[suivi.etat];
   return (
     <p className="flex items-start gap-2">
       <Icone aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -330,6 +345,7 @@ export function Reponse({ reponse, gestes }: { reponse: ReponseCadence; gestes: 
     <>
       {reponse.titre ? <p className="font-semibold break-words">{reponse.titre}</p> : null}
       {reponse.texte ? <TexteSimple>{reponse.texte}</TexteSimple> : null}
+      {reponse.provenance === "IA" ? <RienDeChange /> : null}
       {reponse.lignes?.length ? <Lignes lignes={reponse.lignes} /> : null}
       {reponse.reprise ? (
         <p className="flex items-start gap-2 rounded-lg bg-muted p-2.5">
