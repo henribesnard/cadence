@@ -139,6 +139,11 @@ Demandée par la recette n° 1 (`rapports/correction-pilotage-longue-duree.recet
 
 Aussi corrigé : `test_acces_epuise_rafale_de_signaux_et_ci_lente` a échoué une fois (273 événements pour une borne de 270). La borne oubliait les 120 signaux que l'essai envoie d'un coup ; elle les compte maintenant, et reste sous la limite de 600.
 
+**CI de `ce14720`** (rapport de recette seul, même code que `d9b5d60`) : deux échecs intermittents, antérieurs à la PR.
+
+- `integration` : `test_specification_modifiee_deux_fois…`, la perte de tâche corrigée ci-dessus.
+- `bout-en-bout` : `test_de_la_specification_a_la_cloture…` répondait à la livraison quelques instants avant que sa question soit écrite en base, et recevait un 409 exact. L'essai attend maintenant que la question soit ouverte.
+
 ### Réserves
 
 | # | Constat reproduit | Correction | Vérification |

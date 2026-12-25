@@ -22,7 +22,10 @@ async def livraison(pile: Pile, numero: int, etat: str, sauf: str | None = None)
             or courante["escalade_id"] in (None, sauf)
         ):
             return None
-        return courante
+        # La livraison nomme sa question juste avant que celle-ci soit écrite en base : d'ici là,
+        # l'API répond que rien n'est encore attendu.
+        ouvertes = {e["id"] for e in await pile.escalades("OUVERTE")}
+        return courante if courante["escalade_id"] in ouvertes else None
 
     trouvee: dict[str, Any] = await attendre(lue, message=f"livraison {numero} : {etat}")
     return trouvee
