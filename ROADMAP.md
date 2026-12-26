@@ -103,6 +103,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
+| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -497,6 +498,10 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 ### Modification du plan — S-32 et S-33 (2026-12-25)
 
 Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28. Décision du porteur du même jour : S-33 passe au plus tôt. Sa maquette part sans attendre ; son développement suit la fusion du lot 2, avant le lot 3 et S-32.
+
+### Modification du plan — S-34 (2026-12-26)
+
+Demande du porteur pendant S-31, accord donné le même jour : ajouter depuis l'interface un accès par clé d'API chez OpenAI, DeepSeek, Kimi ou un autre fournisseur (RP-32). À lancer après S-32, dont elle réutilise le catalogue. Elle ne bloque ni S-27 ni S-28.
 
 ### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
 
