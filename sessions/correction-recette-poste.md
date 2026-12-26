@@ -65,6 +65,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-43 | mineur | Finitions : « Environnement : CLOUD » ; noms d'accès et de modèles coupés dans les cartes en 1280 ; « Budgettoujours immédiat » pour un lecteur d'écran ; 2,60 $ et 8 491 jetons consommés hors des sessions (planification sans doute) sans que Coûts le dise | Mission A de Vibe, 2026-12-26, constats 4, 14, 22, 28, 34 | Libellés français et entiers ; ligne « Hors sessions » dans Coûts |
 | RP-44 | mineur | Session prête qui attend des fichiers occupés par une autre : la fiche dit seulement « dès […] qu'un créneau d'agent se libérera ». Vibe a cru que la 16 pouvait démarrer en même temps que la 12 et la 14, et a recommandé une pause inutile | Mission B de Vibe, 2026-12-26 ; texte fixe dans `web/src/composants/metier/passes.tsx:209`, alors que `ordonnancer` (`domaine/ordonnancement.py`) écarte bien la session | « Attend la fin des sessions 12 et 14, qui modifient les mêmes fichiers », sur la fiche, la Vue d'ensemble et dans l'assistant |
 | RP-45 | à vérifier | L'interrupteur de l'en-tête se nomme « Mettre le projet en pause » et se présente comme coché quand le projet tourne : contradictoire pour un lecteur d'écran. À traiter avec RP-6 | Mission B de Vibe ; `web/src/coquille/barre-superieure.tsx:108` | Un nom fixe (« Lancements actifs ») dont l'état dit vrai |
+| RP-46 | majeur | Une session bloquée par une question libère ses fichiers alors que sa branche et sa PR restent ouvertes : une autre session démarre sur les mêmes. Projet d'essai : 15 bloquée à 11 h 48, 16 démarrée aussitôt ; les deux branches modifient `docs/API.md` | Observé le 2026-12-26 (branches des sessions 15 et 16) ; `ETATS_ACTIFS` (`domaine/ordonnancement.py`) n'inclut pas `BLOQUEE`, et une session déjà commencée reprend sans contrôle des zones | Choisir et documenter : garder les fichiers tant que la PR est ouverte, ou avertir et faire reprendre la session après l'autre. Une session bloquée longtemps ne doit pas arrêter tout le plan sans le dire. Suivre la fusion de 15 et 16 pour qualifier l'effet réel |
 
 ## 2. Réserves des recettes précédentes
 
@@ -108,7 +109,8 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 - ~~L'envoi d'un courriel d'escalade~~ : vérifié le 2026-12-24 sur le poste, dans Mailpit. Les trois escalades du projet d'essai ont chacune produit un courriel. L'envoi vers une vraie boîte reste à vérifier (S-27).
 - L'attente ou le changement de modèle quand le quota Claude est atteint.
 - Séparateurs de milliers parfois absents à l'écran (« 33518765 ») dans le navigateur de Vibe : police du navigateur d'essai ou vrai défaut (mission A, constat 2).
-- Deux sessions réellement en parallèle (06 et 07 du projet d'essai).
+- ~~Deux sessions réellement en parallèle~~ : vérifié le 2026-12-26 (12 et 14 du projet d'essai, développement puis recette ; fusions à 11 h 35 et 11 h 41). La 16, qui partageait des fichiers avec les deux, a bien attendu. Voir toutefois RP-46.
+- RP-20, suite : la session 15 est encore bloquée par un essai d'une session précédente (07) que le plan n'avait pas repéré. Le planificateur a cherché ces essais, mais pas tous : à revoir au lot 3.
 
 ## Priorités
 
