@@ -79,6 +79,12 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RL-19 | #47, recette n° 1, R4 | `docs/DEVELOPPEMENT.md` : ajouter à la mise à jour d'un poste la sauvegarde commune de PostgreSQL et de Temporal (commandes éprouvées dans le rapport de recette) |
 | RL-20 | #47, recette n° 1, R5 | Projet archivé : « Arrêt d'urgence », « Limites » et « Gérer » paraissent actifs ; l'API les refuse |
 | RL-21 | #47, recette n° 1, R6 (commentaire de #47) | `test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle` se bloque parfois sur le serveur d'essai de Temporal (famille RL-9 ; 0 sur 380 avec un vrai serveur) : utiliser `banc.annuler` |
+| RL-22 | #49, recette n° 2, S1 | Dialogue : une reprise due au renouvellement de la fenêtre est présentée comme l'effet d'une hausse insuffisante, avec une heure sans date. Prévenir que la hausse ne suffit pas |
+| RL-23 | #49, recette n° 2, S3 | Dialogue : « Aucune session n'attend à cause d'elle en ce moment » est affirmé alors que Cadence ne le sait pas |
+| RL-24 | #49, recette n° 2, S2 | Interblocage PostgreSQL rare entre un relèvement de limite et un enregistrement d'accès dans Réglages : prendre les verrous dans le même ordre |
+| RL-25 | #49, recette n° 2, S4 | Dialogue : une réponse coupée par un arrêt brutal de l'API reste comptée au coût maximal ; l'estimer ou l'expliquer |
+| RL-26 | #49, recette n° 2, S5 | Dialogue : au-delà d'une quinzaine de questions simultanées, l'API manque de connexions à la base ; refuser vite |
+| RL-27 | #49, recette n° 2 | `test_blocage_par_changement_de_specification_pendant_une_passe` : course dans l'essai lui-même ; signaler le blocage après le démarrage de la passe simulée |
 
 ## 3. À vérifier en réel
 
