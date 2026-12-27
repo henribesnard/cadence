@@ -3,18 +3,18 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service (correction transverse) |
-| Statut | **Liste ouverte**, complétée pendant S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), fusionné le 2026-12-24 (#45). Pilotage de longue durée : #46, fusionnée le 2026-12-25. Lot 2 : [`correction-recette-poste-lot2.md`](correction-recette-poste-lot2.md), lancé le 2026-12-25 sans attendre la fin de S-31. Le reste forme le lot 3, après S-31 |
-| Dépend de | S-31 terminée et lot 2 fusionné (lot 3) |
+| Statut | **Liste close le 2026-12-27** avec S-31. Lot 1 (RP-1, RP-3, RP-4, RP-13, RP-15, RP-18, RP-19, RQ-2 et une part de RL-4) : [`correction-recette-poste-lot1.md`](correction-recette-poste-lot1.md), fusionné le 2026-12-24 (#45). Pilotage de longue durée : #46, fusionnée le 2026-12-25. Lot 2 : [`correction-recette-poste-lot2.md`](correction-recette-poste-lot2.md), lancé le 2026-12-25 sans attendre la fin de S-31. Le reste est réparti entre le [lot 3](correction-recette-poste-lot3.md) (réponses, assistant, attentes) et le [lot 4](correction-recette-poste-lot4.md) (affichage) |
+| Dépend de | voir chaque lot |
 | Environnement | `CLOUD` (Docker requis ; voir `docs/ENVIRONNEMENTS.md`) |
 | Secrets | aucun |
-| Branche | `session/correction-recette-poste` (lot 3) |
-| Recette | `sessions/correction-recette-poste.recette.md` (lot 3), à écrire à la clôture de la liste |
+| Branche | voir chaque lot |
+| Recette | voir chaque lot |
 
 ## Objectif
 
 Corriger tous les défauts encore ouverts, trouvés pendant S-31 ou laissés en réserve par les recettes précédentes. Ce fichier est la **liste unique** : un défaut absent d'ici n'est pas prévu à la correction.
 
-Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, provisoire), `rapports/30-quotas-par-acces.recette.md`, `rapports/correction-essai-livraison.recette.md`. En cas d'écart avec ces rapports, relire le rapport et le code avant de corriger.
+Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`), `rapports/30-quotas-par-acces.recette.md`, `rapports/correction-essai-livraison.recette.md`. En cas d'écart avec ces rapports, relire le rapport et le code avant de corriger.
 
 ## 1. Défauts trouvés pendant S-31
 
