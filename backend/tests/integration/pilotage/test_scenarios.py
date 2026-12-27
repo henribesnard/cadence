@@ -8,13 +8,16 @@ dont une passe tourne, et transition non prévue transformée en escalade techni
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from aides.pilotage import (
+    REGLAGES_ESSAI,
     Banc,
     SessionJouet,
     creer_projet,
@@ -27,9 +30,9 @@ from aides.pilotage import (
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.gardes import DUREE_MAX_PASSE_DEFAUT
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.persistance.modeles import Escalade, Evenement
+from cadence.persistance.modeles import Escalade, Evenement, Projet
 from cadence.pilotage.regles import id_session
-from cadence.pilotage.types import DecisionConsignee, DemandeFusion, ReponseEscalade
+from cadence.pilotage.types import DecisionConsignee, DemandeFusion, Reglages, ReponseEscalade
 
 DELAI_MAX = 60.0
 D, R = TypePasse.DEVELOPPEMENT, TypePasse.RECETTE
@@ -294,6 +297,52 @@ async def test_a_egalite_la_session_debloquee_passe_avant_la_neuve(
     assert max(i for i, n in enumerate(lancees) if n == "12") < len(lancees) - lancees[::-1].index(
         "15"
     ), lancees
+
+
+async def test_tour_de_garde_sans_aucun_signal(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RL-15 : un changement en base que personne n'a signalé est vu au tour de garde, cinq
+    minutes au plus (`spec` § 2.4)."""
+    projet_id, organisation = await creer_projet(
+        fabrique,
+        (
+            SessionJouet("01", "Socle", fichiers=("src/socle/**",)),
+            SessionJouet("02", "Module", fichiers=("src/module/**",)),
+        ),
+    )
+    banc = Banc(env.client, fabrique, Scenario({("01", D, 1): Comportement.DELAI}))
+
+    async def la_02_attend() -> bool:
+        return await etats_sessions(fabrique, projet_id) == {
+            "01": "EN_DEVELOPPEMENT",
+            "02": "PRETE",
+        }
+
+    async def la_02_part() -> bool:
+        return any(n == "02" for n, _ in await passes(fabrique, projet_id))
+
+    async with banc.worker():
+        handle = await banc.demarrer(
+            projet_id,
+            organisation,
+            replace(REGLAGES_ESSAI, intervalle_ordonnancement=Reglages().intervalle_ordonnancement),
+            parallelisme_max=1,
+        )
+        await attendre(la_02_attend)
+        await banc.repos(handle)  # le premier tour est fini : il ne lira pas le changement
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Projet).where(Projet.id == projet_id).values(parallelisme_max=2)
+            )
+        assert not await la_02_part()
+        depart = await env.get_current_time()
+        while not await la_02_part() and await env.get_current_time() - depart < timedelta(
+            minutes=6
+        ):
+            await env.sleep(timedelta(seconds=30))
+        assert await la_02_part(), "aucun tour de garde en six minutes simulées"
+        await handle.terminate("fin de l'essai")
 
 
 async def test_fusion_en_attente_d_une_ci_verte(
