@@ -101,7 +101,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
-| 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | 🟡 En recette | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -596,4 +596,4 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-27 21:15 (UTC) → | Développement | Claude Code / CLOUD | — | en cours | — | — |
+| 1 | 2026-12-27 21:15 → 23:05 (UTC) | Développement | Claude Code / CLOUD | #50 (3ff97e2) | terminée, prête pour la recette | Veille quotidienne ou à la demande des modèles des fournisseurs, annonces uniques, ajout en un clic au niveau 1, modèles d'un accès modifiables sans la clé, modèles retirés plus jamais choisis. Migration 0016, ADR 0028. CI 8/8, reprise réelle depuis `aa0d2d9` réussie. `non vérifié` : liste réelle de Mistral et abonnements réels. Évaluation annoncée avec son coût, pas encore lançable. | [rapport](https://github.com/henribesnard/cadence/blob/session/32-veille-modeles/rapports/32-veille-modeles.md) |
