@@ -101,7 +101,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
-| 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
@@ -583,3 +583,9 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | 3 | 2026-12-25 20:53 → 22:06 (UTC) | Correction n° 1 | Claude Code / CLOUD | #49 (880a416) | terminée, à recetter | D1 : « a repris » seulement pour une session que cette limite arrêtait, repartie par un accès qu'elle bloquait. D2 : de plusieurs confirmations simultanées, une seule passe. R1 à R6 traitées. CI 8/8. **Non vérifié** : vrai modèle, lecteur d'écran. **Sur le poste** : migration 0015 ; pour l'API, adresse et clé maîtresse de la passerelle, et grille (plus de sel) ; redémarrer API et worker. | `rapports/33-dialogue-cadence.md` (branche de la PR) |
 | 3 | 2026-12-25 22:07 → 23:32 (UTC) | Recette n° 2 | Claude Code / CLOUD | #49 (880a416), 4a9cb90 | VALIDÉE AVEC RÉSERVES | D1 et D2 corrigés, rejoués sur de vrais workflows et sur deux instances de l'API ; R1 à R6 traitées. Mise à jour éprouvée depuis le code antérieur à #45 et depuis `main`, avec et sans pause : session en attente d'une limite et livraison en essai reprises, historiques rejoués sans écart. Six réserves mineures (S1 à S6). **Non vérifié** : vrai modèle, lecteur d'écran. | [rapport](rapports/33-dialogue-cadence.recette.md) |
 | — | 2026-12-25 23:32 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #49 → 4b0998c (squash) | fusionnée | PR #49 fusionnée. **Au porteur** : mettre le poste à jour une seule fois (#45, #46, #47 et cette session) selon la procédure du rapport de recette n° 2, sauvegarde comprise. Suites : S1 à S6 et l'essai instable au lot 3 | [rapport](rapports/33-dialogue-cadence.recette.md) |
+
+### S-32 — Veille des modèles des fournisseurs
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-27 21:15 (UTC) → | Développement | Claude Code / CLOUD | — | en cours | — | — |
