@@ -125,7 +125,7 @@ Elle démarre PostgreSQL, Temporal, Mailpit et la passerelle (si `CADENCE_PASSER
   netsh int ipv4 add excludedportrange protocol=tcp startport=55432 numberofports=1 store=persistent
   ```
 
-  Si la commande répond que le port est déjà utilisé, la plage de Windows le contient encore : redémarrer le PC et recommencer avant d'ouvrir Docker.
+  Si la commande répond que le port est déjà utilisé, la plage de Windows le contient encore : redémarrer le PC et recommencer avant d'ouvrir Docker (`non vérifié`).
 
 ### Navigateur intégré de VS Code
 
