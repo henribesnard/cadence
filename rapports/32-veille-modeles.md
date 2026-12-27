@@ -56,6 +56,7 @@ Terminé et prêt pour la recette. L'évaluation d'un modèle est annoncée avec
 ## Problèmes rencontrés
 
 - Le test d'un modèle précis rendait l'état de l'abonnement au lieu de la réponse du modèle. Corrigé, avec ses tests.
+- L'essai complet sur la vraie API a trouvé un texte de cette session (« à venir ») que l'écran ne doit plus afficher. Texte changé, essai inchangé.
 - Les images de passe ne se construisaient pas localement derrière le proxy de l'environnement. Copie locale hors dépôt, Dockerfile inchangés ; tous les tests en conteneur ont ensuite tourné.
 
 ## Prochaine étape

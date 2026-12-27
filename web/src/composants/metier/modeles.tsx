@@ -205,7 +205,7 @@ function PhraseVerification({ veille }: { veille: VeilleModeles }) {
           Dernière vérification : <DateRelative iso={date} />.
         </>
       ) : (
-        "Première vérification à venir."
+        "Pas encore vérifié."
       )}
     </>
   );
