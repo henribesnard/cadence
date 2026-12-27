@@ -970,6 +970,14 @@ function versSessionResume(brute: unknown): SessionPlanResume {
   };
 }
 
+function versPartage(brut: unknown): PlanCourant["partages"][number] {
+  const p = (brut ?? {}) as Record<string, unknown>;
+  return {
+    fichier: typeof p.fichier === "string" ? p.fichier : "?",
+    sessions: textes(p.sessions),
+  };
+}
+
 const NATURES: readonly NatureChangementPlan[] = ["AJOUTEE", "MODIFIEE", "ABANDONNEE"];
 
 function versChangement(brut: unknown): ChangementSessionPlan | null {
@@ -1023,6 +1031,8 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     sessions: Array.isArray(resume.sessions) ? resume.sessions.map(versSessionResume) : [],
     jalons: textes(resume.jalons),
     premieres: textes(resume.premieres),
+    etapes: Array.isArray(resume.etapes) ? resume.etapes.map(textes) : [],
+    partages: Array.isArray(resume.partages) ? resume.partages.map(versPartage) : [],
     erreurs: plan.erreurs ?? [],
     differentiel: versDifferentiel(plan.differentiel),
     passes: (plan.passes ?? []).map((p) => versPasse(p, "")),

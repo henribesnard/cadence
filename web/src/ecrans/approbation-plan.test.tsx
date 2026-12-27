@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,31 @@ async function ouvrir(): Promise<void> {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("ce qui avancera ensemble (RP-5)", () => {
+  it("montre les étapes et le fichier qui retient deux sessions indépendantes", async () => {
+    vi.spyOn(api, "lirePlan").mockResolvedValue(creerPlanFictif("nominal"));
+    await ouvrir();
+    const section = screen.getByRole("region", { name: "Ce qui avancera ensemble" });
+    expect(section).toHaveTextContent("Étape 303 et 04");
+    expect(section).toHaveTextContent(
+      "Sessions 05 et 06 : l'une après l'autre, à cause de src/facturation/exports.py",
+    );
+    expect(section).toHaveTextContent("renvoyer le plan");
+  });
+
+  it("dit qu'aucune session n'avancera en parallèle, et se tait pour un ancien plan", async () => {
+    const lire = vi
+      .spyOn(api, "lirePlan")
+      .mockResolvedValue({ ...plan(false), etapes: [["01"], ["02"]], partages: [] });
+    await ouvrir();
+    expect(screen.getByText(/l'une après l'autre/)).toBeInTheDocument();
+    cleanup();
+    lire.mockResolvedValue({ ...plan(false), etapes: [], partages: [] });
+    await ouvrir();
+    expect(screen.queryByRole("region", { name: "Ce qui avancera ensemble" })).toBeNull();
+  });
 });
 
 describe("plan approuvé pendant une panne du moteur", () => {

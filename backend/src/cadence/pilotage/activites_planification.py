@@ -311,7 +311,7 @@ class ActivitesPlanification:
                 verifie = PlanVerifie(
                     not differentiel.erreurs,
                     tuple(str(e) for e in differentiel.erreurs),
-                    resume=verifie.resume,
+                    resume=resumer(plan_lu, {n for n, e in etats.items() if e in ETATS_FINAUX}),
                     sha_tete=sha,
                     differentiel=differentiel,
                 )

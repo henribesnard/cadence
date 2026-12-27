@@ -727,6 +727,10 @@ export interface PlanCourant {
   jalons: string[];
   /** Sessions sans dépendance ni jalon : les premières prêtes après l'approbation. */
   premieres: string[];
+  /** Sessions qui pourront avancer ensemble, étape par étape ; vide pour un plan ancien (RP-5). */
+  etapes: string[][];
+  /** Sessions indépendantes qu'un même fichier fera passer l'une après l'autre. */
+  partages: { fichier: string; sessions: string[] }[];
   /** Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si le plan est valide. */
   erreurs: string[];
   /** Différentiel avec le plan en vigueur ; `null` pour un premier plan (session 23). */

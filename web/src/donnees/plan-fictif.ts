@@ -70,6 +70,11 @@ export function creerPlanFictif(scenario: Scenario): PlanCourant | null {
       })),
     jalons: ["H01 : Compte de test du prestataire de paiement"],
     premieres: scenario === "extreme" ? [] : ["01"],
+    etapes:
+      scenario === "extreme"
+        ? [["01"], ["02"], ["03"], ["05"], ["06"]]
+        : [["01"], ["02"], ["03", "04"], ["05"], ["06"]],
+    partages: [{ fichier: "src/facturation/exports.py", sessions: ["05", "06"] }],
     erreurs: [],
     differentiel: scenario === "extreme" ? DIFFERENTIEL_EXTREME : null,
     passes: PASSES_PLANIFICATION,
