@@ -355,6 +355,7 @@ export function versSession(
     consommations: totalConsommations(passes),
     maj_le: "",
     laissee_bloquee: detail?.laissee_bloquee ?? false,
+    attente: lue.attente ? { ...lue.attente, sessions: lue.attente.sessions ?? [] } : null,
     documents: detail?.documents ?? [],
     commit_fusion: detail?.commit_fusion ?? null,
   };
@@ -561,6 +562,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
     }
     case "session.fusionnee":
       return `${sur}PR fusionnée.`;
+    case "fusion.retenue":
+      return `${sur}la fusion se fera à la reprise du projet.`;
     case "session.dependantes_relachees":
       return `${sur}les sessions qui en dépendent peuvent démarrer.`;
     case "session.reprise_demandee":

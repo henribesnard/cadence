@@ -8,6 +8,7 @@ import {
   GitBranch,
   GitPullRequest,
   Hand,
+  Hourglass,
   Info,
   Lock,
   Play,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { Fragment, useState } from "react";
 
+import { RaisonAttente } from "@/composants/metier/attente";
 import { BadgeEtat, PointEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
@@ -406,6 +408,14 @@ export function ContenuFicheSession({
             </span>
           ) : null}
         </div>
+        {session.attente ? (
+          <p className="mt-3 flex items-start gap-2 text-sm">
+            <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-etat-alerte" />
+            <span className="min-w-0 break-words">
+              <RaisonAttente attente={session.attente} />
+            </span>
+          </p>
+        ) : null}
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Champ libelle="Pull request">
             {session.pr_numero ? (
@@ -497,7 +507,7 @@ export function ContenuFicheSession({
         )}
       >
         <Section titre="Passes">
-          <FrisePasses passes={passes} agents={agents} />
+          <FrisePasses passes={passes} agents={agents} attente={session.attente ?? null} />
         </Section>
 
         <div className="space-y-5">

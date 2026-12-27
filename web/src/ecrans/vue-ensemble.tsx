@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight, CircleCheck, Inbox, Network, Route } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { CarteAttente } from "@/composants/metier/attente";
+import { CarteAttente, SessionsQuiAttendent } from "@/composants/metier/attente";
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { ResumeAcces } from "@/composants/metier/consommation";
 import { CarteJalon, MessageLevee } from "@/composants/metier/jalons";
@@ -39,7 +39,7 @@ import {
 import type { Escalade } from "@/donnees/types";
 import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
 import { eurosUtiles } from "@/lib/acces";
-import { aSaCarte, pourquoiAucunePasse } from "@/lib/attente";
+import { aSaCarte, pourquoiAucunePasse, sessionsRetenues } from "@/lib/attente";
 import { jalonsALever, type JalonALever } from "@/lib/jalons";
 import { cn } from "@/lib/utils";
 import { promesseNotifications } from "@/lib/notifications";
@@ -146,6 +146,8 @@ export function EcranVueEnsemble() {
   const enCours = (passes.data ?? []).filter((x) => x.etat === "EN_COURS");
   const attendus = jalonsALever(jalons.data ?? [], listeSessions).filter((j) => j.attendu);
   const plusUrgente = enAttente[0];
+  const attenteAffichee = Boolean(p.attente && !aSaCarte(p.attente));
+  const retenues = sessionsRetenues(listeSessions, attenteAffichee);
 
   return (
     <div className="space-y-6">
@@ -184,7 +186,7 @@ export function EcranVueEnsemble() {
 
       {p.plan_execute ? <CarteLivraison projet={p} /> : null}
 
-      {p.attente && !aSaCarte(p.attente) ? <CarteAttente attente={p.attente} /> : null}
+      {p.attente && attenteAffichee ? <CarteAttente attente={p.attente} /> : null}
 
       <MessageLevee levee={levee} />
       {jalons.isError ? (
@@ -335,6 +337,7 @@ export function EcranVueEnsemble() {
                 })}
               </ul>
             )}
+            {retenues.length > 0 ? <SessionsQuiAttendent sessions={retenues} /> : null}
           </Section>
           <Section
             titre="Activité récente"

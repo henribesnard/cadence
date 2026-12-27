@@ -162,6 +162,8 @@ PATCH_ALERTE_UTILE = "projet-alerte-de-seuil-utile"
 """Suffixé du numéro de tour : pas d'alerte de budget quand il ne reste rien à lancer (RL-11)."""
 PATCH_SIGNAL_PENDANT_LE_TOUR = "projet-signal-pendant-le-tour"
 """Suffixé du numéro de tour : un signal reçu pendant un tour en provoque un autre aussitôt."""
+PATCH_COMMENCEE = "projet-session-commencee-d-abord"
+"""Suffixé du numéro de tour : à égalité, finir une session commencée (RP-51)."""
 ANNONCES_MAX = timedelta(minutes=1)
 """Attente des annonces en cours d'envoi avant un renouvellement ; au-delà, l'exécution
 suivante les refait (une annonce déjà partie n'est pas renvoyée)."""
@@ -818,7 +820,7 @@ class ProjetWorkflow(Parent):
             escalade_suspensive=bool(self._suspensives),
             enveloppes=enveloppes,
         )
-        decision = ordonnancer(
+        decision = self._ordonnancer(
             [self._session_plan(n, budget) for n in sorted(self._plan)], contexte
         )
         if decision.reparation_requise:
@@ -869,6 +871,18 @@ class ProjetWorkflow(Parent):
             self._en_attente.add(numero)
             await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
+
+    def _ordonnancer(self, sessions: list[SessionPlan], contexte: ContexteProjet) -> Decision:
+        """À égalité, une session déjà commencée passe d'abord (RP-51). Le marqueur n'est posé
+        que si ce choix change le tour : un historique antérieur se rejoue à l'identique."""
+        commencees = [
+            dataclasses.replace(s, commencee=self._vues[s.numero].nb_passes > 0) for s in sessions
+        ]
+        avant, apres = ordonnancer(sessions, contexte), ordonnancer(commencees, contexte)
+        # Numéro de tour : même raison que pour la protection.
+        if avant != apres and workflow.patched(f"{PATCH_COMMENCEE}-{self._tours}"):
+            return apres
+        return avant
 
     async def _dire_l_attente(self, decision: Decision, budget: EtatBudget) -> None:
         """Rien ne peut avancer : l'écrit au journal, d'où l'écran le lit, puis prévient le

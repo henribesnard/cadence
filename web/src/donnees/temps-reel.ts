@@ -31,6 +31,7 @@ import type { Evenement, Session } from "./types";
 export const TYPES_TEMPS_REEL = [
   "session.transition",
   "session.fusionnee",
+  "fusion.retenue",
   "session.dependantes_relachees",
   "session.abandon_demande",
   "session.reprise_ignoree",
@@ -179,7 +180,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [livraison, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet === "session.modele_impose") return [...plan, reglages];
-  if (sujet.startsWith("session.")) return plan;
+  if (/^(session|fusion)\./.test(sujet)) return plan;
   // Une passe peut être celle du planificateur : le plan courant les publie aussi (R9).
   if (sujet.startsWith("passe.")) {
     return [...plan, ...consommation, { queryKey: cles.plan(projetId) }, livraison];
@@ -211,12 +212,23 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   }
   if (sujet.startsWith("modele.")) return plan;
   if (/^(budget|reglages|limite)\./.test(sujet)) {
-    return [projet, { queryKey: cles.projets, exact: true }, reglages, ...consommation];
+    return [
+      projet,
+      { queryKey: cles.projets, exact: true },
+      reglages,
+      ...consommation,
+      { queryKey: cles.sessions(projetId) }, // ce que chaque session attend a pu changer
+    ];
   }
   if (sujet === "agent.modifie") return [{ queryKey: cles.agents }];
   if (sujet === "assistant.plafond") return [{ queryKey: cles.conversation(projetId) }];
   if (/^(projet|niveau_inferieur)\./.test(sujet)) {
-    return [projet, { queryKey: cles.projets, exact: true }, reglages];
+    return [
+      projet,
+      { queryKey: cles.projets, exact: true },
+      reglages,
+      { queryKey: cles.sessions(projetId) },
+    ];
   }
   return [projet];
 }

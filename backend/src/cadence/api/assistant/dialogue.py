@@ -39,6 +39,7 @@ from cadence.api.assistant.acces import (
 )
 from cadence.api.assistant.actions import SCHEMA, ActionPreparee, ActionRefusee, preparer
 from cadence.api.assistant.conversation import echange_lu, enregistrer
+from cadence.api.attente import attentes_des_sessions
 from cadence.api.contexte import Connecte, Contexte
 from cadence.api.limites import limites_du_projet
 from cadence.api.passes import resume_defaut
@@ -592,11 +593,13 @@ class Dialogue:
             sessions = await reponses.sessions_du_projet(bd, self.projet)
             choisies = [s for s in sessions if s.numero == numero] if numero else sessions[:60]
             passes = await _passes(bd, choisies, PASSES_MAX if numero else PASSES_PAR_SESSION)
+            attentes = await attentes_des_sessions(bd, self.projet)
             contenu["sessions"] = [
                 {
                     "numero": s.numero,
                     "nom": s.nom,
                     "etat": reponses.ETATS_LISIBLES[s.etat],
+                    **({"attend": attentes[s.numero].raison} if s.numero in attentes else {}),
                     "pr": f"PR {s.pr_numero}" if s.pr_numero is not None else "inconnu",
                     "recettes_refusees": s.nb_recettes_refusees,
                     "nombre_de_passes": passes[s.id][0],

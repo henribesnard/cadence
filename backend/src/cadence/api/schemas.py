@@ -630,6 +630,23 @@ class UtilisateurLu(Lecture):
 # --- Sessions, passes, jalons -----------------------------------------------------------
 
 
+class AttenteSessionLue(Lecture):
+    """Pourquoi cette session n'avance pas (RP-44) ; mêmes règles que l'ordonnancement."""
+
+    cause: Literal[
+        "PAUSE",
+        "REPONSE",
+        "DEPENDANCES",
+        "JALON",
+        "MAIN_ROUGE",
+        "FICHIERS",
+        "CRENEAU",
+        "LIMITE",
+    ]
+    raison: str = Field(description="Prête à afficher.")
+    sessions: list[str] = Field(default_factory=list, description="Sessions attendues.")
+
+
 class SessionLue(Lecture):
     id: uuid.UUID
     numero: str
@@ -641,6 +658,9 @@ class SessionLue(Lecture):
     pr_numero: int | None
     nb_recettes_refusees: int
     modele_impose: uuid.UUID | None = None
+    attente: AttenteSessionLue | None = Field(
+        default=None, description="`null` : elle travaille, se termine ou va partir."
+    )
 
 
 class VerdictLu(Lecture):

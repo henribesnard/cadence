@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.api.attente import attente_du_projet
+from cadence.api.attente import attente_du_projet, attentes_des_sessions
 from cadence.api.contexte import Contexte
 from cadence.api.journal import masquer_modele
 from cadence.api.limites import limites_du_projet
@@ -199,6 +199,7 @@ async def _avancement(bd: AsyncSession, ctx: Contexte, projet: Projet) -> Repons
     utiles = len(sessions) - comptes["ABANDONNEE"]
     faites = comptes["FUSIONNEE"]
     actives = [s for s in sessions if s.etat in ETATS_ACTIFS]
+    attentes = await attentes_des_sessions(bd, projet)
     planifiees = [s for s in sessions if s.etat == "PLANIFIEE"]
     texte = None
     if projet.etat == "CLOTURE":
@@ -216,9 +217,15 @@ async def _avancement(bd: AsyncSession, ctx: Contexte, projet: Projet) -> Repons
         lignes=[
             LigneReponse(
                 titre=f"Session {s.numero}, {masquer(s.nom, ctx.valeurs_secretes)}",
-                detail=ETATS_LISIBLES[s.etat].capitalize(),
+                detail=". ".join(
+                    (
+                        ETATS_LISIBLES[s.etat].capitalize(),
+                        *((masquer(a.raison, ctx.valeurs_secretes),) if a else ()),
+                    )
+                ),
             )
             for s in actives[:6]
+            for a in (attentes.get(s.numero),)
         ],
         texte=texte,
         sources=[PLAN],

@@ -1566,6 +1566,35 @@ export interface components {
       /** Sessions */
       sessions?: components["schemas"]["SessionEnAttente"][];
     };
+    /**
+     * AttenteSessionLue
+     * @description Pourquoi cette session n'avance pas (RP-44) ; mêmes règles que l'ordonnancement.
+     */
+    AttenteSessionLue: {
+      /**
+       * Cause
+       * @enum {string}
+       */
+      cause:
+        | "PAUSE"
+        | "REPONSE"
+        | "DEPENDANCES"
+        | "JALON"
+        | "MAIN_ROUGE"
+        | "FICHIERS"
+        | "CRENEAU"
+        | "LIMITE";
+      /**
+       * Raison
+       * @description Prête à afficher.
+       */
+      raison: string;
+      /**
+       * Sessions
+       * @description Sessions attendues.
+       */
+      sessions?: string[];
+    };
     /** AuditLu */
     AuditLu: {
       /** Action */
@@ -3535,6 +3564,8 @@ export interface components {
     };
     /** SessionDetail */
     SessionDetail: {
+      /** @description `null` : elle travaille, se termine ou va partir. */
+      attente?: components["schemas"]["AttenteSessionLue"] | null;
       /** Branche */
       branche: string | null;
       choix_modele?: components["schemas"]["ChoixModeleLu"] | null;
@@ -3638,6 +3669,8 @@ export interface components {
     };
     /** SessionLue */
     SessionLue: {
+      /** @description `null` : elle travaille, se termine ou va partir. */
+      attente?: components["schemas"]["AttenteSessionLue"] | null;
       /** Branche */
       branche: string | null;
       /** Complexite */

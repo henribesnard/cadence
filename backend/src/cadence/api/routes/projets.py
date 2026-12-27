@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.api.attente import attente_du_projet
+from cadence.api.attente import attente_du_projet, attentes_des_sessions
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.journal import masquer_modele
 from cadence.api.notifications import notifications_du_projet
@@ -1098,14 +1098,16 @@ async def lister_secrets(
 async def lister_sessions(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep, etat: str | None = None
 ) -> list[SessionLue]:
-    await projet_ou_404(bd, ctx, projet_id)
+    projet = await projet_ou_404(bd, ctx, projet_id)
     requete = select(Session).where(
         Session.organisation_id == ctx.organisation_id, Session.projet_id == projet_id
     )
     if etat is not None:
         requete = requete.where(Session.etat == etat)
+    attentes = await attentes_des_sessions(bd, projet)
     return [
-        SessionLue.model_validate(s) for s in await bd.scalars(requete.order_by(Session.numero))
+        SessionLue.model_validate(s).model_copy(update={"attente": attentes.get(s.numero)})
+        for s in await bd.scalars(requete.order_by(Session.numero))
     ]
 
 

@@ -13,7 +13,7 @@
  */
 import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
-import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
+import { creerJeu, retenirLesFusions, type JeuDeDonnees, type Scenario } from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
 import { conversationFictive, type DonneesDialogue } from "./conversation-fictive";
 import type {
@@ -286,6 +286,7 @@ const apiFictive = {
     repondre<MarcheChangee>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       projet.marche = pause ? "EN_PAUSE" : "EN_COURS";
+      retenirLesFusions(jeu.sessions, pause);
       return { projet, moteur_joignable: true };
     }),
 

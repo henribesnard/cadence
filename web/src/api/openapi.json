@@ -734,6 +734,44 @@
         "title": "AttenteProjet",
         "type": "object"
       },
+      "AttenteSessionLue": {
+        "description": "Pourquoi cette session n'avance pas (RP-44) ; mêmes règles que l'ordonnancement.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "PAUSE",
+              "REPONSE",
+              "DEPENDANCES",
+              "JALON",
+              "MAIN_ROUGE",
+              "FICHIERS",
+              "CRENEAU",
+              "LIMITE"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "raison": {
+            "description": "Prête à afficher.",
+            "title": "Raison",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "Sessions attendues.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cause",
+          "raison"
+        ],
+        "title": "AttenteSessionLue",
+        "type": "object"
+      },
       "AuditLu": {
         "properties": {
           "action": {
@@ -5792,6 +5830,17 @@
       },
       "SessionDetail": {
         "properties": {
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteSessionLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : elle travaille, se termine ou va partir."
+          },
           "branche": {
             "anyOf": [
               {
@@ -6056,6 +6105,17 @@
       },
       "SessionLue": {
         "properties": {
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteSessionLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : elle travaille, se termine ou va partir."
+          },
           "branche": {
             "anyOf": [
               {

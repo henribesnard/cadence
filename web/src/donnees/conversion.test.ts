@@ -517,7 +517,10 @@ describe("mise à jour en direct", () => {
       cles.projet(PROJET),
       cles.projets,
       cles.reglages(PROJET),
+      cles.sessions(PROJET), // ce que chaque session attend (RP-48)
     ]);
+    expect(cleDe("fusion.retenue")).toContainEqual(cles.sessions(PROJET));
+    expect(TYPES_TEMPS_REEL).toContain("fusion.retenue");
     // Session 13 : les réglages sont relus quand un accès, une clé ou un modèle imposé change.
     expect(cleDe("humain.acces.cle_revoquee")).toContainEqual(cles.reglages(PROJET));
     // Session 30 : arrêts, reprises, passes et réglages changent les jauges des accès.

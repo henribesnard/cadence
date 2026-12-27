@@ -8,6 +8,7 @@ import { dans, ilYA } from "./horloge";
 import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
   Agent,
+  AttenteSession,
   LimiteAcces,
   CoutJournalier,
   EtatSession,
@@ -426,6 +427,31 @@ function depotDe(g: Gabarit): Pick<Session, "documents" | "commit_fusion"> {
   };
 }
 
+/** Ce que retient le service pour le projet d'exemple (`cadence.domaine.attentes`). */
+const ATTENTES: Record<string, AttenteSession> = {
+  "09": {
+    cause: "REPONSE",
+    raison:
+      "Attend votre réponse. Ensuite, elle attendra la fin des sessions 07 et 10, qui modifient les mêmes fichiers.",
+    sessions: ["07", "10"],
+  },
+  "12": {
+    cause: "FICHIERS",
+    raison: "Attend la fin de la session 11, qui modifie les mêmes fichiers.",
+    sessions: ["11"],
+  },
+};
+
+/** Projet en pause : une session validée dit quand elle sera fusionnée (RP-48). */
+export function retenirLesFusions(sessions: Session[], pause: boolean): void {
+  for (const s of sessions) {
+    if (s.etat !== "A_FUSIONNER") continue;
+    s.attente = pause
+      ? { cause: "PAUSE", raison: "La fusion se fera à la reprise du projet.", sessions: [] }
+      : null;
+  }
+}
+
 function creerSession(g: Gabarit, projetId: string, index: number): Session {
   const agent =
     g.agent ??
@@ -561,7 +587,7 @@ function passesNominales(sessions: Session[]): Passe[] {
         },
         {
           titre: "Libellé « Invoice » resté en anglais dans l'export",
-          gravite: "MINEUR",
+          gravite: "MAJEUR",
           etapes: "Exporter une facture.",
           attendu: "« Facture ».",
           obtenu: "« Invoice ».",
@@ -1070,7 +1096,10 @@ function coutsParSession(sessions: Session[], passes: Passe[]): Session[] {
 }
 
 function jeuNominal(): JeuDeDonnees {
-  const sessions = GABARITS.map((g, i) => creerSession(g, PROJET_PRINCIPAL.id, i));
+  const sessions = GABARITS.map((g, i) => ({
+    ...creerSession(g, PROJET_PRINCIPAL.id, i),
+    attente: ATTENTES[g.numero] ?? null,
+  }));
   const passes = passesNominales(sessions);
   return {
     projets: [PROJET_PRINCIPAL, PROJET_SECONDAIRE],

@@ -1,5 +1,5 @@
 /** Ce que le projet attend quand rien ne peut avancer (RP-24) : textes et lien de l'action. */
-import type { AttenteProjet } from "@/donnees/types";
+import type { AttenteProjet, Session } from "@/donnees/types";
 
 const ETAPES: Record<AttenteProjet["etape"], string> = {
   SESSIONS: "Rien n'avance pour l'instant",
@@ -30,4 +30,27 @@ export function pourquoiAucunePasse(a: AttenteProjet): string {
         ? "Les accès utilisables sont arrêtés : les passes repartiront seules à la reprise."
         : "Les accès utilisables sont arrêtés : les passes repartiront quand une limite sera relevée.";
   }
+}
+
+/**
+ * Sessions à nommer dans la Vue d'ensemble : ce que le plan, une question, un jalon ou la carte
+ * d'attente ne disent pas déjà. En pause, seule la fusion retenue est une nouvelle.
+ */
+export function sessionsRetenues(sessions: Session[], attenteAffichee: boolean): Session[] {
+  return sessions.filter(({ attente, etat }) => {
+    switch (attente?.cause) {
+      case "FICHIERS":
+      case "CRENEAU":
+      case "MAIN_ROUGE":
+        return true;
+      case "REPONSE":
+        return attente.sessions.length > 0;
+      case "LIMITE":
+        return !attenteAffichee;
+      case "PAUSE":
+        return etat === "A_FUSIONNER";
+      default:
+        return false;
+    }
+  });
 }

@@ -1,11 +1,12 @@
 /** Rien ne peut avancer (RP-24) : ce qui attend, pourquoi, jusqu'à quand et l'action possible. */
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Hourglass, Play } from "lucide-react";
+import { Fragment } from "react";
 
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Button } from "@/composants/ui/button";
 import { maintenant } from "@/donnees/horloge";
-import type { AttenteProjet } from "@/donnees/types";
+import type { AttenteProjet, AttenteSession, Session } from "@/donnees/types";
 import { titreAttente } from "@/lib/attente";
 import { formaterDateCourte, formaterDuree, LIBELLES_TYPE_PASSE } from "@/lib/format";
 
@@ -40,6 +41,61 @@ function Action({ attente }: { attente: AttenteProjet }) {
         Voir la session {session.numero}
       </Link>
     </Button>
+  );
+}
+
+/** La raison d'attente d'une session ; les sessions qu'elle nomme sont des liens. */
+export function RaisonAttente({ attente }: { attente: AttenteSession }) {
+  if (attente.sessions.length === 0) return <TexteAgent>{attente.raison}</TexteAgent>;
+  // Les numéros du plan sont faits de lettres et de chiffres : rien à échapper.
+  const morceaux = attente.raison.split(new RegExp(`\\b(${attente.sessions.join("|")})\\b`));
+  return morceaux.map((m, i) =>
+    attente.sessions.includes(m) ? (
+      <Link
+        key={i}
+        to="/sessions/$numero"
+        params={{ numero: m }}
+        className="chiffres font-semibold underline underline-offset-4"
+      >
+        {m}
+      </Link>
+    ) : (
+      <Fragment key={i}>{m}</Fragment>
+    ),
+  );
+}
+
+/** Sessions prêtes, bloquées ou validées qu'autre chose retient : Vue d'ensemble (RP-44). */
+export function SessionsQuiAttendent({ sessions }: { sessions: Session[] }) {
+  const visibles = sessions.slice(0, 5);
+  return (
+    <div className="mt-4 border-t pt-4">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium">
+        <Hourglass aria-hidden="true" className="size-4 text-muted-foreground" />
+        En attente
+      </h3>
+      <ul className="mt-2 space-y-2 text-sm">
+        {visibles.map((s) => (
+          <li key={s.numero} className="break-words">
+            <Link
+              to="/sessions/$numero"
+              params={{ numero: s.numero }}
+              className="font-medium underline-offset-4 hover:underline"
+            >
+              <span className="chiffres text-muted-foreground">{s.numero}</span> {s.nom}
+            </Link>
+            <span className="block text-muted-foreground">
+              {s.attente ? <RaisonAttente attente={s.attente} /> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {sessions.length > visibles.length ? (
+        <Button asChild variant="link" size="sm" className="mt-1 px-0">
+          <Link to="/sessions">Voir toutes les sessions</Link>
+        </Button>
+      ) : null}
+    </div>
   );
 }
 

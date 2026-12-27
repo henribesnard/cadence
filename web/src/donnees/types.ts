@@ -226,10 +226,27 @@ export interface Session {
   maj_le: string;
   /** Le porteur l'a laissée bloquée : elle attend qu'il la reprenne, pas une réponse. */
   laissee_bloquee?: boolean;
+  /** Pourquoi elle n'avance pas ; `null` : elle travaille, se termine ou va partir (RP-44). */
+  attente?: AttenteSession | null;
   /** Documents à leur emplacement réel dans le dépôt (RP-15). */
   documents?: DocumentSession[];
   /** Commit de la fusion ; `null` tant que la session n'est pas fusionnée. */
   commit_fusion?: string | null;
+}
+
+/** Une cause d'attente, avec la phrase du service et les sessions qu'elle nomme. */
+export interface AttenteSession {
+  cause:
+    | "PAUSE"
+    | "REPONSE"
+    | "DEPENDANCES"
+    | "JALON"
+    | "MAIN_ROUGE"
+    | "FICHIERS"
+    | "CRENEAU"
+    | "LIMITE";
+  raison: string;
+  sessions: string[];
 }
 
 export interface DocumentSession {

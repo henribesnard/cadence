@@ -214,7 +214,9 @@ async def test_blocage_par_changement_de_specification_pendant_une_passe(
     session = env.client.get_workflow_handle(id_session(projet_id, "01"))
 
     async def passe_en_cours() -> bool:
-        return any(p.fin is None for _, p in await passes(fabrique, projet_id))
+        # L'agent travaille vraiment : bloquée entre l'écriture de la passe et son lancement, la
+        # session n'aurait rien à arrêter (RL-27).
+        return any(p.id in banc.adaptateur.passes for _, p in await passes(fabrique, projet_id))
 
     async def bloquee() -> bool:
         return (await etats_sessions(fabrique, projet_id)).get("01") == "BLOQUEE"
@@ -242,6 +244,56 @@ async def test_blocage_par_changement_de_specification_pendant_une_passe(
     assert "EN_DEVELOPPEMENT/BlocageDemande/passe-en-cours" in transitions(
         await evenements(fabrique, projet_id)
     )
+
+
+async def test_a_egalite_la_session_debloquee_passe_avant_la_neuve(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RP-46 et RP-51 : la 15 se bloque, la 12 passe sur les mêmes fichiers. Débloquée, la 15
+    attend la fin de la 12, puis reprend avant la 13, neuve. Jamais deux à la fois."""
+    memes = ("src/**",)
+    projet_id, organisation = await creer_projet(
+        fabrique,
+        (
+            SessionJouet("10", "Socle", fichiers=("lib/**",)),
+            SessionJouet("12", "Tarifs", ("10",), memes),
+            SessionJouet("13", "Avoirs", ("10",), memes),
+            SessionJouet("15", "Import", fichiers=memes),
+        ),
+    )
+    banc = Banc(
+        env.client,
+        fabrique,
+        Scenario({("15", D, 1): Comportement.BLOQUE, ("12", D, 1): Comportement.DELAI}),
+    )
+
+    async def la_12_travaille_la_15_attend() -> bool:
+        etats = await etats_sessions(fabrique, projet_id)
+        return (etats["12"], etats["13"], etats["15"]) == (
+            "EN_DEVELOPPEMENT",
+            "PRETE",
+            "BLOQUEE",
+        ) and bool(await escalades_ouvertes(fabrique, projet_id, "15"))
+
+    async def debloquee() -> bool:
+        return (await etats_sessions(fabrique, projet_id))["15"] == "PRETE"
+
+    async with banc.worker():
+        handle = await banc.demarrer(projet_id, organisation)
+        await attendre(la_12_travaille_la_15_attend)
+        await repondre_a_la_session(
+            env.client, fabrique, projet_id, "15", ReponseEscalade(commentaire="Continuez.")
+        )
+        await attendre(debloquee)
+        bilan = await asyncio.wait_for(handle.result(), DELAI_MAX)
+
+    assert set(bilan.etats.values()) == {Etat.FUSIONNEE}
+    par_debut = sorted(await passes(fabrique, projet_id), key=lambda ligne: str(ligne[1].debut))
+    lancees = [n for n, _ in par_debut if n in ("12", "13", "15")]
+    assert lancees.index("13") > max(i for i, n in enumerate(lancees) if n == "15"), lancees
+    assert max(i for i, n in enumerate(lancees) if n == "12") < len(lancees) - lancees[::-1].index(
+        "15"
+    ), lancees
 
 
 async def test_fusion_en_attente_d_une_ci_verte(

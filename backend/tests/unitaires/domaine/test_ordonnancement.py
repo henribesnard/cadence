@@ -331,3 +331,14 @@ def test_proprietes_priorite_avec_sessions_a_estimer(
     decision = ordonnancer(sessions, contexte(parallelisme_max=parallelisme))
     en_cours = sum(1 for s in sessions if s.passe_en_cours)
     assert len(decision.lancements) + len(decision.a_estimer) <= max(0, parallelisme - en_cours)
+
+
+def test_a_egalite_une_session_commencee_passe_d_abord() -> None:
+    """RP-51 : la 15, débloquée par une réponse, passe avant la 13, neuve. Le chemin critique
+    reste premier."""
+    treize = SessionPlan("13", Etat.PRETE, fichiers=("docs/API.md",))
+    quinze = SessionPlan("15", Etat.PRETE, fichiers=("docs/API.md",), commencee=True)
+    assert ordonnancer([treize, quinze], contexte()).lancements == ("15",)
+    assert ordonnancer([treize, quinze], contexte(parallelisme_max=1)).lancements == ("15",)
+    dependante = SessionPlan("20", Etat.PLANIFIEE, frozenset({"13"}))
+    assert ordonnancer([treize, quinze, dependante], contexte()).lancements == ("13",)
