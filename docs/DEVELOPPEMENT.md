@@ -85,13 +85,14 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 ### Mettre à jour et exploiter un poste
 
-**Une seule procédure**, pour les corrections #45, #46 et le lot 2 de la recette sur le poste. Le projet peut rester en attente, y compris à « Livré, à vous d'essayer » avec des retours non envoyés : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
+**Une seule procédure**, depuis n'importe quelle version à partir du lot 1 de la recette sur le poste (#45). Le projet peut rester en attente, y compris à « Livré, à vous d'essayer » avec des retours non envoyés : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
-3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révision 0015, dialogue : trois tables, une colonne et un rôle PostgreSQL ; le compte utilisé doit pouvoir créer un rôle, ce qui est le cas de celui du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
-4. **Relancer** ensemble l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
-5. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
+3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Ne pas la mettre dans le dépôt.
+4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (le compte utilisé doit pouvoir créer un rôle PostgreSQL depuis la révision 0015, ce qui est le cas de celui du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+5. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+6. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
 Ce qui change au premier démarrage :
 
@@ -101,7 +102,30 @@ Ce qui change au premier démarrage :
 - Une escalade Budget déjà ouverte propose tout de suite la nouvelle limite : inutile de passer par Réglages.
 - Un historique long est rattrapé seul, une fois les passes finies. Dans l'interface de Temporal, un même `projet-…` montre alors plusieurs exécutions « Continued as New » et une « Running » : c'est normal. « Terminated » ne l'est pas : le signaler, ne rien recréer.
 
-Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant.
+- Chaque projet en cours est réveillé au démarrage du worker : une attente posée par l'ancienne version ne retarde plus la reprise de cinq minutes.
+
+Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant. En dernier recours, API et worker arrêtés : `make restaurer SAUVEGARDE=~/cadence-sauvegardes/<date>` remet les **deux** bases (jamais une seule), après avoir sauvegardé l'état actuel ; revenir ensuite à la version de Cadence d'alors (`git checkout <commit>`, `uv sync --frozen`) avant de relancer. Ce que Cadence a fait entre-temps sur GitHub, lui, n'est pas annulé : le signaler avant de restaurer.
+
+### Relancer un poste
+
+Après un redémarrage du PC, une fois Docker ouvert, une seule commande depuis `backend/` :
+
+```bash
+make poste
+```
+
+Elle démarre PostgreSQL, Temporal, Mailpit et la passerelle (si `CADENCE_PASSERELLE_CLE_MAITRE` est définie), vérifie que la base est à jour, puis lance l'API, le worker et l'interface dans ce terminal. Ctrl+C arrête ces trois programmes ; l'infrastructure continue (`make infra-down` l'arrête, sans perdre les données). Le travail en attente reprend seul.
+
+- **Configuration.** Elle lit `.env` à la racine du dépôt et l'environnement du terminal. Si vos variables sont dans un autre fichier : `set -a; . CHEMIN; set +a; make poste`.
+- **« La base n'est pas à jour »** : le code a changé depuis la dernière fois. `make sauvegarder`, `make migrer`, puis `make poste`.
+- **Un programme s'arrête aussitôt** : son message dit pourquoi, les deux autres continuent. Corriger, puis Ctrl+C et `make poste`.
+- **« ports are not available » ou « bind: An attempt was made to access a socket… » (Windows, WSL).** Windows réserve parfois au démarrage une plage de ports qui contient celui de PostgreSQL (constaté avec 55432, `CADENCE_DEV_POSTGRES_PORT`). Remède vérifié le 2026-12-27 : fermer Docker, ouvrir PowerShell **en administrateur** et réserver le port une fois pour toutes, puis rouvrir Docker :
+
+  ```powershell
+  netsh int ipv4 add excludedportrange protocol=tcp startport=55432 numberofports=1 store=persistent
+  ```
+
+  Si la commande répond que le port est déjà utilisé, la plage de Windows le contient encore : redémarrer le PC et recommencer avant d'ouvrir Docker.
 
 ### Navigateur intégré de VS Code
 
