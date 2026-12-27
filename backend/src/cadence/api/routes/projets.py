@@ -19,11 +19,18 @@ from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Context
 from cadence.api.journal import masquer_modele
 from cadence.api.notifications import notifications_du_projet
 from cadence.api.passes import passes_lues
-from cadence.api.pilote import ApprobationRefusee, PilotageInjoignable, prevenir
+from cadence.api.pilote import (
+    MESSAGE_APPROBATION_ENREGISTREE,
+    MESSAGE_ENVOI_INCERTAIN,
+    ApprobationRefusee,
+    PilotageInjoignable,
+    prevenir,
+)
 from cadence.api.schemas import (
     AccesEnregistre,
     AccesLu,
     AccesModification,
+    ApprobationEnAttente,
     AttentePlan,
     EtatPilotage,
     IndicateursLus,
@@ -80,6 +87,7 @@ from cadence.persistance.modeles import (
 )
 from cadence.persistance.repositories import JournalRepository, ProjetRepository
 from cadence.pilotage.activites_budget import acces_du_domaine
+from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.types import (
     CATALOGUE_ORGANISATION,
     EVENEMENT_NON_PROTEGE,
@@ -95,6 +103,9 @@ from cadence.pilotage.types import Reglages as ReglagesPilotage
 
 journal = logging.getLogger(__name__)
 routeur = APIRouter(tags=["projets"])
+
+APPROBATION_EN_ATTENTE = "plan.approbation_en_attente"
+"""Action consignée : approbation gardée par Temporal, worker arrêté (RL-16)."""
 
 
 async def projet_ou_404(bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID) -> Projet:
@@ -486,6 +497,7 @@ async def lire_plan(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
         specification_version=specification.version if specification else None,
         differentiel=plan.differentiel,
         attente=await _attente(bd, plan),
+        approbation_en_attente=await _approbation_en_attente(bd, plan),
         a_demarrer=plan.etat == "APPROUVE"
         and await _plan_jamais_demarre(bd, ctx, projet_id) is not None,
         passes=[
@@ -564,6 +576,13 @@ async def approuver_plan(
         )
     except ApprobationRefusee as refus:
         raise HTTPException(status.HTTP_409_CONFLICT, str(refus)) from None
+    except SansConfirmation as attente:
+        if attente.acceptee:
+            raise
+        await _garder_approbation(bd, ctx, admin, projet_id)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, MESSAGE_APPROBATION_ENREGISTREE
+        ) from None
     if resultat is not None:
         await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": resultat.version})
         await bd.commit()
@@ -623,6 +642,60 @@ async def approuver_plan(
     await consigner(bd, ctx, admin, "plan.approuve", projet_id, {"version": plan.version})
     await bd.commit()
     return await _demarrer_pilotage(bd, ctx, admin, projet, plan)
+
+
+async def _garder_approbation(
+    bd: AsyncSession, ctx: Contexte, admin: Connecte, projet_id: uuid.UUID
+) -> None:
+    """Worker arrêté (RL-16, ADR 0029) : l'approbation part en signal, que Temporal garde sur
+    disque, puis le journal le dit. Sans danger deux fois : approuver est idempotent."""
+    try:
+        recue = await ctx.pilote.transmettre_approbation(
+            projet_id, DemandeApprobation(admin.login, "interface")
+        )
+    except PilotageInjoignable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MESSAGE_ENVOI_INCERTAIN) from None
+    if not recue:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
+    plan = await _dernier_plan(bd, ctx, projet_id)
+    connue = await _approbation_en_attente(bd, plan) if plan is not None else None
+    if connue is None or connue.refus:
+        await consigner_accepte(
+            bd,
+            ctx,
+            admin,
+            APPROBATION_EN_ATTENTE,
+            projet_id,
+            {"version": plan.version if plan is not None else None},
+        )
+
+
+async def _approbation_en_attente(bd: AsyncSession, plan: Plan) -> ApprobationEnAttente | None:
+    """L'approbation enregistrée de ce plan encore proposé, et son refus éventuel."""
+    if plan.etat != "PROPOSE":
+        return None
+    enregistree: Evenement | None = None
+    refus: list[str] = []
+    for evenement in await bd.scalars(
+        select(Evenement)
+        .where(
+            Evenement.organisation_id == plan.organisation_id,
+            Evenement.projet_id == plan.projet_id,
+            Evenement.type.in_(
+                (f"humain.{APPROBATION_EN_ATTENTE}", "plan.propose", "plan.approbation_refusee")
+            ),
+        )
+        .order_by(Evenement.cree_le, Evenement.id)
+    ):
+        if evenement.type == "plan.propose":
+            enregistree, refus = None, []
+        elif evenement.type == "plan.approbation_refusee":
+            refus = [str(e) for e in evenement.donnees.get("erreurs", ())]
+        elif evenement.donnees.get("version") == plan.version:
+            enregistree, refus = evenement, []
+    if enregistree is None:
+        return None
+    return ApprobationEnAttente(le=enregistree.cree_le, par=enregistree.acteur, refus=refus)
 
 
 async def _plan_jamais_demarre(

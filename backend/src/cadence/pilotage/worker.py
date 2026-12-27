@@ -165,7 +165,7 @@ def activites_du_pilotage(
     verrou = VerrouProjet(fabrique)
     budget = ActivitesBudget(fabrique, grille, parametres.secrets)
     return [
-        *ActivitesPersistance(fabrique).toutes(),
+        *ActivitesPersistance(fabrique, parametres.secrets).toutes(),
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget).toutes(),
         *ActivitesDepot(depots, verrou, parametres.secrets, fabrique).toutes(),

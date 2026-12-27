@@ -235,6 +235,17 @@ class AttentePlan(BaseModel):
     reprise: datetime | None = Field(description="`null` : le porteur doit relever une limite.")
 
 
+class ApprobationEnAttente(BaseModel):
+    """Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16)."""
+
+    le: datetime
+    par: str
+    refus: list[str] = Field(
+        default_factory=list,
+        description="Pourquoi elle a été refusée ensuite ; vide tant qu'elle attend.",
+    )
+
+
 class PlanDetail(PlanLu):
     """Plan et sa critique, pour l'écran de critique et d'approbation (session 22)."""
 
@@ -261,6 +272,7 @@ class PlanDetail(PlanLu):
         "adaptateur, accès, coût ou consommation et motif d'échec.",
     )
     attente: AttentePlan | None = None
+    approbation_en_attente: ApprobationEnAttente | None = None
     a_demarrer: bool = Field(
         default=False,
         description="Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas "
@@ -944,10 +956,24 @@ class LimiteLue(BaseModel):
     actuelle: Decimal
     consomme: Decimal
     minimum: Decimal = Field(description="La nouvelle valeur doit le dépasser.")
+    maximum: Decimal = Field(description="Au-delà, elle se saisit dans Réglages.")
     proposee: Decimal | None = Field(description="`null` : rien à relever, voir `empechement`.")
     unite: str
     seuil: bool = Field(description="Vrai : c'est le seuil d'arrêt, en pourcentage, qui change.")
     empechement: str | None
+
+
+class ReponseEnAttente(BaseModel):
+    """Réponse gardée par Temporal jusqu'au retour de l'exécuteur (RL-16)."""
+
+    choix: str | None = None
+    commentaire: str | None = None
+    auteur: str
+    le: datetime | None = None
+    ecartee: str | None = Field(
+        default=None,
+        description="Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau.",
+    )
 
 
 class EscaladeLue(Lecture):
@@ -971,6 +997,11 @@ class EscaladeLue(Lecture):
     notification: NotificationEscaladeLue | None = None
     limite: LimiteLue | None = None
     """Limite à relever en répondant, tant que l'escalade est ouverte."""
+    reponse_en_attente: ReponseEnAttente | None = Field(
+        default=None,
+        description="Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore "
+        "appliquée ; `null` dès que l'escalade n'est plus ouverte.",
+    )
 
 
 class ReponseEscaladeEntree(BaseModel):
@@ -1196,6 +1227,8 @@ class TexteLibre(BaseModel):
     disponible: bool
     titre: str | None = Field(default=None, description="Pourquoi il ne l'est pas.")
     motif: str | None = None
+    acces: str | None = Field(default=None, description="Accès qui répond, s'il est disponible.")
+    modele: str | None = None
 
 
 class ConversationLue(BaseModel):

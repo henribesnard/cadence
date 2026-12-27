@@ -91,6 +91,11 @@ class LimiteARelever:
     seuil: bool
     empechement: str | None = None
 
+    @property
+    def maximum(self) -> Decimal:
+        """Plus haute valeur acceptée ici ; l'écran l'annonce pendant la saisie (RL-18)."""
+        return CENT if self.seuil else max(self.minimum, Decimal(1)) * FACTEUR_MAX
+
 
 def lettre_relever(options: Sequence[str]) -> str | None:
     """Lettre de l'option qui demande une nouvelle valeur, s'il y en a une."""
@@ -174,9 +179,9 @@ def controler_montant(limite: LimiteARelever, montant: Decimal, vue: Decimal | N
             "sont déjà consommés, les lancements resteraient arrêtés. Il faut plus de "
             f"{montant_fr(limite.minimum, unite)}."
         )
-    if limite.seuil and montant > CENT:
+    if limite.seuil and montant > limite.maximum:
         raise RelevementRefuse("Un seuil d'arrêt ne dépasse pas 100 %.")
-    if not limite.seuil and montant > max(limite.minimum, Decimal(1)) * FACTEUR_MAX:
+    if montant > limite.maximum:
         raise RelevementRefuse(
             f"{montant_fr(montant, unite)}, c'est plus de {FACTEUR_MAX} fois la limite actuelle : "
             "vérifiez le montant. Si vous le voulez vraiment, saisissez-le dans Réglages."

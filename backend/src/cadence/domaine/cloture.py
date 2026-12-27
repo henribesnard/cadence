@@ -499,13 +499,15 @@ def retour_du_defaut(defaut: DefautConstate) -> Retour:
     )
 
 
-def defaut_du_critere(code: str, preuve: str, texte: str = "") -> DefautConstate:
+def defaut_du_critere(
+    code: str, preuve: str, texte: str = "", *, finale: bool = True
+) -> DefautConstate:
     """Critère bloquant non atteint : la raison d'un refus est un défaut comme un autre, dont
     le titre dit ce qui a été constaté."""
     constat = _une_ligne(preuve)
     return DefautConstate(
         titre=constat if len(constat) <= 120 else f"{constat[:119]}…",
-        etapes="contrôle du critère par la vérification finale",
+        etapes=f"contrôle du critère{' par la vérification finale' if finale else f' {code}'}",
         attendu=_une_ligne(texte) or f"Le critère {code} est atteint.",
         obtenu=preuve,
         gravite="bloquant",

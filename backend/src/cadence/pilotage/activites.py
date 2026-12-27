@@ -28,6 +28,7 @@ from temporalio.exceptions import ApplicationError
 
 from cadence.adaptateurs.interface import (
     AdaptateurAgent,
+    CompteRendu,
     EtatPasse,
     MesureCoutCourant,
     OrdreDePasse,
@@ -52,7 +53,7 @@ from cadence.github.faits import (
 )
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
 from cadence.github.non_verifies import texte_publiable
-from cadence.notifications.masquage import masquer
+from cadence.notifications.masquage import masquer, masquer_donnees
 from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
@@ -148,11 +149,43 @@ async def enregistrer_releves(
         )
 
 
+def defauts_du_verdict(compte_rendu: CompteRendu) -> list[dict[str, str | None]]:
+    """Ce que la recette reproche à la session : ses défauts, puis les réserves qu'ils ne disent
+    pas (critères facultatifs non atteints). Un agent d'un ancien worker n'a transmis que le
+    nombre de critères bloquants manqués : mieux vaut le dire que le taire."""
+    titres = {d.titre for d in compte_rendu.defauts}
+    return (
+        [
+            {
+                "titre": d.titre,
+                "gravite": d.gravite,
+                "etapes": d.etapes,
+                "attendu": d.attendu,
+                "obtenu": d.obtenu,
+                "critere": d.critere,
+            }
+            for d in compte_rendu.defauts
+        ]
+        or [
+            {"critere": f"bloquant {i + 1}"}
+            for i in range(compte_rendu.criteres_bloquants_en_echec)
+        ]
+    ) + [
+        {"titre": reserve, "gravite": "mineur"}
+        for reserve in compte_rendu.reserves
+        if reserve not in titres
+    ]
+
+
 class ActivitesPersistance:
     """Écritures et lectures en base pour le compte des workflows."""
 
-    def __init__(self, fabrique: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, fabrique: async_sessionmaker[AsyncSession], secrets: tuple[str, ...] = ()
+    ) -> None:
         self.fabrique = fabrique
+        self.secrets = secrets
+        """Valeurs à masquer dans ce qu'un agent écrit (compte rendu, défauts d'une recette)."""
 
     @staticmethod
     async def _session_id(
@@ -410,7 +443,7 @@ class ActivitesPersistance:
                 if compte_rendu is not None:
                     passe.compte_rendu = {
                         **(passe.compte_rendu or {}),
-                        **en_json(compte_rendu),
+                        **masquer_donnees(en_json(compte_rendu), self.secrets),
                     }
                     if cloture.motifs_rejet:
                         passe.compte_rendu["motifs_rejet"] = list(cloture.motifs_rejet)
@@ -423,10 +456,7 @@ class ActivitesPersistance:
                         organisation_id=cloture.organisation_id,
                         passe_id=cloture.passe_id,
                         valeur=compte_rendu.verdict.value,
-                        defauts=[
-                            {"critere": f"bloquant {i + 1}"}
-                            for i in range(compte_rendu.criteres_bloquants_en_echec)
-                        ],
+                        defauts=masquer_donnees(defauts_du_verdict(compte_rendu), self.secrets),
                         commit_recette=compte_rendu.commits[-1] if compte_rendu.commits else None,
                     )
                     .on_conflict_do_nothing(index_elements=[Verdict.passe_id])

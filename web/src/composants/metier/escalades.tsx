@@ -1,7 +1,15 @@
 import { Link } from "@tanstack/react-router";
 
 import { estEnRetard, ICONES_CATEGORIE, lienEscalade } from "@/lib/escalades";
-import { ArrowRight, Bell, BellOff, CalendarClock, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  CalendarClock,
+  Hourglass,
+  Sparkles,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 
 import { TexteAgent } from "@/composants/metier/texte-agent";
@@ -11,7 +19,13 @@ import { Input } from "@/composants/ui/input";
 import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { Textarea } from "@/composants/ui/textarea";
-import type { CategorieEscalade, Escalade, LimiteEscalade, ReponseEscalade } from "@/donnees/types";
+import type {
+  CategorieEscalade,
+  Escalade,
+  LimiteEscalade,
+  ReponseEnAttente,
+  ReponseEscalade,
+} from "@/donnees/types";
 import { blocsContexte, resumeContexte } from "@/lib/contexte";
 import {
   formaterDateExacte,
@@ -83,6 +97,44 @@ export function AnnonceNotification({ notification }: { notification: Escalade["
       <Icone aria-hidden="true" className="mt-px size-3.5 shrink-0" />
       <span className="min-w-0 break-words">{texte}</span>
     </p>
+  );
+}
+
+/** Réponse déjà donnée, gardée jusqu'au retour de l'exécuteur ; ou refusée ensuite (RL-16). */
+export function AvisReponseEnAttente({ reponse }: { reponse: ReponseEnAttente }) {
+  const refusee = reponse.ecartee !== null;
+  const Icone = refusee ? TriangleExclamationPoint : Hourglass;
+  return (
+    <div
+      role={refusee ? "alert" : "status"}
+      className={cn(
+        "flex items-start gap-3 rounded-lg p-3.5 text-sm",
+        refusee
+          ? "bg-etat-alerte-fond text-etat-alerte-texte"
+          : "bg-etat-info-fond text-etat-info-texte",
+      )}
+    >
+      <Icone aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 space-y-1 break-words">
+        <p className="font-semibold">
+          {refusee
+            ? "Votre réponse n'a pas pu s'appliquer"
+            : "Réponse enregistrée, en attente de l'exécuteur"}
+        </p>
+        <p className="text-foreground">
+          « <TexteAgent>{reponse.texte}</TexteAgent> »
+        </p>
+        <p>
+          {refusee ? (
+            <>
+              <TexteAgent>{reponse.ecartee}</TexteAgent> Répondez de nouveau ci-dessous.
+            </>
+          ) : (
+            "L'exécuteur de Cadence (worker) est arrêté. Relancez-le : votre réponse s'appliquera une seule fois, sans autre action."
+          )}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -176,7 +228,9 @@ export function CarteEscalade({
         )}
         <Button asChild size="sm">
           <Link {...lienEscalade(escalade)}>
-            Répondre
+            {escalade.reponse_en_attente && !escalade.reponse_en_attente.ecartee
+              ? "Réponse enregistrée"
+              : "Répondre"}
             <ArrowRight aria-hidden="true" />
             <span className="sr-only"> : {escalade.titre}</span>
           </Link>

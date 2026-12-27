@@ -334,9 +334,9 @@ class Pile:
         assert reponse.is_success, f"{methode} {chemin} : {reponse.status_code} {reponse.text}"
         return reponse.json() if reponse.content else None
 
-    async def creer_projet_jouet(self, **reglages: Any) -> uuid.UUID:
-        """Parcours du porteur jusqu'au pilotage : projet, spécification, planification,
-        plan proposé (PR `[PLAN]`), approbation. Rend l'identifiant du projet.
+    async def proposer_plan_jouet(self, **reglages: Any) -> uuid.UUID:
+        """Parcours du porteur jusqu'au plan proposé (PR `[PLAN]`), non approuvé : projet,
+        spécification, planification. Rend l'identifiant du projet.
 
         La spécification est déposée sur `main` du faux dépôt (`spec/`), comme le porteur
         la pousse dans son dépôt, puis déclarée à l'API avec son commit."""
@@ -378,9 +378,14 @@ class Pile:
             return any(e["categorie"] == "VALIDATION_PLAN" for e in ouvertes)
 
         await attendre(validation_ouverte, message="escalade « Validation du plan »")
+        self.projet_id = projet_id
+        return projet_id
+
+    async def creer_projet_jouet(self, **reglages: Any) -> uuid.UUID:
+        """Plan proposé puis approuvé : le pilotage démarre. Rend l'identifiant du projet."""
+        projet_id = await self.proposer_plan_jouet(**reglages)
         approuve = await self.api("POST", f"/projets/{projet_id}/plan/approuver")
         assert approuve["pilotage_demarre"] is True, approuve
-        self.projet_id = projet_id
         return projet_id
 
     # --- Lectures par l'API ----------------------------------------------------------------

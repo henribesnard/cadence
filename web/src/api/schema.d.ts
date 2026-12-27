@@ -1485,6 +1485,24 @@ export interface components {
       exclu: boolean;
     };
     /**
+     * ApprobationEnAttente
+     * @description Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16).
+     */
+    ApprobationEnAttente: {
+      /**
+       * Le
+       * Format: date-time
+       */
+      le: string;
+      /** Par */
+      par: string;
+      /**
+       * Refus
+       * @description Pourquoi elle a été refusée ensuite ; vide tant qu'elle attend.
+       */
+      refus?: string[];
+    };
+    /**
      * ArretLu
      * @description L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.
      */
@@ -1965,6 +1983,8 @@ export interface components {
       repondu_par: string | null;
       /** Reponse */
       reponse: string | null;
+      /** @description Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore appliquée ; `null` dès que l'escalade n'est plus ouverte. */
+      reponse_en_attente?: components["schemas"]["ReponseEnAttente"] | null;
       /** Session Id */
       session_id: string | null;
     };
@@ -2376,6 +2396,11 @@ export interface components {
       /** Libelle */
       libelle: string;
       /**
+       * Maximum
+       * @description Au-delà, elle se saisit dans Réglages.
+       */
+      maximum: string;
+      /**
        * Minimum
        * @description La nouvelle valeur doit le dépasser.
        */
@@ -2773,6 +2798,7 @@ export interface components {
        * @default false
        */
       a_demarrer: boolean;
+      approbation_en_attente?: components["schemas"]["ApprobationEnAttente"] | null;
       /** Approuve Le */
       approuve_le: string | null;
       /** Approuve Par */
@@ -3373,6 +3399,25 @@ export interface components {
       /** Titre */
       titre?: string | null;
     };
+    /**
+     * ReponseEnAttente
+     * @description Réponse gardée par Temporal jusqu'au retour de l'exécuteur (RL-16).
+     */
+    ReponseEnAttente: {
+      /** Auteur */
+      auteur: string;
+      /** Choix */
+      choix?: string | null;
+      /** Commentaire */
+      commentaire?: string | null;
+      /**
+       * Ecartee
+       * @description Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau.
+       */
+      ecartee?: string | null;
+      /** Le */
+      le?: string | null;
+    };
     /** ReponseEscaladeEntree */
     ReponseEscaladeEntree: {
       /** Choix */
@@ -3698,8 +3743,15 @@ export interface components {
     };
     /** TexteLibre */
     TexteLibre: {
+      /**
+       * Acces
+       * @description Accès qui répond, s'il est disponible.
+       */
+      acces?: string | null;
       /** Disponible */
       disponible: boolean;
+      /** Modele */
+      modele?: string | null;
       /** Motif */
       motif?: string | null;
       /**

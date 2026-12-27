@@ -138,8 +138,8 @@ class CompteRendu:
     essais: tuple[EssaiHorsChecklist, ...] = ()
     """Essais hors checklist d'une recette."""
     defauts: tuple[DefautConstate, ...] = ()
-    """Défauts détaillés d'une recette finale (session 29) ; ceux d'une recette de session sont
-    dans son rapport."""
+    """Défauts détaillés d'une recette : la raison d'un refus (RP-47). Vides dans le compte rendu
+    d'une recette de session lu par un worker antérieur au lot 3."""
     guide: tuple[PointGuide, ...] = ()
     """Guide de test écrit par la recette finale (session 29)."""
 

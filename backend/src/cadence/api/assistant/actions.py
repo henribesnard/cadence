@@ -7,7 +7,7 @@ les droits du porteur. Aucune n'est réécrite ici.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -23,7 +23,11 @@ from cadence.api.assistant.reponses import (
     escalades_ouvertes,
     rythme,
 )
-from cadence.api.attente import attente_du_projet, sessions_arretees_par
+from cadence.api.attente import (
+    attente_du_projet,
+    estimations_des_attentes,
+    sessions_arretees_par,
+)
 from cadence.api.contexte import Connecte, Contexte
 from cadence.api.limites import (
     SUITE_REPREND,
@@ -48,7 +52,7 @@ from cadence.api.schemas import (
     SuiviAction,
     ValeurCarte,
 )
-from cadence.domaine.assistant import heure_fr, jour_fr, quantite_fr
+from cadence.domaine.assistant import heure_fr, jour_fr, moment_fr, quantite_fr
 from cadence.domaine.budgets import (
     CENT,
     EUR,
@@ -89,10 +93,20 @@ class Arretees(BaseModel):
     """`None` : limite du projet, quel que soit l'accès."""
     modeles: list[str] | None = None
     """`None` : tous les modèles de l'accès."""
+    renouvelee_le: datetime | None = None
+    """Fin de la période au moment de la confirmation : passé cet instant, une session repart
+    sans rien devoir au relèvement (RL-22)."""
 
     def sert_a(self, depart: "_Depart") -> bool:
         return self.acces in (None, depart.acces) and (
             self.modeles is None or depart.modele in self.modeles
+        )
+
+    def apres_renouvellement(self, depart: "_Depart") -> bool:
+        return (
+            self.renouvelee_le is not None
+            and depart.debut is not None
+            and depart.debut >= self.renouvelee_le
         )
 
 
@@ -138,7 +152,7 @@ class _Relevement:
     relevement: Relevement
     enveloppe: Enveloppe
     arretees: list[str]
-    """Sessions que cette limite arrête en ce moment."""
+    """Sessions que cette limite arrête en ce moment, si Cadence le sait."""
     escalade_id: uuid.UUID | None
     option: str | None
 
@@ -206,7 +220,8 @@ async def _relevement(
         if e.atteinte or e.unite == EUR
         else []
     )
-    effets = _effets(projet, plafonds, liste, e, relevement, arretees)
+    estimations = await estimations_des_attentes(bd, projet) if e.unite == EUR else {}
+    effets = _effets(projet, plafonds, liste, e, relevement, arretees, estimations)
     if escalade_id is not None:
         effets.append("Votre réponse est aussi enregistrée à la question ouverte sur cette limite.")
     quoi = "le seuil d'arrêt" if limite.seuil else "la limite"
@@ -236,19 +251,27 @@ def _effets(
     e: Enveloppe,
     r: Relevement,
     numeros: Sequence[str],
+    estimations: Mapping[str, Decimal],
 ) -> list[str]:
     """Ce que le relèvement change vraiment, d'après les mêmes règles que le pilotage."""
     apres = replace(e, arret=r.apres) if r.seuil else replace(e, limite=r.apres)
     autre = enveloppe_bloquante(
         [apres if x.cle == e.cle else x for x in liste], e.acces, Decimal(0), e.cible
     )
+    reste = max(apres.plafond - e.consomme, Decimal(0))
+    trop_cheres = [n for n in numeros if estimations.get(n, Decimal(0)) > reste]
     effets = []
     if arrete(projet):
         effets.append("Le projet reste en pause : rien ne repart avant que vous le repreniez.")
     elif not e.atteinte and not numeros:
-        effets.append("Cette limite n'arrête rien aujourd'hui.")
+        effets.append("Cette limite n'est pas atteinte aujourd'hui.")
     elif autre is not None:
         effets.append(f"Rien ne repart encore : autre limite atteinte, {autre.libelle}.")
+    elif trop_cheres:
+        effets.append(
+            "Cette hausse ne suffira sans doute pas : la prochaine passe de la session "
+            f"{trop_cheres[0]} est estimée à {quantite_fr(estimations[trop_cheres[0]], EUR)}."
+        )
     elif numeros:
         qui = "La session" if len(numeros) == 1 else "Les sessions"
         effets.append(
@@ -257,11 +280,9 @@ def _effets(
             "la reprise après votre confirmation."
         )
     else:
-        effets.append(
-            "Aucune session n'attend à cause d'elle en ce moment ; elle ne retiendra plus les "
-            "prochaines passes."
-        )
-    reste = max(apres.plafond - e.consomme, Decimal(0))
+        # Une autre session travaille, ou le pilotage n'a rien écrit : on ne sait pas si quelqu'un
+        # l'attend, et on ne l'affirme pas (RL-23).
+        effets.append("Elle ne retiendra plus les prochaines passes.")
     fin = (
         f" jusqu'au {jour_fr(e.reinitialisation, FUSEAU)}"
         if e.reinitialisation is not None and e.reinitialisation > datetime.now(UTC)
@@ -348,6 +369,7 @@ async def _modele(
                 else "Cadence peut de nouveau le choisir pour les prochaines passes.",
                 "Vaut pour tous les projets de votre organisation.",
                 "Les passes en cours se terminent.",
+                "L'assistant n'est pas concerné : il choisit son modèle à part.",
             ],
         ),
     )
@@ -483,6 +505,7 @@ async def _relever(
             sessions=r.arretees,
             acces=e.acces,
             modeles=sorted(e.modeles) if e.modeles is not None else None,
+            renouvelee_le=e.reinitialisation,
         )
         if r.arretees
         else None
@@ -593,7 +616,12 @@ async def _departs(
 
 
 def _a(debut: datetime | None) -> str:
-    return f" à {heure_fr(debut, FUSEAU)}" if debut is not None else ""
+    """« à 9 h » aujourd'hui, « le 1er janvier à 0 h 17 » un autre jour."""
+    if debut is None:
+        return ""
+    if debut.astimezone(FUSEAU).date() == datetime.now(FUSEAU).date():
+        return f" à {heure_fr(debut, FUSEAU)}"
+    return f" le {moment_fr(debut, FUSEAU)}"
 
 
 async def suivre(
@@ -625,6 +653,11 @@ async def suivre(
         depart = departs.get(numero)
         if depart is None:
             attendues.append(numero)
+        elif arretees.apres_renouvellement(depart):
+            autrement.append(
+                f"La session {numero} est repartie{_a(depart.debut)}, après le renouvellement de "
+                "cette limite."
+            )
         elif arretees.sert_a(depart):
             reprises.append(f"La session {numero} a repris{_a(depart.debut)}.")
         else:

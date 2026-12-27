@@ -41,6 +41,10 @@ export const TYPES_TEMPS_REEL = [
   "escalade.creee",
   "escalade.reponse",
   "escalade.annulee",
+  // Réponse ou approbation gardée pendant l'arrêt de l'exécuteur (RL-16).
+  "humain.escalade.reponse_en_attente",
+  "escalade.reponse_ecartee",
+  "humain.plan.approbation_en_attente",
   "decision.consignee",
   "jalon.attendu",
   "jalon.leve",

@@ -440,7 +440,8 @@ function SectionPassesPlanificateur({ plan }: { plan: PlanCourant }) {
 
 function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   const [ouvert, setOuvert] = useState(false);
-  if (plan.etat !== "PROPOSE") return null;
+  const gardee = plan.approbation_en_attente;
+  if (plan.etat !== "PROPOSE" || (gardee && gardee.refus.length === 0)) return null;
   return (
     <AlertDialog open={ouvert} onOpenChange={setOuvert}>
       <AlertDialogTrigger asChild>
@@ -494,12 +495,13 @@ function ActionDemarrer({ plan, approuver }: { plan: PlanCourant; approuver: App
 /** Renvoi d'un premier plan au planificateur (RP-4) : le motif s'écrit dans l'escalade ouverte. */
 function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   const { data = [] } = useEscalades("OUVERTE");
+  const gardee = plan.approbation_en_attente;
   const validation = data.find(
     (e) =>
       e.categorie === "VALIDATION_PLAN" &&
       e.options.some((o) => /^renvoyer le plan/i.test(o.titre)),
   );
-  if (plan.etat !== "PROPOSE" || !validation) return null;
+  if (plan.etat !== "PROPOSE" || !validation || (gardee && gardee.refus.length === 0)) return null;
   return (
     <Button asChild variant="outline">
       <Link to="/escalades/$escaladeId" params={{ escaladeId: validation.id }}>
@@ -511,6 +513,25 @@ function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
 }
 
 function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
+  const gardee = plan.approbation_en_attente;
+  if (gardee && !approuver.isPending) {
+    if (gardee.refus.length > 0) {
+      return <Message etat="erreur" texte={`Approbation refusée : ${gardee.refus.join("\n")}`} />;
+    }
+    return (
+      <p
+        role="status"
+        className="flex items-start gap-2 rounded-xl bg-etat-info-fond p-4 text-sm text-etat-info-texte"
+      >
+        <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 break-words">
+          <span className="font-semibold">Approbation enregistrée.</span> L&apos;exécuteur de
+          Cadence (worker) est arrêté. Relancez-le : votre approbation s&apos;appliquera une seule
+          fois, sans autre action.
+        </span>
+      </p>
+    );
+  }
   if (approuver.isSuccess) {
     return (
       <Message

@@ -246,7 +246,12 @@ describe("conversion des réponses de l'API", () => {
   });
 
   it("donne un titre et une gravité à tout défaut, même incomplet", () => {
-    expect(versDefaut({ critere: "bloquant 1" }, 0).titre).toBe("bloquant 1");
+    // Recettes enregistrées avant le lot 3 : seul un numéro était gardé.
+    expect(versDefaut({ critere: "bloquant 1" }, 0)).toMatchObject({
+      titre: "Critère bloquant non atteint (1)",
+      gravite: "BLOQUANT",
+    });
+    expect(versDefaut({ titre: "Texte en anglais", gravite: "majeur" }, 0).gravite).toBe("MAJEUR");
     expect(versDefaut({ gravite: "mineur" }, 1)).toMatchObject({
       titre: "Défaut 2",
       gravite: "MINEUR",

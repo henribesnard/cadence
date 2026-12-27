@@ -368,6 +368,20 @@ async def test_approbation_par_le_pilote_de_l_api(
         await attendre(lambda: _non_vide(escalades_ouvertes(fabrique, projet_id)))
         with pytest.raises(ApprobationRefusee, match="Aucun plan proposé"):
             await approuver_plan(env.client, projet_id, DemandeApprobation("porteur"))
+        # La même, gardée par Temporal (signal, RL-16) : un refus va au journal, sans arrêter la
+        # planification.
+        await handle.signal("approbation_transmise", DemandeApprobation("porteur"))
+
+        async def refus_au_journal() -> list[Any]:
+            return [
+                e
+                for _, e in await evenements(fabrique, projet_id)
+                if e.type == "plan.approbation_refusee"
+            ]
+
+        await attendre(lambda: _non_vide(refus_au_journal()))
+        [refus] = await refus_au_journal()
+        assert "Aucun plan proposé" in refus.donnees["erreurs"][0]
         [question] = await escalades_ouvertes(fabrique, projet_id)
         await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
         await attendre(lambda: _a_l_etat(fabrique, projet_id, "PROPOSE"))

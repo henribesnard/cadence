@@ -128,7 +128,7 @@ Constaté pendant S-31 : dans le navigateur intégré de VS Code, le suivi en di
 | Bulle « Demander à Cadence » | « Pourquoi c'est arrêté ? » répond même quand tous les accès sont arrêtés. Une question libre demande une clé d'API utilisable ; sinon, l'écran dit pourquoi |
 | Limite relevée depuis la bulle | « C'est enregistré », puis « La session … a repris à … » quand une session arrêtée par cette limite est vraiment repartie sur cet accès. Si la limite n'arrêtait rien, aucune reprise n'est évoquée. Au Journal : « Préparé par l'assistant » |
 | Projet créé par erreur | Réglages → « Archivage ». Il se retrouve et se restaure depuis « Projets archivés » ; rien n'est supprimé |
-| Worker arrêté pendant une réponse | En dix secondes environ : « transmise, mais non confirmée ». Relancer le worker ; ne répondre de nouveau que si la question est encore posée |
+| Worker arrêté pendant une réponse ou une approbation de plan | En dix secondes environ : « enregistrée ». Relancer le worker suffit, même si Temporal a redémarré entre-temps : elle s'applique une fois. Ne pas la renvoyer. Si elle ne convient plus, la question reste posée et dit pourquoi |
 | Temporal arrêté pendant une action | Pause, reprise, arrêt d'urgence, réglages, jalon, abandon et reprise d'une session : l'écran dit que la demande est enregistrée. Relancer Temporal suffit : elle s'applique dans les cinq minutes, et rien ne part avant qu'un arrêt demandé soit relu. Réponse à une question, plan ou livraison : l'écran dit que rien n'est pris en compte ; recommencer après le retour. Plan approuvé sans que le projet ait démarré : « Démarrer le projet », sur l'écran du plan |
 | Réglages, « Protection de main » | « `main` est protégée », avec la date de relecture. Sinon, la cause et l'action à faire |
 | Premier plan proposé | « Demander une révision » : motif obligatoire, nouvelle proposition dans la même PR |
@@ -320,7 +320,7 @@ Choix et limites : [`adr/0027-dialogue-avec-cadence.md`](adr/0027-dialogue-avec-
 **Questions fréquentes** : rien à configurer. **Questions libres**, il faut :
 
 - la passerelle démarrée et `CADENCE_PASSERELLE_URL` et `_CLE_MAITRE` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker (le sel, `_SEL_CLES`, reste au worker) ;
-- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi ;
+- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi, même s'il est exclu pour les agents : c'est ainsi qu'on réserve un modèle à l'assistant. La grille est lue au démarrage de l'API ;
 - cet accès dans la configuration de la passerelle (`cadence-passerelle configurer`) et sous sa limite.
 
 Le plafond se règle dans Réglages → « Assistant ». La purge des échanges de plus de 30 jours est une planification Temporal (`cadence-purge-dialogue`), créée au démarrage du worker.

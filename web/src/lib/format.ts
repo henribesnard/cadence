@@ -210,13 +210,15 @@ export const LIBELLES_CATEGORIE: Record<CategorieEscalade, string> = {
 /** Résumé d'un verdict en français clair : « Recette refusée : 2 défauts bloquants ». */
 export function resumerVerdict(verdict: Verdict): string {
   const bloquants = verdict.defauts.filter((d) => d.gravite === "BLOQUANT").length;
-  const mineurs = verdict.defauts.length - bloquants;
+  const autres = verdict.defauts.filter((d) => d.gravite !== "BLOQUANT");
   const base = LIBELLES_VERDICT[verdict.valeur];
   if (verdict.valeur === "REFUSEE" && bloquants > 0) {
     return `${base} : ${bloquants} défaut${bloquants > 1 ? "s" : ""} bloquant${bloquants > 1 ? "s" : ""}`;
   }
-  if (verdict.valeur === "VALIDEE_AVEC_RESERVES" && mineurs > 0) {
-    return `${base} : ${mineurs} défaut${mineurs > 1 ? "s" : ""} mineur${mineurs > 1 ? "s" : ""}`;
+  if (verdict.valeur === "VALIDEE_AVEC_RESERVES" && autres.length > 0) {
+    // « Mineur » seulement si toutes le sont : la fiche donne la gravité de chacune.
+    const mineurs = autres.every((d) => d.gravite === "MINEUR");
+    return `${base} : ${autres.length} ${mineurs ? "défaut" : "réserve"}${autres.length > 1 ? "s" : ""}${mineurs ? ` mineur${autres.length > 1 ? "s" : ""}` : ""}`;
   }
   return base;
 }

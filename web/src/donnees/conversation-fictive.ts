@@ -257,7 +257,13 @@ function texteLibre(): Conversation["texte_libre"] {
           "La clé d'API utilisée par l'assistant a atteint sa limite. Retour prévu le 1er janvier.",
       };
     default:
-      return { disponible: true, titre: null, motif: null };
+      return {
+        disponible: true,
+        titre: null,
+        motif: null,
+        acces: "mistral-api",
+        modele: "mistral-small-2603",
+      };
   }
 }
 

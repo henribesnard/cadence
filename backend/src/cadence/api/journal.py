@@ -27,7 +27,7 @@ from sqlalchemy import Select, Text, and_, bindparam, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.schemas import EvenementLu
-from cadence.notifications.masquage import masquer
+from cadence.notifications.masquage import masquer_donnees
 from cadence.persistance.modeles import Evenement, Xid8
 
 MOTIF_CURSEUR = re.compile(r"^(?P<xact>[0-9]{1,20})-(?P<rang>[0-9]{1,19})$")
@@ -121,16 +121,6 @@ def masquer_modele[M: BaseModel](modele: M, secrets: tuple[str, ...]) -> M:
     """Copie de `modele` dont toutes les chaînes sont masquées (défense en profondeur : le
     compte rendu d'une passe et le texte d'une escalade viennent en partie d'un agent)."""
     return type(modele).model_validate(masquer_donnees(modele.model_dump(), secrets))
-
-
-def masquer_donnees(valeur: Any, secrets: tuple[str, ...]) -> Any:
-    if isinstance(valeur, str):
-        return masquer(valeur, secrets)
-    if isinstance(valeur, dict):
-        return {cle: masquer_donnees(v, secrets) for cle, v in valeur.items()}
-    if isinstance(valeur, list):
-        return [masquer_donnees(v, secrets) for v in valeur]
-    return valeur
 
 
 def lu(evenement: Evenement, secrets: tuple[str, ...] = ()) -> EvenementLu:

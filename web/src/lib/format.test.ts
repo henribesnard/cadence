@@ -76,6 +76,15 @@ describe("resumerVerdict", () => {
         defauts: [{ ...defaut, gravite: "MINEUR" }],
       }),
     ).toBe("Validée avec réserves\u00a0: 1 défaut mineur");
+    expect(
+      resumerVerdict({
+        valeur: "VALIDEE_AVEC_RESERVES",
+        defauts: [
+          { ...defaut, gravite: "MAJEUR" },
+          { ...defaut, gravite: "MINEUR" },
+        ],
+      }),
+    ).toBe("Validée avec réserves : 2 réserves");
     expect(resumerVerdict({ valeur: "VALIDEE", defauts: [] })).toBe("Recette validée");
   });
 });

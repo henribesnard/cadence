@@ -557,6 +557,34 @@
         "title": "AgentModification",
         "type": "object"
       },
+      "ApprobationEnAttente": {
+        "description": "Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16).",
+        "properties": {
+          "le": {
+            "format": "date-time",
+            "title": "Le",
+            "type": "string"
+          },
+          "par": {
+            "title": "Par",
+            "type": "string"
+          },
+          "refus": {
+            "description": "Pourquoi elle a été refusée ensuite ; vide tant qu'elle attend.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refus",
+            "type": "array"
+          }
+        },
+        "required": [
+          "le",
+          "par"
+        ],
+        "title": "ApprobationEnAttente",
+        "type": "object"
+      },
       "ArretLu": {
         "description": "L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.",
         "properties": {
@@ -1726,6 +1754,17 @@
             ],
             "title": "Reponse"
           },
+          "reponse_en_attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReponseEnAttente"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore appliquée ; `null` dès que l'escalade n'est plus ouverte."
+          },
           "session_id": {
             "anyOf": [
               {
@@ -2714,6 +2753,11 @@
             "title": "Libelle",
             "type": "string"
           },
+          "maximum": {
+            "description": "Au-delà, elle se saisit dans Réglages.",
+            "title": "Maximum",
+            "type": "string"
+          },
           "minimum": {
             "description": "La nouvelle valeur doit le dépasser.",
             "title": "Minimum",
@@ -2752,6 +2796,7 @@
           "actuelle",
           "consomme",
           "minimum",
+          "maximum",
           "proposee",
           "unite",
           "seuil",
@@ -3812,6 +3857,16 @@
             "description": "Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.",
             "title": "A Demarrer",
             "type": "boolean"
+          },
+          "approbation_en_attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprobationEnAttente"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approuve_le": {
             "anyOf": [
@@ -5397,6 +5452,66 @@
         "title": "ReponseAssistant",
         "type": "object"
       },
+      "ReponseEnAttente": {
+        "description": "Réponse gardée par Temporal jusqu'au retour de l'exécuteur (RL-16).",
+        "properties": {
+          "auteur": {
+            "title": "Auteur",
+            "type": "string"
+          },
+          "choix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choix"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentaire"
+          },
+          "ecartee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau.",
+            "title": "Ecartee"
+          },
+          "le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Le"
+          }
+        },
+        "required": [
+          "auteur"
+        ],
+        "title": "ReponseEnAttente",
+        "type": "object"
+      },
       "ReponseEscaladeEntree": {
         "properties": {
           "choix": {
@@ -6190,9 +6305,32 @@
       },
       "TexteLibre": {
         "properties": {
+          "acces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accès qui répond, s'il est disponible.",
+            "title": "Acces"
+          },
           "disponible": {
             "title": "Disponible",
             "type": "boolean"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
           },
           "motif": {
             "anyOf": [

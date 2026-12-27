@@ -356,7 +356,7 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
         libelle="Plafond mensuel de l'assistant"
         valeur={valeur}
         onChange={setSaisie}
-        aide={`${formaterEuros(Number(data.depense_eur))} dépensés ce mois-ci. Commun à tous vos projets ; 0 désactive les questions libres.`}
+        aide={`${formaterEuros(Number(data.depense_eur))} dépensés ce mois-ci. Commun à tous vos projets ; 0 désactive les questions libres. Une réponse coupée par un arrêt de Cadence reste comptée à son coût maximal.`}
       />
       <Button
         type="button"
@@ -377,6 +377,16 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
       >
         {retour?.texte}
       </p>
+      {data.texte_libre.modele ? (
+        <p className="text-sm">
+          Modèle utilisé :{" "}
+          <span className="font-mono text-xs break-all">{data.texte_libre.modele}</span>, par
+          l'accès « {data.texte_libre.acces} ». C'est le moins cher de vos clés d'API, même s'il est
+          exclu pour les agents.
+        </p>
+      ) : (
+        <p className="text-sm">{data.texte_libre.motif}</p>
+      )}
       <p className="text-xs text-muted-foreground">
         Vos échanges sont gardés {data.conservation_jours} jours et s'effacent depuis la bulle. Les
         actions confirmées restent au Journal.
@@ -682,7 +692,12 @@ function FormulaireReglages({
         filtre={(e) => e.categorie === "SECRET_ACCES" || e.categorie === "BUDGET"}
       />
 
-      <div className="rounded-xl border bg-card p-4 shadow-1 sm:p-6">
+      {/* Projet archivé : l'API refuse tout changement, donc aucun champ ni bouton n'est actif,
+          sauf « Restaurer », hors de ce groupe. */}
+      <fieldset
+        disabled={Boolean(projet.archive_le)}
+        className="min-w-0 rounded-xl border bg-card p-4 shadow-1 sm:p-6"
+      >
         <Bloc
           id="budgets"
           titre="Budgets et seuils"
@@ -789,7 +804,7 @@ function FormulaireReglages({
         <Bloc
           id="modeles"
           titre="Modèles"
-          description="Un modèle exclu n'est jamais choisi. Un modèle imposé remplace la sélection automatique pour une session."
+          description="Un modèle exclu n'est jamais choisi pour les agents ; l'assistant choisit le sien à part. Un modèle imposé remplace la sélection automatique pour une session."
         >
           <div className="space-y-5">
             <NiveauInferieurProjet projet={projet} />
@@ -869,7 +884,7 @@ function FormulaireReglages({
         >
           <ArchiverProjet projet={projet} />
         </Bloc>
-      </div>
+      </fieldset>
     </form>
   );
 }

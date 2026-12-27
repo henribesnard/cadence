@@ -33,8 +33,8 @@ from cadence.api.contexte import Contexte
 from cadence.api.identite import Coffre2FA, FournisseurGitHub, FournisseurIdentite
 from cadence.api.pilote import (
     MESSAGE_EN_COURS,
+    MESSAGE_ENVOI_INCERTAIN,
     MESSAGE_INJOIGNABLE,
-    MESSAGE_NON_CONFIRMEE,
     PilotageInjoignable,
     Pilote,
     PiloteTemporal,
@@ -173,8 +173,9 @@ def creer_application(
 
     @application.exception_handler(SansConfirmation)
     async def non_confirmee(_: Request, erreur: SansConfirmation) -> JSONResponse:
-        """La réponse est chez Temporal, le worker ne l'a pas encore traitée (RL-10)."""
-        message = MESSAGE_EN_COURS if erreur.acceptee else MESSAGE_NON_CONFIRMEE
+        """Acceptée par le workflow, pas encore terminée (RL-10). Non acceptée, les routes la
+        transmettent autrement (RL-16) ; sinon rien n'est sûr."""
+        message = MESSAGE_EN_COURS if erreur.acceptee else MESSAGE_ENVOI_INCERTAIN
         return JSONResponse({"detail": message}, status_code=503)
 
     application.add_middleware(

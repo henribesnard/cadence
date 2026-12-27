@@ -15,6 +15,7 @@ identifiants et empreintes légitimes des liens directs).
 
 import re
 from collections.abc import Iterable
+from typing import Any
 
 MASQUE = "[valeur masquée]"
 LONGUEUR_MIN_VALEUR = 8
@@ -46,6 +47,17 @@ _AFFECTATION = re.compile(
     """,
     re.VERBOSE | re.IGNORECASE,
 )
+
+
+def masquer_donnees(valeur: Any, valeurs_secretes: tuple[str, ...]) -> Any:
+    """`masquer` appliqué à toutes les chaînes d'une valeur JSON."""
+    if isinstance(valeur, str):
+        return masquer(valeur, valeurs_secretes)
+    if isinstance(valeur, dict):
+        return {cle: masquer_donnees(v, valeurs_secretes) for cle, v in valeur.items()}
+    if isinstance(valeur, list):
+        return [masquer_donnees(v, valeurs_secretes) for v in valeur]
+    return valeur
 
 
 def masquer(texte: str, valeurs_secretes: Iterable[str] = ()) -> str:

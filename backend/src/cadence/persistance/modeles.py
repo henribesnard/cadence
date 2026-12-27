@@ -433,6 +433,10 @@ class Escalade(Base):
     reponse: Mapped[str | None] = mapped_column(Text)
     repondu_par: Mapped[str | None] = mapped_column(String(200))
     repondu_le: Mapped[datetime | None]
+    reponse_en_attente: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True),
+        comment="Réponse transmise à Temporal, pas encore appliquée (ADR 0029).",
+    )
     issue_numero: Mapped[int | None]
 
 

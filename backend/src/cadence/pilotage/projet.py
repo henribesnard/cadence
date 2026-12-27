@@ -921,6 +921,13 @@ class ProjetWorkflow(Parent):
                     "acces": sorted({a.acces for a in attentes if a.acces is not None}),
                     "reprise": reprise.isoformat() if reprise else None,
                     "depuis": connue.depuis.isoformat(),
+                    # Pour dire au porteur si la hausse qu'il prépare suffira (RL-22). Hors de
+                    # `sessions` : une estimation qui bouge n'est pas une nouvelle attente.
+                    "estimations": {
+                        n: f"{e.montant_eur:f}"
+                        for n in retenues
+                        if (e := budget.estimations.get(n)) is not None
+                    },
                 },
             )
         if connue.annoncee or maintenant < connue.depuis + ATTENTE_LONGUE:

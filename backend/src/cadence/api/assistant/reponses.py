@@ -43,11 +43,12 @@ from cadence.domaine.budgets import (
     SourceMesure,
     arrets,
 )
+from cadence.domaine.cloture import EtatCloture
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.domaine.limites import RelevementRefuse, controler_montant, limite_a_relever
 from cadence.domaine.ordonnancement import cle_numero
 from cadence.notifications.masquage import masquer
-from cadence.persistance.modeles import Escalade, Passe, Plan, Projet, Session
+from cadence.persistance.modeles import Cloture, Escalade, Passe, Plan, Projet, Session
 from cadence.pilotage.commandes import arrete
 
 FUSEAU = ZoneInfo(FUSEAU_BUDGET)
@@ -368,7 +369,7 @@ async def _arret(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ReponseAssi
         )
     attente = await attente_du_projet(bd, ctx, projet)
     if attente is None:
-        return await _rien_n_attend(bd, projet, instant)
+        return await _livraison(bd, projet, instant) or await _rien_n_attend(bd, projet, instant)
     donnees, liste = await limites_du_projet(ctx, projet.id, instant)
     par_limite = attente.action is ActionAttente.RELEVER_LIMITE
     atteintes = [
@@ -409,6 +410,37 @@ async def _arret(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ReponseAssi
             or [PLAN],
             lu_le=instant,
         ),
+    )
+
+
+async def _livraison(bd: AsyncSession, projet: Projet, lu_le: datetime) -> ReponseAssistant | None:
+    """Tout est fait et la version attend le porteur (RP-35)."""
+    cloture = await bd.scalar(
+        select(Cloture)
+        .where(
+            Cloture.organisation_id == projet.organisation_id,
+            Cloture.projet_id == projet.id,
+        )
+        .order_by(Cloture.numero.desc())
+        .limit(1)
+    )
+    if cloture is None or await _passes_en_cours(bd, projet):
+        return None
+    if cloture.etat == EtatCloture.EN_ESSAI:
+        titre = f"Le projet attend vos essais de la version {cloture.tag}."
+        texte = "Suivez le guide de test, puis validez la version ou demandez des corrections."
+    elif cloture.etat == EtatCloture.TAG_A_CHOISIR:
+        titre = "Le projet attend que vous nommiez la version livrée."
+        texte = "Vous pourrez l'essayer ensuite."
+    else:
+        return None
+    return ReponseAssistant(
+        provenance="CALCUL",
+        titre=titre,
+        texte=texte,
+        bouton=ECRANS_RESERVES[DecisionReservee.LIVRAISON],
+        sources=[JOURNAL],
+        lu_le=lu_le,
     )
 
 
@@ -515,7 +547,7 @@ async def _a_faire(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ReponseAs
         return await _arret(bd, ctx, projet)
     attente = await attente_du_projet(bd, ctx, projet)
     if attente is None:
-        return ReponseAssistant(
+        return await _livraison(bd, projet, instant) or ReponseAssistant(
             provenance="CALCUL",
             titre="Rien ne vous attend.",
             texte="Aucune question n'est ouverte et rien n'est bloqué. Cadence vous préviendra.",

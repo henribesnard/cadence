@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -844,6 +845,59 @@ async def test_file_et_reponse_aux_escalades(
     pilote.refus = "Cette escalade n'attend plus de réponse : déjà répondue."
     refus = await admin.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "B"})
     assert refus.status_code == 409 and "déjà répondue" in refus.json()["detail"]
+
+
+async def test_reponse_gardee_worker_arrete(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RL-16 : gardée par Temporal puis montrée, secret masqué ; rien n'est annoncé à tort."""
+    chemin = f"/escalades/{jeu.escalade}/reponse"
+    pilote.sans_worker = True
+
+    async def fiche() -> Any:
+        return (await admin.get(f"/escalades/{jeu.escalade}")).json()["reponse_en_attente"]
+
+    # Une option inexistante est refusée tout de suite, pas au retour du worker.
+    absente = await admin.post(chemin, json={"choix": "Z"})
+    assert absente.status_code == 409 and "n'existe pas" in absente.json()["detail"]
+    assert await fiche() is None
+
+    async def coupe(*_: Any) -> bool:
+        raise PilotageInjoignable
+
+    with monkeypatch.context() as panne:  # Temporal s'arrête entre les deux envois
+        panne.setattr(pilote, "transmettre_reponse", coupe)
+        incertain = await admin.post(chemin, json={"choix": "A"})
+    assert incertain.status_code == 503
+    assert "impossible de savoir" in incertain.json()["detail"]
+    assert await fiche() is None
+
+    secret = "ghp" + "_" + "a1B2" * 9
+    gardee = await admin.post(chemin, json={"choix": "A", "commentaire": f"Jeton {secret}"})
+    assert gardee.status_code == 503 and "enregistrée" in gardee.json()["detail"]
+    lue = await fiche()
+    assert lue["choix"] == "A" and lue["ecartee"] is None and lue["le"]
+    assert lue["commentaire"].startswith("Jeton ") and secret not in str(lue)
+    async with fabrique() as bd:
+        ligne = await bd.get_one(Escalade, jeu.escalade)
+        assert secret not in str(ligne.reponse_en_attente)
+    assert "humain.escalade.reponse_en_attente" in await _types_journal(fabrique, jeu.projet)
+    [transmise] = [a[3] for a in pilote.appels if a[0] == "reponse_transmise"]
+    assert transmise.commentaire == f"Jeton {secret}"  # la réponse exacte s'applique
+
+    # Écartée ensuite par le workflow : le porteur peut répondre de nouveau.
+    seconde = await admin.post(chemin, json={"choix": "B"})
+    assert seconde.status_code == 409 and "déjà enregistrée" in seconde.json()["detail"]
+    async with fabrique() as bd, bd.begin():
+        ligne = await bd.get_one(Escalade, jeu.escalade)
+        ligne.reponse_en_attente = {**(ligne.reponse_en_attente or {}), "ecartee": "Refusée."}
+    assert (await fiche())["ecartee"] == "Refusée."
+    pilote.sans_worker = False
+    assert (await admin.post(chemin, json={"choix": "B"})).status_code == 200
 
 
 async def test_relecteur_repond_seulement_a_ses_categories(

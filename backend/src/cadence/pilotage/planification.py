@@ -248,6 +248,29 @@ class PlanificationWorkflow:
         """Approbation du plan proposé (écran ou revue GitHub) ; idempotente."""
         return await self._approuver(demande)
 
+    @workflow.signal(name="approbation_transmise")
+    async def approbation_transmise(self, demande: DemandeApprobation) -> None:
+        """La même approbation, envoyée worker arrêté (RL-16, ADR 0029) : un signal survit au
+        redémarrage de Temporal, une mise à jour non acceptée non. Une exception ici ferait
+        échouer la planification : un refus va au journal, d'où l'écran Plan le lit."""
+        if self._approuve is not None:
+            return
+        try:
+            self._valider_approbation(demande)
+            await self._approuver(demande)
+        except ApplicationError as refus:
+            if refus.type == "PlanInvalide":
+                return  # déjà au journal, avec le détail
+            await self._journaliser(
+                "plan.approbation_refusee",
+                {
+                    "auteur": demande.auteur,
+                    "source": demande.source,
+                    "erreurs": [refus.message],
+                },
+                acteur=demande.auteur,
+            )
+
     @approuver.validator
     def _valider_approbation(self, demande: DemandeApprobation) -> None:
         if self._approuve is None and self._phase != PHASE_PROPOSEE:

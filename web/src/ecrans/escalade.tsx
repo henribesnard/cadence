@@ -13,6 +13,7 @@ import { useEffect, useRef } from "react";
 import { BadgeEtat } from "@/composants/metier/badge-etat";
 import {
   AnnonceNotification,
+  AvisReponseEnAttente,
   BadgeCategorie,
   ContexteEscalade,
   Echeance,
@@ -128,6 +129,7 @@ export function EcranEscalade() {
   const session = sessions.find((s) => s.numero === escalade.session_numero);
   const suivante = ouvertes.find((e) => e.id !== escalade.id)?.id;
   const repondue = escalade.etat === "REPONDUE";
+  const gardee = escalade.reponse_en_attente ?? null;
   const annulee = escalade.etat === "ANNULEE";
 
   return (
@@ -223,8 +225,15 @@ export function EcranEscalade() {
             <Ban aria-hidden="true" className="size-4" />
             Escalade annulée : elle n'attend plus de réponse (session terminée ou abandonnée).
           </p>
+        ) : gardee && !gardee.ecartee ? (
+          <AvisReponseEnAttente reponse={gardee} />
         ) : (
           <>
+            {gardee ? (
+              <div className="mb-4">
+                <AvisReponseEnAttente reponse={gardee} />
+              </div>
+            ) : null}
             {escalade.categorie === "LIVRAISON" ? (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/50 bg-primary/5 p-3 text-sm">
                 <p className="min-w-0 flex-1 basis-60">

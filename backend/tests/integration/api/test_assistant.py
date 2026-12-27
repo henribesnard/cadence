@@ -7,6 +7,7 @@ suivies à la lettre, des montants absurdes et des réponses coupées.
 import asyncio
 import contextlib
 import json
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -24,11 +25,12 @@ from aides.dialogue import LIMITE_CLAUDE, Jeu, creer_jeu, demarrer_passe, ouvrir
 from aides.modele import USAGE, FauxModele, outil, texte
 from aides.passerelle import FaussePasserelle
 from cadence.api import limites as limites_api
-from cadence.api.assistant.dialogue import Dialogue
+from cadence.api.assistant.dialogue import QUESTIONS_SIMULTANEES, Dialogue
+from cadence.api.assistant.reponses import FUSEAU
 from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import DecisionLue
 from cadence.config import Configuration
-from cadence.domaine.assistant import CONSERVATION
+from cadence.domaine.assistant import CONSERVATION, jour_fr
 from cadence.domaine.limites import limite_a_relever
 from cadence.passerelle.client import PasserelleIndisponible
 from cadence.passerelle.inference import AppelOutil, Texte
@@ -38,12 +40,16 @@ from cadence.persistance.modeles import (
     ActionAssistant,
     Agent,
     Base,
+    Cloture,
     Cout,
     EchangeAssistant,
     Escalade,
     Evenement,
+    Passe,
+    Plan,
     Projet,
     Session,
+    Verdict,
 )
 from cadence.pilotage import limites as limites_pilotage
 from cadence.pilotage.activites_dialogue import ActivitesDialogue
@@ -945,7 +951,7 @@ async def test_projet_pas_demarre_aucune_reprise(
     await poser_limite(fabrique, jeu, "30")
     await pilotage_dit(fabrique, jeu)
     faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
-    assert "Cette limite n'arrête rien aujourd'hui." in faite["carte"]["effets"]
+    assert "Cette limite n'est pas atteinte aujourd'hui." in faite["carte"]["effets"]
     assert faite["suivi"] is None
     await demarrer_passe(fabrique, jeu)
     assert await suivi(admin, jeu) is None
@@ -1059,7 +1065,7 @@ async def test_journal_du_pilotage_anterieur_ou_perime(
     """Attente écrite avant cette version, sans les limites en cause : rien n'est supposé."""
     await pilotage_dit(fabrique, jeu, s11=[])
     faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
-    assert any("Aucune session n'attend à cause d'elle" in e for e in faite["carte"]["effets"])
+    assert "Elle ne retiendra plus les prochaines passes." in faite["carte"]["effets"]
     assert faite["suivi"] is None
 
 
@@ -1207,3 +1213,295 @@ async def test_projet_archive_on_lit_mais_on_ne_prepare_rien(
     assert (await demander(admin, jeu, "Pause", action={"type": "PAUSE"}))["action"] is None
     await confirmer(admin, jeu, prete, 409)
     assert (await admin.delete(jeu.url)).status_code == 204
+
+
+# --- Recette sur le poste, lot 3 -----------------------------------------------------------------
+
+
+async def test_seule_la_derniere_question_est_posee(
+    admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele
+) -> None:
+    """RP-33 : les questions déjà traitées ne sont plus renvoyées comme si elles attendaient."""
+    posees = [
+        "Quel accès a coûté le plus cher ?",
+        "Quelles sessions ont demandé le plus de passes ?",
+        "Que contient le journal ?",
+    ]
+    for n, question in enumerate(posees):
+        modele.scenario = [outil("consulter", sections=["journal"]), texte(f"Réponse {n}.")]
+        await demander(admin, jeu, question)
+    # La conversation est relue en base, comme après un rechargement de la page.
+    assert len((await admin.get(jeu.url)).json()["echanges"]) == 3
+    modele.appels.clear()
+    modele.scenario = [outil("consulter", sections=["sessions"]), texte("La 11.")]
+    r = await demander(admin, jeu, "Et la session 11 ?")
+    assert r["reponse"]["texte"] == "La 11."
+    comprendre, repondre = modele.appels
+    for appel in (comprendre, repondre):
+        assert appel.messages[-1] == {"role": "user", "content": "Et la session 11 ?"}
+        # Aucune ancienne question n'est un message du porteur : le modèle y répondrait.
+        assert not any(m["role"] == "user" and m["content"] in posees for m in appel.messages)
+        assert all(q in appel.tout for q in posees)
+        assert "déjà" in appel.tout
+    # Les réponses passées peuvent citer un agent : jamais dans l'appel qui dispose des outils.
+    assert "Réponse 1." not in comprendre.tout and "Réponse 1." in repondre.tout
+
+
+async def test_question_restee_sans_reponse_oubliee(
+    admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele
+) -> None:
+    modele.scenario = [[PasserelleIndisponible("essai")]]
+    assert (await demander(admin, jeu, "Question en panne"))["fin"] == "ERREUR"
+    modele.scenario = [outil("afficher_reponse", question="DEPENSES")]
+    await demander(admin, jeu, "Et combien j'ai payé ?")
+    assert "Question en panne" not in modele.appels[-1].tout
+
+
+async def test_passes_de_chaque_session(
+    admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele, fabrique: Fabrique
+) -> None:
+    """RP-34 : nombre de passes, modèles et motifs de refus, au lieu de numéros de PR."""
+    for _ in range(2):
+        await demarrer_passe(fabrique, jeu)
+    await autre_session(fabrique, jeu, "12")
+    async with fabrique() as bd, bd.begin():
+        passe = await bd.scalar(select(Passe).where(Passe.session_id == jeu.session).limit(1))
+        assert passe is not None
+        bd.add(
+            Verdict(
+                organisation_id=jeu.organisation,
+                passe_id=passe.id,
+                valeur="REFUSEE",
+                defauts=[{"gravite": "bloquant", "titre": "Le total est faux."}],
+            )
+        )
+    modele.scenario = [outil("consulter", sections=["sessions"]), texte("La 11, deux passes.")]
+    await demander(admin, jeu, "Quelles sessions ont demandé le plus de passes ?")
+    contenu = str(modele.appels[1].messages[-2]["content"])
+    donnees = json.loads(contenu[contenu.index("{") : contenu.rindex("}") + 1])
+    onze, douze = donnees["sessions"]
+    assert (onze["nombre_de_passes"], douze["nombre_de_passes"]) == (2, 0)
+    assert {p["modele"] for p in onze["passes"]} == {"grand"}
+    [refusee] = [p for p in onze["passes"] if p.get("verdict") == "refusée"]
+    assert refusee["defauts"] == ["Le total est faux."]
+    assert onze["pr"] == "inconnu"
+
+
+async def test_livraison_a_essayer(admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique) -> None:
+    """RP-35 : tout est fait, la version attend les essais du porteur."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Session).values(etat="FUSIONNEE"))
+        plan = await bd.scalar(select(Plan.id).where(Plan.projet_id == jeu.projet))
+        cloture = Cloture(
+            organisation_id=jeu.organisation,
+            projet_id=jeu.projet,
+            plan_id=plan,
+            numero=1,
+            etat="EN_ESSAI",
+            commit_sha="a" * 40,
+            tag="v0.2.0",
+            tag_pose_le=datetime.now(UTC),
+        )
+        bd.add(cloture)
+    livraison = {"libelle": "Ouvrir la livraison", "ecran": "LIVRAISON", "cle": None}
+    for question in ("Pourquoi c'est arrêté ?", "Que dois-je faire ?"):
+        r = (await demander(admin, jeu, question))["reponse"]
+        assert r["titre"] == "Le projet attend vos essais de la version v0.2.0."
+        assert r["bouton"] == livraison
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Cloture).values(
+                etat="TAG_A_CHOISIR", tag=None, tag_pose_le=None, tag_propose="v0.2.0"
+            )
+        )
+    r = (await demander(admin, jeu, "Pourquoi c'est arrêté ?"))["reponse"]
+    assert r["titre"] == "Le projet attend que vous nommiez la version livrée."
+    assert r["bouton"] == livraison
+
+
+async def limite_en_euros(fabrique: Fabrique, jeu: Jeu, estimee: str | None) -> str:
+    """La session 11 attend la clé d'API : 9,95 € dépensés sur 10 € par mois."""
+    cle = "QUOTA/essai-api/EUR/"
+    async with fabrique() as bd, bd.begin():
+        quota = {"unite": "EUR", "limite": "10", "fenetre": "MOIS", "nb": 1}
+        await bd.execute(update(Acces).where(Acces.id == jeu.cle_api).values(quotas=[quota]))
+        bd.add(
+            Cout(
+                organisation_id=jeu.organisation,
+                projet_id=jeu.projet,
+                acces_id=jeu.cle_api,
+                fournisseur="essai",
+                montant_eur=D("9.95"),
+                source="MESURE",
+            )
+        )
+        bd.add(
+            Evenement(
+                organisation_id=jeu.organisation,
+                projet_id=jeu.projet,
+                acteur="orchestrateur",
+                type="projet.en_attente",
+                donnees={
+                    "sessions": [{"numero": "11", "raison": "Reste trop petit.", "limites": [cle]}],
+                    **({"estimations": {"11": estimee}} if estimee else {}),
+                },
+            )
+        )
+    return cle
+
+
+async def relever_a(admin: httpx.AsyncClient, jeu: Jeu, cle: str, montant: str) -> dict[str, Any]:
+    faite = await confirmer(
+        admin, jeu, await demander(admin, jeu, "Relève", action=relevement(cle, montant))
+    )
+    assert faite["etat"] == "FAITE", faite
+    return faite
+
+
+async def test_hausse_insuffisante_annoncee(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """RL-22 : 10,01 € ne couvrent pas une passe estimée à 0,10 € ; la carte le dit avant."""
+    cle = await limite_en_euros(fabrique, jeu, "0.10")
+    effets = (await relever_a(admin, jeu, cle, "10.01"))["carte"]["effets"]
+    [alerte] = [e.replace("\u00a0", " ") for e in effets if "ne suffira sans doute pas" in e]
+    assert "session 11 est estimée à 0,10 €" in alerte
+    assert not any("pourra repartir" in e for e in effets)
+
+
+async def test_hausse_suffisante_annoncee(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    cle = await limite_en_euros(fabrique, jeu, "0.10")
+    effets = (await relever_a(admin, jeu, cle, "12"))["carte"]["effets"]
+    assert any("La session 11 pourra repartir" in e for e in effets)
+
+
+async def test_reprise_due_au_renouvellement(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """RL-22 : repartie le mois suivant, la session ne le doit pas à la hausse ; date dite."""
+    cle = await limite_en_euros(fabrique, jeu, None)
+    await relever_a(admin, jeu, cle, "10.01")
+    plus_tard = datetime.now(UTC) + timedelta(days=45)
+    await demarrer_passe(fabrique, jeu, "modele-simple", "essai-api")
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Passe).values(debut=plus_tard, fin=None))
+    lu = await suivi(admin, jeu)
+    assert lu is not None and lu["etat"] == "AUTREMENT"
+    jour = jour_fr(plus_tard, FUSEAU)
+    assert lu["message"].startswith(f"La session 11 est repartie le {jour} à ")
+    assert lu["message"].endswith("après le renouvellement de cette limite.")
+
+
+async def test_rien_d_affirme_quand_une_autre_session_travaille(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """RL-23 : la 11 est retenue par la limite pendant que la 12 travaille."""
+    douze = await autre_session(fabrique, jeu, "12")
+    await demarrer_passe(fabrique, jeu, session=douze)
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Passe).values(etat="EN_COURS"))
+    r = await demander(admin, jeu, "Relève", action=relevement(LIMITE_CLAUDE, 50))
+    effets = r["action"]["carte"]["effets"]
+    assert not any("Aucune session n'attend" in e for e in effets)
+    assert "Elle ne retiendra plus les prochaines passes." in effets
+
+
+@pytest.mark.parametrize(
+    ("cas", "attendu"),
+    [
+        ("sans_cle", "Ce projet n'a aucun accès par clé d'API."),
+        ("refusee", "La clé de l'accès « essai-api » a été refusée"),
+        (
+            "hors_catalogue",
+            "Aucun modèle de l'accès par clé d'API « essai-api » n'est au catalogue",
+        ),
+        ("outils", "ne convient pas à l'assistant"),
+        ("tarif", "Il manque le prix de « modele-cher », « modele-simple »"),
+    ],
+)
+async def test_condition_manquante_nommee(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique, cas: str, attendu: str, grille: Path
+) -> None:
+    """RP-29 : l'accès, le modèle et ce qui manque, avec l'action."""
+    async with fabrique() as bd, bd.begin():
+        if cas == "sans_cle":
+            await bd.execute(delete(Acces).where(Acces.id == jeu.cle_api))
+        elif cas == "refusee":
+            await bd.execute(
+                update(Acces).where(Acces.id == jeu.cle_api).values(verification="INVALIDE")
+            )
+        elif cas == "hors_catalogue":
+            await bd.execute(
+                update(Acces).where(Acces.id == jeu.cle_api).values(modeles=["inconnu"])
+            )
+        elif cas == "outils":
+            await bd.execute(update(Agent).values(appel_outils=False))
+        else:
+            grille.write_text(GRILLE.replace("modele-", "autre-"))
+            grille_tarifaire.cache_clear()  # relue au démarrage de l'API
+    libre = (await admin.get(jeu.url)).json()["texte_libre"]
+    assert libre["disponible"] is False
+    assert attendu in libre["motif"]
+    # Le prix manque dans un fichier du poste : Réglages n'y peut rien.
+    assert ("Réglages" in libre["motif"]) is (cas != "tarif")
+
+
+async def test_modele_exclu_reserve_a_l_assistant(
+    admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele, fabrique: Fabrique
+) -> None:
+    """RP-30 : exclure un modèle pour les agents ne coupe plus les questions libres."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Agent).where(Agent.fournisseur == "essai").values(exclu=True))
+    libre = (await admin.get(jeu.url)).json()["texte_libre"]
+    assert libre == {
+        "disponible": True,
+        "titre": None,
+        "motif": None,
+        "acces": "essai-api",
+        "modele": "modele-simple",
+    }
+    modele.scenario = [outil("consulter", sections=["journal"]), texte("Voilà.")]
+    assert (await demander(admin, jeu, "Raconte-moi la suite"))["fin"] == "FIN"
+    r = await demander(
+        admin, jeu, "Exclus", action={"type": "EXCLURE_MODELE", "agent_id": str(jeu.agent)}
+    )
+    assert (
+        "L'assistant n'est pas concerné : il choisit son modèle à part."
+        in (r["action"]["carte"]["effets"])
+    )
+
+
+async def test_trop_de_questions_simultanees_refus_immediat(
+    admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele, fabrique: Fabrique
+) -> None:
+    """RL-26 : trente questions libres d'un coup épuisaient les connexions à la base, et tout
+    l'écran attendait trente secondes. Au-delà du nombre prévu, le refus est immédiat, ne coûte
+    rien, et le reste de Cadence répond toujours."""
+    await admin.put(f"{jeu.url}/plafond", json={"plafond_eur": "50"})
+    suite = asyncio.Event()
+    modele.scenario = [[suite, *texte("Voilà.")] for _ in range(30)]
+    debut = time.monotonic()
+    envois = [
+        asyncio.create_task(admin.post(f"{jeu.url}/messages", json={"texte": f"Raconte {n}"}))
+        for n in range(30)
+    ]
+    async with asyncio.timeout(20):
+        while sum(e.done() for e in envois) < 30 - QUESTIONS_SIMULTANEES:
+            await asyncio.sleep(0.02)
+        while len(await depenses(fabrique, jeu)) < QUESTIONS_SIMULTANEES:
+            await asyncio.sleep(0.02)  # les questions acceptées retiennent leur coût
+        frequente = await demander(admin, jeu, "Où en sont les dépenses ?", frequente="DEPENSES")
+        assert frequente["fin"] == "FIN"
+    assert time.monotonic() - debut < 15
+    refusees = [e.result() for e in envois if e.done()]
+    assert {r.status_code for r in refusees} == {503}
+    assert "déjà à plusieurs questions" in refusees[0].json()["detail"]
+    assert len(await depenses(fabrique, jeu)) == QUESTIONS_SIMULTANEES
+    suite.set()
+    reponses_ = [r.status_code for r in await asyncio.gather(*envois)]
+    assert reponses_.count(200) == QUESTIONS_SIMULTANEES
+    # Les places sont rendues : une question seule passe de nouveau.
+    modele.scenario = [texte("Encore là."), texte("Encore là.")]
+    assert (await demander(admin, jeu, "Et maintenant ?"))["fin"] == "FIN"

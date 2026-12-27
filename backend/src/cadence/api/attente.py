@@ -8,6 +8,7 @@ la fin du journal et l'état des sessions ; elle ne recalcule aucune règle de b
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -89,6 +90,14 @@ async def sessions_arretees_par(
         str(s["numero"]) for s in dernier.donnees.get("sessions", []) if cle in s.get("limites", [])
     }
     return [s.numero for s in attente.sessions if s.numero in visees]
+
+
+async def estimations_des_attentes(bd: AsyncSession, projet: Projet) -> dict[str, Decimal]:
+    """Coût estimé de la prochaine passe des sessions en attente, tel que le pilotage l'a écrit
+    avec cette attente ; vide s'il ne l'a pas écrit."""
+    dernier = await _dernier(bd, projet, Evenement.type.in_((EN_ATTENTE, ATTENTE_FINIE)))
+    donnees = dernier.donnees if dernier is not None and dernier.type == EN_ATTENTE else {}
+    return {str(n): Decimal(str(m)) for n, m in donnees.get("estimations", {}).items()}
 
 
 async def _dernier(bd: AsyncSession, projet: Projet, critere: Any) -> Evenement | None:

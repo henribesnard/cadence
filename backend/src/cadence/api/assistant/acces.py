@@ -1,12 +1,13 @@
 """Quel accès répond au texte libre, et ce qu'il reste à dépenser (session 33, ADR 0027).
 
 Un accès par clé d'API du projet, jamais un abonnement : son jeton reste à la CLI officielle de
-son éditeur. Le choix est une règle : parmi les modèles permis dont l'accès n'est pas arrêté, le
+son éditeur. Le choix est une règle : parmi les modèles dont l'accès n'est pas arrêté, le
 moins cher de la grille tarifaire. La dépense compte sur le plafond de l'assistant **et** sur les
 limites de la clé et du projet, comme toute dépense.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -88,6 +89,46 @@ def _motif_d_arret(arret: Blocage) -> str:
     return motif
 
 
+def _sert(acces: Acces, agent: Agent) -> bool:
+    return agent.fournisseur == acces.fournisseur and agent.modele in acces.modeles
+
+
+def _condition_manquante(cles: Sequence[Acces], agents: Sequence[Agent]) -> str:
+    """Ce qui manque à l'accès le plus proche de convenir, et où le régler (RP-29)."""
+    if not cles:
+        return (
+            "Ce projet n'a aucun accès par clé d'API. Ajoutez-en un dans Réglages : vos "
+            "abonnements ne servent qu'aux agents."
+        )
+    valides = [a for a in cles if a.verification != "INVALIDE"]
+    if not valides:
+        return (
+            f"La clé de l'accès « {cles[0].nom} » a été refusée par son fournisseur. "
+            "Remplacez-la dans Réglages."
+        )
+    servis = {a.id: [g for g in agents if _sert(a, g)] for a in valides}
+    connus = [a for a in valides if servis[a.id]]
+    if not connus:
+        return (
+            f"Aucun modèle de l'accès par clé d'API « {valides[0].nom} » n'est au catalogue. "
+            "Ajoutez-lui un modèle du catalogue dans Réglages."
+        )
+    capables = [a for a in connus if any(g.appel_outils for g in servis[a.id])]
+    if not capables:
+        nom = connus[0].nom
+        modele = servis[connus[0].id][0].modele
+        return (
+            f"Le modèle « {modele} » de l'accès « {nom} » ne convient pas à l'assistant : il ne "
+            "sait pas utiliser d'outils. Ajoutez un autre modèle à cet accès dans Réglages."
+        )
+    modeles = dict.fromkeys(g.modele for g in servis[capables[0].id] if g.appel_outils)
+    return (
+        f"Il manque le prix de {', '.join(f'« {m} »' for m in modeles)}, de l'accès "
+        f"« {capables[0].nom} » : sans lui, la dépense ne peut pas être limitée. Ce prix ne se "
+        "règle pas ici : ajoutez-le à la grille tarifaire, sur le poste, puis relancez Cadence."
+    )
+
+
 async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesRetenu | TexteLibre:
     """L'accès et le modèle, ou pourquoi il n'y en a pas."""
     if ctx.passerelle is None or ctx.inference is None:
@@ -95,29 +136,35 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
             SANS_ACCES,
             "La passerelle vers les modèles n'est pas configurée sur ce poste.",
         )
-    lignes = (
-        await bd.execute(
-            select(Acces, Agent.modele)
-            .join(
-                Agent,
-                (Agent.organisation_id == Acces.organisation_id)
-                & (Agent.fournisseur == Acces.fournisseur)
-                & (Agent.type_acces == Acces.type_acces)
-                & (Agent.modele == Acces.modeles.any_()),
-            )
+    cles = list(
+        await bd.scalars(
+            select(Acces)
             .where(
                 Acces.organisation_id == ctx.organisation_id,
                 Acces.projet_id == projet.id,
                 Acces.type_acces == "cle_api",
-                Acces.verification.is_distinct_from("INVALIDE"),
-                Agent.exclu.is_(False),
-                Agent.appel_outils.is_(True),
             )
+            .order_by(Acces.nom)
         )
-    ).tuples()
+    )
+    agents = list(
+        await bd.scalars(
+            select(Agent)
+            .where(Agent.organisation_id == ctx.organisation_id, Agent.type_acces == "cle_api")
+            .order_by(Agent.modele)
+        )
+    )
     grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
     candidats: list[AccesRetenu] = []
-    for acces, modele in lignes:
+    # Exclure un modèle vaut pour les agents : ici, il répond toujours. C'est ainsi que l'on en
+    # réserve un à l'assistant (RP-30).
+    for acces, modele in (
+        (acces, agent.modele)
+        for acces in cles
+        if acces.verification != "INVALIDE"
+        for agent in agents
+        if _sert(acces, agent) and agent.appel_outils
+    ):
         tarif = grille.modeles.get(modele)
         cout = (
             cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
@@ -129,11 +176,8 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
                 AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, tarif, cout)
             )
     if not candidats:
-        return _indisponible(
-            SANS_ACCES,
-            "Il faut un accès par clé d'API vérifié, avec un modèle permis et son tarif. Vos "
-            "abonnements ne servent qu'aux agents.",
-        )
+        motif = _condition_manquante(cles, agents)
+        return _indisponible(SANS_ACCES, masquer(motif, ctx.valeurs_secretes))
     _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
     blocages = []
     for c in sorted(candidats, key=lambda c: (c.cout_max, c.nom, c.modele)):
@@ -257,4 +301,6 @@ async def texte_libre(
         return retenu
     if depense + retenu.cout_max > plafond:
         return plafond_atteint(plafond, depense)
-    return TexteLibre(disponible=True)
+    return TexteLibre(
+        disponible=True, acces=masquer(retenu.nom, ctx.valeurs_secretes), modele=retenu.modele
+    )
