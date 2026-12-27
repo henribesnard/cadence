@@ -10,6 +10,7 @@ Cadence ne laisse pas avancer une PR qu'il n'a pas pu vérifier.
 
 import posixpath
 import re
+from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 
@@ -211,17 +212,16 @@ def _sans_parametre(identifiant: str) -> str:
 def _disparus_des_fichiers(
     avant: ComptageTests, apres: ComptageTests, fichiers: Sequence[str]
 ) -> list[str]:
-    """Tests de ces fichiers qui ne s'exécutent plus. L'artefact JUnit nomme le module
-    (`tests.test_export::…`) ou le chemin : le nom du fichier suffit à les reconnaître."""
+    """Tests de ces fichiers qui ne s'exécutent plus, ou qui ont perdu des cas (`parametrize`,
+    RL-1). L'artefact JUnit nomme le module (`tests.test_export::…`) ou le chemin : le nom du
+    fichier suffit à les reconnaître."""
     noms = [posixpath.splitext(posixpath.basename(f))[0] for f in fichiers]
-    presents = {_sans_parametre(i) for i in apres.identifiants}
-    return sorted(
-        {
-            nom
-            for i in avant.identifiants
-            if (nom := _sans_parametre(i)) not in presents and any(n in nom for n in noms)
-        }
-    )
+    presents = Counter(_sans_parametre(i) for i in apres.identifiants)
+    return [
+        nom if not presents[nom] else f"{nom} ({cas} cas avant, {presents[nom]} après)"
+        for nom, cas in sorted(Counter(_sans_parametre(i) for i in avant.identifiants).items())
+        if presents[nom] < cas and any(n in nom for n in noms)
+    ]
 
 
 def controle_nombre_de_tests(
@@ -233,7 +233,7 @@ def controle_nombre_de_tests(
     si. Les tests disparus sont nommés dans les détails.
 
     `autorises` : fichiers que le porteur a autorisés en plus des zones (DP-12). Leurs tests
-    s'adaptent sans changer de nom : aucun ne disparaît, même remplacé par un autre.
+    s'adaptent sans changer de nom : aucun ne disparaît ni ne perd de cas, même compensé ailleurs.
     """
     nom = NomControle.NOMBRE_DE_TESTS
     if isinstance(apres, str):
@@ -251,7 +251,7 @@ def controle_nombre_de_tests(
         return _echec(
             nom,
             f"RG-08 : {len(retires)} test(s) disparu(s) d'un fichier autorisé par le porteur ; "
-            "un test s'y adapte, sans être supprimé, ignoré ni renommé",
+            "un test s'y adapte, sans être supprimé, ignoré ni renommé, et garde tous ses cas",
             [f"disparu ou ignoré : {t}" for t in retires],
         )
     return _reussi(nom, resume)

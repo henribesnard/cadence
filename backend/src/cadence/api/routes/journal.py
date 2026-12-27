@@ -32,11 +32,14 @@ routeur = APIRouter(tags=["journal"])
 
 LIMITE_EXPORT = 100_000
 ATTENTE_MAX_FLUX = 2.0
+"""Secondes entre deux relectures du flux sans notification (notification perdue) : la
+notification `pg_notify` rend la diffusion immédiate dans le cas courant."""
+ATTENTE_HORIZON = 0.1
+"""Relecture quand un événement attend la fin d'une transaction plus ancienne : il arrivait
+sinon au bout d'`ATTENTE_MAX_FLUX` (RL-5)."""
 BATTEMENT_FLUX = 15.0
 """Sans rien à dire, le flux envoie `battement` à cet intervalle (secondes). Un relais qui garde
 la connexion ouverte sans rien transmettre se voit ainsi à l'écran (RP-10)."""
-"""Secondes entre deux relectures du flux sans notification (horizon retenu, notification
-perdue) : la notification `pg_notify` rend la diffusion immédiate dans le cas courant."""
 LOT_FLUX = 200
 FLUX_MAX_PAR_UTILISATEUR = 5
 """Flux ouverts en même temps par un compte (onglets du tableau de bord)."""
@@ -164,6 +167,8 @@ async def _flux(
             if not await toujours_autorise():
                 return
             async with ctx.fabrique() as bd:
+                # Avant la lecture : un événement libéré entre les deux est relu, jamais oublié.
+                bientot = await journal.des_evenements_attendent(bd, ctx.organisation_id, projet_id)
                 lot = await journal.lire(
                     bd,
                     ctx.organisation_id,
@@ -187,7 +192,9 @@ async def _flux(
                 )
             if len(lot) < LOT_FLUX:
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(reveil.wait(), ATTENTE_MAX_FLUX)
+                    await asyncio.wait_for(
+                        reveil.wait(), ATTENTE_HORIZON if bientot else ATTENTE_MAX_FLUX
+                    )
     finally:
         await ecoute.close()
 

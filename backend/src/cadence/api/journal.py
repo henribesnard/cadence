@@ -151,6 +151,19 @@ async def lire(
     return [lu(e, secrets) for e in lignes]
 
 
+async def des_evenements_attendent(
+    bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID
+) -> bool:
+    """Des événements validés sont encore derrière l'horizon : une transaction plus ancienne
+    court toujours, même sans rapport (autre projet, autre base). Rien ne préviendra de sa fin."""
+    attendent = select(Evenement.id).where(
+        Evenement.organisation_id == organisation_id,
+        Evenement.projet_id == projet_id,
+        Evenement.xact >= _horizon(),
+    )
+    return bool(await bd.scalar(select(attendent.exists())))
+
+
 async def position_courante(bd: AsyncSession) -> Curseur:
     """Curseur placé juste avant l'horizon : un flux qui part de là ne rejoue pas l'historique.
 

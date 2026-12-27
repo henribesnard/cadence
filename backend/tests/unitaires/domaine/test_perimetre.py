@@ -180,6 +180,11 @@ def test_un_dossier_sans_barre_finale_n_est_pas_un_fichier() -> None:
     demande = trier_demande(["tests", "src/carnet", "docs", "Makefile", "bin/lancer"], ZONES)
     assert demande.refuses == ("tests", "src/carnet", "docs")
     assert demande.autorisables == ("Makefile", "bin/lancer")
+    # RL-3 : majuscule, dossiers de tests courants.
+    dossiers = ("Tests", "fixtures", "tests/unit", "tests/e2e")
+    demande = trier_demande([*dossiers, "Dockerfile", "tests/unit.py"], ZONES)
+    assert demande.refuses == dossiers
+    assert demande.autorisables == ("Dockerfile", "tests/unit.py")
 
 
 def test_fichier_protege_jamais_propose() -> None:

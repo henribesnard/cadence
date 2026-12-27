@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cadence.persistance.modeles import Projet
@@ -231,3 +232,24 @@ async def test_curseur_illisible_refuse(serveur: Serveur, cookie: str, projet: u
             headers={"Cookie": f"cadence_session={cookie}", "Last-Event-ID": "abc"},
         )
     assert reponse.status_code == 422
+
+
+async def test_transaction_sans_rapport_ne_retarde_pas_de_deux_secondes(
+    serveur: Serveur,
+    cookie: str,
+    projet: uuid.UUID,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """RL-5 : une transaction quelconque, encore ouverte quand la notification arrive, retenait
+    l'événement jusqu'à la relecture suivante, deux secondes plus tard."""
+    async with ouvrir_flux(serveur, cookie, projet) as file:
+        async with fabrique() as autre:
+            await autre.execute(text("SELECT pg_current_xact_id()"))
+            await _ecrire(fabrique, organisation, projet, "retenu")
+            await asyncio.sleep(0.3)
+            assert file.empty()
+            await autre.commit()
+            libere = time.monotonic()
+        [recu] = await _recevoir(file, 1)
+    assert recu.event == "retenu" and recu.instant - libere < LATENCE_MAX

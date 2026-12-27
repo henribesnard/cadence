@@ -44,8 +44,13 @@ _EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,9}$")
 _REGLES_D_AGENTS = frozenset({"agents.md", "claude.md"})
 """Règles des agents : elles valent aussi dans un sous-dossier."""
 _DOSSIERS_USUELS = frozenset(
-    {"tests", "test", "docs", "doc", "src", "lib", "app", "web", "scripts", "examples", "config"}
+    {
+        *("tests", "test", "docs", "doc", "src", "lib", "app", "web", "scripts", "examples"),
+        *("config", "fixtures", "unit", "unitaires", "integration", "e2e", "frontend", "backend"),
+        *("migrations", "public", "static", "assets", "templates", "components", "pages"),
+    }
 )
+"""Noms de dossiers courants, en minuscules (RL-3)."""
 _TOUCHE_AUX_TESTS = re.compile(
     r"\b(?:supprim|désactiv|desactiv|ignor|retir|neutralis|skip)\w*\s+"
     r"(?:(?!de\b|du\b|d['\u2019]|aucune?\b)[^\s.;:,]+\s+){0,3}[`«]?\s*(?:tests?\b|test_)",
@@ -119,7 +124,7 @@ def est_un_dossier(chemin: str, zones: Iterable[str]) -> bool:
     nom = posixpath.basename(chemin)
     if "." in nom:
         return False
-    return nom in _DOSSIERS_USUELS or any(z.startswith(chemin + "/") for z in zones)
+    return nom.lower() in _DOSSIERS_USUELS or any(z.startswith(chemin + "/") for z in zones)
 
 
 def fichier_nomme(texte: str) -> str | None:
