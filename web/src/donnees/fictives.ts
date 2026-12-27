@@ -24,7 +24,15 @@ import type {
 } from "./types";
 
 export type Scenario =
-  "nominal" | "extreme" | "revision" | "jalon" | "attente" | "acces" | "vide" | ScenarioLivraison;
+  | "nominal"
+  | "extreme"
+  | "revision"
+  | "jalon"
+  | "attente"
+  | "acces"
+  | "executeur"
+  | "vide"
+  | ScenarioLivraison;
 
 /** Réglages fictifs propres au jeu ; budgets et marche viennent du projet. */
 export type ReglagesFictifs = Pick<Reglages, "acces" | "notifications">;
@@ -1564,6 +1572,20 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
   };
 }
 
+/** Exécuteur arrêté : la réponse du porteur est gardée, pas encore appliquée (RL-16). */
+function jeuExecuteurArrete(): JeuDeDonnees {
+  const jeu = jeuNominal();
+  const escalade = jeu.escalades.find((e) => e.id === "es-paiement");
+  if (escalade) {
+    escalade.reponse_en_attente = {
+      texte: "Je fournis une clé de test",
+      le: ilYA(6),
+      ecartee: null,
+    };
+  }
+  return jeu;
+}
+
 export function creerJeu(scenario: Scenario): JeuDeDonnees {
   if (estScenarioLivraison(scenario)) return jeuLivraison(scenario);
   switch (scenario) {
@@ -1577,6 +1599,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuAcces();
     case "attente":
       return jeuAttente();
+    case "executeur":
+      return jeuExecuteurArrete();
     case "vide":
       return jeuVide();
     default:

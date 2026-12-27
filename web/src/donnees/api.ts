@@ -102,6 +102,7 @@ export function scenarioCourant(): Scenario {
     valeur === "revision" ||
     valeur === "jalon" ||
     valeur === "acces" ||
+    valeur === "executeur" ||
     valeur === "attente" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
