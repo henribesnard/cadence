@@ -71,6 +71,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 | RP-49 | mineur | Le courriel et l'escalade du plan invitent à relire le plan « à l'écran Plan », qui affiche le plan en vigueur ; le plan proposé est à l'écran « Critique et approbation du plan » | Mission B de Vibe, CB-2 ; texte dans `pilotage/planification.py` (`_escalader_validation`) | Nommer le bon écran, avec un lien direct |
 | RP-50 | mineur | Liste des escalades : « Sessions ajoutées : 12, …, 19, Sessions modifiées : aucune et 3 autres ». Le résumé compte des lignes, pas des sessions | Mission B de Vibe, CB-1 ; `resumeContexte` (`web/src/lib/contexte.ts`) | Résumé propre au plan : « 8 sessions ajoutées, aucune modifiée ni abandonnée » |
 | RP-51 | mineur | Une session débloquée par une réponse n'a aucune priorité : la 15, déjà commencée, a encore attendu la 13, neuve, sur `docs/API.md`. Reprise vers 13 h 20 pour une réponse donnée à 12 h 12 | Mission B de Vibe ; `trier_par_priorite` (`domaine/ordonnancement.py`) : sessions débloquées, puis numéro | À égalité, finir d'abord une session déjà commencée |
+| RP-52 | mineur | Pendant la vérification finale d'une livraison, la Vue d'ensemble affiche « Passes en cours (0) » et « il n'y a plus rien à lancer », alors qu'un agent travaille | Mission B de Vibe, CB-8 (livraison 2, 2026-12-27 vers 23 h 20) ; l'écran ne lit que les passes rattachées à une session (`web/src/donnees/api-reelle.ts`, `ecrans/vue-ensemble.tsx`), jamais celles de la livraison | Montrer la passe de vérification finale (agent, durée), avec le lien vers Livraison. Vérifier aussi la planification et la réponse de l'assistant |
 
 ## 2. Réserves des recettes précédentes
 
@@ -115,7 +116,7 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`, pr
 - L'attente ou le changement de modèle quand le quota Claude est atteint.
 - Séparateurs de milliers parfois absents à l'écran (« 33518765 ») dans le navigateur de Vibe : police du navigateur d'essai ou vrai défaut (mission A, constat 2).
 - ~~Deux sessions réellement en parallèle~~ : vérifié le 2026-12-26 (12 et 14 du projet d'essai, développement puis recette ; fusions à 11 h 35 et 11 h 41). La 16, qui partageait des fichiers avec les deux, a bien attendu. Voir toutefois RP-46.
-- Annonce avant la déconnexion (E13, 2026-12-26) : non observée par Vibe, alors que le code l'affiche (`web/src/donnees/session-interface.ts`). Vibe ne regardait l'écran que toutes les 5 minutes et le porteur n'a pas confirmé : à refaire en regardant l'écran.
+- ~~Annonce avant la déconnexion (E13)~~ : vérifiée le 2026-12-27 à 23 h 21 (« Sans action de votre part, vous serez déconnecté dans 2 min. »). Elle dure 2 minutes : le 26, personne ne regardait sans doute l'écran à ce moment.
 - RP-20, suite : la session 15 est encore bloquée par un essai d'une session précédente (07) que le plan n'avait pas repéré. Le planificateur a cherché ces essais, mais pas tous : à revoir au lot 3.
 
 ## Priorités
