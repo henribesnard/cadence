@@ -155,6 +155,9 @@ PATCH_PREVENIR_CLOTURE = "planification-previent-cloture"
 PATCH_RENVOI = "planification-renvoi-du-porteur"
 """Version (`workflow.patched`) : un premier plan peut être renvoyé au planificateur (RP-4)."""
 
+PATCH_REOUVERTURE_DIFFERENTIEL = "planification-differentielle-question-rouverte"
+"""Version (`workflow.patched`) : même règle de question rouverte pour ces plans (RL-17)."""
+
 PHASE_ANALYSE = "ANALYSE"
 PHASE_SUSPENDUE = "SUSPENDUE"
 PHASE_PLANIFICATION = "PLANIFICATION"
@@ -447,6 +450,12 @@ class PlanificationWorkflow:
                 ):
                     # « Je modifie la PR » ou réponse libre : rien n'est approuvé ni renvoyé. La
                     # question reste ouverte, sinon le plan ne pourrait plus être renvoyé.
+                    self._validation = await self._escalader_validation(attente=True)
+                elif self._differentiel() and workflow.patched(
+                    f"{PATCH_REOUVERTURE_DIFFERENTIEL}-{self._validations}"
+                ):
+                    # Même règle pour un plan différentiel : la question fermée sans suite, il ne
+                    # pouvait plus être rejeté et ses sessions restaient en attente (RL-17).
                     self._validation = await self._escalader_validation(attente=True)
         await self._fermer_escalades()
         return True

@@ -91,6 +91,7 @@ from cadence.pilotage.protection import (
     verification_des_apps,
 )
 from cadence.pilotage.purge_dialogue import PurgeDialogueWorkflow, planifier_purge
+from cadence.pilotage.reveil import reveiller_les_projets
 from cadence.pilotage.session import SessionWorkflow
 
 WORKFLOWS: Sequence[type] = (
@@ -465,6 +466,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
                 f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",
                 flush=True,
             )
+            await reveiller_les_projets(client, fabrique)
             if not notifieur.actif:
                 print(
                     "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "

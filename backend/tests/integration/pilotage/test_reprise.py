@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import timedelta
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import Client
 
@@ -31,6 +32,8 @@ from aides.pilotage import (
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.etats.modele import TypePasse
+from cadence.persistance.modeles import Projet
+from cadence.pilotage.reveil import reveiller_les_projets
 
 DELAI_MAX = 60.0
 
@@ -115,3 +118,37 @@ async def test_redemarrage_pendant_une_passe(
     # La passe en cours au moment de l'arrêt a été menée à son terme sans nouveau lancement.
     assert Counter(banc.adaptateur.lancements())[en_cours[0]] == 1
     await _verifier_fin(banc, fabrique, projet_id, set(en_cours))
+
+
+async def test_au_demarrage_du_worker_un_projet_en_attente_repart_aussitot(
+    client: Client, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RQ-3 : la minuterie de cinq minutes posée avant l'arrêt du worker n'est plus attendue."""
+    sessions = [PLAN[0], SessionJouet("02", "Module", fichiers=("src/module/**",))]
+    projet_id, organisation = await creer_projet(fabrique, sessions)
+    banc = Banc(
+        client, fabrique, Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.DELAI})
+    )
+    reglages = replace(REGLAGES_TEMPS_REEL, intervalle_ordonnancement=timedelta(minutes=5))
+
+    def etats(session_01: str, session_02: str) -> Callable[[], Awaitable[bool]]:
+        async def condition() -> bool:
+            lus = await etats_sessions(fabrique, projet_id)
+            return (lus["01"], lus["02"]) == (session_01, session_02)
+
+        return condition
+
+    async with banc.worker():
+        # Un seul créneau, pris par la 01 : la 02 attend.
+        handle = await banc.demarrer(projet_id, organisation, reglages, parallelisme_max=1)
+        await _attendre(etats("EN_DEVELOPPEMENT", "PRETE"))
+        await asyncio.sleep(1)  # le tour se termine, sa minuterie est posée
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Projet).where(Projet.id == projet_id).values(parallelisme_max=2))
+
+    try:
+        async with banc.worker():
+            assert await reveiller_les_projets(client, fabrique) >= 1
+            await _attendre(etats("EN_DEVELOPPEMENT", "EN_DEVELOPPEMENT"), 20)
+    finally:
+        await handle.terminate("fin de l'essai")
