@@ -14,10 +14,24 @@ Champs vérifiés à la source le 2026-12-14 (ADR 0018) :
   `null`) et `supported_parameters` (contient `tools` si le modèle sait appeler des outils).
   Ses `pricing` sont en dollars par jeton : **jamais** repris comme tarif (la grille
   tarifaire en euros reste la seule source des coûts, `spec` § 3.9).
+
+Ajouts de la session 32, vérifiés à la source le 2026-12-27 (ADR 0028) :
+
+- Mistral : `deprecation` (date ou `null`) et `deprecation_replacement_model`. Le client
+  officiel lit cette date comme celle du retrait (« will be removed on »). Ensuite, « requests
+  go to its replacement model or are rejected » (« Model lifecycle policy ») : la date passée
+  vaut donc retrait, sinon un autre modèle répondrait sans l'accord du porteur. Aucun prix
+  dans la réponse.
+- OpenRouter : `total_count` et `links.next` disent si la liste est complète ;
+  `expiration_date` est la date après laquelle le modèle **peut** être retiré ; `pricing.prompt`
+  et `pricing.completion` en dollars par jeton, `-1` pour un routeur sans prix fixe. Un nom en
+  `~…-latest` ou `alias_target` renvoie à un autre modèle, un suffixe `:…` est une variante.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 URL_MISTRAL = "https://api.mistral.ai/v1/models"
@@ -25,8 +39,29 @@ URL_OPENROUTER = "https://openrouter.ai/api/v1/models"
 URLS: Mapping[str, str] = {"mistral": URL_MISTRAL, "openrouter": URL_OPENROUTER}
 
 
+SANS_CLE = frozenset({"openrouter"})
+"""Fournisseurs dont la liste se lit aussi sans clé."""
+
+
 class ListeInvalide(ValueError):
     """Réponse d'un fournisseur illisible ; le message dit pourquoi."""
+
+
+class ReponseRefusee(ListeInvalide):
+    """Le fournisseur a répondu autre chose que 200."""
+
+    def __init__(self, fournisseur: str, code: int) -> None:
+        super().__init__(f"{fournisseur} : réponse HTTP {code}")
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Prix:
+    """Prix publié par le fournisseur, en dollars par million de jetons. Affiché seulement :
+    la grille en euros reste la seule source des coûts."""
+
+    entree: Decimal
+    sortie: Decimal
 
 
 @dataclass(frozen=True)
@@ -38,6 +73,20 @@ class ModeleDecouvert:
     contexte_max: int | None
     appel_outils: bool
     deprecie: bool = False
+    nom: str | None = None
+    """Nom affiché par le fournisseur, s'il en donne un."""
+    retrait_le: date | None = None
+    """Date de retrait annoncée."""
+    retrait_ferme: bool = False
+    """Passé `retrait_le`, le modèle est tenu pour retiré même s'il figure encore à la liste."""
+    remplacant: str | None = None
+    prix: Prix | None = None
+    """`None` : inconnu, jamais 0."""
+    alias: tuple[str, ...] = ()
+    """Autres noms sous lesquels la même entrée est acceptée."""
+    proposable: bool = True
+    """Un nouveau modèle de ce genre mérite une annonce : il appelle des outils et n'est ni un
+    alias, ni un routeur, ni une variante."""
 
 
 def _elements(reponse: Any) -> Sequence[Any]:
@@ -52,6 +101,43 @@ def _entier(valeur: Any) -> int | None:
     if isinstance(valeur, int) and not isinstance(valeur, bool) and valeur > 0:
         return valeur
     return None
+
+
+def _texte(valeur: Any) -> str | None:
+    return valeur.strip()[:200] if isinstance(valeur, str) and valeur.strip() else None
+
+
+def _noms(valeur: Any, sauf: str) -> tuple[str, ...]:
+    liste = valeur if isinstance(valeur, list) else []
+    return tuple(sorted({n for n in liste if isinstance(n, str) and n and n != sauf}))
+
+
+def _date(valeur: Any) -> date | None:
+    """Date ISO, ou date et heure ; `None` si illisible."""
+    if not isinstance(valeur, str):
+        return None
+    try:
+        instant = datetime.fromisoformat(valeur)
+    except ValueError:
+        return None
+    return (instant.astimezone(UTC) if instant.tzinfo is not None else instant).date()
+
+
+def _par_million(valeur: Any) -> Decimal | None:
+    if isinstance(valeur, bool) or not isinstance(valeur, str | int | float):
+        return None
+    try:
+        prix = Decimal(str(valeur).strip())
+    except InvalidOperation:
+        return None
+    return prix * 1_000_000 if prix.is_finite() and prix >= 0 else None
+
+
+def _prix(valeurs: Any) -> Prix | None:
+    if not isinstance(valeurs, dict):
+        return None
+    entree, sortie = _par_million(valeurs.get("prompt")), _par_million(valeurs.get("completion"))
+    return Prix(entree, sortie) if entree is not None and sortie is not None else None
 
 
 def lire_mistral(reponse: Any) -> tuple[ModeleDecouvert, ...]:
@@ -72,15 +158,40 @@ def lire_mistral(reponse: Any) -> tuple[ModeleDecouvert, ...]:
                 contexte_max=_entier(element.get("max_context_length")),
                 appel_outils=bool(capacites.get("function_calling")),
                 deprecie=element.get("deprecation") is not None,
+                nom=_texte(element.get("name")),
+                retrait_le=_date(element.get("deprecation")),
+                retrait_ferme=True,
+                remplacant=_texte(element.get("deprecation_replacement_model")),
+                alias=_noms(element.get("aliases"), sauf=element["id"]),
+                proposable=bool(capacites.get("function_calling"))
+                and not element["id"].endswith("-latest"),
             )
         )
     return tuple(sorted(modeles, key=lambda m: m.modele))
 
 
+def _renvoi_ou_variante(element: Mapping[str, Any]) -> bool:
+    nom = element["id"]
+    return nom.startswith("~") or ":" in nom or element.get("alias_target") is not None
+
+
+def _sans_prix_fixe(element: Mapping[str, Any], prix: Prix | None) -> bool:
+    """Un routeur choisit lui-même le modèle, et publie un prix négatif : il contournerait les
+    exclusions du porteur."""
+    valeurs = element.get("pricing")
+    return prix is None and isinstance(valeurs, dict) and str(valeurs.get("prompt")) == "-1"
+
+
 def lire_openrouter(reponse: Any) -> tuple[ModeleDecouvert, ...]:
     """Modèles d'OpenRouter ; l'appel d'outils se lit dans `supported_parameters`."""
     modeles: list[ModeleDecouvert] = []
-    for element in _elements(reponse):
+    elements = _elements(reponse)
+    if isinstance(reponse, dict):
+        total, liens = reponse.get("total_count"), reponse.get("links")
+        suite = liens.get("next") if isinstance(liens, dict) else None
+        if suite or (_entier(total) or 0) > len(elements):
+            raise ListeInvalide(f"liste OpenRouter tronquée : {len(elements)} modèles sur {total}")
+    for element in elements:
         if not isinstance(element, dict) or not isinstance(element.get("id"), str):
             raise ListeInvalide("modèle OpenRouter sans identifiant")
         parametres = element.get("supported_parameters") or []
@@ -93,6 +204,12 @@ def lire_openrouter(reponse: Any) -> tuple[ModeleDecouvert, ...]:
                 contexte_max=_entier(element.get("context_length")),
                 appel_outils="tools" in parametres,
                 deprecie=element.get("expiration_date") is not None,
+                nom=_texte(element.get("name")),
+                retrait_le=_date(element.get("expiration_date")),
+                prix=(prix := _prix(element.get("pricing"))),
+                proposable="tools" in parametres
+                and not _renvoi_ou_variante(element)
+                and not _sans_prix_fixe(element, prix),
             )
         )
     return tuple(sorted(modeles, key=lambda m: m.modele))

@@ -1,12 +1,14 @@
 """Administration : catalogue des agents (exclusion) et comptes autorisés (liste blanche)."""
 
 import uuid
+from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep, auditer
+from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.schemas import (
     AgentLu,
     AgentModification,
@@ -14,8 +16,13 @@ from cadence.api.schemas import (
     UtilisateurLu,
     UtilisateurModification,
 )
-from cadence.persistance.modeles import Agent, Session, Utilisateur
+from cadence.catalogue.evaluation import evaluation_du_json
+from cadence.catalogue.usages import usages, utilisateurs
+from cadence.catalogue.veille import etat_du_json, trouver
+from cadence.domaine.selection import Role
+from cadence.persistance.modeles import Agent, ListeModeles, Session, Utilisateur
 from cadence.persistance.repositories import AgentRepository
+from cadence.pilotage.activites_selection import entree_catalogue
 
 routeur = APIRouter(tags=["administration"])
 
@@ -32,10 +39,41 @@ def _utilisateur_lu(u: Utilisateur) -> UtilisateurLu:
     )
 
 
+async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) -> list[AgentLu]:
+    """Agents publiés, avec leurs niveaux, les accès qui les servent et leur retrait annoncé."""
+    acces = await usages(bd, ctx.organisation_id)
+    listes = await bd.scalars(
+        select(ListeModeles).where(ListeModeles.organisation_id == ctx.organisation_id)
+    )
+    etats = {(li.fournisseur, li.type_acces): etat_du_json(li.modeles) for li in listes}
+    lus = []
+    for a in agents:
+        suivi = trouver(etats.get((a.fournisseur, a.type_acces), {}), a.modele)
+        entree = entree_catalogue(a)
+        servi = [
+            u.acces
+            for u in utilisateurs(acces, [a.modele])
+            if (u.fournisseur, u.type_acces) == (a.fournisseur, a.type_acces)
+        ]
+        lus.append(
+            AgentLu.model_validate(a).model_copy(
+                update={
+                    "niveau_developpement": entree.niveau(Role.DEVELOPPEMENT),
+                    "niveau_recette": entree.niveau(Role.RECETTE),
+                    "mesure": a.taux_validation is not None
+                    or bool(evaluation_du_json(a.niveau_par_role)),
+                    "acces": list(dict.fromkeys(servi)),
+                    "retrait_le": suivi.retrait_le if suivi is not None else None,
+                }
+            )
+        )
+    return lus
+
+
 @routeur.get("/agents", summary="Catalogue des agents (modèles) disponibles")
 async def lister_agents(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[AgentLu]:
     agents = await AgentRepository(bd, ctx.organisation_id).lister(inclure_exclus=True)
-    return [AgentLu.model_validate(a) for a in agents]
+    return await _agents_lus(bd, ctx, agents)
 
 
 @routeur.patch("/agents/{agent_id}", summary="Exclure ou réintégrer un agent")
@@ -71,7 +109,7 @@ async def modifier_agent(
         cible=str(agent_id),
         donnees={"modele": agent.modele, "exclu": corps.exclu},
     )
-    return AgentLu.model_validate(agent)
+    return (await _agents_lus(bd, ctx, [agent]))[0]
 
 
 @routeur.get("/utilisateurs", summary="Comptes autorisés")

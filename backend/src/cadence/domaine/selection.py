@@ -26,6 +26,7 @@ Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.bud
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -130,6 +131,11 @@ class ModeleCatalogue:
     evalue: bool = True
     """`False` : aucun résultat de session de référence ; son niveau 1 est un défaut, pas une
     mesure (l'escalade « aucun modèle » le dit)."""
+    retire_le: date | None = None
+    """Retiré par son fournisseur (session 32) : il ne répondrait plus, ou un autre modèle
+    répondrait à sa place. Ce n'est pas un choix du porteur (`exclu`)."""
+    sans_tarif: bool = False
+    """La passerelle sert ce modèle et sa grille n'en a pas le tarif : elle le refuse."""
     type_acces: TypeAcces | None = None
     """Type de l'accès qui sert cette entrée (table `agent`) ; à défaut, celui que consomme
     son adaptateur (`type_acces_de`). Avec le nom du modèle, il désigne un accès unique."""
@@ -258,6 +264,9 @@ class MotifEcart(StrEnum):
     """Pourquoi un modèle du catalogue n'est pas candidat."""
 
     EXCLU = "EXCLU"
+    RETIRE = "RETIRE"
+    """Retiré par son fournisseur (session 32)."""
+    SANS_TARIF = "SANS_TARIF"
     NON_IMPOSE = "NON_IMPOSE"
     ROLE = "ROLE"
     NIVEAU = "NIVEAU"
@@ -500,6 +509,22 @@ def choisir_modele(
                 )
             )
             continue
+        if modele.retire_le is not None:
+            ecartes.append(
+                ecart(
+                    MotifEcart.RETIRE,
+                    f"retiré par son fournisseur, constaté le {modele.retire_le:%d/%m/%Y}",
+                )
+            )
+            continue
+        if modele.sans_tarif:
+            ecartes.append(
+                ecart(
+                    MotifEcart.SANS_TARIF,
+                    "prix absent de la grille tarifaire : la passerelle ne peut pas le servir",
+                )
+            )
+            continue
         nom_acces = acces.nom if acces is not None else None
         if nom_acces is not None and quota_epuise(budget.enveloppes, nom_acces, nom):
             ecartes.append(
@@ -668,6 +693,15 @@ def _raison(
         morceaux.append(
             "aucun modèle distinct de ceux qui ont développé la session pour la recette (RG-02)"
         )
+    if MotifEcart.RETIRE in motifs:
+        retires = sorted({e.modele for e in ecartes if e.motif is MotifEcart.RETIRE})
+        morceaux.append(
+            f"{', '.join(f'« {m} »' for m in retires)} : retiré par son fournisseur"
+            if len(retires) == 1
+            else f"retirés par leur fournisseur : {', '.join(f'« {m} »' for m in retires)}"
+        )
+    if MotifEcart.SANS_TARIF in motifs:
+        morceaux.append("des modèles n'ont pas de prix dans la grille tarifaire (tarif à ajouter)")
     if MotifEcart.SANS_ACCES in motifs:
         morceaux.append("des modèles du catalogue ne sont rattachés à aucun accès déclaré")
     if MotifEcart.NON_IMPOSE in motifs:
@@ -856,6 +890,8 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
     if resultat.budget:
         remedes.append("Relever le budget ou attendre la reprise de l'accès épuisé")
     remedes.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
+    if any(e.motif is MotifEcart.RETIRE for e in resultat.ecartes):
+        remedes.append("Ajouter un autre modèle à un accès existant")
     if any(e.motif is MotifEcart.EXCLU for e in resultat.ecartes):
         remedes.append("Réintégrer un modèle exclu")
     if any(e.motif is MotifEcart.SANS_ACCES for e in resultat.ecartes):

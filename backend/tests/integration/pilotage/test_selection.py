@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
@@ -251,6 +251,27 @@ async def test_activite_choisir_modele_catalogue_et_budget(
     bascule = await activites.choisir_modele(demande(projet_id, organisation))
     assert bascule.modele == "modele-b"
     assert any(e.motif == "QUOTA_EPUISE" for e in bascule.ecartes)
+
+
+async def test_activite_ecarte_un_modele_retire_ou_sans_tarif_a_la_passerelle(
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Session 32 : `agent.retire_le`, et la grille quand la passerelle sert les clés d'API."""
+    projet_id, organisation, activites = await preparer(fabrique, plafond_a=None)
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Agent)
+            .where(Agent.organisation_id == organisation, Agent.modele == "modele-a")
+            .values(retire_le=datetime(2026, 12, 13, tzinfo=UTC))
+        )
+    choix = await activites.choisir_modele(demande(projet_id, organisation))
+    assert choix.modele == "modele-b"
+    assert any(e.modele == "modele-a" and e.motif == "RETIRE" for e in choix.ecartes)
+    # La grille d'essai n'a pas le prix des jetons : la passerelle refuserait le modèle.
+    par_passerelle = ActivitesSelection(fabrique, GRILLE, activites.budget, passerelle=True)
+    aucun = await par_passerelle.choisir_modele(demande(projet_id, organisation))
+    assert aucun.modele is None
+    assert any(e.modele == "modele-b" and e.motif == "SANS_TARIF" for e in aucun.ecartes)
 
 
 async def test_activite_choisir_modele_impose_et_budget_epuise(

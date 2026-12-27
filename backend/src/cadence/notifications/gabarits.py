@@ -90,6 +90,10 @@ def _corps(gabarit: str, **contexte: Any) -> str:
     return en_texte_brut(_ENVIRONNEMENT.get_template(gabarit).render(**contexte))
 
 
+MODELES_MAX = 20
+"""Au-delà, le récapitulatif compte les changements de modèles et renvoie à l'écran."""
+
+
 def _sujet(projet: str, prefixe: str, question: str, secrets: Sequence[str]) -> str:
     # Masquer avant de tronquer : une coupure ne doit jamais laisser un morceau de secret.
     question = en_texte_brut(" ".join(masquer(question, secrets).split()))
@@ -158,6 +162,20 @@ def rendre_attente(
     return masquer(sujet, secrets), masquer(corps, secrets)
 
 
+def rendre_modeles_menaces(
+    projet: str, lignes: Sequence[tuple[str, str]], lien: str, secrets: Sequence[str] = ()
+) -> tuple[str, str]:
+    """Des modèles utilisés vont disparaître (session 32) : (sujet, corps). `lignes` : le
+    changement, et les projets concernés."""
+    corps = _corps("modeles.txt.j2", lignes=list(lignes), lien=lien)
+    un_seul = len(lignes) == 1
+    quoi = (
+        "un modèle que vous utilisez" if un_seul else (f"{len(lignes)} modèles que vous utilisez")
+    )
+    sujet = f"[Cadence · {projet}] {quoi} {'va' if un_seul else 'vont'} disparaître"
+    return masquer(sujet, secrets), masquer(corps, secrets)
+
+
 def rendre_relance(
     fiche: FicheEscalade,
     rang: int,
@@ -187,10 +205,13 @@ def rendre_recapitulatif(
     lien_escalades: str,
     secrets: Sequence[str] = (),
     closes: Sequence[str] = (),
+    modeles: Sequence[str] = (),
+    lien_modeles: str = "",
 ) -> tuple[str, str]:
     """Récapitulatif quotidien des escalades non urgentes : (sujet, corps).
 
-    `closes` : questions devenues sans objet avant d'avoir été annoncées."""
+    `closes` : questions devenues sans objet avant d'avoir été annoncées. `modeles` :
+    changements chez les fournisseurs, une phrase chacun, les plus importants d'abord."""
     corps = _corps(
         "recapitulatif.txt.j2",
         projet=projet,
@@ -199,7 +220,17 @@ def rendre_recapitulatif(
         en_attente=list(en_attente),
         lien_escalades=lien_escalades,
         closes=list(closes),
+        modeles=list(modeles[:MODELES_MAX]),
+        autres_modeles=max(0, len(modeles) - MODELES_MAX),
+        lien_modeles=lien_modeles,
     )
+    if modeles and not nouvelles and not closes:
+        nombre = len(modeles)
+        sujet = (
+            f"[Cadence · {projet}] Récapitulatif du {jour} : "
+            f"{nombre} changement{'s' if nombre > 1 else ''} chez vos fournisseurs de modèles"
+        )
+        return masquer(sujet, secrets), masquer(corps, secrets)
     nombre = len(nouvelles) or len(closes)
     suite = "pour vous" if nouvelles else "sans objet"
     sujet = (

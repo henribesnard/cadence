@@ -1506,6 +1506,8 @@ class EntreeEssaiAcces:
     acces_id: uuid.UUID
     modeles_arretes: tuple[str, ...] = ()
     """Arrêtés par leur propre limite au moment de la demande : un autre est essayé (RQ-4)."""
+    modele: str | None = None
+    """Modèle précis à essayer, déclaré ou non (session 32) ; `None` : un modèle de l'accès."""
 
 
 @dataclass(frozen=True)
@@ -1523,6 +1525,47 @@ class ClotureEssai:
     cout_id: uuid.UUID
     evenement_id: uuid.UUID
     quota_evenement_id: uuid.UUID
+
+
+# --- Veille des modèles des fournisseurs (session 32) ---------------------------------------
+
+
+@dataclass(frozen=True)
+class EntreeVeille:
+    organisation_id: uuid.UUID | None = None
+    """`None` : toutes les organisations (vérification quotidienne)."""
+
+
+@dataclass(frozen=True)
+class SourceVeille:
+    """Une liste de modèles à lire : un fournisseur, par clé d'API ou par abonnement."""
+
+    organisation_id: uuid.UUID
+    fournisseur: str
+    type_acces: str
+
+
+@dataclass(frozen=True)
+class OrdreVeille:
+    source: SourceVeille
+    lecture_id: uuid.UUID
+    """Nom du conteneur qui interroge la CLI d'un abonnement (idempotence)."""
+    instant: datetime
+
+
+@dataclass(frozen=True)
+class BilanVeille:
+    etat: str
+    changements: int = 0
+    menace: bool = False
+    """Un modèle utilisé va disparaître, ou a disparu : à dire tout de suite."""
+
+
+@dataclass(frozen=True)
+class DemandeMenaces:
+    organisation_id: uuid.UUID
+    evenement_id: uuid.UUID
+    maintenant: datetime
 
 
 # --- Protection du dépôt et accès des GitHub Apps (recette sur le poste, RP-3 et RP-1) ------

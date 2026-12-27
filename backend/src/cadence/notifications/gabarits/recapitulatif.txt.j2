@@ -10,7 +10,13 @@ Toujours en attente de votre réponse
 {% endfor %}{% endif %}{% if closes %}
 Devenues sans objet avant votre réponse, vous n'avez rien à faire
 {% for q in closes %}  - {{ q }}
-{% endfor %}{% endif %}
+{% endfor %}{% endif %}{% if modeles %}
+Modèles de vos fournisseurs
+{% for m in modeles %}  - {{ m }}
+{% endfor %}{% if autres_modeles %}  - et {{ autres_modeles }} autre{{ "s" if autres_modeles > 1 }} changement{{ "s" if autres_modeles > 1 }}
+{% endif %}
+Aucun modèle n'est ajouté sans votre accord : {{ lien_modeles }}
+{% endif %}
 Toutes les questions ouvertes : {{ lien_escalades }}
 
 {% include "_pied.txt.j2" %}

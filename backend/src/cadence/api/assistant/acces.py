@@ -111,6 +111,7 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
                 Acces.type_acces == "cle_api",
                 Acces.verification.is_distinct_from("INVALIDE"),
                 Agent.exclu.is_(False),
+                Agent.retire_le.is_(None),
                 Agent.appel_outils.is_(True),
             )
         )

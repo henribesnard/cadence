@@ -1,0 +1,245 @@
+"""Modèles d'un accès : ce que l'écran propose, et ce que le porteur ajoute ou retire (S-32).
+
+La clé et les limites d'un accès ne sont jamais touchées ici. Un modèle ne s'ajoute que s'il est
+publié par le fournisseur, annoncé par la CLI officielle ou confirmé par un essai volontaire.
+"""
+
+import uuid
+from collections.abc import Collection, Sequence
+from datetime import UTC, datetime
+from decimal import Decimal
+from functools import lru_cache
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cadence.adaptateurs.interface import IssueEssai
+from cadence.api.contexte import Contexte
+from cadence.api.routes.systeme import grille_tarifaire
+from cadence.api.schemas import EssaiModeleLu, ModeleProposeLu, PrixLu
+from cadence.catalogue.commande import enregistrer
+from cadence.catalogue.construction import AccesDeclare, construire
+from cadence.catalogue.sources import ModeleDecouvert, Prix
+from cadence.catalogue.veille import ModeleSuivi, Nature, etat_du_json, trouver
+from cadence.domaine.budgets import cout_jetons
+from cadence.persistance.modeles import Acces, Agent, AnnonceModele, ListeModeles, Session
+from cadence.prompts.references import charger
+
+ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
+
+
+@lru_cache(maxsize=1)
+def nombre_de_references() -> int:
+    """Sessions de référence d'une évaluation : une passe chacune."""
+    return len(charger())
+
+
+def _conflit(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, message)
+
+
+async def liste_de(
+    bd: AsyncSession, organisation_id: uuid.UUID, fournisseur: str, type_acces: str
+) -> ListeModeles | None:
+    ligne: ListeModeles | None = await bd.scalar(
+        select(ListeModeles).where(
+            ListeModeles.organisation_id == organisation_id,
+            ListeModeles.fournisseur == fournisseur,
+            ListeModeles.type_acces == type_acces,
+        )
+    )
+    return ligne
+
+
+async def agents_de(
+    bd: AsyncSession, organisation_id: uuid.UUID, fournisseur: str, type_acces: str
+) -> dict[str, Agent]:
+    lignes = await bd.scalars(
+        select(Agent).where(
+            Agent.organisation_id == organisation_id,
+            Agent.fournisseur == fournisseur,
+            Agent.type_acces == type_acces,
+        )
+    )
+    return {a.modele: a for a in lignes}
+
+
+def prix_lu(prix: Prix | None) -> PrixLu | None:
+    return PrixLu(entree=prix.entree, sortie=prix.sortie) if prix is not None else None
+
+
+def essai_lu(liste: ListeModeles | None, modele: str) -> EssaiModeleLu | None:
+    brut = liste.essais.get(modele) if liste is not None else None
+    return EssaiModeleLu.model_validate(brut) if brut else None
+
+
+def _repond(liste: ListeModeles | None, modele: str) -> bool:
+    essai = essai_lu(liste, modele)
+    return essai is not None and essai.resultat == IssueEssai.VALIDE.value
+
+
+def tarif_connu(ctx: Contexte, modele: str) -> bool:
+    tarif = grille_tarifaire(ctx.configuration.grille_tarifaire).modeles.get(modele)
+    return tarif is not None and cout_jetons(tarif, 0, 0) is not None
+
+
+def cout_evaluation(ctx: Contexte, modele: str) -> Decimal | None:
+    """`None` : inconnu, jamais 0."""
+    grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
+    par_passe = grille.defaut_du_modele(modele)
+    return par_passe * nombre_de_references() if par_passe is not None else None
+
+
+async def modeles_proposes(
+    bd: AsyncSession, ctx: Contexte, acces: Acces, liste: ListeModeles | None
+) -> list[ModeleProposeLu]:
+    """Modèles déclarés d'abord, puis ceux que l'accès pourrait servir."""
+    agents = await agents_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+    etat = etat_du_json(liste.modeles) if liste is not None else {}
+    declares = set(acces.modeles)
+    essayes = set(liste.essais) if liste is not None else set()
+    abonnement = acces.type_acces == "abonnement"
+    noms = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
+    proposes = []
+    for nom in sorted(noms, key=lambda n: (n not in declares, n)):
+        m = trouver(etat, nom)
+        agent = agents.get(nom)
+        proposes.append(
+            ModeleProposeLu(
+                modele=nom,
+                nom=m.nom if m else None,
+                contexte_max=(m.contexte_max if m else None)
+                or (agent.contexte_max if agent else None),
+                prix=prix_lu(m.prix) if m and not abonnement else None,
+                obsolete=m.obsolete if m else False,
+                retrait_le=m.retrait_le if m else None,
+                remplacant=m.remplacant if m else None,
+                retire=_retire(m, agent),
+                annonce=m is not None and m.present,
+                declare=nom in declares,
+                exclu=agent is not None and agent.exclu,
+                tarif_connu=None if abonnement else tarif_connu(ctx, nom),
+                essai=essai_lu(liste, nom),
+                cout_evaluation_eur=None if abonnement else cout_evaluation(ctx, nom),
+            )
+        )
+    return proposes
+
+
+def _retire(m: ModeleSuivi | None, agent: Agent | None) -> bool:
+    return (m is not None and m.retire_le is not None) or (
+        agent is not None and agent.retire_le is not None
+    )
+
+
+def _verifier_ajout(
+    acces: Acces, modele: str, liste: ListeModeles | None, agent: Agent | None
+) -> ModeleSuivi | None:
+    """L'entrée du fournisseur pour ce modèle, ou 409 en disant pourquoi il ne s'ajoute pas."""
+    if agent is not None and agent.exclu:
+        raise _conflit(f"Le modèle « {modele} » est exclu : réintégrez-le avant de l'ajouter.")
+    m = trouver(etat_du_json(liste.modeles), modele) if liste is not None else None
+    abonnement = acces.type_acces == "abonnement"
+    if abonnement and _repond(liste, modele):
+        return m
+    if _retire(m, agent) and not abonnement:
+        raise _conflit(f"Le modèle « {modele} » a été retiré par son fournisseur.")
+    if m is None or not m.present:
+        raise _conflit(
+            f"La CLI officielle n'annonce pas « {modele} » : testez-le d'abord dans cet accès."
+            if abonnement
+            else f"« {modele} » n'est pas dans la dernière liste lue chez ce fournisseur : "
+            "vérifiez les modèles, puis réessayez."
+        )
+    if not m.appel_outils:
+        raise _conflit(
+            f"Le modèle « {modele} » n'appelle pas d'outils : un agent ne peut pas l'utiliser."
+        )
+    return m
+
+
+async def _verifier_retrait(
+    bd: AsyncSession, acces: Acces, retires: Collection[str], agents: Sequence[Agent]
+) -> None:
+    if limites := {q.get("modele") for q in acces.quotas} & set(retires):
+        raise _conflit(
+            f"Une limite de cet accès porte sur « {min(limites)} » : retirez-la d'abord."
+        )
+    if not agents:
+        return
+    impose = (
+        await bd.execute(
+            select(Session.numero, Agent.modele)
+            .join(Agent, Agent.id == Session.modele_impose)
+            .where(
+                Session.organisation_id == acces.organisation_id,
+                Session.projet_id == acces.projet_id,
+                Session.modele_impose.in_([a.id for a in agents]),
+                Session.etat.not_in(ETATS_FINAUX),
+            )
+            .order_by(Session.numero)
+            .limit(1)
+        )
+    ).first()
+    if impose is not None:
+        raise _conflit(
+            f"Le modèle « {impose[1]} » est imposé à la session {impose[0]} : "
+            "rétablissez d'abord le choix automatique."
+        )
+
+
+async def changer_modeles(
+    bd: AsyncSession,
+    ctx: Contexte,
+    acces: Acces,
+    ajoutes: Collection[str],
+    retires: Collection[str],
+) -> None:
+    """Change la liste des modèles d'un accès, déjà verrouillé par l'appelant.
+
+    Un modèle ajouté entre au catalogue au niveau 1 (aucun niveau mesuré) ; un modèle retiré y
+    reste, avec son historique, mais aucun accès ne le sert plus."""
+    if commun := set(ajoutes) & set(retires):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"« {min(commun)} » est à la fois ajouté et retiré.",
+        )
+    org = ctx.organisation_id
+    nouveaux = sorted(set(ajoutes) - set(acces.modeles))
+    agents = await agents_de(bd, org, acces.fournisseur, acces.type_acces)
+    liste = await liste_de(bd, org, acces.fournisseur, acces.type_acces)
+    await _verifier_retrait(bd, acces, retires, [agents[m] for m in retires if m in agents])
+    decouverts = []
+    for modele in nouveaux:
+        m = _verifier_ajout(acces, modele, liste, agents.get(modele))
+        if m is not None:
+            decouverts.append(
+                ModeleDecouvert(
+                    acces.fournisseur, modele, m.contexte_max, m.appel_outils, m.obsolete
+                )
+            )
+    modeles = sorted((set(acces.modeles) | set(nouveaux)) - set(retires))
+    if not modeles:
+        raise _conflit("Un accès garde au moins un modèle. Pour ne plus s'en servir, excluez-le.")
+    acces.modeles = modeles
+    if nouveaux:
+        plan = construire(
+            [AccesDeclare(acces.nom, acces.fournisseur, acces.type_acces, tuple(nouveaux))],
+            {acces.fournisseur: decouverts},
+        )
+        await enregistrer(bd, org, plan)
+        # L'annonce a servi : ni l'écran ni le récapitulatif ne la répètent.
+        await bd.execute(
+            update(AnnonceModele)
+            .where(
+                AnnonceModele.organisation_id == org,
+                AnnonceModele.fournisseur == acces.fournisseur,
+                AnnonceModele.type_acces == acces.type_acces,
+                AnnonceModele.modele.in_(nouveaux),
+                AnnonceModele.nature == Nature.NOUVEAU.value,
+                AnnonceModele.masquee_le.is_(None),
+            )
+            .values(masquee_le=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )

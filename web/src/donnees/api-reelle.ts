@@ -28,6 +28,7 @@ import {
   versLivraisonProjet,
   versMontant,
   versNotificationsProjet,
+  versModelesDeLAcces,
   versNotifications,
   versPasse,
   versPlan,
@@ -35,6 +36,7 @@ import {
   versProjetResume,
   versSession,
   versSpecification,
+  versVeille,
 } from "./conversion";
 import {
   lireFlux,
@@ -70,6 +72,8 @@ import type {
   FiltresJournal,
   Jalon,
   JalonLeve,
+  ModelesDeLAcces,
+  VeilleModeles,
   ChoixLivraison,
   LivraisonProjet,
   ResultatEssai,
@@ -495,11 +499,62 @@ async function reglerLimites(
     await lire(
       client.PATCH("/projets/{projet_id}/acces/{acces_id}", {
         ...cheminAcces(projetId, accesId),
-        body: {
+        body: corpsPartiel({
           plafond_mensuel_eur: versMontant(reglages.plafond_mensuel_eur),
           arret_pct: String(reglages.arret_pct),
           quotas: reglages.limites.map(depuisLimite),
-        },
+        }),
+      }),
+    ),
+  );
+}
+
+/** L'API ne change que les champs envoyés ; le type généré les dit tous obligatoires. */
+function corpsPartiel(corps: Partial<Schemas["AccesModification"]>) {
+  return corps as Schemas["AccesModification"];
+}
+
+async function changerModeles(
+  projetId: string,
+  accesId: string,
+  { ajoutes, retires }: { ajoutes: string[]; retires: string[] },
+): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.PATCH("/projets/{projet_id}/acces/{acces_id}", {
+        ...cheminAcces(projetId, accesId),
+        body: corpsPartiel({ modeles_ajoutes: ajoutes, modeles_retires: retires }),
+      }),
+    ),
+  );
+}
+
+async function lireVeille(): Promise<VeilleModeles> {
+  return versVeille(await lire(client.GET("/modeles/veille")));
+}
+
+async function verifierModeles(): Promise<VeilleModeles> {
+  return versVeille(await lire(client.POST("/modeles/veille/verification")));
+}
+
+async function lireModelesAcces(projetId: string, accesId: string): Promise<ModelesDeLAcces> {
+  return versModelesDeLAcces(
+    await lire(
+      client.GET("/projets/{projet_id}/acces/{acces_id}/modeles", cheminAcces(projetId, accesId)),
+    ),
+  );
+}
+
+async function essayerModele(
+  projetId: string,
+  accesId: string,
+  modele: string,
+): Promise<EssaiAcces> {
+  return versEssai(
+    await lire(
+      client.POST("/projets/{projet_id}/acces/{acces_id}/essai", {
+        ...cheminAcces(projetId, accesId),
+        body: { modele },
       }),
     ),
   );
@@ -517,10 +572,15 @@ async function essayerAcces(projetId: string, accesId: string): Promise<EssaiAcc
   );
 }
 
-async function lireEssai(projetId: string, accesId: string): Promise<EssaiAcces> {
+async function lireEssai(projetId: string, accesId: string, modele?: string): Promise<EssaiAcces> {
   return versEssai(
     await lire(
-      client.GET("/projets/{projet_id}/acces/{acces_id}/essai", cheminAcces(projetId, accesId)),
+      client.GET("/projets/{projet_id}/acces/{acces_id}/essai", {
+        params: {
+          ...cheminAcces(projetId, accesId).params,
+          ...(modele === undefined ? {} : { query: { modele } }),
+        },
+      }),
     ),
   );
 }
@@ -678,6 +738,17 @@ export const apiReelle: SourceDonnees = {
   revoquerCle,
   reglerLimites,
   essayerAcces,
+  essayerModele,
+  lireVeille,
+  verifierModeles,
+  lireModelesAcces,
+  changerModeles,
+  masquerAnnonce: (annonceId: string) =>
+    executer(
+      client.POST("/modeles/annonces/{annonce_id}/masquage", {
+        params: { path: { annonce_id: annonceId } },
+      }),
+    ),
   lireEssai,
   exclureModele,
   imposerModele,

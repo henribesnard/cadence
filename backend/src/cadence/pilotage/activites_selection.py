@@ -15,7 +15,7 @@ dite par `ChoixModele.attente` (`attente_acces`).
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -32,6 +32,7 @@ from cadence.domaine.budgets import (
     GrilleTarifaire,
     TypeAcces,
     blocage,
+    cout_jetons,
     enveloppes,
     enveloppes_bloquantes,
     premier_libere,
@@ -80,7 +81,8 @@ def niveaux_du_json(valeurs: dict[str, Any]) -> dict[Role, int]:
     return niveaux
 
 
-def entree_catalogue(agent: Agent) -> ModeleCatalogue:
+def entree_catalogue(agent: Agent, tarifes: Collection[str] | None = None) -> ModeleCatalogue:
+    """`tarifes` : modèles que la passerelle sait facturer, ou `None` sans passerelle."""
     return ModeleCatalogue(
         nom=agent.modele,
         adaptateur=agent.adaptateur,
@@ -94,6 +96,10 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
         contexte_max=agent.contexte_max,
         appel_outils=agent.appel_outils,
         exclu=agent.exclu,
+        retire_le=agent.retire_le.date() if agent.retire_le is not None else None,
+        sans_tarif=(
+            tarifes is not None and agent.type_acces == "cle_api" and agent.modele not in tarifes
+        ),
         evalue=bool(evaluation_du_json(agent.niveau_par_role)),
         type_acces=TypeAcces(agent.type_acces),
     )
@@ -161,9 +167,15 @@ class ActivitesSelection:
         fabrique: async_sessionmaker[AsyncSession],
         grille: GrilleTarifaire,
         budget: ActivitesBudget,
+        passerelle: bool = False,
     ) -> None:
         self.fabrique = fabrique
         self.grille = grille
+        self.tarifes: Collection[str] | None = (
+            frozenset(m for m, t in grille.modeles.items() if cout_jetons(t, 0, 0) is not None)
+            if passerelle
+            else None
+        )
         self.budget = budget
         budget.selection = self
 
@@ -206,7 +218,7 @@ class ActivitesSelection:
                 .where(Agent.organisation_id == org, Agent.adaptateur != ADAPTATEUR_SIMULE)
                 .order_by(Agent.modele)
             )
-            catalogue = tuple(entree_catalogue(a) for a in agents)
+            catalogue = tuple(entree_catalogue(a, self.tarifes) for a in agents)
             return catalogue, complexite, impose, niveau_projet
 
     @activity.defn(name="choisir_modele")

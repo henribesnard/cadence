@@ -332,6 +332,8 @@ class RecapitulatifWorkflow(Detachable):
         self._sequence = 0
         self._heure = entree.reglages.heure_recapitulatif
         self._heure_changee = False
+        self._modeles = False
+        """Des changements de modèles attendent le prochain envoi (session 32)."""
         self._envoi: tuple[uuid.UUID, tuple[uuid.UUID, ...]] | None = None
         """Envoi commencé : (événement, escalades). Repris tel quel s'il est interrompu."""
         self._arret = False
@@ -346,6 +348,12 @@ class RecapitulatifWorkflow(Detachable):
     def a_recapituler(self, escalade_id: uuid.UUID) -> None:
         if escalade_id not in self._nouvelles:
             self._nouvelles.append(escalade_id)
+
+    @workflow.signal(name="modeles_a_annoncer")
+    def modeles_a_annoncer(self) -> None:
+        """Changements chez un fournisseur de modèles (session 32). Sans ce signal, la boucle
+        fait exactement ce qu'elle faisait : aucune histoire existante ne change."""
+        self._modeles = True
 
     @workflow.signal(name="arreter")
     def arreter(self) -> None:
@@ -406,7 +414,7 @@ class RecapitulatifWorkflow(Detachable):
                 )
             if self._heure_changee or self._arret:
                 continue
-            if not self._nouvelles:
+            if not self._nouvelles and not self._modeles:
                 continue
             await self._envoyer(entree)
 
@@ -451,6 +459,7 @@ class RecapitulatifWorkflow(Detachable):
 
     def _retirer(self, lot: tuple[uuid.UUID, ...]) -> None:
         self._envoi = None
+        self._modeles = False
         self._nouvelles = [e for e in self._nouvelles if e not in lot]
 
 

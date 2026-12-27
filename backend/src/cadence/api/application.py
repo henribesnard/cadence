@@ -51,6 +51,7 @@ from cadence.api.routes import (
     reglages,
     sessions,
     systeme,
+    veille,
 )
 from cadence.api.validation import erreurs_publiees
 from cadence.config import (
@@ -227,6 +228,7 @@ def creer_application(
         assistant,
         journal,
         administration,
+        veille,
     ):
         application.include_router(
             module.routeur,

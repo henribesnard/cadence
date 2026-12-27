@@ -141,6 +141,44 @@
         "title": "AccesCreation",
         "type": "object"
       },
+      "AccesDeSource": {
+        "properties": {
+          "acces": {
+            "title": "Acces",
+            "type": "string"
+          },
+          "acces_id": {
+            "format": "uuid",
+            "title": "Acces Id",
+            "type": "string"
+          },
+          "modeles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "projet": {
+            "title": "Projet",
+            "type": "string"
+          },
+          "projet_id": {
+            "format": "uuid",
+            "title": "Projet Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projet_id",
+          "projet",
+          "acces_id",
+          "acces",
+          "modeles"
+        ],
+        "title": "AccesDeSource",
+        "type": "object"
+      },
       "AccesEnregistre": {
         "properties": {
           "arret_pct": {
@@ -363,7 +401,7 @@
         "type": "object"
       },
       "AccesModification": {
-        "description": "Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.",
+        "description": "Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.\nLes modèles s'ajoutent et se retirent sans ressaisir la clé (session 32).",
         "properties": {
           "arret_pct": {
             "anyOf": [
@@ -378,6 +416,27 @@
             ],
             "default": "100",
             "title": "Arret Pct"
+          },
+          "modeles_ajoutes": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Za-z0-9~][A-Za-z0-9._:/@+\\[\\]~-]{0,199}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modeles Ajoutes",
+            "type": "array"
+          },
+          "modeles_retires": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modeles Retires",
+            "type": "array"
           },
           "plafond_mensuel_eur": {
             "anyOf": [
@@ -495,6 +554,15 @@
       },
       "AgentLu": {
         "properties": {
+          "acces": {
+            "default": [],
+            "description": "Accès de projets non archivés qui le servent.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Acces",
+            "type": "array"
+          },
           "adaptateur": {
             "title": "Adaptateur",
             "type": "string"
@@ -512,9 +580,51 @@
             "title": "Id",
             "type": "string"
           },
+          "mesure": {
+            "default": false,
+            "description": "Ses niveaux viennent d'une évaluation ou de passes réelles.",
+            "title": "Mesure",
+            "type": "boolean"
+          },
           "modele": {
             "title": "Modele",
             "type": "string"
+          },
+          "niveau_developpement": {
+            "default": 1,
+            "description": "Complexité maximale qu'il se voit confier (1 à 3).",
+            "title": "Niveau Developpement",
+            "type": "integer"
+          },
+          "niveau_recette": {
+            "default": 1,
+            "title": "Niveau Recette",
+            "type": "integer"
+          },
+          "retire_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retire Le"
+          },
+          "retrait_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Retrait annoncé par le fournisseur.",
+            "title": "Retrait Le"
           },
           "taux_validation": {
             "anyOf": [
@@ -555,6 +665,133 @@
           "exclu"
         ],
         "title": "AgentModification",
+        "type": "object"
+      },
+      "AnnonceModeleLue": {
+        "properties": {
+          "ajoutable": {
+            "title": "Ajoutable",
+            "type": "boolean"
+          },
+          "constatee_le": {
+            "format": "date-time",
+            "title": "Constatee Le",
+            "type": "string"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "NOUVEAU",
+              "OBSOLETE",
+              "RETIRE",
+              "PLUS_ANNONCE",
+              "PRIX"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom"
+          },
+          "prix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrixLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : inconnu, jamais 0."
+          },
+          "prix_avant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrixLu"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projets": {
+            "description": "Projets qui utilisent ce modèle.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Projets",
+            "type": "array"
+          },
+          "remplacant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remplacant"
+          },
+          "retrait_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrait Le"
+          },
+          "revenu": {
+            "description": "De nouveau proposé après un retrait.",
+            "title": "Revenu",
+            "type": "boolean"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nature",
+          "modele",
+          "nom",
+          "fournisseur",
+          "type_acces",
+          "constatee_le",
+          "retrait_le",
+          "remplacant",
+          "revenu",
+          "prix",
+          "prix_avant",
+          "projets",
+          "ajoutable"
+        ],
+        "title": "AnnonceModeleLue",
         "type": "object"
       },
       "ArretLu": {
@@ -1820,6 +2057,25 @@
         "title": "EssaiAccesLu",
         "type": "object"
       },
+      "EssaiDemande": {
+        "properties": {
+          "modele": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9~][A-Za-z0-9._:/@+\\[\\]~-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modèle précis à essayer, déclaré ou non ; `null` : un modèle de l'accès.",
+            "title": "Modele"
+          }
+        },
+        "title": "EssaiDemande",
+        "type": "object"
+      },
       "EssaiEntree": {
         "properties": {
           "resultat": {
@@ -1836,6 +2092,37 @@
           "resultat"
         ],
         "title": "EssaiEntree",
+        "type": "object"
+      },
+      "EssaiModeleLu": {
+        "properties": {
+          "le": {
+            "format": "date-time",
+            "title": "Le",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resultat": {
+            "enum": [
+              "VALIDE",
+              "INVALIDE",
+              "NON_TESTABLE",
+              "INJOIGNABLE",
+              "QUOTA_EPUISE"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resultat",
+          "message",
+          "le"
+        ],
+        "title": "EssaiModeleLu",
         "type": "object"
       },
       "EtalonSaisi": {
@@ -3038,6 +3325,216 @@
         "title": "ModeleImpose",
         "type": "object"
       },
+      "ModeleProposeLu": {
+        "properties": {
+          "annonce": {
+            "description": "Présent dans la dernière liste lue.",
+            "title": "Annonce",
+            "type": "boolean"
+          },
+          "contexte_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contexte Max"
+          },
+          "cout_evaluation_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Coût estimé de son évaluation ; `null` : inconnu, ou pris sur le forfait.",
+            "title": "Cout Evaluation Eur"
+          },
+          "declare": {
+            "description": "Déjà servi par cet accès.",
+            "title": "Declare",
+            "type": "boolean"
+          },
+          "essai": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EssaiModeleLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernier essai volontaire de ce modèle."
+          },
+          "exclu": {
+            "description": "Écarté par le porteur.",
+            "title": "Exclu",
+            "type": "boolean"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nom affiché par le fournisseur, s'il en donne un.",
+            "title": "Nom"
+          },
+          "obsolete": {
+            "title": "Obsolete",
+            "type": "boolean"
+          },
+          "prix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrixLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : inconnu, jamais 0."
+          },
+          "remplacant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remplacant"
+          },
+          "retire": {
+            "description": "Retiré par le fournisseur : Cadence ne le choisit plus.",
+            "title": "Retire",
+            "type": "boolean"
+          },
+          "retrait_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrait Le"
+          },
+          "tarif_connu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clé d'API : la grille tarifaire de Cadence a son prix. `null` : abonnement.",
+            "title": "Tarif Connu"
+          }
+        },
+        "required": [
+          "modele",
+          "nom",
+          "contexte_max",
+          "prix",
+          "obsolete",
+          "retrait_le",
+          "remplacant",
+          "retire",
+          "annonce",
+          "declare",
+          "exclu",
+          "tarif_connu",
+          "essai",
+          "cout_evaluation_eur"
+        ],
+        "title": "ModeleProposeLu",
+        "type": "object"
+      },
+      "ModelesDeLAcces": {
+        "properties": {
+          "etat": {
+            "enum": [
+              "JAMAIS_LUE",
+              "LUE",
+              "INCOMPLETE",
+              "SANS_CLE",
+              "CLE_REFUSEE",
+              "INJOIGNABLE",
+              "ILLISIBLE",
+              "NON_PRISE_EN_CHARGE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "lue_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lue Le"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "modeles": {
+            "items": {
+              "$ref": "#/components/schemas/ModeleProposeLu"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "passerelle": {
+            "description": "Les clés d'API passent par la passerelle : un modèle ajouté y est servi après sa mise à jour.",
+            "title": "Passerelle",
+            "type": "boolean"
+          },
+          "sessions_reference": {
+            "description": "Sessions de référence d'une évaluation.",
+            "title": "Sessions Reference",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "etat",
+          "message",
+          "lue_le",
+          "sessions_reference",
+          "passerelle",
+          "modeles"
+        ],
+        "title": "ModelesDeLAcces",
+        "type": "object"
+      },
       "Moi": {
         "properties": {
           "categories": {
@@ -4108,6 +4605,25 @@
           "des_criteres"
         ],
         "title": "PointGuideLu",
+        "type": "object"
+      },
+      "PrixLu": {
+        "description": "Prix publié par le fournisseur, en dollars par million de jetons.",
+        "properties": {
+          "entree": {
+            "title": "Entree",
+            "type": "string"
+          },
+          "sortie": {
+            "title": "Sortie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entree",
+          "sortie"
+        ],
+        "title": "PrixLu",
         "type": "object"
       },
       "ProjetCreation": {
@@ -6030,6 +6546,85 @@
         "title": "SessionLue",
         "type": "object"
       },
+      "SourceModelesLue": {
+        "properties": {
+          "acces": {
+            "items": {
+              "$ref": "#/components/schemas/AccesDeSource"
+            },
+            "title": "Acces",
+            "type": "array"
+          },
+          "etat": {
+            "enum": [
+              "JAMAIS_LUE",
+              "LUE",
+              "INCOMPLETE",
+              "SANS_CLE",
+              "CLE_REFUSEE",
+              "INJOIGNABLE",
+              "ILLISIBLE",
+              "NON_PRISE_EN_CHARGE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "lue_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lue Le"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          },
+          "verifiee_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifiee Le"
+          }
+        },
+        "required": [
+          "fournisseur",
+          "type_acces",
+          "etat",
+          "message",
+          "verifiee_le",
+          "lue_le",
+          "acces"
+        ],
+        "title": "SourceModelesLue",
+        "type": "object"
+      },
       "SpecificationDeclaration": {
         "properties": {
           "chemin": {
@@ -6451,6 +7046,43 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VeilleLue": {
+        "properties": {
+          "annonces": {
+            "items": {
+              "$ref": "#/components/schemas/AnnonceModeleLue"
+            },
+            "title": "Annonces",
+            "type": "array"
+          },
+          "etat": {
+            "description": "Où en est la vérification demandée par le porteur.",
+            "enum": [
+              "AUCUN",
+              "EN_COURS",
+              "TERMINE",
+              "SANS_REPONSE",
+              "MOTEUR_INJOIGNABLE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceModelesLue"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "etat",
+          "sources",
+          "annonces"
+        ],
+        "title": "VeilleLue",
         "type": "object"
       },
       "VerdictLu": {
@@ -7176,6 +7808,84 @@
         ]
       }
     },
+    "/modeles/annonces/{annonce_id}/masquage": {
+      "post": {
+        "operationId": "masquer_annonce_modeles_annonces__annonce_id__masquage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annonce_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annonce Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ne plus afficher une annonce de modèle",
+        "tags": [
+          "modèles"
+        ]
+      }
+    },
+    "/modeles/veille": {
+      "get": {
+        "operationId": "lire_veille_modeles_veille_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeilleLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Changements chez les fournisseurs de modèles",
+        "tags": [
+          "modèles"
+        ]
+      }
+    },
+    "/modeles/veille/verification": {
+      "post": {
+        "operationId": "verifier_maintenant_modeles_veille_verification_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeilleLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Vérifier maintenant les modèles des fournisseurs (sans appel facturé)",
+        "tags": [
+          "modèles"
+        ]
+      }
+    },
     "/moi/notifications": {
       "get": {
         "operationId": "lire_notifications_moi_notifications_get",
@@ -7544,7 +8254,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Limites et seuil d'arrêt d'un accès",
+        "summary": "Limites, seuil d'arrêt et modèles d'un accès",
         "tags": [
           "projets"
         ]
@@ -7720,6 +8430,7 @@
     },
     "/projets/{projet_id}/acces/{acces_id}/essai": {
       "get": {
+        "description": "Avec `modele` : ce que ce modèle a répondu, et non l'état de l'accès (session 32).",
         "operationId": "lire_essai_projets__projet_id__acces__acces_id__essai_get",
         "parameters": [
           {
@@ -7740,6 +8451,23 @@
               "format": "uuid",
               "title": "Acces Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "modele",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9~][A-Za-z0-9._:/@+\\[\\]~-]{0,199}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modele"
             }
           }
         ],
@@ -7795,6 +8523,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EssaiDemande"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Corps"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -7820,6 +8565,59 @@
         "summary": "Tester un abonnement par un appel minimal de sa CLI officielle",
         "tags": [
           "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}/modeles": {
+      "get": {
+        "operationId": "lister_modeles_de_l_acces_projets__projet_id__acces__acces_id__modeles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelesDeLAcces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modèles d'un accès : déclarés, et disponibles chez son fournisseur",
+        "tags": [
+          "modèles"
         ]
       }
     },

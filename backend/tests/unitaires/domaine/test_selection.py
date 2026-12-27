@@ -237,6 +237,41 @@ def test_un_modele_exclu_n_est_jamais_choisi() -> None:
     assert ecart(choisir(dev(1), catalogue), "moyen") is MotifEcart.EXCLU
 
 
+def test_un_modele_retire_n_est_jamais_choisi_et_le_dit() -> None:
+    """Session 32 : retiré par son fournisseur, même imposé ; l'escalade l'explique."""
+    retire = modele("moyen", niveau=2, retire_le=date(2026, 12, 10))
+    choix = choisir(dev(1), (retire, *CATALOGUE[::2]))
+    assert isinstance(choix, Choix) and choix.retenu.modele != "moyen"
+    assert ecart(choix, "moyen") is MotifEcart.RETIRE
+    for demande in (dev(1), dev(1, impose="moyen")):
+        aucun = choisir(demande, (retire,))
+        assert isinstance(aucun, AucunCandidat)
+        assert "« moyen » : retiré par son fournisseur" in aucun.raison
+        texte = texte_aucun_candidat(aucun, "03")
+        assert "retiré par son fournisseur, constaté le 10/12/2026" in texte.contexte
+        assert "Ajouter un autre modèle à un accès existant, puis reprendre" in texte.options
+    # L'exclusion du porteur prime : elle reste même si le modèle est retiré.
+    les_deux = modele("moyen", exclu=True, retire_le=date(2026, 12, 10))
+    assert ecart(choisir(dev(1), (les_deux,)), "moyen") is MotifEcart.EXCLU
+
+
+def test_sans_tarif_la_passerelle_ne_peut_pas_servir_le_modele() -> None:
+    aucun = choisir(dev(1), (modele("nouveau", niveau=None, sans_tarif=True),))
+    assert isinstance(aucun, AucunCandidat)
+    assert ecart(aucun, "nouveau") is MotifEcart.SANS_TARIF
+    assert "tarif" in aucun.raison
+
+
+def test_modele_ajoute_au_niveau_1_seulement_la_complexite_1() -> None:
+    nouveau = modele("nouveau", niveau=None)
+    seul = choisir(dev(1), (nouveau,))
+    assert isinstance(seul, Choix) and seul.retenu.modele == "nouveau"
+    for complexite in (2, 3):
+        assert ecart(choisir(dev(complexite), (nouveau, *CATALOGUE)), "nouveau") is (
+            MotifEcart.NIVEAU
+        )
+
+
 def test_le_modele_impose_est_retenu_meme_sous_la_complexite() -> None:
     choix = choisir(dev(3, impose="moyen"))
     assert isinstance(choix, Choix)

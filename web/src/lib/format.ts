@@ -18,6 +18,11 @@ const eurosRonds = new Intl.NumberFormat("fr-FR", {
   currency: "EUR",
   maximumFractionDigits: 0,
 });
+/** Prix en dollars par million de jetons : quatre décimales au besoin, jamais arrondi à zéro. */
+const dollars = new Intl.NumberFormat("fr-FR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
 const entiers = new Intl.NumberFormat("fr-FR");
 const pourcents = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const dateExacte = new Intl.DateTimeFormat("fr-FR", {
@@ -41,6 +46,12 @@ const jourCourt = new Intl.DateTimeFormat("fr-FR", {
   day: "numeric",
   month: "short",
 });
+const jourComplet = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: FUSEAU,
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 const relatif = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
 
 /** Remplace les espaces insécables Intl par des espaces fines insécables cohérentes. */
@@ -50,6 +61,10 @@ const normaliser = (s: string) => s.replace(ESPACE_INSECABLE, ESPACE_FINE_INSECA
 
 export function formaterEuros(montant: number, options?: { arrondi?: boolean }): string {
   return normaliser((options?.arrondi ? eurosRonds : euros).format(montant));
+}
+
+export function formaterDollars(montant: number): string {
+  return normaliser(`${dollars.format(montant)} $`);
 }
 
 export function formaterNombre(n: number): string {
@@ -171,6 +186,11 @@ export function formaterDateExacte(iso: string): string {
 
 export function formaterDateCourte(iso: string): string {
   return dateCourte.format(new Date(iso));
+}
+
+/** Jour avec son année (« 31 janvier 2027 ») : une échéance peut être lointaine. */
+export function formaterJourComplet(iso: string): string {
+  return jourComplet.format(new Date(iso));
 }
 
 export function formaterJour(iso: string): string {

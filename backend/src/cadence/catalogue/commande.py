@@ -40,7 +40,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.catalogue.construction import AccesDeclare, PlanCatalogue, construire
 from cadence.catalogue.evaluation import EvaluateurSimule, evaluer_modele
 from cadence.catalogue.niveaux import actualiser_niveaux, enregistrer_evaluation
-from cadence.catalogue.sources import URLS, ListeInvalide, ModeleDecouvert, lire
+from cadence.catalogue.sources import (
+    URLS,
+    ListeInvalide,
+    ModeleDecouvert,
+    ReponseRefusee,
+    lire,
+)
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.passerelle.regles import variable_cle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
@@ -66,7 +72,7 @@ async def telecharger(
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
     reponse = await client.get(URLS[fournisseur], headers=entetes, timeout=DELAI_S)
     if reponse.status_code != httpx.codes.OK:
-        raise ListeInvalide(f"{fournisseur} : réponse HTTP {reponse.status_code}")
+        raise ReponseRefusee(fournisseur, reponse.status_code)
     return lire(fournisseur, reponse.json())
 
 
