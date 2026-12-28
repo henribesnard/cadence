@@ -125,3 +125,16 @@ Date : 2026-12-28. Même branche, après le rapport de recette `5558b1c`.
 **Limite connue** : pour les modèles qu'OpenHands appelle par `/responses`, LiteLLM ouvre aussi les routes placées dessous. Chez un service par adresse, elles ne joignent personne ; chez OpenAI, elles restent limitées au modèle de la passe ou à un identifiant de réponse déjà connu.
 
 **Vérifications.** Unitaires : 2 266 réussis. Intégration : tout réussit sauf 37 essais dont les images d'agents ne se construisent pas ici (couverts par la CI). Reprise réelle depuis `aa0d2d9` et depuis `main` : réussie. Un essai plus ancien, `test_veille.py`, lisait parfois le modèle d'une autre organisation et échouait au hasard : il ne lit plus que la sienne.
+
+### Reprise du lot 4 (#54)
+
+`main` est fusionnée dans la branche, sans changement de migration. Cohérence avec les écrans du lot 4 :
+
+- la confirmation d'un tarif a son libellé dans le journal, et son type est inscrit dans `types-evenement.json` ;
+- Coûts, Livraison, Réglages et le rapport de livraison nomment les fournisseurs comme le parcours d'ajout, jamais par leur identifiant interne ;
+- les écrans lisent les modèles servis sans attendre une passerelle gelée, accès ajoutés depuis l'interface compris ;
+- procédure du poste relue depuis `aa0d2d9` : l'hôte de `CADENCE_DASHBOARD_URL` y est précisé.
+
+Captures de Coûts, Livraison et Réglages : celles de la CI.
+
+**Vérifications après la reprise.** Unitaires : 2 291 réussis. Vitest : 336 réussis. Intégration : 762 réussis ; 37 essais exigent des images d'agents que ce conteneur ne construit pas (CI). Un échec, `test_cle_d_abonnement_refusee_comme_cle_d_api`, pendant les quatre lots lancés en même temps sur la même base : le journal ne montre un événement qu'une fois finies les transactions plus anciennes, celles des autres lots comprises (ADR 0014). C'est l'explication la plus probable, déduite du code ; rejoué trois fois à part, l'essai réussit.
