@@ -7,7 +7,11 @@ route de cette version ou d'une autre, et même si cette extension n'est pas cha
 lève ce refus que pour la conversation, par un client `sortie_sure` : HTTPS, adresses publiques
 vérifiées à chaque connexion, aucune redirection suivie.
 
-Les autres modèles ne changent en rien. Cadence vérifie que cette garde est chargée
+Elle lit aussi chaque demande faite avec une clé de Cadence (passe ou assistant), quel que soit
+l'accès : seuls passent les champs qu'OpenHands et l'assistant emploient. Tout autre champ est
+refusé d'office.
+
+Cadence vérifie que cette garde est chargée
 (`GET /active/callbacks`) avant de mettre en service une adresse libre et avant chaque passe.
 """
 
@@ -16,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import openai
+from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 
 _spec = importlib.util.spec_from_file_location(
@@ -31,6 +36,115 @@ REPONSES = frozenset({"responses", "aresponses"})
 """« Responses » d'OpenAI : LiteLLM en fait une conversation (`use_chat_completions_api`), qui
 repasse ici. OpenHands l'emploie d'après le nom du modèle."""
 
+CLES_DE_CADENCE = ("cadence-passe-", "cadence-assistant-")
+"""Début du nom des clés émises par Cadence (`passerelle/regles.py`). Celles que le porteur
+crée lui-même ne sont pas concernées."""
+
+_COMMUNS = {
+    "model",
+    "tools",
+    "tool_choice",
+    "temperature",
+    "top_p",
+    "stream",
+    "prompt_cache_key",
+    "prompt_cache_retention",
+}
+CHAMPS_CONVERSATION = frozenset(
+    _COMMUNS
+    | {
+        "messages",
+        "max_tokens",
+        "max_completion_tokens",
+        "top_k",
+        "stop",
+        "seed",
+        "reasoning_effort",
+        "thinking",
+        "stream_options",
+    }
+)
+"""Relevés sur OpenHands 1.16.0 (SDK 1.21.0, `chat_options.py`, `llm.py`, `non_native_fc.py`) et sur
+`cadence.passerelle.inference`, puis sur leurs demandes réelles."""
+CHAMPS_REPONSES = frozenset(
+    _COMMUNS | {"input", "instructions", "max_output_tokens", "store", "include", "reasoning"}
+)
+"""Idem, `responses_options.py`."""
+POSES_PAR_LITELLM = frozenset(
+    {
+        "litellm_call_id",
+        "litellm_logging_obj",
+        "litellm_session_id",
+        "litellm_trace_id",
+        "proxy_server_request",
+        "secret_fields",
+        "allowed_model_region",
+    }
+)
+"""Ajoutés par LiteLLM avant cette garde."""
+SANS_OBJET = "provider_specific_header"
+"""Traduction par LiteLLM d'un en-tête d'OpenHands propre à Claude : jamais utile ici, ôtée."""
+METADONNEES_DE_LITELLM = frozenset(
+    {
+        "actor_agent_id",
+        "agent_execution_mode",
+        "agent_id",
+        "billing_agent_id",
+        "caller_tags",
+        "endpoint",
+        "global_max_parallel_requests",
+        "headers",
+        "inherited_tags",
+        "litellm_api_version",
+        "litellm_parent_otel_span",
+        "litellm_received_at",
+        "litellm_roi_estimator",
+        "llm_api_timing_windows",
+        "queue_time_seconds",
+        "requester_ip_address",
+        "requester_metadata",
+        "target_agent_id",
+        "used_client_oauth_token",
+        "user_agent",
+        "verified_human_user_id",
+    }
+)
+"""Celles que LiteLLM écrit pour ses comptes, en plus des `user_api_*`. Le reste vient du client."""
+
+
+def _refus(quoi: str) -> HTTPException:
+    return HTTPException(400, {"error": f"Demande refusée par Cadence : {quoi}."})
+
+
+def controler_demande(data: dict[str, Any], genre: str) -> None:
+    """Refuse ce que les agents de Cadence n'envoient jamais. Modifie `data` sur place."""
+    if genre in CONVERSATION:
+        champs, compte = CHAMPS_CONVERSATION, "metadata"
+    elif genre in REPONSES:
+        champs, compte = CHAMPS_REPONSES, "litellm_metadata"
+    else:
+        raise _refus("cette clé ne sert qu'à la conversation")
+    data.pop(SANS_OBJET, None)
+    if (cache := data.get("cache")) is not None and not (
+        # En-tête `cache-control` de la demande, traduit par LiteLLM.
+        isinstance(cache, dict)
+        and set(cache) <= {"no-cache", "no-store"}
+        and all(v is True for v in cache.values())
+    ):
+        raise _refus("champ « cache » non reconnu")
+    if inconnus := sorted(set(data) - champs - POSES_PAR_LITELLM - {compte, "cache"}):
+        raise _refus(f"champ « {inconnus[0][:60]} » non reconnu")
+    metadonnees = data.get(compte)
+    if isinstance(metadonnees, dict):
+        for nom in list(metadonnees):
+            if nom not in METADONNEES_DE_LITELLM and not str(nom).startswith("user_api_"):
+                del metadonnees[nom]
+    outils = data.get("tools") or []
+    if not isinstance(outils, list) or any(
+        not isinstance(o, dict) or o.get("type") != "function" for o in outils
+    ):
+        raise _refus("seuls les outils de type « function » sont acceptés")
+
 
 def adresse_libre(kwargs: dict[str, Any]) -> bool:
     """L'appel vise un service ajouté par son adresse."""
@@ -45,6 +159,14 @@ class GardeSortie(CustomLogger):
     def __init__(self) -> None:
         super().__init__()
         self._http: Any = None
+
+    async def async_pre_call_hook(
+        self, user_api_key_dict: Any, cache: Any, data: dict[str, Any], call_type: Any
+    ) -> None:
+        """Avant tout choix de service, pour chaque demande reçue par la passerelle."""
+        nom = getattr(user_api_key_dict, "key_alias", None) or ""
+        if nom.startswith(CLES_DE_CADENCE):
+            controler_demande(data, str(getattr(call_type, "value", call_type)))
 
     async def async_pre_call_deployment_hook(
         self, kwargs: dict[str, Any], call_type: Any
