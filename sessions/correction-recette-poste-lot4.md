@@ -27,7 +27,8 @@ Rendre chaque écran exact et clair : chiffres justes, libellés français, lect
 4. **Téléphone** : RP-27, RP-40.
 5. **Journal, recherche, réglages** : RP-31, RP-41, RP-42, le reste de RP-43, séparateurs de milliers (section 3 de la liste).
 6. **RP-9 et RP-11** : adresse `127.0.0.1` et avertissement d'installation.
-7. Rapport `rapports/correction-recette-poste-lot4.md` : chaque défaut corrigé avec son essai et ses captures avant et après, ou reporté avec sa raison.
+7. **Réserves V1 à V4 de S-32** (`rapports/32-veille-modeles.recette.md`) : modèle d'un nouvel accès mis à l'essai aussi par la commande ; « première session validée » précisé ; écrans qui s'ouvrent sans attendre une passerelle gelée ; modèle renommé puis retiré compté une seule fois.
+8. Rapport `rapports/correction-recette-poste-lot4.md` : chaque défaut corrigé avec son essai et ses captures avant et après, ou reporté avec sa raison.
 
 ## Contraintes
 
