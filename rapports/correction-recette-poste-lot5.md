@@ -117,3 +117,5 @@ Six altérations de la garde ont été essayées. Cinq faisaient échouer un ess
 **Non vérifié** : inchangé. Détail de RL-40 transmis en privé.
 
 Recette à relancer dans une nouvelle session, avec la même phrase que ci-dessus.
+
+**CI de la correction** : `test_relever_depuis_le_dialogue_relance_le_projet` a échoué, sans lien avec ce lot. Son horloge simulée avance de plusieurs heures ; en soirée, la reprise tombe le lendemain et Cadence écrit à raison « a repris le 29 décembre à 0 h 04 », ce que l'essai n'acceptait pas. Reproduit ici, puis corrigé : il compare maintenant le message entier au moment exact de la passe.

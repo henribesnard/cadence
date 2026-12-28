@@ -6,6 +6,7 @@ la même qu'à l'écran, et « a repris » n'est dit qu'une fois une passe déma
 
 import asyncio
 import json
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -14,6 +15,8 @@ from temporalio.testing import WorkflowEnvironment
 
 from aides.pilotage import Banc, creer_projet, etats_sessions, evenements, passes
 from cadence.adaptateurs.simule import Scenario
+from cadence.api.assistant.reponses import FUSEAU
+from cadence.domaine.assistant import heure_fr, moment_fr
 from cadence.domaine.etats.modele import Etat
 from cadence.persistance.modeles import Decision
 from integration.pilotage.test_api_pilotage import _api
@@ -98,7 +101,16 @@ async def test_relever_depuis_le_dialogue_relance_le_projet(
             echanges = (await api.get(url)).json()["echanges"]
             suivi = echanges[-1]["action"]["suivi"]
             assert suivi["etat"] == "REPRISE", suivi
-            assert suivi["message"].startswith("La session 01 a repris à ")
+            # L'horloge simulée avance de plusieurs heures : la reprise peut tomber demain.
+            _, repartie = (await passes(fabrique, projet_id))[1]
+            assert repartie.debut is not None
+            meme_jour = repartie.debut.astimezone(FUSEAU).date() == datetime.now(FUSEAU).date()
+            quand = (
+                f"à {heure_fr(repartie.debut, FUSEAU)}"
+                if meme_jour
+                else f"le {moment_fr(repartie.debut, FUSEAU)}"
+            )
+            assert suivi["message"] == f"La session 01 a repris {quand}."
 
     assert bilan.etats == {"01": Etat.FUSIONNEE}
     repondues = [e for e in await escalades_budget(fabrique, projet_id) if e.etat == "REPONDUE"]
