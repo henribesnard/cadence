@@ -11,8 +11,8 @@ import secrets
 import ssl
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +24,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from docker.errors import NotFound
 from docker.models.containers import Container
 from docker.types import IPAMConfig, IPAMPool
 
@@ -124,6 +125,8 @@ class Banc34:
     dossier: Path
     adresse_faux: str
     adresse_interne: str
+    creer: Callable[[str], Container]
+    """Crée et démarre la passerelle, avec cette clé maîtresse."""
 
     def client(self) -> ClientPasserelle:
         return ClientPasserelle(self.url, self.cle_maitre)
@@ -163,6 +166,16 @@ class Banc34:
 
     def redemarrer(self) -> None:
         self.passerelle.restart(timeout=5)
+        self._attendre()
+
+    def changer_la_cle_maitresse(self) -> None:
+        """Comme `make passerelle-up` avec une autre clé : conteneur recréé, même base."""
+        self.passerelle.remove(force=True)
+        self.cle_maitre = f"sk-essai-{secrets.token_urlsafe(24)}"
+        self.passerelle = self.creer(self.cle_maitre)
+        self._attendre()
+
+    def _attendre(self) -> None:
         self.passerelle.reload()
         reseaux = self.passerelle.attrs["NetworkSettings"]["Networks"]
         [adresse] = [r["IPAddress"] for n, r in reseaux.items() if n.startswith("cadence-s34-pub")]
@@ -287,23 +300,28 @@ def banc_tls(
         conteneurs.append(interne)
         prive.connect(interne, aliases=["interne"])
         attendre_postgres(base)
-        passerelle = client.containers.create(
-            image,
-            command=service["command"],
-            name=f"cadence-s34-llm-{suffixe}",
-            network=prive.name,
-            environment={
-                **options,
-                "LITELLM_MASTER_KEY": cle_maitre,
-                "DATABASE_URL": f"postgresql://postgres:{mot_de_passe}@{base.name}:5432/litellm",
-                "SSL_CERT_FILE": "/ca.pem",
-                **cles,
-            },
-            volumes=montages,
-        )
-        conteneurs.append(passerelle)
-        public.connect(passerelle)
-        passerelle.start()
+
+        def creer(cle: str) -> Container:
+            passerelle = client.containers.create(
+                image,
+                command=service["command"],
+                name=f"cadence-s34-llm-{suffixe}",
+                network=prive.name,
+                environment={
+                    **options,
+                    "LITELLM_MASTER_KEY": cle,
+                    "DATABASE_URL": f"postgresql://postgres:{mot_de_passe}@{base.name}:5432/litellm",
+                    "SSL_CERT_FILE": "/ca.pem",
+                    **cles,
+                },
+                volumes=montages,
+            )
+            conteneurs.append(passerelle)
+            public.connect(passerelle)
+            passerelle.start()
+            return passerelle
+
+        passerelle = creer(cle_maitre)
         adresses = {}
         for c in (faux, interne, passerelle):
             c.reload()
@@ -321,9 +339,11 @@ def banc_tls(
             dossier,
             adresses[faux.name][public.name],
             adresses[interne.name][prive.name],
+            creer,
         )
     finally:
         for conteneur in reversed(conteneurs):
-            conteneur.remove(force=True, v=True)
+            with suppress(NotFound):  # recréée avec une autre clé maîtresse
+                conteneur.remove(force=True, v=True)
         public.remove()
         prive.remove()

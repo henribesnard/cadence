@@ -536,6 +536,19 @@ async def test_redemarrage_de_la_passerelle_et_aucune_cle_en_clair(monde: Monde)
     assert monde.cles and not [c for c in monde.cles if c in entier]
 
 
+async def test_cle_maitresse_changee(monde: Monde) -> None:
+    """LiteLLM ne sait plus lire les clés chiffrées par l'ancienne : Cadence les pose de nouveau."""
+    await monde.ajouter("oa", {"fournisseur": "openai"}, ["gpt-6.2-sol"])
+    await monde.synchro.synchroniser_passerelle()
+    await asyncio.to_thread(monde.tls.changer_la_cle_maitresse)
+    monde.passe.passerelle = monde.synchro.passerelle = monde.tls.client()
+    await monde.synchro.synchroniser_passerelle()
+    assert len(await monde.tls.client().modeles_poses()) == 1
+    cle, valeur = await monde.ouvrir("gpt-6.2-sol")
+    reponse = await monde.converser(cle, valeur)
+    assert reponse.status_code == 200, reponse.text
+
+
 async def test_un_acces_defectueux_n_arrete_pas_les_autres(monde: Monde) -> None:
     """Critère 2 et livrable 6 : l'erreur nomme l'accès fautif, les autres servent."""
     bon = await monde.ajouter("bon", {"fournisseur": "deepseek"}, ["deepseek-flash"])

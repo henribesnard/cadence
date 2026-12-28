@@ -7,6 +7,8 @@
 | Date de vérification | 2026-12-08 (LiteLLM 1.112.3 : PyPI, registre `ghcr.io/berriai/litellm`, documentation officielle, code source lu dans l'image ; comportements constatés par essai contre l'image) |
 | Contexte | `spec/SPECIFICATION.md` § 3.1, 3.2, 3.5, 3.7, 3.9 ; ADR 0009 (bac à sable), ADR 0011 (budgets et coûts) |
 
+> **Complété par l'ADR 0030 (session 34)** : les accès ajoutés depuis l'interface sont posés dans LiteLLM par son API, sans fichier ni redémarrage. La configuration par fichier décrite au § 2 continue pour les installations existantes.
+
 ## Contexte
 
 La passerelle LLM est le seul composant qui détient les clés d'API (§ 3.2). Chaque passe reçoit une clé virtuelle plafonnée, révoquée à la fin ; la passerelle mesure jetons et coûts, que Cadence enregistre dans `cout` (§ 3.9). La règle « Ne pas réinventer » (`CLAUDE.md`) impose LiteLLM pour la passerelle et le comptage, Temporal pour toute attente ou reprise, et la réutilisation des budgets de la session 08.

@@ -250,6 +250,19 @@ async def test_modeles_poses_ignore_ceux_du_fichier() -> None:
             await client(lambda _, r=reponse: r).modeles_poses()  # type: ignore[misc]
 
 
+async def test_poser_un_modele_devenu_illisible_ote_d_abord_sa_ligne() -> None:
+    """Clé maîtresse changée : LiteLLM garde la ligne et refuse de poser deux fois le même id."""
+    demandes: list[str] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        demandes.append(requete.url.path)
+        deja = demandes.count("/model/new") == 1 and requete.url.path == "/model/new"
+        return httpx.Response(500, text="Unique constraint") if deja else httpx.Response(200)
+
+    await client(repondre).poser_modele(REGLE)
+    assert demandes == ["/model/new", "/model/delete", "/model/new"]
+
+
 async def test_poser_un_modele() -> None:
     recues: list[httpx.Request] = []
 

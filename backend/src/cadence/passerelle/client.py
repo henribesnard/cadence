@@ -375,6 +375,11 @@ class ClientPasserelle:
             },
         }
         reponse = await self._requete("POST", "/model/new", json=corps, erreur_serveur=False)
+        if reponse.status_code >= 500 and "STORE_MODEL_IN_DB" not in reponse.text:
+            # Clé maîtresse changée : LiteLLM ne sert plus ce modèle, illisible, mais garde sa ligne
+            # et refuse de le poser une seconde fois. On ôte la ligne, puis on pose.
+            await self.oter_modele(modele.id)
+            reponse = await self._requete("POST", "/model/new", json=corps, erreur_serveur=False)
         if reponse.status_code == 200:
             return
         # 500 avec un nom de variable : la passerelle n'a pas été recréée depuis la session 34.

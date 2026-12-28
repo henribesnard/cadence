@@ -44,11 +44,11 @@ Les fournisseurs ajoutent, retirent et retarifent leurs modèles sans prévenir.
 - **Lire les pages de tarifs des sites** : fragile et non prévu par les fournisseurs.
 - **Demander au modèle quels modèles existent** : facturé, et faux.
 - **Retirer un modèle à la première absence** : une page manquante bloquerait un projet.
-- **Activer le modèle dans la passerelle par son API** (`/model/new`) : il faudrait lui confier la clé du fournisseur et stocker ses modèles en base. C'est l'objet de la session 34.
+- **Activer le modèle dans la passerelle par son API** (`/model/new`) : il faudrait lui confier la clé du fournisseur et stocker ses modèles en base. C'est l'objet de la session 34 : fait, voir l'ADR 0030.
 - **Étape nouvelle dans la boucle du récapitulatif** : casserait le rejeu des projets en cours.
 
 ## Conséquences
 
 - Le worker a besoin de `CADENCE_COFFRE_CLE`, la même que l'API. Sans elle, il lit les clés de la passerelle (`CADENCE_PASSERELLE_CLE_<ACCÈS>`), sinon l'écran dit que la clé enregistrée est illisible et nomme la variable.
-- Un modèle ajouté à une clé d'API n'est servi qu'après la mise à jour de la passerelle, par commande. La session 34 supprime cette étape.
-- Un nouveau fournisseur s'ajoute par un lecteur et une adresse dans `catalogue/sources.py`.
+- Un modèle ajouté à une clé d'API n'est servi qu'après la mise à jour de la passerelle, par commande. La session 34 supprime cette étape pour un accès réglé depuis l'interface (ADR 0030).
+- Un nouveau fournisseur s'ajoute par une entrée dans `catalogue/fournisseurs.py` (depuis la session 34).
