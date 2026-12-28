@@ -350,7 +350,7 @@ function messageDAjout(
       ? `${modeles[0] ?? ""} ajouté à « ${acces} », au niveau 1.`
       : `${modeles.length} modèles ajoutés à « ${acces} », au niveau 1.`;
   return type === "CLE_API" && passerelle
-    ? `${quoi} Reste à mettre à jour la passerelle des clés d'API avant sa première utilisation.`
+    ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${modeles.length === 1 ? "le" : "les"} choisira une fois la passerelle mise à jour sur le serveur.`
     : quoi;
 }
 
@@ -380,7 +380,8 @@ function Consequences({
     <ul className="space-y-2 text-sm">
       <Point icone={ArrowRight}>
         Il commence au <strong className="font-semibold">niveau 1</strong> : Cadence ne lui confiera
-        que les sessions les plus simples.
+        que les sessions les plus simples. La planification et la vérification finale restent à vos
+        modèles déjà éprouvés ; sans aucun autre modèle, Cadence vous demande avant.
       </Point>
       {avecPrix && type === "CLE_API" ? (
         <Point icone={Tag}>Prix : {formaterPrix(modele?.prix ?? null)}.</Point>
@@ -395,12 +396,15 @@ function Consequences({
           <span>
             Cadence n'a pas de tarif pour ce modèle : il ne sera pas choisi tant que son prix ne
             figure pas dans la grille tarifaire du serveur, car sa dépense ne serait pas comptée.
+            {lus.passerelle
+              ? " Ajoutez ce prix d'abord, puis mettez à jour la passerelle des clés d'API."
+              : ""}
           </span>
         </li>
       ) : type === "CLE_API" && lus.passerelle ? (
         <Point icone={TriangleAlert}>
-          Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API. D'ici là, une
-          passe confiée à ce modèle échouerait.
+          Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API. D'ici là,
+          Cadence ne choisit pas ce modèle ; vos autres modèles continuent.
         </Point>
       ) : null}
     </ul>
@@ -455,7 +459,9 @@ function DialogueAjoutModele({
         <DialogHeader>
           <DialogTitle className="break-words">Ajouter {annonce.modele}</DialogTitle>
           <DialogDescription>
-            Choisissez l'accès qui servira ce modèle. Sa clé et ses limites ne changent pas.
+            Choisissez l'accès qui servira ce modèle.{" "}
+            {annonce.type === "ABONNEMENT" ? "Sa connexion" : "Sa clé"} et ses limites ne changent
+            pas.
           </DialogDescription>
         </DialogHeader>
         <fieldset className="space-y-2">
@@ -514,6 +520,11 @@ function basculer(ensemble: ReadonlySet<string>, nom: string): Set<string> {
 function EtatModele({ m }: { m: ModelePropose }) {
   const mentions = [
     m.exclu && m.declare ? "exclu par vous" : null,
+    m.servi === false && !m.retire
+      ? m.tarif_connu === false
+        ? "en attente de la passerelle : ajoutez d'abord son prix à la grille tarifaire"
+        : "en attente de la passerelle, à mettre à jour sur le serveur"
+      : null,
     m.retire ? "retiré par son fournisseur" : null,
     !m.retire && m.retrait_le ? `retrait le ${formaterJourComplet(m.retrait_le)}` : null,
     !m.retire && !m.retrait_le && m.obsolete ? "annoncé obsolète" : null,
@@ -584,8 +595,8 @@ export function DialogueModeles({
         <DialogHeader>
           <DialogTitle>Modèles de « {acces.nom} »</DialogTitle>
           <DialogDescription>
-            La clé et les limites de cet accès ne changent pas. Un modèle ajouté ne reçoit d'abord
-            que les sessions les plus simples (niveau 1).
+            {abonnement ? "La connexion" : "La clé"} et les limites de cet accès ne changent pas. Un
+            modèle ajouté ne reçoit d'abord que les sessions les plus simples (niveau 1).
           </DialogDescription>
         </DialogHeader>
         {error ? (
@@ -777,10 +788,10 @@ function ConsequencesDePlusieurs({
   return (
     <p className="rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte">
       {sansTarif.length > 0
-        ? `Sans tarif dans Cadence, donc pas choisis pour l'instant : ${sansTarif.join(", ")}. `
+        ? `Sans tarif dans Cadence, donc pas choisis pour l'instant : ${sansTarif.join(", ")}. Ajoutez d'abord leur prix à la grille tarifaire du serveur. `
         : ""}
       {lus.passerelle
-        ? "Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API."
+        ? "Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API. D'ici là, Cadence ne choisit pas ces modèles."
         : ""}
     </p>
   );

@@ -47,6 +47,8 @@ const propose = (m: Partial<ModelePropose>): ModelePropose => ({
   annonce: true,
   declare: false,
   exclu: false,
+  exclu_sous: null,
+  servi: null,
   tarif_connu: true,
   essai: null,
   cout_evaluation_eur: null,
@@ -128,6 +130,11 @@ describe("ajout d'un modèle", () => {
     const essai = { resultat: "VALIDE", message: "", le: "" } as const;
     expect(empechement(propose({ exclu: true, essai }), "ABONNEMENT")).toMatch(/Exclu par vous/);
     expect(empechement(propose({ exclu: true }), "CLE_API")).toMatch(/Exclu par vous/);
+    // Lu dans les Réglages : ne pas y renvoyer.
+    expect(empechement(propose({ exclu: true }), "CLE_API")).not.toMatch(/Réglages/);
+    expect(empechement(propose({ exclu_sous: "grand-latest" }), "CLE_API")).toBe(
+      "Autre nom de grand-latest, que vous avez exclu.",
+    );
   });
 
   it("n'ajoute à un abonnement qu'un modèle annoncé ou confirmé par un test", () => {

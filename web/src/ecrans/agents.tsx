@@ -3,6 +3,7 @@ import {
   Ban,
   Bot,
   CircleSlash,
+  CloudOff,
   FolderPlus,
   Hourglass,
   KeyRound,
@@ -49,7 +50,12 @@ function Niveaux({ agent }: { agent: Agent }) {
       <dd className="chiffres mt-0.5 font-medium">
         Développement {agent.niveau_developpement} sur 3 · Recette {agent.niveau_recette} sur 3
       </dd>
-      {agent.mesure ? null : (
+      {agent.a_l_essai ? (
+        <dd className="text-xs text-muted-foreground">
+          À l'essai : seulement des sessions simples, ni planification ni vérification finale sans
+          votre accord
+        </dd>
+      ) : agent.mesure ? null : (
         <dd className="text-xs text-muted-foreground">
           Niveau de départ : seulement les sessions les plus simples
         </dd>
@@ -71,6 +77,15 @@ function Disponibilite({ agent }: { agent: Agent }) {
       <p key="retire" className="flex items-start gap-1.5 text-etat-critique-texte">
         <Ban aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         Retiré par son fournisseur : Cadence ne le choisit plus.
+      </p>
+    ) : null,
+    agent.en_attente.length > 0 && !agent.exclu && !agent.retire_le ? (
+      <p key="passerelle" className="flex items-start gap-1.5 text-etat-alerte-texte">
+        <CloudOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          En attente de la passerelle pour « {agent.en_attente.join(" », « ")} » : il y sera choisi
+          une fois la passerelle mise à jour sur le serveur.
+        </span>
       </p>
     ) : null,
     agent.acces.length === 0 && !agent.exclu && !agent.retire_le ? (

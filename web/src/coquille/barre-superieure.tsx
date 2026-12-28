@@ -184,6 +184,7 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   refusee: "Vérification refusée",
   correction: "Correction en préparation",
   echec: "Vérification sans résultat",
+  "modele-essai": "Vérification : modèle à l'essai",
   essais: "Livraison : essais en cours",
   iteration: "Livraison : retours envoyés",
   cloture: "Livraison : projet clôturé",

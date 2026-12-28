@@ -204,6 +204,8 @@ export function versAgent(agent: S["AgentLu"]): Agent {
     niveau_recette: agent.niveau_recette,
     mesure: agent.mesure,
     acces: agent.acces,
+    en_attente: agent.en_attente,
+    a_l_essai: agent.a_l_essai,
     retire_le: agent.retire_le ?? null,
     retrait_le: agent.retrait_le ?? null,
   };

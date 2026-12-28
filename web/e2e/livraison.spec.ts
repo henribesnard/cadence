@@ -91,6 +91,49 @@ test("vérification sans résultat : la vue d'ensemble dit qu'une réponse est a
   await expect(page.getByRole("banner").getByText("Vérification finale interrompue")).toBeVisible();
 });
 
+for (const [theme, colorScheme] of [
+  ["clair", "light"],
+  ["sombre", "dark"],
+] as const) {
+  for (const largeur of [1280, 390]) {
+    test.describe(`modèle à l'essai, ${theme} ${largeur} px`, () => {
+      test.use({ viewport: { width: largeur, height: 900 }, deviceScaleFactor: 2, colorScheme });
+
+      test("la vérification finale n'est confiée à un modèle à l'essai qu'avec l'accord du porteur", async ({
+        page,
+      }) => {
+        await ouvrir(page, "modele-essai");
+        await expect(page.getByText("n'a encore validé aucune session").first()).toBeVisible();
+        await page.waitForTimeout(350); // animations d'entrée
+        expect(await analyserAccessibilite(page)).toEqual([]);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        ).toBeLessThanOrEqual(0);
+        await page.screenshot({
+          path: `captures/modeles-7-verification-finale--${theme}--${largeur}.png`,
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.getByRole("button", { name: "Confier à un modèle à l'essai" }).click();
+        const question = page.getByRole("alertdialog");
+        await expect(question).toContainText("qwen3-coder-next");
+        await question.getByRole("button", { name: "Lui confier" }).click();
+        await expect(
+          page.getByRole("heading", { name: "Vérification finale en cours" }),
+        ).toBeVisible();
+      });
+    });
+  }
+}
+
+test("vérification interrompue pour une autre raison : aucun modèle à l'essai proposé", async ({
+  page,
+}) => {
+  await ouvrir(page, "echec");
+  await expect(page.getByRole("button", { name: "Relancer la vérification" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /à l'essai/ })).toHaveCount(0);
+});
+
 test("double clic sur « Poser le tag » : une seule réponse, aucun refus affiché (D5)", async ({
   page,
 }) => {

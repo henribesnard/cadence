@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.pilotage import SessionJouet, creer_projet
@@ -45,6 +46,16 @@ def environnement(monkeypatch: pytest.MonkeyPatch, url_pilotage: str, tmp_path: 
     monkeypatch.setenv("CADENCE_TEMPORAL_ADDRESS", "127.0.0.1:7233")
     monkeypatch.setenv("CADENCE_GRILLE_TARIFAIRE", str(grille))
     return tmp_path / "litellm.yaml"
+
+
+@pytest.fixture(autouse=True)
+async def sans_acces_anterieur(fabrique: async_sessionmaker[AsyncSession]) -> None:
+    """La base est partagée entre les essais et la commande lit tous les accès par clé : ceux
+    des essais précédents ne doivent pas compter."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Acces).where(Acces.type_acces == "cle_api").values(type_acces="abonnement")
+        )
 
 
 async def test_configuration_generee_depuis_la_base(

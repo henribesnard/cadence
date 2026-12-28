@@ -66,6 +66,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 2,
     mesure: true,
     acces: ["mistral"],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: null,
     exclu: false,
@@ -87,6 +89,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 3,
     mesure: true,
     acces: ["mistral"],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: null,
     exclu: false,
@@ -108,6 +112,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 3,
     mesure: true,
     acces: ["claude-code"],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: null,
     exclu: false,
@@ -129,6 +135,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 2,
     mesure: true,
     acces: ["vibe"],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: null,
     exclu: false,
@@ -150,6 +158,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 1,
     mesure: true,
     acces: ["openrouter"],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: "2027-01-31",
     exclu: false,
@@ -171,6 +181,8 @@ export const AGENTS: Agent[] = [
     niveau_recette: 1,
     mesure: false,
     acces: [],
+    en_attente: [],
+    a_l_essai: false,
     retire_le: null,
     retrait_le: null,
     exclu: true,
@@ -1509,12 +1521,13 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
     refusee: ["EN_VALIDATION", "TAG_A_CHOISIR"],
     correction: ["EN_VALIDATION", "EN_ITERATION"],
     echec: ["RECETTE_FINALE", "RECETTE_FINALE"],
+    "modele-essai": ["RECETTE_FINALE", "RECETTE_FINALE"],
     essais: ["EN_VALIDATION", "EN_ESSAI"],
     iteration: ["EN_VALIDATION", "EN_ITERATION"],
     cloture: ["CLOTURE", "CLOTUREE"],
   } as const;
   const [etat, cloture_etat] = etapes[scenario];
-  const attente = ["version", "refusee", "echec", "essais"].includes(scenario);
+  const attente = ["version", "refusee", "echec", "modele-essai", "essais"].includes(scenario);
   return {
     ...base,
     projets: [
@@ -1543,7 +1556,7 @@ function jeuLivraison(scenario: ScenarioLivraison): JeuDeDonnees {
             id: "es-livraison",
             projet_id: PROJET_PRINCIPAL.id,
             session_numero: null,
-            categorie: scenario === "echec" ? "TECHNIQUE" : "LIVRAISON",
+            categorie: ["echec", "modele-essai"].includes(scenario) ? "TECHNIQUE" : "LIVRAISON",
             titre:
               scenario === "essais"
                 ? "Livraison 1 (v1.0.0) : validez-vous le produit ?"

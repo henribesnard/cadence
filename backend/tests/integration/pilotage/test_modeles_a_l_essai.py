@@ -194,7 +194,6 @@ async def test_cle_de_passe_refusee_avant_tout_appel_si_le_modele_n_est_pas_serv
             Passe(
                 id=cle.passe_id,
                 organisation_id=cle.organisation_id,
-                projet_id=cle.projet_id,
                 session_id=await bd.scalar(
                     select(Session.id).where(Session.projet_id == cle.projet_id)
                 ),

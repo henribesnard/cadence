@@ -1563,6 +1563,12 @@ export interface components {
     /** AgentLu */
     AgentLu: {
       /**
+       * A L Essai
+       * @description Ajouté par le porteur et pas encore éprouvé : sessions simples seulement.
+       * @default false
+       */
+      a_l_essai: boolean;
+      /**
        * Acces
        * @description Accès de projets non archivés qui le servent.
        * @default []
@@ -1570,6 +1576,12 @@ export interface components {
       acces: string[];
       /** Adaptateur */
       adaptateur: string;
+      /**
+       * En Attente
+       * @description Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.
+       * @default []
+       */
+      en_attente: string[];
       /** Exclu */
       exclu: boolean;
       /** Fournisseur */
@@ -1969,7 +1981,14 @@ export interface components {
        * Choix
        * @enum {string}
        */
-      choix: "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+      choix:
+        | "TAG"
+        | "RETOURS"
+        | "ACTUALISER"
+        | "VALIDER"
+        | "RELANCER_RECETTE"
+        | "SANS_RECETTE"
+        | "ESSAI";
       /**
        * Tag
        * @description Nom du tag, avec le choix `TAG` ; sinon le nom proposé.
@@ -2614,6 +2633,11 @@ export interface components {
        * @description Question ouverte ; `null` si Cadence n'attend rien du porteur.
        */
       escalade_id: string | null;
+      /**
+       * Essai Propose
+       * @description Modèles pas encore éprouvés à qui confier la vérification finale, faute d'un autre ; `null` si la question ne le propose pas.
+       */
+      essai_propose: string | null;
       /** Essais */
       essais: {
         [key: string]: "CONFORME" | "DEFAUT" | "NON_TESTE";
@@ -2725,6 +2749,11 @@ export interface components {
        * @description Écarté par le porteur.
        */
       exclu: boolean;
+      /**
+       * Exclu Sous
+       * @description Autre nom de ce modèle que le porteur a exclu : il ne s'ajoute pas non plus.
+       */
+      exclu_sous: string | null;
       /** Modele */
       modele: string;
       /**
@@ -2746,6 +2775,11 @@ export interface components {
       /** Retrait Le */
       retrait_le: string | null;
       /**
+       * Servi
+       * @description Clé d'API déclarée : la passerelle dit le servir. `false` : en attente de la passerelle, donc jamais choisi. `null` : sans objet, ou passerelle injoignable.
+       */
+      servi: boolean | null;
+      /**
        * Tarif Connu
        * @description Clé d'API : la grille tarifaire de Cadence a son prix. `null` : abonnement.
        */
@@ -2765,6 +2799,7 @@ export interface components {
         | "CLE_REFUSEE"
         | "INJOIGNABLE"
         | "ILLISIBLE"
+        | "COFFRE_ILLISIBLE"
         | "NON_PRISE_EN_CHARGE";
       /** Lue Le */
       lue_le: string | null;
@@ -3938,6 +3973,7 @@ export interface components {
         | "CLE_REFUSEE"
         | "INJOIGNABLE"
         | "ILLISIBLE"
+        | "COFFRE_ILLISIBLE"
         | "NON_PRISE_EN_CHARGE";
       /** Fournisseur */
       fournisseur: string;

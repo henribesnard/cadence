@@ -60,7 +60,7 @@ test("un nouveau modèle est annoncé une fois, ajouté en un clic, visible au n
   await expect(dialogue).toBeHidden();
   await expect(annonce.getByRole("button", { name: `Ajouter ${NOUVEAU}` })).toHaveCount(0);
   await expect(page.getByRole("article").filter({ hasText: NOUVEAU }).first()).toContainText(
-    "Niveau de départ",
+    "À l'essai : seulement des sessions simples",
   );
 
   // Les limites et la clé de l'accès n'ont pas bougé ; ses deux modèles se lisent dans Réglages.

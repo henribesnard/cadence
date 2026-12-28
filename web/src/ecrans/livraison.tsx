@@ -439,7 +439,7 @@ function EtapeVerification({
 }: {
   livraison: Livraison;
   bloque: boolean;
-  decider: (choix: "RELANCER_RECETTE" | "SANS_RECETTE") => void;
+  decider: (choix: "RELANCER_RECETTE" | "SANS_RECETTE" | "ESSAI") => void;
 }) {
   if (livraison.escalade_id !== null) {
     return (
@@ -458,6 +458,21 @@ function EtapeVerification({
               <RefreshCw aria-hidden="true" />
               Relancer la vérification
             </Button>
+            {livraison.essai_propose ? (
+              <DecisionConfirmee
+                bouton={
+                  <Button type="button" variant="outline" disabled={bloque}>
+                    Confier à un modèle à l'essai
+                  </Button>
+                }
+                titre="Confier la vérification finale à un modèle à l'essai ?"
+                consequence={`${livraison.essai_propose} n'a encore validé aucune session dans Cadence : il peut manquer des défauts. Vous essaierez le produit vous-même avant de l'accepter.`}
+                confirmer="Lui confier"
+                onConfirmer={() => {
+                  decider("ESSAI");
+                }}
+              />
+            ) : null}
             <DecisionConfirmee
               bouton={
                 <Button type="button" variant="outline" disabled={bloque}>

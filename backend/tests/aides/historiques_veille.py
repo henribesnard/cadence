@@ -1,11 +1,11 @@
-"""Mise à jour d'un poste à la session 32 : ancien worker, migration 0016, puis worker actuel.
+"""Mise à jour d'un poste à la session 32 : ancien worker, migration 0017, puis worker actuel.
 
 Sur un vrai serveur Temporal, l'ancien code mène deux projets à l'attente constatée sur le poste :
 
 - `iteration` : livraison 1 essayée, retours envoyés, plan de l'itération proposé et non approuvé ;
 - `pause` : projet en pause, une session bloquée par une question du porteur.
 
-La base passe à la migration 0016, puis le code actuel reprend les mêmes workflows. La veille y
+La base passe à la migration 0017, puis le code actuel reprend les mêmes workflows. La veille y
 trouve un nouveau modèle : le récapitulatif démarré par l'ancien code reçoit le signal et l'envoie ;
 un modèle utilisé retiré part en courriel immédiat ; puis les deux projets vont à leur terme.
 

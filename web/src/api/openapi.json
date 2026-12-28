@@ -554,6 +554,12 @@
       },
       "AgentLu": {
         "properties": {
+          "a_l_essai": {
+            "default": false,
+            "description": "Ajouté par le porteur et pas encore éprouvé : sessions simples seulement.",
+            "title": "A L Essai",
+            "type": "boolean"
+          },
           "acces": {
             "default": [],
             "description": "Accès de projets non archivés qui le servent.",
@@ -566,6 +572,15 @@
           "adaptateur": {
             "title": "Adaptateur",
             "type": "string"
+          },
+          "en_attente": {
+            "default": [],
+            "description": "Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.",
+            "items": {
+              "type": "string"
+            },
+            "title": "En Attente",
+            "type": "array"
           },
           "exclu": {
             "title": "Exclu",
@@ -1557,7 +1572,8 @@
               "ACTUALISER",
               "VALIDER",
               "RELANCER_RECETTE",
-              "SANS_RECETTE"
+              "SANS_RECETTE",
+              "ESSAI"
             ],
             "title": "Choix",
             "type": "string"
@@ -3072,6 +3088,18 @@
             "description": "Question ouverte ; `null` si Cadence n'attend rien du porteur.",
             "title": "Escalade Id"
           },
+          "essai_propose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modèles pas encore éprouvés à qui confier la vérification finale, faute d'un autre ; `null` si la question ne le propose pas.",
+            "title": "Essai Propose"
+          },
           "essais": {
             "additionalProperties": {
               "enum": [
@@ -3218,6 +3246,7 @@
           "tag_pose_par",
           "message",
           "escalade_id",
+          "essai_propose",
           "valide_par",
           "rapport",
           "guide",
@@ -3376,6 +3405,18 @@
             "title": "Exclu",
             "type": "boolean"
           },
+          "exclu_sous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Autre nom de ce modèle que le porteur a exclu : il ne s'ajoute pas non plus.",
+            "title": "Exclu Sous"
+          },
           "modele": {
             "title": "Modele",
             "type": "string"
@@ -3435,6 +3476,18 @@
             ],
             "title": "Retrait Le"
           },
+          "servi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clé d'API déclarée : la passerelle dit le servir. `false` : en attente de la passerelle, donc jamais choisi. `null` : sans objet, ou passerelle injoignable.",
+            "title": "Servi"
+          },
           "tarif_connu": {
             "anyOf": [
               {
@@ -3460,6 +3513,8 @@
           "annonce",
           "declare",
           "exclu",
+          "exclu_sous",
+          "servi",
           "tarif_connu",
           "essai",
           "cout_evaluation_eur"
@@ -3478,6 +3533,7 @@
               "CLE_REFUSEE",
               "INJOIGNABLE",
               "ILLISIBLE",
+              "COFFRE_ILLISIBLE",
               "NON_PRISE_EN_CHARGE"
             ],
             "title": "Etat",
@@ -6564,6 +6620,7 @@
               "CLE_REFUSEE",
               "INJOIGNABLE",
               "ILLISIBLE",
+              "COFFRE_ILLISIBLE",
               "NON_PRISE_EN_CHARGE"
             ],
             "title": "Etat",

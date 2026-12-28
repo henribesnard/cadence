@@ -50,6 +50,10 @@ for (const [theme, colorScheme] of [
         await annonces.getByRole("button", { name: "Ajouter qwen3-coder-next" }).press("Enter");
         const dialogue = page.getByRole("dialog", { name: "Ajouter qwen3-coder-next" });
         await expect(dialogue).toContainText("niveau 1");
+        await expect(dialogue).toContainText(
+          "La planification et la vérification finale restent à vos modèles déjà éprouvés",
+        );
+        await expect(dialogue).toContainText("D'ici là, Cadence ne choisit pas ce modèle");
         await expect(dialogue).toContainText(/7 sessions de référence coûterait environ 3,50\s€/);
         await capturer(page, "2-ajouter", false);
         await page.keyboard.press("Escape");
@@ -67,7 +71,8 @@ for (const [theme, colorScheme] of [
         ).toHaveCount(0);
         const carte = page.getByRole("article", { name: "Moteur neutre" });
         await expect(carte).toContainText("Développement 1 sur 3 · Recette 1 sur 3");
-        await expect(carte).toContainText("Niveau de départ");
+        await expect(carte).toContainText("À l'essai : seulement des sessions simples");
+        await expect(carte).toContainText("En attente de la passerelle pour « openrouter »");
         await capturer(page, "3-ajoute");
       });
 
@@ -107,10 +112,12 @@ for (const [theme, colorScheme] of [
             .filter({ hasText: nom });
 
         const cle = await ouvrir("openrouter");
+        await expect(cle).toContainText("La clé et les limites");
         await expect(cle.getByRole("textbox", { name: /clé/i })).toHaveCount(0);
         // Exclu par le porteur : jamais proposé à l'ajout.
         const gpt = cle.getByRole("listitem").filter({ hasText: "gpt" });
         await expect(gpt).toContainText("Exclu par vous");
+        await expect(gpt).not.toContainText("Réglages"); // on y est déjà
         await expect(gpt.getByRole("button")).toHaveCount(0);
         await cle.getByRole("button", { name: "Retirer deepseek-v3" }).click();
         await cle.getByRole("button", { name: "Retirer qwen3-coder" }).click();
@@ -123,8 +130,15 @@ for (const [theme, colorScheme] of [
         await expect(cle).toBeHidden();
         await expect(ligne("openrouter").first()).toContainText("qwen3-coder, qwen3-coder-next");
         await expect(ligne("openrouter").first()).not.toContainText("deepseek-v3");
+        const relu = await ouvrir("openrouter");
+        await expect(
+          relu.getByRole("listitem").filter({ hasText: "qwen3-coder-next" }),
+        ).toContainText("en attente de la passerelle, à mettre à jour sur le serveur");
+        await relu.getByRole("button", { name: "Annuler" }).click();
 
         const forfait = await ouvrir("claude-code");
+        await expect(forfait).toContainText("La connexion et les limites de cet accès");
+        await expect(forfait).not.toContainText(/\bclé\b/i);
         await forfait.getByLabel("Nom exact du modèle à tester").fill("claude-essai");
         await forfait.getByRole("button", { name: "Tester…" }).click();
         const question = page.getByRole("alertdialog");

@@ -80,6 +80,7 @@ export const LIBELLES_LISTE: Record<EtatListeModeles, string> = {
   LUE: "À jour",
   INCOMPLETE: "Liste incomplète",
   SANS_CLE: "Clé manquante",
+  COFFRE_ILLISIBLE: "Clé illisible par Cadence",
   CLE_REFUSEE: "Clé refusée",
   INJOIGNABLE: "Injoignable",
   ILLISIBLE: "Réponse illisible",
@@ -122,7 +123,8 @@ export function chercherModeles(modeles: ModelePropose[], recherche: string): Mo
 
 /** Pourquoi un modèle proposé ne peut pas être ajouté ; `null` : il peut l'être. */
 export function empechement(m: ModelePropose, type: TypeAcces): string | null {
-  if (m.exclu) return "Exclu par vous : réintégrez-le d'abord dans Réglages.";
+  if (m.exclu) return "Exclu par vous : autorisez-le de nouveau dans « Modèles » pour l'ajouter.";
+  if (m.exclu_sous) return `Autre nom de ${m.exclu_sous}, que vous avez exclu.`;
   const repond = m.essai?.resultat === "VALIDE";
   if (type === "ABONNEMENT") {
     return m.annonce || repond ? null : "Non annoncé : testez-le d'abord.";

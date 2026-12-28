@@ -144,6 +144,8 @@ function modeleEssaye(modele: string, essai: ModelePropose["essai"]): ModeleProp
     annonce: false,
     declare: false,
     exclu: false,
+    exclu_sous: null,
+    servi: null,
     tarif_connu: null,
     essai,
     cout_evaluation_eur: null,
@@ -171,6 +173,8 @@ function agentAjoute(acces: AccesModeles, modele: string): Agent {
     niveau_recette: 1,
     mesure: false,
     acces: [acces.nom],
+    en_attente: abonnement ? [] : [acces.nom],
+    a_l_essai: true,
     retire_le: null,
     retrait_le: null,
   };

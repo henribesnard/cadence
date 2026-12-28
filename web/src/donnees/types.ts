@@ -278,6 +278,10 @@ export interface Agent {
   mesure: boolean;
   /** Accès (projets non archivés) qui le servent ; vide : il ne sera pas choisi. */
   acces: string[];
+  /** Accès pour lesquels la passerelle ne le sert pas encore : il n'y est pas choisi. */
+  en_attente: string[];
+  /** Ajouté par le porteur et pas encore éprouvé : sessions simples seulement. */
+  a_l_essai: boolean;
   /** Retiré par son fournisseur, et retrait annoncé (jour). */
   retire_le: string | null;
   retrait_le: string | null;
@@ -561,6 +565,7 @@ export type EtatListeModeles =
   | "LUE"
   | "INCOMPLETE"
   | "SANS_CLE"
+  | "COFFRE_ILLISIBLE"
   | "CLE_REFUSEE"
   | "INJOIGNABLE"
   | "ILLISIBLE"
@@ -633,6 +638,10 @@ export interface ModelePropose {
   /** Déjà servi par cet accès. */
   declare: boolean;
   exclu: boolean;
+  /** Autre nom de ce modèle, que le porteur a exclu : il ne s'ajoute pas non plus. */
+  exclu_sous: string | null;
+  /** La passerelle le sert ; `false` : en attente ; `null` : sans objet ou inconnu. */
+  servi: boolean | null;
   /** Clé d'API : Cadence connaît son tarif. `null` : abonnement. */
   tarif_connu: boolean | null;
   essai: { resultat: ResultatVerification; message: string; le: string } | null;
@@ -827,7 +836,7 @@ export type EtatLivraison =
   | "REMPLACEE";
 
 export type ChoixLivraison =
-  "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+  "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE" | "ESSAI";
 
 export type NatureRetour = "DEFAUT" | "AMELIORATION";
 export type ResultatEssai = "CONFORME" | "DEFAUT" | "NON_TESTE";
@@ -907,6 +916,8 @@ export interface Livraison extends LivraisonResumee {
   message: string | null;
   /** Question ouverte ; `null` si Cadence n'attend rien du porteur. */
   escalade_id: string | null;
+  /** Modèles pas encore éprouvés à qui confier la vérification, faute d'un autre. */
+  essai_propose: string | null;
   valide_par: string | null;
   rapport: RapportLivraison | null;
   guide: PointGuide[];

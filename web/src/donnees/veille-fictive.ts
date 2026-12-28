@@ -117,6 +117,9 @@ export function veilleFictive(
 
 export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeLAcces {
   const exclus = new Set(agents.filter((a) => a.exclu).map((a) => a.modele));
+  const enAttente = new Set(
+    agents.filter((a) => a.en_attente.includes(acces.nom)).map((a) => a.modele),
+  );
   const annonces = ANNONCES_FICTIVES.filter(
     (a) => a.fournisseur === acces.fournisseur && a.type === acces.type,
   );
@@ -136,6 +139,8 @@ export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeL
       annonce: true,
       declare,
       exclu: exclus.has(modele),
+      exclu_sous: null,
+      servi: cle && declare ? !enAttente.has(modele) : null,
       tarif_connu: cle ? modele !== "devstral-next" : null,
       essai: null,
       cout_evaluation_eur: cle && modele !== "devstral-next" ? 3.5 : null,
