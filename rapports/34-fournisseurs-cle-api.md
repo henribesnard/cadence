@@ -135,6 +135,8 @@ Date : 2026-12-28. Même branche, après le rapport de recette `5558b1c`.
 - les écrans lisent les modèles servis sans attendre une passerelle gelée, accès ajoutés depuis l'interface compris ;
 - procédure du poste relue depuis `aa0d2d9` : l'hôte de `CADENCE_DASHBOARD_URL` y est précisé.
 
-Captures de Coûts, Livraison et Réglages : celles de la CI.
+Captures de Coûts et de Réglages, claires et sombres, à 1 280 et 390 px : [dossier](34-fournisseurs-cle-api/captures/). Livraison n'a pas de capture : le projet d'exemple n'a encore rien à livrer. Le nom du fournisseur y vient de la même fonction, éprouvée à part.
 
 **Vérifications après la reprise.** Unitaires : 2 291 réussis. Vitest : 336 réussis. Intégration : 762 réussis ; 37 essais exigent des images d'agents que ce conteneur ne construit pas (CI). Un échec, `test_cle_d_abonnement_refusee_comme_cle_d_api`, pendant les quatre lots lancés en même temps sur la même base : le journal ne montre un événement qu'une fois finies les transactions plus anciennes, celles des autres lots comprises (ADR 0014). C'est l'explication la plus probable, déduite du code ; rejoué trois fois à part, l'essai réussit.
+
+Playwright : 260 réussis avec les données d'exemple, 102 sur la vraie API. Reprises réelles depuis `aa0d2d9` (version du poste), sur le code repris : une passe et ses accès ; quatre projets en cours. Les deux réussissent.
