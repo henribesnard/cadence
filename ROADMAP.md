@@ -509,11 +509,11 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 
 ### Correction transverse — recette sur le poste, lot 3
 
-🔵 En cours. [Session](sessions/correction-recette-poste-lot3.md), [recette](sessions/correction-recette-poste-lot3.recette.md).
+🟡 En recette (#51). [Session](sessions/correction-recette-poste-lot3.md), [recette](sessions/correction-recette-poste-lot3.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-27 22:36 (UTC) → | Développement | Claude Code / CLOUD | — | en cours | — | — |
+| 1 | 2026-12-27 22:36 → 2026-12-28 03:41 (UTC) | Développement | Claude Code / CLOUD | #51 (`310db87`) | terminé, CI verte (8 contrôles) | Tous les défauts du lot traités, aucun reporté : réponse envoyée worker arrêté jamais perdue (RL-16), assistant qui répond à la question posée (RP-33), raisons d'une recette refusée enregistrées et affichées (RP-47), vraie raison de chaque attente, parallélisme annoncé à l'approbation, sauvegarde et relance du poste en une commande chacune. Reprise réelle réussie depuis la version du poste. Migration 0017, qui suit la 0015 : la seconde PR fusionnée entre #50 et #51 rechaîne la sienne. **Suite** : recette n° 1 | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot3/rapports/correction-recette-poste-lot3.md) |
 
 ### Correction transverse — recette sur le poste, lot 2
 
