@@ -15,6 +15,11 @@ describe("formaterEuros", () => {
   it("affiche le montant en euros, format français", () => {
     expect(formaterEuros(1234.5)).toBe("1 234,50 €");
     expect(formaterEuros(250, { arrondi: true })).toBe("250 €");
+    expect(formaterEuros(0.5, { arrondi: true })).toMatch(/^0,50\s€$/);
+    // Une dépense existe : elle ne s'écrit jamais « 0,00 € » (RP-36).
+    expect(formaterEuros(0.0004)).toMatch(/^moins de 0,01\s€$/);
+    expect(formaterEuros(0.005)).toMatch(/^0,01\s€$/);
+    expect(formaterEuros(0)).toMatch(/^0,00\s€$/);
   });
 });
 

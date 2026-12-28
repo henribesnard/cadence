@@ -100,7 +100,7 @@ class Configuration(BaseSettings):
     dashboard_url: Annotated[
         str,
         Field(min_length=1, description="Adresse du tableau de bord, base des liens directs."),
-    ] = "http://127.0.0.1:5173"
+    ] = "http://localhost:5173"
 
     # --- Autres canaux de notification (session 25, docs/adr/0020-observabilite.md) -----
     # Adresses au format Apprise ; elles contiennent un jeton : traitées comme des secrets.

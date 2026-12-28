@@ -16,6 +16,7 @@ import type {
   Retour,
   SaisieRetour,
 } from "./types";
+import { formaterEuros } from "@/lib/format";
 import { refusNomVersion } from "@/lib/livraison";
 
 export const SCENARIOS_LIVRAISON = [
@@ -93,7 +94,7 @@ const GUIDE: PointGuide[] = [
 const RAPPORT: RapportLivraison = {
   livrees: 5,
   abandonnees: 0,
-  cout_eur: 7.42,
+  depense: "7,42 € + 3,10 $ indicatifs (abonnement)",
   specification: "spec/ (version 1)",
   recette: {
     verdict: "VALIDEE_AVEC_RESERVES",
@@ -114,12 +115,12 @@ const RAPPORT: RapportLivraison = {
     pr: Number(pr),
     passes: numero === "04" ? 4 : 2,
     recettes_refusees: numero === "04" ? 1 : 0,
-    cout_eur: Number(cout),
+    depense: formaterEuros(Number(cout)),
     criteres: [String(critere)],
   })),
   couts: [
-    { fournisseur: "mistral", cout_eur: 7.42, consommation: "" },
-    { fournisseur: "anthropic", cout_eur: 0, consommation: "3,10 $ d'abonnement" },
+    { fournisseur: "mistral", depense: "7,42 €" },
+    { fournisseur: "anthropic", depense: "3,10 $ indicatifs (abonnement)" },
   ],
   reserves: ["Session 03 : la recherche ne traite qu'un mot à la fois."],
   non_verifies: ["Le comportement sous Windows n'a pas été vérifié."],

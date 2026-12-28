@@ -58,6 +58,7 @@ import type {
   ReglagesLimites,
   Agent,
   CoutJournalier,
+  DepenseTotale,
   Indicateurs,
   Escalade,
   EtatEscalade,
@@ -167,7 +168,7 @@ function agentAjoute(acces: AccesModeles, modele: string): Agent {
     exclu: false,
     impose: false,
     taux_validation: null,
-    cout_moyen_session_eur: null,
+    depense_par_session: null,
     nb_passes: 0,
     quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
@@ -361,6 +362,7 @@ const apiFictive = {
         ? filtrerJournal(jeu.evenements, filtres, maintenant())
         : [],
       tronque: false,
+      total: jeu.projets.some((p) => p.id === projetId) ? jeu.evenements.length : 0,
     })),
 
   exporterJournal: (projetId: string, filtres: FiltresJournal) =>
@@ -423,9 +425,11 @@ const apiFictive = {
     repondre<Indicateurs>(() =>
       projetId !== jeu.projets[0]?.id
         ? INDICATEURS_VIDES
-        : jeu.projets[0].plan_execute
-          ? INDICATEURS_LIVRAISON
-          : INDICATEURS_FICTIFS,
+        : indicateursFictifs(
+            jeu.projets[0].plan_execute ? INDICATEURS_LIVRAISON : INDICATEURS_FICTIFS,
+            jeu.projets[0],
+            jeu.sessions,
+          ),
     ),
 
   lirePlan: () => repondre<PlanCourant | null>(() => planFictif),
@@ -794,11 +798,40 @@ function avancerLivraison(): void {
 /** Plafond par passe des maquettes (absent du type `Projet`). */
 const plafondsPasse = new Map<string, number | null>();
 
+const AUCUNE_DEPENSE: DepenseTotale = { eur: 0, consommations: [], non_mesurees: 0 };
+
+/** Chiffres tirés des sessions affichées : les écrans de démonstration disent tous la même chose. */
+function indicateursFictifs(base: Indicateurs, projet: Projet, sessions: Session[]): Indicateurs {
+  const fusionnees = sessions.filter((s) => s.etat === "FUSIONNEE").length;
+  const enSessions = sessions.reduce((t, s) => t + s.cout_eur, 0);
+  const forfait = sessions
+    .flatMap((s) => s.consommations ?? [])
+    .reduce((t, c) => t + (c.unite === "usd_cli" ? (c.valeur ?? 0) : 0), 0);
+  const depense = (eur: number, usd: number): DepenseTotale => ({
+    eur,
+    consommations: usd > 0 ? [{ unite: "usd_cli", valeur: usd }] : [],
+    non_mesurees: 0,
+  });
+  const planification = Math.max(0, projet.cout_engage_eur - enSessions);
+  return {
+    ...base,
+    sessions_fusionnees: fusionnees,
+    depense: depense(enSessions + planification, forfait),
+    depense_par_session_fusionnee:
+      fusionnees > 0 ? depense(enSessions / fusionnees, forfait / fusionnees) : null,
+    repartition: [
+      { famille: "SESSIONS" as const, depense: depense(enSessions, forfait) },
+      { famille: "PLANIFICATION" as const, depense: depense(planification, 0) },
+    ].filter((p) => p.depense.eur > 0 || p.depense.consommations.length > 0),
+  };
+}
+
 /** Indicateurs fictifs du projet de démonstration (maquettes, session 25). */
 const INDICATEURS_FICTIFS: Indicateurs = {
   sessions_fusionnees: 9,
-  cout_total_eur: 41.7,
-  cout_par_session_fusionnee_eur: 4.63,
+  depense: AUCUNE_DEPENSE,
+  depense_par_session_fusionnee: null,
+  repartition: [],
   passes_par_session: 2.4,
   par_modele: [
     { modele: "devstral-medium", premieres_recettes: 6, validees: 5, taux: 5 / 6 },
@@ -810,16 +843,18 @@ const INDICATEURS_FICTIFS: Indicateurs = {
 /** Indicateurs du projet terminé des maquettes de livraison (session 29). */
 const INDICATEURS_LIVRAISON: Indicateurs = {
   sessions_fusionnees: 5,
-  cout_total_eur: 7.42,
-  cout_par_session_fusionnee_eur: 1.48,
+  depense: AUCUNE_DEPENSE,
+  depense_par_session_fusionnee: null,
+  repartition: [],
   passes_par_session: 2.4,
   par_modele: [{ modele: "devstral-medium", premieres_recettes: 5, validees: 4, taux: 0.8 }],
 };
 
 const INDICATEURS_VIDES: Indicateurs = {
   sessions_fusionnees: 0,
-  cout_total_eur: 0,
-  cout_par_session_fusionnee_eur: null,
+  depense: AUCUNE_DEPENSE,
+  depense_par_session_fusionnee: null,
+  repartition: [],
   passes_par_session: null,
   par_modele: [],
 };

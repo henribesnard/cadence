@@ -1,9 +1,10 @@
 import { Gauge } from "lucide-react";
 
 import { EtatVide } from "@/composants/metier/etats-ecran";
-import { Montant } from "@/composants/metier/valeurs";
+import { DepenseCumulee } from "@/composants/metier/valeurs";
 import type { Indicateurs } from "@/donnees/types";
-import { formaterEuros, formaterPourcent } from "@/lib/format";
+import { detailDepense } from "@/lib/acces";
+import { formaterDepense, formaterPourcent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function Valeur({
@@ -18,7 +19,9 @@ function Valeur({
   return (
     <div className="rounded-lg bg-muted/60 p-3">
       <dt className="text-xs text-muted-foreground">{libelle}</dt>
-      <dd className="chiffres mt-1 text-2xl font-semibold tracking-tight">{children}</dd>
+      <dd className="chiffres mt-1 text-xl font-semibold tracking-tight break-words sm:text-2xl">
+        {children}
+      </dd>
       <dd className="mt-0.5 text-xs text-muted-foreground">{detail}</dd>
     </div>
   );
@@ -28,25 +31,31 @@ function couleurTaux(taux: number): string {
   return taux >= 0.8 ? "bg-etat-succes" : taux >= 0.4 ? "bg-etat-info" : "bg-etat-alerte";
 }
 
-/** Indicateurs du projet : coût par session fusionnée, validation en première recette par modèle. */
+/** Indicateurs du projet : dépense par session fusionnée, validation en première recette par modèle. */
 export function BlocIndicateurs({ indicateurs }: { indicateurs: Indicateurs }) {
   const i = indicateurs;
+  const parSession = i.depense_par_session_fusionnee;
   return (
     <div className="space-y-5">
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Valeur
-          libelle="Coût par session fusionnée"
-          detail="Coût de toutes les passes, divisé par les sessions fusionnées"
+          libelle="Dépense par session fusionnée"
+          detail={[
+            "Toutes les passes des sessions, divisées par les sessions fusionnées.",
+            parSession ? detailDepense(parSession) : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
         >
-          {i.cout_par_session_fusionnee_eur === null ? (
-            "—"
-          ) : (
-            <Montant eur={i.cout_par_session_fusionnee_eur} />
-          )}
+          {parSession === null ? "—" : <DepenseCumulee depense={parSession} />}
         </Valeur>
         <Valeur
           libelle="Sessions fusionnées"
-          detail={`Pour ${formaterEuros(i.cout_total_eur)} de passes au total`}
+          detail={
+            i.depense.eur > 0 || i.depense.consommations.length > 0
+              ? `Dépense totale du projet : ${formaterDepense(i.depense.eur, i.depense.consommations)}`
+              : "Aucune dépense relevée pour l'instant"
+          }
         >
           {i.sessions_fusionnees}
         </Valeur>

@@ -28,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/composants/ui/dropdown-menu";
+import { Label } from "@/composants/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/composants/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/composants/ui/sheet";
 import { Switch } from "@/composants/ui/switch";
@@ -46,6 +47,7 @@ import { useRaccourcis } from "./raccourcis";
 
 /** Fil d'Ariane construit à partir des `staticData.titre` des routes. */
 function FilAriane() {
+  const { data: projet } = useProjet();
   const correspondances = useMatches();
   const etapes = correspondances
     .map((m) => ({
@@ -55,7 +57,11 @@ function FilAriane() {
     }))
     .filter((e): e is { id: string; chemin: string; titre: string } => Boolean(e.titre));
   return (
-    <nav aria-label="Fil d'Ariane" className="min-w-0">
+    // Sur téléphone, le titre de la page suffit : la place va à l'interrupteur et à son nom.
+    <nav
+      aria-label="Fil d'Ariane"
+      className={cn("min-w-0", projet && situationProjet(projet).lancements && "max-sm:hidden")}
+    >
       <ol className="flex min-w-0 items-center gap-1 text-sm">
         {etapes.map((e, i) => {
           const dernier = i === etapes.length - 1;
@@ -104,18 +110,19 @@ function EtatGlobal() {
         <div className="flex items-center gap-2">
           <Switch
             id="interrupteur-pause"
-            aria-label={
-              enPause ? "Reprendre les lancements du projet" : "Mettre le projet en pause"
-            }
             checked={!enPause}
             disabled={projet.marche === "ARRETE" || marche.isPending}
             onCheckedChange={(actif) => {
               marche.mutate(!actif);
             }}
           />
-          <span aria-hidden="true" className="hidden text-sm text-muted-foreground xl:inline">
-            {enPause ? "En pause" : "Lancements actifs"}
-          </span>
+          {/* Nom fixe, à toutes les largeurs : c'est la position qui dit oui ou non (RP-6, RP-45). */}
+          <Label
+            htmlFor="interrupteur-pause"
+            className="max-w-20 text-xs leading-tight font-normal text-muted-foreground sm:max-w-none sm:text-sm sm:whitespace-nowrap"
+          >
+            Lancements actifs
+          </Label>
         </div>
       ) : null}
     </div>

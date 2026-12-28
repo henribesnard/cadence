@@ -23,7 +23,6 @@ from cadence.catalogue.construction import AccesDeclare, construire
 from cadence.catalogue.sources import ModeleDecouvert, Prix
 from cadence.catalogue.veille import ModeleSuivi, Nature, etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import cout_jetons
-from cadence.passerelle.client import lire_servis
 from cadence.passerelle.regles import modele_passerelle
 from cadence.persistance.modeles import (
     Acces,
@@ -111,7 +110,7 @@ async def modeles_proposes(
     essayes = set(liste.essais) if liste is not None else set()
     abonnement = acces.type_acces == "abonnement"
     exclus = {a.modele for a in agents.values() if a.exclu}
-    servis = await lire_servis(ctx.passerelle) if not abonnement else None
+    servis = await ctx.servis.lire(ctx.passerelle) if not abonnement else None
     noms = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
     proposes = []
     for nom in sorted(noms, key=lambda n: (n not in declares, n)):

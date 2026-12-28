@@ -211,6 +211,11 @@ class ProjetDetail(ProjetLu):
         default=None,
         description="Dernière version déclarée de la spécification ; `null` tant qu'aucune.",
     )
+    passes_en_cours: list["PasseLue"] = Field(
+        default=[],
+        description="Passes en cours qui ne sont pas celles d'une session : planification et "
+        "vérification finale.",
+    )
 
 
 class SpecificationDeclaration(BaseModel):
@@ -683,6 +688,21 @@ class SecretLu(Lecture):
     en_tete: str | None
 
 
+class ConsommationLue(BaseModel):
+    unite: str = Field(description="Unité rapportée par la CLI (ex. `usd_cli`, `jetons`).")
+    quantite: Decimal
+
+
+class DepenseLue(BaseModel):
+    """Euros facturés et, à part, consommation des abonnements : jamais convertie en euros."""
+
+    montant_eur: Decimal
+    consommations: list[ConsommationLue]
+    non_mesurees: int = Field(
+        description="Passes d'abonnement dont la consommation n'a pas été publiée."
+    )
+
+
 class AgentLu(Lecture):
     id: uuid.UUID
     adaptateur: str
@@ -711,6 +731,11 @@ class AgentLu(Lecture):
     )
     retire_le: datetime | None = None
     retrait_le: date | None = Field(default=None, description="Retrait annoncé par le fournisseur.")
+    passes: int = Field(default=0, description="Passes terminées, tous projets confondus.")
+    depense_par_session: DepenseLue | None = Field(
+        default=None,
+        description="Dépense moyenne par session où il a travaillé ; `null` : aucune encore.",
+    )
 
 
 class AgentModification(BaseModel):
@@ -741,6 +766,9 @@ class NotificationsLues(BaseModel):
     courriel: str | None = Field(description="Adresse des envois par courriel du compte.")
     abonnements: list[AbonnementLu]
     categories: list[CategorieNotification]
+    courriel_par_defaut: bool = Field(
+        description="Une adresse réglée à l'installation reçoit ce que personne n'a choisi."
+    )
 
 
 class NotificationsSaisie(BaseModel):
@@ -912,12 +940,14 @@ class SessionLivreeLue(BaseModel):
     passes: int
     recettes_refusees: int
     cout_eur: Decimal
+    depense: str = Field(description="En clair : euros facturés et forfaits, séparés.")
     criteres: list[str]
 
 
 class CoutLivraisonLu(BaseModel):
     fournisseur: str
     cout_eur: Decimal
+    depense: str = Field(description="En clair : euros facturés et forfaits, séparés.")
     consommation: str
 
 
@@ -928,6 +958,7 @@ class RapportLivraisonLu(BaseModel):
     livrees: int
     abandonnees: int
     cout_eur: Decimal
+    depense: str = Field(description="En clair : euros facturés et forfaits, séparés.")
     recette: RecetteFinaleLue
     version_declaree: VersionDeclareeLue | None = Field(
         default=None, description="Version que le produit annonce lui-même (DP-4)."
@@ -1217,6 +1248,7 @@ class EvenementLu(BaseModel):
 class PageJournal(BaseModel):
     evenements: list[EvenementLu]
     suivant: str | None = Field(description="Curseur de la page suivante (`apres`).")
+    total: int = Field(description="Événements du projet, sans aucun filtre.")
 
 
 class AuditLu(Lecture):
@@ -1244,6 +1276,13 @@ class TauxModeleLu(BaseModel):
     taux: Decimal
 
 
+class PartDepense(BaseModel):
+    famille: Literal[
+        "SESSIONS", "PLANIFICATION", "VERIFICATION_FINALE", "ASSISTANT", "ESSAIS_ACCES"
+    ]
+    depense: DepenseLue
+
+
 class IndicateursLus(BaseModel):
     """Indicateurs du projet (`spec` § 3.9) ; montants en euros, `None` si non calculable."""
 
@@ -1252,6 +1291,13 @@ class IndicateursLus(BaseModel):
     cout_par_session_fusionnee_eur: Decimal | None
     passes_par_session: Decimal | None
     par_modele: list[TauxModeleLu]
+    depense: DepenseLue = Field(description="Tout ce que le projet a dépensé.")
+    depense_par_session_fusionnee: DepenseLue | None = Field(
+        description="Passes de toutes les sessions, divisées par les sessions fusionnées."
+    )
+    repartition: list[PartDepense] = Field(
+        description="À quoi la dépense a servi ; la somme des parts est `depense`."
+    )
 
 
 # --- Dialogue avec Cadence (session 33, ADR 0027) --------------------------------------------

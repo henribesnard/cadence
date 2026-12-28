@@ -261,7 +261,8 @@ def comparer(
         if declare or (suivi.proposable and not premiere):
             changements.extend(_changements_d_un_present(suivi, ancien, premiere))
     for nom in au_catalogue:
-        if nom not in connus and trouver(etat, nom) is None:
+        # Un nom devenu l'alias d'un modèle déjà suivi est ce modèle : une seule annonce (V4).
+        if trouver(connus, nom) is None and trouver(etat, nom) is None:
             connus[nom] = ModeleSuivi(nom, proposable=False)
     # Un nom qui n'est plus publié que comme alias répond encore : ni absent, ni retiré.
     absents = [

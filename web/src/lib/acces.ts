@@ -8,9 +8,11 @@ import type {
   AccesModeles,
   ConsommationAcces,
   CoutJournalier,
+  FamilleDepense,
   FenetreLimite,
   JaugeAcces,
   LimiteAcces,
+  DepenseTotale,
   Projet,
   ReglagesLimites,
   Session,
@@ -104,6 +106,33 @@ export function eurosUtiles(projet: Projet, acces: ConsommationAcces[]): boolean
     projet.cout_engage_eur > 0 || acces.length === 0 || acces.some((a) => a.type === "CLE_API")
   );
 }
+
+/** Le projet a-t-il consommé un abonnement, mesuré ou non ? */
+export function avecAbonnement(d: DepenseTotale): boolean {
+  return d.consommations.length > 0 || d.non_mesurees > 0;
+}
+
+/** Ce qu'un total ne dit pas seul : un abonnement n'est pas facturé, une passe n'est pas mesurée. */
+export function detailDepense(d: DepenseTotale): string | null {
+  if (!avecAbonnement(d)) return null;
+  const phrases = [
+    d.eur > 0
+      ? "Dont abonnement, non facturé en euros."
+      : "Abonnement : rien n'est facturé en euros.",
+  ];
+  if (d.non_mesurees > 0 && (d.eur > 0 || d.consommations.length > 0)) {
+    phrases.push(`${pluriel(d.non_mesurees, "passe non mesurée", "passes non mesurées")} en plus.`);
+  }
+  return phrases.join(" ");
+}
+
+export const LIBELLES_FAMILLE: Record<FamilleDepense, string> = {
+  SESSIONS: "Passes des sessions",
+  PLANIFICATION: "Planification",
+  VERIFICATION_FINALE: "Vérification finale",
+  ASSISTANT: "Questions à l'assistant",
+  ESSAIS_ACCES: "Essais des accès et des modèles",
+};
 
 /** Dépenses d'une période : les `jours` derniers jours, ou le mois civil en cours. */
 export function depensesDepuis(couts: CoutJournalier[], depuis: string): number {

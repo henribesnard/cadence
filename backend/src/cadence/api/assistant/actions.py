@@ -708,7 +708,7 @@ async def _rien_encore(
     dites: Sequence[str],
 ) -> SuiviAction:
     """`attendues` : sessions pas encore reparties ; `dites` : ce qui est déjà constaté."""
-    attente = await attente_du_projet(bd, ctx, projet)
+    attente = await attente_du_projet(bd, ctx, projet, dernier_mot=True)
     en_pause = arrete(projet)
     if not en_pause and datetime.now(UTC) - confirmee_le <= DELAI_CONSTAT:
         return SuiviAction(

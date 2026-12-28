@@ -186,7 +186,11 @@ async def test_ajout_en_un_geste_cle_et_limites_intactes(
     assert neuf["acces"] == ["routeur"] and neuf["taux_validation"] is None
     async with fabrique() as bd:
         acces = await bd.get(Acces, monde.acces)
-        agent = (await bd.scalars(select(Agent).filter_by(modele="ed/neuf"))).first()
+        agent = (
+            await bd.scalars(
+                select(Agent).filter_by(organisation_id=organisation, modele="ed/neuf")
+            )
+        ).first()
     assert acces is not None and agent is not None
     assert (acces.secret_ref_id, acces.quotas) == (monde.ref, QUOTAS)
     assert acces.arret_pct == 80 and acces.plafond_mensuel_eur == 20

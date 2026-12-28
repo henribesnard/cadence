@@ -35,6 +35,7 @@ const agentLu = (adaptateur: string, type_acces: string): Schemas["AgentLu"] => 
   acces: [],
   en_attente: [],
   a_l_essai: false,
+  passes: 0,
 });
 
 const choix: Schemas["ChoixModeleLu"] = {
@@ -66,7 +67,7 @@ describe("I10 : adaptateur, modèle et accès", () => {
       libelle: "Claude Code",
       adaptateur: "claude_code",
       type_acces: "ABONNEMENT",
-      nb_passes: null,
+      nb_passes: 0,
     });
     expect(versAgent(agentLu("moteur_neutre", "cle_api")).type_acces).toBe("CLE_API");
   });
@@ -174,6 +175,7 @@ describe("I7 et I9 : projet et spécification", () => {
     arret_urgence: false,
     cree_le: "2026-12-22T08:00:00Z",
     sessions_par_etat: {},
+    passes_en_cours: [],
     plan_execute: false,
     cloture_question: false,
     cloture_refusee: false,

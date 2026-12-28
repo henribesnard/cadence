@@ -48,3 +48,8 @@ minimumReleaseAgeExclude:
   - "@tanstack/query-core@5.108.6"
   - "@tanstack/react-query@5.108.6"
   - radix-ui@1.8.3
+# Consignes pour agents livrées dans le paquet : Cadence ne les installe pas (RP-11). Sans cette
+# ligne, chaque installation affiche « Packages awaiting approval ».
+permissions:
+  "@tanstack/react-router":
+    skills: false

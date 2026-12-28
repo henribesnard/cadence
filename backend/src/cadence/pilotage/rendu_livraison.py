@@ -5,9 +5,18 @@ retrouve dans son dépôt, sous `livraisons/NN/`.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from decimal import Decimal
 from typing import Any
 
 from cadence.domaine.cloture import DOSSIER_LIVRAISONS
+from cadence.domaine.depenses import (
+    Depense,
+    additionner,
+    euros_fr,
+    lire_consommations,
+    texte_depense,
+)
 
 LIBELLE_VERDICT = {
     "VALIDEE": "validée",
@@ -36,7 +45,35 @@ def _ligne_version(declaree: Mapping[str, str] | None) -> list[str]:
     return [f"| Version annoncée par le produit | {version} (`{fichier}`) |"]
 
 
+def avec_depenses(rapport: Mapping[str, Any]) -> dict[str, Any]:
+    """Le rapport avec chaque dépense en clair, même écrit par une version antérieure (RP-37)."""
+    if "depense" in rapport:
+        return dict(rapport)
+    lues = [
+        Depense(Decimal(str(c["cout_eur"])), lire_consommations(str(c["consommation"])))
+        for c in rapport["couts"]
+    ]
+    total = additionner(lues)
+    return {
+        **rapport,
+        "depense": texte_depense(replace(total, montant_eur=Decimal(str(rapport["cout_eur"])))),
+        "sessions": [
+            # Ce rapport ne disait pas ce que chaque session avait consommé des forfaits.
+            {**s, "depense": _depense_ancienne(Decimal(str(s["cout_eur"])), total.abonnement)}
+            for s in rapport["sessions"]
+        ],
+        "couts": [
+            {**c, "depense": texte_depense(d)} for c, d in zip(rapport["couts"], lues, strict=True)
+        ],
+    }
+
+
+def _depense_ancienne(euros: Decimal, abonnement: bool) -> str:
+    return "abonnement, non détaillé" if euros == 0 and abonnement else euros_fr(euros)
+
+
 def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> str:
+    rapport = avec_depenses(rapport)
     recette = rapport["recette"]
     lignes = [
         f"# Rapport de livraison {numero}{f' — {tag}' if tag else ''}",
@@ -49,7 +86,7 @@ def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> 
         f"| Plan | version {rapport['plan_version']} |",
         f"| Spécification | {_cellule(rapport['specification'])} |",
         f"| Sessions | {rapport['livrees']} livrées, {rapport['abandonnees']} abandonnées |",
-        f"| Coût | {_cellule(rapport['cout_eur'])} € |",
+        f"| Dépense | {_cellule(rapport['depense'])} |",
         "",
         "## Vérification finale",
         "",
@@ -76,20 +113,19 @@ def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> 
     lignes += [
         "## Déroulement et coûts",
         "",
-        "| Session | PR | Passes | Recettes refusées | Coût (€) |",
+        "| Session | PR | Passes | Recettes refusées | Dépense |",
         "| --- | --- | --- | --- | --- |",
         *(
             f"| {s['numero']} | {'#' + str(s['pr']) if s['pr'] else '—'} | {s['passes']} "
-            f"| {s['recettes_refusees']} | {s['cout_eur']} |"
+            f"| {s['recettes_refusees']} | {_cellule(s['depense'])} |"
             for s in rapport["sessions"]
         ),
         "",
-        "| Fournisseur | Coût (€) | Consommation |",
-        "| --- | --- | --- |",
-        *(
-            f"| {_cellule(c['fournisseur'])} | {c['cout_eur']} | {_cellule(c['consommation'])} |"
-            for c in rapport["couts"]
-        ),
+        "| Fournisseur | Dépense |",
+        "| --- | --- |",
+        *(f"| {_cellule(c['fournisseur'])} | {_cellule(c['depense'])} |" for c in rapport["couts"]),
+        "",
+        "Un abonnement n'est pas facturé en euros : sa consommation est donnée à part.",
         "",
         "## Réserves ouvertes",
         "",

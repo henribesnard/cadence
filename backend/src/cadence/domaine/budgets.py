@@ -1014,16 +1014,16 @@ def enveloppe_bloquante(
     return next(iter(enveloppes_bloquantes(liste, acces, cout_estime_eur, modele)), None)
 
 
+def arrete_la_passe(e: Enveloppe, cout_estime_eur: Decimal) -> bool:
+    """Cette enveloppe, si elle concerne la passe, interdit-elle de la lancer ?"""
+    return e.atteinte or (e.unite == EUR and e.consomme + cout_estime_eur > e.plafond)
+
+
 def enveloppes_bloquantes(
     liste: Iterable[Enveloppe], acces: str | None, cout_estime_eur: Decimal, modele: str | None
 ) -> list[Enveloppe]:
     """Toutes les enveloppes qui interdisent de lancer la passe (`enveloppe_bloquante`)."""
-    return [
-        e
-        for e in liste
-        if e.concerne(acces, modele)
-        and (e.atteinte or (e.unite == EUR and e.consomme + cout_estime_eur > e.plafond))
-    ]
+    return [e for e in liste if e.concerne(acces, modele) and arrete_la_passe(e, cout_estime_eur)]
 
 
 @dataclass(frozen=True)

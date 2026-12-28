@@ -161,6 +161,10 @@ class ParametresCourriel:
         return f"{self.lien_tableau_de_bord}/escalades/{escalade_id}"
 
     @property
+    def lien_plan(self) -> str:
+        return f"{self.lien_tableau_de_bord}/plan/approbation"
+
+    @property
     def lien_modeles(self) -> str:
         return f"{self.lien_tableau_de_bord.rstrip('/')}/agents"
 
@@ -568,6 +572,9 @@ class ActivitesEscalade:
             session=session,
             options=options_lettrees(options),
             recommandation=recommandation,
+            lien_plan=self.parametres.lien_plan
+            if categorie is CategorieEscalade.VALIDATION_PLAN
+            else None,
         )
 
     def _fiche_de(self, projet: str, ligne: LigneEscalade, fuseau: str) -> FicheEscalade:

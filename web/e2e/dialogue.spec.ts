@@ -144,22 +144,18 @@ test("changer de taille garde la dernière question en vue", async ({ page }) =>
   }
 });
 
-test("sur téléphone, la bulle se réduit au défilement et ne cache rien en bas", async ({
+test("sur téléphone, la bulle est réduite dès l'ouverture et ne cache rien en bas", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await ouvrir(page, "bulle");
   const bulle = page.getByRole("button", { name: "Demander à Cadence" });
   const largeur = async () => (await bulle.boundingBox())?.width ?? 0;
-  expect(await largeur()).toBeGreaterThan(150);
-  await page.evaluate(() => {
-    window.scrollTo(0, 200);
-  });
-  await expect.poll(largeur).toBeLessThan(60);
+  expect(await largeur()).toBeLessThan(60);
   await page.evaluate(() => {
     window.scrollTo(0, document.documentElement.scrollHeight);
   });
-  await expect.poll(largeur).toBeGreaterThan(150);
+  expect(await largeur()).toBeLessThan(60);
   const couvertes = await page.evaluate(() => {
     const cadre = document
       .querySelector('button[aria-label="Demander à Cadence"]')

@@ -57,7 +57,8 @@ test("pause et reprise : enregistrées, avec ce qui se passera au retour du mote
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await attendreEcran(page, PROJET);
-  await page.getByRole("switch", { name: "Mettre le projet en pause" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
   await expect(
     page.getByText(/^Pause enregistrée\. Le moteur de Cadence ne répond pas/),
   ).toContainText("avant tout lancement et toute fusion");
@@ -65,14 +66,17 @@ test("pause et reprise : enregistrées, avec ce qui se passera au retour du mote
   await capturer(page, "90-moteur-injoignable-pause");
 
   // La seconde demande n'est pas une impasse : elle est enregistrée elle aussi.
-  await page.getByRole("switch", { name: "Reprendre les lancements du projet" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
   await expect(page.getByText(/^Reprise enregistrée\./)).toContainText("cinq minutes");
 
   cote_serveur("moteur", "retabli");
-  await page.getByRole("switch", { name: "Mettre le projet en pause" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
   await expect(page.getByText(/enregistrée\. Le moteur/)).toHaveCount(0);
-  await page.getByRole("switch", { name: "Reprendre les lancements du projet" }).click();
-  await expect(page.getByRole("switch", { name: "Mettre le projet en pause" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
 });
 
 test("arrêt d'urgence et réglages : enregistrés eux aussi", async ({ page }) => {
@@ -175,10 +179,10 @@ test("RL-8 : lever un jalon d'un projet en pause ne promet pas de démarrage", a
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/plan");
   await attendreEcran(page, "Plan");
-  await page.getByRole("switch", { name: "Mettre le projet en pause" }).click();
-  await expect(
-    page.getByRole("switch", { name: "Reprendre les lancements du projet" }),
-  ).toBeEnabled();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeEnabled();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).not.toBeChecked();
 
   const effet = "Le projet est en pause : la session 07 pourra démarrer quand vous l'aurez repris.";
   await page.getByRole("button", { name: "Lever le jalon H1" }).click();
@@ -188,6 +192,7 @@ test("RL-8 : lever un jalon d'un projet en pause ne promet pas de démarrage", a
   await expect(page.getByText(`Jalon H1 levé. ${effet}`)).toBeVisible();
   await capturer(page, "93-jalon-leve-projet-en-pause");
 
-  await page.getByRole("switch", { name: "Reprendre les lancements du projet" }).click();
-  await expect(page.getByRole("switch", { name: "Mettre le projet en pause" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
 });

@@ -114,12 +114,11 @@ test.describe("navigation au clavier", () => {
   test("mettre en pause depuis la barre supérieure", async ({ page }) => {
     await page.goto(url("/"));
     await attendreEcran(page, "Atelier Facturation");
-    const interrupteur = page.getByRole("switch", { name: "Mettre le projet en pause" });
+    const interrupteur = page.getByRole("switch", { name: "Lancements actifs" });
+    await expect(interrupteur).toBeChecked();
     await interrupteur.focus();
     await page.keyboard.press("Space");
-    await expect(
-      page.getByRole("switch", { name: "Reprendre les lancements du projet" }),
-    ).not.toBeChecked();
+    await expect(interrupteur).not.toBeChecked();
     await expect(page.getByText("Projet en pause")).toBeVisible();
   });
 });

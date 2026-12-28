@@ -28,6 +28,8 @@ import {
 import { cheminInterne, validerRechercheConnexion } from "./connexion";
 import { ErreurApi, estInjoignable, estNonConnecte } from "./erreurs";
 import { cles } from "./requetes";
+import { TYPES_API_PAR_CATEGORIE } from "@/lib/journal";
+import TYPES_EVENEMENT_JOURNAL from "./types-evenement.json";
 import { ajouterEvenement, invalidationsPour, TYPES_TEMPS_REEL } from "./temps-reel";
 import type { Evenement, Session, TypePasse } from "./types";
 
@@ -111,6 +113,7 @@ describe("conversion des réponses de l'API", () => {
         plan_execute: false,
         cloture_question: false,
         cloture_refusee: false,
+        passes_en_cours: [],
       },
       {
         budget_total_eur: "300.00",
@@ -463,6 +466,45 @@ describe("conversion des réponses de l'API", () => {
     }
   });
 
+  it("raconte en français ce que GitHub, le plan et les messages ont donné (RP-41)", () => {
+    const dit = (
+      type: string,
+      donnees: Record<string, unknown> = {},
+      session: string | null = null,
+    ) => resumerEvenement(type, donnees, session);
+    expect(dit("fusion.refusee", { motif: "non_fusionnable", branche: "session/04" }, "04")).toBe(
+      "Session 04 : GitHub ne peut pas fusionner la PR (conflit ou contrôle exigé manquant).",
+    );
+    expect(dit("plan.pr_ouverte", { pr_numero: 1 })).toBe("PR du plan ouverte : n° 1.");
+    expect(
+      dit("projet.plan_modifie", { ajoutees: ["12", "13"], abandonnees: [], reprises: ["04"] }),
+    ).toBe("Nouveau plan appliqué : 2 sessions ajoutées, aucune abandonnée, 1 reprise.");
+    expect(dit("specification.detectee", { version: 2, planification: true })).toBe(
+      "Spécification modifiée sur GitHub : version 2, une planification suit.",
+    );
+    expect(dit("session.perimetre_elargi", { fichiers: ["docs/API.md"] }, "04")).toBe(
+      "Session 04 : périmètre élargi avec votre accord : `docs/API.md`.",
+    );
+    expect(dit("notification.envoyee", { canal: "COURRIEL", sujet: "Question" })).toBe(
+      "Message envoyé par courriel (« Question »).",
+    );
+    expect(
+      dit("notification.non_envoyee", { canal: "COURRIEL", motif: "aucun destinataire" }),
+    ).toBe("Message non envoyé par courriel : aucun destinataire.");
+  });
+
+  it("range chaque type du journal dans une seule famille du filtre", () => {
+    const familles = Object.values(TYPES_API_PAR_CATEGORIE);
+    const couvre = (motif: string, type: string) =>
+      motif.endsWith("*") ? type.startsWith(motif.slice(0, -1)) : motif === type;
+    for (const type of TYPES_EVENEMENT_JOURNAL) {
+      const trouvees = familles.filter((motifs) =>
+        motifs.some((m) => couvre(m, type) || couvre(m, `humain.${type}`)),
+      );
+      expect(trouvees, type).toHaveLength(1);
+    }
+  });
+
   it("convertit un événement du journal et garde son curseur", () => {
     const evenement = versEvenement(
       {
@@ -496,7 +538,14 @@ describe("mise à jour en direct", () => {
       cles.sessions(PROJET),
       cles.passes(PROJET),
       cles.projet(PROJET),
+      cles.indicateurs(PROJET),
     ]);
+    // RP-16 : une fusion et une fin de recette changent les indicateurs sans recharger la page.
+    for (const type of ["session.fusionnee", "passe.terminee", "recette.invalidee"]) {
+      expect(cleDe(type), type).toContainEqual(cles.indicateurs(PROJET));
+      expect(TYPES_TEMPS_REEL, type).toContain(type);
+    }
+    expect(cleDe("passe.terminee")).toContainEqual(cles.agents);
     expect(cleDe("passe.lancee")).toContainEqual(cles.passes(PROJET));
     expect(cleDe("escalade.creee")).toContainEqual(["projets", PROJET, "escalades"]);
     expect(cleDe("humain.escalade.reponse")).toContainEqual(["projets", PROJET, "escalades"]);
@@ -580,6 +629,25 @@ describe("mise à jour en direct", () => {
         type,
       ).toContainEqual(cles.sessions(PROJET));
     }
+  });
+
+  it("n'ajoute pas une transition sans changement (RP-41), sauf une session laissée bloquée", () => {
+    const client = new QueryClient();
+    client.setQueryData<Evenement[]>(cles.evenements(PROJET), []);
+    const recu = (id: string, etat: string): Schemas["EvenementLu"] => ({
+      id,
+      projet_id: PROJET,
+      session_id: null,
+      passe_id: null,
+      type: "session.transition",
+      acteur: "orchestrateur",
+      donnees: { de: etat, vers: etat },
+      cree_le: "2026-12-14T10:00:00Z",
+      curseur: `${id}-1`,
+    });
+    ajouterEvenement(client, PROJET, recu("1", "EN_RECETTE"));
+    ajouterEvenement(client, PROJET, recu("2", "BLOQUEE"));
+    expect(client.getQueryData<Evenement[]>(cles.evenements(PROJET))).toMatchObject([{ id: "2" }]);
   });
 
   it("ajoute l'événement reçu en tête de l'activité, une seule fois", () => {
@@ -780,7 +848,9 @@ describe("réglages (session 13)", () => {
         { categorie: "SECRET_OU_ACCES", libelle: "Secret ou accès", immediat: false },
         { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
       ],
+      courriel_par_defaut: true,
     });
+    expect(lues.courriel_par_defaut).toBe(true);
     // RP-12 : la catégorie technique a sa ligne et son abonnement ne se perd pas à l'enregistrement.
     expect(lues.abonnements).toEqual([
       { categorie: "SECRET_ACCES", canal: "ISSUE" },

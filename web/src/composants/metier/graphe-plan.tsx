@@ -13,11 +13,17 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Flag, Route } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useRef } from "react";
 
 import type { Jalon, Session } from "@/donnees/types";
-import { ETATS } from "@/lib/etats";
-import { cheminCritique, placerGraphe, TAILLE_JALON, TAILLE_NOEUD } from "@/lib/plan";
+import { ETATS, ETATS_TERMINES } from "@/lib/etats";
+import {
+  cadrageInitial,
+  cheminCritique,
+  placerGraphe,
+  TAILLE_JALON,
+  TAILLE_NOEUD,
+} from "@/lib/plan";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -160,6 +166,7 @@ export function GraphePlan({
   className,
 }: PropsGraphe) {
   const { sombre } = useTheme();
+  const cadre = useRef<HTMLDivElement>(null);
   const critique = useMemo(() => cheminCritique(sessions), [sessions]);
 
   const { noeuds, liens } = useMemo(() => {
@@ -244,6 +251,7 @@ export function GraphePlan({
 
   return (
     <div
+      ref={cadre}
       className={cn(
         "relative h-full min-h-[420px] w-full overflow-hidden rounded-xl border bg-card",
         className,
@@ -254,8 +262,18 @@ export function GraphePlan({
         edges={liens}
         nodeTypes={TYPES_NOEUDS}
         forceColorMode={sombre ? "dark" : "light"}
-        fitView
-        fitViewOptions={{ padding: 0.12, minZoom: 0.72, maxZoom: 1 }}
+        onInit={(graphe) => {
+          const boite = cadre.current?.getBoundingClientRect();
+          if (!boite) return;
+          const places = noeuds.map((n) => ({
+            ...n.position,
+            ...(n.type === "jalon" ? TAILLE_JALON : TAILLE_NOEUD),
+            aSuivre: n.type === "session" && !ETATS_TERMINES.has(n.data.session.etat),
+          }));
+          void graphe.setViewport(
+            cadrageInitial(places, { largeur: boite.width, hauteur: boite.height }),
+          );
+        }}
         minZoom={0.2}
         maxZoom={1.6}
         nodesDraggable={false}

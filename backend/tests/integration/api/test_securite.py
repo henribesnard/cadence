@@ -24,9 +24,10 @@ from fastapi import FastAPI
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aides.api import FauxPilote, client_http, connecter
+from aides.api import FauxPilote, application_de_test, client_http, connecter
 from cadence.api.routes import journal as routes_journal
 from cadence.api.routes import systeme
+from cadence.config import Configuration
 from cadence.persistance.modeles import Audit, Escalade, Passe, Projet, Session, Utilisateur
 from cadence.persistance.repositories import JournalRepository
 from integration.api.conftest import Serveur, autoriser
@@ -365,3 +366,36 @@ async def test_lien_tiers_vers_la_connexion_ne_deconnecte_pas(admin: httpx.Async
     assert (await admin.get("/auth/connexion?login=x")).status_code == 302
     assert (await admin.get("/auth/rappel?refus=1")).status_code == 303
     assert (await admin.get("/auth/moi")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("depart", "regle", "arrivee"),
+    [
+        ("127.0.0.1:5173", "http://localhost:5173", "http://localhost:5173/auth/connexion"),
+        ("localhost:5173", "http://127.0.0.1:5173", "http://127.0.0.1:5173/auth/connexion"),
+        # Déjà la bonne adresse, ou un nom qui n'est pas celui du poste : la connexion démarre.
+        ("localhost:5173", "http://localhost:5173", None),
+        ("api.exemple.test", "http://tableau.exemple.test", None),
+        ("127.0.0.1:5173", "http://tableau.exemple.test", None),
+        # API appelée directement, sur son propre port.
+        ("127.0.0.1:8000", "http://localhost:5173", None),
+    ],
+)
+async def test_connexion_par_un_autre_nom_du_poste(
+    config_api: Configuration,
+    fabrique: async_sessionmaker[AsyncSession],
+    pilote: FauxPilote,
+    depart: str,
+    regle: str,
+    arrivee: str | None,
+) -> None:
+    """RP-9 : ouvert sur `127.0.0.1`, Cadence repart de l'adresse connue de GitHub."""
+    assert Configuration.model_fields["dashboard_url"].default == "http://localhost:5173"
+    configuration = config_api.model_copy(update={"dashboard_url": regle})
+    application = application_de_test(configuration, fabrique, pilote)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url=f"http://{depart}"
+    ) as client:
+        reponse = await client.get("/auth/connexion?login=x")
+    assert reponse.status_code == (303 if arrivee else 302)
+    assert arrivee is None or reponse.headers["location"] == arrivee

@@ -26,132 +26,17 @@ import { cles } from "./requetes";
 import { signalerInjoignable, signalerJoignable, signalerSuivi } from "./serveur";
 import { expirationConnue } from "./session-interface";
 import type { Evenement, Session } from "./types";
+import TYPES_EVENEMENT_JOURNAL from "./types-evenement.json";
 
-/** Types d'événement du journal écoutés (le flux SSE les nomme ; `docs/adr/0014`). */
-export const TYPES_TEMPS_REEL = [
-  "session.transition",
-  "session.fusionnee",
-  "fusion.retenue",
-  "session.dependantes_relachees",
-  "session.abandon_demande",
-  "session.reprise_ignoree",
-  "passe.lancee",
-  "passe.terminee",
-  "passe.controles",
-  "passe.resultat_ignore",
-  "escalade.creee",
-  "escalade.reponse",
-  "escalade.annulee",
-  // Réponse ou approbation gardée pendant l'arrêt de l'exécuteur (RL-16).
-  "humain.escalade.reponse_en_attente",
-  "escalade.reponse_ecartee",
-  "humain.plan.approbation_en_attente",
-  "decision.consignee",
-  "jalon.attendu",
-  "jalon.leve",
-  "budget.seuil_franchi",
-  "budget.seuil_retabli",
-  "budget.lancements_refuses",
-  "budget.estimation_par_defaut",
-  "projet.demarre",
-  "projet.termine",
-  "projet.pause",
-  "projet.reprise",
-  "projet.arret_urgence",
-  // Archivage (RP-2) et démarrage accepté (RL-13).
-  "projet.archive",
-  "humain.projet.archivage",
-  "humain.projet.restauration",
-  "humain.projet.demarrage",
-  "projet.niveau_inferieur_accepte",
-  "humain.niveau_inferieur.revoque",
-  "humain.projet.pause",
-  "humain.projet.reprise",
-  "humain.projet.arret_urgence",
-  "humain.plan.approuve",
-  "humain.reglages.modifies",
-  "humain.acces.cree",
-  "humain.acces.modifie",
-  "humain.acces.cle_enregistree",
-  "humain.acces.cle_testee",
-  "humain.acces.cle_revoquee",
-  // Quotas par accès (session 30) : arrêts, reprises et tests d'abonnement.
-  "humain.acces.essai_demande",
-  "acces.arrete",
-  "acces.repris",
-  "acces.quota_epuise",
-  "acces.teste",
-  "humain.session.modele_impose",
-  "humain.jalon.leve",
-  "humain.escalade.reponse",
-  "humain.session.abandon_demande",
-  "humain.session.reprise_demandee",
-  "humain.specification.declaree",
-  // Planification (session 22) : l'écran du plan suit le planificateur en direct (R1).
-  "humain.planification.lancee",
-  "planification.demarree",
-  "planification.critique",
-  "planification.critique_invalide",
-  "planification.suspendue",
-  "planification.en_attente_acces",
-  "planification.acces_disponible",
-  "planification.reprise",
-  "planification.plan_demande",
-  "planification.relancee",
-  "planification.abandonnee",
-  "plan.controle",
-  "plan.propose",
-  "plan.importe",
-  "plan.approuve",
-  "plan.rejete",
-  "plan.approbation_refusee",
-  "plan.sessions_en_attente",
-  "plan.modification_transmise",
-  "plan.a_revoir",
-  // Protection de `main` (RP-3).
-  "depot.protege",
-  "depot.protection_incomplete",
-  "humain.protection.demandee",
-  // Livraison (session 29) : vérification finale, tag, essais, retours et validation.
-  "projet.cloture",
-  // Attente dite à l'accueil (RP-24) et limites relevées depuis une escalade (RP-23).
-  "projet.en_attente",
-  "projet.attente_finie",
-  "limite.relevee",
-  "limite.non_relevee",
-  // Actions préparées par l'assistant (session 33).
-  "humain.limite.relevee",
-  "humain.agent.modifie",
-  "humain.assistant.plafond",
-  "humain.assistant.modele",
-  "cloture.ouverte",
-  "cloture.recette_relancee",
-  "cloture.en_attente_acces",
-  "cloture.acces_disponible",
-  "cloture.rapport_etabli",
-  "cloture.en_attente",
-  "cloture.iteration",
-  "cloture.iteree",
-  "cloture.remplacee",
-  "tag.pose",
-  "tag.refuse",
-  "retours.envoyes",
-  "humain.livraison.preparee",
-  "humain.livraison.essai",
-  "humain.livraison.retour_ajoute",
-  "humain.livraison.retour_modifie",
-  "humain.livraison.retour_supprime",
-  // Choix du modèle d'une passe (session 21) : liste et fiche des sessions (R8).
-  "modele.choisi",
-  "modele.aucun_candidat",
-  "modele.lancement_differe",
-  // Veille des modèles (session 32) : seulement ceux que le projet utilise.
-  "modele.nouveau",
-  "modele.obsolete",
-  "modele.retire",
-  "modele.plus_annonce",
-  "modele.prix",
-] as const;
+/**
+ * Types écoutés (le flux SSE les nomme ; `docs/adr/0014`) : tous ceux que Cadence écrit au
+ * journal, et la même action faite par une personne (`humain.*`). La liste est vérifiée des deux
+ * côtés : `test_types_evenement.py` la compare au code, l'interface a un libellé pour chacun.
+ */
+export const TYPES_TEMPS_REEL: readonly string[] = TYPES_EVENEMENT_JOURNAL.flatMap((type) => [
+  type,
+  `humain.${type}`,
+]);
 
 export interface Invalidation {
   queryKey: QueryKey;
@@ -171,6 +56,7 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     { queryKey: cles.sessions(projetId) },
     { queryKey: cles.passes(projetId) },
     projet,
+    { queryKey: cles.indicateurs(projetId) }, // PR, délais et recettes de la Vue d'ensemble (RP-16)
   ];
   const reglages: Invalidation = { queryKey: cles.reglages(projetId) };
   const consommation: Invalidation[] = [
@@ -187,10 +73,17 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
     return [livraison, projet, { queryKey: cles.projets, exact: true }];
   }
   if (sujet === "session.modele_impose") return [...plan, reglages];
-  if (/^(session|fusion)\./.test(sujet)) return plan;
+  if (/^(session|fusion|recette|suites|transition)\./.test(sujet)) return plan;
+  if (sujet === "projet.plan_modifie" || sujet === "projet.sessions_en_attente") return plan;
   // Une passe peut être celle du planificateur : le plan courant les publie aussi (R9).
   if (sujet.startsWith("passe.")) {
-    return [...plan, ...consommation, { queryKey: cles.plan(projetId) }, livraison];
+    return [
+      ...plan,
+      ...consommation,
+      { queryKey: cles.plan(projetId) },
+      livraison,
+      { queryKey: cles.agents },
+    ];
   }
   if (sujet.startsWith("acces.")) return [reglages, ...consommation];
   if (sujet.startsWith("escalade.") || sujet.startsWith("decision.")) {
@@ -200,6 +93,13 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
       { queryKey: cles.sessions(projetId) },
       projet,
       livraison,
+    ];
+  }
+  if (sujet.startsWith("notification.")) {
+    return [
+      { queryKey: ["projets", projetId, "escalades"] },
+      { queryKey: ["escalades"] },
+      { queryKey: cles.notificationsProjet(projetId) },
     ];
   }
   if (sujet.startsWith("jalon.")) {
@@ -246,8 +146,19 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   return [projet];
 }
 
+/** Une transition vers le même état ne raconte rien (RP-41) ; l'API l'écarte aussi de ses pages. */
+function sansChangement({ type, donnees }: EvenementLu): boolean {
+  return (
+    type === "session.transition" &&
+    donnees.de !== undefined &&
+    donnees.de === donnees.vers &&
+    donnees.de !== "BLOQUEE" // laissée bloquée par le porteur : c'est sa décision
+  );
+}
+
 /** Ajoute un événement reçu en tête de l'activité récente (sans doublon). */
 export function ajouterEvenement(client: QueryClient, projetId: string, brut: EvenementLu): void {
+  if (sansChangement(brut)) return;
   const sessions = client.getQueryData<Session[]>(cles.sessions(projetId)) ?? [];
   const numero = (id: string) => sessions.find((s) => s.id === id)?.numero ?? null;
   const evenement = versEvenement(brut, numero);

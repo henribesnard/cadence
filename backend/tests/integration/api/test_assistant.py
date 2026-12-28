@@ -201,6 +201,19 @@ async def test_pourquoi_c_est_arrete_sans_modele(
     assert modele.appels == [] and await depenses(fabrique, jeu) == []
 
 
+async def test_depenses_d_un_projet_sans_cle_d_api(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """RP-8 : « 0 € » laisserait croire que rien n'a été consommé."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(delete(Cout).where(Cout.montant_eur > 0))
+        await bd.execute(delete(Acces).where(Acces.type_acces == "cle_api"))
+    r = (await demander(admin, jeu, "Combien ai-je dépensé ?"))["reponse"]
+    assert r["titre"] == "Aucune dépense en euros : le projet n'utilise que des abonnements."
+    assert "$ indicatifs (abonnement)" in r["texte"]
+    assert "0\u00a0€" not in r["titre"] + r["texte"]
+
+
 async def test_double_la_limite_puis_confirmer(
     admin: httpx.AsyncClient,
     jeu: Jeu,

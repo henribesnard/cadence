@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import { creerJeu } from "@/donnees/fictives";
 import type { EtatSession, Session } from "@/donnees/types";
 
-import { calculerAvancement, cheminCritique, placerGraphe } from "./plan";
+import {
+  cadrageInitial,
+  calculerAvancement,
+  cheminCritique,
+  placerGraphe,
+  TAILLE_JALON,
+  TAILLE_NOEUD,
+  ZOOM_LISIBLE,
+} from "./plan";
 
 function s(numero: string, etat: EtatSession, dependances: string[] = []): Session {
   return {
@@ -89,5 +97,73 @@ describe("placerGraphe", () => {
   it("tient 200 sessions (scénario extrême)", () => {
     const { sessions } = creerJeu("extreme");
     expect(placerGraphe(sessions, []).size).toBe(200);
+  });
+});
+
+describe("cadrageInitial (RP-39)", () => {
+  const cadre = { largeur: 980, hauteur: 460 };
+  const colonne = (rang: number, y = 0) => ({ x: 16 + rang * 272, y, ...TAILLE_NOEUD });
+  const aLEcran = (n: { x: number; largeur: number }, v: { x: number; zoom: number }) => ({
+    gauche: n.x * v.zoom + v.x,
+    droite: (n.x + n.largeur) * v.zoom + v.x,
+  });
+
+  it("montre tout le plan, centré, quand il reste lisible", () => {
+    const vue = cadrageInitial([colonne(0), colonne(1)], cadre);
+    expect(vue.zoom).toBe(1);
+    expect(aLEcran(colonne(0), vue).gauche).toBeCloseTo(
+      cadre.largeur - aLEcran(colonne(1), vue).droite,
+    );
+  });
+
+  it("ne coupe aucune session au bord d'un long plan", () => {
+    const noeuds = Array.from({ length: 12 }, (_, i) => colonne(i));
+    const vue = cadrageInitial(noeuds, cadre);
+    expect(vue.zoom).toBeGreaterThanOrEqual(ZOOM_LISIBLE);
+    const cadres = noeuds.map((n) => aLEcran(n, vue));
+    const entieres = cadres.filter((c) => c.gauche >= 0 && c.droite <= cadre.largeur);
+    const coupees = cadres.filter((c) => c.gauche < cadre.largeur && c.droite > cadre.largeur);
+    expect(entieres.length).toBeGreaterThanOrEqual(4);
+    expect(coupees).toEqual([]);
+  });
+
+  it("ne coupe rien sur les plans fictifs, jalons compris", () => {
+    const { sessions } = creerJeu("nominal");
+    const jalons = [...new Set(sessions.flatMap((x) => x.jalons))];
+    const noeuds = [...placerGraphe(sessions, jalons)].map(([id, p]) => ({
+      ...p,
+      ...(id.startsWith("jalon:") ? TAILLE_JALON : TAILLE_NOEUD),
+    }));
+    const vue = cadrageInitial(noeuds, cadre);
+    const coupees = noeuds
+      .map((n) => aLEcran(n, vue))
+      .filter((c) => c.gauche < cadre.largeur && c.droite > cadre.largeur);
+    expect(coupees).toEqual([]);
+  });
+
+  it("s'ouvre sur ce qui avance, pas sur les sessions déjà fusionnées", () => {
+    const noeuds = Array.from({ length: 12 }, (_, i) => ({ ...colonne(i), aSuivre: i >= 5 }));
+    const cadres = noeuds.map((n) => aLEcran(n, cadrageInitial(noeuds, cadre)));
+    expect(cadres[4]!.droite).toBeLessThanOrEqual(0);
+    expect(cadres[5]!.gauche).toBeGreaterThan(0);
+    // Il ne reste que la fin : le cadre est rempli vers la gauche.
+    const fin = noeuds.map((n, i) => ({ ...n, aSuivre: i === 11 }));
+    const visibles = fin
+      .map((n) => aLEcran(n, cadrageInitial(fin, cadre)))
+      .filter((c) => c.gauche >= 0 && c.droite <= cadre.largeur);
+    expect(visibles.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("reste lisible quand le plan est haut, en partant du début", () => {
+    const vue = cadrageInitial(
+      Array.from({ length: 30 }, (_, i) => colonne(0, i * 96)),
+      cadre,
+    );
+    expect(vue.zoom).toBeGreaterThanOrEqual(ZOOM_LISIBLE);
+    expect(vue.y).toBeGreaterThan(0);
+  });
+
+  it("supporte un plan vide", () => {
+    expect(cadrageInitial([], cadre)).toEqual({ x: 0, y: 0, zoom: 1 });
   });
 });

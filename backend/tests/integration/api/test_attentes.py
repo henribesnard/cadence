@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -10,6 +11,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cadence.persistance.modeles import (
+    Acces,
+    Cout,
     Dependance,
     Escalade,
     Evenement,
@@ -268,3 +271,88 @@ async def test_limite_relevee_avant_le_prochain_lancement(
             )
         )
     assert ("20" not in await attentes(admin, projet)) is effacee
+
+
+@pytest.mark.parametrize(("limite", "retenue"), [("12", False), ("10.05", True)])
+async def test_limite_relevee_pendant_l_arret_de_l_executeur(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,
+    organisation: uuid.UUID,
+    fabrique: Fabrique,
+    limite: str,
+    retenue: bool,
+) -> None:
+    """Réserve A3 du lot 3 : l'attente écrite par le pilotage n'est pas démentie tant qu'il est
+    arrêté ; l'écran ne demande plus de relever une limite qui vient de l'être. Une hausse trop
+    petite, elle, ne fait pas disparaître le motif."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Passe).where(Passe.organisation_id == organisation).values(etat="TERMINEE")
+        )
+        await bd.execute(
+            update(Session)
+            .where(Session.projet_id == projet, Session.numero != "20")
+            .values(etat="FUSIONNEE")
+        )
+        acces = Acces(
+            organisation_id=organisation,
+            projet_id=projet,
+            nom="essai-api",
+            fournisseur="essai",
+            type_acces="cle_api",
+            modeles=["m"],
+            quotas=[{"unite": "EUR", "limite": "10", "fenetre": "MOIS", "nb": 1}],
+        )
+        bd.add(acces)
+        await bd.flush()
+        acces_id = acces.id
+        bd.add(
+            Cout(
+                organisation_id=organisation,
+                projet_id=projet,
+                acces_id=acces_id,
+                fournisseur="essai",
+                montant_eur=Decimal("9.95"),
+                source="MESURE",
+            )
+        )
+        bd.add(
+            Evenement(
+                organisation_id=organisation,
+                projet_id=projet,
+                type="projet.en_attente",
+                acteur="orchestrateur",
+                donnees={
+                    "sessions": [
+                        {
+                            "numero": "20",
+                            "raison": "Relevez la limite.",
+                            "limites": ["QUOTA/essai-api/EUR/"],
+                        }
+                    ],
+                    "acces": ["essai-api"],
+                    "estimations": {"20": "0.50"},
+                },
+            )
+        )
+    assert (await attentes(admin, projet))["20"] == "Relevez la limite."
+    avant = (await admin.get(f"/projets/{projet}")).json()["attente"]
+    assert avant["action"] == "RELEVER_LIMITE"
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Acces)
+            .where(Acces.id == acces_id)
+            .values(quotas=[{"unite": "EUR", "limite": limite, "fenetre": "MOIS", "nb": 1}])
+        )
+        bd.add(
+            Evenement(
+                organisation_id=organisation,
+                projet_id=projet,
+                type="humain.acces.modifie",
+                acteur="porteur",
+                donnees={},
+            )
+        )
+    assert ("20" in await attentes(admin, projet)) is retenue
+    apres = (await admin.get(f"/projets/{projet}")).json()["attente"]
+    assert (apres is not None) is retenue

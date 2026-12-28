@@ -56,13 +56,14 @@ export function BadgeCategorie({ categorie }: { categorie: CategorieEscalade }) 
   );
 }
 
+/** Rien n'expire (RP-38) : la date stockée est celle du dernier rappel au porteur. */
 export function Echeance({ escalade }: { escalade: Escalade }) {
   const retard = estEnRetard(escalade);
   if (escalade.echeance === null) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
         <CalendarClock aria-hidden="true" className="size-3.5" />
-        Sans échéance
+        Sans rappel prévu
       </span>
     );
   }
@@ -76,8 +77,8 @@ export function Echeance({ escalade }: { escalade: Escalade }) {
     >
       <CalendarClock aria-hidden="true" className="size-3.5" />
       {retard
-        ? `Échéance dépassée (${formaterRelatif(escalade.echeance)})`
-        : `Échéance ${formaterRelatif(escalade.echeance)}`}
+        ? `Toujours sans réponse, dernier rappel ${formaterRelatif(escalade.echeance)}`
+        : `Dernier rappel ${formaterRelatif(escalade.echeance)}`}
     </span>
   );
 }

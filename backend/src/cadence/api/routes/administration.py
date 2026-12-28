@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.depenses import ActiviteAgent, activite_par_agent, depense_lue
 from cadence.api.schemas import (
     AgentLu,
     AgentModification,
@@ -20,8 +21,8 @@ from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.usages import usages, utilisateurs
 from cadence.catalogue.veille import etat_du_json, trouver
 from cadence.domaine.selection import Role
-from cadence.passerelle.client import lire_servis
 from cadence.passerelle.regles import modele_passerelle
+from cadence.persistance.depenses import lire_lignes
 from cadence.persistance.modeles import Agent, ListeModeles, Session, Utilisateur
 from cadence.persistance.repositories import AgentRepository
 from cadence.pilotage.activites_selection import a_l_essai, entree_catalogue
@@ -48,11 +49,13 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
         select(ListeModeles).where(ListeModeles.organisation_id == ctx.organisation_id)
     )
     etats = {(li.fournisseur, li.type_acces): etat_du_json(li.modeles) for li in listes}
-    servis = await lire_servis(ctx.passerelle)
+    servis = await ctx.servis.lire(ctx.passerelle)
+    activites = activite_par_agent(await lire_lignes(bd, ctx.organisation_id))
     lus = []
     for a in agents:
         suivi = trouver(etats.get((a.fournisseur, a.type_acces), {}), a.modele)
         entree = entree_catalogue(a)
+        activite = activites.get(a.id, ActiviteAgent())
         servi = [
             u.acces
             for u in utilisateurs(acces, [a.modele])
@@ -75,6 +78,10 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
                     ],
                     "a_l_essai": a_l_essai(a),
                     "retrait_le": suivi.retrait_le if suivi is not None else None,
+                    "passes": activite.passes,
+                    "depense_par_session": depense_lue(activite.depense_par_session)
+                    if activite.depense_par_session is not None
+                    else None,
                 }
             )
         )

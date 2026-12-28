@@ -44,6 +44,8 @@ class FicheEscalade:
     session: str | None = None
     options: list[tuple[str, str]] = field(default_factory=list)
     recommandation: str | None = None
+    lien_plan: str | None = None
+    """Validation du plan : l'écran où le relire, avec sa critique et son approbation."""
 
 
 @dataclass(frozen=True)

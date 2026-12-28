@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Ban,
   CircleCheck,
+  ClipboardList,
   FileText,
   Hourglass,
   PackageCheck,
@@ -244,6 +245,20 @@ export function EcranEscalade() {
                   <Link to="/livraison">
                     <PackageCheck aria-hidden="true" />
                     Ouvrir la livraison
+                  </Link>
+                </Button>
+              </div>
+            ) : null}
+            {escalade.categorie === "VALIDATION_PLAN" ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/50 bg-primary/5 p-3 text-sm">
+                <p className="min-w-0 flex-1 basis-60">
+                  Le plan, sa critique et l&apos;approbation sont réunis dans l&apos;écran «
+                  Critique et approbation du plan ».
+                </p>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/plan/approbation">
+                    <ClipboardList aria-hidden="true" />
+                    Relire le plan
                   </Link>
                 </Button>
               </div>

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
-import type { Consommation, Passe } from "@/donnees/types";
+import type { Consommation, DepenseTotale, Passe } from "@/donnees/types";
 import {
+  enCapitale,
   formaterConsommation,
-  formaterConsommationCourte,
   formaterDateExacte,
+  formaterDepense,
   formaterEuros,
   formaterRelatif,
 } from "@/lib/format";
@@ -36,7 +37,7 @@ export function Montant({
 }) {
   return (
     <span className={cn("chiffres", className)}>
-      {formaterEuros(eur, arrondi ? { arrondi } : undefined)}
+      {enCapitale(formaterEuros(eur, arrondi ? { arrondi } : undefined))}
     </span>
   );
 }
@@ -61,12 +62,54 @@ export function Depense({
   }
   return (
     <span className={cn("chiffres", className)}>
-      {eur > 0 ? `${formaterEuros(eur)} + ` : null}
-      <span title="Consommation d'un abonnement, rapportée par la CLI : non facturée en euros">
-        {consommations.map((c) => formaterConsommationCourte(c.valeur, c.unite)).join(" + ")}
-        <span className="sr-only"> (abonnement)</span>
-      </span>
+      {formaterDepense(eur, consommations)}
+      <span className="sr-only"> (abonnement)</span>
     </span>
+  );
+}
+
+/**
+ * Dépense d'une session ou d'un total : tant que rien n'est facturé ni consommé, « — », car
+ * « 0,00 € » laisserait croire à un coût relevé (RP-8).
+ */
+export function DepenseOuRien({
+  eur,
+  consommations,
+  className,
+}: {
+  eur: number;
+  consommations?: Consommation[] | undefined;
+  className?: string;
+}) {
+  if (eur > 0 || (consommations?.length ?? 0) > 0) {
+    return (
+      <Depense eur={eur} consommations={consommations} {...(className ? { className } : {})} />
+    );
+  }
+  return (
+    <span className={cn("chiffres", className)}>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">Aucune dépense</span>
+    </span>
+  );
+}
+
+/** Total de plusieurs passes ; ce qu'il ne compte pas est dit par `detailDepense`. */
+export function DepenseCumulee({
+  depense,
+  className,
+}: {
+  depense: DepenseTotale;
+  className?: string;
+}) {
+  const { eur, consommations, non_mesurees } = depense;
+  const inconnue = eur === 0 && consommations.length === 0 && non_mesurees > 0;
+  return (
+    <DepenseOuRien
+      eur={eur}
+      consommations={inconnue ? [{ unite: null, valeur: null }] : consommations}
+      {...(className ? { className } : {})}
+    />
   );
 }
 
@@ -116,7 +159,7 @@ export function Champ({
   return (
     <div className={cn("min-w-0", className)}>
       <dt className="text-xs text-muted-foreground">{libelle}</dt>
-      <dd className="mt-0.5 truncate text-sm font-medium">{children}</dd>
+      <dd className="mt-0.5 text-sm font-medium break-words">{children}</dd>
     </div>
   );
 }

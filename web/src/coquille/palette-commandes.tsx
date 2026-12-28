@@ -11,6 +11,7 @@ import {
   ScrollText,
   Sun,
 } from "lucide-react";
+import { defaultFilter } from "cmdk";
 import { useState } from "react";
 
 import { BadgeEtat } from "@/composants/metier/badge-etat";
@@ -34,11 +35,17 @@ import {
   useSessions,
 } from "@/donnees/requetes";
 import { ETATS_TERMINES } from "@/lib/etats";
+import { sansAccent } from "@/lib/recherche";
 import { telecharger } from "@/lib/telechargement";
 import { useTheme } from "@/lib/theme";
 
 import { NAVIGATION } from "./navigation";
 import { useRaccourcis } from "./raccourcis";
+
+/** Le classement de cmdk, sans tenir compte des accents (RP-42). */
+function filtrerSansAccent(valeur: string, saisie: string, motsCles?: string[]): number {
+  return defaultFilter(sansAccent(valeur), sansAccent(saisie), motsCles?.map(sansAccent));
+}
 
 /** Palette de commandes (Ctrl/⌘ K) : naviguer, répondre aux escalades, ouvrir une session, agir. */
 export function PaletteCommandes() {
@@ -55,7 +62,7 @@ export function PaletteCommandes() {
   // la liste reste courte à l'ouverture.
   const proposerAbandon =
     saisie.trim().length >= 3 &&
-    "abandonner".startsWith(saisie.trim().split(/\s+/)[0]?.toLowerCase() ?? "");
+    "abandonner".startsWith(sansAccent(saisie.trim().split(/\s+/)[0] ?? ""));
 
   const executer = (action: () => void) => {
     ouvrirPalette(false);
@@ -70,6 +77,7 @@ export function PaletteCommandes() {
         if (!ouverte) setSaisie("");
       }}
       className="sm:max-w-xl"
+      filter={filtrerSansAccent}
     >
       <CommandInput
         placeholder="Écran, session, escalade ou action…"

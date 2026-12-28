@@ -9,7 +9,6 @@ import dataclasses
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -39,6 +38,7 @@ from cadence.domaine.cloture import (
     titre_court,
     version_declaree,
 )
+from cadence.domaine.depenses import LigneCout, consommation_fr, depense, texte_depense
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.plan import PlanInvalide, SessionPlan
 from cadence.github.depot import Depot
@@ -46,10 +46,10 @@ from cadence.github.faits import EtatCI, TagRefuse
 from cadence.github.journal import Verrou
 from cadence.github.webhooks import MESSAGE_RETRAIT
 from cadence.notifications.masquage import masquer
+from cadence.persistance.depenses import LigneLue, lire_lignes
 from cadence.persistance.fichiers_plan import lire_plan_fichiers
 from cadence.persistance.modeles import (
     Cloture,
-    Cout,
     Passe,
     Plan,
     Projet,
@@ -512,7 +512,10 @@ class ActivitesCloture:
         par_session: dict[Any, list[Passe]] = defaultdict(list)
         for p in passes:
             par_session[p.session_id].append(p)
-        couts = list(await bd.scalars(select(Cout).where(Cout.projet_id == cloture.projet_id)))
+        couts = await lire_lignes(bd, org, cloture.projet_id)
+        depenses: dict[Any, list[LigneCout]] = defaultdict(list)
+        for ligne in couts:
+            depenses[ligne.session_id].append(ligne.cout)
         plan = await bd.get(Plan, cloture.plan_id)
         specification = (
             await bd.get(Specification, plan.specification_id)
@@ -524,7 +527,7 @@ class ActivitesCloture:
         lignes = []
         for s in sessions:
             siennes = par_session[s.id]
-            cout = sum((p.cout_eur or Decimal(0) for p in siennes), Decimal(0))
+            cout = depense(depenses[s.id])
             recettes = [p for p in siennes if p.type == TypePasse.RECETTE.value and p.compte_rendu]
             if recettes and s.etat == Etat.FUSIONNEE.value:
                 reserves += [
@@ -544,7 +547,8 @@ class ActivitesCloture:
                     "pr": s.pr_numero,
                     "passes": len(siennes),
                     "recettes_refusees": s.nb_recettes_refusees,
-                    "cout_eur": f"{cout:.2f}",
+                    "cout_eur": f"{cout.montant_eur:.2f}",
+                    "depense": texte_depense(cout),
                     "criteres": [c.texte for c in lues[s.numero].criteres]
                     if s.numero in lues
                     else [],
@@ -552,6 +556,7 @@ class ActivitesCloture:
             )
         reserves += [f"Vérification finale : {r}" for r in bilan.reserves]
         non_verifies += [f"Vérification finale : {n}" for n in bilan.non_verifies]
+        total = depense(ligne.cout for ligne in couts)
         rapport = {
             "commit": cloture.commit_sha,
             "plan_version": plan.version if plan is not None else None,
@@ -562,7 +567,8 @@ class ActivitesCloture:
             ),
             "livrees": sum(1 for s in sessions if s.etat == Etat.FUSIONNEE.value),
             "abandonnees": sum(1 for s in sessions if s.etat == Etat.ABANDONNEE.value),
-            "cout_eur": f"{sum((c.montant_eur for c in couts), Decimal(0)):.2f}",
+            "cout_eur": f"{total.montant_eur:.2f}",
+            "depense": texte_depense(total),
             "sessions": lignes,
             "couts": self._couts(couts),
             "reserves": list(dict.fromkeys(reserves)),
@@ -587,23 +593,23 @@ class ActivitesCloture:
         return valeur
 
     @staticmethod
-    def _couts(couts: Sequence[Cout]) -> list[dict[str, str]]:
-        euros: dict[str, Decimal] = defaultdict(Decimal)
-        quantites: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-        for c in couts:
-            euros[c.fournisseur] += c.montant_eur
-            if c.quantite is not None:
-                quantites[c.fournisseur][c.unite or "unités"] += c.quantite
+    def _couts(lignes: Sequence[LigneLue]) -> list[dict[str, str]]:
+        """Dépense de chaque fournisseur : euros facturés, et forfaits dans leur unité."""
+        par_fournisseur: dict[str, list[LigneCout]] = defaultdict(list)
+        for ligne in lignes:
+            par_fournisseur[ligne.fournisseur].append(ligne.cout)
+        totaux = {f: depense(siennes) for f, siennes in sorted(par_fournisseur.items())}
         return [
             {
                 "fournisseur": f,
-                "cout_eur": f"{euros[f]:.2f}",
+                "cout_eur": f"{d.montant_eur:.2f}",
                 "consommation": ", ".join(
-                    f"{q.normalize():f} {u}" for u, q in sorted(quantites[f].items())
+                    consommation_fr(c.quantite, c.unite) for c in d.consommations
                 )
                 or "—",
+                "depense": texte_depense(d),
             }
-            for f in sorted(euros)
+            for f, d in totaux.items()
         ]
 
     @activity.defn(name="publier_livraison")

@@ -668,8 +668,8 @@ def choisir_modele(
                     c.modele,
                     MotifEcart.EGALITE,
                     f"même niveau ({c.niveau}) et même coût attendu "
-                    f"({montant_fr(c.cout_attendu_eur)} par session validée) : départagé par "
-                    "l'ordre alphabétique du nom du modèle",
+                    f"({montant_fr(c.cout_attendu_eur)} par session validée) que "
+                    f"{retenu.modele}, premier dans l'ordre alphabétique",
                     c.adaptateur,
                 )
             )
@@ -922,10 +922,9 @@ def justifier(choix: Choix) -> str:
     noms = _libelles(choix.ecartes, choix.candidats)
     if egaux:
         lignes.append(
-            "À égalité de niveau et de coût attendu, départagé par l'ordre alphabétique du nom "
-            "du modèle : "
+            "Même niveau et même coût attendu pour "
             + ", ".join(noms(e) for e in choix.ecartes if e.motif is MotifEcart.EGALITE)
-            + "."
+            + f" : {r.modele} est retenu, premier dans l'ordre alphabétique."
         )
     plus_chers = [e for e in choix.ecartes if e.motif is MotifEcart.PLUS_CHER]
     if plus_chers:

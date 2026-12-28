@@ -15,17 +15,11 @@ import {
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import type { Agent, AttenteSession, Passe, TypePasse } from "@/donnees/types";
-import {
-  dureeEntre,
-  formaterEuros,
-  formaterNombre,
-  LIBELLES_TYPE_PASSE,
-  resumerVerdict,
-} from "@/lib/format";
+import { dureeEntre, formaterNombre, LIBELLES_TYPE_PASSE, resumerVerdict } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { EtatVide } from "./etats-ecran";
-import { ConsommationPasse, DateRelative } from "./valeurs";
+import { ConsommationPasse, DateRelative, Montant } from "./valeurs";
 
 const ICONES_TYPE: Record<TypePasse, typeof Code> = {
   PLANIFICATION: Network,
@@ -125,11 +119,11 @@ export function CartePasse({
             <Icone aria-hidden="true" className="size-4 text-muted-foreground" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">
+            <p className="text-sm font-semibold break-words">
               {LIBELLES_TYPE_PASSE[passe.type]}{" "}
               <span className="font-normal text-muted-foreground">· passe {passe.numero}</span>
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-xs break-words text-muted-foreground">
               {libelle ? (
                 <>
                   {libelle}
@@ -140,7 +134,7 @@ export function CartePasse({
               )}
             </p>
             {passe.acces ? (
-              <p className="truncate text-xs text-muted-foreground">Accès « {passe.acces} »</p>
+              <p className="text-xs break-words text-muted-foreground">Accès « {passe.acces} »</p>
             ) : null}
           </div>
         </div>
@@ -167,7 +161,7 @@ export function CartePasse({
             ) : passe.cout_eur === null ? (
               <span title="Le coût est mesuré à la clôture de la passe">À mesurer</span>
             ) : (
-              formaterEuros(passe.cout_eur)
+              <Montant eur={passe.cout_eur} />
             )}
           </dd>
         </div>

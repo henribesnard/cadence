@@ -280,7 +280,7 @@ export function EcranCatalogue() {
               id: "passes",
               titre: "Passes",
               rendu: (a) => <span className="chiffres">{a.nb_passes}</span>,
-              tri: (a) => a.nb_passes ?? 0,
+              tri: (a) => a.nb_passes,
             },
           ]}
           filtres={[

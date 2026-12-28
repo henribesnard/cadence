@@ -267,7 +267,7 @@ test.describe("I8 : compte sans projet", () => {
 
     // Sélecteur de projet : « Aucun projet » et création.
     // Aucun projet retenu : la barre supérieure ne montre plus l'état d'un projet absent.
-    await expect(page.getByRole("switch", { name: /Mettre le projet en pause/ })).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "Lancements actifs" })).toHaveCount(0);
     await page.getByRole("button", { name: /^Aucun projet/ }).click();
     await page.getByRole("menuitem", { name: "Nouveau projet" }).click();
     await attendreEcran(page, "Nouveau projet");
