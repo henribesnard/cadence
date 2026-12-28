@@ -34,6 +34,8 @@ Ajouter une clé demandait un prix dans un fichier, une commande et un redémarr
 14. **Sans la garde, le service s'arrête.** Cadence vérifie qu'elle est chargée avant de poser un service, avant d'ouvrir la clé d'une passe et avant une réponse de l'assistant. Si elle manque, la synchronisation ôte les modèles déjà posés et l'écran dit quoi faire.
 15. **Une clé n'ouvre que ce que l'agent emploie.** Clé de passe : conversation et description du modèle, plus `/responses` pour les modèles qu'OpenHands appelle ainsi (relevé sur OpenHands 1.16.0). Clé de l'assistant : conversation seule. Les clés émises avant cette règle sont restreintes au premier passage de la synchronisation, qui part au démarrage du worker, accès par fichier compris.
 16. **L'adresse d'un service ne change pas.** Une autre adresse est un autre service : une clé n'est jamais envoyée ailleurs que là où le porteur l'a donnée.
+17. **Demandes d'une clé de passe durcies** (lot 5 de la recette sur le poste). Pour une clé de passe ou de l'assistant, quel que soit l'accès, la garde n'accepte que les champs qu'OpenHands et l'assistant emploient (`async_pre_call_hook`, point d'extension officiel) ; le reste est refusé. Liste relevée dans le code d'OpenHands 1.16.0 et sur ses demandes réelles : une nouvelle version d'OpenHands peut demander de l'étendre, et l'essai `test_demandes_passerelle.py` le montre.
+18. **Outils déclarés pour un service ajouté par son adresse** (`allowed_openai_params`). LiteLLM croit reconnaître un modèle d'OpenAI dès que son nom contient « gpt-5 » et refusait alors le choix d'outil d'OpenHands.
 
 ## Code maison justifié
 
@@ -62,7 +64,6 @@ Adresses des pages : dans le registre. OpenRouter ajoute 5,5 % à l'achat de cr�
 ## Non vérifié
 
 - **Kimi** : lieu de traitement non trouvé, affiché « inconnu ». Prix lus sur la page d'accueil de sa plateforme, les tableaux de sa page de tarifs étant vides pour un lecteur automatique.
-- **`/responses` chez OpenAI** : les droits d'une clé LiteLLM valent pour une route et celles placées dessous. Une clé de passe d'un modèle appelé ainsi peut donc aussi relire une réponse d'OpenAI dont elle connaîtrait l'identifiant.
 - **DeepSeek** : l'ordre des colonnes de prix a été déduit de la page. À comparer à la page avant de confirmer.
 - **OpenAI** : appel d'outils vérifié pour `gpt-6.3-astra` et `gpt-6.2-sol` seulement ; l'écran le dit pour les autres. `gpt-6-luna` n'appelle des outils que sans raisonnement : il n'est pas proposé. Le traitement « dans le monde entier par défaut » est déduit de l'option d'hébergement régional.
 - **BCE** : conditions de réutilisation des taux non lues.
