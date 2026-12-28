@@ -83,44 +83,57 @@ test("une clé saisie n'est jamais réaffichée : ajout, test, remplacement, ré
 
   await page.getByRole("button", { name: "Ajouter un accès" }).click();
   const dialogue = page.getByRole("dialog", { name: "Ajouter un accès" });
-  await dialogue.getByLabel("Nom de l'accès").fill("mistral-e2e");
-  await dialogue.getByLabel("Fournisseur").fill("mistral");
-  await dialogue.getByLabel("Modèles servis par cet accès").fill("modele-e2e-a, modele-e2e-b");
-  await dialogue.getByLabel("Plafond mensuel de la clé").fill("40");
+  await dialogue.getByRole("radio", { name: "Mistral", exact: true }).click();
+  await dialogue.getByRole("button", { name: "Continuer" }).click();
   const champ = dialogue.getByLabel("Clé ou jeton");
   await expect(champ).toHaveAttribute("type", "password");
   await expect(champ).toHaveAttribute("autocomplete", "off");
   await champ.fill(CLE_VALIDE);
   // P2-9 : l'origine est demandée ; une clé d'abonnement (Vibe) est refusée comme clé d'API.
-  await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await dialogue.getByRole("button", { name: "Tester la clé" }).click();
   await expect(dialogue).toContainText("Indiquez d'où vient cette clé.");
   await dialogue.getByText("Outil d'abonnement (Vibe, Claude Code)").click();
-  await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await dialogue.getByRole("button", { name: "Tester la clé" }).click();
   await expect(dialogue).toContainText("ne s'utilise que dans l'outil officiel");
   await dialogue.getByText("Console d'API (ex. Mistral Studio)").click();
   await capturer(page, "13-reglages-ajout-acces", false);
-  await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await dialogue.getByRole("button", { name: "Tester la clé" }).click();
+  await dialogue.getByLabel("modele-e2e-a").check();
+  await dialogue.getByLabel("modele-e2e-b").check();
+  await dialogue.getByRole("button", { name: "Continuer avec 2 modèles" }).click();
+  for (const modele of ["modele-e2e-a", "modele-e2e-b"]) {
+    const prix = dialogue.getByRole("group", { name: `Prix de ${modele}` });
+    await prix.getByLabel("Texte lu").fill("1");
+    await prix.getByLabel("Texte écrit").fill("3");
+  }
+  await dialogue.getByLabel("Limite mensuelle").fill("40");
+  await dialogue.getByLabel("Nom de l'accès").fill("mistral-e2e");
+  await dialogue.getByRole("button", { name: "Confirmer et ajouter" }).click();
   await expect(dialogue).toBeHidden();
 
+  // Session 34 : Cadence met la clé en service elle-même, l'écran le montre sans rechargement.
   const ligne = ligneAcces(page, "mistral-e2e");
   await expect(ligne).toContainText("Clé valide");
+  await expect(ligne).toContainText("En service");
   await expect(ligne).toContainText("Plafond : 40,00");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Accès « mistral-e2e » ajouté" }),
-  ).toBeVisible();
 
   // Rouvrir le dialogue : le champ de la clé est vide (rien n'est gardé dans la page).
   await page.getByRole("button", { name: "Ajouter un accès" }).click();
+  await page.getByRole("radio", { name: "Mistral", exact: true }).click();
+  await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page.getByRole("dialog").getByLabel("Clé ou jeton")).toHaveValue("");
   await page.keyboard.press("Escape");
 
-  // Remplacement par une clé que le fournisseur refuse.
+  // Une clé que le fournisseur refuse ne remplace pas celle qui sert.
   await gerer(page, "mistral-e2e", "Remplacer la clé");
-  await page.getByRole("dialog").getByLabel("Clé ou jeton").fill(CLE_REFUSEE);
-  await page.getByRole("dialog").getByText("Console d'API (ex. Mistral Studio)").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Enregistrer et tester" }).click();
-  await expect(ligne).toContainText("Clé refusée");
-  await expect(page.getByRole("alert").filter({ hasText: "remplacez-la" })).toBeVisible();
+  const remplacement = page.getByRole("dialog");
+  await remplacement.getByLabel("Clé ou jeton").fill(CLE_REFUSEE);
+  await remplacement.getByText("Console d'API (ex. Mistral Studio)").click();
+  await remplacement.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await expect(remplacement.getByRole("alert")).toContainText("La clé actuelle reste en place.");
+  await page.keyboard.press("Escape");
+  await expect(ligne).toContainText("Clé valide");
+  await expect(ligne).toContainText("En service");
 
   // Révocation : confirmation qui nomme la conséquence.
   await gerer(page, "mistral-e2e", "Révoquer la clé");
@@ -312,8 +325,9 @@ test("390 px : réglages lisibles et ajout d'un accès au téléphone", async ({
   await capturer(page, "13-reglages");
   await page.getByRole("button", { name: "Ajouter un accès" }).click();
   const dialogue = page.getByRole("dialog", { name: "Ajouter un accès" });
-  await dialogue.getByText("Abonnement", { exact: true }).click();
-  await expect(dialogue.getByLabel("Plafond mensuel de la clé")).toHaveCount(0);
+  await dialogue.getByRole("radio", { name: /^Abonnement/ }).click();
+  await dialogue.getByRole("button", { name: "Continuer" }).click();
+  await expect(dialogue.getByLabel("Limite mensuelle")).toHaveCount(0);
   await dialogue.getByLabel("Nom de l'accès").fill("vibe-e2e");
   await dialogue.getByLabel("Modèles servis par cet accès").fill("modele-e2e-vibe");
   await dialogue.getByLabel("Clé ou jeton").fill("jeton-e2e-abonnement-123456");

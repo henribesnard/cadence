@@ -31,12 +31,17 @@ test("un nouveau modèle est annoncé une fois, ajouté en un clic, visible au n
   await attendreEcran(page, "Réglages");
   await page.getByRole("button", { name: "Ajouter un accès" }).click();
   const ajout = page.getByRole("dialog", { name: "Ajouter un accès" });
+  await ajout.getByRole("radio", { name: "OpenRouter", exact: true }).click();
+  await ajout.getByRole("button", { name: "Continuer" }).click();
+  await ajout.getByLabel("Clé ou jeton").fill("sk-valide-e2e-s32-fictive");
+  await ajout.getByRole("button", { name: "Tester la clé" }).click();
+  await ajout.getByLabel("editeur-e2e/modele-0").check();
+  await ajout.getByRole("button", { name: "Continuer avec 1 modèle" }).click();
+  // Prix de la liste d'OpenRouter, en dollars, avec le taux du jour : rien à saisir.
+  await expect(ajout.getByLabel("Texte lu")).toHaveValue("1");
+  await ajout.getByLabel("Limite mensuelle").fill("10");
   await ajout.getByLabel("Nom de l'accès").fill(ACCES);
-  await ajout.getByLabel("Fournisseur").fill("openrouter");
-  await ajout.getByLabel("Modèles servis par cet accès").fill("editeur-e2e/modele-0");
-  await ajout.getByLabel("Clé ou jeton").fill("cle-e2e-s32-fictive-123456");
-  await ajout.getByText("Console d'API (ex. Mistral Studio)").click();
-  await ajout.getByRole("button", { name: "Enregistrer et tester" }).click();
+  await ajout.getByRole("button", { name: "Confirmer et ajouter" }).click();
   await expect(page.getByRole("list", { name: "Accès aux modèles" })).toContainText(ACCES);
 
   // Première lecture : point de départ, rien n'est annoncé.

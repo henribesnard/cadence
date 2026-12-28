@@ -68,6 +68,7 @@ from aides.passerelle import FaussePasserelle
 from aides.pilote_e2e import MOTEUR_COUPE, PiloteE2E
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
+from cadence.adaptateurs.taux_change import Taux
 from cadence.adaptateurs.verification_acces import (
     ResultatVerification,
     VerificateurHttp,
@@ -75,6 +76,8 @@ from cadence.adaptateurs.verification_acces import (
 )
 from cadence.api.metriques import FUSEAU_BUDGET
 from cadence.api.routes.systeme import grille_tarifaire
+from cadence.catalogue.fournisseurs import FournisseurCle
+from cadence.catalogue.sources import ModeleDecouvert, Prix
 from cadence.config import Configuration
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.etats.modele import CategorieEscalade, Etat, EtatCompteRendu, TypePasse
@@ -228,7 +231,23 @@ class VerificateurE2E:
     clé fictive saisie : `sk-valide…` acceptée, `sk-refusee…` refusée, sinon injoignable ;
     un abonnement n'a pas de test (comme `VerificateurHttp`)."""
 
-    async def verifier(self, fournisseur: str, type_acces: str, valeur: str) -> Verification:
+    async def modeles(
+        self, fournisseur: FournisseurCle, valeur: str
+    ) -> tuple[ModeleDecouvert, ...]:
+        """Deux modèles par fournisseur ; ceux d'OpenRouter ont un prix, comme en vrai."""
+        if fournisseur.identifiant == "openrouter":
+            prix = Prix(Decimal(1), Decimal(2))
+            return tuple(
+                ModeleDecouvert("openrouter", f"editeur-e2e/modele-{n}", 200_000, True, prix=prix)
+                for n in range(2)
+            )
+        return tuple(
+            ModeleDecouvert(fournisseur.identifiant, f"modele-e2e-{x}", 128_000, True) for x in "ab"
+        )
+
+    async def verifier(
+        self, fournisseur: str | FournisseurCle, type_acces: str, valeur: str
+    ) -> Verification:
         if type_acces != "cle_api":
             return await VerificateurHttp().verifier(fournisseur, type_acces, valeur)
         if valeur.startswith("sk-valide"):
@@ -240,8 +259,13 @@ class VerificateurE2E:
             )
         return Verification(
             ResultatVerification.INJOIGNABLE,
-            f"Le fournisseur « {fournisseur} » ne répond pas : réessayez plus tard.",
+            "Le fournisseur ne répond pas : réessayez plus tard.",
         )
+
+
+async def _taux() -> tuple[Taux, ...]:
+    """Taux de change fixe : aucun essai n'appelle la Banque centrale européenne."""
+    return (Taux("USD", Decimal("1.25"), date(2026, 12, 24)),)
 
 
 def servir(port: int, tableau: str) -> None:
@@ -249,15 +273,19 @@ def servir(port: int, tableau: str) -> None:
     configuration = _configuration(tableau)
     moteur = creer_moteur(configuration)
     fabrique = fabrique_de_sessions(moteur)
-    pilote = PiloteE2E(fabrique=fabrique, organisation_id=ORGANISATION_DEMO)
+    passerelle = FaussePasserelle(grille_tarifaire(GRILLE_E2E))
+    pilote = PiloteE2E(fabrique=fabrique, organisation_id=ORGANISATION_DEMO, passerelle=passerelle)
     application = application_de_test(
         configuration,
         fabrique,
         pilote,
         VerificateurE2E(),
-        passerelle=FaussePasserelle(grille_tarifaire(GRILLE_E2E)),
+        passerelle=passerelle,
         inference=ModeleDeDemonstration(),
     )
+    contexte = application.state.contexte
+    contexte.taux = _taux
+    pilote.coffre = contexte.coffre_secrets
     serveur = uvicorn.Server(
         uvicorn.Config(
             application, host="127.0.0.1", port=port, root_path=RACINE_API, log_level="warning"
