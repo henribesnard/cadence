@@ -1,0 +1,98 @@
+# Rapport de fin de session — Correction transverse, recette sur le poste, lot 5
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/correction-recette-poste-lot5.md` |
+| Type | Développement |
+| Date | 2026-12-28 |
+| Agent | Claude Code |
+| Environnement | `CLOUD`, Docker |
+| Secrets utilisés | aucun |
+| Branche | `session/correction-recette-poste-lot5` |
+| Commit de départ | `5a1744b` |
+| Dernier commit | voir la PR |
+| PR | #55 |
+
+## État à la fin de la session
+
+Terminé et prêt pour la recette. RL-28 à RL-41 sont corrigés, aucun n'est reporté.
+
+## Ce qui a été fait
+
+### Sauvegarde du poste (RL-36)
+
+Défaut reproduit d'abord : avec l'ancien script, les 7 nouveaux essais échouent et les 11 anciens passent. Avec le nouveau, les 18 passent.
+
+- `make sauvegarder`, `make restaurer` et le contrôle de `make poste` traitent la base de `CADENCE_DATABASE_URL`. L'adresse est lue comme Cadence la lit, par SQLAlchemy (`cadence.base_du_poste`) : caractères encodés et paramètres après « ? » compris. Elle n'est jamais affichée.
+- La base doit être dans le PostgreSQL du compose. C'est l'identifiant du serveur qui est comparé, pas l'adresse. Sinon, refus clair, rien n'est touché.
+- « Cadence tourne encore » : toute connexion à une base autre que celles de service fait refuser, et le message nomme la base.
+- La commande annonce la base copiée, son nombre de projets, et les autres bases du serveur qui ne sont pas dans la copie.
+- Le nom de la base est lu dans la copie. Une copie d'une autre base est refusée avant toute modification : c'est le cas des anciennes copies faites avec la mauvaise base.
+- Une restauration coupée est signalée puis reprise sur cette base, y compris si elle a été lancée par l'ancienne version.
+
+### Le reste
+
+| N° | Ce qui change | Essai qui échoue sans la correction |
+| --- | --- | --- |
+| RL-28 | Dollars avant jetons partout | `test_depenses.py` |
+| RL-29 | Rapport antérieur au lot 4 : les jetons d'un fournisseur facturé en euros sont dits à part, sans « (abonnement) » | `test_rendu_livraison.py` |
+| RL-30 | Moyenne de jetons entière, dans le rapport et à l'écran | `test_depenses.py`, `format.test.ts` |
+| RL-31 | « Budget du projet : 15 €. » | `couts.test.tsx` |
+| RL-32 | Projet archivé : l'accueil dit que plus rien ne démarre | `vue-ensemble.test.tsx` |
+| RL-33 | Modèles, fournisseurs, sessions et dépendances écrits en entier, sur deux lignes au besoin | `captures-lot5.spec.ts` |
+| RL-34 | Minicarte et zoom dans une bande sous le graphe ; titres sur trois lignes au plus | `captures-lot5.spec.ts` |
+| RL-35 | Réglages annonce la lecture des sessions et des modèles. L'écran demandé avant la connexion revient après GitHub, aussi en passant de `127.0.0.1` à `localhost` ; jamais l'adresse d'un autre site | `reglages-chargement.test.tsx`, `test_retour_a_l_ecran_demande`, `connexion.setup.ts` |
+| RL-37 | `make poste` relie lui-même l'interface à l'API. Des données d'exemple sont annoncées par un bandeau sur tous les écrans | `test_makefile.py`, `captures-lot5.spec.ts` |
+| RL-38 | Un service ajouté par son adresse reçoit les outils et le choix d'outil, quel que soit le nom du modèle (réglage officiel `allowed_openai_params`) | `test_nom_contenant_gpt_5_inconnu_de_litellm` |
+| RL-39 | Voir ci-dessous | — |
+| RL-40 | Demandes d'une clé de passe durcies (ADR 0030, décision 17) | `test_demandes_passerelle.py` |
+| RL-41 | La règle « conversation seule » a son essai | `test_service_libre_servi_pour_la_seule_conversation` |
+
+RL-38, RL-40 et RL-41 ont été vérifiés dans les deux sens : la correction ôtée, l'essai échoue.
+
+**RL-39, sans affaiblir :**
+
+- `test_aucune_route_ne_joint_une_adresse_devenue_interne` est découpé en trois essais, témoin compris. Mêmes routes et mêmes clés ; environ 90 s chacun ici, quatre à la fois, contre une limite de 300 s.
+- `test_cle_de_passe_limitee_a_ses_routes` : une route sans réponse dans le délai est redemandée seule, avec 60 s. Si elle se tait encore, l'essai échoue au lieu de la compter ouverte.
+- `test_cle_d_abonnement_refusee_comme_cle_d_api` et son voisin lisent les événements en base. Essayés avec une transaction étrangère ouverte : ils échouaient, ils passent. Trois essais du journal attendent, au plus 60 s, que l'API puisse tout rendre.
+
+## Procédure du poste déroulée
+
+Avec un fichier d'environnement hors du dépôt, une base « pilote-essai » à côté de `cadence` et un GitHub simulé : `make migrer`, `make poste` sans aucun réglage de l'interface, connexion depuis `127.0.0.1/plan` avec second facteur, retour sur le plan, vrai projet affiché. Puis : sauvegarde refusée pendant que Cadence tourne, faite à l'arrêt ; donnée modifiée ; restauration refusée avec le mauvais environnement, réussie avec le bon ; `make poste` de nouveau, projet retrouvé.
+
+**Ordre changé dans `docs/DEVELOPPEMENT.md`** : récupérer la version **avant** de sauvegarder. L'ancienne version copierait encore la mauvaise base.
+
+## Critères d'acceptation
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| Base de `CADENCE_DATABASE_URL` copiée et restaurée, quel que soit son nom | ✅ | `test_sauvegarde.py`, procédure déroulée |
+| Adresse hors du conteneur refusée clairement | ✅ | `test_refus_clairs_sans_montrer_l_adresse` |
+| Ancienne copie d'une autre base jamais prise pour la bonne | ✅ | `test_copie_d_une_autre_base_jamais_restauree` |
+| `make poste` montre les vrais projets | ✅ | procédure déroulée |
+| Aucun essai affaibli | ✅ | les attentes changées suivent un changement voulu (ordre des unités, rapport ancien, adresse de connexion) |
+| Suites et CI vertes | ✅ | PR #55 |
+
+## Écarts par rapport au prompt de session
+
+- Dollars et jetons d'un même fournisseur ayant servi à la fois par clé et par abonnement, dans un rapport antérieur au lot 4 : ce rapport ne permet pas de les départager. Les jetons sont donnés sans dire d'où ils viennent.
+- La lecture des modèles avait le même défaut que celle des sessions dans Réglages (« Aucun modèle » pendant le chargement) : corrigée aussi.
+
+## Non vérifié / hypothèses
+
+- Vrai GitHub, vrais fournisseurs et vraie clé : simulés.
+- Windows, WSL et Docker Desktop.
+- La liste des champs acceptés par la passerelle vaut pour OpenHands 1.16.0. Une version future peut demander de l'étendre ; elle serait refusée avec un message qui nomme le champ.
+- Restauration sur le vrai poste du porteur.
+
+## Problèmes rencontrés
+
+Aucun blocage.
+
+## Prochaine étape
+
+Recette, dans une nouvelle session de même environnement :
+
+> Récupère la branche de la PR #55 (`git fetch origin && git checkout session/correction-recette-poste-lot5 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-recette-poste-lot5.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-recette-poste-lot5.recette.md`, et fusionne la PR si tu la valides.
+
+Le détail de RL-40 est transmis en privé.
