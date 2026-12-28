@@ -119,3 +119,5 @@ Six altérations de la garde ont été essayées. Cinq faisaient échouer un ess
 Recette à relancer dans une nouvelle session, avec la même phrase que ci-dessus.
 
 **CI de la correction** : `test_relever_depuis_le_dialogue_relance_le_projet` a échoué, sans lien avec ce lot. Son horloge simulée avance de plusieurs heures ; en soirée, la reprise tombe le lendemain et Cadence écrit à raison « a repris le 29 décembre à 0 h 04 », ce que l'essai n'acceptait pas. Reproduit ici, puis corrigé : il compare maintenant le message entier au moment exact de la passe.
+
+**Durée de la CI** : l'exécution suivante a été coupée à la limite de 40 min, sans aucun échec, sur une machine environ 46 % plus lente (mêmes essais : 26 puis 38 min). La limite n'est pas allongée : `integration/pilotage` est coupé en deux, soit trois parts en tout. Aucun essai perdu ni en double, contrôlé par `test_ci.py` et par le job `integration`.

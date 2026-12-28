@@ -1,4 +1,4 @@
-"""La suite d'intégration est coupée en deux parts : aucun essai ne peut s'y perdre."""
+"""La suite d'intégration est coupée en trois parts : aucun essai ne peut s'y perdre."""
 
 from fnmatch import fnmatch
 from pathlib import Path
@@ -43,7 +43,11 @@ def test_un_nouveau_fichier_est_pris_d_office() -> None:
     assert _parts_de("tests/unitaires/test_neuf.py") == ["reste"]
 
 
-def test_le_verdict_tient_compte_des_deux_parts() -> None:
+def test_le_verdict_tient_compte_de_toutes_les_parts() -> None:
     verdict = JOBS["integration"]
     assert verdict["needs"] == "integration-part" and verdict["if"] == "always()"
     assert any("needs.integration-part.result" in str(e.get("env")) for e in verdict["steps"])
+    # La couverture se juge sur toutes les parts : une mesure oubliée la fausserait.
+    [reunion] = [e["run"] for e in verdict["steps"] if "coverage combine" in str(e.get("run"))]
+    parts = [p["part"] for p in JOBS["integration-part"]["strategy"]["matrix"]["include"]]
+    assert reunion.split()[4:] == [f"parts/integration-{p}/coverage.{p}" for p in parts]
