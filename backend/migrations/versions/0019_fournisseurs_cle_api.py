@@ -22,6 +22,8 @@ down_revision: str | None = "0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+TABLES = ("service_compatible", "tarif_modele")
+
 
 def _debut() -> list[sa.Column[object]]:
     return [
@@ -117,6 +119,12 @@ def upgrade() -> None:
             name=op.f("uq_tarif_modele_organisation_id_fournisseur_modele"),
         ),
     )
+    for table in TABLES:
+        op.create_index(op.f(f"ix_{table}_organisation_id"), table, ["organisation_id"])
+        op.execute(
+            f"CREATE TRIGGER {table}_maj_le BEFORE UPDATE ON {table} "
+            "FOR EACH ROW EXECUTE FUNCTION cadence_maj_le()"
+        )
     op.add_column(
         "acces",
         sa.Column(
@@ -160,5 +168,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     for colonne in ("retrait_le", "service_erreur", "service_faite", "service_revision"):
         op.drop_column("acces", colonne)
-    op.drop_table("tarif_modele")
-    op.drop_table("service_compatible")
+    for table in reversed(TABLES):
+        op.drop_table(table)

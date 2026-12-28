@@ -669,6 +669,7 @@ describe("réglages (session 13)", () => {
       id: "a1",
       nom: "vibe",
       fournisseur: "mistral",
+      fournisseur_nom: "Mistral",
       type_acces: "abonnement",
       modeles: ["devstral"],
       plafond_mensuel_eur: null,

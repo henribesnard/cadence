@@ -31,6 +31,13 @@ import {
 } from "./livraison-fictive";
 import { MODE_API } from "./mode";
 import { creerPlanFictif } from "./plan-fictif";
+import {
+  FOURNISSEURS_FICTIFS,
+  confirmerFictifs,
+  fournisseurFictif,
+  preparationFictive,
+  tarifsFictifs,
+} from "./fournisseurs-fictifs";
 import { ANNONCES_FICTIVES, modelesFictifs, veilleFictive } from "./veille-fictive";
 import type {
   ActionTransmise,
@@ -77,7 +84,13 @@ import type {
   Projet,
   Reglages,
   ReglagesBudget,
+  ChoixFournisseur,
+  FournisseurCle,
+  PreparationCle,
   SaisieAcces,
+  SaisieCleApi,
+  TarifSaisi,
+  TarifsDeLAcces,
   SaisieProjet,
   Session,
   SpecificationDeclaree,
@@ -497,9 +510,61 @@ const apiFictive = {
         verification: null,
         verification_detail: null,
         verifie_le: null,
+        fournisseur_nom: saisie.fournisseur,
+        service: saisie.type === "CLE_API" ? { etat: "SERVEUR" } : null,
       };
       jeu.reglages.acces.push(acces);
       return acces;
+    }),
+
+  lireFournisseurs: () => repondre<FournisseurCle[]>(() => FOURNISSEURS_FICTIFS),
+
+  preparerCle: (_projetId: string, choix: ChoixFournisseur, valeur: string) =>
+    repondre<PreparationCle>(() =>
+      preparationFictive(
+        choix,
+        valeur,
+        jeu.reglages.acces.flatMap((a) => (a.type === "CLE_API" ? a.modeles : [])),
+      ),
+    ),
+
+  ajouterCle: (_projetId: string, saisie: SaisieCleApi) =>
+    repondre<AccesModeles>(() => {
+      if (jeu.reglages.acces.some((a) => a.nom === saisie.nom)) {
+        throw new ErreurApi(`Un accès « ${saisie.nom} » existe déjà.`, 409);
+      }
+      const fournisseur = fournisseurFictif(saisie.choix);
+      const acces: AccesModeles = {
+        id: `ac-${saisie.nom}`,
+        nom: saisie.nom,
+        fournisseur: fournisseur.identifiant,
+        fournisseur_nom: fournisseur.nom,
+        type: "CLE_API",
+        modeles: [...saisie.modeles].sort(),
+        plafond_mensuel_eur: saisie.plafond_mensuel_eur,
+        arret_pct: 100,
+        limites: [],
+        cle_enregistree: true,
+        verification: "VALIDE",
+        verification_detail: "Clé acceptée par le fournisseur.",
+        verifie_le: maintenant().toISOString(),
+        service: { etat: "EN_COURS", adresse: fournisseur.adresse },
+      };
+      jeu.reglages.acces.push(acces);
+      // Le serveur porte la clé dans la passerelle quelques instants plus tard.
+      setTimeout(() => {
+        acces.service = { etat: "PRET", adresse: fournisseur.adresse };
+      }, 1_500);
+      return acces;
+    }),
+
+  lireTarifs: (_projetId: string, accesId: string) =>
+    repondre<TarifsDeLAcces>(() => tarifsFictifs(accesFictif(accesId))),
+
+  confirmerTarifs: (_projetId: string, accesId: string, tarifs: TarifSaisi[]) =>
+    repondre<AccesModeles>(() => {
+      confirmerFictifs(accesFictif(accesId), tarifs);
+      return accesFictif(accesId);
     }),
 
   remplacerCle: (_projetId: string, accesId: string) =>

@@ -516,7 +516,7 @@ class PrixParMillion(BaseModel):
 class TarifSaisi(PrixParMillion):
     modele: "NomModele"
     devise: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
-    taux: Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=6)] = Field(
+    taux: Annotated[Decimal, Field(ge=Decimal("0.01"), le=1_000_000, decimal_places=6)] = Field(
         default=Decimal(1), description="Unités de la devise pour 1 euro."
     )
     taux_le: date | None = None
@@ -707,8 +707,8 @@ class ModelesDeLAcces(BaseModel):
     lue_le: datetime | None
     sessions_reference: int = Field(description="Sessions de référence d'une évaluation.")
     passerelle: bool = Field(
-        description="Les clés d'API passent par la passerelle : un modèle ajouté y est servi "
-        "après sa mise à jour."
+        description="Accès réglé par fichier : un modèle ajouté n'est servi qu'après une étape du "
+        "porteur. `false` : Cadence s'en charge (session 34)."
     )
     modeles: list[ModeleProposeLu]
 

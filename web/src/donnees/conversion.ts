@@ -1152,6 +1152,8 @@ export function versAcces(a: S["AccesLu"]): AccesModeles {
     verification: a.verification ?? null,
     verification_detail: a.verification_detail ?? null,
     verifie_le: a.verifie_le ?? null,
+    fournisseur_nom: a.fournisseur_nom || a.fournisseur,
+    service: a.service ?? null,
   };
 }
 

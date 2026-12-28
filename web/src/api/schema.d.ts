@@ -2990,7 +2990,7 @@ export interface components {
       modeles: components["schemas"]["ModeleProposeLu"][];
       /**
        * Passerelle
-       * @description Les clés d'API passent par la passerelle : un modèle ajouté y est servi après sa mise à jour.
+       * @description Accès réglé par fichier : un modèle ajouté n'est servi qu'après une étape du porteur. `false` : Cadence s'en charge (session 34).
        */
       passerelle: boolean;
       /**

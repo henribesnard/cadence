@@ -205,6 +205,6 @@ async def lister_modeles_de_l_acces(
         message=liste.message if liste is not None else JAMAIS_LUE,
         lue_le=liste.lue_le if liste is not None else None,
         sessions_reference=nombre_de_references(),
-        passerelle=ctx.passerelle is not None,
+        passerelle=ctx.passerelle is not None and acces.service_revision is None,
         modeles=await modeles_proposes(bd, ctx, acces, liste),
     )

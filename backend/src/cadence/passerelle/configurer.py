@@ -9,8 +9,8 @@ conteneur de la passerelle. Aucune clé n'est lue ni écrite : le fichier ne con
 références `os.environ/<NOM>`.
 
 Les accès ajoutés ou pris en charge depuis l'interface (session 34) n'ont pas leur place dans ce
-fichier : Cadence les règle elle-même dans la passerelle. Un accès dont le fournisseur est inconnu est
-signalé et laissé de côté, jamais supprimé.
+fichier : Cadence les règle elle-même dans la passerelle. Un accès dont le fournisseur est inconnu
+est signalé et laissé de côté, jamais supprimé.
 
 Un modèle sans tarif dans la grille ne peut pas être facturé : il est signalé et laissé de côté, les
 autres sont configurés. S'il n'en reste aucun, rien n'est écrit.
@@ -62,9 +62,9 @@ def lire_route(texte: str) -> tuple[str, RouteFournisseur]:
 
 
 async def lire_acces(bd: AsyncSession) -> list[AccesCleApi]:
-    """Accès `cle_api` réglés par fichier, de tous les projets ; un même accès dans plusieurs projets
-    ne donne qu'une entrée par modèle dans la configuration. Un accès pris en charge par Cadence y
-    reste tant que son premier réglage n'a pas réussi."""
+    """Accès `cle_api` réglés par fichier, de tous les projets ; un même accès dans plusieurs
+    projets ne donne qu'une entrée par modèle dans la configuration. Un accès pris en charge par Cadence
+    y reste tant que son premier réglage n'a pas réussi."""
     lignes = await bd.scalars(
         select(Acces).where(Acces.type_acces == "cle_api", Acces.service_faite.is_(None))
     )

@@ -8,6 +8,7 @@ import { api } from "./api";
 import type { Conversation } from "./dialogue";
 export type { MarcheChangee } from "./source";
 import type {
+  ChoixFournisseur,
   ChoixLivraison,
   EtatEscalade,
   FiltresJournal,
@@ -29,6 +30,9 @@ export const cles = {
   jalons: (id: string) => ["projets", id, "jalons"] as const,
   agents: ["agents"] as const,
   veille: ["modeles", "veille"] as const,
+  fournisseurs: ["fournisseurs"] as const,
+  tarifsAcces: (id: string, accesId: string) =>
+    ["projets", id, "acces", accesId, "tarifs"] as const,
   modelesAcces: (id: string, accesId: string) =>
     ["projets", id, "acces", accesId, "modeles"] as const,
   evenements: (id: string) => ["projets", id, "evenements"] as const,
@@ -328,6 +332,29 @@ export function useMasquerAnnonce() {
 }
 
 /** Modèles d'un accès, du projet courant ou d'un autre ; `null` : aucun accès choisi. */
+/** Fournisseurs de clés d'API connus de Cadence (session 34). */
+export function useFournisseurs() {
+  return useQuery({ queryKey: cles.fournisseurs, queryFn: api.lireFournisseurs });
+}
+
+/** Test d'une clé et lecture de ses modèles : rien n'est enregistré, rien n'est gardé en cache. */
+export function usePreparationCle() {
+  const { projetId } = useProjetCourant();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (s: { choix: ChoixFournisseur; valeur: string }) =>
+      api.preparerCle(projetId, s.choix, s.valeur),
+  });
+}
+
+export function useTarifsAcces(acces: { projetId: string; accesId: string }) {
+  return useQuery({
+    queryKey: cles.tarifsAcces(acces.projetId, acces.accesId),
+    queryFn: () => api.lireTarifs(acces.projetId, acces.accesId),
+    staleTime: 0,
+  });
+}
+
 export function useModelesAcces(acces: { projetId: string; accesId: string } | null) {
   return useQuery({
     queryKey: cles.modelesAcces(acces?.projetId ?? "", acces?.accesId ?? ""),
@@ -366,6 +393,9 @@ export function useReglages() {
     queryKey: cles.reglages(projetId),
     queryFn: () => api.lireReglages(projetId),
     enabled: projetId !== "",
+    // Une clé en cours de mise en service : l'écran suit jusqu'au résultat (session 34).
+    refetchInterval: (q) =>
+      q.state.data?.acces.some((a) => a.service?.etat === "EN_COURS") ? 3_000 : false,
   });
 }
 
