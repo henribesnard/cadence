@@ -10,7 +10,7 @@
 | Secrets utilisés | aucun |
 | Branche | `session/correction-recette-poste-lot5` |
 | PR et commit recetté | #55, `4cfd334` |
-| Durée approximative | 1 h 30 |
+| Durée approximative | 1 h 20 |
 | **Verdict** | **`REFUSÉE`** |
 
 ## État à la fin de la session
@@ -24,7 +24,9 @@ Recette REFUSÉE pour un seul point bloquant : le durcissement des demandes d'un
 | `pytest tests/unitaires` | 2 312 réussis |
 | Vitest, Playwright (interface), Playwright (API) | 340, 281 et 102 réussis |
 | `ruff`, format, `mypy`, `lint-imports`, `pnpm lint`, `pnpm typecheck` | verts |
-| Intégration et bout en bout | en cours, version provisoire de ce rapport |
+| Collecte des deux parts de la CI (3 138 essais) | tous réussis, dont un au second essai et une part reprise en plusieurs morceaux (voir « Problèmes rencontrés ») |
+| Bout en bout (`pytest`, puis Playwright) | 14 et 3 réussis |
+| `pnpm api:generer`, `pnpm build` | client à jour, construction réussie |
 
 ## Essais propres à cette recette
 
@@ -46,10 +48,10 @@ Déroulée depuis `00d73f5`, dans l'ordre de `docs/DEVELOPPEMENT.md` : arrêt, `
 ### Le reste
 
 - **RL-35** : `/plan` revient après la connexion, depuis `127.0.0.1` comme `localhost`. Neuf formes d'adresses étrangères essayées : aucune requête vers l'autre site, avant comme après connexion.
-- **RL-38, RL-40, RL-41** : vraie LiteLLM, avec un témoin sans la garde, plus de 500 demandes. Les demandes ordinaires d'OpenHands et de l'assistant passent, avec ou sans budget sur la clé.
+- **RL-38, RL-40, RL-41** : vraie LiteLLM, avec un témoin sans la garde, plus de 500 demandes par version. Les demandes ordinaires d'OpenHands et de l'assistant passent, avec ou sans budget sur la clé.
 - **RL-31 à RL-34, RL-37** : captures relues à 1 280 et 390 px, clair et sombre. Pas de débordement, graphe dégagé, bandeau présent avec les données d'exemple et absent avec l'API.
 - **Assistant** : second modèle ajouté depuis Réglages, tarif confirmé, modèle choisi puis réellement appelé.
-- **Essais modifiés** relus un par un, puis code cassé volontairement : chaque altération retenue pour RL-28 à RL-38, RL-40 et RL-41 fait échouer un essai, sauf une (réserve 2).
+- **Essais modifiés** relus un par un, puis code cassé volontairement : 24 altérations sur 26 font échouer un essai (exceptions : réserves 2 et 4).
 - **CI** : les deux parts couvrent exactement les 3 138 essais de la collecte complète, sans doublon.
 
 ## Checklist commune
@@ -90,6 +92,7 @@ Déroulée depuis `00d73f5`, dans l'ordre de `docs/DEVELOPPEMENT.md` : arrêt, `
 1. **Mineur, RL-36.** Une API démarrée seule, sans worker et sans aucune demande reçue, n'a pas encore ouvert de connexion à la base : sauvegarde et restauration sont acceptées. Les données restaurées étaient cohérentes. La procédure demande déjà de tout arrêter.
 2. **Mineur, RL-35.** Le retour de `127.0.0.1` vers `localhost` avec l'écran demandé n'est couvert par aucun essai d'intégration : retirer l'écran du renvoi laisse `test_authentification.py` vert. Le comportement, lui, est juste.
 3. **Mineur, RL-40.** Une demande en flux, sans usage demandé, est refusée à tort pour certains services. Ni OpenHands ni l'assistant n'envoient cette forme aujourd'hui. Détail en privé.
+4. **Mineur, RL-40.** Une partie du durcissement n'a pas d'essai propre : l'ôter laisse les essais verts. Détail en privé.
 
 ## Non vérifié
 
@@ -97,7 +100,10 @@ Déroulée depuis `00d73f5`, dans l'ordre de `docs/DEVELOPPEMENT.md` : arrêt, `
 
 ## Problèmes rencontrés
 
-Version provisoire, complétée en fin de passe.
+- `test_fusion_du_plan_refusee_par_github_puis_nouvelle_approbation[reseau-question]` a dépassé son délai pendant que plusieurs suites tournaient ensemble ; rejoué une fois, seul avec ses variantes : 9 réussis. Le lot ne touche pas cet essai, vert en CI.
+- La part « reste » s'est arrêtée au bout du délai d'un essai de sauvegarde, sous la même charge. Tout ce qu'elle n'avait pas passé a été repris en morceaux, sans rien sauter.
+- Images des bacs à sable reconstruites avec le certificat du conteneur de recette ; leurs 39 essais passent ensuite.
+- Couverture totale non recalculée ici, à cause de ces reprises : celle de la CI fait foi.
 
 ## Conclusion
 
