@@ -43,6 +43,7 @@ from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Cloture, Escalade, Passe, Projet, Retour, Session
 from cadence.pilotage.activites_cloture import retour_du_domaine
+from cadence.pilotage.rendu_livraison import avec_depenses
 from cadence.pilotage.types import CATALOGUE_ORGANISATION, DemandeLivraison, EntreeCloture
 from cadence.pilotage.types import Reglages as ReglagesPilotage
 
@@ -121,7 +122,9 @@ async def lire(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> 
                 [str(o) for o in question.options] if question is not None else []
             ),
             valide_par=courante.valide_par,
-            rapport=courante.rapport,  # type: ignore[arg-type]  # validé par Pydantic
+            rapport=avec_depenses(courante.rapport)  # type: ignore[arg-type]  # validé par Pydantic
+            if courante.rapport is not None
+            else None,
             guide=courante.guide,
             essais=courante.essais,
             retours=[RetourLu.model_validate(r) for r in await _retours(bd, courante)],

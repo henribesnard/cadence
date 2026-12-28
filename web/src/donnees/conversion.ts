@@ -6,6 +6,7 @@
 import type { components } from "@/api/schema";
 
 import type {
+  DepenseTotale,
   Indicateurs,
   AccesModeles,
   AnnonceModele,
@@ -59,6 +60,7 @@ import {
   formaterQuantite,
   formaterTaux,
   LIBELLES_TYPE_PASSE,
+  ordonnerConsommations,
 } from "@/lib/format";
 import { ETATS } from "@/lib/etats";
 import { nomFournisseur } from "@/lib/modeles";
@@ -115,6 +117,7 @@ export function versProjet(
     cloture_refusee: detail.cloture_refusee,
     cloture_message: detail.cloture_message ?? null,
     attente: versAttente(detail.attente),
+    passes_en_cours: detail.passes_en_cours.map((x) => versPasse(x, "")),
   };
 }
 
@@ -156,7 +159,13 @@ export function depuisSaisieProjet(saisie: SaisieProjet): S["ProjetCreation"] {
 
 export function versProjetResume(projet: S["ProjetLu"]): Projet {
   const resume = versProjet(
-    { ...projet, cout_total_eur: "0", escalades_ouvertes: 0, sessions_par_etat: {} },
+    {
+      ...projet,
+      cout_total_eur: "0",
+      escalades_ouvertes: 0,
+      sessions_par_etat: {},
+      passes_en_cours: [],
+    },
     null,
   );
   // La liste ne publie pas la spécification : inconnue (et non « aucune »).
@@ -184,6 +193,16 @@ export function libelleAdaptateur(adaptateur: string | null | undefined): string
   return LIBELLES_ADAPTATEUR[adaptateur] ?? adaptateur;
 }
 
+export function versDepense(lue: S["DepenseLue"]): DepenseTotale {
+  return {
+    eur: versNombre(lue.montant_eur) ?? 0,
+    consommations: ordonnerConsommations(
+      lue.consommations.map((c) => ({ unite: c.unite, valeur: versNombre(c.quantite) })),
+    ),
+    non_mesurees: lue.non_mesurees,
+  };
+}
+
 export function versAgent(agent: S["AgentLu"]): Agent {
   const abonnement = agent.type_acces === "abonnement";
   return {
@@ -196,9 +215,8 @@ export function versAgent(agent: S["AgentLu"]): Agent {
     exclu: agent.exclu,
     impose: false,
     taux_validation: versNombre(agent.taux_validation),
-    // Non publiés par l'API (`AgentLu`) : affichés « — » plutôt qu'un zéro trompeur.
-    cout_moyen_session_eur: null,
-    nb_passes: null,
+    depense_par_session: agent.depense_par_session ? versDepense(agent.depense_par_session) : null,
+    nb_passes: agent.passes,
     quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
     niveau_developpement: agent.niveau_developpement,
@@ -357,7 +375,7 @@ export function totalConsommations(
     const unite = p.unite_consommation ?? null;
     totaux.set(unite, (totaux.get(unite) ?? 0) + valeur);
   }
-  const mesurees: Consommation[] = [...totaux].map(([unite, valeur]) => ({ unite, valeur }));
+  const mesurees = ordonnerConsommations([...totaux].map(([unite, valeur]) => ({ unite, valeur })));
   return sansMesure ? [...mesurees, { unite: null, valeur: null }] : mesurees;
 }
 
@@ -1334,8 +1352,14 @@ export function depuisNotifications(
 export function versIndicateurs(lus: S["IndicateursLus"]): Indicateurs {
   return {
     sessions_fusionnees: lus.sessions_fusionnees,
-    cout_total_eur: versNombre(lus.cout_total_eur) ?? 0,
-    cout_par_session_fusionnee_eur: versNombre(lus.cout_par_session_fusionnee_eur),
+    depense: versDepense(lus.depense),
+    depense_par_session_fusionnee: lus.depense_par_session_fusionnee
+      ? versDepense(lus.depense_par_session_fusionnee)
+      : null,
+    repartition: lus.repartition.map((p) => ({
+      famille: p.famille,
+      depense: versDepense(p.depense),
+    })),
     passes_par_session: versNombre(lus.passes_par_session),
     par_modele: lus.par_modele.map((t) => ({
       modele: t.modele,
@@ -1355,16 +1379,10 @@ function versLivraison(lue: S["LivraisonLue"]): Livraison {
     rapport: rapport
       ? {
           ...rapport,
-          cout_eur: versNombre(rapport.cout_eur) ?? 0,
           recette: {
             ...rapport.recette,
             verdict: rapport.recette.verdict as ValeurVerdict | null,
           },
-          sessions: rapport.sessions.map((s) => ({
-            ...s,
-            cout_eur: versNombre(s.cout_eur) ?? 0,
-          })),
-          couts: rapport.couts.map((c) => ({ ...c, cout_eur: versNombre(c.cout_eur) ?? 0 })),
         }
       : null,
   };

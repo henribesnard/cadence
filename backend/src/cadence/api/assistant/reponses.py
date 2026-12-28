@@ -41,13 +41,16 @@ from cadence.domaine.budgets import (
     Perimetre,
     PlafondsProjet,
     SourceMesure,
+    TypeAcces,
     arrets,
 )
 from cadence.domaine.cloture import EtatCloture
+from cadence.domaine.depenses import depense, texte_depense
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.domaine.limites import RelevementRefuse, controler_montant, limite_a_relever
 from cadence.domaine.ordonnancement import cle_numero
 from cadence.notifications.masquage import masquer
+from cadence.persistance.depenses import lire_lignes
 from cadence.persistance.modeles import Cloture, Escalade, Passe, Plan, Projet, Session
 from cadence.pilotage.commandes import arrete
 
@@ -128,7 +131,7 @@ async def repondre(
         case QuestionFrequente.ARRET:
             return await _arret(bd, ctx, projet)
         case QuestionFrequente.DEPENSES:
-            return await _depenses(ctx, projet)
+            return await _depenses(bd, ctx, projet)
         case QuestionFrequente.A_FAIRE:
             return await _a_faire(bd, ctx, projet)
 
@@ -269,6 +272,10 @@ def usage(e: Enveloppe) -> str:
         f"{quantite_fr(e.consomme, e.unite)} utilisés sur {quantite_fr(e.plafond, e.unite)} "
         f"{_duree(e)[0]}{modele}{estime}"
     )
+
+
+def phrase(texte: str) -> str:
+    return texte[:1].upper() + texte[1:]
 
 
 def nom_de_limite(e: Enveloppe) -> str:
@@ -483,7 +490,7 @@ async def _rien_n_attend(bd: AsyncSession, projet: Projet, lu_le: datetime) -> R
 # --- Dépenses ---------------------------------------------------------------------------
 
 
-async def _depenses(ctx: Contexte, projet: Projet) -> ReponseAssistant:
+async def _depenses(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ReponseAssistant:
     instant = maintenant()
     donnees, liste = await limites_du_projet(ctx, projet.id, instant)
     debut = bornes(Fenetre.MOIS, 1, instant, FUSEAU).debut
@@ -501,11 +508,25 @@ async def _depenses(ctx: Contexte, projet: Projet) -> ReponseAssistant:
         else ""
     )
     par_acces = [e for e in liste if e.acces is not None]
-    abonnements = any(e.unite != EUR for e in par_acces)
+    lues = await lire_lignes(bd, projet.organisation_id, projet.id)
+    du_projet = depense(ligne.cout for ligne in lues)
+    types = {a.type_acces for a in donnees.plafonds.acces}
+    abonnements = TypeAcces.ABONNEMENT in types or du_projet.abonnement
+    if total == 0 and types == {TypeAcces.ABONNEMENT}:
+        # « 0 € » ferait croire que rien n'a été consommé (RP-8).
+        titre = "Aucune dépense en euros : le projet n'utilise que des abonnements."
+        texte = (
+            f"Consommé depuis le début du projet : {texte_depense(du_projet)}."
+            if du_projet.abonnement
+            else "Aucune passe n'a encore rien consommé."
+        )
+    else:
+        titre = f"{phrase(quantite_fr(mois, EUR))} ce mois-ci{budget}."
+        texte = f"Depuis le début du projet : {quantite_fr(total, EUR)}{au_total}."
     return ReponseAssistant(
         provenance="CALCUL",
-        titre=f"{quantite_fr(mois, EUR)} ce mois-ci{budget}.",
-        texte=f"Depuis le début du projet : {quantite_fr(total, EUR)}{au_total}.",
+        titre=titre,
+        texte=texte,
         lignes=[_ligne_limite(e) for e in par_acces],
         suite="Vos abonnements sont comptés à part : ils ne sont pas facturés en plus."
         if abonnements

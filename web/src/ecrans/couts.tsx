@@ -4,15 +4,34 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 
 import { CarteConsommation } from "@/composants/metier/consommation";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
-import { EtatErreur, EtatVide, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import {
+  EtatErreur,
+  EtatVide,
+  SqueletteCartes,
+  SqueletteEcran,
+} from "@/composants/metier/etats-ecran";
 import { JaugeBudget } from "@/composants/metier/jauges";
-import { Depense, Montant } from "@/composants/metier/valeurs";
+import { DepenseOuRien, DepenseCumulee, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { maintenant } from "@/donnees/horloge";
-import { useConsommation, useCouts, useProjet, useSessions } from "@/donnees/requetes";
-import type { CoutJournalier } from "@/donnees/types";
-import { depensesDepuis, eurosUtiles, jourCivil, sessionsLesPlusConsommatrices } from "@/lib/acces";
-import { formaterEuros, formaterJour } from "@/lib/format";
+import {
+  useConsommation,
+  useCouts,
+  useIndicateurs,
+  useProjet,
+  useSessions,
+} from "@/donnees/requetes";
+import type { CoutJournalier, Indicateurs } from "@/donnees/types";
+import {
+  avecAbonnement,
+  depensesDepuis,
+  detailDepense,
+  eurosUtiles,
+  jourCivil,
+  LIBELLES_FAMILLE,
+  sessionsLesPlusConsommatrices,
+} from "@/lib/acces";
+import { formaterEuros, formaterJour, pluriel } from "@/lib/format";
 import { libellePlafond } from "@/lib/budget";
 
 const COULEURS = ["var(--graphique-1)", "var(--graphique-2)", "var(--graphique-3)"];
@@ -49,9 +68,73 @@ function Indicateur({
   return (
     <div className="rounded-xl border bg-card p-4 shadow-1">
       <p className="text-xs text-muted-foreground">{libelle}</p>
-      <p className="chiffres mt-1 text-2xl font-semibold tracking-tight">{valeur}</p>
+      <p className="chiffres mt-1 text-xl font-semibold tracking-tight break-words sm:text-2xl">
+        {valeur}
+      </p>
       {detail ? <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p> : null}
     </div>
+  );
+}
+
+/** Total et dépense par session : euros et abonnements, chacun dans son unité (RP-8, RP-17). */
+function Totaux({ indicateurs: i, plafond }: { indicateurs: Indicateurs; plafond: number | null }) {
+  const parSession = i.depense_par_session_fusionnee;
+  return (
+    <>
+      <Indicateur
+        libelle="Total du projet"
+        valeur={<DepenseCumulee depense={i.depense} />}
+        detail={[
+          plafond === null ? null : `Budget : ${libellePlafond(plafond)}.`,
+          detailDepense(i.depense),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      />
+      <Indicateur
+        libelle="Par session fusionnée"
+        valeur={parSession ? <DepenseCumulee depense={parSession} /> : "—"}
+        detail={[
+          `${pluriel(i.sessions_fusionnees, "session fusionnée", "sessions fusionnées")}.`,
+          parSession ? detailDepense(parSession) : null,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      />
+    </>
+  );
+}
+
+/** À quoi la dépense a servi : ce qui n'est dans aucune fiche de session a sa ligne (RP-43). */
+function Repartition({ indicateurs: i }: { indicateurs: Indicateurs }) {
+  const sessions = i.repartition.filter((p) => p.famille === "SESSIONS");
+  const hors = i.repartition.filter((p) => p.famille !== "SESSIONS");
+  const ligne = (p: Indicateurs["repartition"][number]) => (
+    <div key={p.famille} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
+      <dt className="text-sm">{LIBELLES_FAMILLE[p.famille]}</dt>
+      <dd className="text-right text-sm font-semibold">
+        <DepenseCumulee depense={p.depense} />
+      </dd>
+    </div>
+  );
+  return (
+    <Section titre="À quoi sert la dépense">
+      {i.repartition.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Aucune consommation pour l'instant.</p>
+      ) : (
+        <>
+          {sessions.length > 0 ? <dl>{sessions.map(ligne)}</dl> : null}
+          {hors.length > 0 ? (
+            <>
+              <h3 className="mt-2 border-t pt-3 text-xs font-medium text-muted-foreground">
+                Hors sessions
+              </h3>
+              <dl>{hors.map(ligne)}</dl>
+            </>
+          ) : null}
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -59,9 +142,10 @@ export function EcranCouts() {
   const projet = useProjet();
   const couts = useCouts();
   const consommation = useConsommation();
-  const { data: sessions = [] } = useSessions();
+  const indicateurs = useIndicateurs();
+  const sessions = useSessions();
 
-  if (projet.isError || couts.isError || consommation.isError) {
+  if (projet.isError || couts.isError || consommation.isError || indicateurs.isError) {
     return (
       <EtatErreur
         description="Les coûts n'ont pas pu être chargés."
@@ -69,15 +153,20 @@ export function EcranCouts() {
           void projet.refetch();
           void couts.refetch();
           void consommation.refetch();
+          void indicateurs.refetch();
         }}
       />
     );
   }
-  if (!projet.data || !couts.data || !consommation.data) return <SqueletteEcran />;
+  if (!projet.data || !couts.data || !consommation.data || !indicateurs.data) {
+    return <SqueletteEcran />;
+  }
 
   const p = projet.data;
   const acces = consommation.data;
   const euros = eurosUtiles(p, acces);
+  const i = indicateurs.data;
+  const forfait = avecAbonnement(i.depense);
   const aujourdHui = jourCivil(maintenant());
   const debut30 = jourCivil(new Date(maintenant().getTime() - 29 * 86_400_000));
   const recents = couts.data.filter((c) => c.jour >= debut30);
@@ -93,9 +182,7 @@ export function EcranCouts() {
   });
   const total30 = depensesDepuis(couts.data, debut30);
   const mois = p.cout_mois_eur ?? depensesDepuis(couts.data, `${aujourdHui.slice(0, 7)}-01`);
-  const fusionnees = sessions.filter((s) => s.etat === "FUSIONNEE");
-  const coutFusionnees = fusionnees.reduce((t, s) => t + s.cout_eur, 0);
-  const plusCheres = sessionsLesPlusConsommatrices(sessions);
+  const plusCheres = sessionsLesPlusConsommatrices(sessions.data ?? []);
 
   return (
     <div className="space-y-5">
@@ -137,30 +224,28 @@ export function EcranCouts() {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Indicateur
-              libelle="Ce mois-ci"
-              valeur={formaterEuros(mois)}
+              libelle={forfait ? "Ce mois-ci, en euros" : "Ce mois-ci"}
+              valeur={<Montant eur={mois} />}
               detail={libellePlafond(p.budget_mensuel_eur)}
             />
             <Indicateur
-              libelle="Total du projet"
-              valeur={formaterEuros(p.cout_engage_eur)}
-              detail={libellePlafond(p.budget_total_eur)}
+              libelle={forfait ? "30 derniers jours, en euros" : "30 derniers jours"}
+              valeur={<Montant eur={total30} />}
             />
-            <Indicateur libelle="30 derniers jours" valeur={formaterEuros(total30)} />
-            <Indicateur
-              libelle="Par session fusionnée"
-              valeur={fusionnees.length ? formaterEuros(coutFusionnees / fusionnees.length) : "—"}
-              detail={`${fusionnees.length} sessions fusionnées`}
-            />
+            <Totaux indicateurs={i} plafond={p.budget_total_eur} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <Section titre="Dépenses par jour" className="lg:col-span-2">
+            <Section titre="Dépenses en euros, par jour" className="lg:col-span-2">
               {donnees.length === 0 ? (
                 <EtatVide
                   icone={ChartColumn}
-                  titre="Aucune dépense"
-                  description="Les euros apparaîtront dès la première passe avec une clé d'API."
+                  titre="Aucune dépense en euros"
+                  description={
+                    forfait
+                      ? "Les abonnements ne sont pas facturés en euros : leur consommation est dans « Consommation par accès »."
+                      : "Les euros apparaîtront dès la première passe avec une clé d'API."
+                  }
                 />
               ) : (
                 <>
@@ -230,7 +315,7 @@ export function EcranCouts() {
               )}
             </Section>
 
-            <Section titre="Budgets">
+            <Section titre="Budgets en euros">
               <div className="space-y-5">
                 <JaugeBudget
                   libelle="Ce mois-ci"
@@ -249,30 +334,46 @@ export function EcranCouts() {
           </div>
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Aucune dépense en euros : le projet n'utilise que des abonnements.
-        </p>
+        <>
+          <p className="text-sm text-muted-foreground">
+            Aucune dépense en euros : le projet n'utilise que des abonnements.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Totaux indicateurs={i} plafond={null} />
+          </div>
+        </>
       )}
 
+      <Repartition indicateurs={i} />
+
       <Section titre={euros ? "Sessions les plus coûteuses" : "Sessions les plus consommatrices"}>
-        {plusCheres.length === 0 ? (
+        {sessions.isError ? (
+          <p role="alert" className="text-sm text-etat-critique-texte">
+            Les sessions n'ont pas pu être chargées : rechargez la page pour les voir.
+          </p>
+        ) : sessions.isPending ? (
+          <SqueletteCartes nombre={1} className="grid-cols-1" />
+        ) : plusCheres.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune consommation pour l'instant.</p>
         ) : (
           <ol className="divide-y">
             {plusCheres.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 py-2 text-sm first:pt-0 last:pb-0">
-                <span className="chiffres w-10 text-muted-foreground">{s.numero}</span>
+              <li
+                key={s.id}
+                className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 py-2 text-sm first:pt-0 last:pb-0 sm:flex"
+              >
+                <span className="chiffres w-10 shrink-0 text-muted-foreground">{s.numero}</span>
                 <Link
                   to="/sessions/$numero"
                   params={{ numero: s.numero }}
-                  className="min-w-0 flex-1 truncate hover:underline"
+                  className="min-w-0 flex-1 break-words hover:underline"
                 >
                   {s.nom}
                 </Link>
-                <Depense
+                <DepenseOuRien
                   eur={s.cout_eur}
                   consommations={s.consommations}
-                  className="font-semibold"
+                  className="col-start-2 font-semibold sm:shrink-0 sm:text-right"
                 />
               </li>
             ))}

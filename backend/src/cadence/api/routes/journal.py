@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated
 
@@ -88,13 +89,14 @@ async def lire_journal(
         bd,
         ctx.organisation_id,
         projet_id,
-        _filtres(type, session_id, acteur, depuis, jusqua),
+        replace(_filtres(type, session_id, acteur, depuis, jusqua), sans_changement=False),
         _curseur(apres),
         limite,
         ctx.valeurs_secretes,
     )
     suivant = evenements[-1].curseur if len(evenements) == limite else None
-    return PageJournal(evenements=evenements, suivant=suivant)
+    total = await journal.compter(bd, ctx.organisation_id, projet_id)
+    return PageJournal(evenements=evenements, suivant=suivant, total=total)
 
 
 @routeur.get(

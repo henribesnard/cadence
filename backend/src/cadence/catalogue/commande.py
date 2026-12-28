@@ -7,7 +7,8 @@
 Lit en base les accès déclarés de tous les projets, télécharge la liste des modèles de
 chaque fournisseur joint par clé d'API (Mistral, OpenRouter) et met à jour le catalogue de
 chaque organisation : fenêtre de contexte et appel d'outils. Les niveaux mesurés, taux de
-validation et exclusions ne sont pas modifiés. Rien n'est supprimé : un modèle retiré par
+validation et exclusions ne sont pas modifiés. Un modèle neuf est mis à l'essai si un autre a déjà
+fait ses preuves. Rien n'est supprimé : un modèle retiré par
 son fournisseur reste au catalogue (son historique y est rattaché) et un avertissement le
 signale ; l'exclure est une décision du porteur.
 
@@ -29,16 +30,26 @@ import sys
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cadence.catalogue.construction import AccesDeclare, PlanCatalogue, construire
-from cadence.catalogue.evaluation import EvaluateurSimule, evaluer_modele
+from cadence.catalogue.construction import (
+    AccesDeclare,
+    EntreeCatalogue,
+    PlanCatalogue,
+    construire,
+)
+from cadence.catalogue.evaluation import (
+    EvaluateurSimule,
+    evaluation_du_json,
+    evaluer_modele,
+)
 from cadence.catalogue.niveaux import actualiser_niveaux, enregistrer_evaluation
 from cadence.catalogue.sources import (
     URLS,
@@ -50,7 +61,7 @@ from cadence.catalogue.sources import (
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.passerelle.regles import variable_cle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
-from cadence.persistance.modeles import Acces, Agent
+from cadence.persistance.modeles import Acces, Agent, Passe
 from cadence.prompts.references import charger
 
 DELAI_S = 30.0
@@ -139,6 +150,61 @@ async def enregistrer(bd: AsyncSession, organisation_id: uuid.UUID, plan: PlanCa
     return len(plan.entrees)
 
 
+def _cle(e: EntreeCatalogue | Agent) -> tuple[str, str, str, str]:
+    return (e.adaptateur, e.fournisseur, e.modele, e.type_acces)
+
+
+async def nouveaux_a_eprouver(
+    bd: AsyncSession, organisation_id: uuid.UUID, plan: PlanCatalogue
+) -> list[EntreeCatalogue]:
+    """Entrées à mettre à l'essai : jamais vues, jamais employées, alors qu'un autre modèle a déjà
+    fait ses preuves et peut garder la planification (réserve V1 de S-32)."""
+    agents = list(await bd.scalars(select(Agent).where(Agent.organisation_id == organisation_id)))
+    if not any(a.taux_validation or evaluation_du_json(a.niveau_par_role) for a in agents):
+        return []
+    connus = {_cle(a) for a in agents}
+    neuves = [e for e in plan.entrees if _cle(e) not in connus]
+    employes = set(
+        await bd.scalars(
+            select(Passe.modele)
+            .where(
+                Passe.organisation_id == organisation_id,
+                Passe.modele.in_({e.modele for e in neuves}),
+            )
+            .distinct()
+        )
+    )
+    return [e for e in neuves if e.modele not in employes]
+
+
+async def mettre_a_l_essai(
+    bd: AsyncSession, organisation_id: uuid.UUID, entrees: Sequence[EntreeCatalogue]
+) -> None:
+    if not entrees:
+        return
+    await bd.execute(
+        update(Agent)
+        .where(
+            Agent.organisation_id == organisation_id,
+            tuple_(Agent.adaptateur, Agent.fournisseur, Agent.modele, Agent.type_acces).in_(
+                [_cle(e) for e in entrees]
+            ),
+        )
+        .values(ajoute_le=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def construire_organisation(
+    bd: AsyncSession, organisation_id: uuid.UUID, plan: PlanCatalogue
+) -> tuple[int, list[str]]:
+    """Range le catalogue ; rend le nombre d'entrées et les modèles mis à l'essai."""
+    essais = await nouveaux_a_eprouver(bd, organisation_id, plan)
+    nombre = await enregistrer(bd, organisation_id, plan)
+    await mettre_a_l_essai(bd, organisation_id, essais)
+    return nombre, sorted({e.modele for e in essais})
+
+
 def lire_fichier(texte: str) -> tuple[str, Path]:
     fournisseur, separateur, chemin = texte.partition("=")
     if not separateur or not fournisseur or not chemin:
@@ -180,8 +246,13 @@ async def _principal(arguments: Sequence[str] | None = None) -> int:
                     continue
                 decouverts, erreurs = await listes(acces, dict(options.liste), os.environ, client)
                 plan = construire(acces, decouverts)
-                nombre = await enregistrer(bd, organisation_id, plan)
+                nombre, essais = await construire_organisation(bd, organisation_id, plan)
                 print(f"Organisation {organisation_id} : {nombre} modèle(s) au catalogue.")
+                if essais:
+                    print(
+                        f"  à l'essai, sessions simples seulement : {', '.join(essais)}. L'essai "
+                        "finit à la première session validée dès sa première recette."
+                    )
                 for ligne in (*erreurs, *plan.avertissements):
                     print(f"  avertissement : {ligne}")
                 code = 1 if erreurs else code

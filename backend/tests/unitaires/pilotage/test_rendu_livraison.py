@@ -2,7 +2,12 @@
 
 from typing import Any
 
-from cadence.pilotage.rendu_livraison import dossier_livraison, rendre_guide, rendre_rapport
+from cadence.pilotage.rendu_livraison import (
+    avec_depenses,
+    dossier_livraison,
+    rendre_guide,
+    rendre_rapport,
+)
 
 RAPPORT: dict[str, Any] = {
     "commit": "9f3c1ab" + "0" * 33,
@@ -53,13 +58,24 @@ def test_rapport_complet() -> None:
         "Verdict : **validée avec réserves** (modèle mistral-large).",
         "### 01 — Ajout (livrée)",
         "### 02 — Export (abandonnée)",
-        "| 01 | #3 | 4 | 1 | 1.25 |",
-        "| 02 | — | 0 | 0 | 0 |",
-        "| mistral | 1.25 | 120 jetons |",
+        "| Dépense | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
+        "| 01 | #3 | 4 | 1 | 1,25\u00a0€ |",
+        "| 02 | — | 0 | 0 | abonnement, non détaillé |",
+        "| mistral | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
         "## Réserves ouvertes\n\nAucune.",
         "## Non vérifié\n\n- Windows",
     ):
         assert attendu in texte, attendu
+
+
+def test_un_abonnement_ne_s_ecrit_jamais_0_euro_ni_en_unite_interne() -> None:
+    """RP-37 : un rapport déjà enregistré se relit en clair, un nouveau est repris tel quel."""
+    couts = [{"fournisseur": "a", "cout_eur": "0.00", "consommation": "33518765 jetons"}]
+    ancien = RAPPORT | {"cout_eur": "0.00", "couts": couts}
+    texte = rendre_rapport(1, None, ancien)
+    assert "| Dépense | 33\u202f518\u202f765\u00a0jetons (abonnement) |" in texte
+    assert "0,00" not in texte
+    assert avec_depenses(avec_depenses(ancien)) == avec_depenses(ancien)
 
 
 def test_rapport_dit_ce_qui_manque_a_la_verification() -> None:

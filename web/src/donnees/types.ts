@@ -95,6 +95,8 @@ export interface Projet {
   cloture_message?: string | null;
   /** Ce qui est attendu quand rien ne peut avancer ; `null` : il avance, ou il est en pause. */
   attente?: AttenteProjet | null;
+  /** Passes en cours sans session : planification et vérification finale (RP-52). */
+  passes_en_cours?: Passe[];
 }
 
 export interface AttenteProjet {
@@ -154,6 +156,20 @@ export interface Consommation {
   valeur: number | null;
   unite: string | null;
 }
+
+/**
+ * Dépense de plusieurs passes : euros facturés et, à part, consommation des abonnements (jamais
+ * convertie). `non_mesurees` : passes d'abonnement dont la CLI n'a pas publié la consommation.
+ */
+export interface DepenseTotale {
+  eur: number;
+  consommations: Consommation[];
+  non_mesurees: number;
+}
+
+/** À quoi une dépense a servi ; hors « SESSIONS », aucune fiche de session ne la montre. */
+export type FamilleDepense =
+  "SESSIONS" | "PLANIFICATION" | "VERIFICATION_FINALE" | "ASSISTANT" | "ESSAIS_ACCES";
 
 export interface Passe {
   id: string;
@@ -283,9 +299,9 @@ export interface Agent {
   exclu: boolean;
   impose: boolean;
   taux_validation: number | null;
-  cout_moyen_session_eur: number | null;
-  /** `null` quand l'API ne le publie pas. */
-  nb_passes: number | null;
+  /** Dépense moyenne par session travaillée ; `null` : aucune passe close. */
+  depense_par_session: DepenseTotale | null;
+  nb_passes: number;
   quota: string;
   budget_restant_eur: number | null;
   /** Complexité maximale confiée en développement, puis en recette (1 à 3). */
@@ -443,8 +459,11 @@ export interface TauxModele {
 /** Indicateurs du projet (`spec` § 3.9) ; `null` tant qu'ils ne sont pas calculables. */
 export interface Indicateurs {
   sessions_fusionnees: number;
-  cout_total_eur: number;
-  cout_par_session_fusionnee_eur: number | null;
+  depense: DepenseTotale;
+  /** Passes de toutes les sessions, divisées par les sessions fusionnées. */
+  depense_par_session_fusionnee: DepenseTotale | null;
+  /** La somme des parts est `depense`. */
+  repartition: { famille: FamilleDepense; depense: DepenseTotale }[];
   passes_par_session: number | null;
   par_modele: TauxModele[];
 }
@@ -910,14 +929,15 @@ export interface SessionLivree {
   pr: number | null;
   passes: number;
   recettes_refusees: number;
-  cout_eur: number;
+  depense: string;
   criteres: string[];
 }
 
 export interface RapportLivraison {
   livrees: number;
   abandonnees: number;
-  cout_eur: number;
+  /** En clair, dit par l'API : euros facturés et abonnements, séparés. */
+  depense: string;
   specification: string;
   recette: {
     verdict: ValeurVerdict | null;
@@ -926,7 +946,7 @@ export interface RapportLivraison {
     motif_absence: string | null;
   };
   sessions: SessionLivree[];
-  couts: { fournisseur: string; cout_eur: number; consommation: string }[];
+  couts: { fournisseur: string; depense: string }[];
   reserves: string[];
   non_verifies: string[];
   /** Version annoncée par le produit lui-même ; `null` s'il n'en annonce aucune. */

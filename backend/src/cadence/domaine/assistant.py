@@ -12,6 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from cadence.domaine.budgets import EUR, POURCENT, montant_fr, nombre_fr
+from cadence.domaine.depenses import CENTIME, euros_fr
 
 PLAFOND_DEPART_EUR = Decimal(2)
 """Décision du porteur du 2026-12-25 : 2 € par mois tant qu'il n'a rien réglé."""
@@ -202,6 +203,8 @@ def quantite_fr(valeur: Decimal, unite: str) -> str:
     """Comme à l'écran Coûts : « 26,04 $ », « 25 $ », « 33,5 M de jetons », « 80 % »."""
     if unite == POURCENT:
         return montant_fr(valeur, unite)
+    if unite == EUR and 0 < valeur < CENTIME / 2:
+        return euros_fr(valeur)  # une dépense infime n'est pas nulle (RP-36)
     nom = "€" if unite == EUR else _UNITES.get(unite, unite)
     if unite not in (EUR, "usd_cli") and valeur >= MILLION:
         return f"{_compact(valeur / MILLION, 1)} M de {nom}"

@@ -111,6 +111,7 @@ describe("conversion des réponses de l'API", () => {
         plan_execute: false,
         cloture_question: false,
         cloture_refusee: false,
+        passes_en_cours: [],
       },
       {
         budget_total_eur: "300.00",

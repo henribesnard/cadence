@@ -23,10 +23,11 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import Select, Text, and_, bindparam, cast, func, or_, select
+from sqlalchemy import ColumnElement, Select, Text, and_, bindparam, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.schemas import EvenementLu
+from cadence.domaine.etats.modele import Etat
 from cadence.notifications.masquage import masquer_donnees
 from cadence.persistance.modeles import Evenement, Xid8
 
@@ -75,6 +76,20 @@ class Filtres:
     acteur: str | None = None
     depuis: datetime | None = None
     jusqua: datetime | None = None
+    sans_changement: bool = True
+    """Garder les transitions qui ne changent pas l'état affiché (« En recette → En recette ») :
+    oui pour l'export et le flux, non pour l'écran (RP-41)."""
+
+
+def _changement_visible() -> ColumnElement[bool]:
+    """Une session laissée bloquée par le porteur reste racontée : c'est sa décision."""
+    de, vers = Evenement.donnees["de"].astext, Evenement.donnees["vers"].astext
+    return or_(
+        Evenement.type != "session.transition",
+        de.is_(None),
+        de != vers,
+        de == Etat.BLOQUEE.value,
+    )
 
 
 def _horizon() -> Any:
@@ -106,6 +121,8 @@ def _requete(
             for t in filtres.types
         ]
         requete = requete.where(or_(*conditions))
+    if not filtres.sans_changement:
+        requete = requete.where(_changement_visible())
     if filtres.session_id is not None:
         requete = requete.where(Evenement.session_id == filtres.session_id)
     if filtres.acteur is not None:
@@ -149,6 +166,14 @@ async def lire(
     """Événements après `apres` (exclu), dans l'ordre du curseur, au plus `limite`."""
     lignes = await bd.scalars(_requete(organisation_id, projet_id, filtres, apres).limit(limite))
     return [lu(e, secrets) for e in lignes]
+
+
+async def compter(bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID) -> int:
+    """Lignes du journal que l'écran montre sans aucun filtre."""
+    toutes = _requete(organisation_id, projet_id, Filtres(sans_changement=False), None)
+    return int(
+        await bd.scalar(select(func.count()).select_from(toutes.order_by(None).subquery())) or 0
+    )
 
 
 async def des_evenements_attendent(

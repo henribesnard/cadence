@@ -573,6 +573,17 @@
             "title": "Adaptateur",
             "type": "string"
           },
+          "depense_par_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepenseLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dépense moyenne par session où il a travaillé ; `null` : aucune encore."
+          },
           "en_attente": {
             "default": [],
             "description": "Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.",
@@ -614,6 +625,12 @@
           "niveau_recette": {
             "default": 1,
             "title": "Niveau Recette",
+            "type": "integer"
+          },
+          "passes": {
+            "default": 0,
+            "description": "Passes terminées, tous projets confondus.",
+            "title": "Passes",
             "type": "integer"
           },
           "retire_le": {
@@ -1509,6 +1526,25 @@
         "title": "ConsommationAcces",
         "type": "object"
       },
+      "ConsommationLue": {
+        "properties": {
+          "quantite": {
+            "title": "Quantite",
+            "type": "string"
+          },
+          "unite": {
+            "description": "Unité rapportée par la CLI (ex. `usd_cli`, `jetons`).",
+            "title": "Unite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unite",
+          "quantite"
+        ],
+        "title": "ConsommationLue",
+        "type": "object"
+      },
       "ConsommationModele": {
         "description": "Suivi d'un modèle de l'accès sur le mois en cours.",
         "properties": {
@@ -1638,6 +1674,11 @@
             "title": "Cout Eur",
             "type": "string"
           },
+          "depense": {
+            "description": "En clair : euros facturés et forfaits, séparés.",
+            "title": "Depense",
+            "type": "string"
+          },
           "fournisseur": {
             "title": "Fournisseur",
             "type": "string"
@@ -1646,6 +1687,7 @@
         "required": [
           "fournisseur",
           "cout_eur",
+          "depense",
           "consommation"
         ],
         "title": "CoutLivraisonLu",
@@ -1726,6 +1768,34 @@
           "auteur"
         ],
         "title": "DecisionLue",
+        "type": "object"
+      },
+      "DepenseLue": {
+        "description": "Euros facturés et, à part, consommation des abonnements : jamais convertie en euros.",
+        "properties": {
+          "consommations": {
+            "items": {
+              "$ref": "#/components/schemas/ConsommationLue"
+            },
+            "title": "Consommations",
+            "type": "array"
+          },
+          "montant_eur": {
+            "title": "Montant Eur",
+            "type": "string"
+          },
+          "non_mesurees": {
+            "description": "Passes d'abonnement dont la consommation n'a pas été publiée.",
+            "title": "Non Mesurees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "montant_eur",
+          "consommations",
+          "non_mesurees"
+        ],
+        "title": "DepenseLue",
         "type": "object"
       },
       "DepensesDuJour": {
@@ -2638,6 +2708,21 @@
             "title": "Cout Total Eur",
             "type": "string"
           },
+          "depense": {
+            "$ref": "#/components/schemas/DepenseLue",
+            "description": "Tout ce que le projet a dépensé."
+          },
+          "depense_par_session_fusionnee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepenseLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passes de toutes les sessions, divisées par les sessions fusionnées."
+          },
           "par_modele": {
             "items": {
               "$ref": "#/components/schemas/TauxModeleLu"
@@ -2656,6 +2741,14 @@
             ],
             "title": "Passes Par Session"
           },
+          "repartition": {
+            "description": "À quoi la dépense a servi ; la somme des parts est `depense`.",
+            "items": {
+              "$ref": "#/components/schemas/PartDepense"
+            },
+            "title": "Repartition",
+            "type": "array"
+          },
           "sessions_fusionnees": {
             "title": "Sessions Fusionnees",
             "type": "integer"
@@ -2666,7 +2759,10 @@
           "cout_total_eur",
           "cout_par_session_fusionnee_eur",
           "passes_par_session",
-          "par_modele"
+          "par_modele",
+          "depense",
+          "depense_par_session_fusionnee",
+          "repartition"
         ],
         "title": "IndicateursLus",
         "type": "object"
@@ -3946,13 +4042,43 @@
             ],
             "description": "Curseur de la page suivante (`apres`).",
             "title": "Suivant"
+          },
+          "total": {
+            "description": "Événements du projet, sans aucun filtre.",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "evenements",
-          "suivant"
+          "suivant",
+          "total"
         ],
         "title": "PageJournal",
+        "type": "object"
+      },
+      "PartDepense": {
+        "properties": {
+          "depense": {
+            "$ref": "#/components/schemas/DepenseLue"
+          },
+          "famille": {
+            "enum": [
+              "SESSIONS",
+              "PLANIFICATION",
+              "VERIFICATION_FINALE",
+              "ASSISTANT",
+              "ESSAIS_ACCES"
+            ],
+            "title": "Famille",
+            "type": "string"
+          }
+        },
+        "required": [
+          "famille",
+          "depense"
+        ],
+        "title": "PartDepense",
         "type": "object"
       },
       "PasseDetail": {
@@ -5044,6 +5170,15 @@
             "title": "Nom",
             "type": "string"
           },
+          "passes_en_cours": {
+            "default": [],
+            "description": "Passes en cours qui ne sont pas celles d'une session : planification et vérification finale.",
+            "items": {
+              "$ref": "#/components/schemas/PasseLue"
+            },
+            "title": "Passes En Cours",
+            "type": "array"
+          },
           "pause": {
             "title": "Pause",
             "type": "boolean"
@@ -5501,6 +5636,11 @@
             "title": "Couts",
             "type": "array"
           },
+          "depense": {
+            "description": "En clair : euros facturés et forfaits, séparés.",
+            "title": "Depense",
+            "type": "string"
+          },
           "livrees": {
             "title": "Livrees",
             "type": "integer"
@@ -5563,6 +5703,7 @@
           "livrees",
           "abandonnees",
           "cout_eur",
+          "depense",
           "recette",
           "sessions",
           "couts",
@@ -6674,6 +6815,11 @@
             "title": "Criteres",
             "type": "array"
           },
+          "depense": {
+            "description": "En clair : euros facturés et forfaits, séparés.",
+            "title": "Depense",
+            "type": "string"
+          },
           "etat": {
             "title": "Etat",
             "type": "string"
@@ -6714,6 +6860,7 @@
           "passes",
           "recettes_refusees",
           "cout_eur",
+          "depense",
           "criteres"
         ],
         "title": "SessionLivreeLue",

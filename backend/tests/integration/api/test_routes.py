@@ -1023,6 +1023,68 @@ async def test_journal_filtre_et_pagine(
     assert (await admin.get(base, params={"apres": "n'importe quoi"})).status_code == 422
 
 
+async def test_journal_de_l_ecran_total_general_et_lignes_sans_changement(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """RP-41 : « En recette → En recette » n'apprend rien ; le total reste celui du projet."""
+    await _remplir_journal(fabrique, organisation, jeu)
+    async with fabrique() as bd, bd.begin():
+        for de, vers in (
+            ("EN_RECETTE", "EN_RECETTE"),
+            ("EN_RECETTE", "A_FUSIONNER"),
+            ("BLOQUEE", "BLOQUEE"),  # laissée bloquée : décision du porteur, racontée
+        ):
+            bd.add(
+                Evenement(
+                    organisation_id=organisation,
+                    projet_id=jeu.projet,
+                    session_id=jeu.s02,
+                    type="session.transition",
+                    acteur="orchestrateur",
+                    donnees={"de": de, "vers": vers},
+                )
+            )
+    base = f"/projets/{jeu.projet}/journal"
+    tous = (await admin.get(base)).json()
+    assert tous["total"] == len(tous["evenements"]) == 6
+    filtre = (await admin.get(base, params={"type": "budget.*"})).json()
+    assert (len(filtre["evenements"]), filtre["total"]) == (1, 6)
+    export = await admin.get(f"/projets/{jeu.projet}/journal.csv")
+    assert len(export.text.strip().splitlines()) == 1 + 7  # rien n'est effacé du journal
+
+
+async def test_verification_finale_en_cours_visible_sur_le_projet(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+) -> None:
+    """RP-52 : cette passe n'a pas de session, mais elle tourne."""
+    assert (await admin.get(f"/projets/{jeu.projet}")).json()["passes_en_cours"] == []
+    async with fabrique() as bd, bd.begin():
+        plan = Plan(organisation_id=organisation, projet_id=jeu.projet, version=7, etat="APPROUVE")
+        bd.add(plan)
+        await bd.flush()
+        for type_, etat in (("RECETTE_FINALE", "EN_COURS"), ("PLANIFICATION", "TERMINEE")):
+            bd.add(
+                Passe(
+                    organisation_id=organisation,
+                    plan_id=plan.id,
+                    numero=1,
+                    type=type_,
+                    etat=etat,
+                    agent_id=jeu.agent,
+                    modele="modele-verificateur",
+                    debut=datetime(2026, 12, 8, 9, tzinfo=UTC),
+                )
+            )
+    [passe] = (await admin.get(f"/projets/{jeu.projet}")).json()["passes_en_cours"]
+    assert (passe["type"], passe["modele"]) == ("RECETTE_FINALE", "modele-verificateur")
+
+
 async def test_export_csv_respecte_les_filtres(
     admin: httpx.AsyncClient,
     jeu: Jeu,

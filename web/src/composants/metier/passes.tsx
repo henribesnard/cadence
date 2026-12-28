@@ -15,17 +15,11 @@ import {
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import type { Agent, AttenteSession, Passe, TypePasse } from "@/donnees/types";
-import {
-  dureeEntre,
-  formaterEuros,
-  formaterNombre,
-  LIBELLES_TYPE_PASSE,
-  resumerVerdict,
-} from "@/lib/format";
+import { dureeEntre, formaterNombre, LIBELLES_TYPE_PASSE, resumerVerdict } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { EtatVide } from "./etats-ecran";
-import { ConsommationPasse, DateRelative } from "./valeurs";
+import { ConsommationPasse, DateRelative, Montant } from "./valeurs";
 
 const ICONES_TYPE: Record<TypePasse, typeof Code> = {
   PLANIFICATION: Network,
@@ -167,7 +161,7 @@ export function CartePasse({
             ) : passe.cout_eur === null ? (
               <span title="Le coût est mesuré à la clôture de la passe">À mesurer</span>
             ) : (
-              formaterEuros(passe.cout_eur)
+              <Montant eur={passe.cout_eur} />
             )}
           </dd>
         </div>
