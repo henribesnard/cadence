@@ -229,6 +229,24 @@ class ReponseEscalade:
     auteur: str = ACTEUR_PORTEUR
     relevement: Relevement | None = None
     """Nouvelle limite confirmée par le porteur (RP-23), contrôlée par l'API."""
+    transmission_id: str | None = None
+    """Réponse enregistrée pendant que le worker était arrêté (RL-16) : la relie à
+    `escalade.reponse_en_attente`."""
+
+
+@dataclass(frozen=True)
+class ReponseEcartee:
+    """Activité `ecarter_reponse` : une réponse enregistrée n'a pas pu s'appliquer."""
+
+    escalade_id: uuid.UUID
+    projet_id: uuid.UUID
+    organisation_id: uuid.UUID
+    evenement_id: uuid.UUID
+    transmission_id: str | None
+    auteur: str
+    motif: str
+    horodatage: datetime
+    session_numero: str | None = None
 
 
 @dataclass(frozen=True)

@@ -113,25 +113,41 @@ test("réponse à une escalade : refusée en clair, la question reste ouverte", 
   await expect(page.getByRole("heading", { name: "Réponse enregistrée" })).toBeVisible();
 });
 
-test("plan approuvé, moteur perdu avant le démarrage : le porteur démarre ensuite le projet", async ({
-  page,
-}) => {
-  test.slow();
-  const nom = "Projet panne e2e";
-  const cree = await page.request.post("/api/projets", {
-    data: { nom, depot: "exemple/panne-e2e" },
-  });
+/** Un projet neuf, son plan proposé, et l'écran d'approbation ouvert dessus. */
+async function ouvrirPlanPropose(page: Page, nom: string, depot: string, ...options: string[]) {
+  const cree = await page.request.post("/api/projets", { data: { nom, depot } });
   expect(cree.status()).toBe(201);
   const { id } = (await cree.json()) as { id: string };
   await page.request.post(`/api/projets/${id}/specification`, {
     data: { commit_sha: "a".repeat(40) },
   });
-  cote_serveur("planifier", id, "--pause", "0");
-
+  cote_serveur("planifier", id, "--pause", "0", ...options);
   await page.goto("/plan/approbation");
   await attendreEcran(page, "Critique et approbation du plan");
   await page.getByRole("button", { name: PROJET }).first().click();
   await page.getByRole("menuitem", { name: new RegExp(nom) }).click();
+}
+
+test("plan dont la planification s'est arrêtée : refusé en clair, rien n'est approuvé (D1)", async ({
+  page,
+}) => {
+  test.slow();
+  await ouvrirPlanPropose(page, "Projet orphelin e2e", "exemple/orphelin-e2e");
+  await page.getByRole("button", { name: "Approuver le plan" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Approuver et lancer" }).click();
+  await expect(
+    page.getByText(/^La planification qui a proposé ce plan s'est arrêtée/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Relancer la planification" })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByText("Proposé, à approuver")).toBeVisible();
+});
+
+test("plan approuvé, moteur perdu avant le démarrage : le porteur démarre ensuite le projet", async ({
+  page,
+}) => {
+  test.slow();
+  await ouvrirPlanPropose(page, "Projet panne e2e", "exemple/panne-e2e", "--sans-planificateur");
 
   // La panne tombe entre l'approbation enregistrée et le démarrage du projet.
   cote_serveur("moteur", "coupe", "--demande", "demarrage");

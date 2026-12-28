@@ -8,6 +8,7 @@ import {
   GitBranch,
   GitPullRequest,
   Hand,
+  Hourglass,
   Info,
   Lock,
   Play,
@@ -17,12 +18,14 @@ import {
   Sparkles,
   TriangleExclamationPoint,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
+import { RaisonAttente } from "@/composants/metier/attente";
 import { BadgeEtat, PointEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { FrisePasses } from "@/composants/metier/passes";
+import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Champ, Depense } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -45,7 +48,7 @@ import {
   useSession,
   useSessions,
 } from "@/donnees/requetes";
-import type { Defaut, Passe } from "@/donnees/types";
+import type { Defaut, Gravite, Passe, Verdict } from "@/donnees/types";
 import { libelleAdaptateur } from "@/donnees/conversion";
 import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
@@ -69,8 +72,19 @@ function Complexite({ niveau }: { niveau: 1 | 2 | 3 }) {
   );
 }
 
+const LIBELLES_GRAVITE: Record<Gravite, string> = {
+  BLOQUANT: "Bloquant",
+  MAJEUR: "Majeur",
+  MINEUR: "Mineur",
+};
+
 function CarteDefaut({ defaut }: { defaut: Defaut }) {
   const bloquant = defaut.gravite === "BLOQUANT";
+  const details = [
+    ["Étapes", defaut.etapes],
+    ["Attendu", defaut.attendu],
+    ["Obtenu", defaut.obtenu],
+  ].filter(([, texte]) => texte);
   return (
     <li
       className={cn(
@@ -79,7 +93,9 @@ function CarteDefaut({ defaut }: { defaut: Defaut }) {
       )}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-sm font-semibold break-words">{defaut.titre}</p>
+        <p className="min-w-0 text-sm font-semibold break-words">
+          <TexteAgent>{defaut.titre}</TexteAgent>
+        </p>
         <span
           className={cn(
             "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium",
@@ -89,18 +105,62 @@ function CarteDefaut({ defaut }: { defaut: Defaut }) {
           )}
         >
           {bloquant ? <TriangleExclamationPoint aria-hidden="true" className="size-3.5" /> : null}
-          {bloquant ? "Bloquant" : "Mineur"}
+          {LIBELLES_GRAVITE[defaut.gravite]}
         </span>
       </div>
-      <dl className="mt-2 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3">
-        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Étapes</dt>
-        <dd>{defaut.etapes}</dd>
-        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Attendu</dt>
-        <dd>{defaut.attendu}</dd>
-        <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">Obtenu</dt>
-        <dd>{defaut.obtenu}</dd>
-      </dl>
+      {details.length > 0 ? (
+        <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]">
+          {details.map(([libelle, texte]) => (
+            <Fragment key={libelle}>
+              <dt className="text-xs font-medium text-muted-foreground sm:pt-0.5">{libelle}</dt>
+              <dd className="min-w-0 break-words whitespace-pre-line">
+                <TexteAgent>{texte ?? ""}</TexteAgent>
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
     </li>
+  );
+}
+
+/** Ce que la dernière recette reproche à la session : la raison d'un refus, ou ses réserves. */
+function RemarquesRecette({ verdict, lienPr }: { verdict: Verdict; lienPr: string | null }) {
+  const { valeur, defauts } = verdict;
+  const refusee = valeur === "REFUSEE";
+  if (defauts.length === 0 && !refusee) return null;
+  // Avant le lot 3, Cadence ne gardait que le nombre de critères manqués.
+  const sansDetail = refusee && !defauts.some((d) => d.etapes || d.attendu || d.obtenu);
+  const nombre = defauts.length > 0 ? ` (${defauts.length})` : "";
+  return (
+    <Section titre={`${refusee ? "Défauts" : "Réserves"} de la dernière recette${nombre}`}>
+      {defauts.length > 0 ? (
+        <ul className="space-y-2.5">
+          {defauts.map((d, i) => (
+            <CarteDefaut key={`${i}-${d.titre}`} defaut={d} />
+          ))}
+        </ul>
+      ) : null}
+      {sansDetail ? (
+        <p className={cn("text-sm text-muted-foreground", defauts.length > 0 && "mt-2.5")}>
+          Cadence n'a pas gardé le détail de cette recette.
+          {lienPr ? (
+            <>
+              {" "}
+              <a
+                href={lienPr}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                Le lire dans la pull request
+                <span className="sr-only"> (nouvel onglet)</span>
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+    </Section>
   );
 }
 
@@ -304,8 +364,7 @@ export function ContenuFicheSession({
   const modeleAffiche = choix?.modele ?? agent?.modele ?? modeleDernierePasse;
   const typeAcces = agent ? (agent.type_acces === "ABONNEMENT" ? "abonnement" : "clé d'API") : "";
   const derniereRecette: Passe | undefined = [...passes].reverse().find((p) => p.verdict);
-  const defauts =
-    derniereRecette?.verdict?.valeur === "REFUSEE" ? derniereRecette.verdict.defauts : [];
+  const verdict = derniereRecette?.verdict;
   const debloque = toutes.filter((s) => s.dependances.includes(session.numero));
   const termine = ETATS_TERMINES.has(session.etat);
   const escaladeEnAttente = ouvertes.find((e) => e.session_numero === session.numero);
@@ -349,6 +408,14 @@ export function ContenuFicheSession({
             </span>
           ) : null}
         </div>
+        {session.attente ? (
+          <p className="mt-3 flex items-start gap-2 text-sm">
+            <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-etat-alerte" />
+            <span className="min-w-0 break-words">
+              <RaisonAttente attente={session.attente} />
+            </span>
+          </p>
+        ) : null}
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Champ libelle="Pull request">
             {session.pr_numero ? (
@@ -426,14 +493,11 @@ export function ContenuFicheSession({
         </div>
       </div>
 
-      {defauts.length > 0 ? (
-        <Section titre={`Défauts de la dernière recette (${defauts.length})`}>
-          <ul className="space-y-2.5">
-            {defauts.map((d) => (
-              <CarteDefaut key={d.titre} defaut={d} />
-            ))}
-          </ul>
-        </Section>
+      {verdict ? (
+        <RemarquesRecette
+          verdict={verdict}
+          lienPr={session.pr_numero ? `${urlDepot}/pull/${session.pr_numero}` : null}
+        />
       ) : null}
 
       <div
@@ -443,7 +507,7 @@ export function ContenuFicheSession({
         )}
       >
         <Section titre="Passes">
-          <FrisePasses passes={passes} agents={agents} />
+          <FrisePasses passes={passes} agents={agents} attente={session.attente ?? null} />
         </Section>
 
         <div className="space-y-5">

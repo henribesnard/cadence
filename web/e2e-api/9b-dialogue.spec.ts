@@ -62,22 +62,56 @@ async function limite(page: Page): Promise<number> {
   return Number(acces.find((a) => a.id === jeu.acces)?.quotas[0]?.limite);
 }
 
-/** `zone` : partie de la page à montrer (hors panneau). */
+/** Thème appliqué, puis fin des animations qu'il a lancées, quelle que soit la machine. */
+async function auRepos(page: Page, theme: (typeof THEMES)[number]["colorScheme"]): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+    .toBe(theme === "dark");
+  await page.evaluate(async () => {
+    const image = () =>
+      new Promise((resoudre) => {
+        requestAnimationFrame(resoudre);
+      });
+    const enCours = () =>
+      document
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.playState !== "finished" && a.effect?.getComputedTiming().iterations !== Infinity,
+        );
+    // Deux images de suite sans animation : une transition commence à l'image suivante.
+    for (let calmes = 0; calmes < 2;) {
+      await image();
+      const actives = enCours();
+      calmes = actives.length === 0 ? calmes + 1 : 0;
+      await Promise.all(actives.map((a) => a.finished.catch(() => undefined)));
+    }
+  });
+}
+
+const DUREE_MAX_CAPTURES = 60_000;
+
+/**
+ * Quatre captures et leurs contrôles d'accessibilité, dans leur propre délai : ce temps, qui dépend
+ * de la machine, ne se prend plus sur celui du parcours. `zone` : partie de la page à montrer.
+ */
 async function capturer(page: Page, nom: string, zone?: string): Promise<void> {
+  test.setTimeout(test.info().timeout + DUREE_MAX_CAPTURES);
   const avant = page.viewportSize();
   for (const taille of TAILLES) {
     await page.setViewportSize(taille);
     for (const theme of THEMES) {
       await page.emulateMedia({ colorScheme: theme.colorScheme });
-      await page.waitForTimeout(600); // entrée du panneau
-      expect(await analyserAccessibilite(page), `axe-core, ${theme.id}`).toEqual([]);
-      await sansDebordement(page);
+      // D'abord la zone, puis le contrôle : il porte sur l'écran tel qu'il est capturé, et non sur
+      // un défilement laissé au hasard (le bouton flottant peut alors recouvrir une case).
       if (zone) {
         await page.locator(zone).evaluate((e) => {
           e.scrollIntoView({ block: "center" });
         });
-        await page.waitForTimeout(100);
       }
+      await auRepos(page, theme.colorScheme);
+      expect(await analyserAccessibilite(page), `axe-core, ${theme.id}`).toEqual([]);
+      await sansDebordement(page);
       await page.screenshot({
         path: `captures/api/dialogue-${nom}--${theme.id}--${String(taille.width)}.png`,
         animations: "disabled",

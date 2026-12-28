@@ -8,7 +8,7 @@
 Migration additive : la version précédente du code fonctionne avec ce schéma.
 
 Révision : 0019
-Précédente : 0017 (modèles à l'essai)
+Précédente : 0018 (réponse en attente)
 Créée le : 2026-12-28
 """
 
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0019"
-down_revision: str | None = "0017"
+down_revision: str | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

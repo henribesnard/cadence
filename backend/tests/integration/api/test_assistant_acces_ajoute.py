@@ -119,4 +119,4 @@ async def test_pas_en_service_sans_tarif_ou_retire_l_assistant_ne_l_utilise_pas(
         await bd.execute(update(Acces).where(Acces.id == ajoute).values(retrait_le=None))
         await bd.execute(delete(TarifModele))
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
-    assert libre["disponible"] is False and "son tarif" in libre["motif"]
+    assert libre["disponible"] is False and "Il manque le prix" in libre["motif"]

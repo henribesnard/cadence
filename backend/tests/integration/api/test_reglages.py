@@ -6,9 +6,12 @@ la clé fictive est cherchée dans toutes les réponses, dans le journal, l'audi
 journaux Python et **chaque colonne de chaque table** ; elle n'existe qu'en chiffré.
 """
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -29,14 +32,19 @@ from cadence.api.application import creer_application
 from cadence.catalogue.fournisseurs import FournisseurCle
 from cadence.catalogue.sources import ModeleDecouvert
 from cadence.config import Configuration
+from cadence.domaine.budgets import Perimetre
+from cadence.domaine.limites import Relevement
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import (
+    Acces,
     Agent,
     Base,
     Projet,
     SecretValeur,
     Session,
 )
+from cadence.persistance.repositories import JournalRepository
+from cadence.pilotage.limites import relever
 from integration.api.conftest import Connexion, autoriser
 
 CLE = "sk-fictive-S13-a1b2c3d4e5f6g7h8i9"
@@ -418,3 +426,52 @@ async def test_sans_plafond_les_budgets_sont_rendus_nuls(
     relus = (await admin.get(url)).json()
     assert relus["budget_total_eur"] is None
     assert relus["budget_mensuel_eur"] is None
+
+
+async def test_relever_une_limite_pendant_un_enregistrement_d_acces(
+    fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID, monde: Monde
+) -> None:
+    """RL-24 : l'un tient le projet et attend l'accès, l'autre tient l'accès et écrit au journal
+    du projet. Avant la correction, PostgreSQL annulait l'un des deux."""
+    async with fabrique() as bd, bd.begin():
+        acces = Acces(
+            organisation_id=organisation,
+            projet_id=monde.projet,
+            nom="mistral",
+            fournisseur="mistral",
+            type_acces="cle_api",
+            modeles=["mistral-large"],
+            plafond_mensuel_eur=Decimal(10),
+        )
+        bd.add(acces)
+    releve = Relevement(
+        perimetre=Perimetre.ACCES_MENSUEL,
+        avant=Decimal(10),
+        apres=Decimal(20),
+        unite="EUR",
+        acces_id=str(acces.id),
+    )
+
+    async def relever_la_limite() -> Decimal | None:
+        async with fabrique() as autre, autre.begin():
+            await autre.execute(text("SET LOCAL application_name = 'rl24'"))
+            return await relever(autre, organisation, monde.projet, releve, datetime.now(UTC))
+
+    async with fabrique() as bd, bd.begin(), asyncio.timeout(20):
+        en_cours = await bd.get_one(Acces, acces.id)
+        en_cours.verification = "VALIDE"
+        await bd.flush()
+        tache = asyncio.create_task(relever_la_limite())
+        async with fabrique() as vue:
+            attend = text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE application_name = 'rl24' AND wait_event_type = 'Lock'"
+            )
+            while not await vue.scalar(attend):
+                await vue.rollback()
+                await asyncio.sleep(0.02)
+        await JournalRepository(bd, organisation).ajouter(monde.projet, "humain.essai", "essai", {})
+    assert await tache == Decimal(10)
+    async with fabrique() as bd:
+        lu = await bd.get_one(Acces, acces.id)
+    assert (lu.verification, lu.plafond_mensuel_eur) == ("VALIDE", Decimal(20))

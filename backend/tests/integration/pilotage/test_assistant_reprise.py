@@ -133,7 +133,7 @@ async def test_projet_jamais_arrete_ne_reprend_pas(
         async for api in _api(banc, fabrique, organisation):
             reponse = await api.post(f"{url}/messages", json={"texte": "Double", "action": action})
             prepare = json.loads(reponse.text.splitlines()[-1])["echange"]["action"]
-            assert "Cette limite n'arrête rien aujourd'hui." in prepare["carte"]["effets"]
+            assert "Cette limite n'est pas atteinte aujourd'hui." in prepare["carte"]["effets"]
             faite = (await api.post(f"{url}/actions/{prepare['id']}/confirmation")).json()
             assert (faite["etat"], faite["suivi"]) == ("FAITE", None), faite
             handle = await banc.demarrer(projet_id, organisation)

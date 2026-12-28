@@ -15,11 +15,12 @@ décide à partir de ces règles, jamais un modèle de langage (§ 1.4, principe
 """
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from cadence.domaine.escalades import MOTIF_OBLIGATOIRE, option_retenue
+from cadence.domaine.parallelisme import FichierPartage, parallelisme
 from cadence.domaine.plan.modele import ErreurPlan, Plan
 
 CHEMIN_CRITIQUE = "sessions/critique.yaml"
@@ -400,9 +401,15 @@ class ResumePlan:
     jalons: tuple[str, ...] = ()
     premieres: tuple[str, ...] = field(default_factory=tuple)
     """Sessions sans dépendance ni jalon : les premières prêtes après l'approbation."""
+    etapes: tuple[tuple[str, ...], ...] = ()
+    """Sessions qui pourront avancer ensemble, étape par étape ; vide avant RP-5."""
+    partages: tuple[FichierPartage, ...] = ()
+    """Sessions indépendantes qu'un fichier partagé fera passer l'une après l'autre (RP-5)."""
 
 
-def resumer(plan: Plan) -> ResumePlan:
+def resumer(plan: Plan, finales: Collection[str] = ()) -> ResumePlan:
+    """`finales` : sessions déjà fusionnées ou abandonnées (planification différentielle)."""
+    ensemble = parallelisme(plan, finales)
     sessions = tuple(
         ResumeSession(
             numero=s.numero,
@@ -422,6 +429,8 @@ def resumer(plan: Plan) -> ResumePlan:
         sessions=sessions,
         jalons=tuple(f"{j.code} : {j.objet}" for j in plan.jalons),
         premieres=tuple(s.numero for s in plan.sessions if not s.depend_de and not s.jalons),
+        etapes=ensemble.etapes,
+        partages=ensemble.partages,
     )
 
 

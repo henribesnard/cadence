@@ -48,6 +48,7 @@ from cadence.bac_a_sable.runner import ResultatExecution
 from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert
 from cadence.domaine.etats.modele import TypePasse
 from cadence.domaine.fenetres import Fenetre
+from cadence.domaine.masquage import couper
 
 NOM = "claude_code"
 
@@ -158,7 +159,7 @@ def quota_claude(
     if not resultat.get("is_error"):
         return None
     texte = str(resultat.get("result") or "").strip()
-    message = texte[:LONGUEUR_MESSAGE_MAX]
+    message = couper(texte, LONGUEUR_MESSAGE_MAX)
     if any(texte.startswith(p) for p in PREFIXES_LIMITE):
         nommee = _LIMITE.search(texte)
         portee = _LIMITES_NOMMEES.get(nommee["nom"].lower()) if nommee is not None else None
@@ -222,7 +223,7 @@ def lire_claude(marqueurs: Marqueurs, instant: datetime | None = None) -> Sortie
         erreurs = resultat.get("errors")
         detail = texte or (" ; ".join(map(str, erreurs)) if isinstance(erreurs, list) else "")
         echec = f"{resultat.get('subtype')}" + (
-            f" : {detail[:LONGUEUR_MESSAGE_MAX]}" if detail else ""
+            f" : {couper(detail, LONGUEUR_MESSAGE_MAX)}" if detail else ""
         )
     cout = decimal_ou_none(resultat.get("total_cost_usd"))
     quota = quota_claude(resultat, releves, instant)

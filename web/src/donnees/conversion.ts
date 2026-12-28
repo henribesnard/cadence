@@ -32,6 +32,7 @@ import type {
   Notifications,
   LimiteEscalade,
   NotificationEscalade,
+  ReponseEnAttente,
   NotificationsProjet,
   Passe,
   ChangementSessionPlan,
@@ -280,7 +281,8 @@ export function versChoixModele(
 }
 
 function versGravite(valeur: unknown): Defaut["gravite"] {
-  return typeof valeur === "string" && valeur.toUpperCase() === "MINEUR" ? "MINEUR" : "BLOQUANT";
+  const dite = typeof valeur === "string" ? valeur.toUpperCase() : "";
+  return dite === "MINEUR" || dite === "MAJEUR" ? dite : "BLOQUANT";
 }
 
 function texte(valeur: unknown): string {
@@ -290,8 +292,14 @@ function texte(valeur: unknown): string {
 /** Défaut de recette tel qu'enregistré par le pilotage (champs libres) vers le défaut affiché. */
 export function versDefaut(brut: unknown, rang: number): Defaut {
   const d = (typeof brut === "object" && brut !== null ? brut : {}) as Record<string, unknown>;
+  // Avant le lot 3, seul le nombre de critères manqués était gardé : « bloquant 1 ».
+  const ancien = /^bloquant (\d+)$/.exec(texte(d.critere));
   return {
-    titre: texte(d.titre) || texte(d.critere) || texte(d.etapes) || `Défaut ${rang + 1}`,
+    titre:
+      texte(d.titre) ||
+      (ancien ? `Critère bloquant non atteint (${ancien[1]})` : texte(d.critere)) ||
+      texte(d.etapes) ||
+      `Défaut ${rang + 1}`,
     gravite: versGravite(d.gravite),
     etapes: texte(d.etapes),
     attendu: texte(d.attendu),
@@ -406,6 +414,7 @@ export function versSession(
     consommations: totalConsommations(passes),
     maj_le: "",
     laissee_bloquee: detail?.laissee_bloquee ?? false,
+    attente: lue.attente ? { ...lue.attente, sessions: lue.attente.sessions ?? [] } : null,
     documents: detail?.documents ?? [],
     commit_fusion: detail?.commit_fusion ?? null,
   };
@@ -488,6 +497,7 @@ function versLimiteARelever(lue: S["LimiteLue"] | null | undefined): LimiteEscal
     actuelle: Number(lue.actuelle),
     consomme: Number(lue.consomme),
     minimum: Number(lue.minimum),
+    maximum: Number(lue.maximum),
     proposee: versNombre(lue.proposee),
   };
 }
@@ -530,6 +540,21 @@ export function versEscalade(
     decision_fichier: escalade.decision_fichier ?? null,
     notification: versNotificationEscalade(escalade.notification),
     limite: versLimiteARelever(escalade.limite),
+    reponse_en_attente: versReponseEnAttente(escalade.reponse_en_attente, options),
+  };
+}
+
+function versReponseEnAttente(
+  lue: S["ReponseEnAttente"] | null | undefined,
+  options: Escalade["options"],
+): ReponseEnAttente | null {
+  if (!lue) return null;
+  const choisie = options.find((o) => o.code === lue.choix?.trim().toUpperCase());
+  const option = choisie ? `${choisie.code} : ${choisie.titre}` : (lue.choix ?? "");
+  return {
+    texte: [option, lue.commentaire ?? ""].filter(Boolean).join(" — "),
+    le: lue.le ?? null,
+    ecartee: lue.ecartee ?? null,
   };
 }
 
@@ -596,6 +621,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
     }
     case "session.fusionnee":
       return `${sur}PR fusionnée.`;
+    case "fusion.retenue":
+      return `${sur}la fusion se fera à la reprise du projet.`;
     case "session.dependantes_relachees":
       return `${sur}les sessions qui en dépendent peuvent démarrer.`;
     case "session.reprise_demandee":
@@ -657,6 +684,10 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
         typeof donnees.decision === "string" ? ` : ${donnees.decision.replace(/[.\s]+$/, "")}` : "";
       return `Décision consignée${dans}${decision}.`;
     }
+    case "escalade.reponse_en_attente":
+      return `Réponse enregistrée${dans} : elle s'appliquera au retour de l'exécuteur.`;
+    case "escalade.reponse_ecartee":
+      return `Réponse non appliquée${dans} : ${texte(donnees.motif)}`;
     case "escalade.annulee":
       return `Escalade annulée${dans}.`;
     case "jalon.attendu":
@@ -736,6 +767,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Limite relevée${type.startsWith("humain.") ? "" : " depuis l'escalade"}${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
     case "agent.modifie":
       return `Modèle ${texte(donnees.modele)} ${donnees.exclu === true ? "exclu" : "réintégré"}.`;
+    case "assistant.modele":
+      return `Modèle de l'assistant : ${texteOuNul(donnees.apres) ?? "choix automatique"}.`;
     case "assistant.plafond":
       return `Plafond de l'assistant : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, "EUR")} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, "EUR")} par mois.`;
     case "limite.non_relevee":
@@ -819,8 +852,10 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       }.`;
     case "plan.rejete":
       return "Plan rejeté : le plan en vigueur reste appliqué.";
+    case "plan.approbation_en_attente":
+      return "Approbation du plan enregistrée : elle s'appliquera au retour de l'exécuteur.";
     case "plan.approbation_refusee":
-      return "Approbation refusée : le plan ne passe plus les contrôles.";
+      return `Approbation refusée : ${texte(textes(donnees.erreurs)[0]) || "le plan ne passe plus les contrôles."}`;
     case "plan.sessions_en_attente":
       return `Sessions mises en attente pendant la replanification${listeSessions(donnees.sessions)}.`;
     case "plan.modification_transmise":
@@ -1038,6 +1073,14 @@ function versSessionResume(brute: unknown): SessionPlanResume {
   };
 }
 
+function versPartage(brut: unknown): PlanCourant["partages"][number] {
+  const p = (brut ?? {}) as Record<string, unknown>;
+  return {
+    fichier: typeof p.fichier === "string" ? p.fichier : "?",
+    sessions: textes(p.sessions),
+  };
+}
+
 const NATURES: readonly NatureChangementPlan[] = ["AJOUTEE", "MODIFIEE", "ABANDONNEE"];
 
 function versChangement(brut: unknown): ChangementSessionPlan | null {
@@ -1091,10 +1134,15 @@ export function versPlan(plan: S["PlanDetail"]): PlanCourant {
     sessions: Array.isArray(resume.sessions) ? resume.sessions.map(versSessionResume) : [],
     jalons: textes(resume.jalons),
     premieres: textes(resume.premieres),
+    etapes: Array.isArray(resume.etapes) ? resume.etapes.map(textes) : [],
+    partages: Array.isArray(resume.partages) ? resume.partages.map(versPartage) : [],
     erreurs: plan.erreurs ?? [],
     differentiel: versDifferentiel(plan.differentiel),
     passes: (plan.passes ?? []).map((p) => versPasse(p, "")),
     attente: plan.attente ?? null,
+    approbation_en_attente: plan.approbation_en_attente
+      ? { le: plan.approbation_en_attente.le, refus: plan.approbation_en_attente.refus ?? [] }
+      : null,
     a_demarrer: plan.a_demarrer,
   };
 }

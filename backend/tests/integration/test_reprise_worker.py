@@ -18,12 +18,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, Mock
 
+import pytest
 from temporalio.api.enums.v1 import EventType
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowHandle
 
 from cadence.config import Configuration
+from cadence.pilotage import worker
 from cadence.pilotage.bonjour import BonjourEntree, BonjourWorkflow
+from cadence.pilotage.reveil import SIGNAUX_SIMULTANES, reveiller_les_projets
 from cadence.pilotage.worker import creer_worker, executer
 
 ATTENTE_SECONDES = 3.0
@@ -135,3 +139,63 @@ async def test_executer_jusqu_a_l_arret(configuration: Configuration, client: Cl
     arret.set()
     await asyncio.wait_for(tache, DELAI_MAX_SECONDES)
     assert resultat == "Bonjour, worker !"
+
+
+async def test_un_second_worker_est_refuse(client: Client, environnement: dict[str, str]) -> None:
+    """Recette du lot 3, D5 : `make poste` relancé laissait deux workers sur les mêmes projets."""
+    file, _ = _identifiants()
+    with _processus_worker(environnement, file) as premier:
+        second = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "cadence.pilotage.worker"],
+            env={**environnement, "CADENCE_TEMPORAL_TASK_QUEUE": file},
+            capture_output=True,
+            text=True,
+            timeout=DELAI_MAX_SECONDES,
+        )
+        assert second.returncode == 2
+        assert "Un worker de Cadence tourne déjà" in second.stderr
+        assert premier.poll() is None
+        premier.kill()  # même tué, il rend la place
+    with _processus_worker(environnement, file):
+        pass
+
+
+async def test_l_arret_interrompt_le_reveil_des_projets(
+    configuration: Configuration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Beaucoup de projets à réveiller, ou Temporal lent : Ctrl+C arrêtait le worker bien après."""
+    en_reveil = asyncio.Event()
+
+    async def reveil_sans_fin(*_: object) -> int:
+        en_reveil.set()
+        return await asyncio.Future()
+
+    monkeypatch.setattr(worker, "reveiller_les_projets", reveil_sans_fin)
+    configuration = configuration.model_copy(update={"temporal_task_queue": _identifiants()[0]})
+    arret = asyncio.Event()
+    tache = asyncio.create_task(executer(configuration, arret))
+    await asyncio.wait_for(en_reveil.wait(), DELAI_MAX_SECONDES)
+    arret.set()
+    await asyncio.wait_for(tache, 20)
+
+
+async def test_reveil_par_petits_groupes() -> None:
+    en_cours = maximum = envoyes = 0
+
+    class Poignee:
+        async def signal(self, *_: object, **__: object) -> None:
+            nonlocal en_cours, maximum, envoyes
+            en_cours += 1
+            maximum = max(maximum, en_cours)
+            await asyncio.sleep(0)
+            en_cours -= 1
+            envoyes += 1
+
+    bd = AsyncMock()
+    bd.execute.return_value = Mock(all=lambda: [(uuid.uuid4(), 3, None) for _ in range(100)])
+    fabrique = MagicMock()
+    fabrique.return_value.__aenter__.return_value = bd
+    client = Mock(get_workflow_handle=lambda _: Poignee())
+    assert await reveiller_les_projets(client, fabrique) == envoyes == 300
+    assert maximum <= SIGNAUX_SIMULTANES

@@ -36,6 +36,7 @@ from cadence.domaine.cloture import (
     refus_du_nom,
     rendre_retours,
     retour_du_defaut,
+    titre_court,
     version_declaree,
 )
 from cadence.domaine.etats.modele import Etat, TypePasse
@@ -448,7 +449,7 @@ class ActivitesCloture:
             )
             if not deja:
                 for defaut in bilan.defauts:
-                    r = retour_du_defaut(defaut)
+                    r = retour_du_defaut(defaut, self.secrets)
                     bd.add(
                         LigneRetour(
                             organisation_id=ref.organisation_id,
@@ -475,7 +476,7 @@ class ActivitesCloture:
             )
             return RapportEtabli(
                 cloture.tag_propose,
-                tuple(self._masquer(d.titre) for d in bilan.defauts),
+                tuple(titre_court(d, self.secrets) for d in bilan.defauts),
                 ecart_de_version(cloture.tag_propose, declaree),
             )
 

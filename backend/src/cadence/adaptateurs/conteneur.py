@@ -47,6 +47,7 @@ from cadence.bac_a_sable.runner import (
     SecretInjecte,
 )
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.masquage import couper
 from cadence.prompts.gabarits import ContexteRappel, Gabarit, rendre
 
 TAILLE_PROMPT_MAX = 100_000
@@ -170,7 +171,7 @@ def refus(requete: RequeteRefusee) -> str:
 def fin_des_journaux(execution: ResultatExecution, ignorer: Callable[[str], bool]) -> list[str]:
     """Dernières lignes utiles de la sortie du conteneur, tronquées (historique Temporal)."""
     return [
-        ligne[:LONGUEUR_LIGNE_MAX]
+        couper(ligne, LONGUEUR_LIGNE_MAX)
         for ligne in execution.journaux.splitlines()
         if ligne.strip() and not ignorer(ligne)
     ][-LIGNES_JOURNAL_MAX:]

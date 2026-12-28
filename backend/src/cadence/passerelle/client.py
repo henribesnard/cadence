@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from cadence.domaine.masquage import couper
 from cadence.passerelle.regles import Appel
 
 TAILLE_PAGE = 1000
@@ -216,16 +217,15 @@ class ClientPasserelle:
             raise PasserelleIndisponible(f"passerelle LLM : erreur {reponse.status_code}")
         return reponse
 
-    @staticmethod
-    def _message(reponse: httpx.Response) -> str:
+    def _message(self, reponse: httpx.Response) -> str:
         try:
             corps = reponse.json()
         except ValueError:
-            return reponse.text[:200]
+            return couper(reponse.text, 200, (self._cle_maitre,))
         erreur = corps.get("error", corps) if isinstance(corps, dict) else corps
         if isinstance(erreur, dict):
-            return str(erreur.get("message", erreur))[:200]
-        return str(erreur)[:200]
+            return couper(str(erreur.get("message", erreur)), 200, (self._cle_maitre,))
+        return couper(str(erreur), 200, (self._cle_maitre,))
 
     async def creer_cle(
         self,

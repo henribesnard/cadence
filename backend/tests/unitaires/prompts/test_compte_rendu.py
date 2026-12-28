@@ -93,7 +93,7 @@ def test_recette_refusee_traduite() -> None:
 
 
 def test_recette_finale_guide_et_defauts_traduits() -> None:
-    """Session 29 : seuls cette passe et son verdict portent un guide et des défauts détaillés."""
+    """Session 29 : seule cette passe porte un guide ; toute recette garde ses défauts (RP-47)."""
     guide = [{"fonctionnalite": "Moyenne", "attendu": "2", "preparation": " ", "actions": ["x"]}]
     finale = modifie(RECETTE, type_passe="recette_finale", guide=guide)
     interface = vers_interface(valider(finale))
@@ -105,7 +105,9 @@ def test_recette_finale_guide_et_defauts_traduits() -> None:
     ]
     [point] = interface.guide
     assert (point.fonctionnalite, point.preparation, point.actions) == ("Moyenne", None, ("x",))
-    assert vers_interface(valider(RECETTE)).defauts == ()
+    de_session = vers_interface(valider(RECETTE))
+    assert [d.titre for d in de_session.defauts] == [d.titre for d in interface.defauts]
+    assert de_session.guide == ()
     assert champs_fautifs(modifie(RECETTE, guide=guide)) == {"guide"}
     assert champs_fautifs(modifie(finale, verdict=None)) == {"verdict"}
 

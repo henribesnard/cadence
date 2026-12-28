@@ -10,6 +10,7 @@ const LIMITE: LimiteEscalade = {
   actuelle: 25,
   consomme: 26.04,
   minimum: 26.04,
+  maximum: 2_604,
   proposee: 40,
   unite: "usd_cli",
   seuil: false,
@@ -37,7 +38,11 @@ describe("relever une limite (RP-23)", () => {
     expect(erreurMontant(LIMITE, "26")).toMatch(/déjà consommés/);
     expect(erreurMontant(LIMITE, "26,04")).toMatch(/il faut plus de/);
     expect(erreurMontant(LIMITE, "26,05")).toBeNull();
-    expect(erreurMontant(LIMITE, "51 000 000")).toBeNull();
+    expect(erreurMontant(LIMITE, "2 604")).toBeNull();
+  });
+
+  it("annonce pendant la saisie le montant que le service refuserait (RL-18)", () => {
+    expect(erreurMontant(LIMITE, "51 000 000")).toMatch(/2.604.*au plus.*Réglages/);
   });
 
   it("relit le montant en clair, avec son rapport à l'ancienne limite", () => {

@@ -13,7 +13,7 @@
  */
 import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
-import { creerJeu, type JeuDeDonnees, type Scenario } from "./fictives";
+import { creerJeu, retenirLesFusions, type JeuDeDonnees, type Scenario } from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
 import { conversationFictive, type DonneesDialogue } from "./conversation-fictive";
 import type {
@@ -118,8 +118,10 @@ export function scenarioCourant(): Scenario {
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
   return valeur === "extreme" ||
     valeur === "revision" ||
+    valeur === "planification" ||
     valeur === "jalon" ||
     valeur === "acces" ||
+    valeur === "executeur" ||
     valeur === "attente" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
@@ -357,6 +359,7 @@ const apiFictive = {
     repondre<MarcheChangee>(() => {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       projet.marche = pause ? "EN_PAUSE" : "EN_COURS";
+      retenirLesFusions(jeu.sessions, pause);
       return { projet, moteur_joignable: true };
     }),
 
@@ -443,6 +446,13 @@ const apiFictive = {
   approuverPlan: () =>
     repondre<PlanCourant>(() => {
       if (planFictif?.etat !== "PROPOSE") throw new ErreurApi("Aucun plan proposé à approuver.");
+      if (scenarioCourant() === "planification") {
+        throw new ErreurApi(
+          "La planification qui a proposé ce plan s'est arrêtée : votre approbation ne peut plus être appliquée et rien n'est lancé. Relancez la planification : un nouveau plan vous sera proposé.",
+          410,
+          true,
+        );
+      }
       planFictif.etat = "APPROUVE";
       planFictif.approuve_par = "Porteur";
       planFictif.approuve_le = maintenant().toISOString();
@@ -812,6 +822,11 @@ const apiFictive = {
       conversationFictive.effacer();
     }),
 
+  choisirModeleAssistant: (_projetId: string, modele: string | null) =>
+    repondre(() => {
+      conversationFictive.choisir(modele);
+    }),
+
   reglerPlafondAssistant: (_projetId: string, plafondEur: number) =>
     repondre(() => {
       conversationFictive.regler(plafondEur);
@@ -821,6 +836,7 @@ const apiFictive = {
 function donneesDialogue(projetId: string): DonneesDialogue {
   return {
     projet: jeu.projets.find((p) => p.id === projetId),
+    exclus: jeu.agents.filter((a) => a.exclu).map((a) => a.modele),
     sessions: jeu.sessions.filter((s) => s.projet_id === projetId),
     escalades: jeu.escalades.filter((e) => e.projet_id === projetId),
   };

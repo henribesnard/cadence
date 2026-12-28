@@ -48,6 +48,7 @@ with workflow.unsafe.imports_passed_through():
         TypePasse,
         Verdict,
     )
+    from cadence.domaine.masquage import couper
     from cadence.pilotage.attente_acces import (
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
@@ -189,7 +190,8 @@ class ClotureWorkflow:
             return
         self._heure = reglages.heure_recapitulatif
         if self._recapitulatif is not None and not self._recapitulatif.done():
-            await self._recapitulatif.signal("heure_recapitulatif", self._heure)
+            with contextlib.suppress(FailureError):  # terminé entre-temps
+                await self._recapitulatif.signal("heure_recapitulatif", self._heure)
 
     @workflow.update(name="verifier_tag")
     async def verifier_tag(self, nom: str) -> str | None:
@@ -606,8 +608,8 @@ class ClotureWorkflow:
     @staticmethod
     def _sans_option(decision: DecisionConsignee) -> str:
         return (
-            f"Votre réponse « {decision.texte[:200]} » ne choisit aucune option : rien n'a été "
-            "fait. Choisissez une option."
+            f"Votre réponse « {couper(decision.texte, 200)} » ne choisit aucune option : rien "
+            "n'a été fait. Choisissez une option."
         )
 
     # --- Itération ----------------------------------------------------------------------------

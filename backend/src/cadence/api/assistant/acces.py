@@ -1,12 +1,14 @@
 """Quel accès répond au texte libre, et ce qu'il reste à dépenser (session 33, ADR 0027).
 
 Un accès par clé d'API du projet, jamais un abonnement : son jeton reste à la CLI officielle de
-son éditeur. Le choix est une règle : parmi les modèles permis dont l'accès n'est pas arrêté, le
-moins cher de la grille tarifaire. La dépense compte sur le plafond de l'assistant **et** sur les
+son éditeur. Le choix est une règle : le modèle que le porteur a choisi pour l'assistant dans
+Réglages ; sinon, parmi ceux qu'il n'a pas exclus et dont l'accès n'est pas arrêté, le moins cher
+de la grille tarifaire. La dépense compte sur le plafond de l'assistant **et** sur les
 limites de la clé et du projet, comme toute dépense.
 """
 
 import uuid
+from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -24,6 +26,7 @@ from cadence.domaine.assistant import jour_fr, quantite_fr
 from cadence.domaine.budgets import (
     EUR,
     Blocage,
+    GrilleTarifaire,
     TarifModele,
     blocage,
     cout_jetons,
@@ -91,69 +94,157 @@ def _motif_d_arret(arret: Blocage) -> str:
     return motif
 
 
-async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesRetenu | TexteLibre:
-    """L'accès et le modèle, ou pourquoi il n'y en a pas."""
+def _sert(acces: Acces, agent: Agent) -> bool:
+    return agent.fournisseur == acces.fournisseur and agent.modele in acces.modeles
+
+
+def _cout_max(tarif: TarifModele | None) -> Decimal | None:
+    if tarif is None:
+        return None
+    return cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
+
+
+def _noms(paires: Sequence[tuple[Acces, Agent]]) -> str:
+    return ", ".join(f"« {m} »" for m in dict.fromkeys(g.modele for _, g in paires))
+
+
+def _retenir(
+    cles: Sequence[Acces],
+    agents: Sequence[Agent],
+    servis: Container[str] | None,
+    grille: GrilleTarifaire,
+    choisi: str | None,
+    ecarte: str | None = None,
+) -> list[AccesRetenu] | str:
+    """Modèles qui peuvent répondre, ou la condition qui manque et où la régler (RP-29).
+
+    Une condition après l'autre : la première que plus aucun modèle ne remplit est nommée.
+    `choisi` : modèle réservé à l'assistant par le porteur ; lui seul répond, même exclu pour les
+    agents. `ecarte` : à traiter comme exclu, pour annoncer l'effet d'une exclusion."""
+    if not cles:
+        return (
+            "Ce projet n'a aucun accès par clé d'API. Ajoutez-en un dans Réglages : vos "
+            "abonnements ne servent qu'aux agents."
+        )
+    valides = [a for a in cles if a.verification != "INVALIDE"]
+    if not valides:
+        return (
+            f"La clé de l'accès « {cles[0].nom} » a été refusée par son fournisseur. "
+            "Remplacez-la dans Réglages."
+        )
+    restent = [(a, g) for a in valides for g in agents if _sert(a, g)]
+    if not restent:
+        return (
+            f"Aucun modèle de l'accès par clé d'API « {valides[0].nom} » n'est au catalogue. "
+            "Ajoutez-lui un modèle du catalogue dans Réglages."
+        )
+    if choisi is not None:
+        restent = [(a, g) for a, g in restent if g.modele == choisi]
+        if not restent:
+            return (
+                f"Vous avez choisi « {choisi} » pour l'assistant, mais aucune clé d'API de ce "
+                "projet ne le propose. Choisissez-en un autre, ou « Automatique », dans Réglages, "
+                "section Assistant."
+            )
+    conditions: tuple[tuple[Callable[[Acces, Agent], bool], str], ...] = (
+        (
+            lambda _, g: g.retire_le is None,
+            "Retiré par son fournisseur : {}. Ajoutez un autre modèle à votre clé d'API dans "
+            "« Agents et modèles ».",
+        ),
+        (
+            lambda _, g: choisi is not None or not (g.exclu or g.modele == ecarte),
+            "Vous avez exclu {}, et aucun autre modèle ne peut répondre. Pour l'utiliser "
+            "seulement ici, choisissez-le dans Réglages, section Assistant.",
+        ),
+        (
+            lambda _, g: g.appel_outils,
+            "{} : ne convient pas à l'assistant, faute de savoir utiliser des outils. Ajoutez un "
+            "autre modèle à votre clé d'API dans Réglages.",
+        ),
+        (
+            lambda a, g: _cout_max(grille.tarif(a.fournisseur, g.modele)) is not None,
+            "Il manque le prix de {} : sans lui, la dépense ne peut pas être limitée. Confirmez-le "
+            "dans Réglages, sur son accès : « Gérer », puis « Voir et confirmer les tarifs ».",
+        ),
+        (
+            lambda a, g: servis is None or nom_servi(a, g.modele) in servis,
+            "La passerelle des clés d'API ne sert pas encore {} : la raison est dite sur son "
+            "accès, dans Réglages.",
+        ),
+    )
+    for remplie, manque in conditions:
+        avant, restent = restent, [(a, g) for a, g in restent if remplie(a, g)]
+        if not restent:
+            return manque.format(_noms(avant))
+    return [
+        AccesRetenu(a.id, a.nom, a.fournisseur, g.modele, nom, tarif, cout)
+        for a, g in restent
+        if (nom := nom_servi(a, g.modele))
+        and (tarif := grille.tarif(a.fournisseur, g.modele))
+        and (cout := _cout_max(tarif)) is not None
+    ]
+
+
+async def _cles_et_modeles(
+    bd: AsyncSession, ctx: Contexte, projet: Projet
+) -> tuple[list[Acces], list[Agent]]:
+    cles = await bd.scalars(
+        select(Acces)
+        .where(
+            Acces.organisation_id == ctx.organisation_id,
+            Acces.projet_id == projet.id,
+            Acces.type_acces == "cle_api",
+            Acces.retrait_le.is_(None),
+        )
+        .order_by(Acces.nom)
+    )
+    agents = await bd.scalars(
+        select(Agent)
+        .where(Agent.organisation_id == ctx.organisation_id, Agent.type_acces == "cle_api")
+        .order_by(Agent.modele)
+    )
+    return list(cles), list(agents)
+
+
+async def modeles_possibles(bd: AsyncSession, ctx: Contexte, projet: Projet) -> list[str]:
+    """Modèles que le porteur peut choisir pour l'assistant, exclus compris."""
+    cles, agents = await _cles_et_modeles(bd, ctx, projet)
+    return list(
+        dict.fromkeys(
+            g.modele
+            for g in agents
+            if g.retire_le is None and g.appel_outils and any(_sert(a, g) for a in cles)
+        )
+    )
+
+
+async def choisir(
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet: Projet,
+    choisi: str | None,
+    ecarte: str | None = None,
+) -> AccesRetenu | TexteLibre:
+    """L'accès et le modèle, ou pourquoi il n'y en a pas (voir `_retenir`)."""
     if ctx.passerelle is None or ctx.inference is None:
         return _indisponible(
             SANS_ACCES,
             "La passerelle vers les modèles n'est pas configurée sur ce poste.",
         )
-    lignes = (
-        await bd.execute(
-            select(Acces, Agent.modele)
-            .join(
-                Agent,
-                (Agent.organisation_id == Acces.organisation_id)
-                & (Agent.fournisseur == Acces.fournisseur)
-                & (Agent.type_acces == Acces.type_acces)
-                & (Agent.modele == Acces.modeles.any_()),
-            )
-            .where(
-                Acces.organisation_id == ctx.organisation_id,
-                Acces.projet_id == projet.id,
-                Acces.type_acces == "cle_api",
-                Acces.verification.is_distinct_from("INVALIDE"),
-                Agent.exclu.is_(False),
-                Agent.retire_le.is_(None),
-                Agent.appel_outils.is_(True),
-            )
-        )
-    ).tuples()
-    grille = await grille_de(
-        bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
+    cles, agents = await _cles_et_modeles(bd, ctx, projet)
+    candidats = _retenir(
+        cles,
+        agents,
+        await lire_servis(ctx.passerelle),
+        await grille_de(
+            bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
+        ),
+        choisi,
+        ecarte,
     )
-    servis = await lire_servis(ctx.passerelle)
-    en_attente = False
-    candidats: list[AccesRetenu] = []
-    for acces, modele in lignes:
-        nom = nom_servi(acces, modele)
-        if nom is None:  # clé retirée
-            continue
-        tarif = grille.tarif(acces.fournisseur, modele)
-        cout = (
-            cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
-            if tarif is not None
-            else None
-        )
-        if servis is not None and nom not in servis:
-            en_attente = True
-            continue
-        if tarif is not None and cout is not None:
-            candidats.append(
-                AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, nom, tarif, cout)
-            )
-    if not candidats:
-        if en_attente:
-            return _indisponible(
-                SANS_ACCES,
-                "La passerelle des clés d'API ne sert pas encore les modèles de ce projet : la "
-                "raison est dite sur leur accès, dans les Réglages.",
-            )
-        return _indisponible(
-            SANS_ACCES,
-            "Il faut un accès par clé d'API vérifié, avec un modèle permis et son tarif. Vos "
-            "abonnements ne servent qu'aux agents.",
-        )
+    if isinstance(candidats, str):
+        return _indisponible(SANS_ACCES, masquer(candidats, ctx.valeurs_secretes))
     _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
     blocages = []
     for c in sorted(candidats, key=lambda c: (c.cout_max, c.nom, c.modele)):
@@ -166,7 +257,7 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
     return _indisponible(SANS_ACCES, _motif_d_arret(premier))
 
 
-# --- Plafond mensuel de l'assistant ------------------------------------------------------
+# --- Réglages de l'assistant : modèle et plafond mensuel ------------------------------------------
 
 
 async def depense_du_mois(bd: AsyncSession, organisation_id: uuid.UUID) -> Decimal:
@@ -197,9 +288,25 @@ async def _reglage(espace: AsyncSession, organisation_id: uuid.UUID) -> ReglageA
     return reglage
 
 
-async def lire_plafond(ctx: Contexte) -> Decimal:
+@dataclass(frozen=True)
+class ReglageLu:
+    plafond: Decimal
+    modele: str | None
+    """Choisi par le porteur pour l'assistant ; nul : le choix est automatique."""
+
+
+async def lire_reglage(ctx: Contexte) -> ReglageLu:
     async with espace_assistant(ctx.fabrique, ctx.organisation_id) as espace:
-        return (await _reglage(espace, ctx.organisation_id)).plafond_mensuel_eur
+        reglage = await _reglage(espace, ctx.organisation_id)
+        return ReglageLu(reglage.plafond_mensuel_eur, reglage.modele)
+
+
+async def changer_modele(ctx: Contexte, modele: str | None) -> str | None:
+    """Rend l'ancien choix."""
+    async with espace_assistant(ctx.fabrique, ctx.organisation_id) as espace:
+        reglage = await _reglage(espace, ctx.organisation_id)
+        avant, reglage.modele = reglage.modele, modele
+        return avant
 
 
 async def changer_plafond(ctx: Contexte, plafond: Decimal) -> Decimal:
@@ -267,14 +374,23 @@ async def reserver(
 
 
 async def texte_libre(
-    bd: AsyncSession, ctx: Contexte, projet: Projet, plafond: Decimal, depense: Decimal
+    bd: AsyncSession, ctx: Contexte, projet: Projet, reglage: ReglageLu, depense: Decimal
 ) -> TexteLibre:
     """Le texte libre est-il disponible, et sinon pourquoi ?"""
     if projet.archive_le is not None:
         return _indisponible(SANS_ACCES, "Le projet est archivé.")
-    retenu = await choisir(bd, ctx, projet)
+    retenu = await choisir(bd, ctx, projet, reglage.modele)
     if isinstance(retenu, TexteLibre):
         return retenu
-    if depense + retenu.cout_max > plafond:
-        return plafond_atteint(plafond, depense)
-    return TexteLibre(disponible=True)
+    if depense + retenu.cout_max > reglage.plafond:
+        return plafond_atteint(reglage.plafond, depense)
+    remplacant = None
+    if reglage.modele is None:
+        suivant = await choisir(bd, ctx, projet, None, ecarte=retenu.modele)
+        remplacant = None if isinstance(suivant, TexteLibre) else suivant.modele
+    return TexteLibre(
+        disponible=True,
+        acces=masquer(retenu.nom, ctx.valeurs_secretes),
+        modele=retenu.modele,
+        remplacant=remplacant,
+    )

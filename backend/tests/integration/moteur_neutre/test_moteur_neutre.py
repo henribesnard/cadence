@@ -17,9 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
 
 from aides.moteur_neutre import BancMoteur
@@ -290,9 +288,9 @@ async def test_annulation_du_workflow_de_passe_libere_conteneur_et_cle_virtuelle
                 await asyncio.sleep(0.5)
         assert await adaptateur.runner.etat(passe_id) is EtatExecution.EN_COURS
         assert passerelle.alias_actifs() == [alias_cle(passe_id)]
-        await handle.cancel()
-        with pytest.raises(WorkflowFailureError):
-            await banc.fin(handle, DELAI_PASSE)
+        # `annuler` attend un instant sans activité en cours : le serveur d'essai perd parfois une
+        # annulation arrivée pendant qu'une activité se termine (RL-21, famille RL-9).
+        await banc.annuler(handle)
 
     (passe,) = [p for _, p in await passes(fabrique, projet_id)]
     assert passe.etat == "ANNULEE"

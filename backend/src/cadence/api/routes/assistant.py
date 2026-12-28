@@ -14,15 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.assistant import conversation, reponses
 from cadence.api.assistant.acces import (
+    changer_modele,
     changer_plafond,
     choisir,
     depense_du_mois,
-    lire_plafond,
+    lire_reglage,
+    modeles_possibles,
     reserver,
     texte_libre,
 )
 from cadence.api.assistant.actions import SCHEMA, ActionPreparee, ActionRefusee, executer, preparer
-from cadence.api.assistant.dialogue import Dialogue
+from cadence.api.assistant.dialogue import PLACES, TROP_DE_QUESTIONS, Dialogue
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep
 from cadence.api.routes.projets import consigner, projet_ou_404
 from cadence.api.schemas import (
@@ -30,6 +32,7 @@ from cadence.api.schemas import (
     CarteAction,
     ConversationLue,
     FragmentReponse,
+    ModeleAssistant,
     PlafondAssistant,
     QuestionPosee,
     ReponseAssistant,
@@ -45,7 +48,7 @@ from cadence.domaine.assistant import (
     ressemble_a_une_cle,
 )
 from cadence.notifications.masquage import masquer
-from cadence.persistance.modeles import Escalade, Projet
+from cadence.persistance.modeles import EchangeAssistant, Escalade, Projet
 
 routeur = APIRouter(tags=["assistant"])
 
@@ -64,11 +67,13 @@ async def lire_conversation(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, connecte: ConnecteDep
 ) -> ConversationLue:
     projet = await projet_ou_404(bd, ctx, projet_id)
-    plafond, depense = await lire_plafond(ctx), await depense_du_mois(bd, ctx.organisation_id)
+    reglage, depense = await lire_reglage(ctx), await depense_du_mois(bd, ctx.organisation_id)
     return ConversationLue(
         echanges=await conversation.lire(bd, ctx, connecte, projet),
-        texte_libre=await texte_libre(bd, ctx, projet, plafond, depense),
-        plafond_eur=plafond,
+        texte_libre=await texte_libre(bd, ctx, projet, reglage, depense),
+        modele_choisi=reglage.modele,
+        modeles_possibles=await modeles_possibles(bd, ctx, projet),
+        plafond_eur=reglage.plafond,
         depense_eur=depense,
         conservation_jours=CONSERVATION.days,
     )
@@ -100,6 +105,31 @@ async def modifier_plafond(
             "assistant.plafond",
             projet_id,
             {"avant": f"{avant:f}", "apres": f"{corps.plafond_eur:f}"},
+        )
+    return corps
+
+
+@routeur.put("/projets/{projet_id}/assistant/modele", summary="Modèle de l'assistant")
+async def modifier_modele(
+    projet_id: uuid.UUID, corps: ModeleAssistant, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> ModeleAssistant:
+    """Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici
+    que si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if corps.modele is not None and corps.modele not in await modeles_possibles(bd, ctx, projet):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Aucune clé d'API de ce projet ne propose ce modèle à l'assistant.",
+        )
+    avant = await changer_modele(ctx, corps.modele)
+    if avant != corps.modele:
+        await consigner(
+            bd,
+            ctx,
+            admin,
+            "assistant.modele",
+            projet_id,
+            {"avant": avant, "apres": corps.modele},
         )
     return corps
 
@@ -182,32 +212,25 @@ async def poser_question(
         aide = demande_aide(corps.texte)
         if aide and escalade is None:
             escalade = (await reponses.escalades_ouvertes(bd, projet))[0]
-        retenu = await choisir(bd, ctx, projet)
-        refus = (
-            retenu if isinstance(retenu, TexteLibre) else await reserver(bd, ctx, retenu, echange)
-        )
-        if refus is None:
-            assert not isinstance(retenu, TexteLibre)  # noqa: S101 (écarté ci-dessus)
-            precedentes = [
-                e.question
-                for e in await conversation.lire(bd, ctx, connecte, projet)
-                if e.id != echange.id and action_possible(e.question)
-            ][-3:]
-            dialogue = Dialogue(
-                ctx,
-                connecte,
-                projet,
-                retenu,
-                echange,
-                escalade,
-                expliquer=aide,
-                precedentes=tuple(precedentes),
+        if PLACES.locked():
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, TROP_DE_QUESTIONS)
+        await PLACES.acquire()  # libre : n'attend jamais
+        try:
+            prepare = await _preparer_dialogue(
+                bd, ctx, connecte, projet, echange, escalade, expliquer=aide
             )
-            return _flux(dialogue.derouler())
+        except BaseException:
+            PLACES.release()
+            raise
+        if isinstance(prepare, Dialogue):
+            flux = _flux(prepare.demarrer())  # la place est rendue avec la réponse
+            await bd.close()  # le flux peut durer : il n'a pas besoin de cette connexion
+            return flux
+        PLACES.release()
         if aide and escalade is not None:
             directe = await reponses.choix_de_la_question(bd, ctx, escalade), None
         else:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"{refus.titre}. {refus.motif}")
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{prepare.titre}. {prepare.motif}")
     reponse, preparee = directe
     enregistre, action = await conversation.enregistrer(ctx, echange, reponse, preparee)
     lu = await conversation.echange_lu(bd, ctx, projet, enregistre, action)
@@ -216,6 +239,39 @@ async def poser_question(
         yield FragmentReponse(type="FIN", echange=lu)
 
     return _flux(fin())
+
+
+async def _preparer_dialogue(
+    bd: AsyncSession,
+    ctx: Contexte,
+    connecte: Connecte,
+    projet: Projet,
+    echange: EchangeAssistant,
+    escalade: Escalade | None,
+    *,
+    expliquer: bool,
+) -> Dialogue | TexteLibre:
+    """Choisit le modèle et retient le coût maximal, ou dit pourquoi c'est impossible."""
+    retenu = await choisir(bd, ctx, projet, (await lire_reglage(ctx)).modele)
+    if isinstance(retenu, TexteLibre):
+        return retenu
+    if (refus := await reserver(bd, ctx, retenu, echange)) is not None:
+        return refus
+    precedents = [
+        e
+        for e in await conversation.lire(bd, ctx, connecte, projet)
+        if e.id != echange.id and e.etat == "TERMINE" and action_possible(e.question)
+    ][-3:]
+    return Dialogue(
+        ctx,
+        connecte,
+        projet,
+        retenu,
+        echange,
+        escalade,
+        expliquer=expliquer,
+        precedents=tuple(precedents),
+    )
 
 
 def _flux(fragments: AsyncIterator[FragmentReponse]) -> FluxNdjson:

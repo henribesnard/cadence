@@ -39,7 +39,8 @@ endif
 # Transmet aux commandes (uv, docker compose) les variables du .env et celles ci-dessus.
 export
 
-.PHONY: infra-up infra-down passerelle-up passerelle-down migrer demo worker api
+.PHONY: infra-up infra-down passerelle-up passerelle-down migrer demo worker api \
+	interface poste sauvegarder restaurer
 
 ## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
 infra-up:
@@ -73,3 +74,25 @@ worker:
 ## api : sert l'API sur http://127.0.0.1:8000 (variables CADENCE_API_*, voir .env.example)
 api:
 	uv run cadence-api
+
+## interface : sert l'interface sur http://127.0.0.1:5173
+interface:
+	cd ../web && pnpm dev
+
+## poste : relance tout après un redémarrage du PC, dans un seul terminal (Ctrl+C arrête tout ;
+## l'infrastructure continue, `make infra-down` l'arrête). Ne met jamais la base à jour lui-même,
+## et ne démarre rien si Cadence tourne déjà dans un autre terminal.
+poste:
+	@uv run python -m cadence.poste
+	@$(COMPOSE) up --detach --wait || { echo "L'infrastructure ne démarre pas. Port réservé par Windows : docs/DEVELOPPEMENT.md, « Relancer un poste »." >&2; exit 1; }
+	@$(if $(strip $(CADENCE_PASSERELLE_CLE_MAITRE)),$(MAKE) --no-print-directory passerelle-up,echo "Passerelle non lancée : CADENCE_PASSERELLE_CLE_MAITRE absente.")
+	@uv run alembic current --check-heads >/dev/null || { echo "La base n'est pas à jour : make sauvegarder, puis make migrer, puis make poste." >&2; exit 1; }
+	@$(MAKE) --no-print-directory -j3 api worker interface
+
+## sauvegarder : copie PostgreSQL et Temporal ensemble, API et worker arrêtés
+sauvegarder:
+	@../infra/sauvegarde.sh sauvegarder
+
+## restaurer : remet PostgreSQL et Temporal d'une même sauvegarde (SAUVEGARDE=<dossier>)
+restaurer:
+	@../infra/sauvegarde.sh restaurer "$(SAUVEGARDE)"
