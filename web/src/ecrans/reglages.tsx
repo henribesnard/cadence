@@ -41,6 +41,7 @@ import {
 import { Switch } from "@/composants/ui/switch";
 import { EcranSansProjet } from "@/ecrans/sans-projet";
 import { api } from "@/donnees/api";
+import type { Conversation } from "@/donnees/dialogue";
 import { messageDErreur } from "@/donnees/erreurs";
 import {
   useActionReglages,
@@ -118,7 +119,19 @@ function budgetDe(f: Formulaire, r: Reglages): ReglagesBudget {
   };
 }
 
+/** Ce que devient l'assistant si l'on exclut le modèle qui lui sert (RP-30). */
+function effetSurLAssistant(conversation: Conversation | undefined, modele: string): string | null {
+  if (!conversation || conversation.texte_libre.modele !== modele) return null;
+  if (conversation.modele_choisi === modele)
+    return "Répond aussi à vos questions libres, même exclu : vous l'avez choisi pour l'assistant.";
+  const { remplacant } = conversation.texte_libre;
+  return remplacant
+    ? `Répond aussi à vos questions libres. Exclu, il laisse la place à ${remplacant}.`
+    : "Répond aussi à vos questions libres. Exclu, elles s'arrêtent : aucun autre modèle ne peut répondre.";
+}
+
 function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] }) {
+  const { data: conversation } = useConversation();
   const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
   const exclusion = useActionReglages((_: string, a: { id: string; exclu: boolean }) =>
     api.exclureModele(a.id, a.exclu),
@@ -157,12 +170,22 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
               <p className="truncate font-mono text-xs text-muted-foreground">
                 {a.modele} · {a.fournisseur}
               </p>
+              {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
+                <p id={`assistant-${a.id}`} className="mt-1 text-xs text-muted-foreground">
+                  {effetSurLAssistant(conversation, a.modele)}
+                </p>
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
               <Switch
                 id={`autorise-${a.id}`}
                 checked={!a.exclu}
                 disabled={exclusion.isPending}
+                aria-describedby={
+                  a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele)
+                    ? `assistant-${a.id}`
+                    : undefined
+                }
                 onCheckedChange={(autorise) =>
                   void agir(
                     () => exclusion.mutateAsync({ id: a.id, exclu: !autorise }),
@@ -318,6 +341,70 @@ function NiveauInferieurProjet({ projet }: { projet: Projet }) {
   );
 }
 
+/** Modèle des questions libres : automatique parmi les modèles permis, ou choisi ici (RP-30). */
+function ModeleAssistant({
+  archive,
+  conversation,
+}: {
+  archive: boolean;
+  conversation: Conversation;
+}) {
+  const id = useId();
+  const { data: agents = [] } = useAgents();
+  const [erreur, setErreur] = useState<string | null>(null);
+  const choix = useActionReglages((projetId, modele: string | null) =>
+    api.choisirModeleAssistant(projetId, modele),
+  );
+  const { modele_choisi: choisi, modeles_possibles: possibles, texte_libre: libre } = conversation;
+  const options = choisi && !possibles.includes(choisi) ? [choisi, ...possibles] : possibles;
+  const exclus = new Set(
+    agents.filter((a) => a.exclu && a.type_acces === "CLE_API").map((a) => a.modele),
+  );
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>Modèle de l'assistant</Label>
+      <Select
+        value={choisi ?? AUTOMATIQUE}
+        disabled={choix.isPending || archive || options.length === 0}
+        onValueChange={(v) => {
+          setErreur(null);
+          choix.mutate(v === AUTOMATIQUE ? null : v, {
+            onError: (err) => {
+              setErreur(messageDErreur(err));
+            },
+          });
+        }}
+      >
+        <SelectTrigger id={id} className="w-full bg-card">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={AUTOMATIQUE}>Automatique (le moins cher)</SelectItem>
+          {options.map((m) => (
+            <SelectItem key={m} value={m}>
+              {m}
+              {exclus.has(m) ? " (exclu pour les agents)" : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle répond
+        même s'il est exclu pour les agents.
+      </p>
+      <p
+        role={erreur ? "alert" : "status"}
+        className={cn("text-sm", erreur && "font-medium text-etat-critique-texte")}
+      >
+        {erreur ??
+          (libre.modele
+            ? `Répond en ce moment : ${libre.modele}, par l'accès « ${libre.acces ?? ""} ».`
+            : libre.motif)}
+      </p>
+    </div>
+  );
+}
+
 /** Plafond mensuel des questions libres (session 33) ; commun à tous les projets. */
 function PlafondAssistant({ archive }: { archive: boolean }) {
   const { data } = useConversation();
@@ -377,16 +464,7 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
       >
         {retour?.texte}
       </p>
-      {data.texte_libre.modele ? (
-        <p className="text-sm">
-          Modèle utilisé :{" "}
-          <span className="font-mono text-xs break-all">{data.texte_libre.modele}</span>, par
-          l'accès « {data.texte_libre.acces} ». C'est le moins cher de vos clés d'API, même s'il est
-          exclu pour les agents.
-        </p>
-      ) : (
-        <p className="text-sm">{data.texte_libre.motif}</p>
-      )}
+      <ModeleAssistant archive={archive} conversation={data} />
       <p className="text-xs text-muted-foreground">
         Vos échanges sont gardés {data.conservation_jours} jours et s'effacent depuis la bulle. Les
         actions confirmées restent au Journal.
@@ -812,7 +890,7 @@ function FormulaireReglages({
           <Bloc
             id="modeles"
             titre="Modèles"
-            description="Un modèle exclu n'est jamais choisi pour les agents ; l'assistant choisit le sien à part. Un modèle imposé remplace la sélection automatique pour une session."
+            description="Un modèle exclu n'est plus jamais choisi, ni par l'assistant, sauf si vous le lui donnez dans « Assistant ». Un modèle imposé remplace la sélection automatique pour une session."
           >
             <div className="space-y-5">
               <NiveauInferieurProjet projet={projet} />

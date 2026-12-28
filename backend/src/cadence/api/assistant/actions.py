@@ -18,6 +18,7 @@ from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.api.assistant.acces import choisir, lire_reglage
 from cadence.api.assistant.reponses import (
     FUSEAU,
     escalades_ouvertes,
@@ -50,6 +51,7 @@ from cadence.api.schemas import (
     ReponseEscaladeEntree,
     Reprendre,
     SuiviAction,
+    TexteLibre,
     ValeurCarte,
 )
 from cadence.domaine.assistant import heure_fr, jour_fr, moment_fr, quantite_fr
@@ -136,7 +138,7 @@ async def preparer(
         case Reprendre():
             return _reprise(projet, demande)
         case ExclureModele() | ReintegrerModele():
-            return await _modele(bd, ctx, demande)
+            return await _modele(bd, ctx, projet, demande)
         case ChangerHeureRecapitulatif():
             return _heure(projet, demande)
         case _:
@@ -345,8 +347,33 @@ def _reprise(projet: Projet, demande: Reprendre) -> ActionPreparee:
     )
 
 
+async def _effet_sur_l_assistant(
+    bd: AsyncSession, ctx: Contexte, projet: Projet, agent: Agent, *, exclure: bool
+) -> str:
+    """Exclure un modèle vaut aussi pour l'assistant, sauf choix explicite du porteur (RP-30)."""
+    if agent.type_acces != "cle_api":
+        return "Rien ne change pour l'assistant : il n'utilise jamais un abonnement."
+    choisi = (await lire_reglage(ctx)).modele
+    if choisi == agent.modele:
+        return "L'assistant l'utilise toujours : vous l'avez choisi pour lui dans Réglages."
+    if not exclure:
+        return "L'assistant pourra de nouveau l'utiliser, s'il est le moins cher."
+    if choisi is not None:
+        return "Rien ne change pour l'assistant : vous avez choisi son modèle dans Réglages."
+    avant = await choisir(bd, ctx, projet, None)
+    if isinstance(avant, TexteLibre) or avant.modele != agent.modele:
+        return "L'assistant ne l'utilisera pas non plus, sauf si vous le choisissez dans Réglages."
+    apres = await choisir(bd, ctx, projet, None, ecarte=agent.modele)
+    if isinstance(apres, TexteLibre):
+        return (
+            "L'assistant ne répondra plus aux questions libres, car aucun autre modèle ne peut le "
+            "faire. Pour le garder ici, choisissez-le dans Réglages, section Assistant."
+        )
+    return f"L'assistant répondra avec {apres.modele}."
+
+
 async def _modele(
-    bd: AsyncSession, ctx: Contexte, demande: ExclureModele | ReintegrerModele
+    bd: AsyncSession, ctx: Contexte, projet: Projet, demande: ExclureModele | ReintegrerModele
 ) -> ActionPreparee:
     agent: Agent | None = await AgentRepository(bd, ctx.organisation_id).obtenir(demande.agent_id)
     if agent is None:
@@ -369,7 +396,7 @@ async def _modele(
                 else "Cadence peut de nouveau le choisir pour les prochaines passes.",
                 "Vaut pour tous les projets de votre organisation.",
                 "Les passes en cours se terminent.",
-                "L'assistant n'est pas concerné : il choisit son modèle à part.",
+                await _effet_sur_l_assistant(bd, ctx, projet, agent, exclure=exclure),
             ],
         ),
     )

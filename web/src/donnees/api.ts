@@ -749,6 +749,11 @@ const apiFictive = {
       conversationFictive.effacer();
     }),
 
+  choisirModeleAssistant: (_projetId: string, modele: string | null) =>
+    repondre(() => {
+      conversationFictive.choisir(modele);
+    }),
+
   reglerPlafondAssistant: (_projetId: string, plafondEur: number) =>
     repondre(() => {
       conversationFictive.regler(plafondEur);
@@ -758,6 +763,7 @@ const apiFictive = {
 function donneesDialogue(projetId: string): DonneesDialogue {
   return {
     projet: jeu.projets.find((p) => p.id === projetId),
+    exclus: jeu.agents.filter((a) => a.exclu).map((a) => a.modele),
     sessions: jeu.sessions.filter((s) => s.projet_id === projetId),
     escalades: jeu.escalades.filter((e) => e.projet_id === projetId),
   };

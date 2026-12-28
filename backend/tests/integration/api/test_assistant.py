@@ -1448,29 +1448,95 @@ async def test_condition_manquante_nommee(
     assert ("Réglages" in libre["motif"]) is (cas != "tarif")
 
 
-async def test_modele_exclu_reserve_a_l_assistant(
+async def exclure(fabrique: Fabrique, *modeles: str) -> None:
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Agent).where(Agent.modele.in_(modeles)).values(exclu=True))
+
+
+async def demander_l_exclusion(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique, modele: str
+) -> list[str]:
+    """Effets annoncés par la carte, avant toute confirmation."""
+    async with fabrique() as bd:
+        agent = await bd.scalar(
+            select(Agent.id).where(
+                Agent.organisation_id == jeu.organisation, Agent.modele == modele
+            )
+        )
+    action = {"type": "EXCLURE_MODELE", "agent_id": str(agent)}
+    effets: list[str] = (await demander(admin, jeu, "Exclus", action=action))["action"]["carte"][
+        "effets"
+    ]
+    return effets
+
+
+async def test_modele_exclu_jamais_pris_par_defaut(
     admin: httpx.AsyncClient, jeu: Jeu, modele: FauxModele, fabrique: Fabrique
 ) -> None:
-    """RP-30 : exclure un modèle pour les agents ne coupe plus les questions libres."""
-    async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Agent).where(Agent.fournisseur == "essai").values(exclu=True))
+    """Recette du lot 3, R2 : exclu, un modèle ne répond que si le porteur le choisit ici."""
+    lue = (await admin.get(jeu.url)).json()
+    assert (lue["texte_libre"]["modele"], lue["texte_libre"]["remplacant"]) == (
+        "modele-simple",
+        "modele-cher",
+    )
+    effets = await demander_l_exclusion(admin, jeu, fabrique, "modele-simple")
+    assert "L'assistant répondra avec modele-cher." in effets
+    await exclure(fabrique, "modele-simple")
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
-    assert libre == {
-        "disponible": True,
-        "titre": None,
-        "motif": None,
-        "acces": "essai-api",
-        "modele": "modele-simple",
-    }
+    assert (libre["modele"], libre["remplacant"]) == ("modele-cher", None)
+
+    await exclure(fabrique, "modele-cher")
+    lue = (await admin.get(jeu.url)).json()
+    assert lue["texte_libre"]["disponible"] is False
+    assert "Vous avez exclu « modele-cher », « modele-simple »" in lue["texte_libre"]["motif"]
+    assert "choisissez-le dans Réglages, section Assistant" in lue["texte_libre"]["motif"]
+    assert modele.appels == []
+
+    choix = {"modele": "modele-simple"}
+    assert (await admin.put(f"{jeu.url}/modele", json=choix)).json() == choix
+    lue = (await admin.get(jeu.url)).json()
+    assert lue["modele_choisi"] == lue["texte_libre"]["modele"] == "modele-simple"
     modele.scenario = [outil("consulter", sections=["journal"]), texte("Voilà.")]
     assert (await demander(admin, jeu, "Raconte-moi la suite"))["fin"] == "FIN"
-    r = await demander(
-        admin, jeu, "Exclus", action={"type": "EXCLURE_MODELE", "agent_id": str(jeu.agent)}
-    )
-    assert (
-        "L'assistant n'est pas concerné : il choisit son modèle à part."
-        in (r["action"]["carte"]["effets"])
-    )
+    assert {appel.modele for appel in modele.appels} == {"essai-api/modele-simple"}
+
+
+async def test_choix_du_modele_de_l_assistant(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    """Le choix du porteur vaut seul : jamais remplacé en silence, et ce qui manque est dit."""
+    lue = (await admin.get(jeu.url)).json()
+    assert lue["modele_choisi"] is None
+    assert lue["modeles_possibles"] == ["modele-cher", "modele-simple"]
+    url = f"{jeu.url}/modele"
+    assert (await admin.put(url, json={"modele": "inconnu"})).status_code == 422
+    assert (await admin.put(url, json={"modele": "modele-cher"})).status_code == 200
+    effets = await demander_l_exclusion(admin, jeu, fabrique, "modele-simple")
+    assert any("Rien ne change pour l'assistant" in e for e in effets)
+    effets = await demander_l_exclusion(admin, jeu, fabrique, "modele-cher")
+    assert any("L'assistant l'utilise toujours" in e for e in effets)
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Agent).where(Agent.modele == "modele-cher").values(retire_le=datetime.now(UTC))
+        )
+    libre = (await admin.get(jeu.url)).json()["texte_libre"]
+    assert libre["disponible"] is False
+    assert "Retiré par son fournisseur : « modele-cher »" in libre["motif"]
+    assert (await admin.put(url, json={"modele": None})).status_code == 200
+    assert (await admin.get(jeu.url)).json()["texte_libre"]["modele"] == "modele-simple"
+    async with fabrique() as bd:
+        types = list(
+            await bd.scalars(select(Evenement.type).where(Evenement.projet_id == jeu.projet))
+        )
+    assert types.count("humain.assistant.modele") == 2
+
+
+async def test_exclure_le_seul_modele_previent(
+    admin: httpx.AsyncClient, jeu: Jeu, fabrique: Fabrique
+) -> None:
+    await exclure(fabrique, "modele-cher")
+    effets = await demander_l_exclusion(admin, jeu, fabrique, "modele-simple")
+    assert any("ne répondra plus aux questions libres" in e for e in effets)
 
 
 async def test_trop_de_questions_simultanees_refus_immediat(

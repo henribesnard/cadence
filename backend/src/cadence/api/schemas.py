@@ -1399,11 +1399,22 @@ class TexteLibre(BaseModel):
     motif: str | None = None
     acces: str | None = Field(default=None, description="Accès qui répond, s'il est disponible.")
     modele: str | None = None
+    remplacant: str | None = Field(
+        default=None,
+        description="Modèle qui répondrait si celui-ci était exclu ; nul : aucun, ou le modèle "
+        "est choisi par le porteur et répond même exclu.",
+    )
 
 
 class ConversationLue(BaseModel):
     echanges: list[EchangeLu]
     texte_libre: TexteLibre
+    modele_choisi: str | None = Field(
+        description="Choisi par le porteur pour l'assistant ; nul : automatique."
+    )
+    modeles_possibles: list[str] = Field(
+        description="Modèles des clés d'API du projet que le porteur peut choisir, exclus compris."
+    )
     plafond_eur: Decimal
     depense_eur: Decimal = Field(description="Dépense de l'assistant ce mois-ci.")
     conservation_jours: int
@@ -1428,6 +1439,10 @@ class FragmentReponse(BaseModel):
     type: Literal["ETAPE", "TEXTE", "FIN", "ERREUR"]
     texte: str | None = None
     echange: EchangeLu | None = None
+
+
+class ModeleAssistant(BaseModel):
+    modele: str | None = Field(max_length=200, description="Nul : choix automatique.")
 
 
 class PlafondAssistant(BaseModel):

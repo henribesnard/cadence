@@ -872,7 +872,7 @@ __all__ = [
 
 
 class ReglageAssistant(Base):
-    """Plafond mensuel de l'assistant, commun à tous les projets de l'organisation."""
+    """Plafond mensuel et modèle de l'assistant, communs à tous les projets de l'organisation."""
 
     __tablename__ = "reglage_assistant"
     __table_args__ = (
@@ -881,6 +881,11 @@ class ReglageAssistant(Base):
     )
 
     plafond_mensuel_eur: Mapped[Decimal] = mapped_column(Numeric(12, 2), server_default="2")
+    modele: Mapped[str | None] = mapped_column(
+        String(200),
+        comment="Modèle choisi par le porteur pour l'assistant, même exclu pour les agents ; "
+        "nul : automatique.",
+    )
 
 
 class EchangeAssistant(Base):

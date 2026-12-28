@@ -850,6 +850,12 @@ describe("actions préparées par l'assistant (session 33)", () => {
     expect(resumerEvenement("humain.assistant.plafond", { avant: "2", apres: "5" }, null)).toMatch(
       /^Plafond de l'assistant : 2.* → 5.* par mois\.$/,
     );
+    expect(resumerEvenement("humain.assistant.modele", { avant: null, apres: "m" }, null)).toBe(
+      "Modèle de l'assistant : m.",
+    );
+    expect(resumerEvenement("humain.assistant.modele", { avant: "m", apres: null }, null)).toBe(
+      "Modèle de l'assistant : choix automatique.",
+    );
     expect(resumerEvenement("humain.agent.modifie", { modele: "m", exclu: true }, null)).toBe(
       "Modèle m exclu.",
     );

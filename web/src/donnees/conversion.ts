@@ -767,6 +767,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Limite relevée${type.startsWith("humain.") ? "" : " depuis l'escalade"}${donnees.acces ? ` (${texte(donnees.acces)})` : ""} : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, texte(donnees.unite))} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, texte(donnees.unite))}.`;
     case "agent.modifie":
       return `Modèle ${texte(donnees.modele)} ${donnees.exclu === true ? "exclu" : "réintégré"}.`;
+    case "assistant.modele":
+      return `Modèle de l'assistant : ${texteOuNul(donnees.apres) ?? "choix automatique"}.`;
     case "assistant.plafond":
       return `Plafond de l'assistant : ${formaterQuantite(versNombre(texteOuNul(donnees.avant)) ?? 0, "EUR")} → ${formaterQuantite(versNombre(texteOuNul(donnees.apres)) ?? 0, "EUR")} par mois.`;
     case "limite.non_relevee":

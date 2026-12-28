@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.assistant import conversation, reponses
 from cadence.api.assistant.acces import (
+    changer_modele,
     changer_plafond,
     choisir,
     depense_du_mois,
-    lire_plafond,
+    lire_reglage,
+    modeles_possibles,
     reserver,
     texte_libre,
 )
@@ -30,6 +32,7 @@ from cadence.api.schemas import (
     CarteAction,
     ConversationLue,
     FragmentReponse,
+    ModeleAssistant,
     PlafondAssistant,
     QuestionPosee,
     ReponseAssistant,
@@ -64,11 +67,13 @@ async def lire_conversation(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, connecte: ConnecteDep
 ) -> ConversationLue:
     projet = await projet_ou_404(bd, ctx, projet_id)
-    plafond, depense = await lire_plafond(ctx), await depense_du_mois(bd, ctx.organisation_id)
+    reglage, depense = await lire_reglage(ctx), await depense_du_mois(bd, ctx.organisation_id)
     return ConversationLue(
         echanges=await conversation.lire(bd, ctx, connecte, projet),
-        texte_libre=await texte_libre(bd, ctx, projet, plafond, depense),
-        plafond_eur=plafond,
+        texte_libre=await texte_libre(bd, ctx, projet, reglage, depense),
+        modele_choisi=reglage.modele,
+        modeles_possibles=await modeles_possibles(bd, ctx, projet),
+        plafond_eur=reglage.plafond,
         depense_eur=depense,
         conservation_jours=CONSERVATION.days,
     )
@@ -100,6 +105,31 @@ async def modifier_plafond(
             "assistant.plafond",
             projet_id,
             {"avant": f"{avant:f}", "apres": f"{corps.plafond_eur:f}"},
+        )
+    return corps
+
+
+@routeur.put("/projets/{projet_id}/assistant/modele", summary="Modèle de l'assistant")
+async def modifier_modele(
+    projet_id: uuid.UUID, corps: ModeleAssistant, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> ModeleAssistant:
+    """Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici
+    que si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    if corps.modele is not None and corps.modele not in await modeles_possibles(bd, ctx, projet):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Aucune clé d'API de ce projet ne propose ce modèle à l'assistant.",
+        )
+    avant = await changer_modele(ctx, corps.modele)
+    if avant != corps.modele:
+        await consigner(
+            bd,
+            ctx,
+            admin,
+            "assistant.modele",
+            projet_id,
+            {"avant": avant, "apres": corps.modele},
         )
     return corps
 
@@ -222,7 +252,7 @@ async def _preparer_dialogue(
     expliquer: bool,
 ) -> Dialogue | TexteLibre:
     """Choisit le modèle et retient le coût maximal, ou dit pourquoi c'est impossible."""
-    retenu = await choisir(bd, ctx, projet)
+    retenu = await choisir(bd, ctx, projet, (await lire_reglage(ctx)).modele)
     if isinstance(retenu, TexteLibre):
         return retenu
     if (refus := await reserver(bd, ctx, retenu, echange)) is not None:

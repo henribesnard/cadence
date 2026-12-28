@@ -1588,6 +1588,26 @@
             "title": "Echanges",
             "type": "array"
           },
+          "modele_choisi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Choisi par le porteur pour l'assistant ; nul : automatique.",
+            "title": "Modele Choisi"
+          },
+          "modeles_possibles": {
+            "description": "Modèles des clés d'API du projet que le porteur peut choisir, exclus compris.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles Possibles",
+            "type": "array"
+          },
           "plafond_eur": {
             "title": "Plafond Eur",
             "type": "string"
@@ -1599,6 +1619,8 @@
         "required": [
           "echanges",
           "texte_libre",
+          "modele_choisi",
+          "modeles_possibles",
           "plafond_eur",
           "depense_eur",
           "conservation_jours"
@@ -3413,6 +3435,28 @@
           }
         },
         "title": "MettreEnPause",
+        "type": "object"
+      },
+      "ModeleAssistant": {
+        "properties": {
+          "modele": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul : choix automatique.",
+            "title": "Modele"
+          }
+        },
+        "required": [
+          "modele"
+        ],
+        "title": "ModeleAssistant",
         "type": "object"
       },
       "ModeleImpose": {
@@ -7055,6 +7099,18 @@
             ],
             "title": "Motif"
           },
+          "remplacant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modèle qui répondrait si celui-ci était exclu ; nul : aucun, ou le modèle est choisi par le porteur et répond même exclu.",
+            "title": "Remplacant"
+          },
           "titre": {
             "anyOf": [
               {
@@ -9198,6 +9254,60 @@
           }
         },
         "summary": "Poser une question (réponse au fil de l'eau, une ligne JSON par fragment)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/modele": {
+      "put": {
+        "description": "Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici\nque si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus.",
+        "operationId": "modifier_modele_projets__projet_id__assistant_modele_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeleAssistant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModeleAssistant"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modèle de l'assistant",
         "tags": [
           "assistant"
         ]

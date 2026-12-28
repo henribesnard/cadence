@@ -657,6 +657,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/assistant/modele": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Modèle de l'assistant
+     * @description Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici
+     *     que si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus.
+     */
+    put: operations["modifier_modele_projets__projet_id__assistant_modele_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/assistant/plafond": {
     parameters: {
       query?: never;
@@ -2009,6 +2030,16 @@ export interface components {
       depense_eur: string;
       /** Echanges */
       echanges: components["schemas"]["EchangeLu"][];
+      /**
+       * Modele Choisi
+       * @description Choisi par le porteur pour l'assistant ; nul : automatique.
+       */
+      modele_choisi: string | null;
+      /**
+       * Modeles Possibles
+       * @description Modèles des clés d'API du projet que le porteur peut choisir, exclus compris.
+       */
+      modeles_possibles: string[];
       /** Plafond Eur */
       plafond_eur: string;
       texte_libre: components["schemas"]["TexteLibre"];
@@ -2768,6 +2799,14 @@ export interface components {
        * @enum {string}
        */
       type: "PAUSE";
+    };
+    /** ModeleAssistant */
+    ModeleAssistant: {
+      /**
+       * Modele
+       * @description Nul : choix automatique.
+       */
+      modele: string | null;
     };
     /** ModeleImpose */
     ModeleImpose: {
@@ -4145,6 +4184,11 @@ export interface components {
       /** Motif */
       motif?: string | null;
       /**
+       * Remplacant
+       * @description Modèle qui répondrait si celui-ci était exclu ; nul : aucun, ou le modèle est choisi par le porteur et répond même exclu.
+       */
+      remplacant?: string | null;
+      /**
        * Titre
        * @description Pourquoi il ne l'est pas.
        */
@@ -5468,6 +5512,41 @@ export interface operations {
         };
         content: {
           "application/x-ndjson": components["schemas"]["FragmentReponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  modifier_modele_projets__projet_id__assistant_modele_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ModeleAssistant"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModeleAssistant"];
         };
       };
       /** @description Validation Error */

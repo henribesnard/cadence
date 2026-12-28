@@ -123,6 +123,7 @@ export const TYPES_TEMPS_REEL = [
   "humain.limite.relevee",
   "humain.agent.modifie",
   "humain.assistant.plafond",
+  "humain.assistant.modele",
   "cloture.ouverte",
   "cloture.recette_relancee",
   "cloture.en_attente_acces",
@@ -230,8 +231,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
       { queryKey: cles.sessions(projetId) }, // ce que chaque session attend a pu changer
     ];
   }
-  if (sujet === "agent.modifie") return [{ queryKey: cles.agents }];
-  if (sujet === "assistant.plafond") return [{ queryKey: cles.conversation(projetId) }];
+  if (sujet === "agent.modifie")
+    return [{ queryKey: cles.agents }, { queryKey: cles.conversation(projetId) }];
+  if (sujet === "assistant.plafond" || sujet === "assistant.modele")
+    return [{ queryKey: cles.conversation(projetId) }];
   if (/^(projet|niveau_inferieur)\./.test(sujet)) {
     return [
       projet,
