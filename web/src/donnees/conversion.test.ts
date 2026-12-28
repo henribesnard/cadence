@@ -745,6 +745,7 @@ describe("réglages (session 13)", () => {
       id: "a1",
       nom: "vibe",
       fournisseur: "mistral",
+      fournisseur_nom: "Mistral",
       type_acces: "abonnement",
       modeles: ["devstral"],
       plafond_mensuel_eur: null,
@@ -884,6 +885,9 @@ describe("réglages (session 13)", () => {
       ).resume;
     expect(ev("humain.acces.cle_testee", { acces: "mistral", resultat: "INVALIDE" })).toBe(
       "Clé de l'accès « mistral » testée : refusée par le fournisseur.",
+    );
+    expect(ev("humain.acces.tarifs_confirmes", { acces: "kimi" })).toBe(
+      "Tarifs de l'accès « kimi » confirmés.",
     );
     expect(ev("humain.acces.cle_revoquee", { acces: "vibe" })).toBe(
       "Clé de l'accès « vibe » révoquée.",

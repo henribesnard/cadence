@@ -9,6 +9,7 @@ from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
+from cadence.catalogue.annonces import nom_source
 from cadence.domaine.cloture import DOSSIER_LIVRAISONS
 from cadence.domaine.depenses import (
     Depense,
@@ -123,7 +124,10 @@ def rendre_rapport(numero: int, tag: str | None, rapport: Mapping[str, Any]) -> 
         "",
         "| Fournisseur | Dépense |",
         "| --- | --- |",
-        *(f"| {_cellule(c['fournisseur'])} | {_cellule(c['depense'])} |" for c in rapport["couts"]),
+        *(
+            f"| {_cellule(nom_source(c['fournisseur'], ''))} | {_cellule(c['depense'])} |"
+            for c in rapport["couts"]
+        ),
         "",
         "Un abonnement n'est pas facturé en euros : sa consommation est donnée à part.",
         "",

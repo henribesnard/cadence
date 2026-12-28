@@ -24,6 +24,9 @@ l'activité de production `clore_essai_acces` : ni conteneur, ni CLI, ni jeton.
 
 La vérification des modèles (session 32) passe par les activités de production, avec un faux
 OpenRouter : un modèle de plus, et sans tarif, à chaque vérification.
+
+Une clé d'API ajoutée (session 34) est mise en service après un instant par l'activité de
+production, dans une passerelle en mémoire.
 """
 
 import asyncio
@@ -40,6 +43,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote
+from aides.passerelle import FaussePasserelle
 from aides.pilotage import NotifieurMemoire
 from cadence.adaptateurs.interface import IssueEssai, RelevePublie, ResultatEssai
 from cadence.api.pilote import EtatEssai
@@ -65,11 +69,13 @@ from cadence.domaine.etats.modele import (
 from cadence.domaine.etats.table import appliquer
 from cadence.domaine.fenetres import Fenetre
 from cadence.github.faux_depot import DepotSimule, FauxDepot
+from cadence.persistance.coffre import Coffre
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Escalade, Evenement, Passe, Session
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_essai import ActivitesEssai
+from cadence.pilotage.activites_synchro import ActivitesSynchro
 from cadence.pilotage.activites_veille import ActivitesVeille
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import (
@@ -104,9 +110,12 @@ class PiloteE2E(FauxPilote):
     fabrique: async_sessionmaker[AsyncSession] | None = None
     organisation_id: uuid.UUID | None = None
     depot: FauxDepot = field(default_factory=FauxDepot)
+    passerelle: FaussePasserelle | None = None
+    coffre: Coffre | None = None
     _essai: asyncio.Task[None] | None = None
     _veille: asyncio.Task[None] | None = None
     _verifications: int = 0
+    _synchros: set[asyncio.Task[None]] = field(default_factory=set)
 
     def _appeler(self, *appel: Any) -> None:
         coupee = MOTEUR_COUPE.read_text() if MOTEUR_COUPE.exists() else None
@@ -262,6 +271,22 @@ class PiloteE2E(FauxPilote):
             if source.fournisseur == "openrouter":
                 await activites.verifier_modeles(OrdreVeille(source, uuid7(), datetime.now(UTC)))
         self.veille = EtatEssai.TERMINE
+
+    # --- Clés d'API portées dans la passerelle (session 34) ---------------------------------
+
+    async def synchroniser_passerelle(self) -> bool:
+        await super().synchroniser_passerelle()
+        tache = asyncio.create_task(self._synchroniser())
+        self._synchros.add(tache)
+        tache.add_done_callback(self._synchros.discard)
+        return True
+
+    async def _synchroniser(self) -> None:
+        await asyncio.sleep(1)
+        if self.passerelle is not None:
+            await ActivitesSynchro(
+                self._fabrique(), self.passerelle.grille, self.passerelle, self.coffre
+            ).synchroniser_passerelle()
 
     # --- Signaux de session ---------------------------------------------------------------
 

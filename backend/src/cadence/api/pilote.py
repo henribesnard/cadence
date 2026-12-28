@@ -54,6 +54,7 @@ from cadence.pilotage.regles import (
     id_session,
     id_veille,
 )
+from cadence.pilotage.synchro_passerelle import demander_synchro
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
@@ -219,6 +220,11 @@ class Pilote(Protocol):
         """Démarre `VeilleModelesWorkflow` (session 32) ; `False` s'il tourne déjà."""
         ...
 
+    async def synchroniser_passerelle(self) -> bool:
+        """Porte maintenant les clés d'API réglées par Cadence dans la passerelle (session 34) ;
+        `False` si le worker n'a pas encore créé cette planification."""
+        ...
+
     async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:
         """Où en est la dernière vérification demandée des modèles."""
         ...
@@ -382,6 +388,16 @@ class PiloteTemporal:
                 )
         except WorkflowAlreadyStartedError:
             return False
+        return True
+
+    async def synchroniser_passerelle(self) -> bool:
+        try:
+            with joindre_temporal():
+                await demander_synchro(self.client)
+        except RPCError as erreur:
+            if erreur.status is RPCStatusCode.NOT_FOUND:
+                return False
+            raise
         return True
 
     async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:

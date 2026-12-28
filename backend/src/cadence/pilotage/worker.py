@@ -73,6 +73,7 @@ from cadence.pilotage.activites_essai import ActivitesEssai
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.activites_planification import ActivitesPlanification
 from cadence.pilotage.activites_selection import ActivitesSelection
+from cadence.pilotage.activites_synchro import ActivitesSynchro
 from cadence.pilotage.activites_veille import ActivitesVeille
 from cadence.pilotage.archivage import ArchivageWorkflow
 from cadence.pilotage.bonjour import BonjourWorkflow
@@ -100,6 +101,7 @@ from cadence.pilotage.protection import (
 from cadence.pilotage.purge_dialogue import PurgeDialogueWorkflow, planifier_purge
 from cadence.pilotage.reveil import reveiller_les_projets
 from cadence.pilotage.session import SessionWorkflow
+from cadence.pilotage.synchro_passerelle import SynchroPasserelleWorkflow, planifier_synchro
 from cadence.pilotage.veille_modeles import (
     ModelesMenacesWorkflow,
     VeilleModelesWorkflow,
@@ -124,6 +126,7 @@ WORKFLOWS: Sequence[type] = (
     PurgeDialogueWorkflow,
     VeilleModelesWorkflow,
     ModelesMenacesWorkflow,
+    SynchroPasserelleWorkflow,
 )
 
 CODE_CONFIGURATION_INVALIDE = 2
@@ -166,6 +169,7 @@ def activites_du_pilotage(
     verification_apps: VerificationApps | None = None,
     archivage: ActivitesArchivage | None = None,
     veille: ActivitesVeille | None = None,
+    coffre: Coffre | None = None,
 ) -> list[Any]:
     """Toutes les activités du pilotage : base, dépôt, agents, budgets, escalades, courriels,
     GitHub, contrôles après passe, passerelle LLM.
@@ -203,6 +207,7 @@ def activites_du_pilotage(
         *(veille or ActivitesVeille(fabrique, adaptateurs)).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
         *(passerelle or ActivitesPasserelle(fabrique, grille)).toutes(),
+        *ActivitesSynchro(fabrique, grille, client, coffre).toutes(),
         *ActivitesEscalade(fabrique, depots, notifieur, parametres, verrou, canaux).toutes(),
         *(github.toutes() if github is not None else []),
     ]
@@ -435,7 +440,7 @@ def passerelle_du_worker(
 
 def coffre_du_worker(configuration: Configuration) -> Coffre | None:
     """Coffre des clés saisies dans les Réglages : lues pour demander à un fournisseur la liste
-    de ses modèles (session 32)."""
+    de ses modèles (session 32) et pour régler la passerelle (session 34)."""
     if configuration.coffre_cle is None:
         return None
     return Coffre(configuration.coffre_cle.get_secret_value())
@@ -557,6 +562,7 @@ async def _executer(
     notifieur = NotifieurSmtp(configuration)
     passerelle = passerelle_du_worker(configuration, fabrique, grille)
     adaptateurs = adaptateurs_du_worker(configuration, depot)
+    coffre = coffre_du_worker(configuration)
     activites = activites_du_pilotage(
         fabrique,
         depots,
@@ -570,11 +576,13 @@ async def _executer(
         canaux_notification(configuration),
         configuration.domaines_paquets_autorises,
         verification_apps(configuration),
-        veille=ActivitesVeille(fabrique, adaptateurs, coffre_du_worker(configuration)),
+        veille=ActivitesVeille(fabrique, adaptateurs, coffre),
+        coffre=coffre,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
     await planifier_purge(client, configuration.temporal_task_queue)
     await planifier_veille(client, configuration.temporal_task_queue)
+    await planifier_synchro(client, configuration.temporal_task_queue)
     async with worker:
         print(
             f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",

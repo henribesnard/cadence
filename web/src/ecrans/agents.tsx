@@ -83,8 +83,8 @@ function Disponibilite({ agent }: { agent: Agent }) {
       <p key="passerelle" className="flex items-start gap-1.5 text-etat-alerte-texte">
         <CloudOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <span>
-          En attente de la passerelle pour « {agent.en_attente.join(" », « ")} » : il y sera choisi
-          une fois la passerelle mise à jour sur le serveur.
+          En attente de la passerelle pour « {agent.en_attente.join(" », « ")} » : il n'y est pas
+          encore choisi. L'état de cet accès, dans Réglages, dit pourquoi.
         </span>
       </p>
     ) : null,

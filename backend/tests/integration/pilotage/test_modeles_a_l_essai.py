@@ -127,7 +127,7 @@ async def test_modele_ajoute_choisi_seulement_quand_la_passerelle_le_sert(
     choix = await activites.choisir_modele(demande)
     assert choix.modele == "ancien"  # le nouveau, vingt fois moins cher, attend
     assert motifs(choix) == {"neuf": "HORS_PASSERELLE"}
-    assert "en attente de la passerelle" in choix.justification
+    assert "pas encore en service" in choix.justification
     passerelle.servis = {ANCIEN, NEUF}
     assert (await activites.choisir_modele(demande)).modele == "neuf"
 
@@ -138,8 +138,8 @@ async def test_aucun_modele_servi_la_question_dit_la_passerelle_et_le_remede(
     demande, activites, _ = await jouet(fabrique, "neuf", servis=set())
     session = await activites.choisir_modele(demande)
     assert session.modele is None and session.escalade is not None
-    assert "en attente de la passerelle" in session.escalade.contexte
-    assert session.escalade.options[0].startswith("Mettre à jour la passerelle")
+    assert "pas encore en service" in session.escalade.contexte
+    assert session.escalade.options[0].startswith("Mettre en service l'accès concerné")
     assert session.escalade.recommandation == session.escalade.options[0]
     assert session.remedes == ()
     for type_passe in (PLAN, FINALE):
@@ -148,7 +148,7 @@ async def test_aucun_modele_servi_la_question_dit_la_passerelle_et_le_remede(
         )
         assert choix.modele is None
         (remede,) = choix.remedes
-        assert "mettre à jour la passerelle" in remede
+        assert "mettre en service l'accès concerné" in remede
         assert "ajouter un autre modèle à un accès" in remede  # R1
         assert choix.escalade is not None and "session" not in choix.escalade.question
 
@@ -347,7 +347,7 @@ async def test_planification_sans_modele_servi_puis_confiee_par_le_porteur(
         handle = await banc.planifier(projet, organisation)
         premiere = await question(fabrique, projet)
         assert "la planification" in premiere.question
-        assert "passerelle" in premiere.contexte
+        assert "pas encore en service" in premiere.contexte
         remede = "Une fois fait, relancer"
         assert premiere.recommandation.startswith(remede)
         assert "ajouter un autre modèle à un accès" in premiere.recommandation

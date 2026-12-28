@@ -37,6 +37,103 @@
         "title": "AbonnementLu",
         "type": "object"
       },
+      "AccesCleCreation": {
+        "properties": {
+          "fournisseur": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fournisseur"
+          },
+          "modeles": {
+            "items": {
+              "pattern": "^[A-Za-z0-9~][A-Za-z0-9._:/@+\\[\\]~-]{0,199}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Modeles",
+            "type": "array"
+          },
+          "nom": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,99}$",
+            "title": "Nom",
+            "type": "string"
+          },
+          "origine_cle": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CONSOLE",
+                  "OUTIL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.",
+            "title": "Origine Cle"
+          },
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Mensuel Eur"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceSaisi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tarifs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TarifSaisi"
+            },
+            "maxItems": 50,
+            "title": "Tarifs",
+            "type": "array"
+          },
+          "valeur": {
+            "description": "Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 8,
+            "title": "Valeur",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "nom",
+          "modeles",
+          "valeur"
+        ],
+        "title": "AccesCleCreation",
+        "type": "object"
+      },
       "AccesCreation": {
         "properties": {
           "arret_pct": {
@@ -195,6 +292,11 @@
             "title": "Fournisseur",
             "type": "string"
           },
+          "fournisseur_nom": {
+            "default": "",
+            "title": "Fournisseur Nom",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -232,6 +334,17 @@
             "items": {},
             "title": "Quotas",
             "type": "array"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : abonnement."
           },
           "type_acces": {
             "title": "Type Acces",
@@ -309,6 +422,11 @@
             "title": "Fournisseur",
             "type": "string"
           },
+          "fournisseur_nom": {
+            "default": "",
+            "title": "Fournisseur Nom",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -340,6 +458,17 @@
             "items": {},
             "title": "Quotas",
             "type": "array"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : abonnement."
           },
           "type_acces": {
             "title": "Type Acces",
@@ -2636,6 +2765,143 @@
         "title": "ForfaitPublie",
         "type": "object"
       },
+      "FournisseurLu": {
+        "description": "Un fournisseur du registre. Ce que sa documentation ne dit pas vaut `null` (« inconnu »).",
+        "properties": {
+          "abonnement_aussi": {
+            "description": "Ce fournisseur vend aussi un abonnement : l'origine de la clé est demandée.",
+            "title": "Abonnement Aussi",
+            "type": "boolean"
+          },
+          "adresse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Service ajouté par son adresse ; `null` : registre.",
+            "title": "Adresse"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conditions"
+          },
+          "confidentialite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidentialite"
+          },
+          "entrainement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entrainement"
+          },
+          "identifiant": {
+            "title": "Identifiant",
+            "type": "string"
+          },
+          "lieu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Où les données sont traitées.",
+            "title": "Lieu"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "note_tarifs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Tarifs"
+          },
+          "page_cles": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Cles"
+          },
+          "page_tarifs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Tarifs"
+          },
+          "releve_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date de lecture de ces informations.",
+            "title": "Releve Le"
+          }
+        },
+        "required": [
+          "identifiant",
+          "nom",
+          "adresse",
+          "page_cles",
+          "page_tarifs",
+          "conditions",
+          "confidentialite",
+          "lieu",
+          "entrainement",
+          "note_tarifs",
+          "releve_le",
+          "abonnement_aussi"
+        ],
+        "title": "FournisseurLu",
+        "type": "object"
+      },
       "FragmentReponse": {
         "description": "Une ligne JSON du flux d'une réponse (`application/x-ndjson`).",
         "properties": {
@@ -3555,6 +3821,80 @@
         "title": "ModeleAssistant",
         "type": "object"
       },
+      "ModeleDeLaCle": {
+        "properties": {
+          "contexte_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contexte Max"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom"
+          },
+          "outils_inconnus": {
+            "description": "Le fournisseur ne dit pas si ce modèle appelle des outils.",
+            "title": "Outils Inconnus",
+            "type": "boolean"
+          },
+          "proposable": {
+            "description": "Modèle de conversation connu ; `false` : la liste ne dit pas à quoi il sert.",
+            "title": "Proposable",
+            "type": "boolean"
+          },
+          "refus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi il ne peut pas être ajouté.",
+            "title": "Refus"
+          },
+          "tarif": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TarifLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : prix inconnu, à saisir."
+          }
+        },
+        "required": [
+          "modele",
+          "nom",
+          "contexte_max",
+          "proposable",
+          "outils_inconnus",
+          "refus",
+          "tarif"
+        ],
+        "title": "ModeleDeLaCle",
+        "type": "object"
+      },
       "ModeleImpose": {
         "properties": {
           "agent_id": {
@@ -3793,7 +4133,7 @@
             "type": "array"
           },
           "passerelle": {
-            "description": "Les clés d'API passent par la passerelle : un modèle ajouté y est servi après sa mise à jour.",
+            "description": "Accès réglé par fichier : un modèle ajouté n'est servi qu'après une étape du porteur. `false` : Cadence s'en charge (session 34).",
             "title": "Passerelle",
             "type": "boolean"
           },
@@ -4930,6 +5270,93 @@
           "des_criteres"
         ],
         "title": "PointGuideLu",
+        "type": "object"
+      },
+      "PreparationAcces": {
+        "properties": {
+          "fournisseur": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fournisseur"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceSaisi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valeur": {
+            "description": "Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 8,
+            "title": "Valeur",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "valeur"
+        ],
+        "title": "PreparationAcces",
+        "type": "object"
+      },
+      "PreparationLue": {
+        "description": "Ce qu'il faut savoir avant d'ajouter une clé ; rien n'est enregistré.",
+        "properties": {
+          "fournisseur": {
+            "$ref": "#/components/schemas/FournisseurLu"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "modeles": {
+            "items": {
+              "$ref": "#/components/schemas/ModeleDeLaCle"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "resultat": {
+            "enum": [
+              "VALIDE",
+              "INVALIDE",
+              "NON_TESTABLE",
+              "INJOIGNABLE",
+              "QUOTA_EPUISE"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "taux": {
+            "description": "Taux de la BCE ; vide : à saisir.",
+            "items": {
+              "$ref": "#/components/schemas/TauxLu"
+            },
+            "title": "Taux",
+            "type": "array"
+          }
+        },
+        "required": [
+          "resultat",
+          "message",
+          "fournisseur",
+          "modeles",
+          "taux"
+        ],
+        "title": "PreparationLue",
         "type": "object"
       },
       "PrixLu": {
@@ -6591,6 +7018,76 @@
         "title": "SecretLu",
         "type": "object"
       },
+      "ServiceLu": {
+        "description": "Où en est une clé d'API dans la passerelle (session 34).",
+        "properties": {
+          "adresse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Service ajouté par son adresse.",
+            "title": "Adresse"
+          },
+          "etat": {
+            "description": "`SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.",
+            "enum": [
+              "SERVEUR",
+              "EN_COURS",
+              "PRET",
+              "ERREUR",
+              "RETIRE",
+              "INCONNU"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "required": [
+          "etat"
+        ],
+        "title": "ServiceLu",
+        "type": "object"
+      },
+      "ServiceSaisi": {
+        "description": "Service compatible OpenAI, joint par son adresse publique en HTTPS.",
+        "properties": {
+          "adresse": {
+            "maxLength": 500,
+            "minLength": 8,
+            "title": "Adresse",
+            "type": "string"
+          },
+          "nom": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[^\\x00-\\x1f<>]+$",
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nom",
+          "adresse"
+        ],
+        "title": "ServiceSaisi",
+        "type": "object"
+      },
       "SessionDetail": {
         "properties": {
           "attente": {
@@ -7182,6 +7679,363 @@
           "message"
         ],
         "title": "SuiviAction",
+        "type": "object"
+      },
+      "TarifDuModele": {
+        "properties": {
+          "actuel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TarifLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : aucun, ce modèle ne sert pas."
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "propose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TarifLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prix publié ; `null` : inconnu de Cadence."
+          }
+        },
+        "required": [
+          "modele",
+          "actuel",
+          "propose"
+        ],
+        "title": "TarifDuModele",
+        "type": "object"
+      },
+      "TarifLu": {
+        "properties": {
+          "confirme_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirme Le"
+          },
+          "devise": {
+            "title": "Devise",
+            "type": "string"
+          },
+          "entree": {
+            "title": "Entree",
+            "type": "string"
+          },
+          "entree_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entree Eur"
+          },
+          "entree_long": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entree Long"
+          },
+          "origine": {
+            "description": "`CONFIRME` par le porteur, `FICHIER` du serveur, ou `PUBLIE` par le fournisseur et pas encore confirmé.",
+            "enum": [
+              "CONFIRME",
+              "FICHIER",
+              "PUBLIE"
+            ],
+            "title": "Origine",
+            "type": "string"
+          },
+          "seuil_long": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Au-delà de ce nombre de jetons lus, le tarif long s'applique.",
+            "title": "Seuil Long"
+          },
+          "sortie": {
+            "title": "Sortie",
+            "type": "string"
+          },
+          "sortie_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sortie Eur"
+          },
+          "sortie_long": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sortie Long"
+          },
+          "taux": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taux"
+          },
+          "taux_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taux Le"
+          }
+        },
+        "required": [
+          "entree",
+          "sortie",
+          "devise",
+          "entree_eur",
+          "sortie_eur",
+          "origine"
+        ],
+        "title": "TarifLu",
+        "type": "object"
+      },
+      "TarifSaisi": {
+        "properties": {
+          "devise": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Devise",
+            "type": "string"
+          },
+          "entree": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Entree"
+          },
+          "entree_long": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entree Long"
+          },
+          "modele": {
+            "pattern": "^[A-Za-z0-9~][A-Za-z0-9._:/@+\\[\\]~-]{0,199}$",
+            "title": "Modele",
+            "type": "string"
+          },
+          "seuil_long": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Au-delà de ce nombre de jetons lus, le tarif long s'applique.",
+            "title": "Seuil Long"
+          },
+          "sortie": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Sortie"
+          },
+          "sortie_long": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sortie Long"
+          },
+          "taux": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "1",
+            "description": "Unités de la devise pour 1 euro.",
+            "title": "Taux"
+          },
+          "taux_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taux Le"
+          }
+        },
+        "required": [
+          "entree",
+          "sortie",
+          "modele",
+          "devise"
+        ],
+        "title": "TarifSaisi",
+        "type": "object"
+      },
+      "TarifsDeLAcces": {
+        "properties": {
+          "fournisseur": {
+            "$ref": "#/components/schemas/FournisseurLu"
+          },
+          "modeles": {
+            "items": {
+              "$ref": "#/components/schemas/TarifDuModele"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "taux": {
+            "items": {
+              "$ref": "#/components/schemas/TauxLu"
+            },
+            "title": "Taux",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fournisseur",
+          "modeles",
+          "taux"
+        ],
+        "title": "TarifsDeLAcces",
+        "type": "object"
+      },
+      "TarifsSaisis": {
+        "properties": {
+          "tarifs": {
+            "items": {
+              "$ref": "#/components/schemas/TarifSaisi"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tarifs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tarifs"
+        ],
+        "title": "TarifsSaisis",
+        "type": "object"
+      },
+      "TauxLu": {
+        "properties": {
+          "devise": {
+            "title": "Devise",
+            "type": "string"
+          },
+          "le": {
+            "format": "date",
+            "title": "Le",
+            "type": "string"
+          },
+          "valeur": {
+            "title": "Valeur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "devise",
+          "valeur",
+          "le"
+        ],
+        "title": "TauxLu",
         "type": "object"
       },
       "TauxModeleLu": {
@@ -8204,6 +9058,31 @@
         ]
       }
     },
+    "/fournisseurs": {
+      "get": {
+        "operationId": "lister_fournisseurs_fournisseurs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FournisseurLu"
+                  },
+                  "title": "Response Lister Fournisseurs Fournisseurs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fournisseurs de modèles joignables par clé d'API",
+        "tags": [
+          "fournisseurs"
+        ]
+      }
+    },
     "/jalons/{jalon_id}/lever": {
       "post": {
         "description": "Enregistre la levée, puis prévient le pilotage. La rejouer est sans effet sur le jalon\net prévient de nouveau le pilotage. Un signal perdu n'est pas grave : le pilotage relit les\njalons à son tour de garde.",
@@ -8661,6 +9540,112 @@
         ]
       }
     },
+    "/projets/{projet_id}/acces-cle": {
+      "post": {
+        "operationId": "ajouter_projets__projet_id__acces_cle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccesCleCreation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesEnregistre"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ajouter une clé d'API : Cadence la met elle-même en service",
+        "tags": [
+          "fournisseurs"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces-cle/preparation": {
+      "post": {
+        "operationId": "preparer_projets__projet_id__acces_cle_preparation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreparationAcces"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tester une clé d'API et lire ses modèles, sans rien enregistrer",
+        "tags": [
+          "fournisseurs"
+        ]
+      }
+    },
     "/projets/{projet_id}/acces/{acces_id}": {
       "patch": {
         "operationId": "modifier_acces_projets__projet_id__acces__acces_id__patch",
@@ -8726,7 +9711,7 @@
     },
     "/projets/{projet_id}/acces/{acces_id}/cle": {
       "delete": {
-        "description": "La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».\nRévoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).",
+        "description": "La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé\nréglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes\nen cours ont fini avec elle.\nRévoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).",
         "operationId": "revoquer_cle_projets__projet_id__acces__acces_id__cle_delete",
         "parameters": [
           {
@@ -9082,6 +10067,120 @@
         "summary": "Modèles d'un accès : déclarés, et disponibles chez son fournisseur",
         "tags": [
           "modèles"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}/tarifs": {
+      "get": {
+        "operationId": "lire_tarifs_projets__projet_id__acces__acces_id__tarifs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TarifsDeLAcces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tarifs des modèles d'un accès",
+        "tags": [
+          "fournisseurs"
+        ]
+      },
+      "put": {
+        "operationId": "enregistrer_tarifs_projets__projet_id__acces__acces_id__tarifs_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TarifsSaisis"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesEnregistre"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirmer les tarifs des modèles d'un accès",
+        "tags": [
+          "fournisseurs"
         ]
       }
     },

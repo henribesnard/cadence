@@ -46,6 +46,7 @@ from cadence.api.routes import (
     cloture,
     consommation,
     escalades,
+    fournisseurs,
     journal,
     projets,
     reglages,
@@ -216,13 +217,14 @@ def creer_application(
         return reponse
 
     # Routes qui modifient un projet : refusées s'il est archivé (RP-2).
-    DU_PROJET = (projets, cloture, reglages, sessions, escalades, assistant)
+    DU_PROJET = (projets, cloture, reglages, fournisseurs, sessions, escalades, assistant)
     for module in (
         systeme,
         authentification,
         projets,
         cloture,
         reglages,
+        fournisseurs,
         consommation,
         sessions,
         escalades,

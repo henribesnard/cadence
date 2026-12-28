@@ -1457,8 +1457,7 @@ async def test_condition_manquante_nommee(
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
     assert libre["disponible"] is False
     assert attendu in libre["motif"]
-    # Le prix manque dans un fichier du poste : Réglages n'y peut rien.
-    assert ("Réglages" in libre["motif"]) is (cas != "tarif")
+    assert "Réglages" in libre["motif"]  # le prix s'y confirme aussi, depuis la session 34
 
 
 async def exclure(fabrique: Fabrique, *modeles: str) -> None:

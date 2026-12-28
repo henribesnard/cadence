@@ -290,7 +290,7 @@ class AdaptateurAgent(Protocol):
 
 **Deux types d'accès, pour tous les fournisseurs.** Mistral n'est pas un cas isolé : les cinq fournisseurs étudiés distinguent un accès **par clé d'API**, facturé à l'usage et utilisable par n'importe quel outil, et un accès **par abonnement**, qui consomme le quota du forfait mais seulement à travers l'outil officiel de l'éditeur. L'Orchestrateur gère donc deux sortes d'entrées dans son catalogue :
 
-- `cle_api` : clé détenue par la passerelle LLM, utilisable par le `moteur-neutre` ; budget en euros.
+- `cle_api` : clé détenue par la passerelle LLM, utilisable par le `moteur-neutre` ; budget en euros. Elle s'ajoute, se remplace et se retire **depuis l'interface**, sans commande ni redémarrage *(session 34, ADR 0030)* : le porteur choisit le fournisseur, colle la clé, la teste, choisit les modèles, puis confirme les tarifs et la limite. Avant l'ajout, l'écran dit où les données sont traitées et sous quelles conditions, ou « inconnu ». Fournisseurs du registre : Mistral, OpenRouter, OpenAI, DeepSeek, Kimi (Moonshot AI). Un autre service compatible avec l'API d'OpenAI s'ajoute par son adresse, en HTTPS et jamais vers une adresse interne, vérifiée à chaque connexion. Une clé retirée ou remplacée laisse finir la passe en cours. Un accès défectueux n'en bloque aucun autre.
 - `abonnement` : jeton d'abonnement utilisable **uniquement** par l'adaptateur CLI officiel correspondant, lancé sans modification dans un conteneur de passe ; budget exprimé en quota (allocation, requêtes, limites horaires ou hebdomadaires), suivi par les retours de la CLI et par les erreurs de quota.
 
 | Fournisseur | Accès par abonnement, sans interface | Ce que consomme l'abonnement | Restrictions officielles |
@@ -331,6 +331,7 @@ class AdaptateurAgent(Protocol):
 
 | Menace | Mesure |
 | --- | --- |
+| Service ajouté par son adresse qui mène au réseau interne *(session 34)* | HTTPS seulement ; adresses publiques vérifiées à l'enregistrement et à chaque connexion, par Cadence et par la passerelle ; aucune redirection suivie ; adresse non modifiable. |
 | Fuite de secret par l'agent (prompt, logs, commit) | Les clés d'API restent dans la passerelle LLM ; le conteneur ne reçoit qu'une clé virtuelle valable pour la passe et plafonnée. Les autres secrets sont injectés par le proxy en en-tête vers leur seul domaine autorisé. `gitleaks` sur chaque diff ; masquage des motifs dans les journaux. |
 | Injection de prompt via le contenu du dépôt, d'une issue ou d'une page web | Ordres de passe uniquement depuis l'Orchestrateur ; commentaires externes traités comme données ; liste blanche des auteurs dont les commandes `/choix` sont acceptées ; réseau restreint par passe. |
 | Agent qui sort de son périmètre (fusion, `main`, autres branches) | Droits GitHub techniquement limités (3.6) ; contrôle du diff après passe. |
@@ -353,7 +354,7 @@ class AdaptateurAgent(Protocol):
 - **Limites par accès** *(session 30)*. Chaque accès a son mode : montant en euros pour une clé d'API, pourcentage du forfait ou quantité pour un abonnement. Le porteur règle un seuil d'arrêt par limite, sur 5 heures glissantes, une semaine ou un mois, ancrés s'il le veut sur la date de renouvellement, pour tout l'accès ou pour un seul modèle. Un accès arrêté n'arrête pas les autres. Il ne lance plus aucune passe, planification et vérification finale comprises : elles attendent sa reprise.
 - **Reprise automatique.** L'accès reprend seul à l'heure affichée. L'heure annoncée par le fournisseur passe avant la règle configurée. Arrêts et reprises sont au journal.
 - **Un pourcentage n'est jamais inventé.** Il est publié par le fournisseur, ou estimé sur un forfait déclaré ou étalonné par le porteur et dit « estimé » avec sa source, ou « non mesuré », jamais 0.
-- Grille tarifaire dans un fichier de configuration daté, mis à jour manuellement : les tarifs ne sont jamais codés en dur ni devinés.
+- Les tarifs ne sont jamais devinés. Pour un accès ajouté depuis l'interface, le porteur confirme le prix de chaque modèle, avec sa devise, sa date et sa source ; les prix publiés ne font que pré-remplir l'écran *(session 34)*. La grille tarifaire datée, dans un fichier, reste valable pour les autres. Un modèle sans tarif confirmé ne sert pas, et l'écran le dit.
 - Estimation avant lancement : médiane des passes de même type et de même modèle sur le projet, sinon valeur par défaut du modèle.
 - Indicateurs : coût par session fusionnée, taux de validation en première recette **par modèle**, nombre moyen de passes par session. Ils alimentent le niveau mesuré de chaque modèle (3.5), donc la sélection automatique ; pour le rôle de recette, ils ne peuvent que le faire baisser.
 

@@ -9,7 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from cadence.domaine.budgets import GrilleTarifaire, TarifModele
+from cadence.domaine.budgets import GrilleTarifaire, TarifLong, TarifModele
 from cadence.passerelle.regles import (
     ROUTES,
     AccesCleApi,
@@ -23,8 +23,11 @@ from cadence.passerelle.regles import (
     duree_cle,
     empreinte,
     generer_configuration,
+    id_modele,
     mesure_complete,
     modele_passerelle,
+    nom_gere,
+    tarif_litellm,
     variable_cle,
     variables_requises,
 )
@@ -92,7 +95,7 @@ def test_route_supplementaire_avec_adresse() -> None:
 
 
 def test_fournisseurs_connus() -> None:
-    assert set(ROUTES) == {"mistral", "openrouter"}
+    assert set(ROUTES) == {"mistral", "openrouter", "openai", "deepseek", "moonshot"}
 
 
 def test_fournisseur_inconnu_refuse() -> None:
@@ -230,3 +233,35 @@ def test_mesure_complete() -> None:
     assert mesure_complete(appels, D("0.0033999999999"))  # arrondis des flottants
     assert not mesure_complete(appels[:1], D("0.0034"))
     assert mesure_complete([], D(0))
+
+
+# --- Modèles réglés par Cadence (session 34) ------------------------------------------------
+
+
+def test_tarif_long_au_nom_que_litellm_connait() -> None:
+    """LiteLLM ignore en silence un seuil qu'elle ne connaît pas (`above_272000_tokens`)."""
+    tarif = TarifModele("openai", Decimal(2), Decimal(10), long=TarifLong(272_000, D(4), D(15)))
+    assert tarif_litellm(tarif) == {
+        "input_cost_per_token": 0.000002,
+        "output_cost_per_token": 0.00001,
+        "input_cost_per_token_above_272k_tokens": 0.000004,
+        "output_cost_per_token_above_272k_tokens": 0.000015,
+    }
+
+
+def test_seuil_inconnu_de_litellm_compte_au_plus_cher() -> None:
+    tarif = TarifModele("x", Decimal(2), Decimal(10), long=TarifLong(300_000, D(4), D(5)))
+    assert tarif_litellm(tarif) == {
+        "input_cost_per_token": 0.000004,
+        "output_cost_per_token": 0.00001,
+    }
+    with pytest.raises(ConfigurationPasserelleInvalide, match="incomplet"):
+        tarif_litellm(TarifModele("x", Decimal(2)))
+
+
+def test_identifiant_stable_et_propre_au_reglage() -> None:
+    acces = uuid.UUID(int=1)
+    premier = id_modele(acces, "m", "v1")
+    assert premier == id_modele(acces, "m", "v1") and premier.startswith("cadence-")
+    assert len({premier, id_modele(acces, "m", "v2"), id_modele(acces, "n", "v1")}) == 3
+    assert nom_gere(acces, "m") == f"cadence/{acces}/m"

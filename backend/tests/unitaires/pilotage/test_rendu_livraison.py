@@ -61,7 +61,7 @@ def test_rapport_complet() -> None:
         "| Dépense | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
         "| 01 | #3 | 4 | 1 | 1,25\u00a0€ |",
         "| 02 | — | 0 | 0 | abonnement, non détaillé |",
-        "| mistral | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
+        "| Mistral | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
         "## Réserves ouvertes\n\nAucune.",
         "## Non vérifié\n\n- Windows",
     ):
@@ -76,6 +76,16 @@ def test_un_abonnement_ne_s_ecrit_jamais_0_euro_ni_en_unite_interne() -> None:
     assert "| Dépense | 33\u202f518\u202f765\u00a0jetons (abonnement) |" in texte
     assert "0,00" not in texte
     assert avec_depenses(avec_depenses(ancien)) == avec_depenses(ancien)
+
+
+def test_un_fournisseur_porte_son_nom_pas_son_identifiant() -> None:
+    couts = [
+        {"fournisseur": f, "cout_eur": "1.00", "consommation": "—"}
+        for f in ("moonshot", "service-studio")
+    ]
+    texte = rendre_rapport(1, None, RAPPORT | {"couts": couts})
+    assert "| Kimi (Moonshot AI) | 1,00\u00a0€ |" in texte
+    assert "| studio | 1,00\u00a0€ |" in texte
 
 
 def test_rapport_dit_ce_qui_manque_a_la_verification() -> None:

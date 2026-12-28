@@ -89,10 +89,10 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois. **Vérifier qu'aucun ancien terminal ne garde un worker** : `pgrep -af cadence.pilotage.worker` ne doit rien afficher. Une version antérieure à ce lot ne se protège pas elle-même.
-3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Elle refuse de partir tant que Cadence tourne. **Cette copie est sensible** : elle contient toutes les données des projets ; seules les clés des fournisseurs y sont chiffrées. La garder en lieu sûr, jamais dans le dépôt. **Copier aussi `.env` à part** : il n'y est pas, et sans sa valeur `CADENCE_COFFRE_CLE` ces clés restent illisibles.
-4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 à 0018 : deux tables et des colonnes ajoutées, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump` (dépenses, et clés ajoutées depuis l'interface, chiffrées). Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Elle refuse de partir tant que Cadence tourne. **Cette copie est sensible** : elle contient toutes les données des projets ; seules les clés des fournisseurs y sont chiffrées. La garder en lieu sûr, jamais dans le dépôt. **Copier aussi `.env` à part** : il n'y est pas, et sans sa valeur `CADENCE_COFFRE_CLE` ces clés restent illisibles.
+4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 à 0019 : des tables et des colonnes ajoutées, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
 5. **Vérifier la clé du coffre avant de relancer.** Le worker doit recevoir `CADENCE_COFFRE_CLE` avec **la même valeur que l'API** ; le même fichier d'environnement pour les deux suffit, sans jamais afficher la valeur. Sinon, « Agents et modèles » affiche « Clé illisible par Cadence » et nomme la variable. Rien d'autre ne s'arrête, et ressaisir la clé du fournisseur n'y changerait rien : corriger la variable, puis relancer le worker.
-6. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+6. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) met à jour la passerelle si elle sert, puis lance l'API, le worker et l'interface ensemble. Les accès réglés par fichier marchent comme avant, sans rien ressaisir. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications. Si `CADENCE_DASHBOARD_URL` est définie, son nom d'hôte doit être celui de l'adresse de retour déclarée chez GitHub (`localhost` par défaut, `127.0.0.1` dans les versions antérieures) ; absente, rien à faire.
 7. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
 Ce qui change au premier démarrage :
@@ -115,7 +115,7 @@ Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne
 Essayé sur une pile vide, sans rôle ni base de la passerelle : la commande crée ce qui manque. Ne pas lancer `make migrer` avant.
 
 1. Installer Docker et les outils, cloner le dépôt et revenir au commit de la version sauvegardée (`git checkout <commit>`), puis `uv sync --frozen` et, dans `web/`, `pnpm install --frozen-lockfile`. Si cette version est antérieure à ce lot, restaurer depuis une version récente du dépôt, puis y revenir.
-2. Remettre le fichier `.env` copié à part. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages.
+2. Remettre le fichier `.env` copié à part. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages. Avec lui, les clés ajoutées depuis l'interface servent dès le démarrage de la passerelle.
 3. `make restaurer SAUVEGARDE=<dossier>`, puis `make poste`.
 
 ### Relancer un poste
@@ -310,7 +310,8 @@ uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en b
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
-| `integration` | `make infra-up`, `make migrer`, puis la suite complète avec couverture (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
+| `integration, part pilotage` et `integration, part reste` | `make infra-up`, `make migrer`, puis chacun sa part de la suite complète, en parallèle. Un nouveau fichier d'essais tombe d'office dans une part |
+| `integration` | Verdict des deux parts : échoue si l'une échoue, est annulée ou est sautée, ou si un essai manque ou compte double. Couverture de l'ensemble (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
 | `bout-en-bout` | Scénarios de bout en bout sur la pile complète (pytest), puis parcours de l'interface pendant un scénario (Playwright) ; durée mesurée dans le résumé du job (objectif : moins de 15 minutes) |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 | `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
@@ -335,7 +336,28 @@ gitleaks git --redact --log-opts="HEAD" .
 
 ## Passerelle LLM (session 17)
 
-Choix et limites : [`adr/0015-passerelle-llm.md`](adr/0015-passerelle-llm.md).
+Choix et limites : [`adr/0015-passerelle-llm.md`](adr/0015-passerelle-llm.md) et [`adr/0030-fournisseurs-par-cle-d-api.md`](adr/0030-fournisseurs-par-cle-d-api.md).
+
+**Ajouter une clé se fait dans l'interface** : Réglages → « Ajouter un accès ». Aucune commande, aucun redémarrage. Il faut seulement une passerelle démarrée, et `CADENCE_COFFRE_CLE` identique pour l'API et le worker. La configuration par fichier ci-dessous sert aux accès déjà réglés ainsi.
+
+### Mettre à jour la passerelle
+
+Une fois, à l'installation de la session 34, pour que la passerelle accepte les accès ajoutés depuis l'interface. **Sur un poste, `make poste` le fait** : suivre « Mettre à jour et exploiter un poste », rien de plus. Sans `make poste` :
+
+1. attendre la fin de la passe en cours ;
+2. depuis `backend/`, relancer `make passerelle-up` **avec les mêmes variables que d'habitude** (`CADENCE_PASSERELLE_CLE_MAITRE`, et `CADENCE_PASSERELLE_CONFIG` et `CADENCE_PASSERELLE_FICHIER_CLES` si elles servaient). Le conteneur est recréé, sa base est gardée ;
+3. contrôler : les accès existants marchent comme avant.
+
+Sans cela, les accès réglés par fichier marchent comme avant. Ceux ajoutés depuis l'interface restent en attente, ou s'arrêtent s'ils servaient déjà par une adresse, et leur ligne renvoie ici.
+
+`make passerelle-up` recrée le conteneur quand un des fichiers de Cadence montés dans la passerelle a changé, et ne touche à rien sinon. **Ne pas lancer la passerelle par `docker compose` directement** : cette comparaison n'aurait pas lieu.
+
+**Changer `CADENCE_PASSERELLE_CLE_MAITRE`** : entre deux passes, la changer pour la passerelle, l'API et le worker, puis relancer les trois. Cadence pose de nouveau les clés ajoutées depuis l'interface, en cinq minutes au plus. Rien à ressaisir.
+
+**Faire passer un accès du fichier à l'interface** (facultatif) : dans Réglages, l'ouvrir, confirmer les tarifs manquants, puis enregistrer de nouveau sa clé. Le réglage du fichier sert jusqu'à ce que le nouveau soit prêt. Ensuite, sa variable et son entrée du fichier peuvent être retirées.
+
+### Accès réglés par fichier
+
 
 ```bash
 cd backend
@@ -346,6 +368,7 @@ make passerelle-down
 uv run pytest tests/unitaires/passerelle --no-cov                 # règles, client, faux fournisseur
 uv run pytest tests/integration/pilotage/test_passerelle.py       # clés et coûts dans les workflows (passerelle en mémoire)
 uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM réel + faux fournisseur (Docker)
+uv run pytest --no-cov tests/integration/pilotage/test_fournisseurs_litellm.py  # LiteLLM réel, cinq fournisseurs simulés sous leurs noms officiels
 ```
 
 - `configurer` laisse de côté un modèle sans tarif, le nomme avec son accès et configure tous les autres. S'il ne reste aucun modèle, il n'écrit rien et sort en erreur.
@@ -361,8 +384,8 @@ Choix et limites : [`adr/0027-dialogue-avec-cadence.md`](adr/0027-dialogue-avec-
 **Questions fréquentes** : rien à configurer. **Questions libres**, il faut :
 
 - la passerelle démarrée et `CADENCE_PASSERELLE_URL` et `_CLE_MAITRE` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker (le sel, `_SEL_CLES`, reste au worker) ;
-- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi, sauf s'il est exclu. Pour réserver un modèle à l'assistant : l'exclure, puis le choisir dans Réglages → Assistant. La grille est lue au démarrage de l'API ;
-- cet accès dans la configuration de la passerelle (`cadence-passerelle configurer`) et sous sa limite.
+- le tarif, confirmé dans l'interface ou présent dans la grille de `CADENCE_GRILLE_TARIFAIRE`, d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi, sauf s'il est exclu. Pour réserver un modèle à l'assistant : l'exclure, puis le choisir dans Réglages → Assistant. La grille du fichier est lue au démarrage de l'API ;
+- cet accès en service dans la passerelle et sous sa limite.
 
 Le plafond se règle dans Réglages → « Assistant ». La purge des échanges de plus de 30 jours est une planification Temporal (`cadence-purge-dialogue`), créée au démarrage du worker.
 
@@ -404,7 +427,9 @@ Chaque jour à 04:20 UTC, le worker lit la liste des modèles de chaque accès d
 - **Clé enregistrée mais illisible** : le worker n'a pas la même `CADENCE_COFFRE_CLE` que l'API. L'écran le dit et nomme la variable.
 - **Modèle à l'essai** : tout juste ajouté, il ne reçoit que des sessions simples. La planification et la vérification finale restent aux autres modèles ; s'il est seul, Cadence demande au porteur. L'essai prend fin à la première session validée **dès sa première recette**, ou à la première évaluation. Une session refusée, corrigée puis validée ne suffit pas : le modèle reste à l'essai. Les modèles déjà en service gardent tous leurs rôles.
 
-**Après l'ajout d'un modèle à une clé d'API**, dans cet ordre :
+**Après l'ajout d'un modèle à une clé réglée depuis l'interface** : confirmer son tarif à l'écran, rien d'autre.
+
+**Après l'ajout d'un modèle à une clé réglée par fichier**, dans cet ordre :
 
 1. ajouter son prix à la grille de `CADENCE_GRILLE_TARIFAIRE`, **d'abord** : sans lui, l'étape suivante laisse le modèle de côté et Cadence ne le choisit pas ;
 2. lancer `cadence-passerelle configurer` et lire les modèles éventuellement laissés de côté ;

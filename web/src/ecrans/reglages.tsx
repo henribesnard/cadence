@@ -72,6 +72,7 @@ import {
 } from "@/lib/reglages";
 import { erreurCourriel } from "@/lib/courriel";
 import { formaterEuros } from "@/lib/format";
+import { nomFournisseur } from "@/lib/modeles";
 import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
@@ -168,7 +169,7 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{a.libelle}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">
-                {a.modele} · {a.fournisseur}
+                {a.modele} · {nomFournisseur(a.fournisseur)}
               </p>
               {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
                 <p id={`assistant-${a.id}`} className="mt-1 text-xs text-muted-foreground">

@@ -19,9 +19,12 @@ from cadence.passerelle.client import (
     ClientPasserelle,
     ErreurPasserelle,
     EtatCle,
+    ModelePose,
+    ModeleRegle,
     PasserelleIndisponible,
     lire_servis,
 )
+from cadence.passerelle.regles import routes_de_passe
 
 D = Decimal
 MAITRE = "sk-maitre-factice"
@@ -51,7 +54,7 @@ async def test_creation_de_cle() -> None:
         "models": ["acces/modele"],
         "duration": "3600s",
         "metadata": {"passe": "1"},
-        "key_type": "llm_api",
+        "allowed_routes": ["/v1/chat/completions", "/chat/completions"],
         "max_budget": 0.25,
         "budget_limits": [{"max_budget": 0.25, "budget_duration": "30d"}],
     }
@@ -228,3 +231,133 @@ async def test_modeles_servis_inconnus_si_la_passerelle_ne_le_dit_pas(
 ) -> None:
     """Rien n'est déduit d'une réponse qui ne dit rien : `None`, pas « aucun modèle »."""
     assert await lire_servis(client(lambda _: reponse)) is None
+
+
+# --- Modèles réglés par Cadence (session 34) ------------------------------------------------
+
+REGLE = ModeleRegle("id-1", "cadence/a/m", "a", {"model": "openai/m", "api_key": "essai"}, True)
+
+
+async def test_modeles_poses_ignore_ceux_du_fichier() -> None:
+    donnees = [
+        {"model_name": "studio/m", "model_info": {"id": "x"}},
+        {"model_name": "cadence/a/m", "model_info": {"id": "id-1", "cadence_acces": "a"}},
+        {"model_name": "sans-infos"},
+    ]
+    c = client(lambda _: httpx.Response(200, json={"data": donnees}))
+    assert await c.modeles_poses() == [ModelePose("id-1", "cadence/a/m", "a")]
+    for reponse in (httpx.Response(200, json={"data": [1]}), httpx.Response(403)):
+        with pytest.raises(ErreurPasserelle):
+            await client(lambda _, r=reponse: r).modeles_poses()  # type: ignore[misc]
+
+
+async def test_poser_un_modele_devenu_illisible_ote_d_abord_sa_ligne() -> None:
+    """Clé maîtresse changée : LiteLLM garde la ligne et refuse de poser deux fois le même id."""
+    demandes: list[str] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        demandes.append(requete.url.path)
+        deja = demandes.count("/model/new") == 1 and requete.url.path == "/model/new"
+        return httpx.Response(500, text="Unique constraint") if deja else httpx.Response(200)
+
+    await client(repondre).poser_modele(REGLE)
+    assert demandes == ["/model/new", "/model/delete", "/model/new"]
+
+
+async def test_poser_un_modele() -> None:
+    recues: list[httpx.Request] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        recues.append(requete)
+        return httpx.Response(200, json={})
+
+    await client(repondre).poser_modele(REGLE)
+    assert recues[0].url.path == "/model/new"
+    assert json.loads(recues[0].content) == {
+        "model_name": "cadence/a/m",
+        "litellm_params": {"model": "openai/m", "api_key": "essai"},
+        "model_info": {"id": "id-1", "cadence_acces": "a", "cadence_adresse_libre": True},
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "texte", "erreur", "message"),
+    [
+        (500, "Set `'STORE_MODEL_IN_DB='True'`", ErreurPasserelle, "Mettre à jour la passerelle"),
+        (502, "panne", PasserelleIndisponible, "502"),
+        (400, "clé essai refusée", ErreurPasserelle, r"refusé \(400\)"),
+    ],
+)
+async def test_modele_refuse_sans_citer_la_reponse(
+    code: int, texte: str, erreur: type[Exception], message: str
+) -> None:
+    """La réponse de LiteLLM pourrait contenir la clé : elle n'est jamais recopiée."""
+    with pytest.raises(erreur, match=message) as levee:
+        await client(lambda _: httpx.Response(code, text=texte)).poser_modele(REGLE)
+    assert texte not in str(levee.value)
+
+
+async def test_oter_un_modele_deja_ote() -> None:
+    for code in (200, 400, 404):
+        await client(lambda _, c=code: httpx.Response(c, json={})).oter_modele("id-1")  # type: ignore[misc]
+    with pytest.raises(ErreurPasserelle, match="403"):
+        await client(lambda _: httpx.Response(403)).oter_modele("id-1")
+
+
+async def test_cles_deja_emises_restreintes() -> None:
+    cles = [
+        {"token": "e1", "key_alias": "cadence-passe-1", "models": ["a/m"], "allowed_routes": ["x"]},
+        {"token": "e2", "key_alias": "cadence-passe-2", "models": ["a/gpt-5.5"]},
+        {
+            "token": "e3",
+            "key_alias": "cadence-passe-3",
+            "models": ["a/m"],
+            "allowed_routes": list(routes_de_passe("a/m")),
+        },
+        {"token": "e4", "key_alias": "autre-cadence-passe-4", "models": ["a/m"]},
+        {"token": "e5", "key_alias": "cadence-passe-5", "models": []},
+    ]
+    changees: dict[str, list[str]] = {}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path == "/key/list":
+            if requete.url.params["key_alias"] != "cadence-passe-":
+                return httpx.Response(200, json={"keys": [], "total_pages": 0})
+            page = int(requete.url.params["page"])
+            return httpx.Response(200, json={"keys": cles[(page - 1) * 3 :][:3], "total_pages": 2})
+        corps = json.loads(requete.content)
+        changees[corps["key"]] = corps["allowed_routes"]
+        return httpx.Response(404 if corps["key"] == "e5" else 200, json={})
+
+    assert await client(repondre).restreindre_cles() == 2
+    assert changees["e1"] == list(routes_de_passe("a/m"))
+    assert "/responses" not in changees["e1"] and "/responses" in changees["e2"]
+    assert set(changees) == {"e1", "e2", "e5"}
+
+
+@pytest.mark.parametrize(
+    ("liste", "changement", "message"),
+    [
+        (httpx.Response(403), httpx.Response(200), r"liste des clés refusée \(403\)"),
+        (httpx.Response(200, json=[]), httpx.Response(200), "illisible"),
+        (
+            httpx.Response(200, json={"keys": [{"token": "e", "key_alias": "cadence-passe-1"}]}),
+            httpx.Response(400),
+            r"restriction d'une clé refusée \(400\)",
+        ),
+    ],
+)
+async def test_restriction_des_cles_impossible(
+    liste: httpx.Response, changement: httpx.Response, message: str
+) -> None:
+    with pytest.raises(ErreurPasserelle, match=message):
+        await client(
+            lambda r: liste if r.url.path == "/key/list" else changement
+        ).restreindre_cles()
+
+
+async def test_garde_de_sortie_chargee() -> None:
+    assert await client(lambda _: httpx.Response(200, text='["GardeSortie"]')).garde_active()
+    assert not await client(lambda _: httpx.Response(200, text="[]")).garde_active()
+    with pytest.raises(ErreurPasserelle):
+        await client(lambda _: httpx.Response(401)).garde_active()

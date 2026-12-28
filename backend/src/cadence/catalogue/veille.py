@@ -51,6 +51,7 @@ class ModeleSuivi:
     nom: str | None = None
     contexte_max: int | None = None
     appel_outils: bool = True
+    outils_inconnus: bool = False
     proposable: bool = True
     obsolete: bool = False
     retrait_le: date | None = None
@@ -76,6 +77,7 @@ class ModeleSuivi:
             "nom": self.nom,
             "contexte_max": self.contexte_max,
             "appel_outils": self.appel_outils,
+            "outils_inconnus": self.outils_inconnus or None,
             "proposable": self.proposable,
             "obsolete": self.obsolete or None,
             "retrait_le": self.retrait_le.isoformat() if self.retrait_le else None,
@@ -98,6 +100,7 @@ class ModeleSuivi:
             nom=v.get("nom"),
             contexte_max=v.get("contexte_max"),
             appel_outils=bool(v.get("appel_outils", True)),
+            outils_inconnus=bool(v.get("outils_inconnus")),
             proposable=bool(v.get("proposable", True)),
             obsolete=bool(v.get("obsolete", False)),
             retrait_le=date.fromisoformat(v["retrait_le"]) if v.get("retrait_le") else None,
@@ -190,6 +193,7 @@ def _suivi(lu: ModeleDecouvert, avant: ModeleSuivi | None, instant: datetime) ->
         nom=lu.nom,
         contexte_max=lu.contexte_max,
         appel_outils=lu.appel_outils,
+        outils_inconnus=lu.outils_inconnus,
         proposable=lu.proposable,
         obsolete=lu.deprecie,
         retrait_le=lu.retrait_le,

@@ -82,10 +82,22 @@ jobs:
       # qui exécute la suite complète.
       - run: uv run pytest tests/unitaires --no-cov -v
 
-  integration:
-    name: integration (PostgreSQL, Temporal, Docker, suite complète et couverture)
+  # La suite complète (hors `bout-en-bout`) en deux parts parallèles. Les deux filtres sont l'exact
+  # complément l'un de l'autre : un nouveau fichier d'essais tombe d'office dans une part. Le job
+  # `integration` le vérifie, essai par essai, et calcule la couverture sur l'ensemble.
+  # Déséquilibre : déplacer la lettre de coupure dans les DEUX filtres.
+  integration-part:
+    name: integration, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: pilotage
+            essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[a-b]*
+          - part: reste
+            essais: tests --ignore=tests/bout_en_bout --ignore-glob=*/integration/pilotage/test_[!a-b]* --ignore-glob=*/integration/pilotage/*/*
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,10 +133,84 @@ jobs:
       # ports liés à 127.0.0.1, attente des contrôles de santé.
       - run: make infra-up
       - run: make migrer
+      # Le seuil de couverture se juge sur les deux parts réunies, dans le job `integration`.
+      - name: Essais de la part
+        shell: bash  # avec `pipefail` : une collecte en échec se voit
+        env:
+          ESSAIS: ${{ matrix.essais }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -f  # les motifs de `--ignore-glob` vont tels quels à pytest
+          mkdir -p part
+          uv run pytest $ESSAIS --collect-only -q --no-cov | grep '::' > "part/essais-$PART.txt"
+          uv run pytest -v $ESSAIS --cov-fail-under=0 --junitxml="part/junit/$PART.xml"
+          mv .coverage "part/coverage.$PART"
+      - name: Garder les mesures de la part
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-${{ matrix.part }}
+          path: backend/part/
+          retention-days: 7
+      - name: Journaux des services (en cas d'échec)
+        if: failure()
+        run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
+      - run: make infra-down
+        if: always()
+
+  # Verdict de la suite : échoue si une part échoue, est annulée ou est sautée (`always()` : un job
+  # sauté passerait pour réussi).
+  integration:
+    name: integration (PostgreSQL, Temporal, Docker, suite complète et couverture)
+    needs: integration-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          working-directory: backend
+      - run: uv sync --frozen
+      - name: Réunir les mesures des deux parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'integration-*' --dir parts
+          mkdir junit
+          cp parts/*/junit/*.xml junit/
       # Rapport JUnit publié en artefact `junit` : la convention que lisent les contrôles
       # après passe (RG-08) dans les dépôts pilotés par Cadence.
       # Les scénarios de bout en bout (session 24) ont leur propre job, `bout-en-bout`.
-      - run: uv run pytest -v --ignore=tests/bout_en_bout --junitxml=junit/backend.xml
+      - name: Publier le rapport JUnit (artefact `junit`)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit
+          path: backend/junit/
+          retention-days: 90
+      - name: Les deux parts ont réussi
+        env:
+          RESULTAT: ${{ needs.integration-part.result }}
+        run: |
+          echo "Résultat des deux parts : $RESULTAT"
+          test "$RESULTAT" = success
+      - name: Chaque essai est dans une part, et une seule
+        shell: bash  # avec `pipefail` : une collecte en échec se voit
+        run: |
+          uv run pytest tests --ignore=tests/bout_en_bout --collect-only -q --no-cov \
+            | grep '::' | sort > attendus.txt
+          sort parts/*/essais-*.txt | diff attendus.txt -
+          echo "$(wc -l < attendus.txt) essais, aucun perdu ni en double."
+      - run: uv run coverage combine parts/integration-pilotage/coverage.pilotage parts/integration-reste/coverage.reste
+      # Suite complète : seuil de `pyproject.toml` (90 %).
+      - run: uv run coverage report
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
       - run: uv run coverage report --include='src/cadence/domaine/etats/*' --fail-under=95
       # Session 06 : couverture du pilotage (workflows et activités) d'au moins 90 % (spec § 3.13).
@@ -137,18 +223,6 @@ jobs:
       - run: uv run coverage report --include='src/cadence/adaptateurs/moteur_neutre.py' --fail-under=90
       # Session 20 : couverture des adaptateurs de CLI d'abonnement (Vibe, Claude Code) ≥ 90 %.
       - run: uv run coverage report --include='src/cadence/adaptateurs/conteneur.py,src/cadence/adaptateurs/cli_abonnement.py,src/cadence/adaptateurs/vibe.py,src/cadence/adaptateurs/claude_code.py' --fail-under=90
-      - name: Publier le rapport JUnit (artefact `junit`)
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit
-          path: backend/junit/
-          retention-days: 90
-      - name: Journaux des services (en cas d'échec)
-        if: failure()
-        run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
-      - run: make infra-down
-        if: always()
 
   bout-en-bout:
     # Session 24 : projet jouet de 5 sessions sur toute la pile réelle (API, workflows Temporal,

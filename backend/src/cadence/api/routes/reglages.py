@@ -17,6 +17,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.adaptateurs.verification_acces import ResultatVerification, Verification
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
@@ -47,11 +48,14 @@ from cadence.api.schemas import (
     SessionLue,
     VerificationLue,
 )
+from cadence.api.tarifs import grille_de_l_organisation
+from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
 from cadence.catalogue.usages import exclus
 from cadence.catalogue.veille import etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import EUR, blocage, premier_libere, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
+from cadence.persistance.fournisseurs import demander_reglage, fournisseur_de
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import AbonnementNotif, Acces, Agent, SecretRef, Session
 from cadence.pilotage.types import EntreeEssaiAcces, ReglagesModifies
@@ -62,7 +66,7 @@ ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
 CANAL_COURRIEL = "COURRIEL"
 
 
-def _coffre(ctx: Contexte) -> Coffre:
+def coffre_ou_503(ctx: Contexte) -> Coffre:
     if ctx.coffre_secrets is None:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -72,22 +76,28 @@ def _coffre(ctx: Contexte) -> Coffre:
     return ctx.coffre_secrets
 
 
-async def _acces_ou_404(
-    bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID, acces_id: uuid.UUID
+async def acces_ou_404(
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet_id: uuid.UUID,
+    acces_id: uuid.UUID,
+    *,
+    verrou: bool = False,
 ) -> Acces:
-    acces = await bd.scalar(
-        select(Acces).where(
-            Acces.organisation_id == ctx.organisation_id,
-            Acces.projet_id == projet_id,
-            Acces.id == acces_id,
-        )
+    requete = select(Acces).where(
+        Acces.organisation_id == ctx.organisation_id,
+        Acces.projet_id == projet_id,
+        Acces.id == acces_id,
     )
+    if verrou:
+        requete = requete.with_for_update().execution_options(populate_existing=True)
+    acces = await bd.scalar(requete)
     if acces is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Accès introuvable.")
     return acces
 
 
-async def _reference(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef:
+async def reference_de(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef:
     """Référence de la clé de l'accès, créée au premier enregistrement."""
     if acces.secret_ref_id is not None:
         ref = await bd.scalar(
@@ -113,7 +123,7 @@ async def _reference(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretRef
     return ref
 
 
-def _verifier_origine(type_acces: str, origine: str | None) -> None:
+def verifier_origine(type_acces: str, origine: str | None) -> None:
     """La clé d'un abonnement ne s'utilise que dans l'outil officiel de son éditeur (`spec`
     § 3.5). Aucun format documenté ne la distingue d'une clé d'API : le porteur déclare son
     origine, et une clé d'outil est refusée avant d'être enregistrée."""
@@ -136,7 +146,7 @@ def _verifier_origine(type_acces: str, origine: str | None) -> None:
 async def creer_acces(
     projet_id: uuid.UUID, corps: AccesCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> AccesEnregistre:
-    coffre = _coffre(ctx)
+    coffre = coffre_ou_503(ctx)
     projet = await projet_ou_404(bd, ctx, projet_id)
     if corps.type_acces == "abonnement" and corps.plafond_mensuel_eur is not None:
         raise HTTPException(
@@ -147,7 +157,16 @@ async def creer_acces(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Une clé d'API se règle en euros, pas en quotas.",
         )
-    _verifier_origine(corps.type_acces, corps.origine_cle)
+    verifier_origine(corps.type_acces, corps.origine_cle)
+    if (
+        corps.type_acces == "cle_api"
+        and await fournisseur_de(bd, ctx.organisation_id, corps.fournisseur) is None
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Cadence ne connaît pas le fournisseur « {corps.fournisseur} » : choisissez-le dans "
+            "la liste.",
+        )
     acces = Acces(
         organisation_id=ctx.organisation_id,
         projet_id=projet_id,
@@ -167,7 +186,7 @@ async def creer_acces(
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"Un accès « {corps.nom} » existe déjà."
         ) from None
-    ref = await _reference(bd, ctx, acces)
+    ref = await reference_de(bd, ctx, acces)
     await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
     await consigner(
         bd,
@@ -208,15 +227,25 @@ async def enregistrer_cle(
     ctx: CtxDep,
     admin: AdminDep,
 ) -> AccesLu:
-    coffre = _coffre(ctx)
+    coffre = coffre_ou_503(ctx)
     await projet_ou_404(bd, ctx, projet_id)
-    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
-    _verifier_origine(acces.type_acces, corps.origine_cle)
-    ref = await _reference(bd, ctx, acces)
-    await coffre.ranger(bd, ctx.organisation_id, ref.id, corps.valeur.get_secret_value())
-    acces.verification = None
-    acces.verification_detail = None
-    acces.verifie_le = None
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id)
+    if acces.type_acces != "cle_api" or acces.fournisseur in ADAPTATEURS_ABONNEMENT:
+        verifier_origine(acces.type_acces, corps.origine_cle)
+    valeur = corps.valeur.get_secret_value()
+    verification = await _essai_avant_service(bd, ctx, acces, valeur)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
+    ref = await reference_de(bd, ctx, acces)
+    await coffre.ranger(bd, ctx.organisation_id, ref.id, valeur)
+    del valeur
+    acces.verification = verification.resultat.value if verification is not None else None
+    acces.verification_detail = verification.message if verification is not None else None
+    acces.verifie_le = datetime.now(UTC) if verification is not None else None
+    if verification is not None:
+        # Un accès réglé par fichier garde l'ancien réglage jusqu'à ce que le nouveau serve.
+        acces.service_revision = (acces.service_revision or 0) + 1
+        acces.service_erreur = None
+        acces.retrait_le = None
     await bd.flush()
     await consigner(
         bd,
@@ -227,7 +256,39 @@ async def enregistrer_cle(
         {"acces": acces.nom, "origine_cle": corps.origine_cle},
         cible=str(acces.id),
     )
+    if verification is not None:
+        await bd.commit()
+        await prevenir(ctx.pilote.synchroniser_passerelle())
     return await acces_lu(bd, ctx, acces)
+
+
+async def _essai_avant_service(
+    bd: AsyncSession, ctx: Contexte, acces: Acces, valeur: str
+) -> Verification | None:
+    """Test d'une clé que Cadence va mettre elle-même en service ; `None` : elle ne le peut pas,
+    et l'accès reste réglé sur le serveur.
+
+    Pour un accès déjà réglé par Cadence, une clé refusée ne remplace jamais celle qui sert. Un
+    accès réglé par fichier n'est pris en charge que si rien n'y manque : passerelle, fournisseur
+    connu, tarif de chaque modèle et clé acceptée."""
+    if acces.type_acces != "cle_api" or ctx.passerelle is None:
+        return None
+    f = await fournisseur_de(bd, ctx.organisation_id, acces.fournisseur)
+    gere = acces.service_revision is not None
+    if f is None:
+        return None
+    if not gere:
+        grille = await grille_de_l_organisation(bd, ctx)
+        if not acces.modeles or not all(grille.facturable(f.identifiant, m) for m in acces.modeles):
+            return None
+    verification = await ctx.verificateur.verifier(f, "cle_api", valeur)
+    if verification.resultat is ResultatVerification.VALIDE:
+        return verification
+    if not gere:
+        return None
+    raise HTTPException(
+        status.HTTP_409_CONFLICT, f"La clé actuelle reste en place. {verification.message}"
+    )
 
 
 @routeur.post(
@@ -237,9 +298,9 @@ async def enregistrer_cle(
 async def tester_cle(
     projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> VerificationLue:
-    coffre = _coffre(ctx)
+    coffre = coffre_ou_503(ctx)
     await projet_ou_404(bd, ctx, projet_id)
-    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id)
     valeur = None
     if acces.secret_ref_id is not None:
         try:
@@ -250,7 +311,14 @@ async def tester_cle(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Aucune clé enregistrée pour cet accès : ajoutez-la."
         )
-    verification = await ctx.verificateur.verifier(acces.fournisseur, acces.type_acces, valeur)
+    f = (
+        await fournisseur_de(bd, ctx.organisation_id, acces.fournisseur)
+        if acces.type_acces == "cle_api"
+        else None
+    )
+    verification = await ctx.verificateur.verifier(
+        f if f is not None and f.libre else acces.fournisseur, acces.type_acces, valeur
+    )
     del valeur
     maintenant = datetime.now(UTC)
     acces.verification = verification.resultat.value
@@ -277,7 +345,7 @@ async def _abonnement_ou_409(
     bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID, acces_id: uuid.UUID
 ) -> Acces:
     await projet_ou_404(bd, ctx, projet_id)
-    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id)
     if acces.type_acces != "abonnement":
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Une clé d'API se teste sans appel de modèle, par sa clé."
@@ -425,10 +493,12 @@ async def lire_essai(
 async def revoquer_cle(
     projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> AccesLu:
-    """La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».
+    """La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé
+    réglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes
+    en cours ont fini avec elle.
     Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle)."""
     await projet_ou_404(bd, ctx, projet_id)
-    acces = await _acces_ou_404(bd, ctx, projet_id, acces_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
     if acces.secret_ref_id is None or not await Coffre.detruire(
         bd, ctx.organisation_id, acces.secret_ref_id
     ):
@@ -436,10 +506,17 @@ async def revoquer_cle(
     acces.verification = None
     acces.verification_detail = None
     acces.verifie_le = None
+    gere = acces.service_revision is not None
+    if gere:
+        demander_reglage(acces)
+        acces.retrait_le = datetime.now(UTC)
     await bd.flush()
     await consigner(
         bd, ctx, admin, "acces.cle_revoquee", projet_id, {"acces": acces.nom}, cible=str(acces.id)
     )
+    if gere:
+        await bd.commit()
+        await prevenir(ctx.pilote.synchroniser_passerelle())
     return await acces_lu(bd, ctx, acces)
 
 

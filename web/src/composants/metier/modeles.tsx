@@ -350,7 +350,7 @@ function messageDAjout(
       ? `${modeles[0] ?? ""} ajouté à « ${acces} », au niveau 1.`
       : `${modeles.length} modèles ajoutés à « ${acces} », au niveau 1.`;
   return type === "CLE_API" && passerelle
-    ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${modeles.length === 1 ? "le" : "les"} choisira une fois la passerelle mise à jour sur le serveur.`
+    ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${modeles.length === 1 ? "le" : "les"} choisira une fois sa clé enregistrée de nouveau, ou la passerelle mise à jour sur le serveur.`
     : quoi;
 }
 
@@ -394,17 +394,15 @@ function Consequences({
         <li className="flex items-start gap-2 rounded-lg bg-etat-alerte-fond p-2.5 text-etat-alerte-texte">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>
-            Cadence n'a pas de tarif pour ce modèle : il ne sera pas choisi tant que son prix ne
-            figure pas dans la grille tarifaire du serveur, car sa dépense ne serait pas comptée.
-            {lus.passerelle
-              ? " Ajoutez ce prix d'abord, puis mettez à jour la passerelle des clés d'API."
-              : ""}
+            Cadence n'a pas de tarif pour ce modèle : il ne sera pas choisi tant que son prix
+            manque, car sa dépense ne serait pas comptée. Une fois ajouté, confirmez-le dans « Gérer
+            », « Voir et confirmer les tarifs ».{lus.passerelle ? ` ${DERNIERE_ETAPE}` : ""}
           </span>
         </li>
       ) : type === "CLE_API" && lus.passerelle ? (
         <Point icone={TriangleAlert}>
-          Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API. D'ici là,
-          Cadence ne choisit pas ce modèle ; vos autres modèles continuent.
+          {DERNIERE_ETAPE} D'ici là, Cadence ne choisit pas ce modèle ; vos autres modèles
+          continuent.
         </Point>
       ) : null}
     </ul>
@@ -517,13 +515,21 @@ function basculer(ensemble: ReadonlySet<string>, nom: string): Set<string> {
   return suite;
 }
 
-function EtatModele({ m }: { m: ModelePropose }) {
+/** Accès réglé par fichier : enregistrer sa clé suffit, Cadence prend le relais (session 34). */
+const DERNIERE_ETAPE =
+  "Dernière étape : enregistrez de nouveau la clé de cet accès, Cadence le mettra en service elle-même. À défaut, mettez à jour la passerelle sur le serveur.";
+
+function EtatModele({ m, gere }: { m: ModelePropose; gere: boolean }) {
   const mentions = [
     m.exclu && m.declare ? "exclu par vous" : null,
     m.servi === false && !m.retire
       ? m.tarif_connu === false
-        ? "en attente de la passerelle : ajoutez d'abord son prix à la grille tarifaire"
-        : "en attente de la passerelle, à mettre à jour sur le serveur"
+        ? gere
+          ? "sans prix, donc pas utilisé : confirmez ses tarifs"
+          : "en attente de la passerelle : ajoutez d'abord son prix à la grille tarifaire"
+        : gere
+          ? "bientôt en service"
+          : "en attente de la passerelle, à mettre à jour sur le serveur"
       : null,
     m.retire ? "retiré par son fournisseur" : null,
     !m.retire && m.retrait_le ? `retrait le ${formaterJourComplet(m.retrait_le)}` : null,
@@ -559,6 +565,7 @@ export function DialogueModeles({
   const [recherche, setRecherche] = useState("");
 
   const abonnement = acces.type === "ABONNEMENT";
+  const gere = acces.service !== null && acces.service.etat !== "SERVEUR";
   const declares = lus?.modeles.filter((m) => m.declare) ?? [];
   const disponibles = chercherModeles(lus?.modeles.filter((m) => !m.declare) ?? [], recherche);
   const montres = disponibles.slice(0, PROPOSES_MAX);
@@ -623,7 +630,7 @@ export function DialogueModeles({
                         >
                           {m.modele}
                         </span>
-                        <EtatModele m={m} />
+                        <EtatModele m={m} gere={gere} />
                       </div>
                       <Button
                         type="button"
@@ -690,7 +697,7 @@ export function DialogueModeles({
                               {m.tarif_connu === false ? " · tarif absent de Cadence" : ""}
                             </span>
                           )}
-                          <EtatModele m={m} />
+                          <EtatModele m={m} gere={gere} />
                           {refus ? (
                             <span className="block text-xs text-muted-foreground">{refus}</span>
                           ) : null}
@@ -788,11 +795,9 @@ function ConsequencesDePlusieurs({
   return (
     <p className="rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte">
       {sansTarif.length > 0
-        ? `Sans tarif dans Cadence, donc pas choisis pour l'instant : ${sansTarif.join(", ")}. Ajoutez d'abord leur prix à la grille tarifaire du serveur. `
+        ? `Sans tarif dans Cadence, donc pas choisis pour l'instant : ${sansTarif.join(", ")}. Confirmez leurs prix dans « Gérer », « Voir et confirmer les tarifs ». `
         : ""}
-      {lus.passerelle
-        ? "Dernière étape, sur le serveur : mettre à jour la passerelle des clés d'API. D'ici là, Cadence ne choisit pas ces modèles."
-        : ""}
+      {lus.passerelle ? `${DERNIERE_ETAPE} D'ici là, Cadence ne choisit pas ces modèles.` : ""}
     </p>
   );
 }

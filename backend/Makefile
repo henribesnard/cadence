@@ -7,6 +7,10 @@
 # .env à la racine du dépôt l'emporte, puis celle de l'environnement du shell.
 
 COMPOSE := docker compose -f ../infra/docker-compose.dev.yml
+# Fichiers montés dans la passerelle. Compose ne voit pas que leur contenu a changé : leur empreinte
+# entre dans la définition du conteneur, qui est alors recréé.
+EXTENSIONS_PASSERELLE := ../infra/passerelle/cadence.yaml ../infra/passerelle/garde_sortie.py \
+	src/cadence/passerelle/sortie_sure.py
 
 -include ../.env
 
@@ -53,7 +57,8 @@ infra-down:
 ## passerelle-up : démarre la passerelle LiteLLM (profil « passerelle », session 17) ;
 ## exige CADENCE_PASSERELLE_CLE_MAITRE (voir .env.example)
 passerelle-up:
-	$(COMPOSE) --profile passerelle up --detach --wait passerelle-llm
+	@CADENCE_PASSERELLE_EMPREINTE="$$(cat $(EXTENSIONS_PASSERELLE) | sha256sum | cut -d ' ' -f 1)" \
+		$(COMPOSE) --profile passerelle up --detach --wait passerelle-llm
 
 ## passerelle-down : arrête et retire la passerelle (sa base `litellm` est conservée)
 passerelle-down:

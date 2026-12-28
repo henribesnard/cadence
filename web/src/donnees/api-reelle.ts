@@ -87,7 +87,13 @@ import type {
   ReglagesBudget,
   ReglagesLimites,
   OrigineCle,
+  ChoixFournisseur,
+  FournisseurCle,
+  PreparationCle,
   SaisieAcces,
+  SaisieCleApi,
+  TarifSaisi,
+  TarifsDeLAcces,
   SaisieProjet,
   Session,
   SpecificationDeclaree,
@@ -469,6 +475,64 @@ async function ajouterAcces(projetId: string, saisie: SaisieAcces): Promise<Acce
   );
 }
 
+async function lireFournisseurs(): Promise<FournisseurCle[]> {
+  return lire(client.GET("/fournisseurs"));
+}
+
+/** Teste la clé et lit ses modèles ; rien n'est enregistré. */
+async function preparerCle(
+  projetId: string,
+  choix: ChoixFournisseur,
+  valeur: string,
+): Promise<PreparationCle> {
+  return lire(
+    client.POST("/projets/{projet_id}/acces-cle/preparation", {
+      params: { path: { projet_id: projetId } },
+      body: { ...choix, valeur },
+    }),
+  );
+}
+
+async function ajouterCle(projetId: string, saisie: SaisieCleApi): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.POST("/projets/{projet_id}/acces-cle", {
+        params: { path: { projet_id: projetId } },
+        body: {
+          ...saisie.choix,
+          nom: saisie.nom,
+          modeles: saisie.modeles,
+          tarifs: saisie.tarifs,
+          plafond_mensuel_eur: saisie.plafond_mensuel_eur?.toFixed(2) ?? null,
+          origine_cle: saisie.origine_cle,
+          valeur: saisie.valeur,
+        },
+      }),
+    ),
+  );
+}
+
+async function lireTarifs(projetId: string, accesId: string): Promise<TarifsDeLAcces> {
+  return lire(
+    client.GET("/projets/{projet_id}/acces/{acces_id}/tarifs", cheminAcces(projetId, accesId)),
+  );
+}
+
+async function confirmerTarifs(
+  projetId: string,
+  accesId: string,
+  tarifs: TarifSaisi[],
+): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.PUT("/projets/{projet_id}/acces/{acces_id}/tarifs", {
+        ...cheminAcces(projetId, accesId),
+        body: { tarifs },
+      }),
+    ),
+  );
+}
+
 function cheminAcces(projetId: string, accesId: string) {
   return { params: { path: { projet_id: projetId, acces_id: accesId } } };
 }
@@ -746,6 +810,11 @@ export const apiReelle: SourceDonnees = {
   lireReglages,
   enregistrerBudget,
   ajouterAcces,
+  lireFournisseurs,
+  preparerCle,
+  ajouterCle,
+  lireTarifs,
+  confirmerTarifs,
   remplacerCle,
   testerCle,
   revoquerCle,

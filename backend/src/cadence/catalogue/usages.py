@@ -1,12 +1,13 @@
 """Qui se sert d'un modèle : accès déclarés des projets non archivés (session 32)."""
 
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.persistance.fournisseurs import nom_servi
 from cadence.persistance.modeles import Acces, Agent, Projet
 
 
@@ -22,6 +23,8 @@ class Usage:
     type_acces: str
     modeles: tuple[str, ...]
     secret_ref_id: uuid.UUID | None = None
+    noms: Mapping[str, str | None] = field(default_factory=dict)
+    """Nom de chaque modèle dans la passerelle ; `None` : clé retirée."""
 
 
 async def usages(
@@ -49,6 +52,7 @@ async def usages(
             a.type_acces,
             tuple(a.modeles),
             a.secret_ref_id,
+            {m: nom_servi(a, m) for m in a.modeles},
         )
         for a, projet in await bd.execute(requete)
     ]

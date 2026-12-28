@@ -24,7 +24,13 @@ import type {
   Reglages,
   ReglagesBudget,
   OrigineCle,
+  ChoixFournisseur,
+  FournisseurCle,
+  PreparationCle,
   SaisieAcces,
+  SaisieCleApi,
+  TarifSaisi,
+  TarifsDeLAcces,
   SaisieProjet,
   SpecificationDeclaree,
   AccesModeles,
@@ -133,6 +139,21 @@ export interface SourceDonnees {
   /** Budgets, seuils, parallélisme et heure du récapitulatif ; refus expliqué en français. */
   enregistrerBudget: (projetId: string, budget: ReglagesBudget) => Promise<BudgetEnregistre>;
   ajouterAcces: (projetId: string, saisie: SaisieAcces) => Promise<AccesModeles>;
+  /** Clés d'API ajoutées depuis l'interface (session 34). */
+  lireFournisseurs: () => Promise<FournisseurCle[]>;
+  /** Teste la clé et lit ses modèles, sans rien enregistrer. */
+  preparerCle: (
+    projetId: string,
+    choix: ChoixFournisseur,
+    valeur: string,
+  ) => Promise<PreparationCle>;
+  ajouterCle: (projetId: string, saisie: SaisieCleApi) => Promise<AccesModeles>;
+  lireTarifs: (projetId: string, accesId: string) => Promise<TarifsDeLAcces>;
+  confirmerTarifs: (
+    projetId: string,
+    accesId: string,
+    tarifs: TarifSaisi[],
+  ) => Promise<AccesModeles>;
   remplacerCle: (
     projetId: string,
     accesId: string,

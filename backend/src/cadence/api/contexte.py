@@ -13,7 +13,7 @@ l'heure d'expiration. Une requête n'est acceptée que si :
 
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -21,6 +21,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cadence.adaptateurs.taux_change import Taux, lire_taux
 from cadence.adaptateurs.verification_acces import VerificateurAcces, VerificateurHttp
 from cadence.api.identite import Coffre2FA, FournisseurIdentite
 from cadence.api.pilote import Pilote
@@ -49,6 +50,8 @@ class Contexte:
     """Coffre des clés et jetons saisis (`CADENCE_COFFRE_CLE`) ; absent : saisie refusée."""
     verificateur: VerificateurAcces = field(default_factory=VerificateurHttp)
     """Test de validité des accès (adaptateur, seul à connaître les fournisseurs)."""
+    taux: Callable[[], Awaitable[tuple[Taux, ...]]] = lire_taux
+    """Taux de change proposés pour les tarifs publiés dans une autre devise (session 34)."""
     passerelle: Passerelle | None = None
     """Passerelle LLM (clés virtuelles) de l'assistant ; absente : pas de texte libre."""
     inference: Inference | None = None

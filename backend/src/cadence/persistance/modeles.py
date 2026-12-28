@@ -14,7 +14,7 @@ Règles communes (`docs/ARCHITECTURE.md`, Règles transverses) :
 """
 
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -634,10 +634,12 @@ class Acces(Base):
     """Accès aux modèles d'un projet et ses plafonds (§ 3.5, 3.9, 4.4 ; session 08).
 
     `cle_api` : plafond mensuel et limites en euros ; `abonnement` : quotas (quantité ou
-    pourcentage du forfait, par fenêtre et par modèle ; session 30). Aucune clé ici, ni
-    valeur ni référence : la clé d'API reste dans la passerelle LLM ; le lien vers sa
-    référence (`secret_ref`) est porté par `agent.cle_api_ref`, et un accès retrouve
-    ses agents par `modeles`.
+    pourcentage du forfait, par fenêtre et par modèle ; session 30). Aucune clé ici :
+    seulement sa référence au coffre (`secret_ref_id`). Un accès retrouve ses agents par
+    `modeles`.
+
+    `service_*` (session 34, ADR 0030) : clé d'API que Cadence règle elle-même dans la
+    passerelle. `service_revision` nul : accès réglé par fichier sur le serveur, comme avant.
     """
 
     __tablename__ = "acces"
@@ -687,6 +689,81 @@ class Acces(Base):
     verification_detail: Mapped[str | None] = mapped_column(
         Text, comment="Message du dernier test, sans la valeur testée."
     )
+    service_revision: Mapped[int | None] = mapped_column(
+        comment="Réglage voulu dans la passerelle, augmenté à chaque changement de clé, de "
+        "modèles ou de tarif ; nul : accès réglé par fichier (session 34)."
+    )
+    service_faite: Mapped[int | None] = mapped_column(
+        comment="Dernier réglage constaté dans la passerelle ; nul : jamais servi par Cadence."
+    )
+    service_erreur: Mapped[str | None] = mapped_column(
+        Text, comment="Pourquoi le réglage n'a pas abouti ; jamais de clé."
+    )
+    retrait_le: Mapped[datetime | None] = mapped_column(
+        comment="Clé retirée par le porteur : plus aucun choix ; la passerelle l'oublie quand "
+        "les passes en cours ont fini (session 34)."
+    )
+
+
+class ServiceCompatible(Base):
+    """Service compatible OpenAI ajouté par son adresse (session 34, ADR 0030).
+
+    L'adresse ne change jamais : une autre adresse est un autre service, avec sa propre clé."""
+
+    __tablename__ = "service_compatible"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "identifiant"),
+        CheckConstraint("adresse LIKE 'https://%'", name="adresse_https"),
+        CheckConstraint("identifiant LIKE 'service-%'", name="identifiant"),
+    )
+
+    identifiant: Mapped[str] = mapped_column(
+        String(50), comment="Valeur de `acces.fournisseur` : `service-<nom>`."
+    )
+    nom: Mapped[str] = mapped_column(String(60))
+    adresse: Mapped[str] = mapped_column(String(500))
+
+
+class TarifModele(Base):
+    """Tarif d'un modèle confirmé par le porteur (session 34) : prix publié, devise, taux et
+    date, et les euros qui en résultent. Prix par million de jetons."""
+
+    __tablename__ = "tarif_modele"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "fournisseur", "modele"),
+        CheckConstraint(
+            "entree >= 0 AND sortie >= 0 AND entree_eur >= 0 AND sortie_eur >= 0", name="positifs"
+        ),
+        CheckConstraint("taux > 0", name="taux"),
+        CheckConstraint("devise <> 'EUR' OR taux = 1", name="taux_euro"),
+        CheckConstraint(
+            "num_nulls(seuil_long, entree_long, sortie_long, entree_long_eur, sortie_long_eur) "
+            "IN (0, 5)",
+            name="tarif_long",
+        ),
+    )
+
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    modele: Mapped[str] = mapped_column(String(200))
+    entree: Mapped[Decimal] = mapped_column(Numeric(16, 6), comment="Prix publié, en devise.")
+    sortie: Mapped[Decimal] = mapped_column(Numeric(16, 6))
+    devise: Mapped[str] = mapped_column(String(3))
+    taux: Mapped[Decimal] = mapped_column(Numeric(16, 6), comment="Unités de devise pour 1 euro.")
+    taux_le: Mapped[date | None] = mapped_column(comment="Date du taux ; nulle en euros.")
+    entree_eur: Mapped[Decimal] = mapped_column(Numeric(16, 6))
+    sortie_eur: Mapped[Decimal] = mapped_column(Numeric(16, 6))
+    seuil_long: Mapped[int | None] = mapped_column(
+        comment="Au-delà de ce nombre de jetons lus, tout l'appel est au tarif long."
+    )
+    entree_long: Mapped[Decimal | None] = mapped_column(Numeric(16, 6))
+    sortie_long: Mapped[Decimal | None] = mapped_column(Numeric(16, 6))
+    entree_long_eur: Mapped[Decimal | None] = mapped_column(Numeric(16, 6))
+    sortie_long_eur: Mapped[Decimal | None] = mapped_column(Numeric(16, 6))
+    source: Mapped[str | None] = mapped_column(
+        String(500), comment="Page de tarifs du fournisseur ; nulle : saisi par le porteur."
+    )
+    confirme_le: Mapped[datetime]
+    confirme_par: Mapped[str] = mapped_column(String(200))
 
 
 class Cout(Base):

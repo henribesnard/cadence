@@ -10,6 +10,9 @@ import {
   Boxes,
   Gauge,
   Hourglass,
+  LoaderCircle,
+  Plug,
+  Tag,
   Ellipsis,
   KeyRound,
   Plus,
@@ -19,8 +22,11 @@ import {
 } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
+import { DialogueAjout } from "@/composants/metier/ajout-acces";
+import { ChampCle, ChampOrigine, LigneRetour, type Retour } from "@/composants/metier/champs-cle";
 import { DialogueLimites } from "@/composants/metier/limites";
 import { DialogueModeles } from "@/composants/metier/modeles";
+import { DialogueTarifs } from "@/composants/metier/tarifs";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -48,31 +54,52 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/composants/ui/dropdown-menu";
-import { Input } from "@/composants/ui/input";
-import { Label } from "@/composants/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useActionReglages, useEssaiAcces } from "@/donnees/requetes";
-import type {
-  AccesModeles,
-  OrigineCle,
-  ResultatVerification,
-  SaisieAcces,
-  TypeAcces,
-} from "@/donnees/types";
+import { useActionReglages, useEssaiAcces, useFournisseurs } from "@/donnees/requetes";
+import type { AccesModeles, OrigineCle, ResultatVerification, ServiceAcces } from "@/donnees/types";
 import { useProjetCourant } from "@/lib/projet-courant";
 import { resumerLimites } from "@/lib/acces";
-import {
-  LIBELLES_VERIFICATION,
-  erreurOrigine,
-  erreursAcces,
-  lireModeles,
-  lireMontant,
-} from "@/lib/reglages";
+import { LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
-const FOURNISSEURS = ["mistral", "openrouter", "anthropic"];
+/** Où en est une clé d'API que Cadence met elle-même en service (session 34). */
+function EtatServiceAcces({ service }: { service: ServiceAcces }) {
+  const base = "inline-flex items-center gap-1 text-xs font-medium";
+  if (service.etat === "EN_COURS") {
+    return (
+      <span className={cn(base, "text-etat-info-texte")}>
+        <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+        Mise en service…
+      </span>
+    );
+  }
+  if (service.etat === "PRET") {
+    return (
+      <span className={cn(base, "text-etat-succes-texte")}>
+        <Plug aria-hidden="true" className="size-3.5" />
+        En service
+      </span>
+    );
+  }
+  if (service.etat === "ERREUR" || service.etat === "INCONNU") {
+    return (
+      <span className={cn(base, "text-etat-critique-texte")}>
+        <CircleAlert aria-hidden="true" className="size-3.5" />
+        {service.etat === "INCONNU" ? "Fournisseur inconnu" : "Pas en service"}
+      </span>
+    );
+  }
+  return null;
+}
+
+/** Ce que le porteur peut faire d'un accès qui ne sert pas ; `null` : rien à dire. */
+function messageService(service: ServiceAcces): string | null {
+  if (service.etat === "INCONNU") {
+    return "Cadence ne connaît pas ce fournisseur : cet accès n'est pas utilisé, vos autres accès continuent. Ajoutez un nouvel accès en le choisissant dans la liste.";
+  }
+  return service.etat === "ERREUR" ? (service.message ?? null) : null;
+}
 
 const ICONES_VERIFICATION: Record<ResultatVerification, ReactNode> = {
   VALIDE: <CircleCheck aria-hidden="true" className="size-3.5" />,
@@ -129,358 +156,6 @@ export function EtatCle({ acces }: { acces: AccesModeles }) {
   );
 }
 
-/** Champ masqué d'une clé : jamais prérempli, jamais relu, pas d'autocomplétion. */
-function ChampCle({
-  id,
-  valeur,
-  onChange,
-  erreur,
-}: {
-  id: string;
-  valeur: string;
-  onChange: (v: string) => void;
-  erreur?: string | undefined;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>Clé ou jeton</Label>
-      <Input
-        id={id}
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        value={valeur}
-        onChange={(e) => {
-          onChange(e.target.value);
-        }}
-        aria-invalid={erreur ? true : undefined}
-        aria-describedby={`${id}-aide`}
-        className="bg-card font-mono"
-      />
-      <p
-        id={`${id}-aide`}
-        className={cn("text-xs", erreur ? "text-etat-critique-texte" : "text-muted-foreground")}
-      >
-        {erreur ??
-          "Transmise une seule fois, chiffrée par le serveur, puis jamais réaffichée, même à vous."}
-      </p>
-    </div>
-  );
-}
-
-interface Retour {
-  ton: "succes" | "erreur";
-  texte: string;
-}
-
-function LigneRetour({ retour }: { retour: Retour | null }) {
-  return (
-    <p
-      role={retour?.ton === "erreur" ? "alert" : "status"}
-      className={cn(
-        "text-sm",
-        retour?.ton === "erreur" ? "text-etat-critique-texte" : "text-etat-succes-texte",
-        !retour && "sr-only",
-      )}
-    >
-      {retour?.texte}
-    </p>
-  );
-}
-
-/** Origine d'une clé d'API, déclarée par le porteur : une clé d'abonnement est refusée. */
-function ChampOrigine({
-  valeur,
-  onChange,
-  erreur,
-}: {
-  valeur: OrigineCle | null;
-  onChange: (o: OrigineCle) => void;
-  erreur: string | null | undefined;
-}) {
-  const id = useId();
-  return (
-    <fieldset className="space-y-2" aria-describedby={`${id}-aide`}>
-      <legend className="text-sm font-medium">Origine de la clé</legend>
-      <RadioGroup
-        value={valeur ?? ""}
-        onValueChange={(v) => {
-          onChange(v as OrigineCle);
-        }}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-      >
-        {(
-          [
-            ["CONSOLE", "Console d'API (ex. Mistral Studio)"],
-            ["OUTIL", "Outil d'abonnement (Vibe, Claude Code)"],
-          ] as const
-        ).map(([v, libelle]) => (
-          <Label
-            key={v}
-            className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
-          >
-            <RadioGroupItem value={v} />
-            {libelle}
-          </Label>
-        ))}
-      </RadioGroup>
-      <p
-        id={`${id}-aide`}
-        className={cn("text-xs", erreur ? "text-etat-critique-texte" : "text-muted-foreground")}
-      >
-        {erreur ??
-          "Une clé d'abonnement ne sert que dans son outil officiel : elle est refusée ici."}
-      </p>
-    </fieldset>
-  );
-}
-
-const SAISIE_VIDE: SaisieAcces = {
-  nom: "",
-  fournisseur: "mistral",
-  type: "CLE_API",
-  modeles: [],
-  plafond_mensuel_eur: null,
-  origine_cle: null,
-  valeur: "",
-};
-
-/** Ajout d'un accès : déclaration, clé, puis test de validité automatique. */
-function DialogueAjout({
-  ouvert,
-  onOuvert,
-  onRetour,
-}: {
-  ouvert: boolean;
-  onOuvert: (o: boolean) => void;
-  onRetour: (r: Retour) => void;
-}) {
-  const id = useId();
-  const [saisie, setSaisie] = useState<SaisieAcces>(SAISIE_VIDE);
-  const [modeles, setModeles] = useState("");
-  const [plafond, setPlafond] = useState("");
-  const [tente, setTente] = useState(false);
-  const [refus, setRefus] = useState<string | null>(null);
-  const ajout = useActionReglages((projetId, s: SaisieAcces) => api.ajouterAcces(projetId, s));
-  const test = useActionReglages((projetId, accesId: string) => api.testerCle(projetId, accesId));
-
-  const complete: SaisieAcces = {
-    ...saisie,
-    modeles: lireModeles(modeles),
-    plafond_mensuel_eur: saisie.type === "CLE_API" ? lireMontant(plafond) : null,
-  };
-  const erreurs = tente ? erreursAcces(complete) : {};
-
-  const fermer = (o: boolean) => {
-    if (!o) {
-      // La clé ne reste jamais dans la page une fois le dialogue fermé.
-      setSaisie(SAISIE_VIDE);
-      setModeles("");
-      setPlafond("");
-      setTente(false);
-      setRefus(null);
-    }
-    onOuvert(o);
-  };
-
-  const envoyer = async (e: SubmitEvent) => {
-    e.preventDefault();
-    // Dialogue en portail : sans cela, React remonte l'envoi au formulaire de l'écran.
-    e.stopPropagation();
-    setTente(true);
-    setRefus(null);
-    if (Object.keys(erreursAcces(complete)).length > 0) return;
-    let cree: AccesModeles;
-    try {
-      cree = await ajout.mutateAsync(complete);
-    } catch (erreur) {
-      setRefus(messageDErreur(erreur));
-      return;
-    }
-    fermer(false);
-    try {
-      const verification = await test.mutateAsync(cree.id);
-      onRetour({
-        ton: verification.resultat === "INVALIDE" ? "erreur" : "succes",
-        texte: `Accès « ${cree.nom} » ajouté. ${verification.message}`,
-      });
-    } catch (erreur) {
-      onRetour({
-        ton: "erreur",
-        texte: `Accès « ${cree.nom} » ajouté ; test impossible : ${messageDErreur(erreur)}`,
-      });
-    }
-  };
-
-  return (
-    <Dialog open={ouvert} onOpenChange={fermer}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <form onSubmit={(e) => void envoyer(e)} className="space-y-4" noValidate>
-          <DialogHeader>
-            <DialogTitle>Ajouter un accès</DialogTitle>
-            <DialogDescription>
-              Une clé d'API (facturée à l'usage, plafond en euros) ou le jeton d'un abonnement
-              (Claude Code, Vibe : limité en quotas). Elle est testée dès l'enregistrement.
-            </DialogDescription>
-          </DialogHeader>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Type d'accès</legend>
-            <RadioGroup
-              value={saisie.type}
-              onValueChange={(v) => {
-                setSaisie({ ...saisie, type: v as TypeAcces });
-              }}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-            >
-              {(
-                [
-                  ["CLE_API", "Clé d'API"],
-                  ["ABONNEMENT", "Abonnement"],
-                ] as const
-              ).map(([valeur, libelle]) => (
-                <Label
-                  key={valeur}
-                  className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
-                >
-                  <RadioGroupItem value={valeur} />
-                  {libelle}
-                </Label>
-              ))}
-            </RadioGroup>
-          </fieldset>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor={`${id}-nom`}>Nom de l'accès</Label>
-              <Input
-                id={`${id}-nom`}
-                value={saisie.nom}
-                onChange={(e) => {
-                  setSaisie({ ...saisie, nom: e.target.value.toLowerCase() });
-                }}
-                placeholder="mistral-studio"
-                aria-invalid={erreurs.nom ? true : undefined}
-                aria-describedby={erreurs.nom ? `${id}-nom-erreur` : undefined}
-                className="bg-card font-mono"
-              />
-              {erreurs.nom ? (
-                <p id={`${id}-nom-erreur`} className="text-xs text-etat-critique-texte">
-                  {erreurs.nom}
-                </p>
-              ) : null}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${id}-fournisseur`}>Fournisseur</Label>
-              <Input
-                id={`${id}-fournisseur`}
-                list={`${id}-fournisseurs`}
-                value={saisie.fournisseur}
-                onChange={(e) => {
-                  setSaisie({ ...saisie, fournisseur: e.target.value.toLowerCase() });
-                }}
-                aria-invalid={erreurs.fournisseur ? true : undefined}
-                aria-describedby={erreurs.fournisseur ? `${id}-fournisseur-erreur` : undefined}
-                className="bg-card font-mono"
-              />
-              <datalist id={`${id}-fournisseurs`}>
-                {FOURNISSEURS.map((f) => (
-                  <option key={f} value={f} />
-                ))}
-              </datalist>
-              {erreurs.fournisseur ? (
-                <p id={`${id}-fournisseur-erreur`} className="text-xs text-etat-critique-texte">
-                  {erreurs.fournisseur}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${id}-modeles`}>Modèles servis par cet accès</Label>
-            <Input
-              id={`${id}-modeles`}
-              value={modeles}
-              onChange={(e) => {
-                setModeles(e.target.value);
-              }}
-              placeholder="devstral-medium, mistral-large"
-              aria-describedby={`${id}-modeles-aide`}
-              className="bg-card font-mono"
-            />
-            <p id={`${id}-modeles-aide`} className="text-xs text-muted-foreground">
-              Séparés par des virgules ; un modèle n'appartient qu'à un seul accès.
-            </p>
-          </div>
-          {saisie.type === "CLE_API" ? (
-            <div className="max-w-xs space-y-1.5">
-              <Label htmlFor={`${id}-plafond`}>Plafond mensuel de la clé</Label>
-              <div className="relative">
-                <Input
-                  id={`${id}-plafond`}
-                  inputMode="decimal"
-                  value={plafond}
-                  onChange={(e) => {
-                    setPlafond(e.target.value);
-                  }}
-                  placeholder="Sans plafond"
-                  aria-invalid={erreurs.plafond_mensuel_eur ? true : undefined}
-                  className="chiffres bg-card pr-8"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground"
-                >
-                  €
-                </span>
-              </div>
-              {erreurs.plafond_mensuel_eur ? (
-                <p className="text-xs text-etat-critique-texte">{erreurs.plafond_mensuel_eur}</p>
-              ) : null}
-            </div>
-          ) : null}
-          {saisie.type === "CLE_API" ? (
-            <ChampOrigine
-              valeur={saisie.origine_cle}
-              onChange={(origine_cle) => {
-                setSaisie({ ...saisie, origine_cle });
-              }}
-              erreur={
-                erreurs.origine_cle ??
-                (saisie.origine_cle === "OUTIL" ? erreurOrigine("CLE_API", "OUTIL") : null)
-              }
-            />
-          ) : null}
-          <ChampCle
-            id={`${id}-cle`}
-            valeur={saisie.valeur}
-            onChange={(valeur) => {
-              setSaisie({ ...saisie, valeur });
-            }}
-            erreur={erreurs.valeur}
-          />
-          {refus ? (
-            <p role="alert" className="text-sm text-etat-critique-texte">
-              {refus}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                fermer(false);
-              }}
-            >
-              Annuler
-            </Button>
-            <Button type="submit" disabled={ajout.isPending}>
-              {ajout.isPending ? "Enregistrement…" : "Enregistrer et tester"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Remplacement de la clé d'un accès (même règle : envoyée une fois, jamais relue). */
 function DialogueRemplacer({
   acces,
@@ -503,7 +178,12 @@ function DialogueRemplacer({
   const erreur =
     tente && valeur.trim().length < 8 ? "Collez la clé ou le jeton complet." : undefined;
 
-  const refusOrigine = erreurOrigine(acces.type, origine);
+  // Seuls les fournisseurs qui vendent aussi un abonnement demandent d'où vient la clé.
+  const fournisseurs = useFournisseurs();
+  const connu = fournisseurs.data?.find((f) => f.identifiant === acces.fournisseur);
+  const demandeOrigine = acces.type === "CLE_API" && connu?.abonnement_aussi !== false;
+  const refusOrigine = demandeOrigine ? erreurOrigine(acces.type, origine) : null;
+  const gere = acces.service !== null && acces.service.etat !== "SERVEUR";
 
   const envoyer = async (e: SubmitEvent) => {
     e.preventDefault();
@@ -511,19 +191,32 @@ function DialogueRemplacer({
     e.stopPropagation();
     setTente(true);
     if (refusOrigine !== null || valeur.trim().length < 8) return;
+    let remplace: AccesModeles;
     try {
-      await remplacement.mutateAsync(valeur);
+      remplace = await remplacement.mutateAsync(valeur);
     } catch (err) {
       setRefus(messageDErreur(err));
       return;
     }
     setValeur("");
     onFermer();
+    if (remplace.service !== null && remplace.service.etat !== "SERVEUR") {
+      // Le serveur l'a déjà testée avant de la ranger ; il la met en service lui-même.
+      onRetour({
+        ton: "succes",
+        texte: `Nouvelle clé de « ${acces.nom} » acceptée : Cadence la met en service, sans arrêter les passes en cours.`,
+      });
+      return;
+    }
     try {
       const verification = await test.mutateAsync();
       onRetour({
         ton: verification.resultat === "INVALIDE" ? "erreur" : "succes",
-        texte: `Clé de « ${acces.nom} » remplacée. ${verification.message}`,
+        texte: `Clé de « ${acces.nom} » remplacée. ${verification.message}${
+          acces.type === "CLE_API"
+            ? " Les passes se servent encore de la clé réglée sur le serveur : pour que Cadence prenne le relais, complétez les tarifs de cet accès, puis enregistrez de nouveau la clé."
+            : ""
+        }`,
       });
     } catch (err) {
       onRetour({ ton: "erreur", texte: messageDErreur(err) });
@@ -544,10 +237,12 @@ function DialogueRemplacer({
               {acces.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"} de « {acces.nom} »
             </DialogTitle>
             <DialogDescription>
-              L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle.
+              {gere
+                ? "La nouvelle clé est testée d'abord : si elle est refusée, l'ancienne reste en place. Les passes en cours continuent."
+                : "L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle."}
             </DialogDescription>
           </DialogHeader>
-          {acces.type === "CLE_API" ? (
+          {demandeOrigine ? (
             <ChampOrigine
               valeur={origine}
               onChange={setOrigine}
@@ -575,7 +270,7 @@ function DialogueRemplacer({
 }
 
 type Dialogue = {
-  type: "remplacer" | "limites" | "modeles" | "essayer" | "revoquer";
+  type: "remplacer" | "limites" | "modeles" | "tarifs" | "essayer" | "revoquer";
   acces: AccesModeles;
 } | null;
 
@@ -621,7 +316,7 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
       await revocation.mutateAsync(a.id);
       setRetour({
         ton: "succes",
-        texte: `Clé de « ${a.nom} » effacée du coffre. Pensez à la révoquer aussi chez ${a.fournisseur}.`,
+        texte: `Clé de « ${a.nom} » effacée du coffre. Pensez à la révoquer aussi chez ${a.fournisseur_nom}.`,
       });
     } catch (err) {
       setRetour({ ton: "erreur", texte: messageDErreur(err) });
@@ -648,9 +343,10 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                 <div className="flex flex-wrap items-center gap-x-3">
                   <p className="min-w-0 font-mono text-sm break-words">{a.nom}</p>
                   <EtatCle acces={a} />
+                  {a.service ? <EtatServiceAcces service={a.service} /> : null}
                 </div>
                 <p className="text-xs break-words text-muted-foreground">
-                  {a.fournisseur} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
+                  {a.fournisseur_nom} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
                   {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
                 </p>
                 <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
@@ -658,6 +354,9 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                 a.verification !== "VALIDE" &&
                 a.verification_detail !== null ? (
                   <p className="text-xs text-muted-foreground">{a.verification_detail}</p>
+                ) : null}
+                {a.service && messageService(a.service) !== null ? (
+                  <p className="text-xs text-etat-critique-texte">{messageService(a.service)}</p>
                 ) : null}
               </div>
               <div className="flex shrink-0 gap-2">
@@ -688,6 +387,17 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                       <Boxes aria-hidden="true" />
                       Modifier les modèles
                     </DropdownMenuItem>
+                    {a.type === "CLE_API" ? (
+                      <DropdownMenuItem
+                        disabled={a.service?.etat === "INCONNU"}
+                        onSelect={() => {
+                          setDialogue({ type: "tarifs", acces: a });
+                        }}
+                      >
+                        <Tag aria-hidden="true" />
+                        Voir et confirmer les tarifs
+                      </DropdownMenuItem>
+                    ) : null}
                     {a.type === "ABONNEMENT" ? (
                       <DropdownMenuItem
                         disabled={essai.isPending}
@@ -768,6 +478,18 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
           }}
         />
       ) : null}
+      {dialogue?.type === "tarifs" ? (
+        <DialogueTarifs
+          acces={dialogue.acces}
+          projetId={projetId}
+          onFermer={() => {
+            setDialogue(null);
+          }}
+          onEnregistre={(texte) => {
+            setRetour({ ton: "succes", texte });
+          }}
+        />
+      ) : null}
       {dialogue?.type === "limites" ? (
         <DialogueLimites
           acces={dialogue.acces}
@@ -824,6 +546,11 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
               La clé est effacée définitivement du coffre de Cadence ; l'accès reste déclaré, « clé
               manquante », jusqu'à l'enregistrement d'une nouvelle clé. Révoquez-la aussi chez le
               fournisseur si elle a fuité.
+              {dialogue?.acces.service && dialogue.acces.service.etat !== "SERVEUR"
+                ? " Aucune nouvelle passe ne s'en sert ; celles en cours finissent leur travail avec elle, puis la passerelle l'oublie."
+                : dialogue?.acces.type === "CLE_API"
+                  ? " Cet accès est réglé sur le serveur : retirez-y aussi la clé, sinon les passes s'en servent encore."
+                  : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

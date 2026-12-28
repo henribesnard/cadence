@@ -32,13 +32,16 @@ import {
   sessionsLesPlusConsommatrices,
 } from "@/lib/acces";
 import { formaterEuros, formaterJour, pluriel } from "@/lib/format";
+import { nomFournisseur } from "@/lib/modeles";
 import { libellePlafond } from "@/lib/budget";
 
 const COULEURS = ["var(--graphique-1)", "var(--graphique-2)", "var(--graphique-3)"];
 const AUTRES = "Autres";
 
 /** Fournisseurs du graphique, du plus au moins coûteux ; au-delà de trois, « Autres ». */
-function seriesDe(couts: CoutJournalier[]): { cle: string; couleur: string; total: number }[] {
+function seriesDe(
+  couts: CoutJournalier[],
+): { cle: string; nom: string; couleur: string; total: number }[] {
   const totaux = new Map<string, number>();
   for (const c of couts) {
     for (const [f, m] of Object.entries(c.par_fournisseur)) {
@@ -53,7 +56,12 @@ function seriesDe(couts: CoutJournalier[]): { cle: string; couleur: string; tota
           ...tries.slice(0, COULEURS.length - 1),
           [AUTRES, tries.slice(COULEURS.length - 1).reduce((t, [, m]) => t + m, 0)],
         ];
-  return gardes.map(([cle, total], i) => ({ cle, total, couleur: COULEURS[i] ?? "" }));
+  return gardes.map(([cle, total], i) => ({
+    cle,
+    nom: nomFournisseur(cle),
+    total,
+    couleur: COULEURS[i] ?? "",
+  }));
 }
 
 function Indicateur({
@@ -252,7 +260,7 @@ export function EcranCouts() {
                   <div
                     role="img"
                     aria-label={`Dépenses quotidiennes sur ${donnees.length} jours, total ${formaterEuros(total30)}. ${series
-                      .map((f) => `${f.cle} : ${formaterEuros(f.total)}`)
+                      .map((f) => `${f.nom} : ${formaterEuros(f.total)}`)
                       .join(", ")}.`}
                     className="h-64"
                   >
@@ -289,6 +297,7 @@ export function EcranCouts() {
                           <Bar
                             key={s.cle}
                             dataKey={s.cle}
+                            name={s.nom}
                             stackId="couts"
                             fill={s.couleur}
                             radius={i === series.length - 1 ? [3, 3, 0, 0] : 0}
@@ -306,7 +315,7 @@ export function EcranCouts() {
                           className="size-2.5 rounded-sm"
                           style={{ background: f.couleur }}
                         />
-                        <span className="text-muted-foreground">{f.cle}</span>
+                        <span className="text-muted-foreground">{f.nom}</span>
                         <Montant eur={f.total} className="font-semibold" />
                       </li>
                     ))}

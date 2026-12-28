@@ -99,6 +99,25 @@ def test_passerelle_dans_un_profil_et_epinglee_par_empreinte(compose: dict[str, 
     )
 
 
+def test_passerelle_reglable_depuis_l_interface(compose: dict[str, Any]) -> None:
+    """Session 34 : modèles en base, garde de sortie montée, réglage par fichier gardé."""
+    passerelle = compose["services"]["passerelle-llm"]
+    assert passerelle["environment"]["STORE_MODEL_IN_DB"] == "True"
+    assert passerelle["command"][:2] == ["--config", "/app/cadence.yaml"]
+    cibles = {}
+    for volume in passerelle["volumes"]:
+        source, cible, mode = volume.rsplit(":", 2)
+        assert mode == "ro"
+        cibles[cible] = source
+    assert "CADENCE_PASSERELLE_CONFIG" in cibles.pop("/app/config.yaml")
+    assert set(cibles) == {"/app/cadence.yaml", "/app/garde_sortie.py", "/app/sortie_sure.py"}
+    for source in cibles.values():
+        assert (COMPOSE.parent / source).is_file(), source
+    reglage = yaml.safe_load((COMPOSE.parent / cibles["/app/cadence.yaml"]).read_text())
+    assert reglage["include"] == ["config.yaml"]
+    assert reglage["litellm_settings"]["callbacks"] == ["garde_sortie.garde"]
+
+
 def test_adresse_de_la_base_de_la_passerelle_encodee(compose: dict[str, Any]) -> None:
     """V5 : utilisateur et mot de passe PostgreSQL encodés dans `DATABASE_URL`, comme dans le
     `Makefile`. Le script de démarrage du conteneur est exécuté tel quel, LiteLLM en moins."""

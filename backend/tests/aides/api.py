@@ -163,6 +163,10 @@ class FauxPilote:
         self.veille = EtatEssai.EN_COURS
         return True
 
+    async def synchroniser_passerelle(self) -> bool:
+        self._appeler("synchro")
+        return True
+
     async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:
         if self.injoignable:
             raise PilotageInjoignable

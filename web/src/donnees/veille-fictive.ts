@@ -153,7 +153,7 @@ export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeL
     message: null,
     lue_le: VERIFIEE_LE,
     sessions_reference: 7,
-    passerelle: true,
+    passerelle: acces.type === "CLE_API" && acces.service?.etat === "SERVEUR",
     modeles: [
       ...[...acces.modeles].sort().map((m) => proposer(m, true)),
       ...autres

@@ -550,7 +550,7 @@ def choisir_modele(
             ecartes.append(
                 ecart(
                     MotifEcart.SANS_TARIF,
-                    "prix absent de la grille tarifaire : la passerelle ne peut pas le servir",
+                    "sans tarif confirmé : Cadence ne peut pas compter ce qu'il coûte",
                 )
             )
             continue
@@ -559,8 +559,7 @@ def choisir_modele(
             ecartes.append(
                 ecart(
                     MotifEcart.HORS_PASSERELLE,
-                    f"en attente de la passerelle : elle ne le sert pas encore pour l'accès "
-                    f"« {nom_acces} »",
+                    f"pas encore en service pour l'accès « {nom_acces} »",
                 )
             )
             continue
@@ -772,11 +771,11 @@ def _raison(
             else f"retirés par leur fournisseur : {', '.join(f'« {m} »' for m in retires)}"
         )
     if MotifEcart.SANS_TARIF in motifs:
-        morceaux.append("des modèles n'ont pas de prix dans la grille tarifaire (tarif à ajouter)")
+        morceaux.append("des modèles n'ont pas de tarif confirmé")
     if MotifEcart.HORS_PASSERELLE in motifs:
         attendus = sorted({e.modele for e in ecartes if e.motif is MotifEcart.HORS_PASSERELLE})
         morceaux.append(
-            f"en attente de la passerelle des clés d'API, à mettre à jour sur le serveur : "
+            "pas encore en service (voir leur accès dans les Réglages) : "
             f"{', '.join(f'« {m} »' for m in attendus)}"
         )
     if MotifEcart.A_L_ESSAI in motifs:
@@ -981,11 +980,9 @@ def essai_accepte(decision: str) -> bool:
 def _remedes_de_la_passerelle(motifs: Collection[MotifEcart]) -> list[str]:
     remedes = []
     if MotifEcart.HORS_PASSERELLE in motifs:
-        remedes.append("Mettre à jour la passerelle des clés d'API sur le serveur")
+        remedes.append("Mettre en service l'accès concerné, dans les Réglages")
     if MotifEcart.SANS_TARIF in motifs:
-        remedes.append(
-            "Ajouter le prix manquant à la grille tarifaire, puis mettre à jour la passerelle"
-        )
+        remedes.append("Confirmer le tarif manquant, dans les Réglages")
     return remedes
 
 

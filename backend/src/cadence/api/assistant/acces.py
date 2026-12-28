@@ -8,7 +8,7 @@ limites de la clé et du projet, comme toute dépense.
 """
 
 import uuid
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -26,6 +26,7 @@ from cadence.domaine.assistant import jour_fr, quantite_fr
 from cadence.domaine.budgets import (
     EUR,
     Blocage,
+    GrilleTarifaire,
     TarifModele,
     blocage,
     cout_jetons,
@@ -35,8 +36,9 @@ from cadence.domaine.budgets import (
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.notifications.masquage import masquer
 from cadence.passerelle.client import lire_servis
-from cadence.passerelle.regles import PRECISION_COUT, modele_passerelle
+from cadence.passerelle.regles import PRECISION_COUT
 from cadence.persistance.assistant import espace_assistant
+from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
     Agent,
@@ -58,6 +60,7 @@ class AccesRetenu:
     nom: str
     fournisseur: str
     modele: str
+    modele_passerelle: str
     tarif: TarifModele
     cout_max: Decimal
     """Ce qu'une question peut coûter au plus : retenu sur le plafond avant tout appel."""
@@ -109,7 +112,7 @@ def _retenir(
     cles: Sequence[Acces],
     agents: Sequence[Agent],
     servis: Container[str] | None,
-    tarifs: Mapping[str, TarifModele],
+    grille: GrilleTarifaire,
     choisi: str | None,
     ecarte: str | None = None,
 ) -> list[AccesRetenu] | str:
@@ -160,14 +163,14 @@ def _retenir(
             "autre modèle à votre clé d'API dans Réglages.",
         ),
         (
-            lambda a, g: servis is None or modele_passerelle(a.nom, g.modele) in servis,
-            "La passerelle des clés d'API ne sert pas encore {} : mettez-la à jour sur le serveur.",
+            lambda a, g: _cout_max(grille.tarif(a.fournisseur, g.modele)) is not None,
+            "Il manque le prix de {} : sans lui, la dépense ne peut pas être limitée. Confirmez-le "
+            "dans Réglages, sur son accès : « Gérer », puis « Voir et confirmer les tarifs ».",
         ),
         (
-            lambda _, g: _cout_max(tarifs.get(g.modele)) is not None,
-            "Il manque le prix de {} : sans lui, la dépense ne peut pas être limitée. Ce prix ne "
-            "se règle pas ici : ajoutez-le à la grille tarifaire, sur le poste, puis relancez "
-            "Cadence.",
+            lambda a, g: servis is None or nom_servi(a, g.modele) in servis,
+            "La passerelle des clés d'API ne sert pas encore {} : la raison est dite sur son "
+            "accès, dans Réglages.",
         ),
     )
     for remplie, manque in conditions:
@@ -175,9 +178,11 @@ def _retenir(
         if not restent:
             return manque.format(_noms(avant))
     return [
-        AccesRetenu(a.id, a.nom, a.fournisseur, g.modele, tarif, cout)
+        AccesRetenu(a.id, a.nom, a.fournisseur, g.modele, nom, tarif, cout)
         for a, g in restent
-        if (tarif := tarifs.get(g.modele)) and (cout := _cout_max(tarif)) is not None
+        if (nom := nom_servi(a, g.modele))
+        and (tarif := grille.tarif(a.fournisseur, g.modele))
+        and (cout := _cout_max(tarif)) is not None
     ]
 
 
@@ -190,6 +195,7 @@ async def _cles_et_modeles(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet.id,
             Acces.type_acces == "cle_api",
+            Acces.retrait_le.is_(None),
         )
         .order_by(Acces.nom)
     )
@@ -231,7 +237,9 @@ async def choisir(
         cles,
         agents,
         await lire_servis(ctx.passerelle),
-        grille_tarifaire(ctx.configuration.grille_tarifaire).modeles,
+        await grille_de(
+            bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
+        ),
         choisi,
         ecarte,
     )

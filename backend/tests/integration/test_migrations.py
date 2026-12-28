@@ -75,7 +75,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
         "cadence_ajout_seul",
         "cadence_evenement_notifier",
     }
-    assert revision == "0018"
+    assert revision == "0019"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 
@@ -228,6 +228,7 @@ def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
     url = base_vierge["CADENCE_DATABASE_URL"]
     _alembic(base_vierge, "upgrade", "0015")
     org, projet = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+    ref = "00000000-0000-7000-8000-000000000003"
     asyncio.run(
         _executer(
             url,
@@ -240,12 +241,22 @@ def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
             "'abonnement', '[]'::jsonb)",
             "INSERT INTO reglage_assistant (id, organisation_id, plafond_mensuel_eur) "  # noqa: S608
             f"VALUES (gen_random_uuid(), '{org}', 5)",
+            # La clé d'API du poste, réglée par fichier, avec sa valeur au coffre.
+            "INSERT INTO secret_ref (id, organisation_id, projet_id, nom, coffre_chemin) "  # noqa: S608
+            f"VALUES ('{ref}', '{org}', '{projet}', 'acces/studio', 'x')",
+            "INSERT INTO secret_valeur (id, organisation_id, secret_ref_id, valeur_chiffree) "  # noqa: S608
+            f"VALUES (gen_random_uuid(), '{org}', '{ref}', 'chiffre')",
+            "INSERT INTO acces (id, organisation_id, projet_id, nom, fournisseur, type_acces, "  # noqa: S608
+            "modeles, plafond_mensuel_eur, secret_ref_id) VALUES (gen_random_uuid(), "
+            f"'{org}', '{projet}', 'studio', 'mistral', 'cle_api', '{{petit}}', 15, '{ref}')",
         )
     )
     lectures = [
         "SELECT nom, depot, etat FROM projet",
         "SELECT categorie, question, etat, options::text FROM escalade",
-        "SELECT nom, quotas::text, arret_pct FROM acces",
+        "SELECT nom, quotas::text, arret_pct, type_acces, modeles, plafond_mensuel_eur, "
+        "secret_ref_id FROM acces ORDER BY nom",
+        "SELECT secret_ref_id, valeur_chiffree FROM secret_valeur",
         "SELECT plafond_mensuel_eur FROM reglage_assistant",
     ]
     avant = [asyncio.run(_executer(url, lire)) for lire in lectures]
@@ -254,6 +265,11 @@ def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
     assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant
     neuves = "SELECT e.reponse_en_attente, r.modele FROM escalade e, reglage_assistant r"
     assert asyncio.run(_executer(url, neuves)) == [(None, None)]
+    # Session 34 : rien n'est pris en charge d'office, tout reste réglé par fichier.
+    reglage = (
+        "SELECT DISTINCT service_revision, service_faite, service_erreur, retrait_le FROM acces"
+    )
+    assert asyncio.run(_executer(url, reglage)) == [(None, None, None, None)]
     asyncio.run(_executer(url, "UPDATE reglage_assistant SET modele = 'petit'"))
     _alembic(base_vierge, "downgrade", "0015")
     assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant

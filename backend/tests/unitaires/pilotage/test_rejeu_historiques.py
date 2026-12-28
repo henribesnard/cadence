@@ -73,11 +73,19 @@ réponses envoyées worker arrêté.
 bloquée. `apres/` : repris par le code actuel ; le récapitulatif de l'ancien code reçoit le signal
 de la veille et envoie l'annonce, puis les deux projets vont à leur terme.
 
+`fournisseurs/` : mise à jour à la session 34 (`aides.historiques_fournisseurs`). `avant/` : code de
+`main` (`1d40d6e`), une passe en cours sur un accès réglé par fichier. `apres/` : Cadence prend
+l'accès en charge pendant cette passe, qui finit avec sa clé ; la recette passe par le nouveau nom.
+
 `recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
 (`aides.historiques_recapitulatif`, RL-7).
 """
 
+import base64
+import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from temporalio.client import WorkflowHistory
@@ -214,6 +222,12 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
                 "recapitulatif_en_pause",
             )
         ),
+        *(
+            (f"fournisseurs/{moment}/{nom}.json", nom)
+            for moment in ("avant", "apres")
+            for nom in ("projet", "session", "passe_developpement")
+        ),
+        ("fournisseurs/apres/passe_recette.json", "passe_recette"),
     ],
 )
 async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant: str) -> None:
@@ -221,3 +235,23 @@ async def test_historique_anterieur_rejoue_sans_ecart(fichier: str, identifiant:
     replayer = Replayer(workflows=list(WORKFLOWS), data_converter=pydantic_data_converter)
     resultat = await replayer.replay_workflow(historique, raise_on_replay_failure=False)
     assert resultat.replay_failure is None, resultat.replay_failure
+
+
+def test_aucune_cle_dans_les_historiques() -> None:
+    """Session 34 : ni la clé d'un fournisseur ni celle d'une passe n'entre dans Temporal."""
+    for fichier in (DOSSIER / "fournisseurs").rglob("*.json"):
+        texte = b"".join(_charges(json.loads(fichier.read_text()))).decode(errors="replace")
+        assert "mistral-poste" in texte or fichier.stem == "projet"
+        assert "sk-cadence-" not in texte and "valeur-d-essai" not in texte, fichier
+
+
+def _charges(noeud: Any) -> Iterator[bytes]:
+    """Contenu décodé de toutes les charges utiles d'un historique."""
+    if isinstance(noeud, dict):
+        if isinstance(noeud.get("data"), str):
+            yield base64.b64decode(noeud["data"])
+        for valeur in noeud.values():
+            yield from _charges(valeur)
+    elif isinstance(noeud, list):
+        for valeur in noeud:
+            yield from _charges(valeur)

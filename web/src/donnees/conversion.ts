@@ -904,6 +904,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Clé de l'accès ${nomAcces(donnees)}remplacée.`;
     case "acces.cle_testee":
       return `Clé de l'accès ${nomAcces(donnees)}testée : ${resultatTest(donnees.resultat)}.`;
+    case "acces.tarifs_confirmes":
+      return `Tarifs de l'accès ${nomAcces(donnees)}confirmés.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
     case "modele.nouveau":
@@ -1267,6 +1269,8 @@ export function versAcces(a: S["AccesLu"]): AccesModeles {
     verification: a.verification ?? null,
     verification_detail: a.verification_detail ?? null,
     verifie_le: a.verifie_le ?? null,
+    fournisseur_nom: a.fournisseur_nom || a.fournisseur,
+    service: a.service ?? null,
   };
 }
 

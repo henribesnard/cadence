@@ -66,7 +66,7 @@ sauvegarder() {
   # Temporal d'abord : arrêté, plus rien n'avance pendant la copie des deux.
   trap relancer_temporal EXIT
   "${compose[@]}" stop temporal >/dev/null
-  # `litellm` : dépenses de la passerelle, si elle a déjà servi.
+  # `litellm` : dépenses de la passerelle, et clés ajoutées depuis l'interface (chiffrées).
   # shellcheck disable=SC2016  # variables lues dans le conteneur
   "${compose[@]}" exec -T postgres sh -c \
     'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$dossier/postgres.dump"

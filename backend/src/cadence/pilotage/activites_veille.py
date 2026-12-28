@@ -27,16 +27,12 @@ from temporalio.exceptions import ApplicationError
 
 from cadence.adaptateurs.cli_abonnement import AdaptateurCliAbonnement, AnnonceImpossible
 from cadence.adaptateurs.interface import AdaptateurAgent
+from cadence.adaptateurs.verification_acces import client_vers
 from cadence.bac_a_sable.runner import ErreurRunner
-from cadence.catalogue.commande import telecharger
+from cadence.catalogue.commande import DELAI_S, telecharger
 from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
-from cadence.catalogue.sources import (
-    SANS_CLE,
-    URLS,
-    ListeInvalide,
-    ModeleDecouvert,
-    ReponseRefusee,
-)
+from cadence.catalogue.fournisseurs import FournisseurCle
+from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert, ReponseRefusee
 from cadence.catalogue.usages import Usage, exclus, usages, utilisateurs
 from cadence.catalogue.veille import (
     NATURES_MENACE,
@@ -50,6 +46,7 @@ from cadence.catalogue.veille import (
 )
 from cadence.passerelle.regles import ConfigurationPasserelleInvalide, variable_cle
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
+from cadence.persistance.fournisseurs import fournisseur_de
 from cadence.persistance.modeles import Acces, Agent, AnnonceModele, Evenement, ListeModeles, Projet
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
@@ -157,7 +154,7 @@ class ActivitesVeille:
             cle = None
         return cle, illisible and cle is None
 
-    async def _lire_api(self, fournisseur: str, cles: Sequence[str | None]) -> Lecture:
+    async def _lire_api(self, fournisseur: FournisseurCle, cles: Sequence[str | None]) -> Lecture:
         """Réunion des listes de chaque clé : un modèle affiné n'est visible que de la sienne."""
         lus: dict[str, ModeleDecouvert] = {}
         echecs: list[str] = []
@@ -174,7 +171,7 @@ class ActivitesVeille:
                 return "ILLISIBLE"
 
         # Ensemble : le délai d'une lecture vaut pour toutes, quel que soit le nombre de clés.
-        async with httpx.AsyncClient(transport=self.transport) as client:
+        async with client_vers(fournisseur.libre, DELAI_S, self.transport) as client:
             for lue in await asyncio.gather(*(une(cle) for cle in cles)):
                 if isinstance(lue, str):
                     echecs.append(lue)
@@ -211,20 +208,21 @@ class ActivitesVeille:
         source = ordre.source
         if source.type_acces == "abonnement":
             return await self._lire_cli(source.fournisseur, ordre.lecture_id)
-        if source.fournisseur not in URLS:
-            return echec("NON_PRISE_EN_CHARGE")
         async with self.fabrique() as bd:
+            fournisseur = await fournisseur_de(bd, source.organisation_id, source.fournisseur)
+            if fournisseur is None:
+                return echec("NON_PRISE_EN_CHARGE")
             acces = await usages(bd, source.organisation_id, source.fournisseur, source.type_acces)
             reponses = [await self._cle(bd, source.organisation_id, u) for u in acces]
         lues = [cle for cle, _ in reponses]
         coffre_illisible = any(illisible for _, illisible in reponses)
         cles: list[str | None] = [*dict.fromkeys(c for c in lues if c)]
         if not cles:
-            if source.fournisseur not in SANS_CLE:
+            if not fournisseur.liste_sans_cle:
                 return echec("COFFRE_ILLISIBLE" if coffre_illisible else "SANS_CLE")
             cles = [None]
-        lecture = await self._lire_api(source.fournisseur, cles)
-        if lecture.etat == "LUE" and None in lues and source.fournisseur not in SANS_CLE:
+        lecture = await self._lire_api(fournisseur, cles)
+        if lecture.etat == "LUE" and None in lues and not fournisseur.liste_sans_cle:
             message = MESSAGES["COFFRE_ILLISIBLE" if coffre_illisible else "INCOMPLETE"]
             return Lecture("INCOMPLETE", lecture.modeles, message)
         return lecture

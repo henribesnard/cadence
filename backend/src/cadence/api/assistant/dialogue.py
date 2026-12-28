@@ -59,9 +59,14 @@ from cadence.domaine.assistant import (
 )
 from cadence.domaine.budgets import Perimetre, cout_jetons
 from cadence.notifications.masquage import couper, masquer, masquer_donnees
-from cadence.passerelle.client import ErreurPasserelle, PasserelleIndisponible
+from cadence.passerelle.client import (
+    PASSERELLE_A_METTRE_A_JOUR,
+    ErreurPasserelle,
+    PasserelleIndisponible,
+)
 from cadence.passerelle.inference import AppelOutil, Texte, Usage
-from cadence.passerelle.regles import empreinte, modele_passerelle
+from cadence.passerelle.regles import PREFIXE_ALIAS_ASSISTANT, empreinte
+from cadence.persistance.fournisseurs import fournisseur_de
 from cadence.persistance.modeles import (
     Agent,
     Cout,
@@ -85,7 +90,6 @@ TROP_DE_QUESTIONS = (
     "Cadence répond déjà à plusieurs questions. Réessayez dans un instant ; les questions "
     "fréquentes restent disponibles."
 )
-PREFIXE_ALIAS = "cadence-assistant-"
 CARACTERES_CONTEXTE_MAX = JETONS_CONTEXTE_MAX * 2
 """Prudent : un jeton couvre deux à quatre caractères en français."""
 CARACTERES_REPONSE_MAX = 4000
@@ -252,10 +256,20 @@ class Dialogue:
     async def _ouvrir(self, cle: str) -> None:
         """Une clé par réponse, plafonnée à la réserve : LiteLLM refuse au-delà."""
         assert self.ctx.passerelle is not None  # noqa: S101 (vérifié par `choisir`)
+        async with self.ctx.fabrique() as bd:
+            fournisseur = await fournisseur_de(
+                bd, self.ctx.organisation_id, self.retenu.fournisseur
+            )
+        if (
+            fournisseur is not None
+            and fournisseur.libre
+            and not await self.ctx.passerelle.garde_active()
+        ):
+            raise ErreurPasserelle(PASSERELLE_A_METTRE_A_JOUR)
         await self.ctx.passerelle.creer_cle(
             cle,
-            f"{PREFIXE_ALIAS}{self.echange.id}",
-            modele_passerelle(self.retenu.nom, self.retenu.modele),
+            f"{PREFIXE_ALIAS_ASSISTANT}{self.echange.id}",
+            self.retenu.modele_passerelle,
             self.retenu.cout_max,
             f"{int(2 * DUREE_MAX_REPONSE.total_seconds())}s",
             {
@@ -287,7 +301,7 @@ class Dialogue:
             else:  # aucun appel n'est parti
                 await bd.execute(delete(Cout).where(Cout.id == self.echange.id))
         try:
-            await self.ctx.passerelle.supprimer_cle(f"{PREFIXE_ALIAS}{self.echange.id}")
+            await self.ctx.passerelle.supprimer_cle(f"{PREFIXE_ALIAS_ASSISTANT}{self.echange.id}")
         except (PasserelleIndisponible, ErreurPasserelle) as erreur:
             # Elle expire d'elle-même en quelques minutes et son budget est borné.
             journal.warning("Clé de l'assistant non supprimée : %s", erreur)
@@ -302,7 +316,7 @@ class Dialogue:
         self.compte.ouvert = True
         async for fragment in self.ctx.inference.repondre(
             cle,
-            modele_passerelle(self.retenu.nom, self.retenu.modele),
+            self.retenu.modele_passerelle,
             messages,
             outils,
             JETONS_REPONSE_MAX,

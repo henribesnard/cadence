@@ -54,12 +54,15 @@ from cadence.api.schemas import (
     Reglages,
     ReglagesEnregistres,
     SecretLu,
+    ServiceLu,
     SessionLue,
     SpecificationDeclaration,
     SpecificationLue,
     TauxModeleLu,
     VerificationProtection,
 )
+from cadence.catalogue.annonces import nom_source
+from cadence.catalogue.fournisseurs import FournisseurCle
 from cadence.domaine.budgets import Acces as AccesDomaine
 from cadence.domaine.budgets import (
     BudgetInvalide,
@@ -74,6 +77,7 @@ from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.domaine.plan import trouver_cycles
 from cadence.github.faits import AccesApp, EtatAcces
 from cadence.persistance.depenses import lire_lignes
+from cadence.persistance.fournisseurs import demander_reglage, fournisseur_de
 from cadence.persistance.modeles import (
     Acces,
     Cloture,
@@ -1041,7 +1045,29 @@ async def acces_lu(bd: AsyncSession, ctx: Contexte, acces: Acces) -> AccesLu:
         )
         > 0
     )
-    return AccesLu.model_validate(acces).model_copy(update={"cle_enregistree": enregistree})
+    f = await fournisseur_de(bd, ctx.organisation_id, acces.fournisseur)
+    return AccesLu.model_validate(acces).model_copy(
+        update={
+            "cle_enregistree": enregistree,
+            "fournisseur_nom": f.nom if f is not None else nom_source(acces.fournisseur, ""),
+            "service": _service_lu(acces, f) if acces.type_acces == "cle_api" else None,
+        }
+    )
+
+
+def _service_lu(acces: Acces, f: FournisseurCle | None) -> ServiceLu:
+    """Où en est cette clé dans la passerelle."""
+    adresse = f.api_base if f is not None and f.libre else None
+    if f is None:
+        return ServiceLu(etat="INCONNU", message="Cadence ne connaît pas ce fournisseur.")
+    if acces.service_revision is None:
+        return ServiceLu(etat="SERVEUR", adresse=adresse)
+    if acces.retrait_le is not None:
+        return ServiceLu(etat="RETIRE", adresse=adresse)
+    if acces.service_erreur is not None:
+        return ServiceLu(etat="ERREUR", message=acces.service_erreur, adresse=adresse)
+    fait = acces.service_faite == acces.service_revision
+    return ServiceLu(etat="PRET" if fait else "EN_COURS", adresse=adresse)
 
 
 @routeur.get("/projets/{projet_id}/acces", summary="Accès aux modèles et leurs plafonds")
@@ -1097,6 +1123,7 @@ async def modifier_acces(
         acces.quotas = quotas_en_base(corps.quotas)
     if corps.modeles_ajoutes or corps.modeles_retires:
         await changer_modeles(bd, ctx, acces, corps.modeles_ajoutes, corps.modeles_retires)
+        demander_reglage(acces)
     controler_acces(plafonds, acces)
     await bd.flush()
     await bd.refresh(acces)
@@ -1111,6 +1138,8 @@ async def modifier_acces(
     )
     await bd.commit()
     joignable = await annoncer_reglages(ctx, projet)
+    if acces.service_revision is not None:
+        await prevenir(ctx.pilote.synchroniser_passerelle())
     lu = await acces_lu(bd, ctx, acces)
     return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 

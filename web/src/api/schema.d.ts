@@ -240,6 +240,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/fournisseurs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fournisseurs de modèles joignables par clé d'API */
+    get: operations["lister_fournisseurs_fournisseurs_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/jalons/{jalon_id}/lever": {
     parameters: {
       query?: never;
@@ -437,6 +454,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/acces-cle": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ajouter une clé d'API : Cadence la met elle-même en service */
+    post: operations["ajouter_projets__projet_id__acces_cle_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces-cle/preparation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Tester une clé d'API et lire ses modèles, sans rien enregistrer */
+    post: operations["preparer_projets__projet_id__acces_cle_preparation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/acces/{acces_id}": {
     parameters: {
       query?: never;
@@ -467,7 +518,9 @@ export interface paths {
     post?: never;
     /**
      * Révoquer la clé d'un accès (valeur effacée du coffre)
-     * @description La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ».
+     * @description La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé
+     *     réglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes
+     *     en cours ont fini avec elle.
      *     Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).
      */
     delete: operations["revoquer_cle_projets__projet_id__acces__acces_id__cle_delete"];
@@ -530,6 +583,24 @@ export interface paths {
     /** Modèles d'un accès : déclarés, et disponibles chez son fournisseur */
     get: operations["lister_modeles_de_l_acces_projets__projet_id__acces__acces_id__modeles_get"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces/{acces_id}/tarifs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tarifs des modèles d'un accès */
+    get: operations["lire_tarifs_projets__projet_id__acces__acces_id__tarifs_get"];
+    /** Confirmer les tarifs des modèles d'un accès */
+    put: operations["enregistrer_tarifs_projets__projet_id__acces__acces_id__tarifs_put"];
     post?: never;
     delete?: never;
     options?: never;
@@ -1373,6 +1444,34 @@ export interface components {
         | "LIVRAISON"
         | "TECHNIQUE";
     };
+    /** AccesCleCreation */
+    AccesCleCreation: {
+      /** Fournisseur */
+      fournisseur?: string | null;
+      /** Modeles */
+      modeles: string[];
+      /** Nom */
+      nom: string;
+      /**
+       * Origine Cle
+       * @description Origine déclarée d'une clé d'API, obligatoire pour `cle_api` : `CONSOLE` (console d'API du fournisseur) ou `OUTIL` (clé d'un abonnement, créée par son outil officiel, refusée ici). Rien de documenté ne permet de la déduire de la clé.
+       */
+      origine_cle?: ("CONSOLE" | "OUTIL") | null;
+      /** Plafond Mensuel Eur */
+      plafond_mensuel_eur?: number | string | null;
+      service?: components["schemas"]["ServiceSaisi"] | null;
+      /**
+       * Tarifs
+       * @default []
+       */
+      tarifs: components["schemas"]["TarifSaisi"][];
+      /**
+       * Valeur
+       * Format: password
+       * @description Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.
+       */
+      valeur: string;
+    };
     /** AccesCreation */
     AccesCreation: {
       /**
@@ -1447,6 +1546,11 @@ export interface components {
       /** Fournisseur */
       fournisseur: string;
       /**
+       * Fournisseur Nom
+       * @default
+       */
+      fournisseur_nom: string;
+      /**
        * Id
        * Format: uuid
        */
@@ -1465,6 +1569,8 @@ export interface components {
       plafond_mensuel_eur: string | null;
       /** Quotas */
       quotas: unknown[];
+      /** @description `null` : abonnement. */
+      service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
       type_acces: string;
       /** Verification */
@@ -1494,6 +1600,11 @@ export interface components {
       /** Fournisseur */
       fournisseur: string;
       /**
+       * Fournisseur Nom
+       * @default
+       */
+      fournisseur_nom: string;
+      /**
        * Id
        * Format: uuid
        */
@@ -1506,6 +1617,8 @@ export interface components {
       plafond_mensuel_eur: string | null;
       /** Quotas */
       quotas: unknown[];
+      /** @description `null` : abonnement. */
+      service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
       type_acces: string;
       /** Verification */
@@ -2475,6 +2588,48 @@ export interface components {
       taux: string;
     };
     /**
+     * FournisseurLu
+     * @description Un fournisseur du registre. Ce que sa documentation ne dit pas vaut `null` (« inconnu »).
+     */
+    FournisseurLu: {
+      /**
+       * Abonnement Aussi
+       * @description Ce fournisseur vend aussi un abonnement : l'origine de la clé est demandée.
+       */
+      abonnement_aussi: boolean;
+      /**
+       * Adresse
+       * @description Service ajouté par son adresse ; `null` : registre.
+       */
+      adresse: string | null;
+      /** Conditions */
+      conditions: string | null;
+      /** Confidentialite */
+      confidentialite: string | null;
+      /** Entrainement */
+      entrainement: string | null;
+      /** Identifiant */
+      identifiant: string;
+      /**
+       * Lieu
+       * @description Où les données sont traitées.
+       */
+      lieu: string | null;
+      /** Nom */
+      nom: string;
+      /** Note Tarifs */
+      note_tarifs: string | null;
+      /** Page Cles */
+      page_cles: string | null;
+      /** Page Tarifs */
+      page_tarifs: string | null;
+      /**
+       * Releve Le
+       * @description Date de lecture de ces informations.
+       */
+      releve_le: string | null;
+    };
+    /**
      * FragmentReponse
      * @description Une ligne JSON du flux d'une réponse (`application/x-ndjson`).
      */
@@ -2855,6 +3010,32 @@ export interface components {
        */
       modele: string | null;
     };
+    /** ModeleDeLaCle */
+    ModeleDeLaCle: {
+      /** Contexte Max */
+      contexte_max: number | null;
+      /** Modele */
+      modele: string;
+      /** Nom */
+      nom: string | null;
+      /**
+       * Outils Inconnus
+       * @description Le fournisseur ne dit pas si ce modèle appelle des outils.
+       */
+      outils_inconnus: boolean;
+      /**
+       * Proposable
+       * @description Modèle de conversation connu ; `false` : la liste ne dit pas à quoi il sert.
+       */
+      proposable: boolean;
+      /**
+       * Refus
+       * @description Pourquoi il ne peut pas être ajouté.
+       */
+      refus: string | null;
+      /** @description `null` : prix inconnu, à saisir. */
+      tarif: components["schemas"]["TarifLu"] | null;
+    };
     /** ModeleImpose */
     ModeleImpose: {
       /**
@@ -2949,7 +3130,7 @@ export interface components {
       modeles: components["schemas"]["ModeleProposeLu"][];
       /**
        * Passerelle
-       * @description Les clés d'API passent par la passerelle : un modèle ajouté y est servi après sa mise à jour.
+       * @description Accès réglé par fichier : un modèle ajouté n'est servi qu'après une étape du porteur. `false` : Cadence s'en charge (session 34).
        */
       passerelle: boolean;
       /**
@@ -3350,6 +3531,39 @@ export interface components {
       preparation: string | null;
       /** Sessions */
       sessions: string[];
+    };
+    /** PreparationAcces */
+    PreparationAcces: {
+      /** Fournisseur */
+      fournisseur?: string | null;
+      service?: components["schemas"]["ServiceSaisi"] | null;
+      /**
+       * Valeur
+       * Format: password
+       * @description Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais rendu par l'API.
+       */
+      valeur: string;
+    };
+    /**
+     * PreparationLue
+     * @description Ce qu'il faut savoir avant d'ajouter une clé ; rien n'est enregistré.
+     */
+    PreparationLue: {
+      fournisseur: components["schemas"]["FournisseurLu"];
+      /** Message */
+      message: string;
+      /** Modeles */
+      modeles: components["schemas"]["ModeleDeLaCle"][];
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE";
+      /**
+       * Taux
+       * @description Taux de la BCE ; vide : à saisir.
+       */
+      taux: components["schemas"]["TauxLu"][];
     };
     /**
      * PrixLu
@@ -4006,6 +4220,35 @@ export interface components {
       /** Nom */
       nom: string;
     };
+    /**
+     * ServiceLu
+     * @description Où en est une clé d'API dans la passerelle (session 34).
+     */
+    ServiceLu: {
+      /**
+       * Adresse
+       * @description Service ajouté par son adresse.
+       */
+      adresse?: string | null;
+      /**
+       * Etat
+       * @description `SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.
+       * @enum {string}
+       */
+      etat: "SERVEUR" | "EN_COURS" | "PRET" | "ERREUR" | "RETIRE" | "INCONNU";
+      /** Message */
+      message?: string | null;
+    };
+    /**
+     * ServiceSaisi
+     * @description Service compatible OpenAI, joint par son adresse publique en HTTPS.
+     */
+    ServiceSaisi: {
+      /** Adresse */
+      adresse: string;
+      /** Nom */
+      nom: string;
+    };
     /** SessionDetail */
     SessionDetail: {
       /** @description `null` : elle travaille, se termine ou va partir. */
@@ -4240,6 +4483,102 @@ export interface components {
       etat: "ENREGISTREE" | "REPRISE" | "EN_ATTENTE" | "AUTREMENT";
       /** Message */
       message: string;
+    };
+    /** TarifDuModele */
+    TarifDuModele: {
+      /** @description `null` : aucun, ce modèle ne sert pas. */
+      actuel: components["schemas"]["TarifLu"] | null;
+      /** Modele */
+      modele: string;
+      /** @description Prix publié ; `null` : inconnu de Cadence. */
+      propose: components["schemas"]["TarifLu"] | null;
+    };
+    /** TarifLu */
+    TarifLu: {
+      /** Confirme Le */
+      confirme_le?: string | null;
+      /** Devise */
+      devise: string;
+      /** Entree */
+      entree: string;
+      /** Entree Eur */
+      entree_eur: string | null;
+      /** Entree Long */
+      entree_long?: string | null;
+      /**
+       * Origine
+       * @description `CONFIRME` par le porteur, `FICHIER` du serveur, ou `PUBLIE` par le fournisseur et pas encore confirmé.
+       * @enum {string}
+       */
+      origine: "CONFIRME" | "FICHIER" | "PUBLIE";
+      /**
+       * Seuil Long
+       * @description Au-delà de ce nombre de jetons lus, le tarif long s'applique.
+       */
+      seuil_long?: number | null;
+      /** Sortie */
+      sortie: string;
+      /** Sortie Eur */
+      sortie_eur: string | null;
+      /** Sortie Long */
+      sortie_long?: string | null;
+      /** Taux */
+      taux?: string | null;
+      /** Taux Le */
+      taux_le?: string | null;
+    };
+    /** TarifSaisi */
+    TarifSaisi: {
+      /** Devise */
+      devise: string;
+      /** Entree */
+      entree: number | string;
+      /** Entree Long */
+      entree_long?: number | string | null;
+      /** Modele */
+      modele: string;
+      /**
+       * Seuil Long
+       * @description Au-delà de ce nombre de jetons lus, le tarif long s'applique.
+       */
+      seuil_long?: number | null;
+      /** Sortie */
+      sortie: number | string;
+      /** Sortie Long */
+      sortie_long?: number | string | null;
+      /**
+       * Taux
+       * @description Unités de la devise pour 1 euro.
+       * @default 1
+       */
+      taux: number | string;
+      /** Taux Le */
+      taux_le?: string | null;
+    };
+    /** TarifsDeLAcces */
+    TarifsDeLAcces: {
+      fournisseur: components["schemas"]["FournisseurLu"];
+      /** Modeles */
+      modeles: components["schemas"]["TarifDuModele"][];
+      /** Taux */
+      taux: components["schemas"]["TauxLu"][];
+    };
+    /** TarifsSaisis */
+    TarifsSaisis: {
+      /** Tarifs */
+      tarifs: components["schemas"]["TarifSaisi"][];
+    };
+    /** TauxLu */
+    TauxLu: {
+      /** Devise */
+      devise: string;
+      /**
+       * Le
+       * Format: date
+       */
+      le: string;
+      /** Valeur */
+      valeur: string;
     };
     /** TauxModeleLu */
     TauxModeleLu: {
@@ -4786,6 +5125,26 @@ export interface operations {
       };
     };
   };
+  lister_fournisseurs_fournisseurs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FournisseurLu"][];
+        };
+      };
+    };
+  };
   lever_jalons__jalon_id__lever_post: {
     parameters: {
       query?: never;
@@ -5148,6 +5507,76 @@ export interface operations {
       };
     };
   };
+  ajouter_projets__projet_id__acces_cle_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccesCleCreation"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesEnregistre"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preparer_projets__projet_id__acces_cle_preparation_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PreparationAcces"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PreparationLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   modifier_acces_projets__projet_id__acces__acces_id__patch: {
     parameters: {
       query?: never;
@@ -5373,6 +5802,74 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ModelesDeLAcces"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_tarifs_projets__projet_id__acces__acces_id__tarifs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TarifsDeLAcces"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  enregistrer_tarifs_projets__projet_id__acces__acces_id__tarifs_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TarifsSaisis"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesEnregistre"];
         };
       };
       /** @description Validation Error */

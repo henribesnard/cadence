@@ -4,6 +4,7 @@
  * (session 09) ; les noms de champs suivent la spécification (snake_case, termes métier
  * sans accent) pour que ce remplacement soit mécanique.
  */
+import type { components } from "@/api/schema";
 
 export const ETATS_SESSION = [
   "PLANIFIEE",
@@ -598,6 +599,36 @@ export interface AccesModeles {
   /** Explication du dernier test, sans aucune valeur de clé. */
   verification_detail: string | null;
   verifie_le: string | null;
+  /** Nom à afficher ; l'identifiant quand Cadence ne connaît pas ce fournisseur. */
+  fournisseur_nom: string;
+  /** Clé d'API seulement : où elle en est dans la passerelle (session 34). */
+  service: ServiceAcces | null;
+}
+
+type Schemas = components["schemas"];
+/** Un fournisseur du registre, ou un service par son adresse : l'un ou l'autre. */
+export interface ChoixFournisseur {
+  fournisseur?: string;
+  service?: Schemas["ServiceSaisi"];
+}
+export type ServiceAcces = Schemas["ServiceLu"];
+export type FournisseurCle = Schemas["FournisseurLu"];
+export type PreparationCle = Schemas["PreparationLue"];
+export type ModeleDeLaCle = Schemas["ModeleDeLaCle"];
+export type TarifLu = Schemas["TarifLu"];
+export type TarifSaisi = Schemas["TarifSaisi"];
+export type TarifsDeLAcces = Schemas["TarifsDeLAcces"];
+export type TauxLu = Schemas["TauxLu"];
+
+/** Nouvelle clé d'API : fournisseur, modèles, tarifs et limite confirmés par le porteur. */
+export interface SaisieCleApi {
+  choix: ChoixFournisseur;
+  nom: string;
+  modeles: string[];
+  tarifs: TarifSaisi[];
+  plafond_mensuel_eur: number | null;
+  origine_cle: OrigineCle | null;
+  valeur: string;
 }
 
 export interface VerificationCle {
@@ -701,7 +732,7 @@ export interface ModelesDeLAcces {
   message: string | null;
   lue_le: string | null;
   sessions_reference: number;
-  /** Les clés d'API passent par la passerelle, à mettre à jour après un ajout. */
+  /** Accès réglé par fichier : après un ajout, une étape reste au porteur. */
   passerelle: boolean;
   modeles: ModelePropose[];
 }

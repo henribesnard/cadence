@@ -48,7 +48,8 @@ test("1 280 px : limites, test, arrêt à 80 % et reprise annoncée en direct", 
   await attendreEcran(page, "Réglages");
   await page.getByRole("button", { name: "Ajouter un accès" }).click();
   const ajout = page.getByRole("dialog", { name: "Ajouter un accès" });
-  await ajout.getByText("Abonnement", { exact: true }).click();
+  await ajout.getByRole("radio", { name: /^Abonnement/ }).click();
+  await ajout.getByRole("button", { name: "Continuer" }).click();
   await ajout.getByLabel("Nom de l'accès").fill(ACCES);
   await ajout.getByLabel("Modèles servis par cet accès").fill("modele-s30-a, modele-s30-b");
   await ajout.getByLabel("Clé ou jeton").fill("jeton-e2e-s30-fictif-123456");

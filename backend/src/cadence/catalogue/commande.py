@@ -50,14 +50,9 @@ from cadence.catalogue.evaluation import (
     evaluation_du_json,
     evaluer_modele,
 )
+from cadence.catalogue.fournisseurs import REGISTRE, FournisseurCle, lire
 from cadence.catalogue.niveaux import actualiser_niveaux, enregistrer_evaluation
-from cadence.catalogue.sources import (
-    URLS,
-    ListeInvalide,
-    ModeleDecouvert,
-    ReponseRefusee,
-    lire,
-)
+from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert, ReponseRefusee
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.passerelle.regles import variable_cle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
@@ -77,21 +72,22 @@ async def lire_acces(bd: AsyncSession) -> dict[uuid.UUID, list[AccesDeclare]]:
 
 
 async def telecharger(
-    fournisseur: str, cle: str | None, client: httpx.AsyncClient
+    fournisseur: str | FournisseurCle, cle: str | None, client: httpx.AsyncClient
 ) -> tuple[ModeleDecouvert, ...]:
     """Liste des modèles d'un fournisseur ; la clé ne sort que dans l'en-tête HTTP.
 
     `DELAI_S` vaut pour toute la réponse : le délai de `httpx` ne court qu'entre deux morceaux, et
     une réponse au compte-gouttes ne finirait jamais."""
+    f = REGISTRE[fournisseur] if isinstance(fournisseur, str) else fournisseur
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
     try:
         async with asyncio.timeout(DELAI_S):
-            reponse = await client.get(URLS[fournisseur], headers=entetes, timeout=DELAI_S)
+            reponse = await client.get(f.url_modeles, headers=entetes, timeout=DELAI_S)
     except TimeoutError:
-        raise httpx.ReadTimeout(f"{fournisseur} : réponse trop lente") from None
+        raise httpx.ReadTimeout(f"{f.identifiant} : réponse trop lente") from None
     if reponse.status_code != httpx.codes.OK:
-        raise ReponseRefusee(fournisseur, reponse.status_code)
-    return lire(fournisseur, reponse.json())
+        raise ReponseRefusee(f.identifiant, reponse.status_code)
+    return lire(f, reponse.json())
 
 
 async def listes(
@@ -112,7 +108,7 @@ async def listes(
             if a.fournisseur in fichiers:
                 contenu: Any = json.loads(fichiers[a.fournisseur].read_text(encoding="utf-8"))
                 resultat[a.fournisseur] = lire(a.fournisseur, contenu)
-            elif a.fournisseur in URLS:
+            elif a.fournisseur in REGISTRE:
                 cle = environ.get(variable_cle(a.nom))
                 resultat[a.fournisseur] = await telecharger(a.fournisseur, cle, client)
             else:

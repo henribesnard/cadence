@@ -71,6 +71,7 @@ import type {
   SaisieRetour,
 } from "@/donnees/types";
 import { LIBELLES_VERDICT, pluriel } from "@/lib/format";
+import { nomFournisseur } from "@/lib/modeles";
 import {
   actionEssais,
   bilanEssais,
@@ -656,7 +657,7 @@ function Rapport({
           <ul className="space-y-2 text-sm">
             {rapport.couts.map((c) => (
               <li key={c.fournisseur} className="flex flex-wrap justify-between gap-x-4">
-                <span>{c.fournisseur}</span>
+                <span>{nomFournisseur(c.fournisseur)}</span>
                 <span className="chiffres text-right">{c.depense}</span>
               </li>
             ))}
