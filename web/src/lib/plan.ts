@@ -106,3 +106,50 @@ export function placerGraphe(sessions: Session[], jalons: string[]): Map<string,
   }
   return positions;
 }
+
+/** En dessous, les noms des sessions ne se lisent plus. */
+export const ZOOM_LISIBLE = 0.72;
+const MARGE_CADRAGE = 24;
+
+/**
+ * Cadrage à l'ouverture (RP-39) : le plan entier s'il reste lisible ; sinon ses premières
+ * colonnes, entières, sans session coupée au bord. Le reste se découvre en déplaçant le graphe.
+ */
+export function cadrageInitial(
+  noeuds: { x: number; y: number; largeur: number; hauteur: number }[],
+  cadre: { largeur: number; hauteur: number },
+): { x: number; y: number; zoom: number } {
+  if (noeuds.length === 0) return { x: 0, y: 0, zoom: 1 };
+  const gauche = Math.min(...noeuds.map((n) => n.x));
+  const etendue = (visibles: typeof noeuds) => {
+    const haut = Math.min(...visibles.map((n) => n.y));
+    const bas = Math.max(...visibles.map((n) => n.y + n.hauteur));
+    const droite = Math.max(...visibles.map((n) => n.x + n.largeur));
+    return { haut, hauteur: bas - haut, largeur: droite - gauche };
+  };
+  const zoomPour = (taille: number, place: number) =>
+    (place - 2 * MARGE_CADRAGE) / Math.max(taille, 1);
+  // Bords droits de colonne : aucune session, aucun jalon n'est à cheval dessus.
+  const bords = [...new Set(noeuds.map((n) => n.x + n.largeur))]
+    .filter((bord) => !noeuds.some((n) => n.x < bord && n.x + n.largeur > bord))
+    .sort((a, b) => b - a);
+  // De la plus grande étendue à la plus petite : la première dont la largeur reste lisible.
+  const visibles =
+    bords
+      .map((bord) => noeuds.filter((n) => n.x + n.largeur <= bord))
+      .find((v) => zoomPour(etendue(v).largeur, cadre.largeur) >= ZOOM_LISIBLE) ?? noeuds;
+  const vue = etendue(visibles);
+  const tout = visibles.length === noeuds.length;
+  const enLargeur = zoomPour(vue.largeur, cadre.largeur);
+  // Plan coupé : la largeur seule décide, pour que la colonne suivante commence hors du cadre.
+  const zoom = tout
+    ? Math.max(ZOOM_LISIBLE, Math.min(1, enLargeur, zoomPour(vue.hauteur, cadre.hauteur)))
+    : Math.min(1.25, Math.max(ZOOM_LISIBLE, enLargeur));
+  const libreY = cadre.hauteur - vue.hauteur * zoom;
+  const libreX = cadre.largeur - vue.largeur * zoom;
+  return {
+    x: (tout && libreX > 0 ? libreX / 2 : MARGE_CADRAGE) - gauche * zoom,
+    y: (libreY > 2 * MARGE_CADRAGE ? libreY / 2 : MARGE_CADRAGE) - vue.haut * zoom,
+    zoom,
+  };
+}

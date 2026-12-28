@@ -750,6 +750,8 @@ export interface Notifications {
   courriel: string | null;
   abonnements: AbonnementNotification[];
   categories: CategorieNotification[];
+  /** Ce que personne n'a choisi part à une adresse réglée à l'installation (RP-31). */
+  courriel_par_defaut: boolean;
 }
 
 export interface Reglages {

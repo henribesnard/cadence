@@ -848,7 +848,9 @@ describe("réglages (session 13)", () => {
         { categorie: "SECRET_OU_ACCES", libelle: "Secret ou accès", immediat: false },
         { categorie: "TECHNIQUE", libelle: "Incident technique", immediat: false },
       ],
+      courriel_par_defaut: true,
     });
+    expect(lues.courriel_par_defaut).toBe(true);
     // RP-12 : la catégorie technique a sa ligne et son abonnement ne se perd pas à l'enregistrement.
     expect(lues.abonnements).toEqual([
       { categorie: "SECRET_ACCES", canal: "ISSUE" },

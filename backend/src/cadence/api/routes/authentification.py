@@ -24,6 +24,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import RedirectResponse, Response
@@ -50,6 +51,7 @@ from cadence.persistance.modeles import Audit, Utilisateur
 ESSAIS_SECOND_FACTEUR_MAX = 5
 """Codes faux acceptés par compte sur `FENETRE_ESSAIS` avant refus systématique."""
 FENETRE_ESSAIS = timedelta(minutes=15)
+NOMS_DU_POSTE = frozenset({"localhost", "127.0.0.1"})
 ACTION_SECOND_FACTEUR = "auth.second_facteur"
 EN_TETE_ESSAIS_RESTANTS = "X-Cadence-Essais-Restants"
 """Codes faux encore admis dans la fenêtre, après un refus (lu par l'écran de connexion)."""
@@ -111,6 +113,20 @@ def _etat_connecte(request: Request, ctx: Contexte, login: str, expire: float) -
 
 def _url_tableau(ctx: Contexte, chemin: str) -> str:
     return ctx.configuration.dashboard_url.rstrip("/") + chemin
+
+
+def _adresse_reglee(request: Request, ctx: Contexte) -> str | None:
+    """Le même départ, à l'adresse réglée, si ce poste est ouvert sous un autre de ses noms
+    (`127.0.0.1` pour `localhost`, RP-9) : GitHub refuserait un retour qu'il ne connaît pas, et
+    le cookie de session serait posé pour l'autre nom."""
+    regle = urlsplit(ctx.configuration.dashboard_url)
+    depart = request.url_for("connexion")
+    if depart.hostname == regle.hostname or not {depart.hostname, regle.hostname} <= NOMS_DU_POSTE:
+        return None
+    # Autre port : l'API est appelée directement, son adresse de retour est réglée à part.
+    if depart.port != regle.port:
+        return None
+    return str(depart.replace(hostname=regle.hostname))
 
 
 async def _par_identite(bd: AsyncSession, ctx: Contexte, identite: Identite) -> Utilisateur | None:
@@ -185,6 +201,8 @@ def _en_attente(request: Request) -> _EnAttente:
 
 @routeur.get("/connexion", summary="Démarrer la connexion par GitHub")
 async def connexion(request: Request, ctx: CtxDep) -> Response:
+    if (adresse := _adresse_reglee(request, ctx)) is not None:
+        return RedirectResponse(adresse, 303)
     # La session en place n'est pas effacée : seul un rappel réussi la remplace.
     return await ctx.identite.rediriger(request, str(request.url_for("rappel")))
 

@@ -119,11 +119,11 @@ export function CartePasse({
             <Icone aria-hidden="true" className="size-4 text-muted-foreground" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">
+            <p className="text-sm font-semibold break-words">
               {LIBELLES_TYPE_PASSE[passe.type]}{" "}
               <span className="font-normal text-muted-foreground">· passe {passe.numero}</span>
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-xs break-words text-muted-foreground">
               {libelle ? (
                 <>
                   {libelle}
@@ -134,7 +134,7 @@ export function CartePasse({
               )}
             </p>
             {passe.acces ? (
-              <p className="truncate text-xs text-muted-foreground">Accès « {passe.acces} »</p>
+              <p className="text-xs break-words text-muted-foreground">Accès « {passe.acces} »</p>
             ) : null}
           </div>
         </div>

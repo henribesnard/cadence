@@ -1383,6 +1383,7 @@ export function versNotifications(n: S["NotificationsLues"]): Notifications {
       libelle: c.libelle,
       immediat: c.immediat,
     })),
+    courriel_par_defaut: n.courriel_par_defaut,
   };
 }
 

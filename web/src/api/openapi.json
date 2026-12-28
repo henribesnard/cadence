@@ -3950,12 +3950,18 @@
             ],
             "description": "Adresse des envois par courriel du compte.",
             "title": "Courriel"
+          },
+          "courriel_par_defaut": {
+            "description": "Une adresse réglée à l'installation reçoit ce que personne n'a choisi.",
+            "title": "Courriel Par Defaut",
+            "type": "boolean"
           }
         },
         "required": [
           "courriel",
           "abonnements",
-          "categories"
+          "categories",
+          "courriel_par_defaut"
         ],
         "title": "NotificationsLues",
         "type": "object"

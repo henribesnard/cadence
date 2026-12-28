@@ -159,7 +159,7 @@ export function Champ({
   return (
     <div className={cn("min-w-0", className)}>
       <dt className="text-xs text-muted-foreground">{libelle}</dt>
-      <dd className="mt-0.5 truncate text-sm font-medium">{children}</dd>
+      <dd className="mt-0.5 text-sm font-medium break-words">{children}</dd>
     </div>
   );
 }

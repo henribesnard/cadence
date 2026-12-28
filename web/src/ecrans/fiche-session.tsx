@@ -54,6 +54,7 @@ import { MODE_API } from "@/donnees/mode";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { liensDepot } from "@/lib/liens-depot";
 import { MOTEUR_INJOIGNABLE } from "@/lib/moteur";
+import { libelleEnvironnement } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function Complexite({ niveau }: { niveau: 1 | 2 | 3 }) {
@@ -417,7 +418,7 @@ export function ContenuFicheSession({
           </p>
         ) : null}
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Champ libelle="Pull request">
+          <Champ libelle="PR GitHub">
             {session.pr_numero ? (
               <a
                 href={`${urlDepot}/pull/${session.pr_numero}`}
@@ -438,12 +439,12 @@ export function ContenuFicheSession({
           <Champ libelle="Coût cumulé">
             <DepenseOuRien eur={session.cout_eur} consommations={session.consommations} />
           </Champ>
-          <Champ libelle="Environnement">{session.environnement}</Champ>
+          <Champ libelle="Environnement">{libelleEnvironnement(session.environnement)}</Champ>
         </dl>
         <div className="mt-4 rounded-lg bg-muted/60 p-3">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
-            Modèle choisi
+            {passes.length > 0 ? "Modèle de la dernière passe" : "Modèle choisi"}
           </p>
           {aucunCandidat ? (
             <>
@@ -479,9 +480,7 @@ export function ContenuFicheSession({
                   {typeAcces ? ` (${typeAcces})` : ""}
                 </p>
               ) : null}
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {choix?.raison || (MODE_API && !choix ? "Modèle de la dernière passe." : null)}
-              </p>
+              <p className="mt-0.5 text-sm text-muted-foreground">{choix?.raison}</p>
             </>
           ) : (
             <p className="mt-1 text-sm text-muted-foreground">
@@ -569,7 +568,7 @@ export function ContenuFicheSession({
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block">{l.libelle}</span>
-                          <span className="block truncate font-mono text-xs text-muted-foreground">
+                          <span className="block font-mono text-xs break-all text-muted-foreground">
                             {l.chemin}
                           </span>
                         </span>

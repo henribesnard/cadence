@@ -282,3 +282,14 @@ export function resumerVerdict(verdict: Verdict): string {
 export function pluriel(n: number, singulier: string, plurielForme = `${singulier}s`): string {
   return `${formaterNombre(n)} ${n > 1 ? plurielForme : singulier}`;
 }
+
+const ENVIRONNEMENTS: Record<string, string> = {
+  CLOUD: "Cloud",
+  "CLOUD-SECRETS": "Cloud, avec des clés de test",
+};
+
+/** Où tourne une session : « Cloud » plutôt que le code du plan (RP-43) ; sa précision est gardée. */
+export function libelleEnvironnement(valeur: string): string {
+  const [, code = "", precision = ""] = /^([A-Z-]+)(.*)$/.exec(valeur) ?? [];
+  return code in ENVIRONNEMENTS ? `${ENVIRONNEMENTS[code] ?? ""}${precision}` : valeur || "—";
+}

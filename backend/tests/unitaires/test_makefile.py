@@ -86,6 +86,10 @@ def test_poste_refuse_de_doubler_un_cadence_en_marche(
         check=True,
     ).stdout.splitlines()
     assert commandes[0].endswith("python -m cadence.poste")
+    # Lot 4, A1 : une restauration coupée est vue avant de lancer l'API ou le worker.
+    controle = commandes.index("../infra/sauvegarde.sh controler")
+    assert "up --detach --wait" in commandes[controle - 1]
+    assert controle < next(i for i, c in enumerate(commandes) if "-j3 api worker" in c)
     with socket.create_server(("127.0.0.1", 0)) as autre, socket.socket() as libre:
         libre.bind(("127.0.0.1", 0))
         ports = {"l'API": autre.getsockname()[1], "l'interface": libre.getsockname()[1]}

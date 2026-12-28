@@ -766,6 +766,9 @@ class NotificationsLues(BaseModel):
     courriel: str | None = Field(description="Adresse des envois par courriel du compte.")
     abonnements: list[AbonnementLu]
     categories: list[CategorieNotification]
+    courriel_par_defaut: bool = Field(
+        description="Une adresse réglée à l'installation reçoit ce que personne n'a choisi."
+    )
 
 
 class NotificationsSaisie(BaseModel):

@@ -214,7 +214,7 @@ export function EcranSessions() {
     <div className="space-y-5">
       <EnTeteEcran
         titre="Sessions"
-        description="Toutes les sessions du plan, avec leur état, le modèle choisi et leur coût."
+        description="Toutes les sessions du plan, avec leur état, le modèle choisi et leur coût. Les numéros de PR sont ceux de GitHub : la première est celle du plan."
       />
       <BandeauEscalades filtre={(e) => e.session_numero !== null} />
       {isError ? (

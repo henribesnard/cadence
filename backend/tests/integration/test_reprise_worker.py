@@ -10,6 +10,7 @@ rester en cours côté serveur, puis se terminer dès qu'un worker revient.
 """
 
 import asyncio
+import hashlib
 import signal
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from temporalio.api.enums.v1 import EventType
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowHandle
 
@@ -28,7 +31,7 @@ from cadence.config import Configuration
 from cadence.pilotage import worker
 from cadence.pilotage.bonjour import BonjourEntree, BonjourWorkflow
 from cadence.pilotage.reveil import SIGNAUX_SIMULTANES, reveiller_les_projets
-from cadence.pilotage.worker import creer_worker, executer
+from cadence.pilotage.worker import WorkerDejaLance, creer_worker, executer, worker_unique
 
 ATTENTE_SECONDES = 3.0
 DELAI_MAX_SECONDES = 60.0
@@ -159,6 +162,77 @@ async def test_un_second_worker_est_refuse(client: Client, environnement: dict[s
         premier.kill()  # même tué, il rend la place
     with _processus_worker(environnement, file):
         pass
+
+
+def _cle(file: str) -> int:
+    return int.from_bytes(hashlib.sha256(file.encode()).digest()[:8], signed=True)
+
+
+async def _pid_du_verrou(bd: AsyncConnection, file: str) -> int | None:
+    """Session PostgreSQL qui tient le verrou du worker de `file`."""
+    pid: int | None = await bd.scalar(
+        text(
+            "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted"
+            " AND (classid::bigint << 32 | objid::bigint) = :cle"
+        ),
+        {"cle": _cle(file)},
+    )
+    return pid
+
+
+async def _couper(bd: AsyncConnection, file: str) -> int:
+    """Ferme la session du verrou, comme le fait un redémarrage de PostgreSQL."""
+    pid = await _pid_du_verrou(bd, file)
+    assert pid is not None
+    await bd.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+    return pid
+
+
+async def test_verrou_repris_apres_une_coupure_de_postgresql(
+    client: Client, environnement: dict[str, str], moteur: AsyncEngine
+) -> None:
+    """Lot 4, A2 : le verrou tombait avec PostgreSQL, et un second worker était alors accepté."""
+    file, _ = _identifiants()
+    async with moteur.connect() as brute:
+        bd = await brute.execution_options(isolation_level="AUTOCOMMIT")
+        with _processus_worker(environnement, file) as premier:
+            coupe = await _couper(bd, file)
+            async with asyncio.timeout(10):
+                while await _pid_du_verrou(bd, file) in (None, coupe):
+                    await asyncio.sleep(0.1)
+            second = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-m", "cadence.pilotage.worker"],
+                env={**environnement, "CADENCE_TEMPORAL_TASK_QUEUE": file},
+                capture_output=True,
+                text=True,
+                timeout=DELAI_MAX_SECONDES,
+            )
+            assert second.returncode == 2
+            assert "Un worker de Cadence tourne déjà" in second.stderr
+            assert premier.poll() is None
+
+
+async def test_place_prise_pendant_la_coupure_le_worker_s_arrete(
+    client: Client, configuration: Configuration, moteur: AsyncEngine
+) -> None:
+    """Un autre a le verrou au retour de PostgreSQL : jamais deux workers, le premier s'efface."""
+    file, _ = _identifiants()
+    arret = asyncio.Event()
+    async with moteur.connect() as brute:
+        bd = await brute.execution_options(isolation_level="AUTOCOMMIT")
+
+        async def tenir() -> None:
+            async with worker_unique(moteur, file, arret, delai=timedelta(seconds=1)):
+                await _couper(bd, file)
+                async with asyncio.timeout(5):
+                    while not await bd.scalar(select(func.pg_try_advisory_lock(_cle(file)))):
+                        await asyncio.sleep(0.01)
+                await asyncio.wait_for(arret.wait(), 15)
+
+        with pytest.raises(WorkerDejaLance, match="a pris la place"):
+            await tenir()
+        await bd.execute(select(func.pg_advisory_unlock(_cle(file))))
 
 
 async def test_l_arret_interrompt_le_reveil_des_projets(

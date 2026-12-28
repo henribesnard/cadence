@@ -1133,6 +1133,7 @@ const REGLAGES: ReglagesFictifs = {
   ],
   notifications: {
     courriel: "porteur@exemple.test",
+    courriel_par_defaut: true,
     abonnements: [
       { categorie: "SECURITE", canal: "COURRIEL" },
       { categorie: "SECURITE", canal: "MOBILE" },
@@ -1539,7 +1540,12 @@ function jeuVide(): JeuDeDonnees {
     couts: [],
     reglages: {
       acces: [],
-      notifications: { courriel: null, abonnements: [], categories: CATEGORIES_NOTIFICATION },
+      notifications: {
+        courriel: null,
+        abonnements: [],
+        categories: CATEGORIES_NOTIFICATION,
+        courriel_par_defaut: true,
+      },
     },
   };
 }

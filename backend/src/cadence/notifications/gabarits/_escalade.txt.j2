@@ -18,4 +18,5 @@ Recommandation : {{ e.recommandation }}
 En attendant votre réponse
 {{ e.bloque }}
 
-Répondre : {{ e.lien }}
+{% if e.lien_plan %}Relire le plan : {{ e.lien_plan }}
+{% endif %}Répondre : {{ e.lien }}

@@ -66,22 +66,6 @@ function derniere(question: HTMLLIElement | null) {
   question?.scrollIntoView({ block: "start" });
 }
 
-/** Vrai tant que la page est défilée, sauf tout en bas, où une réserve attend la bulle. */
-function useDefilee(): boolean {
-  return useSyncExternalStore(
-    (prevenir) => {
-      window.addEventListener("scroll", prevenir, { passive: true });
-      return () => {
-        window.removeEventListener("scroll", prevenir);
-      };
-    },
-    () => {
-      const reste = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
-      return window.scrollY > 24 && reste > 24;
-    },
-  );
-}
-
 function BoutonsQuestions({
   questions,
   demander,
@@ -269,7 +253,6 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
   const [ouvert, setOuvert] = useState(() => (etatDialogue() ?? "bulle") !== "bulle");
   const [saisie, setSaisie] = useState("");
   const telephone = useMedia("(max-width: 639px)");
-  const reduite = useDefilee() && telephone;
   const requetes = useQueryClient();
   const conversation = useConversation(ouvert);
   const escaladeId = useRouterState({
@@ -339,7 +322,8 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
 
   return (
     <>
-      {/* Réserve de place : la bulle ne cache jamais la fin de l'écran. */}
+      {/* Réserve de place : la bulle ne cache jamais la fin de l'écran. Sur téléphone, elle se
+          réduit à son icône dès l'ouverture (RP-40). */}
       <div aria-hidden="true" className="h-20 shrink-0" />
       {ouvert ? null : (
         <Button
@@ -349,14 +333,14 @@ function Dialogue({ projetId, nom }: { projetId: string; nom: string }) {
           aria-label="Demander à Cadence"
           className={cn(
             "fixed right-4 bottom-4 z-40 h-12 rounded-full shadow-3 sm:right-6 sm:bottom-6",
-            reduite ? "w-12 has-[>svg]:px-0" : "px-5 has-[>svg]:px-4",
+            telephone ? "w-12 has-[>svg]:px-0" : "px-5 has-[>svg]:px-4",
           )}
           onClick={() => {
             setOuvert(true);
           }}
         >
           <MessageCircle aria-hidden="true" className="size-5" />
-          {reduite ? null : "Demander à Cadence"}
+          {telephone ? null : "Demander à Cadence"}
         </Button>
       )}
       {/* Radix ne masque l'écran aux lecteurs d'écran qu'à l'ouverture : passer d'une taille à

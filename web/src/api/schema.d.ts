@@ -3015,6 +3015,11 @@ export interface components {
        * @description Adresse des envois par courriel du compte.
        */
       courriel: string | null;
+      /**
+       * Courriel Par Defaut
+       * @description Une adresse réglée à l'installation reçoit ce que personne n'a choisi.
+       */
+      courriel_par_defaut: boolean;
     };
     /**
      * NotificationsProjet

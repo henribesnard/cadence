@@ -1,6 +1,7 @@
 """Courriels et fichiers de décision : français, lien direct, et jamais de valeur de secret."""
 
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,6 +13,7 @@ from cadence.domaine.cloture import (
     titre_court,
     validation_commentee,
 )
+from cadence.domaine.etats.modele import CategorieEscalade
 from cadence.github.faux_depot import FauxDepot, FichierExistant
 from cadence.github.protection import refus_de_protection
 from cadence.notifications.courriel import Courriel, NotifieurSmtp
@@ -26,6 +28,7 @@ from cadence.notifications.gabarits import (
     rendre_relance,
 )
 from cadence.notifications.masquage import MASQUE, couper, masquer
+from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 
 LIEN = "http://tableau.exemple.test/escalades/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 
@@ -198,6 +201,23 @@ def test_courriel_d_escalade_en_francais_avec_lien_direct() -> None:
         "Une décision n'est jamais déduite du silence",
     ):
         assert attendu in corps
+
+
+def test_courriel_du_plan_mene_au_plan() -> None:
+    """RP-49 : lien direct vers l'écran où relire le plan ; absent des autres questions."""
+    activites = ActivitesEscalade.__new__(ActivitesEscalade)
+    activites.parametres = ParametresCourriel("https://cadence.exemple.test")
+
+    def corps(categorie: CategorieEscalade) -> str:
+        fiche = activites._fiche(
+            *("Projet jouet", uuid.uuid4(), categorie, "Approuver ?", None, None, [], None, None),
+            *(datetime(2026, 12, 8, 9, 15, tzinfo=UTC), None, "Europe/Paris"),
+        )
+        return rendre_escalade(fiche)[1]
+
+    lien = "Relire le plan : https://cadence.exemple.test/plan/approbation\nRépondre : "
+    assert lien in corps(CategorieEscalade.VALIDATION_PLAN)
+    assert "Relire le plan" not in corps(CategorieEscalade.CHOIX_TECHNIQUE)
 
 
 def test_code_en_ligne_lisible_en_texte_brut() -> None:
