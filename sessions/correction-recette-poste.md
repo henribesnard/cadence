@@ -110,6 +110,21 @@ Sources : `rapports/31-recette-poste.md` (branche `session/31-recette-poste`), `
 | RL-26 | #49, recette n° 2, S5 | Dialogue : au-delà d'une quinzaine de questions simultanées, l'API manque de connexions à la base ; refuser vite |
 | RL-27 | #49, recette n° 2 | `test_blocage_par_changement_de_specification_pendant_une_passe` : course dans l'essai lui-même ; signaler le blocage après le démarrage de la passe simulée |
 
+### Réserves mineures ouvertes après le lot 4
+
+Toutes d'affichage, sans perte ni blocage. À grouper avec les constats faits sur le poste après sa mise à jour.
+
+| N° | Origine | Constat |
+| --- | --- | --- |
+| RL-28 | #54, réserve 1 | Livraison écrit les jetons avant les dollars, à l'inverse des autres écrans |
+| RL-29 | #54, réserve 2 | Rapport de livraison antérieur au lot, avec clé d'API et assistant : jetons de la clé marqués « (abonnement) » |
+| RL-30 | #54, réserve 3 | Moyenne de jetons affichée avec des décimales |
+| RL-31 | #54, réserve 4 | Coûts : phrase tronquée « Budget : sur 15 €. » |
+| RL-32 | #54, réserve 5 | Projet archivé : l'accueil dit que les prochaines passes vont démarrer |
+| RL-33 | #54, réserve 6 | Libellés abrégés : modèles dans Réglages à 390 px, dépendance dans la fiche de session |
+| RL-34 | #54, réserve 7 | Graphe de 19 sessions à 1 280 px : titres longs abrégés, minicarte ou bulle posée sur une session d'un coin |
+| RL-35 | #54, réserve 8 | Réglages dit un instant « Aucune session » au chargement ; `127.0.0.1/plan` sans connexion ramène à l'accueil |
+
 ## 3. À vérifier en réel
 
 - ~~L'envoi d'un courriel d'escalade~~ : vérifié le 2026-12-24 sur le poste, dans Mailpit. Les trois escalades du projet d'essai ont chacune produit un courriel. L'envoi vers une vraie boîte reste à vérifier (S-27).
