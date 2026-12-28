@@ -6,13 +6,17 @@ avec le code 2 et un message qui la nomme. SIGINT ou SIGTERM arrêtent propremen
 """
 
 import asyncio
+import contextlib
+import hashlib
 import signal
 import sys
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from temporalio.client import Client
 from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.contrib.pydantic import pydantic_data_converter
@@ -93,6 +97,7 @@ from cadence.pilotage.protection import (
     verification_des_apps,
 )
 from cadence.pilotage.purge_dialogue import PurgeDialogueWorkflow, planifier_purge
+from cadence.pilotage.reveil import reveiller_les_projets
 from cadence.pilotage.session import SessionWorkflow
 from cadence.pilotage.veille_modeles import (
     ModelesMenacesWorkflow,
@@ -176,7 +181,7 @@ def activites_du_pilotage(
     budget = ActivitesBudget(fabrique, grille, parametres.secrets)
     client = passerelle.passerelle if passerelle is not None else None
     return [
-        *ActivitesPersistance(fabrique).toutes(),
+        *ActivitesPersistance(fabrique, parametres.secrets).toutes(),
         *budget.toutes(),
         *ActivitesSelection(fabrique, grille, budget, client is not None, client).toutes(),
         *ActivitesDepot(depots, verrou, parametres.secrets, fabrique).toutes(),
@@ -435,12 +440,53 @@ def coffre_du_worker(configuration: Configuration) -> Coffre | None:
     return Coffre(configuration.coffre_cle.get_secret_value())
 
 
+class WorkerDejaLance(RuntimeError):
+    """Un autre worker sert déjà cette base."""
+
+
+DELAI_RELAIS = timedelta(seconds=10)
+"""Un worker qu'on vient d'arrêter peut finir ses passes courtes : le suivant l'attend un peu."""
+
+
+@contextlib.asynccontextmanager
+async def worker_unique(
+    moteur: AsyncEngine, file_de_taches: str, delai: timedelta = DELAI_RELAIS
+) -> AsyncIterator[None]:
+    """Verrou de session PostgreSQL tenu tant que le worker tourne, rendu même s'il est tué. Deux
+    workers de versions différentes se partageraient les mêmes projets (recette du lot 3, D5)."""
+    cle = int.from_bytes(hashlib.sha256(file_de_taches.encode()).digest()[:8], signed=True)
+    connexion = await moteur.connect()
+    try:
+        await connexion.execution_options(isolation_level="AUTOCOMMIT")
+        fin = time.monotonic() + delai.total_seconds()
+        while not await connexion.scalar(select(func.pg_try_advisory_lock(cle))):
+            if time.monotonic() >= fin:
+                raise WorkerDejaLance(
+                    "Un worker de Cadence tourne déjà, sans doute dans un autre terminal : "
+                    "arrêtez-le (Ctrl+C), puis relancez celui-ci. Rien n'a été démarré."
+                )
+            await asyncio.sleep(0.5)
+        yield
+    finally:
+        await connexion.invalidate()  # ferme la connexion, donc rend le verrou
+
+
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
     exiger_le_sel(configuration)
+    moteur = creer_moteur(configuration)
+    try:
+        async with worker_unique(moteur, configuration.temporal_task_queue):
+            await _executer(configuration, moteur, arret)
+    finally:
+        await moteur.dispose()
+
+
+async def _executer(
+    configuration: Configuration, moteur: AsyncEngine, arret: asyncio.Event
+) -> None:
     grille = charger_grille(configuration.grille_tarifaire)
     client = await connecter(configuration)
-    moteur = creer_moteur(configuration)
     # Le moteur neutre OpenHands (session 19) et les CLI d'abonnement Vibe et Claude Code
     # (session 20) sont enregistrés quand ils sont configurés. Avec une App
     # « Orchestrateur » configurée, les activités de dépôt, la réception des webhooks et la
@@ -479,23 +525,30 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
         veille=ActivitesVeille(fabrique, adaptateurs, coffre_du_worker(configuration)),
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)
-    try:
-        await planifier_purge(client, configuration.temporal_task_queue)
-        await planifier_veille(client, configuration.temporal_task_queue)
-        async with worker:
+    await planifier_purge(client, configuration.temporal_task_queue)
+    await planifier_veille(client, configuration.temporal_task_queue)
+    async with worker:
+        print(
+            f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",
+            flush=True,
+        )
+        reveil = asyncio.create_task(reveiller_les_projets(client, fabrique))
+        if not notifieur.actif:
             print(
-                f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",
+                "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
+                "(chaque notification non envoyée est journalisée).",
                 flush=True,
             )
-            if not notifieur.actif:
-                print(
-                    "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
-                    "(chaque notification non envoyée est journalisée).",
-                    flush=True,
-                )
-            await arret.wait()
-    finally:
-        await moteur.dispose()
+        # L'arrêt demandé pendant le réveil l'interrompt : le tour de garde des projets suffit.
+        attente = asyncio.create_task(arret.wait())
+        try:
+            await asyncio.wait({reveil, attente}, return_when=asyncio.FIRST_COMPLETED)
+            if reveil.done():
+                reveil.result()  # base illisible : le worker s'arrête en le disant
+            await attente
+        finally:
+            for tache in (reveil, attente):
+                tache.cancel()
     print("Worker de pilotage arrêté.", flush=True)
 
 
@@ -516,7 +569,7 @@ def main() -> int:
     """Point d'entrée du worker ; renvoie le code de sortie du processus."""
     try:
         asyncio.run(_principal())
-    except (ConfigurationInvalide, GrilleInvalide, AdresseRefusee) as erreur:
+    except (ConfigurationInvalide, GrilleInvalide, AdresseRefusee, WorkerDejaLance) as erreur:
         print(erreur, file=sys.stderr)
         return CODE_CONFIGURATION_INVALIDE
     return 0

@@ -30,6 +30,8 @@
 
 ## Décisions : réponse sans confirmation
 
+> Les points 11 et 12 sont remplacés par l'[ADR 0029](0029-reponse-gardee-par-temporal.md).
+
 11. **Délai borné.** L'API attend dix secondes l'accord du worker. Au-delà, elle demande à Temporal s'il répond. Oui : la réponse est chez lui, et l'écran dit « transmise, non confirmée ». Non : 503, rien n'est parti.
 12. **Constaté** sur le serveur du projet : une mise à jour abandonnée par son client est appliquée au retour du worker. Elle n'est durable qu'une fois acceptée : si Temporal redémarre avant, elle peut être perdue. L'écran demande donc de répondre de nouveau si la question est encore posée.
 13. **Après l'accord de Temporal, une base coupée n'est plus une erreur.** La demande de livraison passe en entrée du workflow, qui l'écrit au journal sous le même identifiant que l'API : une seule ligne, quoi qu'il arrive.

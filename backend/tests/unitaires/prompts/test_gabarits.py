@@ -541,6 +541,14 @@ def test_le_plan_declare_les_tests_existants_a_adapter() -> None:
         contexte = CONTEXTES[Gabarit.PLANIFICATION].model_copy(update={"etape": etape})
         texte = rendre(Gabarit.PLANIFICATION, contexte).texte
         assert "fige" in texte and "tests et la documentation" in texte
+        # RP-20, suite : la 15 bloquée par un essai de la 07, que le plan n'avait pas trouvé.
+        assert "**tout**" in texte and "`git grep -n`" in texte
+
+
+def test_le_plan_prevoit_des_points_d_extension() -> None:
+    """RP-5 : 06 et 07, indépendantes, déclaraient toutes deux `app/main.py`."""
+    texte = rendre(Gabarit.PLANIFICATION, CONTEXTES[Gabarit.PLANIFICATION]).texte
+    assert "point d'extension" in texte and "jamais en même temps" in texte
 
 
 @pytest.mark.parametrize("image", ["passe-vibe", "passe-claude-code", "passe-openhands"])

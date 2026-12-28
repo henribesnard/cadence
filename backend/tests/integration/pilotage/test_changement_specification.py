@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.client import WorkflowHandle
@@ -412,6 +413,38 @@ async def test_specification_modifiee_deux_fois_une_seule_proposition_a_jour(
         ["03", "04"]
     ]
     assert len([e for e in journal if e.type == "planification.relancee"]) == 1
+
+
+@pytest.mark.parametrize("reponse", [ReponseEscalade("B"), ReponseEscalade(None, "Bien vu")])
+async def test_plan_differentiel_reponse_sans_decision_question_rouverte(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    reponse: ReponseEscalade,
+) -> None:
+    """RL-17 : la question fermée sans suite, le plan ne pouvait plus être rejeté."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await projet_a_mi_parcours(fabrique, banc)
+    async with banc.worker():
+        pilotage = await demarrer_pilotage(banc, projet_id, organisation)
+        await nouvelle_specification(fabrique, banc, projet_id, organisation, SPEC_V2, 2)
+        await attendre(lambda: _nombre(validations_ouvertes(fabrique, projet_id), 1))
+        [premiere] = await validations_ouvertes(fabrique, projet_id)
+        await repondre_escalade(env.client, projet_id, premiere.id, reponse)
+
+        async def rouverte() -> bool:
+            return [e.id for e in await validations_ouvertes(fabrique, projet_id)] not in (
+                [],
+                [premiere.id],
+            )
+
+        await attendre(rouverte, 15)
+        [suivante] = await validations_ouvertes(fabrique, projet_id)
+        assert suivante.options == premiere.options
+        assert "n'approuve pas le plan" in (suivante.contexte or "")
+        await repondre_escalade(env.client, projet_id, suivante.id, ReponseEscalade("C"))
+        assert await env.client.get_workflow_handle(id_planification(projet_id)).result() is None
+        await attendre(lambda: sessions_a(fabrique, projet_id, {"03": "PRETE", "04": "PRETE"}))
+        await pilotage.terminate()
 
 
 async def test_plan_differentiel_rejete_les_sessions_reprennent(

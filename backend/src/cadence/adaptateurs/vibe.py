@@ -46,6 +46,7 @@ from cadence.adaptateurs.reprise import reprise_annoncee
 from cadence.bac_a_sable.runner import ResultatExecution
 from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.masquage import couper
 
 NOM = "vibe"
 
@@ -117,11 +118,11 @@ def quota_vibe(export: Mapping[str, Any], instant: datetime | None = None) -> Qu
     texte = " ".join(str(erreur.get(c) or "") for c in ("code", "message")).strip()
     if erreur.get("code") == CODE_FORFAIT:
         lue = reprise_annoncee(texte, instant) if instant is not None else None
-        return QuotaEpuise(texte[:LONGUEUR_MESSAGE_MAX], lue, forfait=True)
+        return QuotaEpuise(couper(texte, LONGUEUR_MESSAGE_MAX), lue, forfait=True)
     if issue == ISSUE_INFRASTRUCTURE and (
         erreur.get("code") == CODE_LIMITE or MOTIF_QUOTA.search(texte)
     ):
-        return QuotaEpuise(texte[:LONGUEUR_MESSAGE_MAX])
+        return QuotaEpuise(couper(texte, LONGUEUR_MESSAGE_MAX))
     usage = _dict(export.get("usage"))
     if issue == "deadline" and usage.get("total_tokens") == 0 and (export.get("steps") or 0) > 0:
         return QuotaEpuise(
@@ -189,7 +190,7 @@ def lire_vibe(marqueurs: Marqueurs, instant: datetime | None = None) -> SortieCl
     echec: str | None = None
     if issue != ISSUE_FINIE:
         erreur = _dict(export.get("error"))
-        detail = str(erreur.get("message") or "")[:LONGUEUR_MESSAGE_MAX]
+        detail = couper(str(erreur.get("message") or ""), LONGUEUR_MESSAGE_MAX)
         nature = (
             "arrêt sur une limite"
             if issue in ISSUES_LIMITE

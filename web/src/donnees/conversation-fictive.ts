@@ -15,6 +15,8 @@ import type { Escalade, Projet, Session } from "./types";
 import { formaterEuros } from "@/lib/format";
 
 export interface DonneesDialogue {
+  /** Modèles exclus par le porteur. */
+  exclus: string[];
   projet: Projet | undefined;
   sessions: Session[];
   escalades: Escalade[];
@@ -183,6 +185,8 @@ function relever(faite: boolean): ActionPreparee {
 
 let echanges: Echange[] | null = null;
 let plafond = 2;
+let modeleChoisi: string | null = null;
+const MODELES_ASSISTANT = ["devstral-medium", "mistral-large"];
 
 function ajouter(
   texte: string,
@@ -240,7 +244,8 @@ function commencer(etat: EtatDialogue | null, donnees: DonneesDialogue): void {
   }
 }
 
-function texteLibre(): Conversation["texte_libre"] {
+function texteLibre(exclus: string[]): Conversation["texte_libre"] {
+  const permis = MODELES_ASSISTANT.filter((m) => !exclus.includes(m));
   switch (etatDialogue()) {
     case "plafond":
       return {
@@ -257,7 +262,20 @@ function texteLibre(): Conversation["texte_libre"] {
           "La clé d'API utilisée par l'assistant a atteint sa limite. Retour prévu le 1er janvier.",
       };
     default:
-      return { disponible: true, titre: null, motif: null };
+      if (modeleChoisi === null && permis.length === 0)
+        return {
+          disponible: false,
+          titre: "Questions libres indisponibles",
+          motif: `Vous avez exclu ${MODELES_ASSISTANT.map((m) => `« ${m} »`).join(", ")}, et aucun autre modèle ne peut répondre. Pour l'utiliser seulement ici, choisissez-le dans Réglages, section Assistant.`,
+        };
+      return {
+        disponible: true,
+        titre: null,
+        motif: null,
+        acces: "mistral",
+        modele: modeleChoisi ?? permis[0] ?? null,
+        remplacant: modeleChoisi === null ? (permis[1] ?? null) : null,
+      };
   }
 }
 
@@ -266,7 +284,9 @@ export const conversationFictive = {
     if (echanges === null) commencer(etatDialogue(), donnees);
     return {
       echanges: echanges ?? [],
-      texte_libre: texteLibre(),
+      texte_libre: texteLibre(donnees.exclus),
+      modele_choisi: modeleChoisi,
+      modeles_possibles: MODELES_ASSISTANT,
       plafond_eur: String(plafond),
       depense_eur: etatDialogue() === "plafond" ? "2.00" : "0.12",
       conservation_jours: 30,
@@ -292,6 +312,9 @@ export const conversationFictive = {
   effacer(): void {
     echanges = [];
   },
+  choisir(modele: string | null): void {
+    modeleChoisi = modele;
+  },
   regler(plafondEur: number): void {
     plafond = plafondEur;
   },
@@ -299,5 +322,6 @@ export const conversationFictive = {
   oublier(): void {
     echanges = null;
     plafond = 2;
+    modeleChoisi = null;
   },
 };

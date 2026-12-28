@@ -444,9 +444,12 @@ class SessionWorkflow(Detachable, Parent):
         if self._session.etat is not Etat.BLOQUEE or escalade is None or escalade.done():
             return
         self._escalade_niveau = None
-        await escalade.signal(
-            "annuler", "sans objet : niveau inférieur accepté pour tout le projet"
-        )
+        try:
+            await escalade.signal(
+                "annuler", "sans objet : niveau inférieur accepté pour tout le projet"
+            )
+        except FailureError:
+            return  # répondue au même instant : sa propre réponse fait reprendre la session
         self._recevoir(decision, a_partager=False)
 
     @workflow.signal(name="abandon")
@@ -467,7 +470,10 @@ class SessionWorkflow(Detachable, Parent):
         if self._session.etat is not Etat.BLOQUEE or escalade is None or escalade.done():
             return
         self._escalade_plan = None
-        await escalade.signal("annuler", "sans objet : le plan modifié est validé ou abandonné")
+        try:
+            await escalade.signal("annuler", "sans objet : le plan modifié est validé ou abandonné")
+        except FailureError:
+            return  # répondue au même instant : sa propre réponse fait reprendre la session
         self.reponse_humaine(decision)
 
     @workflow.signal(name="ci_changee")

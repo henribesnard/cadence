@@ -44,7 +44,14 @@ import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
 import { CartePasse } from "@/composants/metier/passes";
-import { useAgents, useApprouverPlan, useEscalades, usePlanCourant } from "@/donnees/requetes";
+import { ErreurApi, messageDErreur } from "@/donnees/erreurs";
+import {
+  useAgents,
+  useApprouverPlan,
+  useEscalades,
+  useLancerPlanification,
+  usePlanCourant,
+} from "@/donnees/requetes";
 import type {
   ChangementSessionPlan,
   CritiquePlan,
@@ -418,6 +425,64 @@ function SectionSessions({ plan }: { plan: PlanCourant }) {
   );
 }
 
+function enumerer(numeros: string[]): string {
+  return numeros.length < 2
+    ? numeros.join("")
+    : `${numeros.slice(0, -1).join(", ")} et ${numeros.at(-1) ?? ""}`;
+}
+
+/** Avant d'approuver : ce qui avancera ensemble, et ce qu'un fichier partagé empêche (RP-5). */
+function SectionParallelisme({ plan }: { plan: PlanCourant }) {
+  if (plan.sessions.length < 2 || plan.etapes.length === 0) return null;
+  const ensemble = plan.etapes.some((e) => e.length > 1);
+  return (
+    <Section titre="Ce qui avancera ensemble">
+      <p className="text-sm text-muted-foreground">
+        {ensemble
+          ? "Les sessions d'une même étape peuvent avancer en même temps, dans la limite fixée dans Réglages."
+          : "Avec ce plan, les sessions avanceront l'une après l'autre."}
+      </p>
+      <ol className="mt-3 flex flex-wrap gap-2 text-sm">
+        {plan.etapes.map((etape, i) => (
+          <li
+            key={etape.join()}
+            className={cn(
+              "flex items-center gap-1.5 rounded-md border px-2 py-1",
+              etape.length > 1 && "border-primary/40 bg-accent",
+            )}
+          >
+            <span className="text-xs text-muted-foreground">Étape {i + 1}</span>
+            <span className="chiffres font-semibold">{enumerer(etape)}</span>
+          </li>
+        ))}
+      </ol>
+      {plan.partages.length > 0 ? (
+        <div className="mt-4 border-t pt-4 text-sm">
+          <h3 className="flex items-center gap-1.5 font-medium">
+            <Hourglass aria-hidden="true" className="size-4 text-etat-alerte" />
+            Retenues par un fichier partagé
+          </h3>
+          <ul className="mt-2 space-y-1.5">
+            {plan.partages.map((p) => (
+              <li key={p.fichier} className="break-words">
+                Sessions <span className="chiffres font-semibold">{enumerer(p.sessions)}</span> :
+                l&apos;une après l&apos;autre, à cause de{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-xs break-all">{p.fichier}</code>
+              </li>
+            ))}
+          </ul>
+          {plan.etat === "PROPOSE" ? (
+            <p className="mt-2 text-muted-foreground">
+              Pour aller plus vite, vous pouvez renvoyer le plan en demandant de séparer ces
+              fichiers.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </Section>
+  );
+}
+
 type Approbation = ReturnType<typeof useApprouverPlan>;
 
 /** Passes du planificateur (critique, plan) : modèle, adaptateur, accès, coût ou consommation,
@@ -440,7 +505,8 @@ function SectionPassesPlanificateur({ plan }: { plan: PlanCourant }) {
 
 function ActionApprouver({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   const [ouvert, setOuvert] = useState(false);
-  if (plan.etat !== "PROPOSE") return null;
+  const gardee = plan.approbation_en_attente;
+  if (plan.etat !== "PROPOSE" || (gardee && gardee.refus.length === 0)) return null;
   return (
     <AlertDialog open={ouvert} onOpenChange={setOuvert}>
       <AlertDialogTrigger asChild>
@@ -494,12 +560,13 @@ function ActionDemarrer({ plan, approuver }: { plan: PlanCourant; approuver: App
 /** Renvoi d'un premier plan au planificateur (RP-4) : le motif s'écrit dans l'escalade ouverte. */
 function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   const { data = [] } = useEscalades("OUVERTE");
+  const gardee = plan.approbation_en_attente;
   const validation = data.find(
     (e) =>
       e.categorie === "VALIDATION_PLAN" &&
       e.options.some((o) => /^renvoyer le plan/i.test(o.titre)),
   );
-  if (plan.etat !== "PROPOSE" || !validation) return null;
+  if (plan.etat !== "PROPOSE" || !validation || (gardee && gardee.refus.length === 0)) return null;
   return (
     <Button asChild variant="outline">
       <Link to="/escalades/$escaladeId" params={{ escaladeId: validation.id }}>
@@ -510,7 +577,45 @@ function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   );
 }
 
+/** La planification qui portait ce plan ne tourne plus : seule une nouvelle peut le remplacer. */
+function PlanificationArretee({ motif }: { motif: string }) {
+  const relance = useLancerPlanification();
+  return (
+    <div className="space-y-3">
+      <Message etat="erreur" texte={relance.isError ? messageDErreur(relance.error) : motif} />
+      <Button
+        disabled={relance.isPending}
+        onClick={() => {
+          relance.mutate();
+        }}
+      >
+        <Play aria-hidden="true" />
+        {relance.isPending ? "Relance en cours…" : "Relancer la planification"}
+      </Button>
+    </div>
+  );
+}
+
 function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
+  const gardee = plan.approbation_en_attente;
+  if (gardee && !approuver.isPending) {
+    if (gardee.refus.length > 0) {
+      return <Message etat="erreur" texte={`Approbation refusée : ${gardee.refus.join("\n")}`} />;
+    }
+    return (
+      <p
+        role="status"
+        className="flex items-start gap-2 rounded-xl bg-etat-info-fond p-4 text-sm text-etat-info-texte"
+      >
+        <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 break-words">
+          <span className="font-semibold">Approbation enregistrée.</span> L&apos;exécuteur de
+          Cadence (worker) est arrêté. Relancez-le : votre approbation s&apos;appliquera une seule
+          fois, sans autre action.
+        </span>
+      </p>
+    );
+  }
   if (approuver.isSuccess) {
     return (
       <Message
@@ -520,6 +625,9 @@ function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: 
     );
   }
   if (approuver.isError) {
+    if (approuver.error instanceof ErreurApi && approuver.error.statut === 410) {
+      return <PlanificationArretee motif={approuver.error.message} />;
+    }
     const prefixe = plan.a_demarrer ? "" : "Approbation refusée : ";
     return <Message etat="erreur" texte={`${prefixe}${approuver.error.message}`} />;
   }
@@ -625,6 +733,7 @@ export function EcranApprobationPlan() {
           <SectionCritique critique={plan.critique} />
           <SectionControle plan={plan} />
           <SectionSessions plan={plan} />
+          <SectionParallelisme plan={plan} />
           <SectionPassesPlanificateur plan={plan} />
           {plan.etat === "APPROUVE" ? (
             <p className="flex items-center gap-1.5 text-sm">

@@ -128,6 +128,9 @@ def test_resume_du_plan() -> None:
     assert [s.numero for s in resume.sessions] == ["01", "02"]
     assert resume.sessions[1].depend_de == ("01",) and resume.sessions[1].nb_criteres == 2
     assert resume.premieres == ("01",)
+    # RP-5 : ce qui avancera ensemble ; une session déjà fusionnée ne repart pas.
+    assert resume.etapes == (("01",), ("02",)) and resume.partages == ()
+    assert resumer(PLAN, {"01"}).etapes == (("02",),)
 
 
 def test_options_des_escalades() -> None:

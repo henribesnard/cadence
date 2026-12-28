@@ -41,6 +41,7 @@ import {
 import { Switch } from "@/composants/ui/switch";
 import { EcranSansProjet } from "@/ecrans/sans-projet";
 import { api } from "@/donnees/api";
+import type { Conversation } from "@/donnees/dialogue";
 import { messageDErreur } from "@/donnees/erreurs";
 import {
   useActionReglages,
@@ -118,7 +119,19 @@ function budgetDe(f: Formulaire, r: Reglages): ReglagesBudget {
   };
 }
 
+/** Ce que devient l'assistant si l'on exclut le modèle qui lui sert (RP-30). */
+function effetSurLAssistant(conversation: Conversation | undefined, modele: string): string | null {
+  if (!conversation || conversation.texte_libre.modele !== modele) return null;
+  if (conversation.modele_choisi === modele)
+    return "Répond aussi à vos questions libres, même exclu : vous l'avez choisi pour l'assistant.";
+  const { remplacant } = conversation.texte_libre;
+  return remplacant
+    ? `Répond aussi à vos questions libres. Exclu, il laisse la place à ${remplacant}.`
+    : "Répond aussi à vos questions libres. Exclu, elles s'arrêtent : aucun autre modèle ne peut répondre.";
+}
+
 function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] }) {
+  const { data: conversation } = useConversation();
   const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
   const exclusion = useActionReglages((_: string, a: { id: string; exclu: boolean }) =>
     api.exclureModele(a.id, a.exclu),
@@ -157,12 +170,22 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
               <p className="truncate font-mono text-xs text-muted-foreground">
                 {a.modele} · {a.fournisseur}
               </p>
+              {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
+                <p id={`assistant-${a.id}`} className="mt-1 text-xs text-muted-foreground">
+                  {effetSurLAssistant(conversation, a.modele)}
+                </p>
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
               <Switch
                 id={`autorise-${a.id}`}
                 checked={!a.exclu}
                 disabled={exclusion.isPending}
+                aria-describedby={
+                  a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele)
+                    ? `assistant-${a.id}`
+                    : undefined
+                }
                 onCheckedChange={(autorise) =>
                   void agir(
                     () => exclusion.mutateAsync({ id: a.id, exclu: !autorise }),
@@ -318,6 +341,70 @@ function NiveauInferieurProjet({ projet }: { projet: Projet }) {
   );
 }
 
+/** Modèle des questions libres : automatique parmi les modèles permis, ou choisi ici (RP-30). */
+function ModeleAssistant({
+  archive,
+  conversation,
+}: {
+  archive: boolean;
+  conversation: Conversation;
+}) {
+  const id = useId();
+  const { data: agents = [] } = useAgents();
+  const [erreur, setErreur] = useState<string | null>(null);
+  const choix = useActionReglages((projetId, modele: string | null) =>
+    api.choisirModeleAssistant(projetId, modele),
+  );
+  const { modele_choisi: choisi, modeles_possibles: possibles, texte_libre: libre } = conversation;
+  const options = choisi && !possibles.includes(choisi) ? [choisi, ...possibles] : possibles;
+  const exclus = new Set(
+    agents.filter((a) => a.exclu && a.type_acces === "CLE_API").map((a) => a.modele),
+  );
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>Modèle de l'assistant</Label>
+      <Select
+        value={choisi ?? AUTOMATIQUE}
+        disabled={choix.isPending || archive || options.length === 0}
+        onValueChange={(v) => {
+          setErreur(null);
+          choix.mutate(v === AUTOMATIQUE ? null : v, {
+            onError: (err) => {
+              setErreur(messageDErreur(err));
+            },
+          });
+        }}
+      >
+        <SelectTrigger id={id} className="w-full bg-card">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={AUTOMATIQUE}>Automatique (le moins cher)</SelectItem>
+          {options.map((m) => (
+            <SelectItem key={m} value={m}>
+              {m}
+              {exclus.has(m) ? " (exclu pour les agents)" : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle répond
+        même s'il est exclu pour les agents.
+      </p>
+      <p
+        role={erreur ? "alert" : "status"}
+        className={cn("text-sm", erreur && "font-medium text-etat-critique-texte")}
+      >
+        {erreur ??
+          (libre.modele
+            ? `Répond en ce moment : ${libre.modele}, par l'accès « ${libre.acces ?? ""} ».`
+            : libre.motif)}
+      </p>
+    </div>
+  );
+}
+
 /** Plafond mensuel des questions libres (session 33) ; commun à tous les projets. */
 function PlafondAssistant({ archive }: { archive: boolean }) {
   const { data } = useConversation();
@@ -356,7 +443,7 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
         libelle="Plafond mensuel de l'assistant"
         valeur={valeur}
         onChange={setSaisie}
-        aide={`${formaterEuros(Number(data.depense_eur))} dépensés ce mois-ci. Commun à tous vos projets ; 0 désactive les questions libres.`}
+        aide={`${formaterEuros(Number(data.depense_eur))} dépensés ce mois-ci. Commun à tous vos projets ; 0 désactive les questions libres. Une réponse coupée par un arrêt de Cadence reste comptée à son coût maximal.`}
       />
       <Button
         type="button"
@@ -377,6 +464,7 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
       >
         {retour?.texte}
       </p>
+      <ModeleAssistant archive={archive} conversation={data} />
       <p className="text-xs text-muted-foreground">
         Vos échanges sont gardés {data.conservation_jours} jours et s'effacent depuis la bulle. Les
         actions confirmées restent au Journal.
@@ -389,13 +477,20 @@ function GrilleNotifications({
   notifications,
   abonnements,
   onChange,
+  inactif = false,
 }: {
   notifications: Notifications;
   abonnements: AbonnementNotification[];
   onChange: (a: AbonnementNotification[]) => void;
+  inactif?: boolean;
 }) {
   return (
-    <div className="relative overflow-x-auto rounded-lg border">
+    <div
+      className="relative overflow-x-auto rounded-lg border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      tabIndex={0}
+      role="region"
+      aria-label="Canaux de notification par catégorie"
+    >
       <table className="w-full min-w-[520px] text-sm">
         <caption className="sr-only">Canaux de notification par catégorie</caption>
         <thead className="bg-muted/50 text-xs text-muted-foreground">
@@ -425,6 +520,7 @@ function GrilleNotifications({
                 <td key={c.id} className="px-3 py-2 text-center">
                   <Checkbox
                     aria-label={`${n.libelle} par ${c.libelle}`}
+                    disabled={inactif}
                     checked={abonnements.some(
                       (a) => a.categorie === n.categorie && a.canal === c.id,
                     )}
@@ -602,6 +698,7 @@ function FormulaireReglages({
   agents: Agent[];
   sessions: Session[];
 }) {
+  const archive = Boolean(projet.archive_le);
   const [f, setF] = useState<Formulaire>(() => formulaireDe(reglages));
   const [tente, setTente] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -659,7 +756,7 @@ function FormulaireReglages({
         titre="Réglages"
         description={`Réglages du projet ${projet.nom}. Les valeurs des clés ne sont jamais affichées.`}
         action={
-          <Button type="submit" disabled={enregistrement.isPending || Boolean(projet.archive_le)}>
+          <Button type="submit" disabled={enregistrement.isPending || archive}>
             <Save aria-hidden="true" />
             {enregistrement.isPending ? "Enregistrement…" : "Enregistrer"}
           </Button>
@@ -682,128 +779,133 @@ function FormulaireReglages({
         filtre={(e) => e.categorie === "SECRET_ACCES" || e.categorie === "BUDGET"}
       />
 
+      {/* Projet archivé : l'API refuse tout changement, donc aucun champ ni bouton n'est actif,
+          sauf « Restaurer », hors de ce groupe. Le tableau des notifications reste en dehors des
+          groupes désactivés : il défile au clavier sur petit écran. */}
       <div className="rounded-xl border bg-card p-4 shadow-1 sm:p-6">
-        <Bloc
-          id="budgets"
-          titre="Budgets et seuils"
-          description="À 100 % d'un budget, aucune nouvelle passe n'est lancée. Une escalade est envoyée à chaque seuil. Laissez un champ vide pour ne pas plafonner."
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <ChampEuros
-              libelle="Budget total du projet"
-              valeur={f.total}
-              onChange={(total) => {
-                setF({ ...f, total });
-              }}
-              aide="Toutes dépenses confondues, depuis le début du projet."
-            />
-            <ChampEuros
-              libelle="Budget mensuel"
-              valeur={f.mensuel}
-              onChange={(mensuel) => {
-                setF({ ...f, mensuel });
-              }}
-              aide="Remis à zéro le premier de chaque mois."
-            />
-            <ChampEuros
-              libelle="Plafond par passe"
-              valeur={f.passe}
-              onChange={(passe) => {
-                setF({ ...f, passe });
-              }}
-              aide="Filet contre l'emballement : une passe qui le dépasse est arrêtée."
-            />
-            <fieldset className="space-y-1.5 sm:col-span-2">
-              <legend className="text-sm font-medium">Seuils d'alerte</legend>
-              <div className="flex flex-wrap gap-2">
-                {seuilsAffiches.map((s) => (
-                  <Label
-                    key={s}
-                    className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
-                  >
-                    <Checkbox
-                      checked={f.seuils.includes(s)}
-                      disabled={s === 100}
-                      onCheckedChange={(coche) => {
-                        setF({
-                          ...f,
-                          seuils: coche ? [...f.seuils, s] : f.seuils.filter((x) => x !== s),
-                        });
-                      }}
-                    />
-                    <span className="chiffres">{s} %</span>
-                  </Label>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Le seuil de 100 % est toujours actif. Les limites de chaque accès se règlent dans «
-                Accès ».
-              </p>
-            </fieldset>
-          </div>
-        </Bloc>
+        <fieldset disabled={archive} className="min-w-0 border-b">
+          <Bloc
+            id="budgets"
+            titre="Budgets et seuils"
+            description="À 100 % d'un budget, aucune nouvelle passe n'est lancée. Une escalade est envoyée à chaque seuil. Laissez un champ vide pour ne pas plafonner."
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <ChampEuros
+                libelle="Budget total du projet"
+                valeur={f.total}
+                onChange={(total) => {
+                  setF({ ...f, total });
+                }}
+                aide="Toutes dépenses confondues, depuis le début du projet."
+              />
+              <ChampEuros
+                libelle="Budget mensuel"
+                valeur={f.mensuel}
+                onChange={(mensuel) => {
+                  setF({ ...f, mensuel });
+                }}
+                aide="Remis à zéro le premier de chaque mois."
+              />
+              <ChampEuros
+                libelle="Plafond par passe"
+                valeur={f.passe}
+                onChange={(passe) => {
+                  setF({ ...f, passe });
+                }}
+                aide="Filet contre l'emballement : une passe qui le dépasse est arrêtée."
+              />
+              <fieldset className="space-y-1.5 sm:col-span-2">
+                <legend className="text-sm font-medium">Seuils d'alerte</legend>
+                <div className="flex flex-wrap gap-2">
+                  {seuilsAffiches.map((s) => (
+                    <Label
+                      key={s}
+                      className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 font-normal"
+                    >
+                      <Checkbox
+                        checked={f.seuils.includes(s)}
+                        disabled={s === 100}
+                        onCheckedChange={(coche) => {
+                          setF({
+                            ...f,
+                            seuils: coche ? [...f.seuils, s] : f.seuils.filter((x) => x !== s),
+                          });
+                        }}
+                      />
+                      <span className="chiffres">{s} %</span>
+                    </Label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Le seuil de 100 % est toujours actif. Les limites de chaque accès se règlent dans
+                  « Accès ».
+                </p>
+              </fieldset>
+            </div>
+          </Bloc>
 
-        <Bloc
-          id="parallelisme"
-          titre="Parallélisme"
-          description="Nombre de passes simultanées pour ce projet. Les sessions dont les fichiers se recouvrent ne tournent jamais en même temps."
-        >
-          <div className="max-w-xs space-y-1.5">
-            <Label htmlFor={idParallelisme}>Passes en parallèle</Label>
-            <Select
-              value={String(f.parallelisme)}
-              onValueChange={(v) => {
-                setF({ ...f, parallelisme: Number(v) });
-              }}
-            >
-              <SelectTrigger id={idParallelisme} className="w-full bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {parallelismes.map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n} {n > 1 ? "passes" : "passe"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </Bloc>
+          <Bloc
+            id="parallelisme"
+            titre="Parallélisme"
+            description="Nombre de passes simultanées pour ce projet. Les sessions dont les fichiers se recouvrent ne tournent jamais en même temps."
+          >
+            <div className="max-w-xs space-y-1.5">
+              <Label htmlFor={idParallelisme}>Passes en parallèle</Label>
+              <Select
+                value={String(f.parallelisme)}
+                onValueChange={(v) => {
+                  setF({ ...f, parallelisme: Number(v) });
+                }}
+              >
+                <SelectTrigger id={idParallelisme} className="w-full bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {parallelismes.map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n} {n > 1 ? "passes" : "passe"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </Bloc>
 
-        <Bloc
-          id="acces"
-          titre="Accès"
-          description="Clés d'API et abonnements, chacun avec ses limites. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
-        >
-          <ListeAcces acces={reglages.acces} />
-        </Bloc>
+          <Bloc
+            id="acces"
+            titre="Accès"
+            description="Clés d'API et abonnements, chacun avec ses limites. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
+          >
+            <ListeAcces acces={reglages.acces} />
+          </Bloc>
 
-        <Bloc
-          id="assistant"
-          titre="Assistant"
-          description="La bulle « Demander à Cadence ». Les questions fréquentes ne coûtent rien ; les questions libres passent par une clé d'API du projet et comptent aussi dans la limite de cette clé."
-        >
-          <PlafondAssistant archive={Boolean(projet.archive_le)} />
-        </Bloc>
+          <Bloc
+            id="assistant"
+            titre="Assistant"
+            description="La bulle « Demander à Cadence ». Les questions fréquentes ne coûtent rien ; les questions libres passent par une clé d'API du projet et comptent aussi dans la limite de cette clé."
+          >
+            <PlafondAssistant archive={archive} />
+          </Bloc>
 
-        <Bloc
-          id="modeles"
-          titre="Modèles"
-          description="Un modèle exclu n'est jamais choisi. Un modèle imposé remplace la sélection automatique pour une session."
-        >
-          <div className="space-y-5">
-            <NiveauInferieurProjet projet={projet} />
-            <Modeles agents={agents} sessions={sessions} />
-          </div>
-        </Bloc>
+          <Bloc
+            id="modeles"
+            titre="Modèles"
+            description="Un modèle exclu n'est plus jamais choisi, ni par l'assistant, sauf si vous le lui donnez dans « Assistant ». Un modèle imposé remplace la sélection automatique pour une session."
+          >
+            <div className="space-y-5">
+              <NiveauInferieurProjet projet={projet} />
+              <Modeles agents={agents} sessions={sessions} />
+            </div>
+          </Bloc>
 
-        <Bloc
-          id="protection"
-          titre="Protection de main"
-          description="Règles GitHub qui empêchent les agents de pousser ou de fusionner sur la branche principale. Elles s'appliquent aussi à vous : vos changements passent par une pull request."
-        >
-          <ProtectionDepot projet={projet} />
-        </Bloc>
+          <Bloc
+            id="protection"
+            titre="Protection de main"
+            description="Règles GitHub qui empêchent les agents de pousser ou de fusionner sur la branche principale. Elles s'appliquent aussi à vous : vos changements passent par une pull request."
+          >
+            <ProtectionDepot projet={projet} />
+          </Bloc>
+        </fieldset>
 
         <Bloc
           id="notifications"
@@ -811,7 +913,7 @@ function FormulaireReglages({
           description="Vos canaux par catégorie d'escalade. Une question qui arrête le travail part tout de suite, comme la sécurité et le budget ; le reste est regroupé dans le récapitulatif quotidien."
         >
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <fieldset disabled={archive} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor={idHeure}>Heure du récapitulatif quotidien</Label>
                 <Input
@@ -839,8 +941,9 @@ function FormulaireReglages({
                   className="bg-card"
                 />
               </div>
-            </div>
+            </fieldset>
             <GrilleNotifications
+              inactif={archive}
               notifications={reglages.notifications}
               abonnements={f.abonnements}
               onChange={(abonnements) => {
@@ -859,7 +962,9 @@ function FormulaireReglages({
           titre="Arrêt d'urgence"
           description="Interrupteur d'arrêt du projet : à utiliser en cas d'emballement ou de doute sur un agent."
         >
-          <ArretUrgence projet={projet} reglages={reglages} />
+          <fieldset disabled={archive} className="min-w-0">
+            <ArretUrgence projet={projet} reglages={reglages} />
+          </fieldset>
         </Bloc>
 
         <Bloc
@@ -867,7 +972,9 @@ function FormulaireReglages({
           titre="Archivage"
           description="Pour un projet terminé ou abandonné : il quitte votre liste sans rien perdre."
         >
-          <ArchiverProjet projet={projet} />
+          <fieldset disabled={archive} className="min-w-0">
+            <ArchiverProjet projet={projet} />
+          </fieldset>
         </Bloc>
       </div>
     </form>

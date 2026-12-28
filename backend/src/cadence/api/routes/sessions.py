@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.api.attente import attentes_des_sessions
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, CtxDep
 from cadence.api.documents import documents_de_session
 from cadence.api.journal import masquer_modele
@@ -25,7 +26,7 @@ from cadence.api.schemas import (
 )
 from cadence.domaine.etats.modele import Etat
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
-from cadence.persistance.modeles import Evenement, Jalon, Passe, Session
+from cadence.persistance.modeles import Evenement, Jalon, Passe, Projet, Session
 from cadence.persistance.repositories import PasseRepository, SessionRepository
 
 routeur = APIRouter(tags=["sessions"])
@@ -100,12 +101,14 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
     )
     choix = choix_lu(dernier_choix) if dernier_choix is not None else None
     documents, commit_fusion = await documents_de_session(bd, session, passes)
+    projet = await bd.get_one(Projet, session.projet_id)
+    attente = (await attentes_des_sessions(bd, projet)).get(session.numero)
     return SessionDetail(
         documents=documents,
         commit_fusion=commit_fusion,
         laissee_bloquee=await laissee_bloquee(bd, session),
         choix_modele=masquer_modele(choix, ctx.valeurs_secretes) if choix is not None else None,
-        **SessionLue.model_validate(session).model_dump(),
+        **SessionLue.model_validate(session).model_copy(update={"attente": attente}).model_dump(),
         projet_id=session.projet_id,
         fichiers_declares=list(session.fichiers_declares),
         environnement=session.environnement,

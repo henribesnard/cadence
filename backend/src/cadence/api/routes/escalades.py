@@ -1,10 +1,12 @@
 """Escalades : file à traiter, fiche et réponse du porteur (`spec` § 2.6, 2.7)."""
 
 import uuid
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
@@ -16,6 +18,11 @@ from cadence.api.limites import (
     suite_du_relevement,
 )
 from cadence.api.notifications import decrire_escalades
+from cadence.api.pilote import (
+    MESSAGE_ENREGISTREE,
+    MESSAGE_ENVOI_INCERTAIN,
+    PilotageInjoignable,
+)
 from cadence.api.routes.projets import (
     annoncer_reglages,
     consigner_accepte,
@@ -29,12 +36,26 @@ from cadence.api.schemas import (
     ReponseEscaladeEntree,
 )
 from cadence.domaine.cloture import Choix, lettre_de, validation_commentee
+from cadence.domaine.escalades import EtatEscalade as Etat
+from cadence.domaine.escalades import Reponse, ReponseInvalide, valider_reponse
+from cadence.notifications.masquage import masquer
+from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Decision, Escalade, Projet
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.limites import LimiteEnBase
+from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.types import ReponseEscalade
 
 routeur = APIRouter(tags=["escalades"])
+
+MESSAGE_REPONSE_EN_COURS = (
+    "Une autre réponse à cette question est en cours d'enregistrement : celle-ci n'est pas prise "
+    "en compte. L'écran montrera dans un instant celle qui s'applique."
+)
+MESSAGE_DEJA_ENREGISTREE = (
+    "Une réponse est déjà enregistrée : elle s'appliquera au retour de l'exécuteur de Cadence "
+    "(worker). Celle-ci n'est pas prise en compte."
+)
 
 
 @routeur.get("/escalades", summary="File des escalades")
@@ -82,6 +103,8 @@ def _lue(escalade: Escalade, fichier: str | None, limite: LimiteEnBase | None) -
     lue = EscaladeLue.model_validate(escalade)
     lue.decision_fichier = fichier
     lue.limite = limite_lue(limite) if limite is not None else None
+    if escalade.etat != Etat.OUVERTE.value:
+        lue.reponse_en_attente = None
     return lue
 
 
@@ -115,6 +138,78 @@ def _suite(options: list[Any], corps: ReponseEscaladeEntree) -> str | None:
     return validation_commentee(commentaire)
 
 
+async def _reserver(bd: BdDep, escalade: Escalade) -> None:
+    """Une réponse à la fois. Deux envois simultanés, worker arrêté, seraient tous deux gardés par
+    Temporal, qui appliquerait l'un quand l'écran montre l'autre (recette du lot 3, D6). Le
+    verrou tombe avec la transaction : soit rien n'est parti, soit la base dit ce qui attend."""
+    cle = int.from_bytes(escalade.id.bytes[8:], "big", signed=True)
+    if not await bd.scalar(select(func.pg_try_advisory_xact_lock(cle))):
+        raise HTTPException(status.HTTP_409_CONFLICT, MESSAGE_REPONSE_EN_COURS)
+    await bd.refresh(escalade)
+
+
+async def _garder(
+    bd: BdDep, ctx: CtxDep, connecte: ConnecteDep, escalade: Escalade, reponse: ReponseEscalade
+) -> None:
+    """Worker arrêté (RL-16, ADR 0029) : la réponse part en signal, que Temporal garde sur disque,
+    puis la base retient qu'elle attend, pour que l'écran le montre. Dans cet ordre : rien n'est
+    donné pour enregistré sans l'être."""
+    try:
+        valider_reponse(
+            Etat(escalade.etat),
+            [str(o) for o in escalade.options],
+            Reponse(reponse.choix, reponse.commentaire),
+        )
+    except ReponseInvalide as refus:
+        raise ReponseRefusee(str(refus)) from None
+    identifiant = str(uuid7())
+    try:
+        recue = await ctx.pilote.transmettre_reponse(
+            escalade.projet_id, escalade.id, replace(reponse, transmission_id=identifiant)
+        )
+    except PilotageInjoignable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MESSAGE_ENVOI_INCERTAIN) from None
+    if not recue:
+        raise ReponseRefusee(
+            "Cette escalade n'attend plus de réponse : déjà répondue, annulée ou inconnue."
+        )
+    commentaire = reponse.commentaire
+    garde = {
+        "id": identifiant,
+        "choix": reponse.choix,
+        "commentaire": masquer(commentaire, ctx.valeurs_secretes) if commentaire else None,
+        "auteur": reponse.auteur,
+        "le": datetime.now(UTC).isoformat(),
+        "ecartee": None,
+    }
+    projet_id, session_id, escalade_id = escalade.projet_id, escalade.session_id, escalade.id
+    deja = Escalade.reponse_en_attente["id"].astext
+    try:
+        await bd.execute(  # sans effet si le worker, revenu à l'instant, l'a déjà traitée
+            update(Escalade)
+            .where(
+                Escalade.id == escalade_id,
+                Escalade.organisation_id == ctx.organisation_id,
+                Escalade.etat == Etat.OUVERTE.value,
+                or_(deja.is_(None), deja != identifiant),
+            )
+            .values(reponse_en_attente=garde)
+            .execution_options(synchronize_session=False)
+        )
+    except (SQLAlchemyError, OSError):
+        await bd.rollback()  # Temporal la garde : elle s'appliquera ; seul l'avis manquera
+    await consigner_accepte(
+        bd,
+        ctx,
+        connecte,
+        "escalade.reponse_en_attente",
+        projet_id,
+        {"escalade": str(escalade_id), "choix": reponse.choix},
+        cible=str(escalade_id),
+        session_id=session_id,
+    )
+
+
 @routeur.post("/escalades/{escalade_id}/reponse", summary="Répondre à une escalade")
 async def repondre(
     escalade_id: uuid.UUID,
@@ -144,18 +239,25 @@ async def repondre(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choisissez une option ou écrivez une réponse."
         )
+    await _reserver(bd, escalade)
+    en_attente = escalade.reponse_en_attente
+    if escalade.etat == Etat.OUVERTE.value and en_attente and not en_attente.get("ecartee"):
+        raise HTTPException(status.HTTP_409_CONFLICT, MESSAGE_DEJA_ENREGISTREE)
     relevement = await relevement_demande(bd, ctx, connecte, escalade, corps)
+    reponse = ReponseEscalade(
+        choix=corps.choix,
+        commentaire=corps.commentaire,
+        auteur=connecte.acteur,
+        relevement=relevement,
+    )
     try:
-        decision = await ctx.pilote.repondre_escalade(
-            escalade.projet_id,
-            escalade_id,
-            ReponseEscalade(
-                choix=corps.choix,
-                commentaire=corps.commentaire,
-                auteur=connecte.acteur,
-                relevement=relevement,
-            ),
-        )
+        try:
+            decision = await ctx.pilote.repondre_escalade(escalade.projet_id, escalade_id, reponse)
+        except SansConfirmation as attente:
+            if attente.acceptee:
+                raise
+            await _garder(bd, ctx, connecte, escalade, reponse)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MESSAGE_ENREGISTREE) from None
     except ReponseRefusee as refus:
         await auditer_seul(
             ctx,

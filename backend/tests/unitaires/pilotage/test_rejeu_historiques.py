@@ -62,6 +62,12 @@ livraison à « Vos essais » avec trois retours non envoyés, et projet arrêt�
 `apres/` : repris par le code actuel, limite relevée depuis l'escalade, livraison
 archivée, restaurée, puis itérée.
 
+`poste_lot3/` : lot 3 de la recette sur le poste (`aides.historiques_poste_lot3`), depuis
+`aa0d2d9`, la version du poste. `avant/` : projet en pause avec une fusion retenue et une session
+bloquée, livraison dont le nom de version est à choisir, plan différentiel dont la question est
+ouverte, ou fermée sans décision. `apres/` : repris par le code actuel après une panne de Temporal,
+réponses envoyées worker arrêté.
+
 `veille/` : mise à jour du poste à la session 32 (`aides.historiques_veille`). `avant/` : code de
 `aa0d2d9`, un projet en itération dont le plan attend, un projet en pause dont une session est
 bloquée. `apres/` : repris par le code actuel ; le récapitulatif de l'ancien code reçoit le signal
@@ -180,6 +186,20 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
                 "projet_limite",
                 "session_limite",
                 "recapitulatif_limite",
+            )
+        ),
+        *(
+            (f"poste_lot3/{moment}/{nom}.json", nom)
+            for moment in ("avant", "apres")
+            for nom in (
+                "projet_pause",
+                "session_fusion_retenue",
+                "session_neuve",
+                "session_bloquee",
+                "cloture_tag",
+                "projet_livraison",
+                "planification_question",
+                "planification_question_fermee",
             )
         ),
         *(

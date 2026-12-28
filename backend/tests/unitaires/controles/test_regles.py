@@ -147,6 +147,19 @@ def test_test_desactive_echoue() -> None:
     assert resultat.details[0] == "tests ignorés : 0 avant, 1 après"
 
 
+def test_cas_retire_d_un_parametrize_et_compense_ailleurs() -> None:
+    """RL-1 : le total du projet ne bouge pas, le fichier autorisé a pourtant perdu un cas."""
+    avant = comptage("tests.test_a::t[1]", "tests.test_a::t[2]", "tests.test_b::u")
+    apres = comptage("tests.test_a::t[1]", "tests.test_b::u", "tests.test_b::v")
+    resultat = controle_nombre_de_tests(avant, apres, ("tests/test_a.py",))
+    assert not resultat.reussi
+    assert resultat.details == ("disparu ou ignoré : tests.test_a::t (2 cas avant, 1 après)",)
+    # Valeurs adaptées ou cas ajoutés : aucun n'est perdu. Autre fichier : seul le total compte.
+    adapte = comptage("tests.test_a::t[1]", "tests.test_a::t[deux]", "tests.test_b::u")
+    assert controle_nombre_de_tests(avant, adapte, ("tests/test_a.py",)).reussi
+    assert controle_nombre_de_tests(avant, apres, ("tests/test_b.py",)).reussi
+
+
 @pytest.mark.parametrize(
     ("avant", "apres", "debut"),
     [

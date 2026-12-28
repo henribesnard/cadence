@@ -47,5 +47,8 @@ export function erreurMontant(limite: LimiteEscalade, saisie: string): string | 
     return `${formaterQuantite(limite.consomme, limite.unite)} sont déjà consommés : il faut plus de ${formaterQuantite(limite.minimum, limite.unite)} pour que le travail reprenne.`;
   }
   if (limite.seuil && montant > 100) return "Un seuil d'arrêt ne dépasse pas 100 %.";
+  if (montant > limite.maximum) {
+    return `Ici, ${formaterQuantite(limite.maximum, limite.unite)} au plus, pour éviter une faute de frappe. Pour aller au-delà, passez par Réglages.`;
+  }
   return null;
 }

@@ -809,6 +809,34 @@
         "title": "AnnonceModeleLue",
         "type": "object"
       },
+      "ApprobationEnAttente": {
+        "description": "Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16).",
+        "properties": {
+          "le": {
+            "format": "date-time",
+            "title": "Le",
+            "type": "string"
+          },
+          "par": {
+            "title": "Par",
+            "type": "string"
+          },
+          "refus": {
+            "description": "Pourquoi elle a été refusée ensuite ; vide tant qu'elle attend.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refus",
+            "type": "array"
+          }
+        },
+        "required": [
+          "le",
+          "par"
+        ],
+        "title": "ApprobationEnAttente",
+        "type": "object"
+      },
       "ArretLu": {
         "description": "L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.",
         "properties": {
@@ -956,6 +984,44 @@
           "action"
         ],
         "title": "AttenteProjet",
+        "type": "object"
+      },
+      "AttenteSessionLue": {
+        "description": "Pourquoi cette session n'avance pas (RP-44) ; mêmes règles que l'ordonnancement.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "PAUSE",
+              "REPONSE",
+              "DEPENDANCES",
+              "JALON",
+              "MAIN_ROUGE",
+              "FICHIERS",
+              "CRENEAU",
+              "LIMITE"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "raison": {
+            "description": "Prête à afficher.",
+            "title": "Raison",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "Sessions attendues.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cause",
+          "raison"
+        ],
+        "title": "AttenteSessionLue",
         "type": "object"
       },
       "AuditLu": {
@@ -1522,6 +1588,26 @@
             "title": "Echanges",
             "type": "array"
           },
+          "modele_choisi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Choisi par le porteur pour l'assistant ; nul : automatique.",
+            "title": "Modele Choisi"
+          },
+          "modeles_possibles": {
+            "description": "Modèles des clés d'API du projet que le porteur peut choisir, exclus compris.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles Possibles",
+            "type": "array"
+          },
           "plafond_eur": {
             "title": "Plafond Eur",
             "type": "string"
@@ -1533,6 +1619,8 @@
         "required": [
           "echanges",
           "texte_libre",
+          "modele_choisi",
+          "modeles_possibles",
           "plafond_eur",
           "depense_eur",
           "conservation_jours"
@@ -1978,6 +2066,17 @@
               }
             ],
             "title": "Reponse"
+          },
+          "reponse_en_attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReponseEnAttente"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore appliquée ; `null` dès que l'escalade n'est plus ouverte."
           },
           "session_id": {
             "anyOf": [
@@ -3017,6 +3116,11 @@
             "title": "Libelle",
             "type": "string"
           },
+          "maximum": {
+            "description": "Au-delà, elle se saisit dans Réglages.",
+            "title": "Maximum",
+            "type": "string"
+          },
           "minimum": {
             "description": "La nouvelle valeur doit le dépasser.",
             "title": "Minimum",
@@ -3055,6 +3159,7 @@
           "actuelle",
           "consomme",
           "minimum",
+          "maximum",
           "proposee",
           "unite",
           "seuil",
@@ -3330,6 +3435,28 @@
           }
         },
         "title": "MettreEnPause",
+        "type": "object"
+      },
+      "ModeleAssistant": {
+        "properties": {
+          "modele": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul : choix automatique.",
+            "title": "Modele"
+          }
+        },
+        "required": [
+          "modele"
+        ],
+        "title": "ModeleAssistant",
         "type": "object"
       },
       "ModeleImpose": {
@@ -4365,6 +4492,16 @@
             "description": "Plan approuvé dont le projet n'a jamais démarré, le moteur ne répondant pas à ce moment-là : approuver de nouveau le démarre.",
             "title": "A Demarrer",
             "type": "boolean"
+          },
+          "approbation_en_attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprobationEnAttente"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approuve_le": {
             "anyOf": [
@@ -5969,6 +6106,66 @@
         "title": "ReponseAssistant",
         "type": "object"
       },
+      "ReponseEnAttente": {
+        "description": "Réponse gardée par Temporal jusqu'au retour de l'exécuteur (RL-16).",
+        "properties": {
+          "auteur": {
+            "title": "Auteur",
+            "type": "string"
+          },
+          "choix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choix"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentaire"
+          },
+          "ecartee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau.",
+            "title": "Ecartee"
+          },
+          "le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Le"
+          }
+        },
+        "required": [
+          "auteur"
+        ],
+        "title": "ReponseEnAttente",
+        "type": "object"
+      },
       "ReponseEscaladeEntree": {
         "properties": {
           "choix": {
@@ -6249,6 +6446,17 @@
       },
       "SessionDetail": {
         "properties": {
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteSessionLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : elle travaille, se termine ou va partir."
+          },
           "branche": {
             "anyOf": [
               {
@@ -6513,6 +6721,17 @@
       },
       "SessionLue": {
         "properties": {
+          "attente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttenteSessionLue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` : elle travaille, se termine ou va partir."
+          },
           "branche": {
             "anyOf": [
               {
@@ -6842,9 +7061,32 @@
       },
       "TexteLibre": {
         "properties": {
+          "acces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accès qui répond, s'il est disponible.",
+            "title": "Acces"
+          },
           "disponible": {
             "title": "Disponible",
             "type": "boolean"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
           },
           "motif": {
             "anyOf": [
@@ -6856,6 +7098,18 @@
               }
             ],
             "title": "Motif"
+          },
+          "remplacant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modèle qui répondrait si celui-ci était exclu ; nul : aucun, ou le modèle est choisi par le porteur et répond même exclu.",
+            "title": "Remplacant"
           },
           "titre": {
             "anyOf": [
@@ -9000,6 +9254,60 @@
           }
         },
         "summary": "Poser une question (réponse au fil de l'eau, une ligne JSON par fragment)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/projets/{projet_id}/assistant/modele": {
+      "put": {
+        "description": "Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici\nque si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus.",
+        "operationId": "modifier_modele_projets__projet_id__assistant_modele_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeleAssistant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModeleAssistant"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modèle de l'assistant",
         "tags": [
           "assistant"
         ]

@@ -28,6 +28,7 @@ from temporalio.exceptions import ApplicationError
 
 from cadence.adaptateurs.interface import (
     AdaptateurAgent,
+    CompteRendu,
     EtatPasse,
     MesureCoutCourant,
     OrdreDePasse,
@@ -36,6 +37,7 @@ from cadence.adaptateurs.interface import (
     ResultatPasse,
 )
 from cadence.controles.regles import ARTEFACT_JUNIT_DEFAUT
+from cadence.domaine.cloture import titre_court
 from cadence.domaine.etats.modele import ETATS_FINAUX, TYPES_PASSE_SESSION, Etat, TypePasse
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
@@ -52,7 +54,7 @@ from cadence.github.faits import (
 )
 from cadence.github.journal import Verrou, consigner_ligne, message_commit
 from cadence.github.non_verifies import texte_publiable
-from cadence.notifications.masquage import masquer
+from cadence.notifications.masquage import masquer, masquer_donnees
 from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
 from cadence.persistance.modeles import (
@@ -148,11 +150,45 @@ async def enregistrer_releves(
         )
 
 
+def defauts_du_verdict(
+    compte_rendu: CompteRendu, secrets: tuple[str, ...] = ()
+) -> list[dict[str, str | None]]:
+    """Ce que la recette reproche à la session : ses défauts, puis les réserves qu'ils ne disent
+    pas (critères facultatifs non atteints). Un agent d'un ancien worker n'a transmis que le
+    nombre de critères bloquants manqués : mieux vaut le dire que le taire."""
+    titres = {d.titre for d in compte_rendu.defauts}
+    return (
+        [
+            {
+                "titre": titre_court(d, secrets),
+                "gravite": d.gravite,
+                "etapes": d.etapes,
+                "attendu": d.attendu,
+                "obtenu": d.obtenu,
+                "critere": d.critere,
+            }
+            for d in compte_rendu.defauts
+        ]
+        or [
+            {"critere": f"bloquant {i + 1}"}
+            for i in range(compte_rendu.criteres_bloquants_en_echec)
+        ]
+    ) + [
+        {"titre": reserve, "gravite": "mineur"}
+        for reserve in compte_rendu.reserves
+        if reserve not in titres
+    ]
+
+
 class ActivitesPersistance:
     """Écritures et lectures en base pour le compte des workflows."""
 
-    def __init__(self, fabrique: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, fabrique: async_sessionmaker[AsyncSession], secrets: tuple[str, ...] = ()
+    ) -> None:
         self.fabrique = fabrique
+        self.secrets = secrets
+        """Valeurs à masquer dans ce qu'un agent écrit (compte rendu, défauts d'une recette)."""
 
     @staticmethod
     async def _session_id(
@@ -396,7 +432,11 @@ class ActivitesPersistance:
                 raise DonneeIntrouvable(f"passe {cloture.passe_id} introuvable")
             passe.etat = cloture.etat
             passe.fin = cloture.fin
-            passe.motif_echec = cloture.motif_echec
+            motif_echec = (
+                None if cloture.motif_echec is None else masquer(cloture.motif_echec, self.secrets)
+            )
+            passe.motif_echec = motif_echec
+            motifs_rejet = masquer_donnees(list(cloture.motifs_rejet), self.secrets)
             cout = cloture.cout_eur
             if resultat is not None:
                 passe.cout_eur = resultat.cout_eur
@@ -410,10 +450,10 @@ class ActivitesPersistance:
                 if compte_rendu is not None:
                     passe.compte_rendu = {
                         **(passe.compte_rendu or {}),
-                        **en_json(compte_rendu),
+                        **masquer_donnees(en_json(compte_rendu), self.secrets),
                     }
                     if cloture.motifs_rejet:
-                        passe.compte_rendu["motifs_rejet"] = list(cloture.motifs_rejet)
+                        passe.compte_rendu["motifs_rejet"] = motifs_rejet
                     if compte_rendu.commits:
                         passe.commit_fin = compte_rendu.commits[-1]
             if compte_rendu is not None and compte_rendu.verdict is not None:
@@ -423,10 +463,9 @@ class ActivitesPersistance:
                         organisation_id=cloture.organisation_id,
                         passe_id=cloture.passe_id,
                         valeur=compte_rendu.verdict.value,
-                        defauts=[
-                            {"critere": f"bloquant {i + 1}"}
-                            for i in range(compte_rendu.criteres_bloquants_en_echec)
-                        ],
+                        defauts=masquer_donnees(
+                            defauts_du_verdict(compte_rendu, self.secrets), self.secrets
+                        ),
                         commit_recette=compte_rendu.commits[-1] if compte_rendu.commits else None,
                     )
                     .on_conflict_do_nothing(index_elements=[Verdict.passe_id])
@@ -442,8 +481,8 @@ class ActivitesPersistance:
                     horodatage=cloture.fin,
                     donnees={
                         "etat": cloture.etat,
-                        "motif_echec": cloture.motif_echec,
-                        "motifs_rejet": list(cloture.motifs_rejet),
+                        "motif_echec": motif_echec,
+                        "motifs_rejet": motifs_rejet,
                         "cout_eur": str(passe.cout_eur) if passe.cout_eur is not None else None,
                         # Abonnement : consommation dans l'unité du quota (D-P3-6), même en échec.
                         **(

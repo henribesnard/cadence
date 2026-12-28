@@ -14,6 +14,7 @@ from enum import StrEnum
 
 from cadence.domaine.escalades import option_retenue, options_lettrees
 from cadence.domaine.etats.modele import Etat
+from cadence.domaine.masquage import couper, masquer
 from cadence.domaine.selection import OPTION_ESSAI, OPTION_REMEDE
 
 DOSSIER_LIVRAISONS = "livraisons"
@@ -202,7 +203,7 @@ def refus_du_nom(nom: str, existants: Mapping[str, str], commit: str) -> str | N
     version = lire_version(nom)
     if version is None:
         return (
-            f"« {nom[:60]} » n'est pas un nom de version valide : écrivez trois nombres, "
+            f"« {couper(nom, 60)} » n'est pas un nom de version valide : écrivez trois nombres, "
             "par exemple v1.0.0."
         )
     if nom in existants:
@@ -435,8 +436,7 @@ VALIDATION_SUSPENDUE = "La livraison n'est pas encore validée"
 def validation_commentee(commentaire: str) -> str:
     """Un commentaire joint à « Valider » est peut-être une demande de changement : seul le
     porteur peut le dire, et rien n'est clôturé avant."""
-    resume = _une_ligne(commentaire)
-    resume = resume if len(resume) <= 120 else f"{resume[:119]}…"
+    resume = couper(_une_ligne(commentaire), LONGUEUR_TITRE)
     return (
         f"{VALIDATION_SUSPENDUE} : votre commentaire « {resume} » est devenu un retour. S'il "
         "demande un changement, envoyez vos retours. Sinon, supprimez-le dans l'écran "
@@ -500,23 +500,36 @@ RETOURS_RETIRES = (
 planification ultérieure lirait des demandes qui déclarent primer sur la spécification."""
 
 
-def retour_du_defaut(defaut: DefautConstate) -> Retour:
+LONGUEUR_TITRE = 120
+
+
+def titre_court(defaut: DefautConstate, valeurs_secretes: Iterable[str] = ()) -> str:
+    """Titre à écrire et à montrer, masqué avant d'être coupé (recette du lot 3, D2). Seul un
+    constat repris en titre est coupé : son texte complet reste dans `obtenu`."""
+    if defaut.titre != _une_ligne(defaut.obtenu):
+        return masquer(defaut.titre, valeurs_secretes)
+    return couper(defaut.titre, LONGUEUR_TITRE, valeurs_secretes)
+
+
+def retour_du_defaut(defaut: DefautConstate, valeurs_secretes: Iterable[str] = ()) -> Retour:
     return Retour(
         NatureRetour.DEFAUT,
-        defaut.titre,
+        titre_court(defaut, valeurs_secretes),
         f"Étapes : {defaut.etapes}\nObtenu : {defaut.obtenu}\nGravité : {defaut.gravite}",
         defaut.attendu,
         origine=OrigineRetour.RECETTE_FINALE,
     )
 
 
-def defaut_du_critere(code: str, preuve: str, texte: str = "") -> DefautConstate:
+def defaut_du_critere(
+    code: str, preuve: str, texte: str = "", *, finale: bool = True
+) -> DefautConstate:
     """Critère bloquant non atteint : la raison d'un refus est un défaut comme un autre, dont
     le titre dit ce qui a été constaté."""
     constat = _une_ligne(preuve)
     return DefautConstate(
-        titre=constat if len(constat) <= 120 else f"{constat[:119]}…",
-        etapes="contrôle du critère par la vérification finale",
+        titre=constat,  # coupé une fois masqué, avec les valeurs connues (`titre_court`)
+        etapes=f"contrôle du critère{' par la vérification finale' if finale else f' {code}'}",
         attendu=_une_ligne(texte) or f"Le critère {code} est atteint.",
         obtenu=preuve,
         gravite="bloquant",
@@ -561,6 +574,7 @@ __all__ = [
     "refus_du_nom",
     "rendre_retours",
     "retour_du_defaut",
+    "titre_court",
     "validation_commentee",
     "version_declaree",
 ]

@@ -7,10 +7,11 @@ sa réponse **sans limite** : une décision n'est jamais déduite du silence.
 
 La réponse arrive par la mise à jour (*update*) Temporal `repondre`. Son validateur refuse,
 avec un message explicite, une seconde réponse, une option inexistante ou une réponse vide :
-le refus revient à l'appelant et rien n'est consigné. Une réponse acceptée est consignée
-**avant** toute reprise (RG-11) : fichier `decisions/AAAA-MM-JJ-titre.md` écrit dans le
-dépôt, escalade `REPONDUE` et ligne `decision` en base, puis seulement le signal au workflow
-qui attend (session bloquée ou projet suspendu).
+le refus revient à l'appelant et rien n'est consigné. Worker arrêté, l'API double la mise à
+jour d'un signal `reponse_transmise`, que Temporal garde sur disque (RL-16, ADR 0029). Une
+réponse acceptée est consignée **avant** toute reprise (RG-11) : fichier
+`decisions/AAAA-MM-JJ-titre.md` écrit dans le dépôt, escalade `REPONDUE` et ligne `decision` en
+base, puis seulement le signal au workflow qui attend (session bloquée ou projet suspendu).
 
 Annulation : signal `annuler`, ou annulation du workflow par son parent (session terminée
 ou abandonnée) ; l'escalade passe `ANNULEE`.
@@ -75,6 +76,7 @@ with workflow.unsafe.imports_passed_through():
         EntreeRecapitulatif,
         FichierDecision,
         NotificationEscalade,
+        ReponseEcartee,
         ReponseEscalade,
         VueEscalade,
     )
@@ -131,6 +133,45 @@ class EscaladeWorkflow(Detachable):
             raise ApplicationError(
                 str(erreur), type="ReponseInvalide", non_retryable=True
             ) from None
+        return await self._appliquer(reponse, normalisee)
+
+    @workflow.signal(name="reponse_transmise")
+    async def reponse_transmise(self, reponse: ReponseEscalade) -> None:
+        """La même réponse, envoyée worker arrêté (RL-16, ADR 0029). Temporal ne garde une mise à
+        jour non acceptée qu'en mémoire ; un signal, lui, survit à son redémarrage. Les deux
+        arrivent en général ensemble : la première traitée s'applique, l'autre est sans effet."""
+        if self._close():
+            return
+        try:
+            self._valider_repondre(reponse)
+            normalisee = self._valider(reponse)
+        except ReponseInvalide as refus:
+            entree = self._entree
+            await workflow.wait_condition(lambda: self._creee)
+            await self._activite(
+                "ecarter_reponse",
+                ReponseEcartee(
+                    escalade_id=entree.escalade_id,
+                    projet_id=entree.projet_id,
+                    organisation_id=entree.organisation_id,
+                    evenement_id=self._nouvel_id(),
+                    transmission_id=reponse.transmission_id,
+                    auteur=reponse.auteur,
+                    motif=str(refus),
+                    horodatage=workflow.now(),
+                    session_numero=entree.session_numero,
+                ),
+            )
+            return
+        try:
+            await self._appliquer(reponse, normalisee)
+        except FailureError:
+            # Consignée, mais plus personne ne l'attend : une exception d'un gestionnaire de
+            # signal ferait échouer le workflow, alors que la décision est prise.
+            if self._decision is None:
+                raise
+
+    async def _appliquer(self, reponse: ReponseEscalade, normalisee: Reponse) -> DecisionConsignee:
         self._reponse_en_cours = True
         await workflow.wait_condition(lambda: self._creee)
         entree = self._entree

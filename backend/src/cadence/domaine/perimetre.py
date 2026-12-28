@@ -13,6 +13,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from cadence.domaine.escalades import OPTION_LAISSER_BLOQUEE, OPTIONS_MAX, option_retenue
+from cadence.domaine.masquage import couper
 
 OPTION_AUTORISER = "Autoriser ces fichiers pour cette session"
 """Début de l'option que Cadence exécute lui-même ; toute autre réponse n'élargit rien."""
@@ -44,8 +45,13 @@ _EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,9}$")
 _REGLES_D_AGENTS = frozenset({"agents.md", "claude.md"})
 """Règles des agents : elles valent aussi dans un sous-dossier."""
 _DOSSIERS_USUELS = frozenset(
-    {"tests", "test", "docs", "doc", "src", "lib", "app", "web", "scripts", "examples", "config"}
+    {
+        *("tests", "test", "docs", "doc", "src", "lib", "app", "web", "scripts", "examples"),
+        *("config", "fixtures", "unit", "unitaires", "integration", "e2e", "frontend", "backend"),
+        *("migrations", "public", "static", "assets", "templates", "components", "pages"),
+    }
 )
+"""Noms de dossiers courants, en minuscules (RL-3)."""
 _TOUCHE_AUX_TESTS = re.compile(
     r"\b(?:supprim|désactiv|desactiv|ignor|retir|neutralis|skip)\w*\s+"
     r"(?:(?!de\b|du\b|d['\u2019]|aucune?\b)[^\s.;:,]+\s+){0,3}[`«]?\s*(?:tests?\b|test_)",
@@ -119,7 +125,7 @@ def est_un_dossier(chemin: str, zones: Iterable[str]) -> bool:
     nom = posixpath.basename(chemin)
     if "." in nom:
         return False
-    return nom in _DOSSIERS_USUELS or any(z.startswith(chemin + "/") for z in zones)
+    return nom.lower() in _DOSSIERS_USUELS or any(z.startswith(chemin + "/") for z in zones)
 
 
 def fichier_nomme(texte: str) -> str | None:
@@ -152,7 +158,7 @@ def trier_demande(fichiers: Iterable[str], zones: Sequence[str]) -> DemandeElarg
     for brut in dict.fromkeys(fichiers):
         chemin = fichier_nomme(brut)
         if chemin is None or est_protege(chemin) or est_un_dossier(chemin, zones):
-            refuses.append(" ".join(brut.split())[:200])
+            refuses.append(couper(" ".join(brut.split()), 200))
         elif not any(dans_zone(chemin, z) for z in zones):
             autorisables.append(chemin)
     uniques = tuple(dict.fromkeys(autorisables))

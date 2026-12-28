@@ -92,7 +92,7 @@ from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Jalon, Session, Utilisateur
+from cadence.persistance.modeles import Acces, Agent, Jalon, Plan, Session, Utilisateur
 from cadence.pilotage.activites import ActivitesPersistance, enregistrer_releves
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
@@ -598,7 +598,7 @@ async def _passe_du_planificateur(
     )
 
 
-async def planifier(projet_id: uuid.UUID, pause: float) -> None:
+async def planifier(projet_id: uuid.UUID, pause: float, sans_planificateur: bool = False) -> None:
     """Planification d'un projet par les activités de production, étape par étape.
 
     Comme `PlanificationWorkflow` : `planification.demarree` (plan `EN_PREPARATION`, projet
@@ -607,6 +607,8 @@ async def planifier(projet_id: uuid.UUID, pause: float) -> None:
     simulés : la critique et le plan viennent du planificateur simulé, sur un faux dépôt.
     Les deux passes du planificateur (critique, plan) sont ouvertes et closes par les
     activités du pilotage, avec leur entrée du catalogue et leur accès (R9).
+
+    `sans_planificateur` : plan sans branche, importé tel quel ; l'API l'approuve elle-même.
     """
     moteur = creer_moteur(_configuration())
     try:
@@ -677,6 +679,9 @@ async def planifier(projet_id: uuid.UUID, pause: float) -> None:
                 sessions=len(verifie.resume.sessions) if verifie.resume else 0,
             )
         )
+        if sans_planificateur:
+            async with fabrique() as bd, bd.begin():
+                (await bd.get_one(Plan, plan_id)).branche = None
     finally:
         await moteur.dispose()
 
@@ -775,6 +780,7 @@ def main(argv: list[str] | None = None) -> None:
     commande_planifier = sous.add_parser("planifier")
     commande_planifier.add_argument("projet_id", type=uuid.UUID)
     commande_planifier.add_argument("--pause", type=float, default=1.0)
+    commande_planifier.add_argument("--sans-planificateur", action="store_true")
     commande_forfait = sous.add_parser("forfait")
     commande_forfait.add_argument("acces")
     commande_forfait.add_argument("taux", type=Decimal)
@@ -824,7 +830,7 @@ def main(argv: list[str] | None = None) -> None:
             )
         )
     elif arguments.commande == "planifier":
-        asyncio.run(planifier(arguments.projet_id, arguments.pause))
+        asyncio.run(planifier(arguments.projet_id, arguments.pause, arguments.sans_planificateur))
     elif arguments.commande == "forfait":
         asyncio.run(forfait(arguments.acces, arguments.taux, arguments.minutes))
     elif arguments.commande == "escalade":
