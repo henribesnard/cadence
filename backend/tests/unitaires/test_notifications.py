@@ -116,6 +116,10 @@ def test_aucun_gabarit_ne_laisse_passer_un_secret_de_la_configuration() -> None:
         assert "autre-secret-smtp-factice" not in rendu
 
 
+# À part : écrit d'un bloc, l'exemple factice ressemble à un vrai en-tête pour gitleaks.
+ENTETE = "Authorization: Bearer"
+
+
 @pytest.mark.parametrize(
     ("texte", "attendu"),
     [
@@ -125,8 +129,8 @@ def test_aucun_gabarit_ne_laisse_passer_un_secret_de_la_configuration() -> None:
         ("postgresql://moi:motdepasse@hote/base", f"postgresql://moi:{MASQUE}@hote/base"),
         ("Authorization: Bearer essai-factice-42", f"Authorization: Bearer {MASQUE}"),
         (
-            "curl -H 'Authorization: Bearer essai.factice.42'",
-            f"curl -H 'Authorization: Bearer {MASQUE}'",
+            f"curl -H '{ENTETE} essai.factice.42'",
+            f"curl -H '{ENTETE} {MASQUE}'",
         ),
         ("mot de passe : Essai-factice-42", f"mot de passe : {MASQUE}"),
         (

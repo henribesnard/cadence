@@ -88,8 +88,8 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 **Une seule procédure**, depuis n'importe quelle version à partir du lot 1 de la recette sur le poste (#45). Le projet peut rester en attente, y compris à « Livré, à vous d'essayer » avec des retours non envoyés : Temporal garde son état. Commandes depuis `backend/`, sauf mention contraire.
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
-2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
-3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Ne pas la mettre dans le dépôt.
+2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois. **Vérifier qu'aucun ancien terminal ne garde un worker** : `pgrep -af cadence.pilotage.worker` ne doit rien afficher. Une version antérieure à ce lot ne se protège pas elle-même.
+3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Elle refuse de partir tant que Cadence tourne. **Cette copie est sensible** : elle contient toutes les données des projets ; seules les clés des fournisseurs y sont chiffrées. La garder en lieu sûr, jamais dans le dépôt. **Copier aussi `.env` à part** : il n'y est pas, et sans sa valeur `CADENCE_COFFRE_CLE` ces clés restent illisibles.
 4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 à 0018 : deux tables et des colonnes ajoutées, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
 5. **Vérifier la clé du coffre avant de relancer.** Le worker doit recevoir `CADENCE_COFFRE_CLE` avec **la même valeur que l'API** ; le même fichier d'environnement pour les deux suffit, sans jamais afficher la valeur. Sinon, « Agents et modèles » affiche « Clé illisible par Cadence » et nomme la variable. Rien d'autre ne s'arrête, et ressaisir la clé du fournisseur n'y changerait rien : corriger la variable, puis relancer le worker.
 6. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
@@ -108,6 +108,16 @@ Ce qui change au premier démarrage :
 
 Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant. En dernier recours, API et worker arrêtés : `make restaurer SAUVEGARDE=~/cadence-sauvegardes/<date>` remet les **deux** bases (jamais une seule), après avoir sauvegardé l'état actuel ; revenir ensuite à la version de Cadence d'alors (`git checkout <commit>`, `uv sync --frozen`) avant de relancer. Ce que Cadence a fait entre-temps sur GitHub, lui, n'est pas annulé : le signaler avant de restaurer.
 
+**Tout ou rien.** La restauration prépare les copies à côté de l'état actuel, puis échange. Si une étape échoue, l'état d'avant est remis et le message finit par « Rien n'a changé ». S'il dit que l'état d'avant n'a pas pu être remis en entier, ne pas démarrer Cadence : corriger la cause affichée, puis relancer la même commande. Prévoir la place de deux copies pendant l'opération.
+
+### Restaurer sur une machine neuve
+
+Essayé sur une pile vide, sans rôle ni base de la passerelle : la commande crée ce qui manque. Ne pas lancer `make migrer` avant.
+
+1. Installer Docker et les outils, cloner le dépôt et revenir au commit de la version sauvegardée (`git checkout <commit>`), puis `uv sync --frozen` et, dans `web/`, `pnpm install --frozen-lockfile`. Si cette version est antérieure à ce lot, restaurer depuis une version récente du dépôt, puis y revenir.
+2. Remettre le fichier `.env` copié à part. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages.
+3. `make restaurer SAUVEGARDE=<dossier>`, puis `make poste`.
+
 ### Relancer un poste
 
 Après un redémarrage du PC, une fois Docker ouvert, une seule commande depuis `backend/` :
@@ -120,6 +130,7 @@ Elle démarre PostgreSQL, Temporal, Mailpit et la passerelle (si `CADENCE_PASSER
 
 - **Configuration.** Elle lit `.env` à la racine du dépôt et l'environnement du terminal. Si vos variables sont dans un autre fichier : `set -a; . CHEMIN; set +a; make poste`.
 - **« La base n'est pas à jour »** : le code a changé depuis la dernière fois. `make sauvegarder`, `make migrer`, puis `make poste`.
+- **« Cadence tourne déjà dans un autre terminal »** : rien n'a été démarré. Arrêter l'autre par Ctrl+C, puis `make poste`. Le worker refuse aussi de démarrer seul en double sur la même file de tâches.
 - **Un programme s'arrête aussitôt** : son message dit pourquoi, les deux autres continuent. Corriger, puis Ctrl+C et `make poste`.
 - **« ports are not available » ou « bind: An attempt was made to access a socket… » (Windows, WSL).** Windows réserve parfois au démarrage une plage de ports qui contient celui de PostgreSQL (constaté avec 55432, `CADENCE_DEV_POSTGRES_PORT`). Remède vérifié le 2026-12-27 : fermer Docker, ouvrir PowerShell **en administrateur** et réserver le port une fois pour toutes, puis rouvrir Docker :
 
@@ -348,7 +359,7 @@ Choix et limites : [`adr/0027-dialogue-avec-cadence.md`](adr/0027-dialogue-avec-
 **Questions fréquentes** : rien à configurer. **Questions libres**, il faut :
 
 - la passerelle démarrée et `CADENCE_PASSERELLE_URL` et `_CLE_MAITRE` dans l'environnement de l'**API**, avec les mêmes valeurs que le worker (le sel, `_SEL_CLES`, reste au worker) ;
-- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi, même s'il est exclu pour les agents : c'est ainsi qu'on réserve un modèle à l'assistant. La grille est lue au démarrage de l'API ;
+- dans la grille de `CADENCE_GRILLE_TARIFAIRE`, le tarif d'un modèle d'un accès par clé d'API du projet. Le moins cher qui sait appeler des outils est choisi, sauf s'il est exclu. Pour réserver un modèle à l'assistant : l'exclure, puis le choisir dans Réglages → Assistant. La grille est lue au démarrage de l'API ;
 - cet accès dans la configuration de la passerelle (`cadence-passerelle configurer`) et sous sa limite.
 
 Le plafond se règle dans Réglages → « Assistant ». La purge des échanges de plus de 30 jours est une planification Temporal (`cadence-purge-dialogue`), créée au démarrage du worker.

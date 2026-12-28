@@ -27,6 +27,7 @@ export type Scenario =
   | "nominal"
   | "extreme"
   | "revision"
+  | "planification"
   | "jalon"
   | "attente"
   | "acces"
@@ -1641,6 +1642,7 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
     case "extreme":
       return jeuExtreme();
     case "revision":
+    case "planification":
       return jeuRevision();
     case "jalon":
       return jeuJalon();

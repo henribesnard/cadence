@@ -56,7 +56,9 @@ describe("Modèle de l'assistant (RP-30)", () => {
   it("dit l'effet d'une exclusion sur l'assistant, puis laisse le porteur choisir", async () => {
     await ouvrir(false);
     const premier = await screen.findByRole("switch", { name: /devstral-medium/ });
-    expect(premier).toHaveAccessibleDescription(/il laisse la place à mistral-large/);
+    await waitFor(() => {
+      expect(premier).toHaveAccessibleDescription(/il laisse la place à mistral-large/);
+    });
     await userEvent.click(premier);
     const second = screen.getByRole("switch", { name: /mistral-large/ });
     await waitFor(() => {
@@ -71,6 +73,8 @@ describe("Modèle de l'assistant (RP-30)", () => {
     expect(await screen.findByRole("option", { name: option })).toBeVisible();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await screen.findByText(/Répond en ce moment : devstral-medium/);
-    expect(premier).toHaveAccessibleDescription(/même exclu : vous l'avez choisi/);
+    await waitFor(() => {
+      expect(premier).toHaveAccessibleDescription(/même exclu : vous l'avez choisi/);
+    });
   });
 });

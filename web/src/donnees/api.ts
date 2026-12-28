@@ -105,6 +105,7 @@ export function scenarioCourant(): Scenario {
   const valeur = lireParametre("scenario") ?? lireStockage(CLE_SCENARIO);
   return valeur === "extreme" ||
     valeur === "revision" ||
+    valeur === "planification" ||
     valeur === "jalon" ||
     valeur === "acces" ||
     valeur === "executeur" ||
@@ -432,6 +433,13 @@ const apiFictive = {
   approuverPlan: () =>
     repondre<PlanCourant>(() => {
       if (planFictif?.etat !== "PROPOSE") throw new ErreurApi("Aucun plan proposé à approuver.");
+      if (scenarioCourant() === "planification") {
+        throw new ErreurApi(
+          "La planification qui a proposé ce plan s'est arrêtée : votre approbation ne peut plus être appliquée et rien n'est lancé. Relancez la planification : un nouveau plan vous sera proposé.",
+          410,
+          true,
+        );
+      }
       planFictif.etat = "APPROUVE";
       planFictif.approuve_par = "Porteur";
       planFictif.approuve_le = maintenant().toISOString();

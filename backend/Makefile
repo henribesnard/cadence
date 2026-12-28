@@ -80,8 +80,10 @@ interface:
 	cd ../web && pnpm dev
 
 ## poste : relance tout après un redémarrage du PC, dans un seul terminal (Ctrl+C arrête tout ;
-## l'infrastructure continue, `make infra-down` l'arrête). Ne met jamais la base à jour lui-même.
+## l'infrastructure continue, `make infra-down` l'arrête). Ne met jamais la base à jour lui-même,
+## et ne démarre rien si Cadence tourne déjà dans un autre terminal.
 poste:
+	@uv run python -m cadence.poste
 	@$(COMPOSE) up --detach --wait || { echo "L'infrastructure ne démarre pas. Port réservé par Windows : docs/DEVELOPPEMENT.md, « Relancer un poste »." >&2; exit 1; }
 	@$(if $(strip $(CADENCE_PASSERELLE_CLE_MAITRE)),$(MAKE) --no-print-directory passerelle-up,echo "Passerelle non lancée : CADENCE_PASSERELLE_CLE_MAITRE absente.")
 	@uv run alembic current --check-heads >/dev/null || { echo "La base n'est pas à jour : make sauvegarder, puis make migrer, puis make poste." >&2; exit 1; }

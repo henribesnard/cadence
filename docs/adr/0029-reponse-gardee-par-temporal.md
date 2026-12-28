@@ -14,7 +14,7 @@
 ## Décisions
 
 1. **Un signal double la mise à jour restée sans accord.** Temporal écrit un signal dans l'historique dès sa réception : il survit à son redémarrage. Au bout de dix secondes sans accord, l'API envoie `reponse_transmise` (question) ou `approbation_transmise` (plan) au même workflow.
-2. **Un seul effet.** Si la mise à jour et le signal arrivent tous les deux, la première traitée est consignée ; l'autre ne fait rien. Un second envoi depuis l'écran est refusé (409) tant que le premier attend.
+2. **Un seul effet.** Si la mise à jour et le signal arrivent tous les deux, la première traitée est consignée ; l'autre ne fait rien. Un second envoi depuis l'écran est refusé (409) tant que le premier attend. Deux réponses parties au même instant sont départagées par un verrou PostgreSQL sur l'escalade, avant tout envoi à Temporal : la seconde reçoit 409, et l'écran montre celle qui s'applique.
 3. **La base sert à dire, pas à rejouer.** `escalade.reponse_en_attente` (migration 0018) garde ce que le porteur a répondu, pour l'afficher. Temporal seul rattrape la réponse : aucune boucle de relance n'est écrite.
 4. **Un refus tardif se voit.** Une réponse gardée qui ne convient plus est écartée au retour du worker : la question reste posée, l'écran et le Journal disent pourquoi.
 5. **Temporal arrêté : rien n'est enregistré**, et l'écran demande de recommencer. Comme avant.

@@ -57,12 +57,20 @@ for (const [theme, colorScheme] of [
       await expect(page.getByRole("region", { name: "Ce qui avancera ensemble" })).toBeVisible();
       await capturer("4-plan-ce-qui-avancera-ensemble");
 
+      // Plan proposé par une planification qui ne tourne plus : dit, avec l'action à faire.
+      await page.goto(url("/plan/approbation?scenario=planification"));
+      await page.getByRole("button", { name: "Approuver le plan" }).click();
+      await page.getByRole("button", { name: "Approuver et lancer" }).click();
+      await expect(page.getByRole("button", { name: "Relancer la planification" })).toBeVisible();
+      await capturer("7-planification-arretee");
+
       await page.goto(url("/escalades/es-paiement?scenario=executeur"));
       await expect(page.getByRole("status").getByText("Réponse enregistrée")).toBeVisible();
       await capturer("5-reponse-gardee");
 
       await page.goto(url("/reglages?scenario=nominal"));
       await attendreEcran(page, "Réglages");
+      await expect(page.getByText(/Répond aussi à vos questions libres/)).toBeVisible();
       await capturer("6-reglages-assistant");
       await contexte.close();
     });

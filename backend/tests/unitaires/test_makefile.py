@@ -3,11 +3,14 @@
 import os
 import re
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
 import pytest
 from sqlalchemy.engine import make_url
+
+from cadence import poste
 
 MAKEFILE = Path(__file__).resolve().parents[2] / "Makefile"
 
@@ -69,3 +72,25 @@ def test_mot_de_passe_encode_dans_l_adresse(tmp_path: Path) -> None:
     assert adresse.password == brut
     assert adresse.host == "127.0.0.1" and adresse.port == 5432
     assert adresse.database == "cadence" and adresse.username == "cadence"
+
+
+def test_poste_refuse_de_doubler_un_cadence_en_marche(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Recette du lot 3, D5 : contrôlé avant de démarrer quoi que ce soit."""
+    commandes = subprocess.run(
+        ["make", "-n", "poste"],  # noqa: S607
+        cwd=MAKEFILE.parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert commandes[0].endswith("python -m cadence.poste")
+    with socket.create_server(("127.0.0.1", 0)) as autre, socket.socket() as libre:
+        libre.bind(("127.0.0.1", 0))
+        ports = {"l'API": autre.getsockname()[1], "l'interface": libre.getsockname()[1]}
+        monkeypatch.setattr(poste, "PORTS", ports)
+        assert poste.main() == 1
+        assert "tourne déjà" in capsys.readouterr().err
+        monkeypatch.setattr(poste, "PORTS", {"l'interface": ports["l'interface"]})
+        assert poste.main() == 0

@@ -12,6 +12,8 @@ l'attente :
 Les réponses de `pause` et de `livraison` sont envoyées **worker arrêté**, puis Temporal est arrêté
 et relancé (RL-16). Le code actuel reprend : chaque réponse s'applique une fois, la 11 fusionne à
 la reprise du projet, la 15 passe avant la 13 (RP-51), la question du plan différentiel se rouvre.
+GitHub refuse ensuite la fusion de ces deux plans, par la question puis par le bouton : le refus est
+dit, la planification reste ouverte, et le porteur recommence (recette n° 1 du lot 3, D1).
 
     PYTHONPATH=tests:src python -m aides.historiques_poste_lot3 <ancien> <dossier>
 """
@@ -263,9 +265,12 @@ async def repondre_sans_worker(client: Client, fabrique: Fabrique, dossier: Path
 
 
 async def reprendre(client: Client, fabrique: Fabrique, dossier: Path) -> None:
+    from cadence.github.faits import FusionRefusee
     from cadence.pilotage.reveil import reveiller_les_projets
+    from integration.pilotage.test_planification import FusionRetive
 
     bancs = _bancs(client, fabrique, dossier)
+    refus = FusionRefusee("non_fusionnable", "PR #1")
 
     async with (
         bancs["pause"].worker(),
@@ -306,18 +311,33 @@ async def reprendre(client: Client, fabrique: Fabrique, dossier: Path) -> None:
             bancs["differentiel"], DIFFERENTIEL, premiere.id, {"choix": "B"}
         ) in (200, 202)
 
-        async def rouverte() -> bool:
-            suivante = await _question_du_plan(fabrique, DIFFERENTIEL)
-            return suivante is not None and suivante.id != premiere.id
+        async def rouverte_apres(precedente: Escalade) -> Escalade:
+            async def nouvelle() -> bool:
+                suivante = await _question_du_plan(fabrique, DIFFERENTIEL)
+                return suivante is not None and suivante.id != precedente.id
 
-        await attendre(rouverte)
-        suivante = await _question_du_plan(fabrique, DIFFERENTIEL)
-        assert suivante is not None
-        await _repondre(bancs["differentiel"], DIFFERENTIEL, suivante.id, {"choix": "C"})
+            await attendre(nouvelle)
+            suivante = await _question_du_plan(fabrique, DIFFERENTIEL)
+            assert suivante is not None
+            return suivante
+
+        deuxieme = await rouverte_apres(premiere)
+        depot = bancs["differentiel"].depot
+        vars(depot)["fusionner"] = FusionRetive(depot, refus, 1)
+        await _repondre(bancs["differentiel"], DIFFERENTIEL, deuxieme.id, {"choix": "A"})
+        troisieme = await rouverte_apres(deuxieme)
+        assert "ne peut pas fusionner" in (troisieme.contexte or "")
+        await _repondre(bancs["differentiel"], DIFFERENTIEL, troisieme.id, {"choix": "C"})
         await client.get_workflow_handle(id_planification(DIFFERENTIEL)).result()
 
         # Fermée par l'ancien code, elle ne se rouvre pas ; l'écran Plan approuve toujours.
+        # Un refus de GitHub ne l'arrête plus : l'écran le dit, et le second clic aboutit.
+        depot = bancs["ferme"].depot
+        vars(depot)["fusionner"] = FusionRetive(depot, refus, 1)
         async with _api(bancs["ferme"], FERME) as api:
+            rendue = await api.post(f"/projets/{FERME}/plan/approuver")
+            assert rendue.status_code == 409, rendue.text
+            assert "ne peut pas fusionner" in rendue.text
             rendue = await api.post(f"/projets/{FERME}/plan/approuver")
             assert rendue.status_code == 200, rendue.text
         await _garder(client, dossier / "apres")

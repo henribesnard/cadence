@@ -135,3 +135,23 @@ async def test_executer_jusqu_a_l_arret(configuration: Configuration, client: Cl
     arret.set()
     await asyncio.wait_for(tache, DELAI_MAX_SECONDES)
     assert resultat == "Bonjour, worker !"
+
+
+async def test_un_second_worker_est_refuse(client: Client, environnement: dict[str, str]) -> None:
+    """Recette du lot 3, D5 : `make poste` relancé laissait deux workers sur les mêmes projets."""
+    file, _ = _identifiants()
+    with _processus_worker(environnement, file) as premier:
+        second = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "cadence.pilotage.worker"],
+            env={**environnement, "CADENCE_TEMPORAL_TASK_QUEUE": file},
+            capture_output=True,
+            text=True,
+            timeout=DELAI_MAX_SECONDES,
+        )
+        assert second.returncode == 2
+        assert "Un worker de Cadence tourne déjà" in second.stderr
+        assert premier.poll() is None
+        premier.kill()  # même tué, il rend la place
+    with _processus_worker(environnement, file):
+        pass

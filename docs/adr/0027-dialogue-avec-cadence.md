@@ -27,7 +27,7 @@ Le porteur veut demander « Pourquoi c'est arrêté ? » ou « Double la limite 
 
 ## Décisions : coût et accès
 
-7. **Clé d'API seulement**, par la passerelle LiteLLM : le modèle le moins cher de la grille parmi les accès non arrêtés du projet. Un abonnement ne sert jamais ici. Exclure un modèle vaut pour les agents, pas pour l'assistant : Réglages le dit et nomme le modèle qui répond.
+7. **Clé d'API seulement**, par la passerelle LiteLLM : le modèle le moins cher de la grille parmi les accès non arrêtés du projet. Un abonnement ne sert jamais ici. **Un modèle exclu n'est pas utilisé par défaut** : il ne sert à l'assistant que si le porteur le choisit pour lui dans Réglages (`reglage_assistant.modele`). La carte d'exclusion dit l'effet sur l'assistant, et l'assistant dit ce qui manque quand aucun modèle ne reste. Sont aussi écartés les modèles retirés et ceux que la passerelle ne sert pas encore (S-32). Choix de pilotage fait à la recette du lot 3 ; avant, l'exclusion ne valait que pour les agents.
 8. **Plafond mensuel de l'assistant** : 2 € au départ, commun aux projets de l'organisation, 0 pour désactiver. Le coût maximal d'une question est retenu, sous verrou, avant tout appel : il est écrit comme dépense, puis ramené au coût réel. Si l'API est tuée en pleine réponse, la dépense reste comptée au maximum. Elle compte aussi dans la limite de la clé et le budget du projet.
 9. **Une clé virtuelle par réponse**, au hasard, dont le budget est ce coût maximal, supprimée ensuite. Une erreur du code ne peut pas dépenser plus.
    - **Cinq réponses en même temps** par processus ; la suivante est refusée tout de suite, avec une phrase claire (RL-26). Aucune connexion à la base n'est tenue pendant qu'un modèle répond.
