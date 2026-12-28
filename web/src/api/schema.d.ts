@@ -4864,7 +4864,10 @@ export interface operations {
   };
   connexion_auth_connexion_get: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Écran de l'interface à rouvrir une fois connecté */
+        suite?: string | null;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -4878,6 +4881,15 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

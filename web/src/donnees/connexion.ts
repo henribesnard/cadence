@@ -16,9 +16,13 @@ const client = creerClientApi(URL_API ?? "/api");
 export const CLE_ETAT_CONNEXION = ["auth", "etat"] as const;
 export const CLE_MOI = ["auth", "moi"] as const;
 
-/** Adresse de départ de la connexion GitHub (navigation pleine page, pas un appel `fetch`). */
-export function urlConnexionGitHub(): string {
-  return `${(URL_API ?? "/api").replace(/\/+$/, "")}/auth/connexion`;
+/**
+ * Adresse de départ de la connexion GitHub (navigation pleine page, pas un appel `fetch`).
+ * `suite` : écran demandé, que l'API rend au retour de GitHub (RL-35).
+ */
+export function urlConnexionGitHub(suite?: string): string {
+  const recherche = suite ? `?${new URLSearchParams({ suite }).toString()}` : "";
+  return `${(URL_API ?? "/api").replace(/\/+$/, "")}/auth/connexion${recherche}`;
 }
 
 function erreur(reponse: Response, corps: unknown, defaut: string): ErreurApi {

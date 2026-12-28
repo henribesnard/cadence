@@ -399,3 +399,9 @@ async def test_connexion_par_un_autre_nom_du_poste(
         reponse = await client.get("/auth/connexion?login=x")
     assert reponse.status_code == (303 if arrivee else 302)
     assert arrivee is None or reponse.headers["location"] == arrivee
+    if arrivee is not None:  # RL-35 : l'écran demandé suit le changement de nom
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=application), base_url=f"http://{depart}"
+        ) as client:
+            reponse = await client.get("/auth/connexion?login=x&suite=/plan")
+        assert reponse.headers["location"] == f"{arrivee}?suite=/plan"

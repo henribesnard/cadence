@@ -82,7 +82,7 @@ export function Alerte({ children }: { children: ReactNode }) {
 
 /** Première étape : connexion par GitHub. */
 export function EcranConnexion() {
-  const { erreur } = useSearch({ from: "/connexion" });
+  const { erreur, suite } = useSearch({ from: "/connexion" });
   const [depart, setDepart] = useState(false);
   const message = messageErreurConnexion(erreur);
   return (
@@ -93,7 +93,7 @@ export function EcranConnexion() {
       {message ? <Alerte>{message}</Alerte> : null}
       <Button asChild size="lg" className="w-full">
         <a
-          href={urlConnexionGitHub()}
+          href={urlConnexionGitHub(suite)}
           onClick={() => {
             setDepart(true);
           }}
@@ -310,7 +310,7 @@ function AideCodeRefuse({ premiere }: { premiere: boolean }) {
 }
 
 /** Étape GitHub expirée ou révoquée : plus de secret à l'écran, retour à GitHub (I3, I6). */
-function EtapeExpiree({ revoquee }: { revoquee: boolean }) {
+function EtapeExpiree({ revoquee, suite }: { revoquee: boolean; suite: string | undefined }) {
   return (
     <CadreConnexion
       titre="Connexion expirée"
@@ -321,7 +321,7 @@ function EtapeExpiree({ revoquee }: { revoquee: boolean }) {
       }
     >
       <Button asChild className="w-full">
-        <a href={urlConnexionGitHub()}>
+        <a href={urlConnexionGitHub(suite)}>
           <RotateCcw aria-hidden="true" />
           Recommencer avec GitHub
         </a>
@@ -375,7 +375,7 @@ export function EcranSecondFacteur() {
   // Étape absente, expirée (compte à rebours à zéro) ou révoquée : le secret affiché est
   // obsolète et n'est plus montré.
   if (etat.etape !== "second_facteur" || secondes === 0 || revoquee) {
-    return <EtapeExpiree revoquee={revoquee} />;
+    return <EtapeExpiree revoquee={revoquee} suite={suite} />;
   }
 
   const premiere = etat.second_facteur_configure === false;
