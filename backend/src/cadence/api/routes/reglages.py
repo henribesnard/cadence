@@ -48,6 +48,7 @@ from cadence.api.schemas import (
     VerificationLue,
 )
 from cadence.catalogue.usages import exclus
+from cadence.catalogue.veille import etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import EUR, blocage, premier_libere, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
@@ -358,6 +359,14 @@ async def essayer_acces(
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 f"Le modèle « {modele} » est exclu : réintégrez-le avant de le tester.",
+            )
+        liste = await liste_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+        suivi = trouver(etat_du_json(liste.modeles), modele) if liste is not None else None
+        if (autre := nom_ecarte(suivi, exclus_)) is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"« {modele} » est un autre nom de « {autre} », que vous avez exclu : "
+                "réintégrez-le avant de le tester.",
             )
     arretes = await _modeles_arretes(bd, ctx, acces, modele)
     lance = await ctx.pilote.demarrer_essai_acces(

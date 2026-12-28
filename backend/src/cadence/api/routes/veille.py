@@ -65,7 +65,10 @@ def _annonce(
     d = a.donnees
     utilisee_par = utilisateurs(acces, [a.modele, *d.get("alias", ())])
     suivi = trouver(liste, a.modele)
-    exclu = (a.fournisseur, a.type_acces, a.modele) in exclus
+    exclu = any(
+        (a.fournisseur, a.type_acces, nom) in exclus
+        for nom in (a.modele, *(suivi.alias if suivi is not None else ()))
+    )
     return AnnonceModeleLue(
         id=a.id,
         nature=a.nature,  # type: ignore[arg-type]

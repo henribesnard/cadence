@@ -24,7 +24,9 @@ Ajouts de la session 32, vérifiés à la source le 2026-12-27 (ADR 0028) :
   dans la réponse.
 - OpenRouter : `total_count` et `links.next` disent si la liste est complète ;
   `expiration_date` est la date après laquelle le modèle **peut** être retiré ; `pricing.prompt`
-  et `pricing.completion` en dollars par jeton, `-1` pour un routeur sans prix fixe. Un nom en
+  et `pricing.completion` en dollars par jeton, `-1` pour un routeur sans prix fixe ;
+  `architecture.tokenizer` y vaut `Router` pour tout routeur, même gratuit (constaté dans la
+  liste réelle ; non documenté). Un nom en
   `~…-latest` ou `alias_target` renvoie à un autre modèle, un suffixe `:…` est une variante.
 """
 
@@ -175,9 +177,13 @@ def _renvoi_ou_variante(element: Mapping[str, Any]) -> bool:
     return nom.startswith("~") or ":" in nom or element.get("alias_target") is not None
 
 
-def _sans_prix_fixe(element: Mapping[str, Any], prix: Prix | None) -> bool:
-    """Un routeur choisit lui-même le modèle, et publie un prix négatif : il contournerait les
-    exclusions du porteur."""
+def _routeur(element: Mapping[str, Any], prix: Prix | None) -> bool:
+    """Un routeur choisit lui-même le modèle : il contournerait les exclusions du porteur. Il se
+    reconnaît à son `tokenizer`, ou à un prix négatif ; `openrouter/free`, gratuit, n'a que le
+    premier signe."""
+    architecture = element.get("architecture")
+    if isinstance(architecture, dict) and architecture.get("tokenizer") == "Router":
+        return True
     valeurs = element.get("pricing")
     return prix is None and isinstance(valeurs, dict) and str(valeurs.get("prompt")) == "-1"
 
@@ -209,7 +215,7 @@ def lire_openrouter(reponse: Any) -> tuple[ModeleDecouvert, ...]:
                 prix=(prix := _prix(element.get("pricing"))),
                 proposable="tools" in parametres
                 and not _renvoi_ou_variante(element)
-                and not _sans_prix_fixe(element, prix),
+                and not _routeur(element, prix),
             )
         )
     return tuple(sorted(modeles, key=lambda m: m.modele))

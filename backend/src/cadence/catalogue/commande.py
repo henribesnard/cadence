@@ -68,9 +68,16 @@ async def lire_acces(bd: AsyncSession) -> dict[uuid.UUID, list[AccesDeclare]]:
 async def telecharger(
     fournisseur: str, cle: str | None, client: httpx.AsyncClient
 ) -> tuple[ModeleDecouvert, ...]:
-    """Liste des modèles d'un fournisseur ; la clé ne sort que dans l'en-tête HTTP."""
+    """Liste des modèles d'un fournisseur ; la clé ne sort que dans l'en-tête HTTP.
+
+    `DELAI_S` vaut pour toute la réponse : le délai de `httpx` ne court qu'entre deux morceaux, et
+    une réponse au compte-gouttes ne finirait jamais."""
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
-    reponse = await client.get(URLS[fournisseur], headers=entetes, timeout=DELAI_S)
+    try:
+        async with asyncio.timeout(DELAI_S):
+            reponse = await client.get(URLS[fournisseur], headers=entetes, timeout=DELAI_S)
+    except TimeoutError:
+        raise httpx.ReadTimeout(f"{fournisseur} : réponse trop lente") from None
     if reponse.status_code != httpx.codes.OK:
         raise ReponseRefusee(fournisseur, reponse.status_code)
     return lire(fournisseur, reponse.json())

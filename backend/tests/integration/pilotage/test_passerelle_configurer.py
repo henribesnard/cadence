@@ -73,3 +73,19 @@ async def test_tarif_manquant_code_1(
     assert code == 1
     assert "modele-sans-tarif" in capsys.readouterr().err
     assert not environnement.exists()
+
+
+async def test_un_modele_sans_tarif_n_empeche_pas_les_autres(
+    environnement: Path,
+    fabrique: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """D4 : le modèle concerné est nommé, avec son accès ; tout le reste est configuré."""
+    await _acces(fabrique, ["devstral", "modele-sans-tarif"])
+    code = await configurer._principal(["configurer", "--sortie", str(environnement)])
+    assert code == 0
+    contenu = yaml.safe_load(environnement.read_text(encoding="utf-8"))
+    assert [m["model_name"] for m in contenu["model_list"]] == ["studio/devstral"]
+    affiche = capsys.readouterr()
+    assert "modele-sans-tarif (accès studio)" in affiche.err
+    assert "CADENCE_PASSERELLE_CLE_STUDIO" in affiche.out

@@ -32,7 +32,8 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.notifications.masquage import masquer
-from cadence.passerelle.regles import PRECISION_COUT
+from cadence.passerelle.client import lire_servis
+from cadence.passerelle.regles import PRECISION_COUT, modele_passerelle
 from cadence.persistance.assistant import espace_assistant
 from cadence.persistance.modeles import (
     Acces,
@@ -117,6 +118,8 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
         )
     ).tuples()
     grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
+    servis = await lire_servis(ctx.passerelle)
+    en_attente = False
     candidats: list[AccesRetenu] = []
     for acces, modele in lignes:
         tarif = grille.modeles.get(modele)
@@ -125,11 +128,20 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
             if tarif is not None
             else None
         )
+        if servis is not None and modele_passerelle(acces.nom, modele) not in servis:
+            en_attente = True
+            continue
         if tarif is not None and cout is not None:
             candidats.append(
                 AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, tarif, cout)
             )
     if not candidats:
+        if en_attente:
+            return _indisponible(
+                SANS_ACCES,
+                "La passerelle des clés d'API ne sert pas encore les modèles de ce projet : "
+                "mettez-la à jour sur le serveur.",
+            )
         return _indisponible(
             SANS_ACCES,
             "Il faut un accès par clé d'API vérifié, avec un modèle permis et son tarif. Vos "

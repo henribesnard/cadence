@@ -157,6 +157,8 @@ class ClotureWorkflow:
         """Réglages au dernier choix de modèle (`ChoixModele.empreinte_reglages`)."""
         self._modeles_epuises: set[str] = set()
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
+        self._essai_accepte = False
+        """Le porteur confie la vérification à un modèle pas encore éprouvé (session 32)."""
 
     # --- Signaux et mise à jour ----------------------------------------------------------
 
@@ -296,11 +298,13 @@ class ClotureWorkflow:
         passe = 0
         while True:
             motif, attente = "", None
+            remedes: tuple[str, ...] = ()
             tentatives = 0
             while tentatives < TENTATIVES_RECETTE_FINALE:
                 choix, independante = await self._modele_disponible(ouverte)
                 if choix.modele is None or choix.en_attente_budget:
                     attente = choix.attente
+                    remedes = choix.remedes
                     motif = choix.justification or "aucun modèle disponible"
                     if attente is not None:
                         motif = attente.texte
@@ -333,15 +337,17 @@ class ClotureWorkflow:
                     "La vérification finale du produit n'a pas abouti : que faire ?",
                     motif,
                     "La livraison attend votre décision.",
-                    OPTIONS_RECETTE_EN_ECHEC,
-                    OPTION_RELANCER_RECETTE,
+                    (*OPTIONS_RECETTE_EN_ECHEC, *remedes),
+                    next(iter(remedes), OPTION_RELANCER_RECETTE),
                 )
                 if decision is None:
                     break  # une limite a été relevée : la question est sans objet
                 retenu = choix_retenu(decision.texte)
                 if retenu is Choix.SANS_RECETTE:
                     return BilanRecetteFinale(motif_absence=motif)
-                if retenu is Choix.RELANCER_RECETTE:
+                if retenu is Choix.ESSAI:
+                    self._essai_accepte = True
+                if retenu in (Choix.RELANCER_RECETTE, Choix.ESSAI):
                     break
                 self._refus = self._sans_option(decision)
             await self._changer(EtatCloture.RECETTE_FINALE, "cloture.recette_relancee")
@@ -439,7 +445,9 @@ class ClotureWorkflow:
                 instant=workflow.now(),
                 fuseau=entree.reglages.fuseau,
                 adaptateur_projet=entree.adaptateur,
-                contexte=ContexteChoix(developpeurs=developpeurs),
+                contexte=ContexteChoix(
+                    developpeurs=developpeurs, essai_accepte=self._essai_accepte
+                ),
             ),
             ChoixModele,
         )

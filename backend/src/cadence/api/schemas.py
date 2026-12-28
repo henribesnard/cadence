@@ -62,7 +62,7 @@ EtatCloture = Literal[
     "REMPLACEE",
 ]
 ChoixCloture = Literal[
-    "TAG", "RETOURS", "ACTUALISER", "VALIDER", "RELANCER_RECETTE", "SANS_RECETTE"
+    "TAG", "RETOURS", "ACTUALISER", "VALIDER", "RELANCER_RECETTE", "SANS_RECETTE", "ESSAI"
 ]
 NatureRetour = Literal["DEFAUT", "AMELIORATION"]
 OrigineRetour = Literal["PORTEUR", "RECETTE_FINALE"]
@@ -478,6 +478,7 @@ EtatListe = Literal[
     "CLE_REFUSEE",
     "INJOIGNABLE",
     "ILLISIBLE",
+    "COFFRE_ILLISIBLE",
     "NON_PRISE_EN_CHARGE",
 ]
 
@@ -507,6 +508,13 @@ class ModeleProposeLu(BaseModel):
     annonce: bool = Field(description="Présent dans la dernière liste lue.")
     declare: bool = Field(description="Déjà servi par cet accès.")
     exclu: bool = Field(description="Écarté par le porteur.")
+    exclu_sous: str | None = Field(
+        description="Autre nom de ce modèle que le porteur a exclu : il ne s'ajoute pas non plus."
+    )
+    servi: bool | None = Field(
+        description="Clé d'API déclarée : la passerelle dit le servir. `false` : en attente de la "
+        "passerelle, donc jamais choisi. `null` : sans objet, ou passerelle injoignable."
+    )
     tarif_connu: bool | None = Field(
         description="Clé d'API : la grille tarifaire de Cadence a son prix. `null` : abonnement."
     )
@@ -680,6 +688,14 @@ class AgentLu(Lecture):
     )
     acces: list[str] = Field(
         default=[], description="Accès de projets non archivés qui le servent."
+    )
+    en_attente: list[str] = Field(
+        default=[],
+        description="Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.",
+    )
+    a_l_essai: bool = Field(
+        default=False,
+        description="Ajouté par le porteur et pas encore éprouvé : sessions simples seulement.",
     )
     retire_le: datetime | None = None
     retrait_le: date | None = Field(default=None, description="Retrait annoncé par le fournisseur.")
@@ -908,6 +924,10 @@ class LivraisonLue(LivraisonResumee):
     message: str | None = Field(description="Dernier refus ou incident à montrer au porteur.")
     escalade_id: uuid.UUID | None = Field(
         description="Question ouverte ; `null` si Cadence n'attend rien du porteur."
+    )
+    essai_propose: str | None = Field(
+        description="Modèles pas encore éprouvés à qui confier la vérification finale, faute "
+        "d'un autre ; `null` si la question ne le propose pas."
     )
     valide_par: str | None
     rapport: RapportLivraisonLu | None

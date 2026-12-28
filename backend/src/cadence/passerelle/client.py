@@ -13,13 +13,15 @@ Seuls les points d'accès utiles à Cadence, vérifiés dans le code source de L
   404 si la clé n'existe plus ;
 - supprimer : `POST /key/delete` (`key_aliases`) ; 404 « No keys found » si déjà supprimée ;
 - jetons de chaque appel : `GET /spend/logs/v2` (`api_key=<empreinte>`, `start_date`,
-  `end_date`, `page`, `page_size`).
+  `end_date`, `page`, `page_size`) ;
+- noms de modèles servis : `GET /v1/models` (`data[].id`), lu avec la clé maîtresse : tous ceux de
+  la configuration chargée (session 32, vérifié contre l'image officielle).
 
 Le client HTTP est `httpx` (déjà présent par githubkit) ; les relances sont celles de
 Temporal (les activités appelantes), aucune ici.
 """
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -36,6 +38,9 @@ FENETRE_COMPTAGE = "30d"
 """Fenêtre `budget_limits` de chaque clé : elle donne le compteur de dépense en temps réel
 (`budget_limits_usage`), celui que LiteLLM applique, alors que `spend` et le journal des
 dépenses ne sont écrits en base que par lots. 30 jours : plus long que toute passe."""
+
+DELAI_LISTE_S = 5.0
+"""Lire les modèles servis précède chaque choix : une passerelle muette ne le retarde pas."""
 
 COMPTAGE_SANS_PLAFOND = Decimal(1_000_000_000)
 """Limite de la fenêtre de comptage d'une clé sans budget (projet sans plafond) : la fenêtre
@@ -91,6 +96,21 @@ class Passerelle(Protocol):
 
     async def appels(self, empreinte: str, debut: datetime, fin: datetime) -> list[Appel]: ...
 
+    async def modeles_servis(self) -> Container[str]:
+        """Noms (`regles.modele_passerelle`) que la passerelle sait servir à cet instant."""
+        ...
+
+
+async def lire_servis(passerelle: Passerelle | None) -> Container[str] | None:
+    """Modèles servis, ou `None` si rien ne permet de le dire : pas de passerelle, ou elle ne
+    répond pas. On n'en déduit alors rien : aucun modèle n'est écarté."""
+    if passerelle is None:
+        return None
+    try:
+        return await passerelle.modeles_servis()
+    except (PasserelleIndisponible, ErreurPasserelle):
+        return None
+
 
 def _decimal(valeur: Any) -> Decimal:
     return Decimal(str(valeur)) if valeur is not None else Decimal(0)
@@ -122,10 +142,11 @@ class ClientPasserelle:
         *,
         json: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
+        delai: float | None = None,
     ) -> httpx.Response:
         try:
             async with httpx.AsyncClient(
-                base_url=self._url, transport=self._transport, timeout=self._delai
+                base_url=self._url, transport=self._transport, timeout=delai or self._delai
             ) as client:
                 reponse = await client.request(
                     methode,
@@ -262,3 +283,14 @@ class ClientPasserelle:
             if page >= int(corps.get("total_pages") or 1):
                 return appels
             page += 1
+
+    async def modeles_servis(self) -> frozenset[str]:
+        reponse = await self._requete("GET", "/v1/models", delai=DELAI_LISTE_S)
+        if reponse.status_code != 200:
+            raise ErreurPasserelle(
+                f"liste des modèles refusée ({reponse.status_code}) : {self._message(reponse)}"
+            )
+        try:
+            return frozenset(str(m["id"]) for m in reponse.json()["data"])
+        except (ValueError, KeyError, TypeError):
+            raise ErreurPasserelle("liste des modèles illisible") from None

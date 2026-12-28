@@ -24,7 +24,7 @@ Les montants restent des `Decimal`. Les coûts estimés viennent de `domaine.bud
 `quota_epuise` et seuils d'arrêt (sessions 08, 20 et 30).
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -136,6 +136,15 @@ class ModeleCatalogue:
     répondrait à sa place. Ce n'est pas un choix du porteur (`exclu`)."""
     sans_tarif: bool = False
     """La passerelle sert ce modèle et sa grille n'en a pas le tarif : elle le refuse."""
+    hors_passerelle: bool = False
+    """La passerelle dit elle-même qu'elle ne sert pas ce modèle : sa configuration n'a pas été
+    refaite depuis l'ajout. Toute passe échouerait (session 32)."""
+    a_l_essai: bool = False
+    """Ajouté par le porteur, jamais évalué et sans session validée (session 32) : il n'a pas
+    fait ses preuves. Il ne passe après aucun modèle éprouvé que pour une session simple."""
+    apres_accord_projet: bool = False
+    """À l'essai, et ajouté après « niveau inférieur pour tout le projet » : le porteur ne
+    pensait pas à lui, cet accord ne le couvre pas."""
     type_acces: TypeAcces | None = None
     """Type de l'accès qui sert cette entrée (table `agent`) ; à défaut, celui que consomme
     son adaptateur (`type_acces_de`). Avec le nom du modèle, il désigne un accès unique."""
@@ -267,6 +276,10 @@ class MotifEcart(StrEnum):
     RETIRE = "RETIRE"
     """Retiré par son fournisseur (session 32)."""
     SANS_TARIF = "SANS_TARIF"
+    HORS_PASSERELLE = "HORS_PASSERELLE"
+    """La passerelle des clés d'API ne le sert pas encore (session 32)."""
+    A_L_ESSAI = "A_L_ESSAI"
+    """Ajouté et pas encore éprouvé : réservé aux sessions simples (session 32)."""
     NON_IMPOSE = "NON_IMPOSE"
     ROLE = "ROLE"
     NIVEAU = "NIVEAU"
@@ -333,10 +346,24 @@ class DemandeChoix:
     de niveau ; exclusions, RG-02, RG-06, accès et budget restent."""
     niveau_inferieur_projet: bool = False
     """Même acceptation, donnée par le porteur pour tout le projet et révocable (D-P5-4)."""
+    finale: bool = False
+    """Vérification finale du produit entier : une recette, mais jamais un travail simple."""
+    essai_accepte: bool = False
+    """Le porteur confie ce travail à un modèle pas encore éprouvé, faute d'un autre."""
 
     @property
     def niveau_libre(self) -> bool:
         return self.niveau_inferieur_accepte or self.niveau_inferieur_projet
+
+    @property
+    def engage_le_projet(self) -> bool:
+        """Planification et vérification finale : une erreur y coûte plus qu'une session."""
+        return self.role is Role.PLANIFICATION or self.finale
+
+    def niveau_libre_pour(self, modele: ModeleCatalogue) -> bool:
+        return self.niveau_inferieur_accepte or (
+            self.niveau_inferieur_projet and not modele.apres_accord_projet
+        )
 
 
 @dataclass(frozen=True)
@@ -383,6 +410,8 @@ class AucunCandidat:
     inferieurs: tuple[str, ...] = ()
     """Modèles qui conviendraient à un niveau inférieur (option « accepter un niveau
     inférieur »)."""
+    a_l_essai: tuple[str, ...] = ()
+    """Seuls modèles qui conviendraient, mais pas encore éprouvés : le porteur décide."""
 
     @property
     def budget(self) -> bool:
@@ -526,6 +555,15 @@ def choisir_modele(
             )
             continue
         nom_acces = acces.nom if acces is not None else None
+        if modele.hors_passerelle:
+            ecartes.append(
+                ecart(
+                    MotifEcart.HORS_PASSERELLE,
+                    f"en attente de la passerelle : elle ne le sert pas encore pour l'accès "
+                    f"« {nom_acces} »",
+                )
+            )
+            continue
         if nom_acces is not None and quota_epuise(budget.enveloppes, nom_acces, nom):
             ecartes.append(
                 ecart(MotifEcart.QUOTA_EPUISE, f"quota de l'accès « {nom_acces} » épuisé")
@@ -542,7 +580,7 @@ def choisir_modele(
             )
             continue
         niveau = modele.niveau(demande.role)
-        controler_niveau = impose is None and not demande.niveau_libre
+        controler_niveau = impose is None and not demande.niveau_libre_pour(modele)
         if controler_niveau and niveau < complexite:
             inferieurs.append(nom)
             ecartes.append(ecart(MotifEcart.NIVEAU, f"niveau {niveau} < complexité {complexite}"))
@@ -568,6 +606,13 @@ def choisir_modele(
                 taux_mesure=modele.taux_validation is not None,
             )
         )
+    exige = max(complexite, niveau_dev) if recette else complexite
+    essais: tuple[str, ...] = ()
+    if impose is None:
+        candidats, reserves = _reserver_aux_eprouves(candidats, catalogue, demande, exige)
+        ecartes += reserves
+        if not candidats:
+            essais = tuple(sorted({e.modele for e in reserves}))
     if recette and candidats:
         fournisseurs_dev = {m.fournisseur for m in catalogue if m.nom in demande.developpeurs}
         autres = [c for c in candidats if c.fournisseur not in fournisseurs_dev]
@@ -591,8 +636,8 @@ def choisir_modele(
             tuple(ecartes),
             _raison(ecartes, demande, complexite, catalogue),
             tuple(sorted(set(inferieurs))),
+            essais,
         )
-    exige = max(complexite, niveau_dev) if recette else complexite
     meilleur_d_abord = demande.niveau_libre and any(c.niveau < exige for c in candidats)
     if demande.role is Role.PLANIFICATION or meilleur_d_abord:
         ordonnes = sorted(
@@ -665,6 +710,32 @@ def choisir_modele(
     return replace(choix, justification=justifier(choix))
 
 
+def _reserver_aux_eprouves(
+    candidats: list[Candidat],
+    catalogue: Sequence[ModeleCatalogue],
+    demande: DemandeChoix,
+    exige: int,
+) -> tuple[list[Candidat], list[Ecart]]:
+    """Écarte les modèles à l'essai de tout travail qui n'est pas simple : planification,
+    vérification finale, session au-dessus de leur niveau acceptée par le porteur. Un modèle
+    éprouvé passe avant eux ; sans lui, planification et vérification finale attendent l'accord
+    du porteur (session 32)."""
+    essai = {(m.nom, m.adaptateur) for m in catalogue if m.a_l_essai}
+
+    def reserve(c: Candidat) -> bool:
+        delicat = demande.engage_le_projet or c.niveau < exige
+        return delicat and (c.modele, c.adaptateur) in essai
+
+    a_ecarter = [c for c in candidats if reserve(c)]
+    seuls = len(a_ecarter) == len(candidats)
+    if not a_ecarter or (seuls and (demande.essai_accepte or not demande.engage_le_projet)):
+        return candidats, []
+    detail = "ajouté depuis peu, pas encore éprouvé : réservé aux sessions simples"
+    return [c for c in candidats if not reserve(c)], [
+        Ecart(c.modele, MotifEcart.A_L_ESSAI, detail, c.adaptateur) for c in a_ecarter
+    ]
+
+
 def _raison(
     ecartes: Sequence[Ecart],
     demande: DemandeChoix,
@@ -702,6 +773,18 @@ def _raison(
         )
     if MotifEcart.SANS_TARIF in motifs:
         morceaux.append("des modèles n'ont pas de prix dans la grille tarifaire (tarif à ajouter)")
+    if MotifEcart.HORS_PASSERELLE in motifs:
+        attendus = sorted({e.modele for e in ecartes if e.motif is MotifEcart.HORS_PASSERELLE})
+        morceaux.append(
+            f"en attente de la passerelle des clés d'API, à mettre à jour sur le serveur : "
+            f"{', '.join(f'« {m} »' for m in attendus)}"
+        )
+    if MotifEcart.A_L_ESSAI in motifs:
+        nouveaux = sorted({e.modele for e in ecartes if e.motif is MotifEcart.A_L_ESSAI})
+        morceaux.append(
+            f"pas encore éprouvé, donc réservé aux sessions simples : "
+            f"{', '.join(f'« {m} »' for m in nouveaux)}"
+        )
     if MotifEcart.SANS_ACCES in motifs:
         morceaux.append("des modèles du catalogue ne sont rattachés à aucun accès déclaré")
     if MotifEcart.NON_IMPOSE in motifs:
@@ -870,13 +953,64 @@ def _minuscule(texte: str) -> str:
     return texte[:1].lower() + texte[1:]
 
 
+def _reunir(remedes: list[str], places: int) -> list[str]:
+    """Remèdes en trop réunis dans la dernière option disponible."""
+    if len(remedes) <= places:
+        return remedes
+    reunis = " ; ou ".join([remedes[places - 1], *(_minuscule(r) for r in remedes[places:])])
+    return [*remedes[: places - 1], reunis]
+
+
+TRAVAUX_DU_PROJET = {
+    Role.DEVELOPPEMENT: "le développement",
+    Role.RECETTE: "la vérification finale",
+    Role.PLANIFICATION: "la planification",
+}
+"""Travaux sans session."""
+
+OPTION_ESSAI = "Confier ce travail à un modèle pas encore éprouvé"
+"""Planification ou vérification finale : seul un modèle à l'essai est disponible (session 32)."""
+OPTION_REMEDE = "Une fois fait, relancer"
+"""Début de l'option qui réunit les remèdes d'une planification ou d'une vérification finale."""
+
+
+def essai_accepte(decision: str) -> bool:
+    """La décision consignée confie ce travail à un modèle à l'essai."""
+    return option_retenue(decision, OPTION_ESSAI)
+
+
+def _remedes_de_la_passerelle(motifs: Collection[MotifEcart]) -> list[str]:
+    remedes = []
+    if MotifEcart.HORS_PASSERELLE in motifs:
+        remedes.append("Mettre à jour la passerelle des clés d'API sur le serveur")
+    if MotifEcart.SANS_TARIF in motifs:
+        remedes.append(
+            "Ajouter le prix manquant à la grille tarifaire, puis mettre à jour la passerelle"
+        )
+    return remedes
+
+
+def options_du_projet(resultat: AucunCandidat) -> tuple[str, ...]:
+    """Remèdes à proposer quand la planification ou la vérification finale n'a pas de modèle, en
+    plus des options propres à chacune (deux) : deux au plus."""
+    motifs = {e.motif for e in resultat.ecartes}
+    remedes = ["Relever le budget"] if resultat.budget else []
+    remedes += _remedes_de_la_passerelle(motifs)
+    remedes.append("Ajouter un autre modèle à un accès")
+    if MotifEcart.EXCLU in motifs:
+        remedes.append("Réintégrer un modèle exclu")
+    options = [f"{OPTION_REMEDE} : {' ; ou '.join(_minuscule(r) for r in remedes)}"]
+    if resultat.a_l_essai:
+        options.append(f"{OPTION_ESSAI} : {', '.join(resultat.a_l_essai)}")
+    return tuple(options)
+
+
 def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCandidat:
     """Escalade « aucun candidat » (`spec` § 3.5, point 5) : pourquoi, et quoi faire."""
     d = resultat.demande
     role = LIBELLES_ROLE[d.role]
-    question = (
-        f"Aucun modèle disponible pour la passe de {role} de la session {session} : que faire ?"
-    )
+    cible = f"la passe de {role} de la session {session}" if session else TRAVAUX_DU_PROJET[d.role]
+    question = f"Aucun modèle disponible pour {cible} : que faire ?"
     noms = _libelles(resultat.ecartes, ())
     details = "\n".join(f"- {noms(e)} : {e.detail}" for e in resultat.ecartes)
     contexte = f"Raison : {resultat.raison}.\nComplexité retenue : {resultat.complexite}.\n" + (
@@ -886,15 +1020,17 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
         "\nUne option « …, puis reprendre » se fait d'abord (écran Réglages) ; répondre relance "
         "la session aussitôt. Une session laissée bloquée se reprend depuis sa fiche."
     )
+    motifs = {e.motif for e in resultat.ecartes}
     remedes: list[str] = []
     if resultat.budget:
         remedes.append("Relever le budget ou attendre la reprise de l'accès épuisé")
+    remedes += _remedes_de_la_passerelle(motifs)
     remedes.append("Ajouter une clé d'API ou un abonnement (autre fournisseur de préférence)")
-    if any(e.motif is MotifEcart.RETIRE for e in resultat.ecartes):
+    if MotifEcart.RETIRE in motifs:
         remedes.append("Ajouter un autre modèle à un accès existant")
-    if any(e.motif is MotifEcart.EXCLU for e in resultat.ecartes):
+    if MotifEcart.EXCLU in motifs:
         remedes.append("Réintégrer un modèle exclu")
-    if any(e.motif is MotifEcart.SANS_ACCES for e in resultat.ecartes):
+    if MotifEcart.SANS_ACCES in motifs:
         remedes.append("Rattacher les modèles du catalogue à un accès déclaré")
     niveaux: list[str] = []
     if resultat.inferieurs:
@@ -906,9 +1042,7 @@ def texte_aucun_candidat(resultat: AucunCandidat, session: str) -> TexteAucunCan
     # Quatre options au plus (`spec` § 2.6) : les remèdes en trop sont réunis, pour que
     # « Laisser la session bloquée » ne soit jamais la réponse coupée.
     places = OPTIONS_MAX - len(niveaux) - 1
-    if len(remedes) > places:
-        reunis = " ; ou ".join([remedes[places - 1], *(_minuscule(r) for r in remedes[places:])])
-        remedes = [*remedes[: places - 1], reunis]
+    remedes = _reunir(remedes, places)
     options = [f"{r}, puis reprendre" for r in remedes] + niveaux + [OPTION_LAISSER_BLOQUEE]
     categorie = CategorieEscalade.BUDGET if resultat.budget else CategorieEscalade.TECHNIQUE
     recommandation = options[0]

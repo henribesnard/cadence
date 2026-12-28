@@ -2,7 +2,9 @@
 temps simulé, avec de faux fournisseurs (`httpx.MockTransport`) et de fausses CLI."""
 
 import asyncio
+import time
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -343,6 +345,67 @@ async def test_cle_absente_dite_sans_appel(monde: Monde) -> None:
     assert monde.fournisseurs.appels == []
 
 
+@pytest.mark.parametrize("coffre", [None, "autre"])
+async def test_coffre_illisible_par_le_worker_dit_la_variable(
+    monde: Monde, coffre: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """D6 : la clé est enregistrée ; la ressaisir ne servirait à rien."""
+    await monde.acces("studio", "mistral", ["m1"], cle=CLE)
+    monde.banc.veille = ActivitesVeille(
+        monde.fabrique,
+        {},
+        Coffre(Fernet.generate_key().decode()) if coffre else None,
+        environ={},
+        transport=httpx.MockTransport(monde.fournisseurs),
+    )
+    async with monde.banc.worker():
+        await monde.verifier()
+    lue = await monde.liste("mistral")
+    assert lue.etat == "COFFRE_ILLISIBLE" and lue.message is not None
+    assert "le worker ne peut pas lire le coffre" in lue.message
+    assert "CADENCE_COFFRE_CLE" in lue.message and "enregistrez" not in lue.message
+    assert monde.fournisseurs.appels == []
+    assert CLE not in caplog.text
+
+
+async def test_reponse_au_compte_gouttes_arretee_au_delai_et_notee(
+    monde: Monde, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D7 : chaque morceau arrive à temps, la réponse jamais. Deux clés : un seul délai."""
+    monkeypatch.setattr("cadence.catalogue.commande.DELAI_S", 0.3)
+    morceaux = 0
+
+    class SansFin(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            nonlocal morceaux
+            while True:
+                morceaux += 1
+                yield b" "
+                await asyncio.sleep(0.02)
+
+    async def repondre(requete: httpx.Request) -> httpx.Response:
+        if str(requete.url) == URL_MISTRAL:
+            return httpx.Response(200, stream=SansFin())
+        return httpx.Response(200, json=routeur("a"))
+
+    second = uuid7()
+    async with monde.fabrique() as bd, bd.begin():
+        bd.add(Projet(id=second, organisation_id=monde.organisation, nom="Autre", depot="e/autre"))
+    await monde.acces("studio", "mistral", ["m1"], cle=CLE)
+    await monde.acces("studio", "mistral", ["m1"], cle=AUTRE_CLE, projet=second)
+    await monde.acces("routeur", "openrouter", ["ed/a"])
+    monde.banc.veille = ActivitesVeille(
+        monde.fabrique, {}, monde.coffre, environ={}, transport=httpx.MockTransport(repondre)
+    )
+    debut = time.monotonic()
+    async with monde.banc.worker():
+        await monde.verifier(sauter=True)
+    assert time.monotonic() - debut < 10
+    assert morceaux > 0
+    assert (await monde.liste("mistral")).etat == "INJOIGNABLE"
+    assert (await monde.liste("openrouter")).etat == "LUE"
+
+
 async def test_deux_cles_dont_une_refusee_aucun_retrait_deduit(monde: Monde) -> None:
     """Un modèle que seule la clé en panne voit (affiné) n'est pas « retiré »."""
     second = uuid7()
@@ -433,6 +496,52 @@ async def test_modele_exclu_ou_projet_archive_ni_courriel_ni_reintegration(monde
         await monde.verifier()
         assert len(monde.fournisseurs.appels) == appels
     assert monde.courriels == []
+
+
+async def test_nom_stable_qui_change_de_version_ni_annonce_ni_courriel(monde: Monde) -> None:
+    """D3 a et c, jusqu'au catalogue : ce que le projet utilise répond toujours."""
+    await monde.acces("studio", "mistral", ["grand-latest", "moyen"], cle=CLE)
+    for modele in ("grand-latest", "moyen"):
+        await monde.agent("mistral", modele)
+    alias = {"grand-1": {"aliases": ["grand-latest"]}}
+    monde.fournisseurs.reponses[URL_MISTRAL] = studio("grand-1", "moyen", "x", **alias)
+    async with monde.banc.worker():
+        await monde.verifier()
+        monde.fournisseurs.reponses[URL_MISTRAL] = studio(
+            "grand-2",
+            "moyen-2512",
+            "x",
+            **{"grand-2": {"aliases": ["grand-latest"]}, "moyen-2512": {"aliases": ["moyen"]}},
+        )
+        for _ in range(4):
+            await monde.demain()
+            await monde.verifier()
+    assert all(a.retire_le is None for a in await monde.agents())
+    assert monde.courriels == []
+    async with monde.fabrique() as bd:
+        lignes = await bd.scalars(
+            select(AnnonceModele).filter_by(organisation_id=monde.organisation)
+        )
+        annonces = {(a.nature, a.modele): a.donnees.get("utilise", False) for a in lignes}
+    assert annonces == {
+        ("NOUVEAU", "grand-2"): True,
+        ("NOUVEAU", "moyen-2512"): True,
+        ("RETIRE", "grand-1"): False,  # vraiment parti, mais personne ne s'en sert
+    }
+
+
+async def test_modele_exclu_jamais_annonce_sous_un_autre_nom(monde: Monde) -> None:
+    """D5."""
+    await monde.acces("studio", "mistral", ["m1"], cle=CLE)
+    await monde.agent("mistral", "grand-latest", exclu=True)
+    async with monde.banc.worker():
+        await monde.verifier()
+        monde.fournisseurs.reponses[URL_MISTRAL] = studio(
+            "m1", "grand-2", "libre", **{"grand-2": {"aliases": ["grand-latest"]}}
+        )
+        await monde.demain()
+        await monde.verifier()
+    assert await monde.annonces() == [("NOUVEAU", "libre")]
 
 
 async def test_serveur_de_courriel_en_panne_ne_retient_pas_la_verification(monde: Monde) -> None:

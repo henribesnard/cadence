@@ -146,6 +146,9 @@ class ContexteChoix:
     recettes_refusees: int = 0
     niveau_inferieur_accepte: bool = False
     """Le porteur a retenu l'option « accepter un niveau inférieur » pour cette session."""
+    essai_accepte: bool = False
+    """Planification, vérification finale : le porteur confie le travail à un modèle pas encore
+    éprouvé, faute d'un autre (session 32)."""
 
 
 @dataclass(frozen=True)
@@ -1479,6 +1482,9 @@ class ChoixModele:
     """Projet archivé (RP-2) : la planification, que la pause n'arrête pas, s'arrête aussi."""
     empreinte_reglages: str = ""
     """Renseignée avec `attente` : de quoi voir en base qu'un réglage a changé."""
+    remedes: tuple[str, ...] = ()
+    """Sans candidat hors session : options à ajouter à la question (session 32 ; absentes des
+    historiques d'avant, qui gardent donc leur question)."""
 
     def journal(self) -> dict[str, Any]:
         return {

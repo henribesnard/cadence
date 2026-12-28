@@ -174,11 +174,11 @@ def activites_du_pilotage(
     depots = retenir_les_ecritures(depots, fabrique)
     verrou = VerrouProjet(fabrique)
     budget = ActivitesBudget(fabrique, grille, parametres.secrets)
-    servie = passerelle is not None and passerelle.passerelle is not None
+    client = passerelle.passerelle if passerelle is not None else None
     return [
         *ActivitesPersistance(fabrique).toutes(),
         *budget.toutes(),
-        *ActivitesSelection(fabrique, grille, budget, servie).toutes(),
+        *ActivitesSelection(fabrique, grille, budget, client is not None, client).toutes(),
         *ActivitesDepot(depots, verrou, parametres.secrets, fabrique).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
         *ActivitesProtection(fabrique, depots, verification_apps).toutes(),

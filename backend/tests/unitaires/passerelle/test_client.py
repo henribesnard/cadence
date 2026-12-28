@@ -20,6 +20,7 @@ from cadence.passerelle.client import (
     ErreurPasserelle,
     EtatCle,
     PasserelleIndisponible,
+    lire_servis,
 )
 
 D = Decimal
@@ -201,3 +202,29 @@ async def test_message_d_erreur_non_dictionnaire() -> None:
         await client(lambda _: httpx.Response(400, json=["a"])).creer_cle(
             "k", "a", "m", None, "1s", {}
         )
+
+
+async def test_modeles_servis() -> None:
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        assert (requete.method, requete.url.path) == ("GET", "/v1/models")
+        return httpx.Response(200, json={"object": "list", "data": [{"id": "studio/a"}]})
+
+    assert await client(repondre).modeles_servis() == frozenset({"studio/a"})
+    assert await lire_servis(client(repondre)) == frozenset({"studio/a"})
+    assert await lire_servis(None) is None
+
+
+@pytest.mark.parametrize(
+    "reponse",
+    [
+        httpx.Response(401, json={"error": "refus"}),
+        httpx.Response(503),
+        httpx.Response(200, text="<html>"),
+        httpx.Response(200, json={"data": [{}]}),
+    ],
+)
+async def test_modeles_servis_inconnus_si_la_passerelle_ne_le_dit_pas(
+    reponse: httpx.Response,
+) -> None:
+    """Rien n'est déduit d'une réponse qui ne dit rien : `None`, pas « aucun modèle »."""
+    assert await lire_servis(client(lambda _: reponse)) is None

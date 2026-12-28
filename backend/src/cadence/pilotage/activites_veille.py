@@ -8,6 +8,7 @@ L'état de la liste, les annonces et le retrait des modèles s'écrivent dans un
 transaction : une activité rejouée retrouve l'état déjà à jour et n'annonce rien de plus.
 """
 
+import asyncio
 import logging
 import os
 import uuid
@@ -40,10 +41,11 @@ from cadence.catalogue.usages import Usage, exclus, usages, utilisateurs
 from cadence.catalogue.veille import (
     NATURES_MENACE,
     Changement,
-    ModeleSuivi,
+    Nature,
     comparer,
     etat_du_json,
     etat_en_json,
+    nom_ecarte,
     trouver,
 )
 from cadence.passerelle.regles import ConfigurationPasserelleInvalide, variable_cle
@@ -67,6 +69,8 @@ MESSAGES = {
     "INCOMPLETE": "Une des clés de ce fournisseur n'a pas pu lire la liste : aucun retrait n'en "
     "est déduit.",
     "SANS_CLE": "Aucune clé lisible par Cadence : enregistrez-la dans l'accès, puis réessayez.",
+    "COFFRE_ILLISIBLE": "La clé est bien enregistrée, mais le worker ne peut pas lire le coffre : "
+    "donnez au worker la même valeur de CADENCE_COFFRE_CLE qu'à l'API, puis relancez-le.",
     "CLE_REFUSEE": "Le fournisseur refuse la clé : remplacez-la dans l'accès, puis réessayez.",
     "INJOIGNABLE": "Le fournisseur ne répond pas. Rien n'a changé dans vos modèles ; Cadence "
     "réessaiera demain.",
@@ -95,10 +99,6 @@ class Lecture:
 
 def echec(etat: str, message: str | None = None) -> Lecture:
     return Lecture(etat, message=message or MESSAGES[etat])
-
-
-def noms_suivis(m: ModeleSuivi) -> tuple[str, ...]:
-    return (m.modele, *m.alias)
 
 
 class ActivitesVeille:
@@ -135,39 +135,52 @@ class ActivitesVeille:
 
     # --- Lecture chez le fournisseur -------------------------------------------------------
 
-    async def _cle(self, bd: AsyncSession, organisation_id: uuid.UUID, u: Usage) -> str | None:
-        """Clé de l'accès : le coffre, sinon la variable de la passerelle si le worker l'a."""
-        if self.coffre is not None and u.secret_ref_id is not None:
+    async def _cle(
+        self, bd: AsyncSession, organisation_id: uuid.UUID, u: Usage
+    ) -> tuple[str | None, bool]:
+        """Clé de l'accès : le coffre, sinon la variable de la passerelle si le worker l'a ; et
+        vrai si le coffre a une clé que ce worker ne peut pas lire."""
+        illisible = False
+        if u.secret_ref_id is not None:
             try:
-                if cle := await self.coffre.lire(bd, organisation_id, u.secret_ref_id):
-                    return cle
+                if self.coffre is None:
+                    illisible = await Coffre.contient(bd, organisation_id, u.secret_ref_id)
+                elif cle := await self.coffre.lire(bd, organisation_id, u.secret_ref_id):
+                    return cle, False
             except CoffreIndisponible:
+                illisible = True
+            if illisible:
                 journal.warning("Coffre illisible : clé de l'accès %s ignorée", u.acces)
         try:
-            return self.environ.get(variable_cle(u.acces)) or None
+            cle = self.environ.get(variable_cle(u.acces)) or None
         except ConfigurationPasserelleInvalide:
-            return None
+            cle = None
+        return cle, illisible and cle is None
 
     async def _lire_api(self, fournisseur: str, cles: Sequence[str | None]) -> Lecture:
         """Réunion des listes de chaque clé : un modèle affiné n'est visible que de la sienne."""
         lus: dict[str, ModeleDecouvert] = {}
         echecs: list[str] = []
+
+        async def une(cle: str | None) -> Sequence[ModeleDecouvert] | str:
+            try:
+                return await telecharger(fournisseur, cle, client) or "ILLISIBLE"
+            except ReponseRefusee as erreur:
+                refus = erreur.code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN)
+                return "CLE_REFUSEE" if refus else "INJOIGNABLE"
+            except httpx.HTTPError:
+                return "INJOIGNABLE"
+            except ValueError:  # `ListeInvalide` comprise, et JSON illisible
+                return "ILLISIBLE"
+
+        # Ensemble : le délai d'une lecture vaut pour toutes, quel que soit le nombre de clés.
         async with httpx.AsyncClient(transport=self.transport) as client:
-            for cle in cles:
-                try:
-                    liste = await telecharger(fournisseur, cle, client)
-                    if not liste:
-                        raise ListeInvalide(f"{fournisseur} : liste vide")
-                except ReponseRefusee as erreur:
-                    refus = erreur.code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN)
-                    echecs.append("CLE_REFUSEE" if refus else "INJOIGNABLE")
-                except httpx.HTTPError:
-                    echecs.append("INJOIGNABLE")
-                except ValueError:  # `ListeInvalide` comprise, et JSON illisible
-                    echecs.append("ILLISIBLE")
-                else:
-                    for modele in liste:
-                        lus.setdefault(modele.modele, modele)
+            for lue in await asyncio.gather(*(une(cle) for cle in cles)):
+                if isinstance(lue, str):
+                    echecs.append(lue)
+                    continue
+                for modele in lue:
+                    lus.setdefault(modele.modele, modele)
         if not lus:
             return echec("INJOIGNABLE" if "INJOIGNABLE" in echecs else echecs[0])
         etat = "INCOMPLETE" if echecs else "LUE"
@@ -202,15 +215,18 @@ class ActivitesVeille:
             return echec("NON_PRISE_EN_CHARGE")
         async with self.fabrique() as bd:
             acces = await usages(bd, source.organisation_id, source.fournisseur, source.type_acces)
-            lues = [await self._cle(bd, source.organisation_id, u) for u in acces]
+            reponses = [await self._cle(bd, source.organisation_id, u) for u in acces]
+        lues = [cle for cle, _ in reponses]
+        coffre_illisible = any(illisible for _, illisible in reponses)
         cles: list[str | None] = [*dict.fromkeys(c for c in lues if c)]
         if not cles:
             if source.fournisseur not in SANS_CLE:
-                return echec("SANS_CLE")
+                return echec("COFFRE_ILLISIBLE" if coffre_illisible else "SANS_CLE")
             cles = [None]
         lecture = await self._lire_api(source.fournisseur, cles)
         if lecture.etat == "LUE" and None in lues and source.fournisseur not in SANS_CLE:
-            return Lecture("INCOMPLETE", lecture.modeles, MESSAGES["INCOMPLETE"])
+            message = MESSAGES["COFFRE_ILLISIBLE" if coffre_illisible else "INCOMPLETE"]
+            return Lecture("INCOMPLETE", lecture.modeles, message)
         return lecture
 
     # --- Écriture ---------------------------------------------------------------------------
@@ -270,10 +286,11 @@ class ActivitesVeille:
                     agent.retire_le = retire_le
         menace = False
         for c in comparaison.changements:
-            if c.modele in ecartes:
-                continue  # exclu par le porteur : plus rien à lui en dire
             suivi = comparaison.etat[c.modele]
-            noms = [n for n in noms_suivis(suivi) if n not in ecartes]
+            # Exclu par le porteur : plus rien à lui en dire, et pas proposé sous un autre nom.
+            if c.modele in ecartes or (c.nature is Nature.NOUVEAU and nom_ecarte(suivi, ecartes)):
+                continue
+            noms = [n for n in suivi.noms if n not in ecartes]
             concernes = utilisateurs(acces, noms)
             menace |= self._annoncer(bd, source, instant, c, concernes)
         return BilanVeille(lecture.etat, len(comparaison.changements), menace)

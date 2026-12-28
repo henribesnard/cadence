@@ -5,7 +5,9 @@ Code pur. L'état d'une liste (`EtatListe`) est rangé tel quel en base (`liste_
 une annonce propose, le porteur décide (ADR 0028).
 
 Un modèle absent n'est pas aussitôt tenu pour retiré : une réponse peut être incomplète sans le
-dire. Il faut une seconde lecture, au moins `DELAI_CONFIRMATION` après la première, et
+dire. Un nom « …-latest » qui passe d'une version à la suivante n'est pas un retrait : tant qu'un
+nom utilisé est publié, sous son entrée ou comme alias d'une autre, il n'est pas menacé.
+Sinon, il faut une seconde lecture, au moins `DELAI_CONFIRMATION` après la première, et
 `DELAI_CHUTE` si une grande part de la liste a disparu d'un coup. Seule exception : la date de
 retrait annoncée par le fournisseur est passée.
 """
@@ -59,6 +61,10 @@ class ModeleSuivi:
     alias: tuple[str, ...] = ()
     absent_depuis: datetime | None = None
     retire_le: datetime | None = None
+
+    @property
+    def noms(self) -> tuple[str, ...]:
+        return (self.modele, *self.alias)
 
     @property
     def present(self) -> bool:
@@ -134,8 +140,21 @@ def etat_en_json(etat: EtatListe) -> dict[str, Any]:
 
 
 def trouver(etat: EtatListe, nom: str) -> ModeleSuivi | None:
-    """Entrée de ce nom, ou dont c'est un alias."""
-    return etat.get(nom) or next((m for m in etat.values() if nom in m.alias), None)
+    """Entrée de ce nom, ou dont c'est un alias ; un alias que deux entrées portent désigne celle
+    qui est encore publiée."""
+    porteurs = [m for m in etat.values() if nom in m.alias]
+    return etat.get(nom) or next((m for m in porteurs if m.present), next(iter(porteurs), None))
+
+
+def nom_ecarte(m: ModeleSuivi | None, ecartes: Collection[str]) -> str | None:
+    """Autre nom de cette entrée que le porteur a exclu : c'est le même modèle."""
+    return next((n for n in m.noms if n in ecartes), None) if m is not None else None
+
+
+def _sans_les_noms_servis(m: ModeleSuivi, publies: EtatListe) -> ModeleSuivi:
+    """Un modèle absent ou retiré perd les alias passés à un autre : ces noms répondent encore."""
+    perdus = tuple(a for a in m.alias if (p := trouver(publies, a)) is None or not p.present)
+    return m if perdus == m.alias else replace(m, alias=perdus)
 
 
 @dataclass(frozen=True)
@@ -232,17 +251,24 @@ def comparer(
     changements: list[Changement] = []
     declares = frozenset(declares)
     for lu in lus:
-        if lu.modele in etat:
-            continue
-        ancien = connus.get(lu.modele)
-        suivi = etat[lu.modele] = _suivi(lu, ancien, instant)
-        declare = not declares.isdisjoint((suivi.modele, *suivi.alias))
+        if lu.modele not in etat:
+            etat[lu.modele] = _suivi(lu, connus.get(lu.modele), instant)
+    publies = dict(etat)
+    for nom, m in publies.items():
+        suivi = etat[nom] = m if m.present else _sans_les_noms_servis(m, publies)
+        ancien = connus.get(nom)
+        declare = not declares.isdisjoint(suivi.noms)
         if declare or (suivi.proposable and not premiere):
             changements.extend(_changements_d_un_present(suivi, ancien, premiere))
     for nom in au_catalogue:
         if nom not in connus and trouver(etat, nom) is None:
             connus[nom] = ModeleSuivi(nom, proposable=False)
-    absents = [m for nom, m in connus.items() if nom not in etat]
+    # Un nom qui n'est plus publié que comme alias répond encore : ni absent, ni retiré.
+    absents = [
+        _sans_les_noms_servis(m, publies)
+        for nom, m in connus.items()
+        if nom not in etat and ((p := trouver(publies, nom)) is None or not p.present)
+    ]
     vivants = [m for m in connus.values() if m.retire_le is None]
     disparus = [m for m in absents if m.retire_le is None]
     chute = len(disparus) > NOMBRE_CHUTE and len(disparus) > PART_CHUTE * len(vivants)
@@ -257,7 +283,7 @@ def comparer(
             etat[m.modele] = replace(m, absent_depuis=m.absent_depuis or instant)
             continue
         retire = etat[m.modele] = replace(m, absent_depuis=None, retire_le=instant)
-        if m.proposable or not declares.isdisjoint((m.modele, *m.alias)):
+        if m.proposable or not declares.isdisjoint(m.noms):
             nature = Nature.PLUS_ANNONCE if abonnement else Nature.RETIRE
             changements.append(Changement(nature, m.modele, _donnees(retire)))
     changements.sort(key=lambda c: (c.modele, c.nature))

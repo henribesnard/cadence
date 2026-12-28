@@ -20,9 +20,11 @@ from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.usages import usages, utilisateurs
 from cadence.catalogue.veille import etat_du_json, trouver
 from cadence.domaine.selection import Role
+from cadence.passerelle.client import lire_servis
+from cadence.passerelle.regles import modele_passerelle
 from cadence.persistance.modeles import Agent, ListeModeles, Session, Utilisateur
 from cadence.persistance.repositories import AgentRepository
-from cadence.pilotage.activites_selection import entree_catalogue
+from cadence.pilotage.activites_selection import a_l_essai, entree_catalogue
 
 routeur = APIRouter(tags=["administration"])
 
@@ -46,6 +48,7 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
         select(ListeModeles).where(ListeModeles.organisation_id == ctx.organisation_id)
     )
     etats = {(li.fournisseur, li.type_acces): etat_du_json(li.modeles) for li in listes}
+    servis = await lire_servis(ctx.passerelle)
     lus = []
     for a in agents:
         suivi = trouver(etats.get((a.fournisseur, a.type_acces), {}), a.modele)
@@ -63,6 +66,14 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
                     "mesure": a.taux_validation is not None
                     or bool(evaluation_du_json(a.niveau_par_role)),
                     "acces": list(dict.fromkeys(servi)),
+                    "en_attente": [
+                        nom
+                        for nom in dict.fromkeys(servi)
+                        if servis is not None
+                        and a.type_acces == "cle_api"
+                        and modele_passerelle(nom, a.modele) not in servis
+                    ],
+                    "a_l_essai": a_l_essai(a),
                     "retrait_le": suivi.retrait_le if suivi is not None else None,
                 }
             )

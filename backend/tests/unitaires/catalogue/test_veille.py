@@ -128,6 +128,8 @@ def test_openrouter_liste_tronquee_refusee(autre: dict[str, Any]) -> None:
         {"alias_target": "ed/autre"},
         {"pricing": {"prompt": "-1", "completion": "-1"}},
         {"supported_parameters": []},
+        # `openrouter/free` : gratuit, donc sans prix négatif.
+        {"pricing": {"prompt": "0", "completion": "0"}, "architecture": {"tokenizer": "Router"}},
     ],
 )
 def test_renvois_variantes_routeurs_jamais_proposes(element: dict[str, Any]) -> None:
@@ -267,6 +269,59 @@ def test_nom_declare_par_un_alias() -> None:
     trouve = trouver(c.etat, "m-latest")
     assert trouve is not None and trouve.modele == "m-2512"
     assert "m-latest" not in c.etat
+
+
+def test_nom_stable_qui_change_de_version_n_est_pas_un_retrait() -> None:
+    """D3 a et b : `x-latest` passe de `x-1` à `x-2` et répond toujours. Seul `x-1`, que personne
+    n'utilise, disparaît."""
+    for abonnement in (False, True):
+        suite = {"declares": ["x-latest"], "abonnement": abonnement}
+        c = suivre(None, [m("x-1", alias=("x-latest",))], T0, **suite)
+        for jour in (1, 2, 3):
+            c = suivre(c, [m("x-2", alias=("x-latest",))], T0 + jour * JOUR, **suite)
+            porteur = trouver(c.etat, "x-latest")
+            assert porteur is not None and (porteur.modele, porteur.present) == ("x-2", True)
+            menaces = [x for x in c.changements if x.nature is not Nature.NOUVEAU]
+            assert all("x-latest" not in x.donnees.get("alias", []) for x in menaces)
+        assert c.etat["x-1"].alias == ()
+
+
+def test_nom_principal_devenu_alias_repond_encore() -> None:
+    """D3 c : `x` n'est plus publié que comme autre nom de `x-2512`."""
+    suite = {"declares": ["x"], "au_catalogue": ["x"]}
+    c = suivre(None, [m("x")], T0, **suite)
+    vues = []
+    for jour in (1, 2, 3):
+        c = suivre(c, [m("x-2512", alias=("x",))], T0 + jour * JOUR, **suite)
+        vues += natures(c)
+        trouve = trouver(c.etat, "x")
+        assert trouve is not None and trouve.modele == "x-2512" and trouve.present
+    assert vues == [("NOUVEAU", "x-2512")]
+    # Il disparaît vraiment, sous tous ses noms : là seulement, c'est un retrait.
+    for jour in (4, 5):
+        c = suivre(c, [m("y")], T0 + jour * JOUR, **suite)
+    assert ("RETIRE", "x-2512") in natures(c)
+    parti = trouver(c.etat, "x")
+    assert parti is not None and parti.retire_le is not None
+
+
+def test_modele_tenu_pour_retire_revient_sous_un_autre_nom() -> None:
+    suite = {"declares": ["x"], "au_catalogue": ["x"]}
+    c = suivre(None, [m("x")], T0, **suite)
+    for jour in (1, 2):
+        c = suivre(c, [m("y")], T0 + jour * JOUR, **suite)
+    assert ("RETIRE", "x") in natures(c)
+    c = suivre(c, [m("y"), m("x-2512", alias=("x",))], T0 + 3 * JOUR, **suite)
+    revenu = trouver(c.etat, "x")
+    assert revenu is not None and revenu.present
+
+
+def test_date_ferme_passee_ne_retire_pas_un_nom_passe_a_la_suite() -> None:
+    parti = m("x-1", alias=("x-latest",), retrait_le=T0.date(), retrait_ferme=True)
+    c = suivre(None, [parti, m("x-2", alias=("x-latest",))], T0, declares=["x-latest"])
+    porteur = trouver(c.etat, "x-latest")
+    assert porteur is not None and porteur.modele == "x-2"
+    assert natures(c) == []
 
 
 # --- Phrases -------------------------------------------------------------------------------

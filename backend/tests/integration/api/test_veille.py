@@ -2,7 +2,8 @@
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -10,8 +11,11 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aides.api import FauxPilote
+from aides.api import FauxPilote, application_de_test, client_http, connecter
+from aides.passerelle import FaussePasserelle
 from cadence.api.pilote import EtatEssai
+from cadence.config import Configuration
+from cadence.domaine.budgets import GrilleTarifaire
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
@@ -22,7 +26,7 @@ from cadence.persistance.modeles import (
     SecretRef,
     Session,
 )
-from integration.api.conftest import Connexion
+from integration.api.conftest import Connexion, autoriser
 
 Fabrique = async_sessionmaker[AsyncSession]
 QUOTAS = [{"mode": "QUANTITE", "unite": "EUR", "limite": "5", "fenetre": "MOIS", "nb": 1}]
@@ -379,3 +383,104 @@ async def test_modele_retire_ne_s_impose_pas(
         url = f"/sessions/{session.id}/modele-impose"
     reponse = await admin.put(url, json={"agent_id": str(agent)})
     assert reponse.status_code == 409 and "retiré par son fournisseur" in reponse.json()["detail"]
+
+
+# --- Correction n° 1 : passerelle, essai, autres noms d'un modèle exclu ------------------------
+
+
+async def test_modele_exclu_refuse_sous_ses_autres_noms(
+    admin: httpx.AsyncClient, monde: Monde, fabrique: Fabrique, organisation: uuid.UUID
+) -> None:
+    """D5 : ni proposé, ni ajoutable, ni testable, et la raison nomme le modèle exclu."""
+    autre = {"ed/exclu-2": {"alias": ["ed/exclu"]}}
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(ListeModeles).values(modeles={**LISTE, **autre}))
+        await bd.execute(
+            update(AnnonceModele)
+            .where(AnnonceModele.id == monde.annonce)
+            .values(modele="ed/exclu-2")
+        )
+        bd.add(
+            ListeModeles(
+                organisation_id=organisation,
+                fournisseur="mistral",
+                type_acces="abonnement",
+                etat="LUE",
+                verifiee_le=datetime.now(UTC),
+                modeles={"vibe-9": {"alias": ["vibe-latest"]}},
+            )
+        )
+        bd.add(
+            Agent(
+                organisation_id=organisation,
+                adaptateur="vibe",
+                fournisseur="mistral",
+                modele="vibe-latest",
+                type_acces="abonnement",
+                exclu=True,
+            )
+        )
+    lus = {m["modele"]: m for m in (await admin.get(f"{monde.url}/modeles")).json()["modeles"]}
+    assert (lus["ed/exclu-2"]["exclu"], lus["ed/exclu-2"]["exclu_sous"]) == (False, "ed/exclu")
+    assert (lus["ed/exclu"]["exclu"], lus["ed/exclu"]["exclu_sous"]) == (True, None)
+    ajout = await _changer(admin, monde.url, modeles_ajoutes=["ed/exclu-2"])
+    assert ajout.status_code == 409 and "autre nom de « ed/exclu »" in ajout.json()["detail"]
+    annonces = (await admin.get("/modeles/veille")).json()["annonces"]
+    assert {a["modele"]: a["ajoutable"] for a in annonces} == {"ed/a": False, "ed/exclu-2": False}
+    essai = await admin.post(f"{monde.url_abonnement}/essai", json={"modele": "vibe-9"})
+    assert essai.status_code == 409 and "vibe-latest" in essai.json()["detail"]
+
+
+async def test_modele_ajoute_a_l_essai_seulement_s_il_n_a_jamais_servi(
+    admin: httpx.AsyncClient, monde: Monde, fabrique: Fabrique, organisation: uuid.UUID
+) -> None:
+    """D2 : un modèle déjà au travail dans un autre projet garde ses rôles."""
+    second = uuid7()
+    async with fabrique() as bd, bd.begin():
+        bd.add(Projet(id=second, organisation_id=organisation, nom="Autre", depot="e/autre"))
+        await bd.flush()
+        bd.add(
+            Acces(
+                organisation_id=organisation,
+                projet_id=second,
+                nom="autre",
+                fournisseur="openrouter",
+                type_acces="cle_api",
+                modeles=["ed/vieux"],
+            )
+        )
+    await _changer(admin, monde.url, modeles_ajoutes=["ed/neuf", "ed/vieux"])
+    agents = {a["modele"]: a["a_l_essai"] for a in (await admin.get("/agents")).json()}
+    assert agents == {"ed/a": False, "ed/exclu": False, "ed/neuf": True, "ed/vieux": False}
+
+
+async def test_ecran_dit_ce_que_la_passerelle_ne_sert_pas_encore(
+    config_api: Configuration, fabrique: Fabrique, organisation: uuid.UUID, monde: Monde
+) -> None:
+    """D1 : « en attente de la passerelle » est constaté auprès d'elle, jamais supposé."""
+    passerelle = FaussePasserelle(
+        GrilleTarifaire(date(2026, 12, 27), Decimal("0.1")), servis={"routeur/ed/a"}
+    )
+    application = application_de_test(config_api, fabrique, FauxPilote(), passerelle=passerelle)
+    await autoriser(fabrique, organisation, "porteur", "ADMIN", ())
+    client = client_http(application)
+    try:
+        await connecter(client, "porteur")
+        await _changer(client, monde.url, modeles_ajoutes=["ed/neuf"])
+
+        async def lire() -> tuple[dict[str, Any], dict[str, Any]]:
+            lus = (await client.get(f"{monde.url}/modeles")).json()["modeles"]
+            agents = (await client.get("/agents")).json()
+            return (
+                {m["modele"]: m["servi"] for m in lus if m["declare"]},
+                {a["modele"]: a["en_attente"] for a in agents if a["acces"]},
+            )
+
+        assert await lire() == (
+            {"ed/a": True, "ed/neuf": False},
+            {"ed/a": [], "ed/neuf": ["routeur"]},
+        )
+        passerelle.injoignable = True
+        assert await lire() == ({"ed/a": None, "ed/neuf": None}, {"ed/a": [], "ed/neuf": []})
+    finally:
+        await client.aclose()

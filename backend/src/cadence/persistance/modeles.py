@@ -118,6 +118,7 @@ ETATS_LISTE = (
     "CLE_REFUSEE",
     "INJOIGNABLE",
     "ILLISIBLE",
+    "COFFRE_ILLISIBLE",
     "NON_PRISE_EN_CHARGE",
 )
 """Issue de la dernière lecture d'une liste de modèles (session 32)."""
@@ -307,6 +308,10 @@ class Agent(Base):
     retire_le: Mapped[datetime | None] = mapped_column(
         comment="Retiré par son fournisseur : plus jamais choisi. Distinct de `exclu`, qui "
         "reste la décision du porteur ; session 32."
+    )
+    ajoute_le: Mapped[datetime | None] = mapped_column(
+        comment="Ajouté à un accès par le porteur, sans avoir jamais servi : à l'essai jusqu'à une "
+        "évaluation ou une session validée. Nul : modèle d'avant, ou déclaré avec son accès."
     )
 
 

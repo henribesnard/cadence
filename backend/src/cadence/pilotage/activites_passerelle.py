@@ -131,6 +131,13 @@ class ActivitesPasserelle:
         try:
             etat = await self.passerelle.etat_cle(trace)
             if etat is None:
+                if modele not in await self.passerelle.modeles_servis():
+                    # Choisi pendant que la passerelle ne répondait pas : la raison, sans attendre
+                    # que chaque appel de l'agent soit refusé.
+                    raise ClePasseRefusee(
+                        f"la passerelle des clés d'API ne sert pas encore « {demande.modele} » "
+                        f"pour l'accès « {acces.nom} » : mettez-la à jour sur le serveur"
+                    )
                 await self.passerelle.creer_cle(
                     cle,
                     alias,

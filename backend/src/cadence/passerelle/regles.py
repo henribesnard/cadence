@@ -96,6 +96,22 @@ def modele_passerelle(acces: str, modele: str) -> str:
     return f"{acces}/{modele}"
 
 
+def sans_tarif(
+    acces: Iterable[AccesCleApi], grille: GrilleTarifaire
+) -> tuple[tuple[str, str], ...]:
+    """Couples (accès, modèle) que la grille ne permet pas de facturer."""
+    return tuple(
+        sorted(
+            {
+                (a.nom, m)
+                for a in acces
+                for m in a.modeles
+                if (t := grille.modeles.get(m)) is None or cout_jetons(t, 0, 0) is None
+            }
+        )
+    )
+
+
 def generer_configuration(
     acces: Iterable[AccesCleApi],
     grille: GrilleTarifaire,

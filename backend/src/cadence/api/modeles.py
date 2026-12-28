@@ -21,9 +21,19 @@ from cadence.api.schemas import EssaiModeleLu, ModeleProposeLu, PrixLu
 from cadence.catalogue.commande import enregistrer
 from cadence.catalogue.construction import AccesDeclare, construire
 from cadence.catalogue.sources import ModeleDecouvert, Prix
-from cadence.catalogue.veille import ModeleSuivi, Nature, etat_du_json, trouver
+from cadence.catalogue.veille import ModeleSuivi, Nature, etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import cout_jetons
-from cadence.persistance.modeles import Acces, Agent, AnnonceModele, ListeModeles, Session
+from cadence.passerelle.client import lire_servis
+from cadence.passerelle.regles import modele_passerelle
+from cadence.persistance.modeles import (
+    Acces,
+    Agent,
+    AnnonceModele,
+    ListeModeles,
+    Passe,
+    Projet,
+    Session,
+)
 from cadence.prompts.references import charger
 
 ETATS_FINAUX = ("FUSIONNEE", "ABANDONNEE")
@@ -100,6 +110,8 @@ async def modeles_proposes(
     declares = set(acces.modeles)
     essayes = set(liste.essais) if liste is not None else set()
     abonnement = acces.type_acces == "abonnement"
+    exclus = {a.modele for a in agents.values() if a.exclu}
+    servis = await lire_servis(ctx.passerelle) if not abonnement else None
     noms = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
     proposes = []
     for nom in sorted(noms, key=lambda n: (n not in declares, n)):
@@ -118,7 +130,15 @@ async def modeles_proposes(
                 retire=_retire(m, agent),
                 annonce=m is not None and m.present,
                 declare=nom in declares,
-                exclu=agent is not None and agent.exclu,
+                exclu=nom in exclus,
+                exclu_sous=(
+                    nom_ecarte(m, exclus) if nom not in declares and nom not in exclus else None
+                ),
+                servi=(
+                    modele_passerelle(acces.nom, nom) in servis
+                    if servis is not None and nom in declares
+                    else None
+                ),
                 tarif_connu=None if abonnement else tarif_connu(ctx, nom),
                 essai=essai_lu(liste, nom),
                 cout_evaluation_eur=None if abonnement else cout_evaluation(ctx, nom),
@@ -134,12 +154,21 @@ def _retire(m: ModeleSuivi | None, agent: Agent | None) -> bool:
 
 
 def _verifier_ajout(
-    acces: Acces, modele: str, liste: ListeModeles | None, agent: Agent | None
+    acces: Acces,
+    modele: str,
+    liste: ListeModeles | None,
+    agent: Agent | None,
+    exclus: Collection[str],
 ) -> ModeleSuivi | None:
     """L'entrée du fournisseur pour ce modèle, ou 409 en disant pourquoi il ne s'ajoute pas."""
     if agent is not None and agent.exclu:
         raise _conflit(f"Le modèle « {modele} » est exclu : réintégrez-le avant de l'ajouter.")
     m = trouver(etat_du_json(liste.modeles), modele) if liste is not None else None
+    if (autre := nom_ecarte(m, exclus)) is not None:
+        raise _conflit(
+            f"« {modele} » est un autre nom de « {autre} », que vous avez exclu : réintégrez-le "
+            "avant de l'ajouter."
+        )
     abonnement = acces.type_acces == "abonnement"
     if abonnement and _repond(liste, modele):
         return m
@@ -189,6 +218,31 @@ async def _verifier_retrait(
         )
 
 
+async def _jamais_utilises(
+    bd: AsyncSession, acces: Acces, modeles: Collection[str]
+) -> frozenset[str]:
+    """Modèles qu'aucun projet actif ne déclare et qu'aucune passe n'a employés : les seuls à
+    mettre à l'essai. Un modèle déjà au travail garde ses rôles quand on l'ajoute ailleurs."""
+    org = acces.organisation_id
+    declares = await bd.scalars(
+        select(Acces.modeles)
+        .join(Projet, Projet.id == Acces.projet_id)
+        .where(
+            Acces.organisation_id == org,
+            Acces.fournisseur == acces.fournisseur,
+            Acces.type_acces == acces.type_acces,
+            Projet.archive_le.is_(None),
+        )
+    )
+    passes = await bd.scalars(
+        select(Passe.modele)
+        .where(Passe.organisation_id == org, Passe.modele.in_(modeles))
+        .distinct()
+    )
+    connus = {m for liste in declares for m in liste} | set(passes)
+    return frozenset(modeles) - connus
+
+
 async def changer_modeles(
     bd: AsyncSession,
     ctx: Contexte,
@@ -198,8 +252,9 @@ async def changer_modeles(
 ) -> None:
     """Change la liste des modèles d'un accès, déjà verrouillé par l'appelant.
 
-    Un modèle ajouté entre au catalogue au niveau 1 (aucun niveau mesuré) ; un modèle retiré y
-    reste, avec son historique, mais aucun accès ne le sert plus."""
+    Un modèle ajouté entre au catalogue au niveau 1 (aucun niveau mesuré), à l'essai s'il n'a
+    jamais servi : ni planification ni vérification finale sans l'accord du porteur. Un modèle
+    retiré y reste, avec son historique, mais aucun accès ne le sert plus."""
     if commun := set(ajoutes) & set(retires):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -210,9 +265,10 @@ async def changer_modeles(
     agents = await agents_de(bd, org, acces.fournisseur, acces.type_acces)
     liste = await liste_de(bd, org, acces.fournisseur, acces.type_acces)
     await _verifier_retrait(bd, acces, retires, [agents[m] for m in retires if m in agents])
+    exclus = {a.modele for a in agents.values() if a.exclu}
     decouverts = []
     for modele in nouveaux:
-        m = _verifier_ajout(acces, modele, liste, agents.get(modele))
+        m = _verifier_ajout(acces, modele, liste, agents.get(modele), exclus)
         if m is not None:
             decouverts.append(
                 ModeleDecouvert(
@@ -222,6 +278,8 @@ async def changer_modeles(
     modeles = sorted((set(acces.modeles) | set(nouveaux)) - set(retires))
     if not modeles:
         raise _conflit("Un accès garde au moins un modèle. Pour ne plus s'en servir, excluez-le.")
+    if nouveaux:
+        essais = await _jamais_utilises(bd, acces, nouveaux)
     acces.modeles = modeles
     if nouveaux:
         plan = construire(
@@ -229,6 +287,17 @@ async def changer_modeles(
             {acces.fournisseur: decouverts},
         )
         await enregistrer(bd, org, plan)
+        await bd.execute(
+            update(Agent)
+            .where(
+                Agent.organisation_id == org,
+                Agent.fournisseur == acces.fournisseur,
+                Agent.type_acces == acces.type_acces,
+                Agent.modele.in_(essais),
+            )
+            .values(ajoute_le=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )
         # L'annonce a servi : ni l'écran ni le récapitulatif ne la répètent.
         await bd.execute(
             update(AnnonceModele)
