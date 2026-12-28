@@ -205,6 +205,8 @@ export interface SourceDonnees {
   confirmerAction: (projetId: string, actionId: string) => Promise<ActionPreparee>;
   annulerAction: (projetId: string, actionId: string) => Promise<ActionPreparee>;
   effacerConversation: (projetId: string) => Promise<void>;
+  /** Modèle des questions libres ; `null` : le moins cher de ceux qui ne sont pas exclus. */
+  choisirModeleAssistant: (projetId: string, modele: string | null) => Promise<void>;
   /** Plafond mensuel de l'assistant, commun à tous les projets ; 0 le désactive. */
   reglerPlafondAssistant: (projetId: string, plafondEur: number) => Promise<void>;
 }

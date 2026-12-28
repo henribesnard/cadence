@@ -4,12 +4,15 @@ Chaque route est appelée authentifiée ; le refus sans authentification est cou
 toutes les routes par `tests/unitaires/api/test_routes_protegees.py`.
 """
 
+import asyncio
+import contextlib
 import csv
 import io
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -37,7 +40,8 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.persistance.repositories import JournalRepository, SessionRepository
-from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat
+from cadence.pilotage.mises_a_jour import SansConfirmation
+from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat, ReponseEscalade
 from integration.api.conftest import Connexion
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
@@ -459,6 +463,23 @@ async def test_approbation_directe_refusee_si_cycle_en_base(
     assert not [a for a in pilote.appels if a[0] == "demarrage"]
 
 
+async def test_plan_du_planificateur_jamais_approuve_sans_sa_planification(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Recette du lot 3, D1 : la planification arrêtée, l'approbation passait par le chemin du
+    plan importé à la main ; la PR n'était jamais fusionnée et le projet se terminait vide."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Plan).where(Plan.projet_id == jeu.projet).values(branche="plan/v1"))
+    refus = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert refus.status_code == 410
+    assert "Relancez la planification" in refus.json()["detail"]
+    assert not [a for a in pilote.appels if a[0] == "demarrage"]
+    assert "humain.plan.approuve" not in await _types_journal(fabrique, jeu.projet)
+
+
 async def test_pause_reprise_et_arret_d_urgence(
     admin: httpx.AsyncClient,
     jeu: Jeu,
@@ -844,6 +865,88 @@ async def test_file_et_reponse_aux_escalades(
     pilote.refus = "Cette escalade n'attend plus de réponse : déjà répondue."
     refus = await admin.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "B"})
     assert refus.status_code == 409 and "déjà répondue" in refus.json()["detail"]
+
+
+async def test_deux_reponses_simultanees_une_seule_gardee(
+    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recette du lot 3, D6 : les deux étaient « enregistrées », l'écran montrait A, B
+    s'appliquait."""
+    chemin = f"/escalades/{jeu.escalade}/reponse"
+    ensemble = asyncio.Barrier(2)
+    envoyees: list[str | None] = []
+
+    async def sans_worker(_: Any, __: Any, reponse: ReponseEscalade) -> Any:
+        envoyees.append(reponse.choix)
+        with contextlib.suppress(TimeoutError, asyncio.BrokenBarrierError):
+            await asyncio.wait_for(ensemble.wait(), 1)  # comme les 10 s d'attente du worker
+        raise SansConfirmation(acceptee=False)
+
+    monkeypatch.setattr(pilote, "repondre_escalade", sans_worker)
+    reponses = await asyncio.gather(
+        *(admin.post(chemin, json={"choix": choix}) for choix in ("A", "B"))
+    )
+    assert sorted(r.status_code for r in reponses) == [409, 503]
+    [refusee] = [r for r in reponses if r.status_code == 409]
+    assert "pas prise en compte" in refusee.json()["detail"]
+    lue = (await admin.get(f"/escalades/{jeu.escalade}")).json()["reponse_en_attente"]
+    # Rien n'est parti vers Temporal pour la réponse refusée : elle ne pourra pas s'appliquer.
+    assert envoyees == [lue["choix"]]
+    transmises = [a[3].choix for a in pilote.appels if a[0] == "reponse_transmise"]
+    assert transmises == envoyees
+
+
+async def test_reponse_gardee_worker_arrete(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RL-16 : gardée par Temporal puis montrée, secret masqué ; rien n'est annoncé à tort."""
+    chemin = f"/escalades/{jeu.escalade}/reponse"
+    pilote.sans_worker = True
+
+    async def fiche() -> Any:
+        return (await admin.get(f"/escalades/{jeu.escalade}")).json()["reponse_en_attente"]
+
+    # Une option inexistante est refusée tout de suite, pas au retour du worker.
+    absente = await admin.post(chemin, json={"choix": "Z"})
+    assert absente.status_code == 409 and "n'existe pas" in absente.json()["detail"]
+    assert await fiche() is None
+
+    async def coupe(*_: Any) -> bool:
+        raise PilotageInjoignable
+
+    with monkeypatch.context() as panne:  # Temporal s'arrête entre les deux envois
+        panne.setattr(pilote, "transmettre_reponse", coupe)
+        incertain = await admin.post(chemin, json={"choix": "A"})
+    assert incertain.status_code == 503
+    assert "impossible de savoir" in incertain.json()["detail"]
+    assert await fiche() is None
+
+    secret = "ghp" + "_" + "a1B2" * 9
+    gardee = await admin.post(chemin, json={"choix": "A", "commentaire": f"Jeton {secret}"})
+    assert gardee.status_code == 503 and "enregistrée" in gardee.json()["detail"]
+    lue = await fiche()
+    assert lue["choix"] == "A" and lue["ecartee"] is None and lue["le"]
+    assert lue["commentaire"].startswith("Jeton ") and secret not in str(lue)
+    async with fabrique() as bd:
+        ligne = await bd.get_one(Escalade, jeu.escalade)
+        assert secret not in str(ligne.reponse_en_attente)
+    assert "humain.escalade.reponse_en_attente" in await _types_journal(fabrique, jeu.projet)
+    [transmise] = [a[3] for a in pilote.appels if a[0] == "reponse_transmise"]
+    assert transmise.commentaire == f"Jeton {secret}"  # la réponse exacte s'applique
+
+    # Écartée ensuite par le workflow : le porteur peut répondre de nouveau.
+    seconde = await admin.post(chemin, json={"choix": "B"})
+    assert seconde.status_code == 409 and "déjà enregistrée" in seconde.json()["detail"]
+    async with fabrique() as bd, bd.begin():
+        ligne = await bd.get_one(Escalade, jeu.escalade)
+        ligne.reponse_en_attente = {**(ligne.reponse_en_attente or {}), "ecartee": "Refusée."}
+    assert (await fiche())["ecartee"] == "Refusée."
+    pilote.sans_worker = False
+    assert (await admin.post(chemin, json={"choix": "B"})).status_code == 200
 
 
 async def test_relecteur_repond_seulement_a_ses_categories(

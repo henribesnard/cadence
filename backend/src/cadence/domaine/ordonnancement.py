@@ -22,7 +22,13 @@ PARALLELISME_MAX_DEFAUT = 3
 ETATS_ACTIFS: frozenset[Etat] = frozenset(
     {Etat.EN_DEVELOPPEMENT, Etat.EN_RECETTE, Etat.A_CORRIGER, Etat.A_FUSIONNER}
 )
-"""Sessions dont la branche est ouverte : leurs zones de fichiers sont occupées."""
+"""Sessions qui occupent leurs zones de fichiers : un agent y travaille ou va y travailler.
+
+`BLOQUEE` n'en est pas, bien que sa branche reste ouverte (RP-46). Une question peut attendre sa
+réponse des jours, et retenir ses fichiers arrêterait toutes les sessions qui les partagent. Le
+prix : une autre peut passer devant. La session débloquée redevient `PRETE`, attend alors son tour
+comme les autres, puis reprend `main` : jamais deux agents à la fois sur les mêmes fichiers.
+L'écran dit après qui elle passera (`domaine.attentes`)."""
 
 _JOKERS = re.compile(r"[*?\[]")
 
@@ -57,6 +63,8 @@ class SessionPlan:
     """Accès (clé d'API ou abonnement) que consommera la prochaine passe (`domaine.budgets`)."""
     modele: str | None = None
     """Modèle prévu pour la prochaine passe : certaines limites ne visent qu'un modèle."""
+    commencee: bool = False
+    """A déjà eu une passe : à égalité, elle passe avant une session neuve (RP-51)."""
 
 
 @dataclass(frozen=True)
@@ -154,9 +162,17 @@ def sessions_debloquees(numero: str, sessions: Mapping[str, SessionPlan]) -> fro
 def trier_par_priorite(
     numeros: Iterable[str], sessions: Mapping[str, SessionPlan]
 ) -> tuple[str, ...]:
-    """Chemin critique d'abord (nombre de sessions débloquées), puis numéro (`spec` § 2.4)."""
+    """Chemin critique d'abord (nombre de sessions débloquées), puis session déjà commencée
+    (finir avant d'ouvrir, RP-51), puis numéro (`spec` § 2.4)."""
     return tuple(
-        sorted(numeros, key=lambda n: (-len(sessions_debloquees(n, sessions)), cle_numero(n)))
+        sorted(
+            numeros,
+            key=lambda n: (
+                -len(sessions_debloquees(n, sessions)),
+                not sessions[n].commencee,
+                cle_numero(n),
+            ),
+        )
     )
 
 

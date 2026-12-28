@@ -12,7 +12,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -165,9 +165,34 @@ async def test_relances_a_24_puis_72_heures_puis_reste_ouverte(
     creee = (await journal_de(fabrique, projet_id, "escalade.creee"))[0]
     debut = datetime.fromisoformat(creee.donnees["horodatage"])
     ecarts = [datetime.fromisoformat(e.donnees["horodatage"]) - debut for e in envois]
-    # À la seconde près : chaque activation du workflow avance l'horloge de quelques ms.
-    assert [round(e.total_seconds()) for e in ecarts] == [0, 24 * 3600, 72 * 3600]
+    # L'instant décidé par le workflow, pas la vitesse de la machine : aucune minuterie avant le
+    # premier envoi, puis une à 24 h et une à 72 h de l'ouverture.
+    premier_envoi, echeances = await minuteries(handle, debut)
+    assert premier_envoi == 0
+    assert [round(e.total_seconds()) for e in echeances] == [24 * 3600, 72 * 3600]
+    assert timedelta(0) <= ecarts[0]
+    assert all(envoi >= echeance for envoi, echeance in zip(ecarts[1:], echeances, strict=True))
     assert await decisions(fabrique, entree.escalade_id) == []
+
+
+async def minuteries(
+    handle: WorkflowHandle[Any, Any], debut: datetime
+) -> tuple[int, list[timedelta]]:
+    """Minuteries posées avant le premier envoi, et échéance de chacune depuis `debut`."""
+    activation, avant_envoi, envoyee = debut, 0, False
+    echeances: list[timedelta] = []
+    async for evenement in handle.fetch_history_events():
+        if evenement.HasField("workflow_task_started_event_attributes"):
+            activation = evenement.event_time.ToDatetime(tzinfo=UTC)  # `workflow.now()`
+        elif evenement.HasField("activity_task_scheduled_event_attributes"):
+            activite = evenement.activity_task_scheduled_event_attributes.activity_type.name
+            envoyee = envoyee or activite == "notifier_escalade"
+        elif evenement.HasField("timer_started_event_attributes"):
+            duree = evenement.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+            echeances.append(activation + duree - debut)
+            avant_envoi += not envoyee
+    assert envoyee
+    return avant_envoi, echeances
 
 
 async def decisions(
@@ -237,6 +262,43 @@ async def test_deux_reponses_simultanees_une_seule_consignee(
     refus = [r for r in resultats if isinstance(r, ReponseRefusee)]
     assert len(refus) == 1 and "déjà reçu une réponse" in str(refus[0])
     assert len(await decisions(fabrique, entree.escalade_id)) == 1
+
+
+async def test_reponse_gardee_appliquee_une_fois_ou_ecartee(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """RL-16 : une réponse gardée par Temporal (signal) qui ne convient pas est écartée en disant
+    pourquoi, la question reste posée ; la bonne s'applique une fois, même reçue trois fois."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    banc = Banc(env.client, fabrique)
+    entree = entree_escalade(projet_id, organisation, C.DECISION_PRODUIT)
+    async with banc.worker():
+        handle = await demarrer_escalade(banc, entree)
+        await handle.signal("reponse_transmise", ReponseEscalade("Z", transmission_id="t1"))
+
+        async def ecartee() -> bool:
+            if not await _existe(fabrique, entree.escalade_id):
+                return False
+            ligne = await escalade_en_base(fabrique, entree.escalade_id)
+            return ligne.reponse_en_attente is not None
+
+        await attendre(ecartee)
+        ligne = await escalade_en_base(fabrique, entree.escalade_id)
+        assert ligne.etat == "OUVERTE" and ligne.reponse_en_attente is not None
+        assert ligne.reponse_en_attente["id"] == "t1"
+        assert "n'existe pas" in ligne.reponse_en_attente["ecartee"]
+        assert len(await journal_de(fabrique, projet_id, "escalade.reponse_ecartee")) == 1
+
+        # La même réponse trois fois, puis une autre. Le vrai redémarrage du worker et de Temporal
+        # est éprouvé sur un vrai serveur (`bout_en_bout/test_panne_temporal.py`).
+        for choix in ("B", "B", "B", "A"):
+            await handle.signal("reponse_transmise", ReponseEscalade(choix, transmission_id="t2"))
+        vue = await handle.result()
+    assert vue.decision is not None and vue.decision.texte.startswith("Option B")
+    ligne = await escalade_en_base(fabrique, entree.escalade_id)
+    assert ligne.etat == "REPONDUE" and ligne.reponse_en_attente is None
+    assert len(await decisions(fabrique, entree.escalade_id)) == 1
+    assert len(await journal_de(fabrique, projet_id, "decision.consignee")) == 1
 
 
 async def test_annulation_et_reponse_refusee(

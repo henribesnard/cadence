@@ -7,18 +7,33 @@ la fin du journal et l'état des sessions ; elle ne recalcule aucune règle de b
 
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import Contexte
 from cadence.api.limites import limites_des_escalades
-from cadence.api.schemas import ActionAttente, AttenteProjet, SessionEnAttente
+from cadence.api.schemas import (
+    ActionAttente,
+    AttenteProjet,
+    AttenteSessionLue,
+    SessionEnAttente,
+)
+from cadence.domaine.attentes import CauseAttente, SituationProjet, attente_de
 from cadence.domaine.budgets import Enveloppe
 from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
-from cadence.domaine.ordonnancement import SessionPlan, cle_numero, sessions_en_attente_de_jalon
+from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
+from cadence.domaine.ordonnancement import (
+    SessionPlan,
+    cle_numero,
+    est_reparation,
+    sessions_en_attente_de_jalon,
+)
 from cadence.persistance.modeles import (
     Dependance,
     Escalade,
@@ -34,6 +49,15 @@ from cadence.pilotage.commandes import arrete
 
 EN_ATTENTE = "projet.en_attente"
 ATTENTE_FINIE = "projet.attente_finie"
+LIMITES_CHANGEES = (
+    "limite.relevee",
+    "humain.limite.relevee",
+    "humain.acces.modifie",
+    "acces.repris",
+)
+"""Après l'un d'eux, le pilotage réévalue : s'il refuse encore, il écrit un nouveau refus."""
+PLAFONDS_DU_PROJET = ("budget_total_eur", "budget_mensuel_eur", "plafond_passe_eur")
+LIMITE_ATTEINTE = "Attend un accès aux modèles : la limite réglée ne laisse pas assez de marge."
 
 
 async def attente_du_projet(
@@ -89,6 +113,14 @@ async def sessions_arretees_par(
         str(s["numero"]) for s in dernier.donnees.get("sessions", []) if cle in s.get("limites", [])
     }
     return [s.numero for s in attente.sessions if s.numero in visees]
+
+
+async def estimations_des_attentes(bd: AsyncSession, projet: Projet) -> dict[str, Decimal]:
+    """Coût estimé de la prochaine passe des sessions en attente, tel que le pilotage l'a écrit
+    avec cette attente ; vide s'il ne l'a pas écrit."""
+    dernier = await _dernier(bd, projet, Evenement.type.in_((EN_ATTENTE, ATTENTE_FINIE)))
+    donnees = dernier.donnees if dernier is not None and dernier.type == EN_ATTENTE else {}
+    return {str(n): Decimal(str(m)) for n, m in donnees.get("estimations", {}).items()}
 
 
 async def _dernier(bd: AsyncSession, projet: Projet, critere: Any) -> Evenement | None:
@@ -260,10 +292,150 @@ async def _attente_des_sessions(
     )
 
 
+async def attentes_des_sessions(bd: AsyncSession, projet: Projet) -> dict[str, AttenteSessionLue]:
+    """Pourquoi chaque session non finie n'avance pas (RP-44) : seule source de la fiche, de la
+    Vue d'ensemble et de l'assistant. Vide tant que le plan n'est pas approuvé."""
+    org = projet.organisation_id
+    sessions = {
+        s.numero: s
+        for s in await bd.scalars(
+            select(Session).where(Session.organisation_id == org, Session.projet_id == projet.id)
+        )
+    }
+    approuve = await bd.scalar(
+        select(Plan.id)
+        .where(
+            Plan.organisation_id == org,
+            Plan.projet_id == projet.id,
+            Plan.etat.in_(("APPROUVE", "REMPLACE")),
+        )
+        .limit(1)
+    )
+    if approuve is None or all(Etat(s.etat) in ETATS_FINAUX for s in sessions.values()):
+        return {}
+    en_cours = set(
+        await bd.scalars(
+            select(Passe.session_id).where(
+                Passe.organisation_id == org,
+                Passe.etat == "EN_COURS",
+                Passe.session_id.in_([s.id for s in sessions.values()]),
+            )
+        )
+    )
+    # Fichiers ajoutés au périmètre par le porteur (DP-12) : la zone de la session les compte.
+    elargis: dict[uuid.UUID | None, list[str]] = {}
+    for session_id, donnees in await bd.execute(
+        select(Evenement.session_id, Evenement.donnees).where(
+            Evenement.organisation_id == org,
+            Evenement.projet_id == projet.id,
+            Evenement.type == "session.perimetre_elargi",
+        )
+    ):
+        elargis.setdefault(session_id, []).extend(donnees.get("fichiers", []))
+    plan, jalons = await _plan_en_base(bd, projet, sessions)
+    vues = {
+        n: replace(
+            p,
+            fichiers=(*sessions[n].fichiers_declares, *elargis.get(sessions[n].id, ())),
+            passe_en_cours=sessions[n].id in en_cours,
+            reparation=est_reparation(n),
+        )
+        for n, p in plan.items()
+    }
+    questions = set(
+        await bd.scalars(
+            select(Escalade.session_id).where(
+                Escalade.organisation_id == org,
+                Escalade.projet_id == projet.id,
+                Escalade.etat == "OUVERTE",
+            )
+        )
+    )
+    situation = SituationProjet(
+        parallelisme_max=projet.parallelisme_max,
+        pause=projet.pause or projet.archive_le is not None,
+        arret_urgence=projet.arret_urgence,
+    )
+    limites = await _retenues_par_une_limite(bd, projet)
+    lues: dict[str, AttenteSessionLue] = {}
+    for n in vues:
+        attente = attente_de(n, vues, situation)
+        if attente is None:
+            a_lancer = vues[n].etat in ETATS_EN_ATTENTE_DE_PASSE and not vues[n].passe_en_cours
+            if a_lancer and n in limites:
+                lues[n] = AttenteSessionLue(cause="LIMITE", raison=limites[n])
+            continue
+        raison = attente.raison
+        if attente.cause is CauseAttente.JALON:
+            raison = f"Attend une action de votre part : {', '.join(jalons[n])}."
+        elif sessions[n].etat == Etat.BLOQUEE.value and sessions[n].id not in questions:
+            raison = raison.replace(
+                "Attend votre réponse.", "Bloquée : reprenez-la quand vous le voulez.", 1
+            )
+        lues[n] = AttenteSessionLue(
+            cause=attente.cause.value, raison=raison, sessions=list(attente.sessions)
+        )
+    return lues
+
+
+async def _retenues_par_une_limite(bd: AsyncSession, projet: Projet) -> dict[str, str]:
+    """Dernier refus du pilotage faute de budget ou de quota, avec sa raison si rien n'avance.
+
+    Le pilotage n'écrit rien quand un refus cesse : il ne vaut plus pour une session dont une
+    passe a démarré depuis, ni après un relèvement (recette du lot 3, D4)."""
+    dernier = await _dernier(bd, projet, Evenement.type.in_((EN_ATTENTE, ATTENTE_FINIE)))
+    retenues: dict[str, str]
+    if dernier is not None and dernier.type == EN_ATTENTE:
+        depuis = dernier.cree_le
+        retenues = {
+            str(s["numero"]): str(s.get("raison") or LIMITE_ATTEINTE)
+            for s in dernier.donnees.get("sessions", [])
+        }
+    else:
+        refus = await _dernier(bd, projet, Evenement.type == "budget.lancements_refuses")
+        if refus is None or (dernier is not None and dernier.cree_le > refus.cree_le):
+            return {}
+        releve = await _dernier(
+            bd,
+            projet,
+            or_(
+                Evenement.type.in_(LIMITES_CHANGEES),
+                and_(
+                    Evenement.type == "humain.reglages.modifies",
+                    Evenement.donnees.has_any(array(PLAFONDS_DU_PROJET)),
+                ),
+            ),
+        )
+        if releve is not None and releve.cree_le > refus.cree_le:
+            return {}
+        depuis = refus.cree_le
+        retenues = {str(n): LIMITE_ATTEINTE for n in refus.donnees.get("sessions", [])}
+    reparties = set(
+        await bd.scalars(
+            select(Session.numero)
+            .join(Passe, Passe.session_id == Session.id)
+            .where(
+                Session.organisation_id == projet.organisation_id,
+                Session.projet_id == projet.id,
+                Passe.debut > depuis,
+            )
+        )
+    )
+    return {n: raison for n, raison in retenues.items() if n not in reparties}
+
+
 async def _retenues_par_un_jalon(
     bd: AsyncSession, projet: Projet, sessions: Mapping[str, Session]
 ) -> dict[str, list[str]]:
     """Sessions que seul un jalon humain retient, avec ce jalon (même règle qu'au pilotage)."""
+    plan, ouverts = await _plan_en_base(bd, projet, sessions)
+    return {n: ouverts[n] for n in sessions_en_attente_de_jalon(plan)}
+
+
+async def _plan_en_base(
+    bd: AsyncSession, projet: Projet, sessions: Mapping[str, Session]
+) -> tuple[dict[str, SessionPlan], dict[str, list[str]]]:
+    """Le plan tel que l'ordonnancement le voit, et les jalons encore à lever par session."""
     numeros = {s.id: n for n, s in sessions.items()}
     dependances: dict[str, set[str]] = {n: set() for n in sessions}
     for session_id, depend_de in await bd.execute(
@@ -282,15 +454,12 @@ async def _retenues_par_un_jalon(
         .order_by(Jalon.code)
     ):
         ouverts.setdefault(numeros[session_id], []).append(f"{code}, {libelle}")
-    retenues = sessions_en_attente_de_jalon(
-        {
-            n: SessionPlan(
-                numero=n,
-                etat=Etat(s.etat),
-                dependances=frozenset(dependances[n]),
-                jalons_leves=n not in ouverts,
-            )
-            for n, s in sessions.items()
-        }
-    )
-    return {n: ouverts[n] for n in retenues}
+    return {
+        n: SessionPlan(
+            numero=n,
+            etat=Etat(s.etat),
+            dependances=frozenset(dependances[n]),
+            jalons_leves=n not in ouverts,
+        )
+        for n, s in sessions.items()
+    }, ouverts

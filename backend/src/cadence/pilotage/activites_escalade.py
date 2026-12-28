@@ -98,6 +98,7 @@ from cadence.pilotage.types import (
     EntreeEscalade,
     FichierDecision,
     NotificationEscalade,
+    ReponseEcartee,
 )
 
 SANS_SESSION = "Aucune session en particulier : la question porte sur le projet."
@@ -305,6 +306,7 @@ class ActivitesEscalade:
                     reponse=self._masquer(ecriture.reponse),
                     repondu_par=ecriture.auteur,
                     repondu_le=ecriture.horodatage,
+                    reponse_en_attente=None,
                 )
             )
             await bd.execute(
@@ -396,6 +398,40 @@ class ActivitesEscalade:
             ecriture.horodatage,
             {**donnees, **suite},
         )
+
+    @activity.defn(name="ecarter_reponse")
+    async def ecarter_reponse(self, ecartee: ReponseEcartee) -> None:
+        """Réponse enregistrée worker arrêté, refusée à son retour (RL-16) : la question reste
+        posée et le porteur lit pourquoi, au lieu d'attendre un effet qui ne viendra pas."""
+        motif = self._masquer(ecartee.motif)
+        async with self.fabrique() as bd, bd.begin():
+            escalade = await bd.scalar(
+                select(Escalade)
+                .where(
+                    Escalade.id == ecartee.escalade_id,
+                    Escalade.organisation_id == ecartee.organisation_id,
+                )
+                .with_for_update()
+            )
+            if escalade is None:
+                raise DonneeIntrouvable(f"escalade {ecartee.escalade_id} introuvable")
+            escalade.reponse_en_attente = {
+                **(escalade.reponse_en_attente or {}),
+                "id": ecartee.transmission_id,
+                "auteur": ecartee.auteur,
+                "ecartee": motif,
+            }
+            await _evenement(
+                bd,
+                ecartee.evenement_id,
+                ecartee.organisation_id,
+                ecartee.projet_id,
+                escalade.session_id,
+                "escalade.reponse_ecartee",
+                ecartee.auteur,
+                ecartee.horodatage,
+                {"escalade": ecartee.escalade_id, "motif": motif},
+            )
 
     @activity.defn(name="annuler_escalade")
     async def annuler_escalade(self, annulation: AnnulationEscalade) -> None:
@@ -1106,6 +1142,7 @@ class ActivitesEscalade:
             self.creer_escalade,
             self.consigner_decision,
             self.annuler_escalade,
+            self.ecarter_reponse,
             self.ecrire_decision,
             self.notifier_escalade,
             self.annoncer_attente,

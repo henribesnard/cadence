@@ -162,6 +162,8 @@ PATCH_ALERTE_UTILE = "projet-alerte-de-seuil-utile"
 """Suffixé du numéro de tour : pas d'alerte de budget quand il ne reste rien à lancer (RL-11)."""
 PATCH_SIGNAL_PENDANT_LE_TOUR = "projet-signal-pendant-le-tour"
 """Suffixé du numéro de tour : un signal reçu pendant un tour en provoque un autre aussitôt."""
+PATCH_COMMENCEE = "projet-session-commencee-d-abord"
+"""Suffixé du numéro de tour : à égalité, finir une session commencée (RP-51)."""
 ANNONCES_MAX = timedelta(minutes=1)
 """Attente des annonces en cours d'envoi avant un renouvellement ; au-delà, l'exécution
 suivante les refait (une annonce déjà partie n'est pas renvoyée)."""
@@ -551,7 +553,8 @@ class ProjetWorkflow(Parent):
             )
         )
         if heure_au_depart != self._heure_recapitulatif:  # changée pendant le démarrage
-            await self._recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
+            with contextlib.suppress(FailureError):  # terminé entre-temps
+                await self._recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
         self._detachables = workflow.patched(PATCH_ENFANTS)
         for session in plan:
             await self._demarrer_session(session)
@@ -818,7 +821,7 @@ class ProjetWorkflow(Parent):
             escalade_suspensive=bool(self._suspensives),
             enveloppes=enveloppes,
         )
-        decision = ordonnancer(
+        decision = self._ordonnancer(
             [self._session_plan(n, budget) for n in sorted(self._plan)], contexte
         )
         if decision.reparation_requise:
@@ -840,7 +843,8 @@ class ProjetWorkflow(Parent):
                 jalons_leves=(plan.jalons_leves,),
             )
             self._en_attente.add(numero)
-            await self._handles[numero].signal("dependances_evaluees", faits)
+            with contextlib.suppress(FailureError):  # abandonnée entre-temps
+                await self._handles[numero].signal("dependances_evaluees", faits)
         for numero in decision.lancements:
             if numero in self._en_attente:
                 continue
@@ -867,8 +871,21 @@ class ProjetWorkflow(Parent):
             enveloppes = reserver(enveloppes, acces, estime, modele)
             self._engagements[numero] = (acces, estime, modele)
             self._en_attente.add(numero)
-            await self._handles[numero].signal("creneau_libre", creneau)
+            with contextlib.suppress(FailureError):  # abandonnée entre-temps
+                await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
+
+    def _ordonnancer(self, sessions: list[SessionPlan], contexte: ContexteProjet) -> Decision:
+        """À égalité, une session déjà commencée passe d'abord (RP-51). Le marqueur n'est posé
+        que si ce choix change le tour : un historique antérieur se rejoue à l'identique."""
+        commencees = [
+            dataclasses.replace(s, commencee=self._vues[s.numero].nb_passes > 0) for s in sessions
+        ]
+        avant, apres = ordonnancer(sessions, contexte), ordonnancer(commencees, contexte)
+        # Numéro de tour : même raison que pour la protection.
+        if avant != apres and workflow.patched(f"{PATCH_COMMENCEE}-{self._tours}"):
+            return apres
+        return avant
 
     async def _dire_l_attente(self, decision: Decision, budget: EtatBudget) -> None:
         """Rien ne peut avancer : l'écrit au journal, d'où l'écran le lit, puis prévient le
@@ -921,6 +938,13 @@ class ProjetWorkflow(Parent):
                     "acces": sorted({a.acces for a in attentes if a.acces is not None}),
                     "reprise": reprise.isoformat() if reprise else None,
                     "depuis": connue.depuis.isoformat(),
+                    # Pour dire au porteur si la hausse qu'il prépare suffira (RL-22). Hors de
+                    # `sessions` : une estimation qui bouge n'est pas une nouvelle attente.
+                    "estimations": {
+                        n: f"{e.montant_eur:f}"
+                        for n in retenues
+                        if (e := budget.estimations.get(n)) is not None
+                    },
                 },
             )
         if connue.annoncee or maintenant < connue.depuis + ATTENTE_LONGUE:
@@ -1027,15 +1051,17 @@ class ProjetWorkflow(Parent):
             if handle is None or self._vues[numero].etat is Etat.BLOQUEE:
                 continue
             self._en_attente.add(numero)
-            await handle.signal("blocage", MOTIF_BLOCAGE)
-            bloquees.append(numero)
+            with contextlib.suppress(FailureError):  # terminée entre-temps
+                await handle.signal("blocage", MOTIF_BLOCAGE)
+                bloquees.append(numero)
         await self._journaliser("projet.sessions_en_attente", {"sessions": bloquees})
 
     async def _transmettre_niveau(self, decision: DecisionConsignee) -> None:
         for numero in sorted(self._vues):
             handle = self._en_vie(numero)
             if handle is not None and self._vues[numero].etat is Etat.BLOQUEE:
-                await handle.signal("niveau_projet_accepte", decision)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("niveau_projet_accepte", decision)
 
     async def _appliquer_modification(self, modification: PlanModifie) -> None:
         """Relit le plan en base, démarre les sessions ajoutées, abandonne les sessions
@@ -1062,15 +1088,17 @@ class ProjetWorkflow(Parent):
             handle = self._en_vie(numero)
             if handle is not None:
                 self._en_attente.add(numero)
-                await handle.signal("abandon", modification.decision.auteur)
-                abandonnees.append(numero)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("abandon", modification.decision.auteur)
+                    abandonnees.append(numero)
         for numero in modification.a_reprendre:
             handle = self._en_vie(numero)
             if handle is not None:
                 # Sans attente d'état : une session bloquée pour un autre motif ignore ce
                 # signal et ne rapporte rien.
-                await handle.signal("reprise_plan", modification.decision)
-                reprises.append(numero)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("reprise_plan", modification.decision)
+                    reprises.append(numero)
         await self._journaliser(
             "projet.plan_modifie",
             {"ajoutees": ajoutees, "abandonnees": abandonnees, "reprises": reprises},

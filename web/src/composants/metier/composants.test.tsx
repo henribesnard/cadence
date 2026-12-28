@@ -12,7 +12,12 @@ import { ETATS } from "@/lib/etats";
 import { rendre } from "@/test/rendu";
 
 import { BadgeEtat } from "./badge-etat";
-import { CarteEscalade, ContexteEscalade, FormulaireReponse } from "./escalades";
+import {
+  AvisReponseEnAttente,
+  CarteEscalade,
+  ContexteEscalade,
+  FormulaireReponse,
+} from "./escalades";
 import { EtatErreur, EtatVide } from "./etats-ecran";
 import { BarreAvancement, JaugeBudget } from "./jauges";
 import { CartePasse } from "./passes";
@@ -616,5 +621,32 @@ describe("États d'écran", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Le serveur ne répond pas.");
     await utilisateur.click(screen.getByRole("button", { name: "Réessayer" }));
     expect(reessayer).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Réponse gardée pendant l'arrêt de l'exécuteur (RL-16)", () => {
+  it("dit qu'elle est enregistrée et ce qui la fera appliquer", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <AvisReponseEnAttente
+          reponse={{ texte: "A : Une seule", le: "2026-12-27T10:00:00Z", ecartee: null }}
+        />
+      </div>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Réponse enregistrée");
+    expect(screen.getByRole("status")).toHaveTextContent("une seule fois");
+    expect(screen.getByRole("status")).toHaveTextContent("A : Une seule");
+  });
+
+  it("dit pourquoi elle n'a pas pu s'appliquer", async () => {
+    await rendre(
+      <div data-testid="racine-test">
+        <AvisReponseEnAttente
+          reponse={{ texte: "Z", le: null, ecartee: "L'option « Z » n'existe pas." }}
+        />
+      </div>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("L'option « Z » n'existe pas.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Répondez de nouveau");
   });
 });

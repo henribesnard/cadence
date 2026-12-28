@@ -46,6 +46,7 @@ from cadence.pilotage.regles import (
     id_acces_depot,
     id_archivage,
     id_cloture,
+    id_escalade,
     id_essai_acces,
     id_planification,
     id_projet,
@@ -88,13 +89,26 @@ MESSAGE_INJOIGNABLE = (
     "Recommencez dans quelques minutes."
 )
 
-MESSAGE_NON_CONFIRMEE = (
-    "Votre réponse est transmise, mais l'exécuteur de Cadence (worker) ne l'a pas confirmée : il "
-    "semble arrêté. Inutile de la renvoyer : elle s'appliquera à son retour et l'écran se mettra "
-    "à jour. Si la question est encore posée ensuite, répondez de nouveau."
+MESSAGE_ENREGISTREE = (
+    "Votre réponse est enregistrée et transmise, mais l'exécuteur de Cadence (worker) semble "
+    "arrêté. Elle s'appliquera une seule fois à son retour, même si Temporal redémarre entre-temps "
+    ": inutile de la renvoyer. L'écran se mettra à jour."
+)
+MESSAGE_APPROBATION_ENREGISTREE = (
+    "Votre approbation est enregistrée et transmise, mais l'exécuteur de Cadence (worker) semble "
+    "arrêté. Elle s'appliquera une seule fois à son retour, même si Temporal redémarre entre-temps "
+    ": inutile de recommencer. L'écran se mettra à jour."
+)
+MESSAGE_PLANIFICATION_ARRETEE = (
+    "La planification qui a proposé ce plan s'est arrêtée : votre approbation ne peut plus être "
+    "appliquée et rien n'est lancé. Relancez la planification : un nouveau plan vous sera proposé."
+)
+MESSAGE_ENVOI_INCERTAIN = (
+    "Le moteur de Cadence a cessé de répondre pendant l'envoi : impossible de savoir s'il a reçu "
+    "votre demande. Rouvrez cet écran dans quelques minutes et recommencez si rien n'a changé."
 )
 MESSAGE_EN_COURS = (
-    "Votre réponse est acceptée, mais son enregistrement prend plus de temps que prévu. Inutile "
+    "Votre décision est acceptée, mais son enregistrement prend plus de temps que prévu. Inutile "
     "de la renvoyer : l'écran se mettra à jour dès qu'il est terminé."
 )
 
@@ -160,7 +174,21 @@ class Pilote(Protocol):
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
         """Transmet la réponse ; lève `ReponseRefusee` (message en français) si refusée,
-        `SansConfirmation` si le worker ne répond pas (RL-10)."""
+        `SansConfirmation` si le worker ne répond pas (RL-10) : la réponse n'est alors sûre
+        qu'une fois passée par `transmettre_reponse`."""
+        ...
+
+    async def transmettre_reponse(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    ) -> bool:
+        """Après `SansConfirmation` : la même réponse, en signal, que Temporal garde sur disque
+        jusqu'au retour du worker (RL-16) ; `False` si la question n'attend plus."""
+        ...
+
+    async def transmettre_approbation(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> bool:
+        """Comme `transmettre_reponse`, pour l'approbation du plan."""
         ...
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
@@ -294,6 +322,20 @@ class PiloteTemporal:
     ) -> DecisionConsignee:
         with joindre_temporal():
             return await repondre_escalade(self.client, projet_id, escalade_id, reponse, Delais())
+
+    async def transmettre_reponse(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    ) -> bool:
+        return await self._signaler(
+            id_escalade(projet_id, escalade_id), "reponse_transmise", (reponse,)
+        )
+
+    async def transmettre_approbation(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> bool:
+        return await self._signaler(
+            id_planification(projet_id), "approbation_transmise", (demande,)
+        )
 
     async def demarrer_projet(self, entree: EntreeProjet) -> bool:
         try:

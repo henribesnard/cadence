@@ -879,6 +879,14 @@ export const apiReelle: SourceDonnees = {
   effacerConversation: (projetId: string) =>
     executer(client.DELETE("/projets/{projet_id}/assistant", chemin(projetId))),
 
+  choisirModeleAssistant: (projetId: string, modele: string | null) =>
+    executer(
+      client.PUT("/projets/{projet_id}/assistant/modele", {
+        ...chemin(projetId),
+        body: { modele },
+      }),
+    ),
+
   reglerPlafondAssistant: (projetId: string, plafondEur: number) =>
     executer(
       client.PUT("/projets/{projet_id}/assistant/plafond", {

@@ -657,6 +657,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/assistant/modele": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Modèle de l'assistant
+     * @description Commun à tous les projets de l'organisation. Un modèle exclu pour les agents ne répond ici
+     *     que si le porteur le choisit ; nul : le moins cher de ceux qui ne sont pas exclus.
+     */
+    put: operations["modifier_modele_projets__projet_id__assistant_modele_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/assistant/plafond": {
     parameters: {
       query?: never;
@@ -1673,6 +1694,24 @@ export interface components {
       type_acces: string;
     };
     /**
+     * ApprobationEnAttente
+     * @description Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16).
+     */
+    ApprobationEnAttente: {
+      /**
+       * Le
+       * Format: date-time
+       */
+      le: string;
+      /** Par */
+      par: string;
+      /**
+       * Refus
+       * @description Pourquoi elle a été refusée ensuite ; vide tant qu'elle attend.
+       */
+      refus?: string[];
+    };
+    /**
      * ArretLu
      * @description L'accès (ou ce modèle) ne lance plus rien jusqu'à `reprise`.
      */
@@ -1735,6 +1774,35 @@ export interface components {
       reprise?: string | null;
       /** Sessions */
       sessions?: components["schemas"]["SessionEnAttente"][];
+    };
+    /**
+     * AttenteSessionLue
+     * @description Pourquoi cette session n'avance pas (RP-44) ; mêmes règles que l'ordonnancement.
+     */
+    AttenteSessionLue: {
+      /**
+       * Cause
+       * @enum {string}
+       */
+      cause:
+        | "PAUSE"
+        | "REPONSE"
+        | "DEPENDANCES"
+        | "JALON"
+        | "MAIN_ROUGE"
+        | "FICHIERS"
+        | "CRENEAU"
+        | "LIMITE";
+      /**
+       * Raison
+       * @description Prête à afficher.
+       */
+      raison: string;
+      /**
+       * Sessions
+       * @description Sessions attendues.
+       */
+      sessions?: string[];
     };
     /** AuditLu */
     AuditLu: {
@@ -1962,6 +2030,16 @@ export interface components {
       depense_eur: string;
       /** Echanges */
       echanges: components["schemas"]["EchangeLu"][];
+      /**
+       * Modele Choisi
+       * @description Choisi par le porteur pour l'assistant ; nul : automatique.
+       */
+      modele_choisi: string | null;
+      /**
+       * Modeles Possibles
+       * @description Modèles des clés d'API du projet que le porteur peut choisir, exclus compris.
+       */
+      modeles_possibles: string[];
       /** Plafond Eur */
       plafond_eur: string;
       texte_libre: components["schemas"]["TexteLibre"];
@@ -2160,6 +2238,8 @@ export interface components {
       repondu_par: string | null;
       /** Reponse */
       reponse: string | null;
+      /** @description Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore appliquée ; `null` dès que l'escalade n'est plus ouverte. */
+      reponse_en_attente?: components["schemas"]["ReponseEnAttente"] | null;
       /** Session Id */
       session_id: string | null;
     };
@@ -2594,6 +2674,11 @@ export interface components {
       /** Libelle */
       libelle: string;
       /**
+       * Maximum
+       * @description Au-delà, elle se saisit dans Réglages.
+       */
+      maximum: string;
+      /**
        * Minimum
        * @description La nouvelle valeur doit le dépasser.
        */
@@ -2714,6 +2799,14 @@ export interface components {
        * @enum {string}
        */
       type: "PAUSE";
+    };
+    /** ModeleAssistant */
+    ModeleAssistant: {
+      /**
+       * Modele
+       * @description Nul : choix automatique.
+       */
+      modele: string | null;
     };
     /** ModeleImpose */
     ModeleImpose: {
@@ -3091,6 +3184,7 @@ export interface components {
        * @default false
        */
       a_demarrer: boolean;
+      approbation_en_attente?: components["schemas"]["ApprobationEnAttente"] | null;
       /** Approuve Le */
       approuve_le: string | null;
       /** Approuve Par */
@@ -3701,6 +3795,25 @@ export interface components {
       /** Titre */
       titre?: string | null;
     };
+    /**
+     * ReponseEnAttente
+     * @description Réponse gardée par Temporal jusqu'au retour de l'exécuteur (RL-16).
+     */
+    ReponseEnAttente: {
+      /** Auteur */
+      auteur: string;
+      /** Choix */
+      choix?: string | null;
+      /** Commentaire */
+      commentaire?: string | null;
+      /**
+       * Ecartee
+       * @description Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau.
+       */
+      ecartee?: string | null;
+      /** Le */
+      le?: string | null;
+    };
     /** ReponseEscaladeEntree */
     ReponseEscaladeEntree: {
       /** Choix */
@@ -3818,6 +3931,8 @@ export interface components {
     };
     /** SessionDetail */
     SessionDetail: {
+      /** @description `null` : elle travaille, se termine ou va partir. */
+      attente?: components["schemas"]["AttenteSessionLue"] | null;
       /** Branche */
       branche: string | null;
       choix_modele?: components["schemas"]["ChoixModeleLu"] | null;
@@ -3921,6 +4036,8 @@ export interface components {
     };
     /** SessionLue */
     SessionLue: {
+      /** @description `null` : elle travaille, se termine ou va partir. */
+      attente?: components["schemas"]["AttenteSessionLue"] | null;
       /** Branche */
       branche: string | null;
       /** Complexite */
@@ -4055,10 +4172,22 @@ export interface components {
     };
     /** TexteLibre */
     TexteLibre: {
+      /**
+       * Acces
+       * @description Accès qui répond, s'il est disponible.
+       */
+      acces?: string | null;
       /** Disponible */
       disponible: boolean;
+      /** Modele */
+      modele?: string | null;
       /** Motif */
       motif?: string | null;
+      /**
+       * Remplacant
+       * @description Modèle qui répondrait si celui-ci était exclu ; nul : aucun, ou le modèle est choisi par le porteur et répond même exclu.
+       */
+      remplacant?: string | null;
       /**
        * Titre
        * @description Pourquoi il ne l'est pas.
@@ -5383,6 +5512,41 @@ export interface operations {
         };
         content: {
           "application/x-ndjson": components["schemas"]["FragmentReponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  modifier_modele_projets__projet_id__assistant_modele_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ModeleAssistant"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModeleAssistant"];
         };
       };
       /** @description Validation Error */

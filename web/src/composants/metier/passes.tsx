@@ -14,7 +14,7 @@ import {
 
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { libelleAdaptateur } from "@/donnees/conversion";
-import type { Agent, Passe, TypePasse } from "@/donnees/types";
+import type { Agent, AttenteSession, Passe, TypePasse } from "@/donnees/types";
 import {
   dureeEntre,
   formaterEuros,
@@ -200,13 +200,22 @@ export function CartePasse({
 }
 
 /** Frise chronologique des passes d'une session. */
-export function FrisePasses({ passes, agents }: { passes: Passe[]; agents: Agent[] }) {
+export function FrisePasses({
+  passes,
+  agents,
+  attente = null,
+}: {
+  passes: Passe[];
+  agents: Agent[];
+  /** Pourquoi la session n'avance pas : sa première passe ne partira pas avant (RP-44). */
+  attente?: AttenteSession | null;
+}) {
   if (passes.length === 0) {
     return (
       <EtatVide
         icone={Code}
         titre="Aucune passe pour l'instant"
-        description="La première passe démarrera dès que la session sera prête et qu'un créneau d'agent se libérera."
+        description={attente?.raison ?? "La première passe démarrera dans quelques instants."}
       />
     );
   }

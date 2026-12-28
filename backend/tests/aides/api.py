@@ -28,6 +28,7 @@ from cadence.config import Configuration, charger_configuration
 from cadence.github.faits import AccesApp
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
+from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
@@ -74,6 +75,9 @@ class FauxPilote:
     refus: str | None = None
     """Message de `ReponseRefusee` à lever à la prochaine réponse d'escalade."""
 
+    sans_worker: bool = False
+    """Temporal répond, le worker non : réponses et approbations restent sans confirmation."""
+
     def _appeler(self, *appel: Any) -> None:
         self.appels.append(appel)
         if self.injoignable:
@@ -93,6 +97,8 @@ class FauxPilote:
         self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
     ) -> DecisionConsignee:
         self._appeler("reponse", projet_id, escalade_id, reponse)
+        if self.sans_worker:
+            raise SansConfirmation(acceptee=False)
         if self.refus is not None:
             raise ReponseRefusee(self.refus)
         return DecisionConsignee(
@@ -102,6 +108,18 @@ class FauxPilote:
             reponse.choix or "",
             reponse.auteur,
         )
+
+    async def transmettre_reponse(
+        self, projet_id: uuid.UUID, escalade_id: uuid.UUID, reponse: ReponseEscalade
+    ) -> bool:
+        self._appeler("reponse_transmise", projet_id, escalade_id, reponse)
+        return self.en_cours
+
+    async def transmettre_approbation(
+        self, projet_id: uuid.UUID, demande: DemandeApprobation
+    ) -> bool:
+        self._appeler("approbation_transmise", projet_id, demande)
+        return self.en_cours
 
     async def arreter_travail(self, ref: RefProjet) -> None:
         self._appeler("archivage", ref)
@@ -178,6 +196,8 @@ class FauxPilote:
         self, projet_id: uuid.UUID, demande: DemandeApprobation
     ) -> PlanApprouveResultat | None:
         self._appeler("approbation", projet_id, demande)
+        if self.sans_worker:
+            raise SansConfirmation(acceptee=False)
         if isinstance(self.planification, str):
             raise ApprobationRefusee(self.planification)
         return self.planification

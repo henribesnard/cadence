@@ -411,12 +411,13 @@ def vers_interface(cr: CompteRenduAgent) -> CompteRendu:
         defauts=tuple(
             DefautConstate(d.titre, d.etapes, d.attendu, d.obtenu, d.gravite, d.critere)
             for d in cr.defauts
-            if cr.type_passe == "recette_finale"
         )
         + tuple(
-            defaut_du_critere(c.code, c.preuve, c.texte or "")
+            defaut_du_critere(
+                c.code, c.preuve, c.texte or "", finale=cr.type_passe == "recette_finale"
+            )
             for c in cr.criteres
-            if cr.type_passe == "recette_finale"
+            if cr.type_passe in ("recette", "recette_finale")
             and c.bloquant
             and not c.atteint
             # Déjà décrit par l'agent : un seul défaut, pas deux.

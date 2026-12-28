@@ -75,7 +75,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
         "cadence_ajout_seul",
         "cadence_evenement_notifier",
     }
-    assert revision == "0017"
+    assert revision == "0018"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 
@@ -218,3 +218,42 @@ def test_0015_compte_qui_ignore_l_isolation(base_vierge: dict[str, str], cas: st
             asyncio.run(_executer(sien, "SET ROLE cadence_assistant"))
     finally:
         asyncio.run(_executer(admin, f"DROP OWNED BY {compte} CASCADE", f"DROP ROLE {compte}"))
+
+
+def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
+    base_vierge: dict[str, str],
+) -> None:
+    """Mise à jour du poste (lot 3 et session 32 réunis) : rien de saisi ne change, les nouvelles
+    colonnes partent vides, et le retour arrière garde tout."""
+    url = base_vierge["CADENCE_DATABASE_URL"]
+    _alembic(base_vierge, "upgrade", "0015")
+    org, projet = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+    asyncio.run(
+        _executer(
+            url,
+            "INSERT INTO projet (id, organisation_id, nom, depot) "  # noqa: S608
+            f"VALUES ('{projet}', '{org}', 'Poste', 'exemple/poste')",
+            "INSERT INTO escalade (id, organisation_id, projet_id, categorie, question) "  # noqa: S608
+            f"VALUES (gen_random_uuid(), '{org}', '{projet}', 'DECISION_PRODUIT', 'Euro ?')",
+            "INSERT INTO acces (id, organisation_id, projet_id, nom, fournisseur, type_acces, "  # noqa: S608
+            f"quotas) VALUES (gen_random_uuid(), '{org}', '{projet}', 'claude', 'x', "
+            "'abonnement', '[]'::jsonb)",
+            "INSERT INTO reglage_assistant (id, organisation_id, plafond_mensuel_eur) "  # noqa: S608
+            f"VALUES (gen_random_uuid(), '{org}', 5)",
+        )
+    )
+    lectures = [
+        "SELECT nom, depot, etat FROM projet",
+        "SELECT categorie, question, etat, options::text FROM escalade",
+        "SELECT nom, quotas::text, arret_pct FROM acces",
+        "SELECT plafond_mensuel_eur FROM reglage_assistant",
+    ]
+    avant = [asyncio.run(_executer(url, lire)) for lire in lectures]
+    assert all(avant)
+    _alembic(base_vierge, "upgrade", "head")
+    assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant
+    neuves = "SELECT e.reponse_en_attente, r.modele FROM escalade e, reglage_assistant r"
+    assert asyncio.run(_executer(url, neuves)) == [(None, None)]
+    asyncio.run(_executer(url, "UPDATE reglage_assistant SET modele = 'petit'"))
+    _alembic(base_vierge, "downgrade", "0015")
+    assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant

@@ -19,6 +19,12 @@ from cadence.domaine.selection import type_acces_de
 from cadence.persistance.modeles import Acces, Agent, Cout, Passe, Verdict
 
 
+def resume_defaut(brut: Any) -> str:
+    """Une ligne pour un défaut enregistré, quelle que soit la version qui l'a écrit."""
+    d = brut if isinstance(brut, dict) else {}
+    return str(d.get("titre") or d.get("critere") or d.get("etapes") or "Défaut sans description")
+
+
 async def passes_lues[P: PasseLue](
     bd: AsyncSession, organisation_id: uuid.UUID, passes: Sequence[Passe], modele: type[P]
 ) -> list[P]:

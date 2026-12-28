@@ -2,7 +2,7 @@
 
 | Champ | Valeur |
 | --- | --- |
-| Statut | Proposé (session 33, en attente de recette) |
+| Statut | Accepté (session 33) ; points 2, 7 et 9 précisés au lot 3 de la recette sur le poste |
 | Date | 2026-12-25 |
 | Contexte | `sessions/33-dialogue-cadence.md` ; `spec/SPECIFICATION.md` § 1.4, 3.5, 3.9, 4.4 ; ADR 0014, 0015, 0025, 0026 |
 
@@ -15,6 +15,7 @@ Le porteur veut demander « Pourquoi c'est arrêté ? » ou « Double la limite 
 1. **Le modèle comprend et rédige, le code vérifie, le porteur confirme.** Les quatre questions fréquentes sont calculées par le code, sans modèle et sans coût. Elles restent disponibles quand tout est arrêté.
 2. **Deux appels au plus, jamais de boucle.**
    - *Comprendre* : le modèle reçoit la question du porteur et des faits écrits par Cadence, avec quelques outils. Il ne voit aucun texte d'agent ni de dépôt.
+   - Dans les deux appels, les échanges précédents sont un **contexte** délimité, jamais des tours de conversation : un modèle bon marché répondait sinon à une question précédente (RP-33, reproduit avec un modèle local). La question du moment est seule, et en dernier.
    - *Répondre* : il reçoit les données du projet, délimitées, et **aucun outil**. Une consigne cachée dans un commentaire ou un rapport n'a donc rien à déclencher.
 3. **Un message long ou de plusieurs lignes ne prépare aucune action.** C'est la forme d'un texte collé : l'outil d'action est retiré.
 4. **Liste fermée d'actions** : relever une limite, pause, reprise, exclure ou réintégrer un modèle, heure du récapitulatif. Le modèle rend un type et des valeurs ; le code les valide, calcule « avant », « après » et l'effet, et enregistre une proposition. Approuver, accepter, fusionner, lever un jalon ou toucher à une clé : renvoi à l'écran.
@@ -26,9 +27,10 @@ Le porteur veut demander « Pourquoi c'est arrêté ? » ou « Double la limite 
 
 ## Décisions : coût et accès
 
-7. **Clé d'API seulement**, par la passerelle LiteLLM : le modèle le moins cher de la grille parmi les accès non arrêtés du projet. Un abonnement ne sert jamais ici.
+7. **Clé d'API seulement**, par la passerelle LiteLLM : le modèle le moins cher de la grille parmi les accès non arrêtés du projet. Un abonnement ne sert jamais ici. **Un modèle exclu n'est pas utilisé par défaut** : il ne sert à l'assistant que si le porteur le choisit pour lui dans Réglages (`reglage_assistant.modele`). La carte d'exclusion dit l'effet sur l'assistant, et l'assistant dit ce qui manque quand aucun modèle ne reste. Sont aussi écartés les modèles retirés et ceux que la passerelle ne sert pas encore (S-32). Choix de pilotage fait à la recette du lot 3 ; avant, l'exclusion ne valait que pour les agents.
 8. **Plafond mensuel de l'assistant** : 2 € au départ, commun aux projets de l'organisation, 0 pour désactiver. Le coût maximal d'une question est retenu, sous verrou, avant tout appel : il est écrit comme dépense, puis ramené au coût réel. Si l'API est tuée en pleine réponse, la dépense reste comptée au maximum. Elle compte aussi dans la limite de la clé et le budget du projet.
 9. **Une clé virtuelle par réponse**, au hasard, dont le budget est ce coût maximal, supprimée ensuite. Une erreur du code ne peut pas dépenser plus.
+   - **Cinq réponses en même temps** par processus ; la suivante est refusée tout de suite, avec une phrase claire (RL-26). Aucune connexion à la base n'est tenue pendant qu'un modèle répond.
 
 ## Décisions : données
 

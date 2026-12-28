@@ -114,3 +114,66 @@ async def test_jalon_leve_pendant_une_panne_de_temporal(url_base: str) -> None:
         assert types(journal).count("humain.jalon.leve") == 1
         await verifier_fusions(pile, journal)
         await verifier_journal(pile, journal)
+
+
+async def _worker_arrete_puis_temporal_redemarre(pile: Pile) -> None:
+    """Le PC redémarre : Temporal revient avec son historique, puis le worker."""
+    async with temporal_arrete(pile):
+        pass
+    await pile.demarrer_worker()
+
+
+async def test_reponse_envoyee_worker_arrete_survit_au_redemarrage_de_temporal(
+    url_base: str,
+) -> None:
+    """RL-16 : la réponse donnée worker arrêté est enregistrée, l'écran le dit, et elle s'applique
+    une seule fois au retour, même si Temporal a redémarré entre-temps."""
+    async with pile_demarree(url_base) as pile:
+        await pile.proposer_plan_jouet()
+        [question] = await pile.escalades("OUVERTE")
+        await pile.arreter_worker()
+        chemin = f"/escalades/{question['id']}/reponse"
+        reponse = await pile.http.post(chemin, json={"choix": "A", "commentaire": "On y va."})
+        assert reponse.status_code == 503
+        message = reponse.json()["detail"]
+        assert "enregistrée" in message and "même si" in message and "une seule fois" in message
+
+        # En attente, visible, et rien n'est donné pour fait.
+        [lue] = await pile.escalades("OUVERTE")
+        assert lue["reponse_en_attente"]["choix"] == "A"
+        assert lue["reponse_en_attente"]["commentaire"] == "On y va."
+        # Une autre réponse ne remplace pas la première, et on le dit.
+        seconde = await pile.http.post(chemin, json={"choix": "B"})
+        assert seconde.status_code == 409 and "déjà enregistrée" in seconde.json()["detail"]
+
+        await _worker_arrete_puis_temporal_redemarre(pile)
+        etats = await pile.attendre_fin()
+        assert set(etats.values()) == {"FUSIONNEE"}
+        journal = await pile.journal()
+        assert types(journal).count("decision.consignee") == 1
+        assert types(journal).count("plan.approuve") == 1
+        assert types(journal).count("humain.escalade.reponse_en_attente") == 1
+        [repondue] = [e for e in await pile.escalades() if e["id"] == question["id"]]
+        assert repondue["etat"] == "REPONDUE" and "On y va." in repondue["reponse"]
+        assert repondue["reponse_en_attente"] is None
+
+
+async def test_plan_approuve_worker_arrete_survit_au_redemarrage_de_temporal(
+    url_base: str,
+) -> None:
+    """RL-16, bouton « Approuver le plan » : même garantie que pour une réponse."""
+    async with pile_demarree(url_base) as pile:
+        projet_id = await pile.proposer_plan_jouet()
+        await pile.arreter_worker()
+        chemin = f"/projets/{projet_id}/plan/approuver"
+        for _ in range(2):  # un second clic est sans danger
+            reponse = await pile.http.post(chemin)
+            assert reponse.status_code == 503
+            message = reponse.json()["detail"]
+            assert "approbation est enregistrée" in message and "même si" in message
+        await _worker_arrete_puis_temporal_redemarre(pile)
+        etats = await pile.attendre_fin()
+        assert set(etats.values()) == {"FUSIONNEE"}
+        journal = await pile.journal()
+        assert types(journal).count("plan.approuve") == 1
+        assert not any(e["categorie"] == "VALIDATION_PLAN" for e in await pile.escalades("OUVERTE"))

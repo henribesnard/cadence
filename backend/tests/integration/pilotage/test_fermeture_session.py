@@ -50,11 +50,16 @@ async def test_session_fermee_pendant_la_passe_passe_annulee_et_cle_revoquee(
         lignes = [p for _, p in await passes(fabrique, projet_id)]
         return lignes[0].etat if lignes else None
 
+    async def agent_au_travail() -> bool:
+        """La passe est `EN_COURS` en base un peu avant que l'agent soit lancé : fermer la session
+        entre les deux est un autre cas (RL-14)."""
+        return any(p.id in banc.adaptateur.passes for _, p in await passes(fabrique, projet_id))
+
     try:
         async with banc.worker():
             await banc.demarrer(projet_id, organisation, reglages=REGLAGES_TEMPS_REEL)
             async with asyncio.timeout(DELAI_MAX):
-                while not passerelle.alias_actifs() or await etat_passe() != "EN_COURS":
+                while not passerelle.alias_actifs() or not await agent_au_travail():
                     await asyncio.sleep(0.05)
             await client.get_workflow_handle(id_session(projet_id, "01")).terminate(
                 "essai : fermeture de la session pendant sa passe"

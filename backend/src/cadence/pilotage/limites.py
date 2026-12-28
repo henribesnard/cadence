@@ -105,10 +105,12 @@ async def relever(
     Jamais à la baisse : rejouée, ou devancée par un changement plus large dans Réglages, l'activité
     ne défait rien. Lève `BudgetInvalide` si la limite n'existe plus ou si l'ensemble des plafonds
     deviendrait incohérent (mêmes contrôles que Réglages)."""
+    # `FOR NO KEY UPDATE` : bloque les autres changements de limite, pas une écriture au journal,
+    # qui verrouille la clé du projet en tenant déjà l'accès (interblocage, RL-24).
     projet = await bd.scalar(
         select(Projet)
         .where(Projet.id == projet_id, Projet.organisation_id == organisation_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)  # déjà lu avant le verrou : le relire
     )
     acces = list(
@@ -116,7 +118,7 @@ async def relever(
             select(Acces)
             .where(Acces.projet_id == projet_id, Acces.organisation_id == organisation_id)
             .order_by(Acces.nom)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
     )

@@ -35,7 +35,7 @@ export type TypePasse =
   "PLANIFICATION" | "DEVELOPPEMENT" | "RECETTE" | "CORRECTION" | "MISE_A_JOUR" | "RECETTE_FINALE";
 export type EtatPasse = "EN_COURS" | "TERMINEE" | "ECHEC";
 export type ValeurVerdict = "VALIDEE" | "VALIDEE_AVEC_RESERVES" | "REFUSEE";
-export type Gravite = "BLOQUANT" | "MINEUR";
+export type Gravite = "BLOQUANT" | "MAJEUR" | "MINEUR";
 
 export type CategorieEscalade =
   | "DECISION_PRODUIT"
@@ -226,10 +226,27 @@ export interface Session {
   maj_le: string;
   /** Le porteur l'a laissée bloquée : elle attend qu'il la reprenne, pas une réponse. */
   laissee_bloquee?: boolean;
+  /** Pourquoi elle n'avance pas ; `null` : elle travaille, se termine ou va partir (RP-44). */
+  attente?: AttenteSession | null;
   /** Documents à leur emplacement réel dans le dépôt (RP-15). */
   documents?: DocumentSession[];
   /** Commit de la fusion ; `null` tant que la session n'est pas fusionnée. */
   commit_fusion?: string | null;
+}
+
+/** Une cause d'attente, avec la phrase du service et les sessions qu'elle nomme. */
+export interface AttenteSession {
+  cause:
+    | "PAUSE"
+    | "REPONSE"
+    | "DEPENDANCES"
+    | "JALON"
+    | "MAIN_ROUGE"
+    | "FICHIERS"
+    | "CRENEAU"
+    | "LIMITE";
+  raison: string;
+  sessions: string[];
 }
 
 export interface DocumentSession {
@@ -323,6 +340,16 @@ export interface Escalade {
   suite?: string | null;
   /** Limite à relever en répondant (escalade Budget ouverte), telle qu'elle est en base. */
   limite?: LimiteEscalade | null;
+  /** Réponse enregistrée pendant que l'exécuteur était arrêté, pas encore appliquée (RL-16). */
+  reponse_en_attente?: ReponseEnAttente | null;
+}
+
+export interface ReponseEnAttente {
+  /** La réponse telle que le porteur l'a donnée : option choisie et commentaire. */
+  texte: string;
+  le: string | null;
+  /** Pourquoi elle n'a pas pu s'appliquer : il faut répondre de nouveau. */
+  ecartee: string | null;
 }
 
 /** Limite qu'une escalade propose de relever (RP-23). */
@@ -334,6 +361,7 @@ export interface LimiteEscalade {
   consomme: number;
   /** La nouvelle valeur doit le dépasser pour que le travail reprenne. */
   minimum: number;
+  maximum: number;
   proposee: number | null;
   unite: string;
   /** Vrai : c'est le seuil d'arrêt d'un forfait, en pourcentage. */
@@ -813,6 +841,10 @@ export interface PlanCourant {
   jalons: string[];
   /** Sessions sans dépendance ni jalon : les premières prêtes après l'approbation. */
   premieres: string[];
+  /** Sessions qui pourront avancer ensemble, étape par étape ; vide pour un plan ancien (RP-5). */
+  etapes: string[][];
+  /** Sessions indépendantes qu'un même fichier fera passer l'une après l'autre. */
+  partages: { fichier: string; sessions: string[] }[];
   /** Erreurs du dernier contrôle (format, cycle, testabilité) ; vide si le plan est valide. */
   erreurs: string[];
   /** Différentiel avec le plan en vigueur ; `null` pour un premier plan (session 23). */
@@ -820,6 +852,8 @@ export interface PlanCourant {
   /** Passes du planificateur pour ce plan (critique, plan), dans l'ordre de l'API. */
   passes: Passe[];
   attente: AttentePlan | null;
+  /** Approbation enregistrée pendant que l'exécuteur était arrêté (RL-16). */
+  approbation_en_attente?: { le: string; refus: string[] } | null;
   /** Plan approuvé, projet jamais démarré (moteur en panne à ce moment) : le porteur relance. */
   a_demarrer: boolean;
 }
