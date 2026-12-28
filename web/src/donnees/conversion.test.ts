@@ -887,7 +887,7 @@ describe("réglages (session 13)", () => {
       "Clé de l'accès « mistral » testée : refusée par le fournisseur.",
     );
     expect(ev("humain.acces.tarifs_confirmes", { acces: "kimi" })).toBe(
-      "Tarifs de l'accès kimi confirmés.",
+      "Tarifs de l'accès « kimi » confirmés.",
     );
     expect(ev("humain.acces.cle_revoquee", { acces: "vibe" })).toBe(
       "Clé de l'accès « vibe » révoquée.",
