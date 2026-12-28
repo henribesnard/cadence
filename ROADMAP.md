@@ -100,10 +100,10 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
-| 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ⬜ À faire | |
+| 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ✅ Terminée (rapport sur `session/31-recette-poste`) | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
-| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Jalons humains
 
@@ -503,9 +503,15 @@ Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des
 
 Demande du porteur pendant S-31, accord donné le même jour : ajouter depuis l'interface un accès par clé d'API chez OpenAI, DeepSeek, Kimi ou un autre fournisseur (RP-32). À lancer après S-32, dont elle réutilise le catalogue. Elle ne bloque ni S-27 ni S-28.
 
-### Correction transverse — défauts de la recette sur le poste (S-31), en préparation
+### Correction transverse — défauts de la recette sur le poste (S-31)
 
-Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-52 et 32 réserves des recettes de S-30, de #44, #45, #46, #47 et #49). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
+Liste unique des défauts, close avec S-31 : [`sessions/correction-recette-poste.md`](sessions/correction-recette-poste.md) (RP-1 à RP-52 et 32 réserves des recettes de S-30, de #44, #45, #46, #47 et #49). Décision du porteur du 2026-12-24 : le lot 1 part sans attendre la fin de S-31, le lot 2 suivra. Le poste ne sera mis à jour qu'après la livraison v1 du projet d'essai. Décision du 2026-12-25 : la correction de Cadence passe avant le projet d'essai ; le lot 2 part tout de suite, le poste sera mis à jour une seule fois après sa fusion, et le reste forme un lot 3 après S-31.
+
+S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraisons (`v0.1.0`, `v0.2.0`), 19 sessions. Le reste de la liste est réparti entre les lots 3 et 4.
+
+### Correction transverse — recette sur le poste, lot 4
+
+⬜ À faire, après la fusion du lot 3. Affichage, et réserves V1 à V4 de la recette de S-32. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
 
 ### Correction transverse — recette sur le poste, lot 3
 
@@ -603,3 +609,9 @@ Liste unique des défauts encore ouverts, complétée pendant S-31 : [`sessions/
 | 2 | 2026-12-27 23:38 → 2026-12-28 03:41 (UTC) | Correction n° 1 | Claude Code / CLOUD | #50 (18047b5) | terminée, prête pour la recette | D1 à D7 et R1 à R3 corrigés, chacun avec un essai qui échoue sur l'ancien code. Un modèle par clé d'API n'est choisi que si la passerelle dit le servir ; un modèle ajouté est à l'essai, sans planification ni vérification finale tant qu'un modèle éprouvé est disponible ; un nom stable qui change de version n'est plus « retiré ». Migration 0017, procédure du poste complétée. CI 8/8, reprise réelle depuis `aa0d2d9` réussie. `non vérifié` : liste réelle de Mistral et abonnements réels. | [rapport](https://github.com/henribesnard/cadence/blob/session/32-veille-modeles/rapports/32-veille-modeles.md) |
 | 2 | 2026-12-28 03:43 → 04:46 (UTC) | Recette n° 2 | Claude Code / CLOUD | #50 (18047b5) | VALIDÉE AVEC RÉSERVES | D1 à D7 et R1 à R3 corrigés : vraie LiteLLM, migrations 0016 et 0017, reprise réelle depuis `aa0d2d9`, rejeu des historiques, suites complètes. Cinq réserves mineures, V1 à V5. **Non vérifié** : liste réelle de Mistral, vrais abonnements, mise à jour sur le poste, lecteur d'écran. | [rapport](rapports/32-veille-modeles.recette.md) |
 | — | 2026-12-28 04:46 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #50 → 7c6f0f8 (squash) | fusionnée | S-34 peut partir. **Au porteur** : mettre le poste à jour une seule fois (#45, #46, #47, #49 et cette session) selon la procédure du rapport de recette n° 2, sauvegarde comprise. Suites proposées : V1 à V4 | [rapport](rapports/32-veille-modeles.recette.md) |
+
+### S-34 — Autres fournisseurs par clé d'API
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-28 04:48 (UTC) | Développement | Claude Code / CLOUD | branche `session/34-fournisseurs-cle-api` | en cours | | |
