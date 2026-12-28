@@ -6,7 +6,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from cadence.config import charger_configuration
+from cadence.domaine.cloture import (
+    defaut_du_critere,
+    retour_du_defaut,
+    titre_court,
+    validation_commentee,
+)
 from cadence.github.faux_depot import FauxDepot, FichierExistant
+from cadence.github.protection import refus_de_protection
 from cadence.notifications.courriel import Courriel, NotifieurSmtp
 from cadence.notifications.gabarits import (
     FicheDecision,
@@ -18,7 +25,7 @@ from cadence.notifications.gabarits import (
     rendre_recapitulatif,
     rendre_relance,
 )
-from cadence.notifications.masquage import MASQUE, masquer
+from cadence.notifications.masquage import MASQUE, couper, masquer
 
 LIEN = "http://tableau.exemple.test/escalades/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 
@@ -116,6 +123,20 @@ def test_aucun_gabarit_ne_laisse_passer_un_secret_de_la_configuration() -> None:
         ("password: hunter22", f"password: {MASQUE}"),
         ("CADENCE_SMTP_PASSWORD = 'abcd1234'", f"CADENCE_SMTP_PASSWORD = {MASQUE}"),
         ("postgresql://moi:motdepasse@hote/base", f"postgresql://moi:{MASQUE}@hote/base"),
+        ("Authorization: Bearer essai-factice-42", f"Authorization: Bearer {MASQUE}"),
+        (
+            "curl -H 'Authorization: Bearer essai.factice.42'",
+            f"curl -H 'Authorization: Bearer {MASQUE}'",
+        ),
+        ("mot de passe : Essai-factice-42", f"mot de passe : {MASQUE}"),
+        (
+            "Le mot de passe de la base est essai42factice.",
+            f"Le mot de passe de la base est {MASQUE}.",
+        ),
+        ("mot de passe : essai-tout-factice", f"mot de passe : {MASQUE}"),
+        ("Mot de passe : « essaifactice »", f"Mot de passe : « {MASQUE} »"),
+        ("mot de passe = `essaifactice`, puis valider", f"mot de passe = `{MASQUE}`, puis valider"),
+        ("clé d'API : essai42factice", f"clé d'API : {MASQUE}"),
     ],
 )
 def test_masquage_garde_le_nom_et_retire_la_valeur(texte: str, attendu: str) -> None:
@@ -130,6 +151,16 @@ def test_masquage_garde_le_nom_et_retire_la_valeur(texte: str, attendu: str) -> 
         LIEN,
         "commit 3f48d48a9c34f6a021273fa22c0b0c1d2e3f4a5b",
         "Clé : MISTRAL_API_KEY",
+        "Mot de passe : obligatoire, douze caractères au moins.",
+        "Mot de passe : 12 caractères au moins.",
+        "Le mot de passe est oublié, puis réinitialisé par courriel.",
+        "Mot de passe : CADENCE_ADMIN_MOT_DE_PASSE, à renseigner dans .env.",
+        "Mot de passe oublié : la page renvoie une erreur 500.",
+        "Le champ « mot de passe » : vide, il doit être refusé (C2).",
+        "Jeton : expiré après 30 minutes.",
+        "Bearer authentication est refusé avec un code 401.",
+        "Le schéma Bearer est attendu dans l'en-tête.",
+        "Clé d'API : voir https://docs.example.org/v1/cles",
     ],
 )
 def test_masquage_laisse_intact_un_texte_sans_secret(texte: str) -> None:
@@ -259,3 +290,27 @@ def test_faux_depot_ecrit_sur_main_de_facon_idempotente() -> None:
     assert depot.sha_main == sha
     with pytest.raises(FichierExistant):
         depot.ecrire_sur_main("decisions/a.md", "autre contenu")
+
+
+SECRETS_COUPES = [
+    pytest.param("sk-" + "essai" * 6, (), id="jeton"),
+    pytest.param("valeur connue de cadence", ("valeur connue de cadence",), id="configuration"),
+    pytest.param("mot de passe : Essai-factice-42", (), id="phrase"),
+]
+
+
+@pytest.mark.parametrize(("secret", "connues"), SECRETS_COUPES)
+def test_un_secret_a_cheval_sur_la_coupe_reste_masque(
+    secret: str, connues: tuple[str, ...]
+) -> None:
+    """Recette du lot 3, D2 : coupé avant d'être masqué, le début du secret restait lisible."""
+    marque = secret.split(" : ")[-1][:9]
+    for avant in range(60, 120):
+        texte = f"{'x' * avant} {secret} puis la suite du constat, assez longue pour être coupée"
+        assert marque not in couper(texte, 120, connues)
+        constat = defaut_du_critere("C1", texte)
+        assert marque not in titre_court(constat, connues)
+        assert marque not in retour_du_defaut(constat, connues).titre
+        assert len(titre_court(constat, connues)) <= 120
+        assert connues or marque not in validation_commentee(texte)
+        assert connues or marque not in str(refus_de_protection(422, texte * 3))

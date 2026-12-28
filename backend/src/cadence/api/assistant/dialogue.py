@@ -58,7 +58,7 @@ from cadence.domaine.assistant import (
     action_possible,
 )
 from cadence.domaine.budgets import Perimetre, cout_jetons
-from cadence.notifications.masquage import masquer, masquer_donnees
+from cadence.notifications.masquage import couper, masquer, masquer_donnees
 from cadence.passerelle.client import ErreurPasserelle, PasserelleIndisponible
 from cadence.passerelle.inference import AppelOutil, Texte, Usage
 from cadence.passerelle.regles import empreinte, modele_passerelle
@@ -532,7 +532,7 @@ class Dialogue:
             if isinstance(fragment, Texte) and len(texte) < CARACTERES_REPONSE_MAX:
                 texte += fragment.texte
                 yield _Etape("TEXTE", fragment.texte)
-        texte = self._masquer(texte[:CARACTERES_REPONSE_MAX]).strip()
+        texte = self._masquer(texte)[:CARACTERES_REPONSE_MAX].strip()
         if not texte:
             raise PasserelleIndisponible("le modèle n'a rien répondu")
         yield _Resultat(
@@ -595,7 +595,12 @@ class Dialogue:
         if "sessions" in sections or numero is not None:
             sessions = await reponses.sessions_du_projet(bd, self.projet)
             choisies = [s for s in sessions if s.numero == numero] if numero else sessions[:60]
-            passes = await _passes(bd, choisies, PASSES_MAX if numero else PASSES_PAR_SESSION)
+            passes = await _passes(
+                bd,
+                choisies,
+                PASSES_MAX if numero else PASSES_PAR_SESSION,
+                self.ctx.valeurs_secretes,
+            )
             attentes = await attentes_des_sessions(bd, self.projet)
             contenu["sessions"] = [
                 {
@@ -655,7 +660,7 @@ VERDICTS = {
 
 
 async def _passes(
-    bd: AsyncSession, sessions: Sequence[Session], detaillees: int
+    bd: AsyncSession, sessions: Sequence[Session], detaillees: int, secrets: tuple[str, ...]
 ) -> dict[uuid.UUID, tuple[int, list[dict[str, Any]]]]:
     """Par session, le nombre de passes et le détail des dernières (RP-34)."""
     lues: dict[uuid.UUID, list[dict[str, Any]]] = {s.id: [] for s in sessions}
@@ -675,7 +680,9 @@ async def _passes(
         if verdict is not None:
             detail["verdict"] = VERDICTS[verdict.valeur]
             if verdict.defauts:
-                detail["defauts"] = [resume_defaut(d)[:200] for d in verdict.defauts[:5]]
+                detail["defauts"] = [
+                    couper(resume_defaut(d), 200, secrets) for d in verdict.defauts[:5]
+                ]
         lues[passe.session_id].append(detail)
     return {i: (len(p), p[-detaillees:]) for i, p in lues.items()}
 

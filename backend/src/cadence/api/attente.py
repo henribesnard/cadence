@@ -12,7 +12,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import Contexte
@@ -48,6 +49,14 @@ from cadence.pilotage.commandes import arrete
 
 EN_ATTENTE = "projet.en_attente"
 ATTENTE_FINIE = "projet.attente_finie"
+LIMITES_CHANGEES = (
+    "limite.relevee",
+    "humain.limite.relevee",
+    "humain.acces.modifie",
+    "acces.repris",
+)
+"""Après l'un d'eux, le pilotage réévalue : s'il refuse encore, il écrit un nouveau refus."""
+PLAFONDS_DU_PROJET = ("budget_total_eur", "budget_mensuel_eur", "plafond_passe_eur")
 LIMITE_ATTEINTE = "Attend un accès aux modèles : la limite réglée ne laisse pas assez de marge."
 
 
@@ -370,17 +379,49 @@ async def attentes_des_sessions(bd: AsyncSession, projet: Projet) -> dict[str, A
 
 
 async def _retenues_par_une_limite(bd: AsyncSession, projet: Projet) -> dict[str, str]:
-    """Dernier refus du pilotage faute de budget ou de quota, avec sa raison si rien n'avance."""
+    """Dernier refus du pilotage faute de budget ou de quota, avec sa raison si rien n'avance.
+
+    Le pilotage n'écrit rien quand un refus cesse : il ne vaut plus pour une session dont une
+    passe a démarré depuis, ni après un relèvement (recette du lot 3, D4)."""
     dernier = await _dernier(bd, projet, Evenement.type.in_((EN_ATTENTE, ATTENTE_FINIE)))
+    retenues: dict[str, str]
     if dernier is not None and dernier.type == EN_ATTENTE:
-        return {
+        depuis = dernier.cree_le
+        retenues = {
             str(s["numero"]): str(s.get("raison") or LIMITE_ATTEINTE)
             for s in dernier.donnees.get("sessions", [])
         }
-    refus = await _dernier(bd, projet, Evenement.type == "budget.lancements_refuses")
-    if refus is None or (dernier is not None and dernier.cree_le > refus.cree_le):
-        return {}
-    return {str(n): LIMITE_ATTEINTE for n in refus.donnees.get("sessions", [])}
+    else:
+        refus = await _dernier(bd, projet, Evenement.type == "budget.lancements_refuses")
+        if refus is None or (dernier is not None and dernier.cree_le > refus.cree_le):
+            return {}
+        releve = await _dernier(
+            bd,
+            projet,
+            or_(
+                Evenement.type.in_(LIMITES_CHANGEES),
+                and_(
+                    Evenement.type == "humain.reglages.modifies",
+                    Evenement.donnees.has_any(array(PLAFONDS_DU_PROJET)),
+                ),
+            ),
+        )
+        if releve is not None and releve.cree_le > refus.cree_le:
+            return {}
+        depuis = refus.cree_le
+        retenues = {str(n): LIMITE_ATTEINTE for n in refus.donnees.get("sessions", [])}
+    reparties = set(
+        await bd.scalars(
+            select(Session.numero)
+            .join(Passe, Passe.session_id == Session.id)
+            .where(
+                Session.organisation_id == projet.organisation_id,
+                Session.projet_id == projet.id,
+                Passe.debut > depuis,
+            )
+        )
+    )
+    return {n: raison for n, raison in retenues.items() if n not in reparties}
 
 
 async def _retenues_par_un_jalon(

@@ -48,6 +48,7 @@ with workflow.unsafe.imports_passed_through():
         TypePasse,
         Verdict,
     )
+    from cadence.domaine.masquage import couper
     from cadence.pilotage.attente_acces import (
         PATCH_ATTENTE,
         PATCH_QUOTA_EN_COURS,
@@ -607,8 +608,8 @@ class ClotureWorkflow:
     @staticmethod
     def _sans_option(decision: DecisionConsignee) -> str:
         return (
-            f"Votre réponse « {decision.texte[:200]} » ne choisit aucune option : rien n'a été "
-            "fait. Choisissez une option."
+            f"Votre réponse « {couper(decision.texte, 200)} » ne choisit aucune option : rien "
+            "n'a été fait. Choisissez une option."
         )
 
     # --- Itération ----------------------------------------------------------------------------

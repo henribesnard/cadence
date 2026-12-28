@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from cadence.api.contexte import BdDep, ConnecteDep, CtxDep, auditer_seul
@@ -48,6 +48,10 @@ from cadence.pilotage.types import ReponseEscalade
 
 routeur = APIRouter(tags=["escalades"])
 
+MESSAGE_REPONSE_EN_COURS = (
+    "Une autre réponse à cette question est en cours d'enregistrement : celle-ci n'est pas prise "
+    "en compte. L'écran montrera dans un instant celle qui s'applique."
+)
 MESSAGE_DEJA_ENREGISTREE = (
     "Une réponse est déjà enregistrée : elle s'appliquera au retour de l'exécuteur de Cadence "
     "(worker). Celle-ci n'est pas prise en compte."
@@ -132,6 +136,16 @@ def _suite(options: list[Any], corps: ReponseEscaladeEntree) -> str | None:
     if not commentaire or lettre_de([str(o) for o in options], Choix.VALIDER) != corps.choix:
         return None
     return validation_commentee(commentaire)
+
+
+async def _reserver(bd: BdDep, escalade: Escalade) -> None:
+    """Une réponse à la fois. Deux envois simultanés, worker arrêté, seraient tous deux gardés par
+    Temporal, qui appliquerait l'un quand l'écran montre l'autre (recette du lot 3, D6). Le
+    verrou tombe avec la transaction : soit rien n'est parti, soit la base dit ce qui attend."""
+    cle = int.from_bytes(escalade.id.bytes[8:], "big", signed=True)
+    if not await bd.scalar(select(func.pg_try_advisory_xact_lock(cle))):
+        raise HTTPException(status.HTTP_409_CONFLICT, MESSAGE_REPONSE_EN_COURS)
+    await bd.refresh(escalade)
 
 
 async def _garder(
@@ -225,6 +239,7 @@ async def repondre(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choisissez une option ou écrivez une réponse."
         )
+    await _reserver(bd, escalade)
     en_attente = escalade.reponse_en_attente
     if escalade.etat == Etat.OUVERTE.value and en_attente and not en_attente.get("ecartee"):
         raise HTTPException(status.HTTP_409_CONFLICT, MESSAGE_DEJA_ENREGISTREE)

@@ -4,6 +4,8 @@ Chaque route est appelée authentifiée ; le refus sans authentification est cou
 toutes les routes par `tests/unitaires/api/test_routes_protegees.py`.
 """
 
+import asyncio
+import contextlib
 import csv
 import io
 import uuid
@@ -38,7 +40,8 @@ from cadence.persistance.modeles import (
     Verdict,
 )
 from cadence.persistance.repositories import JournalRepository, SessionRepository
-from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat
+from cadence.pilotage.mises_a_jour import SansConfirmation
+from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat, ReponseEscalade
 from integration.api.conftest import Connexion
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
@@ -862,6 +865,35 @@ async def test_file_et_reponse_aux_escalades(
     pilote.refus = "Cette escalade n'attend plus de réponse : déjà répondue."
     refus = await admin.post(f"/escalades/{jeu.escalade}/reponse", json={"choix": "B"})
     assert refus.status_code == 409 and "déjà répondue" in refus.json()["detail"]
+
+
+async def test_deux_reponses_simultanees_une_seule_gardee(
+    admin: httpx.AsyncClient, jeu: Jeu, pilote: FauxPilote, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recette du lot 3, D6 : les deux étaient « enregistrées », l'écran montrait A, B
+    s'appliquait."""
+    chemin = f"/escalades/{jeu.escalade}/reponse"
+    ensemble = asyncio.Barrier(2)
+    envoyees: list[str | None] = []
+
+    async def sans_worker(_: Any, __: Any, reponse: ReponseEscalade) -> Any:
+        envoyees.append(reponse.choix)
+        with contextlib.suppress(TimeoutError, asyncio.BrokenBarrierError):
+            await asyncio.wait_for(ensemble.wait(), 1)  # comme les 10 s d'attente du worker
+        raise SansConfirmation(acceptee=False)
+
+    monkeypatch.setattr(pilote, "repondre_escalade", sans_worker)
+    reponses = await asyncio.gather(
+        *(admin.post(chemin, json={"choix": choix}) for choix in ("A", "B"))
+    )
+    assert sorted(r.status_code for r in reponses) == [409, 503]
+    [refusee] = [r for r in reponses if r.status_code == 409]
+    assert "pas prise en compte" in refusee.json()["detail"]
+    lue = (await admin.get(f"/escalades/{jeu.escalade}")).json()["reponse_en_attente"]
+    # Rien n'est parti vers Temporal pour la réponse refusée : elle ne pourra pas s'appliquer.
+    assert envoyees == [lue["choix"]]
+    transmises = [a[3].choix for a in pilote.appels if a[0] == "reponse_transmise"]
+    assert transmises == envoyees
 
 
 async def test_reponse_gardee_worker_arrete(

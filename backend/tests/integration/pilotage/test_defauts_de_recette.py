@@ -131,6 +131,21 @@ async def test_reserves_enregistrees(fabrique: Fabrique) -> None:
 
 
 @pytest.mark.parametrize("secret", [CONNUE, FORME])
+@pytest.mark.parametrize("avant", [96, 104, 112])
+async def test_secret_a_cheval_sur_la_coupe_du_titre(
+    fabrique: Fabrique, secret: str, avant: int
+) -> None:
+    """Recette du lot 3, D2 : le titre d'un critère manqué était coupé avant d'être masqué."""
+    manque = critere("C1", atteint=False) | {"preuve": f"{'x' * avant} {secret} dans la page"}
+    verdict, passe = await enregistrer(fabrique, rendu("REFUSÉE", [manque], []))
+    ecrit = str(verdict.defauts) + str(passe.compte_rendu)
+    assert secret[:7] not in ecrit
+    titre = verdict.defauts[0]["titre"]
+    assert titre is not None and len(titre) <= 120
+    assert MASQUE in str(verdict.defauts[0]["obtenu"])
+
+
+@pytest.mark.parametrize("secret", [CONNUE, FORME])
 async def test_secret_masque_partout(fabrique: Fabrique, secret: str) -> None:
     verdict, passe = await enregistrer(
         fabrique,

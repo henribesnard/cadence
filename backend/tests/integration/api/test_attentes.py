@@ -1,11 +1,12 @@
 """Pourquoi une session attend, dit partout de la même façon (RP-44, RP-46, RP-48)."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cadence.persistance.modeles import (
@@ -189,3 +190,81 @@ async def test_creneau_puis_limite(
             )
         )
     assert (await attentes(admin, projet))["20"].startswith("Attend un accès aux modèles")
+
+
+async def refuser(fabrique: Fabrique, organisation: uuid.UUID, projet: uuid.UUID) -> None:
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Evenement(
+                organisation_id=organisation,
+                projet_id=projet,
+                type="budget.lancements_refuses",
+                acteur="orchestrateur",
+                donnees={"sessions": ["20"]},
+            )
+        )
+
+
+async def test_limite_oubliee_entre_deux_passes(
+    admin: httpx.AsyncClient, projet: uuid.UUID, organisation: uuid.UUID, fabrique: Fabrique
+) -> None:
+    """Recette du lot 3, D4 : la session repart puis attend sa recette, aucune limite ne la
+    retient plus."""
+    await changer(fabrique, projet, parallelisme_max=3)
+    await refuser(fabrique, organisation, projet)
+    assert "20" in await attentes(admin, projet)
+    async with fabrique() as bd, bd.begin():
+        session = await bd.scalar(
+            select(Session).where(Session.projet_id == projet, Session.numero == "20")
+        )
+        assert session is not None
+        session.etat = "EN_RECETTE"
+        maintenant = datetime.now(UTC)
+        bd.add(
+            Passe(
+                organisation_id=organisation,
+                session_id=session.id,
+                type="DEVELOPPEMENT",
+                numero=1,
+                etat="TERMINEE",
+                debut=maintenant,
+                fin=maintenant,
+            )
+        )
+    assert "20" not in await attentes(admin, projet)
+    await refuser(fabrique, organisation, projet)  # un nouveau refus se dit de nouveau
+    assert "20" in await attentes(admin, projet)
+
+
+@pytest.mark.parametrize(
+    ("type_", "donnees", "effacee"),
+    [
+        ("limite.relevee", {}, True),
+        ("humain.acces.modifie", {}, True),
+        ("acces.repris", {}, True),
+        ("humain.reglages.modifies", {"budget_mensuel_eur": {"avant": "20", "apres": "50"}}, True),
+        ("humain.reglages.modifies", {"parallelisme_max": 4}, False),
+    ],
+)
+async def test_limite_relevee_avant_le_prochain_lancement(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,
+    organisation: uuid.UUID,
+    fabrique: Fabrique,
+    type_: str,
+    donnees: dict[str, Any],
+    effacee: bool,
+) -> None:
+    await changer(fabrique, projet, parallelisme_max=3)
+    await refuser(fabrique, organisation, projet)
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Evenement(
+                organisation_id=organisation,
+                projet_id=projet,
+                type=type_,
+                acteur="porteur",
+                donnees=donnees,
+            )
+        )
+    assert ("20" not in await attentes(admin, projet)) is effacee

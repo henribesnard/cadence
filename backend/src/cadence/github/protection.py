@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from cadence.domaine.masquage import couper
 from cadence.github.faits import EtatProtection, ProtectionDepot
 
 Json = dict[str, Any]
@@ -230,7 +231,7 @@ MESSAGE_GITHUB_MAX = 300
 
 def refus_de_protection(statut: int, message: str) -> ProtectionDepot:
     """Refus définitif de GitHub : la cause, puis l'action du porteur."""
-    cite = " ".join(message.split())[:MESSAGE_GITHUB_MAX]
+    cite = couper(" ".join(message.split()), MESSAGE_GITHUB_MAX)
     if "upgrade" in message.lower():
         cause = (
             "l'offre GitHub du propriétaire ne permet pas les règles de protection sur un dépôt "

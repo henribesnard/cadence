@@ -13,6 +13,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from cadence.domaine.escalades import OPTION_LAISSER_BLOQUEE, OPTIONS_MAX, option_retenue
+from cadence.domaine.masquage import couper
 
 OPTION_AUTORISER = "Autoriser ces fichiers pour cette session"
 """Début de l'option que Cadence exécute lui-même ; toute autre réponse n'élargit rien."""
@@ -157,7 +158,7 @@ def trier_demande(fichiers: Iterable[str], zones: Sequence[str]) -> DemandeElarg
     for brut in dict.fromkeys(fichiers):
         chemin = fichier_nomme(brut)
         if chemin is None or est_protege(chemin) or est_un_dossier(chemin, zones):
-            refuses.append(" ".join(brut.split())[:200])
+            refuses.append(couper(" ".join(brut.split()), 200))
         elif not any(dans_zone(chemin, z) for z in zones):
             autorisables.append(chemin)
     uniques = tuple(dict.fromkeys(autorisables))
