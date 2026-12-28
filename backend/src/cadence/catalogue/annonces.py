@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Protocol
 
+from cadence.catalogue.fournisseurs import PREFIXE_SERVICE, REGISTRE
 from cadence.catalogue.veille import NATURES_MENACE, Nature
 from cadence.domaine.budgets import ESPACE_INSECABLE, nombre_fr
 
@@ -20,8 +21,7 @@ class Annonce(Protocol):
 
 
 NOMS_FOURNISSEURS: Mapping[str, str] = {
-    "mistral": "Mistral",
-    "openrouter": "OpenRouter",
+    **{n: f.nom for n, f in REGISTRE.items()},
     "anthropic": "Anthropic",
 }
 
@@ -33,7 +33,7 @@ def par_importance[A: "Annonce"](annonces: Iterable[A]) -> list[A]:
 
 
 def nom_source(fournisseur: str, type_acces: str) -> str:
-    nom = NOMS_FOURNISSEURS.get(fournisseur, fournisseur)
+    nom = NOMS_FOURNISSEURS.get(fournisseur, fournisseur.removeprefix(PREFIXE_SERVICE))
     return f"{nom} (abonnement)" if type_acces == "abonnement" else nom
 
 

@@ -12,6 +12,7 @@ from functools import lru_cache
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.adaptateurs.interface import IssueEssai
@@ -21,10 +22,17 @@ from cadence.api.schemas import EssaiModeleLu, ModeleProposeLu, PrixLu
 from cadence.catalogue.commande import enregistrer
 from cadence.catalogue.construction import AccesDeclare, construire
 from cadence.catalogue.sources import ModeleDecouvert, Prix
-from cadence.catalogue.veille import ModeleSuivi, Nature, etat_du_json, nom_ecarte, trouver
-from cadence.domaine.budgets import cout_jetons
+from cadence.catalogue.veille import (
+    ModeleSuivi,
+    Nature,
+    comparer,
+    etat_du_json,
+    etat_en_json,
+    nom_ecarte,
+    trouver,
+)
 from cadence.passerelle.client import lire_servis
-from cadence.passerelle.regles import modele_passerelle
+from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
     Agent,
@@ -89,11 +97,6 @@ def _repond(liste: ListeModeles | None, modele: str) -> bool:
     return essai is not None and essai.resultat == IssueEssai.VALIDE.value
 
 
-def tarif_connu(ctx: Contexte, modele: str) -> bool:
-    tarif = grille_tarifaire(ctx.configuration.grille_tarifaire).modeles.get(modele)
-    return tarif is not None and cout_jetons(tarif, 0, 0) is not None
-
-
 def cout_evaluation(ctx: Contexte, modele: str) -> Decimal | None:
     """`None` : inconnu, jamais 0."""
     grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
@@ -112,6 +115,9 @@ async def modeles_proposes(
     abonnement = acces.type_acces == "abonnement"
     exclus = {a.modele for a in agents.values() if a.exclu}
     servis = await lire_servis(ctx.passerelle) if not abonnement else None
+    grille = await grille_de(
+        bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
+    )
     noms = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
     proposes = []
     for nom in sorted(noms, key=lambda n: (n not in declares, n)):
@@ -135,11 +141,11 @@ async def modeles_proposes(
                     nom_ecarte(m, exclus) if nom not in declares and nom not in exclus else None
                 ),
                 servi=(
-                    modele_passerelle(acces.nom, nom) in servis
+                    (nom_servi(acces, nom) or "") in servis
                     if servis is not None and nom in declares
                     else None
                 ),
-                tarif_connu=None if abonnement else tarif_connu(ctx, nom),
+                tarif_connu=None if abonnement else grille.facturable(acces.fournisseur, nom),
                 essai=essai_lu(liste, nom),
                 cout_evaluation_eur=None if abonnement else cout_evaluation(ctx, nom),
             )
@@ -278,37 +284,77 @@ async def changer_modeles(
     modeles = sorted((set(acces.modeles) | set(nouveaux)) - set(retires))
     if not modeles:
         raise _conflit("Un accès garde au moins un modèle. Pour ne plus s'en servir, excluez-le.")
+    acces.modeles = [m for m in modeles if m not in nouveaux]
     if nouveaux:
-        essais = await _jamais_utilises(bd, acces, nouveaux)
-    acces.modeles = modeles
-    if nouveaux:
-        plan = construire(
+        await inscrire_au_catalogue(bd, acces, decouverts, nouveaux)
+
+
+async def noter_liste(
+    bd: AsyncSession,
+    organisation_id: uuid.UUID,
+    fournisseur: str,
+    lus: Collection[ModeleDecouvert],
+    instant: datetime,
+) -> None:
+    """Point de départ de la veille d'un fournisseur nouveau : la liste que sa clé vient de donner.
+    Une liste déjà suivie reste à la veille, qui sait annoncer ce qui y change."""
+    comparaison = comparer(None, lus, instant)
+    await bd.execute(
+        insert(ListeModeles)
+        .values(
+            organisation_id=organisation_id,
+            fournisseur=fournisseur,
+            type_acces="cle_api",
+            etat="LUE",
+            verifiee_le=instant,
+            lue_le=instant,
+            modeles=etat_en_json(comparaison.etat),
+        )
+        .on_conflict_do_nothing(index_elements=["organisation_id", "fournisseur", "type_acces"])
+    )
+
+
+async def inscrire_au_catalogue(
+    bd: AsyncSession,
+    acces: Acces,
+    decouverts: Sequence[ModeleDecouvert],
+    noms: Sequence[str] | None = None,
+) -> None:
+    """Ajoute des modèles, déjà vérifiés, à un accès et au catalogue ; à l'essai s'ils n'ont jamais
+    servi."""
+    nouveaux = sorted(noms if noms is not None else [m.modele for m in decouverts])
+    essais = await _jamais_utilises(bd, acces, nouveaux)
+    acces.modeles = sorted({*acces.modeles, *nouveaux})
+    await enregistrer(
+        bd,
+        acces.organisation_id,
+        construire(
             [AccesDeclare(acces.nom, acces.fournisseur, acces.type_acces, tuple(nouveaux))],
             {acces.fournisseur: decouverts},
+        ),
+    )
+    await bd.execute(
+        update(Agent)
+        .where(
+            Agent.organisation_id == acces.organisation_id,
+            Agent.fournisseur == acces.fournisseur,
+            Agent.type_acces == acces.type_acces,
+            Agent.modele.in_(essais),
         )
-        await enregistrer(bd, org, plan)
-        await bd.execute(
-            update(Agent)
-            .where(
-                Agent.organisation_id == org,
-                Agent.fournisseur == acces.fournisseur,
-                Agent.type_acces == acces.type_acces,
-                Agent.modele.in_(essais),
-            )
-            .values(ajoute_le=datetime.now(UTC))
-            .execution_options(synchronize_session=False)
+        .values(ajoute_le=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+    # L'annonce a servi : ni l'écran ni le récapitulatif ne la répètent.
+    await bd.execute(
+        update(AnnonceModele)
+        .where(
+            AnnonceModele.organisation_id == acces.organisation_id,
+            AnnonceModele.fournisseur == acces.fournisseur,
+            AnnonceModele.type_acces == acces.type_acces,
+            AnnonceModele.modele.in_(nouveaux),
+            AnnonceModele.nature == Nature.NOUVEAU.value,
+            AnnonceModele.masquee_le.is_(None),
         )
-        # L'annonce a servi : ni l'écran ni le récapitulatif ne la répètent.
-        await bd.execute(
-            update(AnnonceModele)
-            .where(
-                AnnonceModele.organisation_id == org,
-                AnnonceModele.fournisseur == acces.fournisseur,
-                AnnonceModele.type_acces == acces.type_acces,
-                AnnonceModele.modele.in_(nouveaux),
-                AnnonceModele.nature == Nature.NOUVEAU.value,
-                AnnonceModele.masquee_le.is_(None),
-            )
-            .values(masquee_le=datetime.now(UTC))
-            .execution_options(synchronize_session=False)
-        )
+        .values(masquee_le=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )

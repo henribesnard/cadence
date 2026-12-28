@@ -15,7 +15,13 @@ from typing import Any
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse, ResultatEssai, ResultatPasse
 from cadence.controles.modele import BilanControles
 from cadence.domaine.alertes import Alerte, RegistreAlertes
-from cadence.domaine.budgets import Acces, Enveloppe, Estimation, TexteEscaladeBudget
+from cadence.domaine.budgets import (
+    Acces,
+    Enveloppe,
+    Estimation,
+    TarifModele,
+    TexteEscaladeBudget,
+)
 from cadence.domaine.changement_specification import Differentiel
 from cadence.domaine.cloture import DefautConstate, EtatCloture, PointGuide, SessionLivree
 from cadence.domaine.escalades import ECHEANCE_PAR_DEFAUT, HEURE_RECAPITULATIF_DEFAUT, EtatEscalade
@@ -415,9 +421,11 @@ class ClePasse:
     modele: str
     """Modèle de Cadence (clé de la grille tarifaire)."""
     modele_passerelle: str
-    """Nom du modèle dans la passerelle (`<accès>/<modèle>`), le seul que la clé ouvre."""
+    """Nom du modèle dans la passerelle, le seul que la clé ouvre."""
     budget_eur: Decimal | None
     ouverte_le: datetime
+    tarif: TarifModele | None = None
+    """Tarif confirmé par le porteur, retenu à l'ouverture ; `None` : celui de la grille."""
 
 
 @dataclass(frozen=True)
@@ -1534,6 +1542,21 @@ class ClotureEssai:
 
 
 # --- Veille des modèles des fournisseurs (session 32) ---------------------------------------
+
+
+@dataclass(frozen=True)
+class ProjetServi:
+    """Projet dont un accès vient d'être servi par la passerelle (session 34)."""
+
+    projet_id: uuid.UUID
+    reglages: ReglagesModifies
+
+
+@dataclass(frozen=True)
+class BilanSynchro:
+    servis: tuple[ProjetServi, ...] = ()
+    a_reprendre: bool = False
+    """La passerelle n'a pas répondu : réessayer sous peu."""
 
 
 @dataclass(frozen=True)

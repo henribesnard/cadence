@@ -92,7 +92,7 @@ def test_route_supplementaire_avec_adresse() -> None:
 
 
 def test_fournisseurs_connus() -> None:
-    assert set(ROUTES) == {"mistral", "openrouter"}
+    assert set(ROUTES) == {"mistral", "openrouter", "openai", "deepseek", "moonshot"}
 
 
 def test_fournisseur_inconnu_refuse() -> None:

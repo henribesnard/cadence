@@ -15,7 +15,7 @@ dite par `ChoixModele.attente` (`attente_acces`).
 """
 
 import uuid
-from collections.abc import Collection, Container, Sequence
+from collections.abc import Container, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -33,7 +33,6 @@ from cadence.domaine.budgets import (
     GrilleTarifaire,
     TypeAcces,
     blocage,
-    cout_jetons,
     enveloppes,
     enveloppes_bloquantes,
     premier_libere,
@@ -53,7 +52,7 @@ from cadence.domaine.selection import (
     texte_aucun_candidat,
 )
 from cadence.passerelle.client import Passerelle, lire_servis
-from cadence.passerelle.regles import modele_passerelle
+from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import Acces, Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.commandes import empreinte_reglages, projet_archive, projet_arrete
@@ -85,8 +84,8 @@ def niveaux_du_json(valeurs: dict[str, Any]) -> dict[Role, int]:
     return niveaux
 
 
-def entree_catalogue(agent: Agent, tarifes: Collection[str] | None = None) -> ModeleCatalogue:
-    """`tarifes` : modèles que la passerelle sait facturer, ou `None` sans passerelle."""
+def entree_catalogue(agent: Agent, grille: GrilleTarifaire | None = None) -> ModeleCatalogue:
+    """`grille` : tarifs que la passerelle applique, ou `None` sans passerelle."""
     return ModeleCatalogue(
         nom=agent.modele,
         adaptateur=agent.adaptateur,
@@ -102,7 +101,9 @@ def entree_catalogue(agent: Agent, tarifes: Collection[str] | None = None) -> Mo
         exclu=agent.exclu,
         retire_le=agent.retire_le.date() if agent.retire_le is not None else None,
         sans_tarif=(
-            tarifes is not None and agent.type_acces == "cle_api" and agent.modele not in tarifes
+            grille is not None
+            and agent.type_acces == "cle_api"
+            and not grille.facturable(agent.fournisseur, agent.modele)
         ),
         evalue=bool(evaluation_du_json(agent.niveau_par_role)),
         type_acces=TypeAcces(agent.type_acces),
@@ -186,11 +187,7 @@ class ActivitesSelection:
     ) -> None:
         self.fabrique = fabrique
         self.grille = grille
-        self.tarifes: Collection[str] | None = (
-            frozenset(m for m, t in grille.modeles.items() if cout_jetons(t, 0, 0) is not None)
-            if passerelle
-            else None
-        )
+        self.passerelle = passerelle
         self.client = client
         self._derniers_servis: Container[str] | None = None
         self.budget = budget
@@ -215,15 +212,18 @@ class ActivitesSelection:
         """Modèles des clés d'API du projet que la passerelle dit ne pas servir."""
         if servis is None:
             return frozenset()
-        acces = await bd.execute(
-            select(Acces.nom, Acces.modeles).where(
+        acces = await bd.scalars(
+            select(Acces).where(
                 Acces.organisation_id == demande.organisation_id,
                 Acces.projet_id == demande.projet_id,
                 Acces.type_acces == "cle_api",
             )
         )
         return frozenset(
-            m for nom, modeles in acces for m in modeles if modele_passerelle(nom, m) not in servis
+            m
+            for a in acces
+            for m in a.modeles
+            if (nom := nom_servi(a, m)) is None or nom not in servis
         )
 
     async def _catalogue_et_session(
@@ -265,10 +265,11 @@ class ActivitesSelection:
                 .where(Agent.organisation_id == org, Agent.adaptateur != ADAPTATEUR_SIMULE)
                 .order_by(Agent.modele)
             )
+            grille = await grille_de(bd, org, self.grille) if self.passerelle else None
             attendus = await self._en_attente_de_la_passerelle(bd, demande, servis)
             catalogue = tuple(
                 replace(
-                    entree_catalogue(a, self.tarifes),
+                    entree_catalogue(a, grille),
                     hors_passerelle=a.type_acces == "cle_api" and a.modele in attendus,
                     a_l_essai=a_l_essai(a),
                     apres_accord_projet=(

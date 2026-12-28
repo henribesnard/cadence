@@ -58,7 +58,7 @@ from cadence.domaine.budgets import Perimetre, cout_jetons
 from cadence.notifications.masquage import masquer
 from cadence.passerelle.client import ErreurPasserelle, PasserelleIndisponible
 from cadence.passerelle.inference import AppelOutil, Texte, Usage
-from cadence.passerelle.regles import empreinte, modele_passerelle
+from cadence.passerelle.regles import empreinte
 from cadence.persistance.modeles import (
     Agent,
     Cout,
@@ -229,7 +229,7 @@ class Dialogue:
         await self.ctx.passerelle.creer_cle(
             cle,
             f"{PREFIXE_ALIAS}{self.echange.id}",
-            modele_passerelle(self.retenu.nom, self.retenu.modele),
+            self.retenu.modele_passerelle,
             self.retenu.cout_max,
             f"{int(2 * DUREE_MAX_REPONSE.total_seconds())}s",
             {
@@ -276,7 +276,7 @@ class Dialogue:
         self.compte.ouvert = True
         async for fragment in self.ctx.inference.repondre(
             cle,
-            modele_passerelle(self.retenu.nom, self.retenu.modele),
+            self.retenu.modele_passerelle,
             messages,
             outils,
             JETONS_REPONSE_MAX,

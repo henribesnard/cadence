@@ -115,7 +115,9 @@ services:
         q(e["BASE_MOT_DE_PASSE"], safe="")))')"; export DATABASE_URL;
         exec /app/docker-entrypoint.sh "$$@"
       - passerelle-llm
-    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    # `cadence.yaml` inclut la configuration générée (`config.yaml`) et pose la garde de sortie des
+    # services joints par leur adresse (session 34, ADR 0030).
+    command: ["--config", "/app/cadence.yaml", "--port", "4000"]
     environment:
       LITELLM_MASTER_KEY: ${CADENCE_PASSERELLE_CLE_MAITRE:-}
       # DATABASE_URL est construite au démarrage (entrypoint), utilisateur et mot de passe
@@ -124,11 +126,17 @@ services:
       BASE_MOT_DE_PASSE: ${CADENCE_DEV_POSTGRES_PASSWORD:-cadence}
       # Aucun appel à la table de prix distante : les tarifs viennent de la grille de Cadence.
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      # Accès ajoutés depuis l'interface : LiteLLM les garde dans sa base, clés chiffrées par
+      # CADENCE_PASSERELLE_CLE_MAITRE, et les relit au démarrage (session 34).
+      STORE_MODEL_IN_DB: "True"
     env_file:
       - path: ${CADENCE_PASSERELLE_FICHIER_CLES:-/dev/null}
         required: false
     volumes:
       - ${CADENCE_PASSERELLE_CONFIG:-./passerelle/litellm.yaml}:/app/config.yaml:ro
+      - ./passerelle/cadence.yaml:/app/cadence.yaml:ro
+      - ./passerelle/garde_sortie.py:/app/garde_sortie.py:ro
+      - ../backend/src/cadence/passerelle/sortie_sure.py:/app/sortie_sure.py:ro
     ports:
       - "127.0.0.1:${CADENCE_DEV_PASSERELLE_PORT:-4000}:4000"
     healthcheck:

@@ -26,6 +26,8 @@ from aides.api import (
 )
 from cadence.adaptateurs.verification_acces import ResultatVerification, Verification
 from cadence.api.application import creer_application
+from cadence.catalogue.fournisseurs import FournisseurCle
+from cadence.catalogue.sources import ModeleDecouvert
 from cadence.config import Configuration
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import (
@@ -48,9 +50,17 @@ class FauxVerificateur:
     resultat: ResultatVerification = ResultatVerification.VALIDE
     vus: list[tuple[str, str, str]] = field(default_factory=list)
 
-    async def verifier(self, fournisseur: str, type_acces: str, valeur: str) -> Verification:
-        self.vus.append((fournisseur, type_acces, valeur))
+    async def verifier(
+        self, fournisseur: str | FournisseurCle, type_acces: str, valeur: str
+    ) -> Verification:
+        nom = fournisseur if isinstance(fournisseur, str) else fournisseur.identifiant
+        self.vus.append((nom, type_acces, valeur))
         return Verification(self.resultat, "Réponse simulée.")
+
+    async def modeles(
+        self, fournisseur: FournisseurCle, valeur: str
+    ) -> tuple[ModeleDecouvert, ...]:
+        return ()
 
 
 @dataclass

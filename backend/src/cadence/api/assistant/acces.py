@@ -33,8 +33,9 @@ from cadence.domaine.budgets import (
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.notifications.masquage import masquer
 from cadence.passerelle.client import lire_servis
-from cadence.passerelle.regles import PRECISION_COUT, modele_passerelle
+from cadence.passerelle.regles import PRECISION_COUT
 from cadence.persistance.assistant import espace_assistant
+from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
     Agent,
@@ -56,6 +57,7 @@ class AccesRetenu:
     nom: str
     fournisseur: str
     modele: str
+    modele_passerelle: str
     tarif: TarifModele
     cout_max: Decimal
     """Ce qu'une question peut coûter au plus : retenu sur le plafond avant tout appel."""
@@ -117,23 +119,28 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
             )
         )
     ).tuples()
-    grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
+    grille = await grille_de(
+        bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
+    )
     servis = await lire_servis(ctx.passerelle)
     en_attente = False
     candidats: list[AccesRetenu] = []
     for acces, modele in lignes:
-        tarif = grille.modeles.get(modele)
+        nom = nom_servi(acces, modele)
+        if nom is None:  # clé retirée
+            continue
+        tarif = grille.tarif(acces.fournisseur, modele)
         cout = (
             cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
             if tarif is not None
             else None
         )
-        if servis is not None and modele_passerelle(acces.nom, modele) not in servis:
+        if servis is not None and nom not in servis:
             en_attente = True
             continue
         if tarif is not None and cout is not None:
             candidats.append(
-                AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, tarif, cout)
+                AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, nom, tarif, cout)
             )
     if not candidats:
         if en_attente:

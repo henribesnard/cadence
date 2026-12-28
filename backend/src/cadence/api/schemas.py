@@ -11,7 +11,15 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, SecretStr
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NaiveDatetime,
+    SecretStr,
+    model_validator,
+)
 
 from cadence.domaine.assistant import QuestionFrequente
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
@@ -326,6 +334,21 @@ class ReglagesEnregistres(Reglages, DemandeEnregistree):
 ResultatVerification = Literal["VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE"]
 
 
+EtatService = Literal["SERVEUR", "EN_COURS", "PRET", "ERREUR", "RETIRE", "INCONNU"]
+
+
+class ServiceLu(BaseModel):
+    """Où en est une clé d'API dans la passerelle (session 34)."""
+
+    etat: EtatService = Field(
+        description="`SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; "
+        "`PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : "
+        "fournisseur que Cadence ne connaît pas."
+    )
+    message: str | None = None
+    adresse: str | None = Field(default=None, description="Service ajouté par son adresse.")
+
+
 class AccesLu(Lecture):
     """Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
     et le résultat de son dernier test."""
@@ -344,6 +367,8 @@ class AccesLu(Lecture):
     verification: ResultatVerification | None = None
     verification_detail: str | None = None
     verifie_le: datetime | None = None
+    fournisseur_nom: str = ""
+    service: ServiceLu | None = Field(default=None, description="`null` : abonnement.")
 
 
 class AccesEnregistre(AccesLu, DemandeEnregistree):
@@ -423,6 +448,158 @@ class AccesCreation(BaseModel):
     quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
     origine_cle: OrigineCle = None
     valeur: ValeurSecrete
+
+
+# --- Clés d'API ajoutées depuis l'interface (session 34) -------------------------------------
+
+
+class FournisseurLu(BaseModel):
+    """Un fournisseur du registre. Ce que sa documentation ne dit pas vaut `null` (« inconnu »)."""
+
+    identifiant: str
+    nom: str
+    adresse: str | None = Field(description="Service ajouté par son adresse ; `null` : registre.")
+    page_cles: str | None
+    page_tarifs: str | None
+    conditions: str | None
+    confidentialite: str | None
+    lieu: str | None = Field(description="Où les données sont traitées.")
+    entrainement: str | None
+    note_tarifs: str | None
+    releve_le: date | None = Field(description="Date de lecture de ces informations.")
+    abonnement_aussi: bool = Field(
+        description="Ce fournisseur vend aussi un abonnement : l'origine de la clé est demandée."
+    )
+
+
+class ServiceSaisi(BaseModel):
+    """Service compatible OpenAI, joint par son adresse publique en HTTPS."""
+
+    nom: Annotated[str, Field(min_length=2, max_length=40, pattern=r"^[^\x00-\x1f<>]+$")]
+    adresse: Annotated[str, Field(min_length=8, max_length=500)]
+
+
+class ChoixFournisseur(BaseModel):
+    """Un fournisseur du registre, ou un service par son adresse : l'un ou l'autre."""
+
+    fournisseur: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")] | None = None
+    service: ServiceSaisi | None = None
+
+    @model_validator(mode="after")
+    def _un_seul(self) -> "ChoixFournisseur":
+        if (self.fournisseur is None) == (self.service is None):
+            raise ValueError("indiquez un fournisseur ou l'adresse d'un service")
+        return self
+
+
+PrixSaisi = Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=6)]
+
+
+class PrixParMillion(BaseModel):
+    """Prix par million de jetons, dans la devise du fournisseur."""
+
+    entree: PrixSaisi
+    sortie: PrixSaisi
+    seuil_long: Annotated[int, Field(gt=0, le=100_000_000)] | None = Field(
+        default=None, description="Au-delà de ce nombre de jetons lus, le tarif long s'applique."
+    )
+    entree_long: PrixSaisi | None = None
+    sortie_long: PrixSaisi | None = None
+
+    @model_validator(mode="after")
+    def _long_complet(self) -> "PrixParMillion":
+        if len({v is None for v in (self.seuil_long, self.entree_long, self.sortie_long)}) != 1:
+            raise ValueError("un tarif long a un seuil et deux prix")
+        return self
+
+
+class TarifSaisi(PrixParMillion):
+    modele: "NomModele"
+    devise: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    taux: Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=6)] = Field(
+        default=Decimal(1), description="Unités de la devise pour 1 euro."
+    )
+    taux_le: date | None = None
+
+    @model_validator(mode="after")
+    def _taux_date(self) -> "TarifSaisi":
+        if self.devise == "EUR" and (self.taux != 1 or self.taux_le is not None):
+            raise ValueError("un prix en euros n'a pas de taux")
+        if self.devise != "EUR" and self.taux_le is None:
+            raise ValueError("indiquez la date du taux de change")
+        return self
+
+
+class TauxLu(BaseModel):
+    devise: str
+    valeur: Decimal
+    le: date
+
+
+class TarifLu(PrixParMillion):
+    devise: str
+    entree_eur: Decimal | None
+    sortie_eur: Decimal | None
+    origine: Literal["CONFIRME", "FICHIER", "PUBLIE"] = Field(
+        description="`CONFIRME` par le porteur, `FICHIER` du serveur, ou `PUBLIE` par le "
+        "fournisseur et pas encore confirmé."
+    )
+    taux: Decimal | None = None
+    taux_le: date | None = None
+    confirme_le: datetime | None = None
+
+
+class ModeleDeLaCle(BaseModel):
+    modele: str
+    nom: str | None
+    contexte_max: int | None
+    proposable: bool = Field(
+        description="Modèle de conversation connu ; `false` : la liste ne dit pas à quoi il sert."
+    )
+    outils_inconnus: bool = Field(
+        description="Le fournisseur ne dit pas si ce modèle appelle des outils."
+    )
+    refus: str | None = Field(description="Pourquoi il ne peut pas être ajouté.")
+    tarif: TarifLu | None = Field(description="`null` : prix inconnu, à saisir.")
+
+
+class PreparationAcces(ChoixFournisseur):
+    valeur: "ValeurSecrete"
+
+
+class PreparationLue(BaseModel):
+    """Ce qu'il faut savoir avant d'ajouter une clé ; rien n'est enregistré."""
+
+    resultat: ResultatVerification
+    message: str
+    fournisseur: FournisseurLu
+    modeles: list[ModeleDeLaCle]
+    taux: list[TauxLu] = Field(description="Taux de la BCE ; vide : à saisir.")
+
+
+class AccesCleCreation(ChoixFournisseur):
+    nom: NomAcces
+    modeles: Annotated[list["NomModele"], Field(min_length=1, max_length=50)]
+    tarifs: Annotated[list[TarifSaisi], Field(max_length=50)] = []
+    plafond_mensuel_eur: Montant | None = None
+    origine_cle: OrigineCle = None
+    valeur: ValeurSecrete
+
+
+class TarifsSaisis(BaseModel):
+    tarifs: Annotated[list[TarifSaisi], Field(min_length=1, max_length=50)]
+
+
+class TarifDuModele(BaseModel):
+    modele: str
+    actuel: TarifLu | None = Field(description="`null` : aucun, ce modèle ne sert pas.")
+    propose: TarifLu | None = Field(description="Prix publié ; `null` : inconnu de Cadence.")
+
+
+class TarifsDeLAcces(BaseModel):
+    fournisseur: FournisseurLu
+    modeles: list[TarifDuModele]
+    taux: list[TauxLu]
 
 
 class CleSaisie(BaseModel):

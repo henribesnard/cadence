@@ -1248,6 +1248,19 @@ def estimer_cout(
 
 # --- Grille tarifaire (§ 3.9) ---------------------------------------------------------
 
+PREFIXE_SERVICE = "service-"
+"""Début de l'identifiant d'un service ajouté par son adresse (session 34) : il ne se confond pas
+avec un fournisseur du registre."""
+
+
+@dataclass(frozen=True)
+class TarifLong:
+    """Tarif de tout appel qui lit plus de `seuil` jetons (session 34)."""
+
+    seuil: int
+    entree_eur_par_million: Decimal
+    sortie_eur_par_million: Decimal
+
 
 @dataclass(frozen=True)
 class TarifModele:
@@ -1255,16 +1268,33 @@ class TarifModele:
     entree_eur_par_million: Decimal | None = None
     sortie_eur_par_million: Decimal | None = None
     cout_defaut_passe_eur: Decimal | None = None
+    long: TarifLong | None = None
 
 
 @dataclass(frozen=True)
 class GrilleTarifaire:
-    """Grille datée, tenue à la main dans un fichier de configuration (jamais devinée)."""
+    """Grille datée, tenue à la main dans un fichier de configuration (jamais devinée), et
+    tarifs confirmés par le porteur dans l'interface (session 34)."""
 
     date: date
     cout_defaut_passe_eur: Decimal
     """Estimation d'une passe d'un modèle sans historique ni valeur propre."""
     modeles: Mapping[str, TarifModele] = field(default_factory=dict)
+    confirmes: Mapping[tuple[str, str], TarifModele] = field(default_factory=dict)
+    """Tarifs confirmés par le porteur, par (fournisseur, modèle) : deux services peuvent donner
+    des prix différents au même nom. Ils passent avant ceux du fichier."""
+
+    def tarif(self, fournisseur: str, modele: str) -> TarifModele | None:
+        """Tarif d'un modèle chez un fournisseur. Celui du fichier ne connaît que le nom du
+        modèle : il ne vaut pas pour un service ajouté par son adresse, qui fixe ses prix."""
+        confirme = self.confirmes.get((fournisseur, modele))
+        if confirme is not None or fournisseur.startswith(PREFIXE_SERVICE):
+            return confirme
+        return self.modeles.get(modele)
+
+    def facturable(self, fournisseur: str, modele: str) -> bool:
+        tarif = self.tarif(fournisseur, modele)
+        return tarif is not None and cout_jetons(tarif, 0, 0) is not None
 
     def defaut_du_modele(self, modele: str | None) -> Decimal | None:
         tarif = self.modeles.get(modele) if modele is not None else None
@@ -1272,14 +1302,13 @@ class GrilleTarifaire:
 
 
 def cout_jetons(tarif: TarifModele, jetons_entree: int, jetons_sortie: int) -> Decimal | None:
-    """Coût d'appels mesurés en jetons, ou `None` si la grille n'a pas les tarifs du modèle."""
+    """Coût d'un appel mesuré en jetons, ou `None` si la grille n'a pas les tarifs du modèle."""
     if tarif.entree_eur_par_million is None or tarif.sortie_eur_par_million is None:
         return None
-    million = Decimal(1_000_000)
-    return (
-        Decimal(jetons_entree) * tarif.entree_eur_par_million
-        + Decimal(jetons_sortie) * tarif.sortie_eur_par_million
-    ) / million
+    entree, sortie = tarif.entree_eur_par_million, tarif.sortie_eur_par_million
+    if tarif.long is not None and jetons_entree > tarif.long.seuil:
+        entree, sortie = tarif.long.entree_eur_par_million, tarif.long.sortie_eur_par_million
+    return (Decimal(jetons_entree) * entree + Decimal(jetons_sortie) * sortie) / Decimal(1_000_000)
 
 
 # --- Escalade Budget (§ 2.6, 4.4) -----------------------------------------------------

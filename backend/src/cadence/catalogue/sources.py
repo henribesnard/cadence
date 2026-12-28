@@ -30,6 +30,7 @@ Ajouts de la session 32, vérifiés à la source le 2026-12-27 (ADR 0028) :
   `~…-latest` ou `alias_target` renvoie à un autre modèle, un suffixe `:…` est une variante.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -38,11 +39,10 @@ from typing import Any
 
 URL_MISTRAL = "https://api.mistral.ai/v1/models"
 URL_OPENROUTER = "https://openrouter.ai/api/v1/models"
-URLS: Mapping[str, str] = {"mistral": URL_MISTRAL, "openrouter": URL_OPENROUTER}
 
 
-SANS_CLE = frozenset({"openrouter"})
-"""Fournisseurs dont la liste se lit aussi sans clé."""
+NOM_MODELE = re.compile(r"[A-Za-z0-9~][A-Za-z0-9._:/@+\[\]~-]{0,199}")
+"""Noms de modèles acceptés dans un accès (`api.schemas.NomModele`)."""
 
 
 class ListeInvalide(ValueError):
@@ -74,6 +74,7 @@ class ModeleDecouvert:
     modele: str
     contexte_max: int | None
     appel_outils: bool
+    """Faux : le fournisseur dit que non. Voir `outils_inconnus`."""
     deprecie: bool = False
     nom: str | None = None
     """Nom affiché par le fournisseur, s'il en donne un."""
@@ -89,6 +90,8 @@ class ModeleDecouvert:
     proposable: bool = True
     """Un nouveau modèle de ce genre mérite une annonce : il appelle des outils et n'est ni un
     alias, ni un routeur, ni une variante."""
+    outils_inconnus: bool = False
+    """Le fournisseur ne dit pas si ce modèle appelle des outils : le porteur en est averti."""
 
 
 def _elements(reponse: Any) -> Sequence[Any]:
@@ -221,11 +224,34 @@ def lire_openrouter(reponse: Any) -> tuple[ModeleDecouvert, ...]:
     return tuple(sorted(modeles, key=lambda m: m.modele))
 
 
-LECTEURS = {"mistral": lire_mistral, "openrouter": lire_openrouter}
+def lire_compatible(
+    fournisseur: str, reponse: Any, *, proposable: bool = False
+) -> tuple[ModeleDecouvert, ...]:
+    """Modèles d'un service compatible OpenAI : `{"data": [{"id": …}]}` (session 34).
 
-
-def lire(fournisseur: str, reponse: Any) -> tuple[ModeleDecouvert, ...]:
-    lecteur = LECTEURS.get(fournisseur)
-    if lecteur is None:
-        raise ListeInvalide(f"fournisseur sans liste de modèles connue : {fournisseur}")
-    return lecteur(reponse)
+    Seul `id` est garanti. La fenêtre de contexte se lit sous le nom que donnent DeepSeek
+    (`context_window`) et Moonshot (`context_length`) ; `shutdown_date` est la date de retrait
+    publiée par OpenAI. Rien ne dit si un modèle converse ou appelle des outils : `proposable`
+    vaut pour un service dont la liste ne contient que des modèles de conversation."""
+    if isinstance(reponse, dict) and reponse.get("has_more"):
+        raise ListeInvalide(f"liste de {fournisseur} tronquée")
+    modeles: dict[str, ModeleDecouvert] = {}
+    for element in _elements(reponse):
+        if not isinstance(element, dict) or not (nom := _texte(element.get("id"))):
+            raise ListeInvalide(f"modèle de {fournisseur} sans identifiant")
+        if not NOM_MODELE.fullmatch(nom):
+            continue  # il ne pourrait pas être déclaré dans un accès
+        retrait = _date(element.get("shutdown_date"))
+        modeles[nom] = ModeleDecouvert(
+            fournisseur=fournisseur,
+            modele=nom,
+            contexte_max=_entier(element.get("context_window"))
+            or _entier(element.get("context_length")),
+            appel_outils=True,
+            outils_inconnus=True,
+            deprecie=retrait is not None,
+            nom=_texte(element.get("name")),
+            retrait_le=retrait,
+            proposable=proposable,
+        )
+    return tuple(modeles[n] for n in sorted(modeles))

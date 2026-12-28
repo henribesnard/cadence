@@ -19,13 +19,13 @@ from cadence.catalogue.evaluation import (
     evaluer_modele,
     resultats_reels,
 )
+from cadence.catalogue.fournisseurs import lire
 from cadence.catalogue.sources import (
     URL_MISTRAL,
     URL_OPENROUTER,
     ListeInvalide,
     ModeleDecouvert,
     Prix,
-    lire,
     lire_mistral,
     lire_openrouter,
 )

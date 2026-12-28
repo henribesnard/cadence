@@ -34,8 +34,8 @@ from cadence.passerelle.regles import (
     duree_cle,
     empreinte,
     mesure_complete,
-    modele_passerelle,
 )
+from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import Acces
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.types import (
@@ -122,12 +122,15 @@ class ActivitesPasserelle:
                     Acces.modeles.any_() == demande.modele,
                 )
             )
+            grille = await grille_de(bd, demande.organisation_id, self.grille)
         if acces is None:
             return None
         cle = cle_de_passe(self.sel, demande.passe_id)
         trace = empreinte(cle)
         alias = alias_cle(demande.passe_id)
-        modele = modele_passerelle(acces.nom, demande.modele)
+        modele = nom_servi(acces, demande.modele)
+        if modele is None:
+            raise ClePasseRefusee(f"la clé de l'accès « {acces.nom} » a été retirée")
         try:
             etat = await self.passerelle.etat_cle(trace)
             if etat is None:
@@ -136,7 +139,7 @@ class ActivitesPasserelle:
                     # que chaque appel de l'agent soit refusé.
                     raise ClePasseRefusee(
                         f"la passerelle des clés d'API ne sert pas encore « {demande.modele} » "
-                        f"pour l'accès « {acces.nom} » : mettez-la à jour sur le serveur"
+                        f"pour l'accès « {acces.nom} » : voyez son état dans les Réglages"
                     )
                 await self.passerelle.creer_cle(
                     cle,
@@ -165,6 +168,7 @@ class ActivitesPasserelle:
             modele_passerelle=modele,
             budget_eur=demande.budget_eur,
             ouverte_le=demande.instant,
+            tarif=grille.confirmes.get((acces.fournisseur, demande.modele)),
         )
         async with self.fabrique() as bd, bd.begin():
             await self._journaliser(
@@ -254,7 +258,7 @@ class ActivitesPasserelle:
                 f"journal des dépenses de {cle.alias} incomplet : écriture par lots en cours"
             )
         try:
-            mesure = cout_mesure(appels, cle.modele, self.grille)
+            mesure = cout_mesure(appels, cle.modele, self.grille, cle.tarif)
             await client.supprimer_cle(cle.alias)
         except (ConfigurationPasserelleInvalide, ErreurPasserelle) as erreur:
             raise ClePasseRefusee(str(erreur)) from None

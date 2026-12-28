@@ -21,7 +21,13 @@ from cadence.adaptateurs.interface import (
 )
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.domaine.budgets import GrilleTarifaire, cout_jetons
-from cadence.passerelle.client import ErreurPasserelle, EtatCle, PasserelleIndisponible
+from cadence.passerelle.client import (
+    ErreurPasserelle,
+    EtatCle,
+    ModelePose,
+    ModeleRegle,
+    PasserelleIndisponible,
+)
 from cadence.passerelle.regles import Appel, cle_de_passe, empreinte
 
 SEL_ESSAI = "sel-des-cles-de-passe-pour-les-essais"
@@ -70,6 +76,12 @@ class FaussePasserelle:
     servis: Container[str] = field(default_factory=_Tous)
     """Modèles que sa configuration sert ; tous par défaut."""
     injoignable: bool = False
+    poses: dict[str, ModeleRegle] = field(default_factory=dict)
+    """Modèles réglés par Cadence (session 34), par identifiant."""
+    operations: list[tuple[str, str]] = field(default_factory=list)
+    refuses: set[str] = field(default_factory=set)
+    """Modèles (`<préfixe>/<modèle>`) que la passerelle refuse d'ajouter."""
+    garde: bool = True
     journal_en_retard: int = 0
     """Nombre de lectures du journal qui omettent encore le dernier appel (écriture par lots)."""
 
@@ -128,9 +140,34 @@ class FaussePasserelle:
         return list(cle.appels)
 
     async def modeles_servis(self) -> Container[str]:
+        self._joindre()
+        if self.poses and not isinstance(self.servis, _Tous):
+            return {*self.servis, *(m.nom for m in self.poses.values())}  # type: ignore[misc]
+        return self.servis
+
+    def _joindre(self) -> None:
         if self.injoignable:
             raise PasserelleIndisponible("passerelle LLM injoignable (essai)")
-        return self.servis
+
+    async def modeles_poses(self) -> list[ModelePose]:
+        self._joindre()
+        return [ModelePose(m.id, m.nom, m.acces_id) for m in self.poses.values()]
+
+    async def poser_modele(self, modele: ModeleRegle) -> None:
+        self._joindre()
+        if modele.parametres["model"] in self.refuses:
+            raise ErreurPasserelle("ajout du modèle refusé (400)")
+        self.poses[modele.id] = modele
+        self.operations.append(("poser", modele.id))
+
+    async def oter_modele(self, identifiant: str) -> None:
+        self._joindre()
+        self.poses.pop(identifiant, None)
+        self.operations.append(("oter", identifiant))
+
+    async def garde_active(self) -> bool:
+        self._joindre()
+        return self.garde
 
     def appeler(self, valeur: str, jetons_entree: int, jetons_sortie: int) -> None:
         """Un appel de modèle fait par l'agent avec la clé `valeur`."""

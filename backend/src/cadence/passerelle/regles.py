@@ -22,10 +22,14 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from cadence.domaine.budgets import GrilleTarifaire, cout_jetons
+from cadence.catalogue.fournisseurs import REGISTRE
+from cadence.domaine.budgets import GrilleTarifaire, TarifModele, cout_jetons
 
 PREFIXE_ALIAS = "cadence-passe-"
 """Alias LiteLLM d'une clé virtuelle de passe : `cadence-passe-<passe_id>`."""
+
+PREFIXE_GERE = "cadence/"
+"""Début du nom public de tout modèle réglé par Cadence dans la passerelle."""
 
 PREFIXE_VARIABLE = "CADENCE_PASSERELLE_CLE_"
 """Variable d'environnement de la passerelle qui porte la clé d'API d'un accès."""
@@ -53,13 +57,11 @@ class RouteFournisseur:
 
 
 ROUTES: Mapping[str, RouteFournisseur] = {
-    "mistral": RouteFournisseur("mistral"),
-    "openrouter": RouteFournisseur("openrouter"),
+    n: RouteFournisseur(f.prefixe, f.api_base) for n, f in REGISTRE.items()
 }
-"""Fournisseurs joints par clé d'API (`spec` § 3.1) : Mistral en direct, OpenRouter sinon.
+"""Fournisseurs joints par clé d'API : ceux du registre (`catalogue.fournisseurs`).
 
-Préfixes LiteLLM lus dans `litellm.types.utils.LlmProviders` (1.112.3). Toute autre route
-(faux fournisseur des tests) se passe explicitement à `generer_configuration`.
+Toute autre route (faux fournisseur des tests) se passe explicitement à `generer_configuration`.
 """
 
 
@@ -94,6 +96,42 @@ def modele_passerelle(acces: str, modele: str) -> str:
     différentes) restent deux entrées distinctes, jamais réparties l'une sur l'autre.
     """
     return f"{acces}/{modele}"
+
+
+def nom_gere(acces_id: uuid.UUID, modele: str) -> str:
+    """Nom public d'un modèle que Cadence règle elle-même (session 34). L'identifiant de l'accès,
+    et non son nom, le distingue du réglage par fichier et des accès d'autres projets."""
+    return f"{PREFIXE_GERE}{acces_id}/{modele}"
+
+
+def id_modele(acces_id: uuid.UUID, modele: str, version: str) -> str:
+    """Identifiant LiteLLM d'un modèle réglé par Cadence : le même réglage donne toujours le même,
+    un changement de clé, d'adresse ou de tarif en donne un autre. Un remplacement pose donc le
+    nouveau avant d'ôter l'ancien : aucun appel ne tombe entre les deux."""
+    condensat = hashlib.sha256(f"{acces_id}\0{modele}\0{version}".encode()).hexdigest()
+    return f"cadence-{condensat[:40]}"
+
+
+def _par_jeton(prix_par_million: Decimal) -> float:
+    return float(prix_par_million / MILLION)
+
+
+def tarif_litellm(tarif: TarifModele) -> dict[str, float]:
+    """Tarif au format de LiteLLM : euros par jeton, et tarif long s'il y en a un.
+
+    LiteLLM n'accepte que des flottants ici ; le coût enregistré par Cadence est recalculé en
+    `Decimal` depuis les jetons (`cout_mesure`)."""
+    if tarif.entree_eur_par_million is None or tarif.sortie_eur_par_million is None:
+        raise ConfigurationPasserelleInvalide("tarif incomplet")
+    valeurs = {
+        "input_cost_per_token": _par_jeton(tarif.entree_eur_par_million),
+        "output_cost_per_token": _par_jeton(tarif.sortie_eur_par_million),
+    }
+    if (long := tarif.long) is not None:
+        seuil = f"above_{long.seuil}_tokens"
+        valeurs[f"input_cost_per_token_{seuil}"] = _par_jeton(long.entree_eur_par_million)
+        valeurs[f"output_cost_per_token_{seuil}"] = _par_jeton(long.sortie_eur_par_million)
+    return valeurs
 
 
 def sans_tarif(
@@ -153,10 +191,7 @@ def generer_configuration(
             parametres: dict[str, Any] = {
                 "model": f"{route.prefixe}/{modele}",
                 "api_key": f"os.environ/{variable_cle(a.nom)}",
-                # LiteLLM n'accepte que des flottants ici ; le coût enregistré par Cadence
-                # est recalculé en Decimal depuis les jetons (`cout_mesure`).
-                "input_cost_per_token": float(tarif.entree_eur_par_million / MILLION),
-                "output_cost_per_token": float(tarif.sortie_eur_par_million / MILLION),
+                **tarif_litellm(tarif),
             }
             if route.api_base is not None:
                 parametres["api_base"] = route.api_base
@@ -248,25 +283,36 @@ class CoutMesure:
     nb_appels: int
 
 
-def cout_mesure(appels: Iterable[Appel], modele: str, grille: GrilleTarifaire) -> CoutMesure:
-    """Coût des appels d'une clé : jetons fois tarif de la grille, en `Decimal`.
+def cout_mesure(
+    appels: Iterable[Appel],
+    modele: str,
+    grille: GrilleTarifaire,
+    tarif: TarifModele | None = None,
+) -> CoutMesure:
+    """Coût des appels d'une clé : jetons fois tarif, en `Decimal`.
 
-    La clé d'une passe n'ouvre qu'un modèle : tous ses appels sont facturés à son tarif.
-    Arrondi au millionième d'euro (précision de la colonne `cout.montant_eur`).
+    La clé d'une passe n'ouvre qu'un modèle : tous ses appels sont facturés à son tarif (`tarif`
+    s'il a été retenu à l'ouverture de la clé, sinon celui de la grille). Chaque appel est compté
+    à part : le tarif long dépend de ce qu'il lit. Arrondi au millionième d'euro (précision de la
+    colonne `cout.montant_eur`).
     """
     liste = list(appels)
-    entree = sum(a.jetons_entree for a in liste)
-    sortie = sum(a.jetons_sortie for a in liste)
-    tarif = grille.modeles.get(modele)
-    cout = cout_jetons(tarif, entree, sortie) if tarif is not None else None
-    if cout is None:
+    tarif = tarif or grille.modeles.get(modele)
+    couts = (
+        [cout_jetons(tarif, 0, 0)]
+        + [cout_jetons(tarif, a.jetons_entree, a.jetons_sortie) for a in liste]
+        if tarif is not None
+        else [None]
+    )
+    connus = [c for c in couts if c is not None]
+    if len(connus) != len(couts):
         raise ConfigurationPasserelleInvalide(
             f"modèle {modele} : tarifs absents de la grille, coût mesuré impossible"
         )
     return CoutMesure(
-        cout_eur=cout.quantize(PRECISION_COUT, rounding=ROUND_HALF_UP),
-        jetons_entree=entree,
-        jetons_sortie=sortie,
+        cout_eur=sum(connus, Decimal(0)).quantize(PRECISION_COUT, rounding=ROUND_HALF_UP),
+        jetons_entree=sum(a.jetons_entree for a in liste),
+        jetons_sortie=sum(a.jetons_sortie for a in liste),
         nb_appels=len(liste),
     )
 
