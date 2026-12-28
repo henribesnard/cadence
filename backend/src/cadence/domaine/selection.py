@@ -775,7 +775,7 @@ def _raison(
     if MotifEcart.HORS_PASSERELLE in motifs:
         attendus = sorted({e.modele for e in ecartes if e.motif is MotifEcart.HORS_PASSERELLE})
         morceaux.append(
-            "pas encore en service, leur accès le dit dans les Réglages : "
+            "pas encore en service (voir leur accès dans les Réglages) : "
             f"{', '.join(f'« {m} »' for m in attendus)}"
         )
     if MotifEcart.A_L_ESSAI in motifs:

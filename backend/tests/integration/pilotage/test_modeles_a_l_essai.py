@@ -148,7 +148,7 @@ async def test_aucun_modele_servi_la_question_dit_la_passerelle_et_le_remede(
         )
         assert choix.modele is None
         (remede,) = choix.remedes
-        assert "mettre à jour la passerelle" in remede
+        assert "mettre en service l'accès concerné" in remede
         assert "ajouter un autre modèle à un accès" in remede  # R1
         assert choix.escalade is not None and "session" not in choix.escalade.question
 
@@ -347,7 +347,7 @@ async def test_planification_sans_modele_servi_puis_confiee_par_le_porteur(
         handle = await banc.planifier(projet, organisation)
         premiere = await question(fabrique, projet)
         assert "la planification" in premiere.question
-        assert "passerelle" in premiere.contexte
+        assert "pas encore en service" in premiere.contexte
         remede = "Une fois fait, relancer"
         assert premiere.recommandation.startswith(remede)
         assert "ajouter un autre modèle à un accès" in premiere.recommandation

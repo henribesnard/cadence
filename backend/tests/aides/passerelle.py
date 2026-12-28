@@ -176,7 +176,8 @@ class FaussePasserelle:
             raise AppelRefuse(401, "clé inconnue ou révoquée")
         if cle.budget is not None and cle.depense >= cle.budget:
             raise AppelRefuse(422, "budget de la clé dépassé")
-        modele = cle.modele.split("/", 1)[1]
+        # `<accès>/<modèle>` du fichier, ou `cadence/<accès>/<modèle>` réglé par Cadence.
+        modele = cle.modele.split("/", 2 if cle.modele.startswith("cadence/") else 1)[-1]
         cout = cout_jetons(self.grille.modeles[modele], jetons_entree, jetons_sortie)
         assert cout is not None
         cle.appels.append(Appel(cle.modele, jetons_entree, jetons_sortie, cout))
