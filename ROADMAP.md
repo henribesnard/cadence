@@ -103,7 +103,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ✅ Terminée (rapport sur `session/31-recette-poste`) | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
-| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | 🟡 En recette | #52 |
+| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #52 |
 
 ## Jalons humains
 
@@ -621,4 +621,4 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-28 04:48 → 09:39 (UTC) | Développement | Claude Code / CLOUD | #52 (6406dcf) | terminée, prête pour la recette | Clé d'API ajoutée depuis l'écran, sans commande ni redémarrage : Mistral, OpenAI, DeepSeek, Kimi, OpenRouter ou service compatible par son adresse, gardée à chaque connexion. Tarifs confirmés par le porteur. Accès par fichier inchangés. Migration 0019, ADR 0030. `main` reprise après #53. Job d'intégration de la CI scindé en deux parts. CI verte (10 jobs), reprise réelle depuis `aa0d2d9` et `main` réussie. `non vérifié` : vraies clés et facturation, prix de Kimi, vrai poste | [rapport](rapports/34-fournisseurs-cle-api.md) |
-| 1 | 2026-12-28 09:41 (UTC) | Recette n° 1 | Claude Code / CLOUD | #52 (6406dcf) | en cours | Checklist commune et spécifique, sur la vraie LiteLLM et des fournisseurs simulés | à venir |
+| 1 | 2026-12-28 09:41 → 10:18 (UTC) | Recette n° 1 | Claude Code / CLOUD | #52 (6406dcf) | REFUSÉE | Un défaut bloquant : garde de sortie des services par adresse incomplète (détail transmis en privé). Deux défauts mineurs. Le reste de la checklist tient. À corriger sur la même branche | [rapport](https://github.com/henribesnard/cadence/blob/session/34-fournisseurs-cle-api/rapports/34-fournisseurs-cle-api.recette.md) |
