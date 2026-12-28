@@ -23,6 +23,7 @@ from cadence.api.passes import passes_lues
 from cadence.api.pilote import (
     MESSAGE_APPROBATION_ENREGISTREE,
     MESSAGE_ENVOI_INCERTAIN,
+    MESSAGE_PLANIFICATION_ARRETEE,
     ApprobationRefusee,
     PilotageInjoignable,
     prevenir,
@@ -605,6 +606,10 @@ async def approuver_plan(
         if approuve is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
         return await _demarrer_pilotage(bd, ctx, admin, projet, approuve)
+    if plan.branche is not None:
+        # Plan du planificateur, qui seul fusionne la PR et crée les sessions : l'approuver ici
+        # terminerait aussitôt un projet sans session (recette du lot 3, D1).
+        raise HTTPException(status.HTTP_410_GONE, MESSAGE_PLANIFICATION_ARRETEE)
     sessions = list(
         await bd.execute(
             select(Session.id, Session.numero).where(
@@ -656,9 +661,11 @@ async def _garder_approbation(
         )
     except PilotageInjoignable:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MESSAGE_ENVOI_INCERTAIN) from None
-    if not recue:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
     plan = await _dernier_plan(bd, ctx, projet_id)
+    if not recue:
+        if plan is not None and plan.etat == "PROPOSE" and plan.branche is not None:
+            raise HTTPException(status.HTTP_410_GONE, MESSAGE_PLANIFICATION_ARRETEE)
+        raise HTTPException(status.HTTP_409_CONFLICT, "Aucun plan proposé à approuver.")
     connue = await _approbation_en_attente(bd, plan) if plan is not None else None
     if connue is None or connue.refus:
         await consigner_accepte(

@@ -83,3 +83,19 @@ describe("plan approuvé pendant une panne du moteur", () => {
     expect(screen.getByText(/les sessions suivent le plan/)).toBeInTheDocument();
   });
 });
+
+describe("planification arrêtée", () => {
+  it("dit pourquoi l'approbation ne peut plus s'appliquer et propose de relancer", async () => {
+    vi.spyOn(api, "lirePlan").mockResolvedValue({ ...plan(false), etat: "PROPOSE" });
+    vi.spyOn(api, "approuverPlan").mockRejectedValue(
+      new ErreurApi("La planification qui a proposé ce plan s'est arrêtée.", 410, true),
+    );
+    const relancer = vi.spyOn(api, "lancerPlanification").mockResolvedValue({ demarree: true });
+    await ouvrir();
+    await userEvent.click(screen.getByRole("button", { name: "Approuver le plan" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approuver et lancer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/s'est arrêtée/);
+    await userEvent.click(screen.getByRole("button", { name: "Relancer la planification" }));
+    expect(relancer).toHaveBeenCalledOnce();
+  });
+});

@@ -160,6 +160,13 @@ PATCH_RENVOI = "planification-renvoi-du-porteur"
 PATCH_REOUVERTURE_DIFFERENTIEL = "planification-differentielle-question-rouverte"
 """Version (`workflow.patched`) : même règle de question rouverte pour ces plans (RL-17)."""
 
+ESSAIS_APPROBATION = 5
+"""Essais de lecture puis de fusion de la PR `[PLAN]` pendant une approbation : une quinzaine de
+secondes de panne de GitHub, puis le porteur l'apprend au lieu d'attendre sans fin."""
+
+PATCH_REFUS_GITHUB = "planification-refus-de-fusion"
+"""Version (`workflow.patched`) : un refus de GitHub pendant l'approbation va au journal."""
+
 PHASE_ANALYSE = "ANALYSE"
 PHASE_SUSPENDUE = "SUSPENDUE"
 PHASE_PLANIFICATION = "PLANIFICATION"
@@ -168,9 +175,39 @@ PHASE_APPROUVEE = "APPROUVEE"
 PHASE_ABANDONNEE = "ABANDONNEE"
 
 
+REFUS_JOURNALISES = ("PlanInvalide", "FusionRefusee")
+"""Refus d'approbation déjà consignés avec leur détail par `_approuver`."""
+
+
 class ApprobationRefusee(Exception):
     """La planification refuse l'approbation (plan non proposé ou qui ne passe plus les
     contrôles) ; le message, en français, est montré au porteur."""
+
+
+def message_refus_github(cause: BaseException | None, pr: int | None) -> str:
+    """Pourquoi l'approbation n'a pas abouti et quoi faire, sans jargon."""
+    motif = ""
+    if isinstance(cause, ApplicationError) and cause.type == "FusionRefusee" and cause.details:
+        motif = str(cause.details[0])
+    nom = f"la PR [PLAN] #{pr}" if pr is not None else "la PR [PLAN]"
+    if motif == "tete_modifiee":
+        return (
+            f"{nom[0].upper()}{nom[1:]} vient de changer pendant votre approbation : rien n'est "
+            "fusionné. Relisez-la, puis approuvez à nouveau."
+        )
+    if motif == "pr_absente":
+        return f"GitHub ne trouve plus {nom}. Rouvrez-la sur GitHub, puis approuvez à nouveau."
+    if motif:
+        return (
+            f"GitHub ne peut pas fusionner {nom} : elle est en conflit avec main, fermée, ou un "
+            "contrôle exigé n'est pas passé. Réglez sur GitHub ce qu'elle signale, puis approuvez "
+            "à nouveau."
+        )
+    return (
+        f"GitHub ne répond pas comme prévu : {nom} n'a pas pu être fusionnée et aucune session "
+        "ne démarre. Vérifiez la connexion et les accès GitHub de Cadence dans Réglages, puis "
+        "approuvez à nouveau."
+    )
 
 
 class Abandon(Exception):
@@ -201,6 +238,7 @@ class PlanificationWorkflow:
         self._nb_passes = 0
         self._approuve: PlanApprouveResultat | None = None
         self._verrou = asyncio.Lock()
+        self._refus_github = 0
         self._specification_recue = 0
         """Dernière version de la spécification signalée (`specification_modifiee`)."""
         self._en_attente: set[str] = set(entree.en_attente)
@@ -266,7 +304,7 @@ class PlanificationWorkflow:
             self._valider_approbation(demande)
             await self._approuver(demande)
         except ApplicationError as refus:
-            if refus.type == "PlanInvalide":
+            if refus.type in REFUS_JOURNALISES:
                 return  # déjà au journal, avec le détail
             await self._journaliser(
                 "plan.approbation_refusee",
@@ -446,9 +484,14 @@ class PlanificationWorkflow:
                     try:
                         await self._approuver(DemandeApprobation(decision.auteur, "escalade"))
                     except ApplicationError as refus:
-                        # Plan modifié et devenu invalide : le porteur en est prévenu par une
-                        # nouvelle escalade de validation qui donne le motif du refus.
-                        self._validation = await self._escalader_validation(refus.message)
+                        # Plan devenu invalide, ou fusion refusée par GitHub : le porteur en est
+                        # prévenu par une nouvelle question, qui donne le motif et quoi faire.
+                        conseil = (
+                            ""
+                            if refus.type == "FusionRefusee"
+                            else "\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+                        )
+                        self._validation = await self._escalader_validation(refus.message + conseil)
                 elif not self._differentiel() and workflow.patched(
                     f"{PATCH_RENVOI}-{self._validations}"
                 ):
@@ -939,7 +982,7 @@ class PlanificationWorkflow:
                 "si vous le souhaitez, puis approuvez-la ici, à l'écran Plan ou par une revue."
             )
         if refus is not None:
-            contexte = f"{refus}\nCorrigez la PR [PLAN], puis approuvez à nouveau."
+            contexte = refus
         if self._renvois:
             contexte += f"\nRévision n° {len(self._renvois)}, après votre renvoi."
         contexte += "".join(f"\n{r}" for r in self._remarques_revision)
@@ -989,8 +1032,8 @@ class PlanificationWorkflow:
             self._verifier_branche(demande)
             # Contrôle d'acyclicité et de testabilité **avant** approbation, sur la tête
             # actuelle de la PR : le porteur a pu la modifier depuis la proposition.
-            verifie: PlanVerifie = await self._activite(
-                "verifier_plan", self._lecture(), PlanVerifie
+            verifie: PlanVerifie = await self._pour_approuver(
+                demande, "verifier_plan", self._lecture(), PlanVerifie
             )
             if not verifie.valide:
                 await self._journaliser(
@@ -1009,7 +1052,8 @@ class PlanificationWorkflow:
                     non_retryable=True,
                 )
             self._verifie = verifie
-            sha: str = await self._activite(
+            sha: str = await self._pour_approuver(
+                demande,
                 "fusionner",
                 DemandeFusion(
                     branche=plan.branche,
@@ -1061,6 +1105,34 @@ class PlanificationWorkflow:
             self._phase = PHASE_APPROUVEE
             self._approuve = PlanApprouveResultat(plan.version, self._pr, sha, demarre)
             return self._approuve
+
+    async def _pour_approuver(
+        self, demande: DemandeApprobation, nom: str, argument: Any, result_type: type
+    ) -> Any:
+        """Étape d'une approbation qui dépend de GitHub. Son échec arrive en `ActivityError` :
+        non traitée, elle arrêterait toute la planification (recette du lot 3, D1). Elle devient
+        un refus expliqué ; le plan reste proposé et le porteur peut recommencer."""
+        try:
+            return await workflow.execute_activity(
+                nom,
+                argument,
+                result_type=result_type,
+                start_to_close_timeout=COURTE,
+                retry_policy=dataclasses.replace(RELANCES, maximum_attempts=ESSAIS_APPROBATION),
+            )
+        except ActivityError as erreur:
+            if is_cancelled_exception(erreur):
+                raise
+            message = message_refus_github(erreur.cause, self._pr)
+        self._refus_github += 1
+        # Numéro du refus : une réponse `patched` lue pendant un rejeu vaut pour toute la vie.
+        if workflow.patched(f"{PATCH_REFUS_GITHUB}-{self._refus_github}"):
+            await self._journaliser(
+                "plan.approbation_refusee",
+                {"auteur": demande.auteur, "source": demande.source, "erreurs": [message]},
+                acteur=demande.auteur,
+            )
+        raise ApplicationError(message, type="FusionRefusee", non_retryable=True)
 
     # --- Changement de spécification (session 23) ----------------------------------------
 

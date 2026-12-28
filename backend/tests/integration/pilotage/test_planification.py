@@ -34,10 +34,12 @@ from aides.pilotage import (
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.api.pilote import ApprobationRefusee, approuver_plan
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
+from cadence.github.faits import FusionRefusee
+from cadence.github.faux_depot import FauxDepot
 from cadence.persistance.fichiers_plan import verifier_plan_propose
 from cadence.persistance.modeles import Passe, Plan, Projet
 from cadence.pilotage.escalade import repondre_escalade
-from cadence.pilotage.planification import PlanificationWorkflow
+from cadence.pilotage.planification import ESSAIS_APPROBATION, PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
 from cadence.pilotage.regles import id_projet
 from cadence.pilotage.types import (
@@ -333,6 +335,83 @@ async def test_plan_modifie_et_devenu_invalide_refuse_a_l_approbation(
         assert "plan.approbation_refusee" in await _types(fabrique, projet_id)
         assert await etats_sessions(fabrique, projet_id) == {}
         await banc.annuler(handle)
+
+
+class FusionRetive:
+    """GitHub dit non à la première fusion, comme en recette (D1), puis se remet."""
+
+    def __init__(self, depot: FauxDepot, panne: Exception, fois: int) -> None:
+        self._fusionner, self._panne, self.restantes = depot.fusionner, panne, fois
+
+    def __call__(self, nom: str, sha: str | None = None) -> str:
+        if self.restantes:
+            self.restantes -= 1
+            raise self._panne
+        return self._fusionner(nom, sha)
+
+
+REFUS_GITHUB = [
+    pytest.param(FusionRefusee("non_fusionnable", "PR #1"), 1, "ne peut pas fusionner", id="405"),
+    pytest.param(FusionRefusee("tete_modifiee", "PR #1"), 1, "vient de changer", id="409"),
+    pytest.param(
+        ConnectionError("réseau coupé"), ESSAIS_APPROBATION, "GitHub ne répond pas", id="reseau"
+    ),
+]
+
+
+@pytest.mark.parametrize("chemin", ["bouton", "signal", "question"])
+@pytest.mark.parametrize(("panne", "fois", "attendu"), REFUS_GITHUB)
+async def test_fusion_du_plan_refusee_par_github_puis_nouvelle_approbation(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    chemin: str,
+    panne: Exception,
+    fois: int,
+    attendu: str,
+) -> None:
+    """Recette du lot 3, D1 : la planification s'arrêtait en échec. La question reste ouverte, le
+    motif est dit en clair, et une nouvelle approbation fusionne puis lance les sessions."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    retive = FusionRetive(banc.depot, panne, fois)
+    monkeypatch.setattr(banc.depot, "fusionner", retive)
+    demande = DemandeApprobation("porteur")
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
+        [question] = await escalades_ouvertes(fabrique, projet_id)
+        if chemin == "bouton":
+            with pytest.raises(ApprobationRefusee, match=attendu):
+                await approuver_plan(env.client, projet_id, demande)
+        elif chemin == "signal":
+            await handle.signal("approbation_transmise", demande)
+        else:
+            await repondre_escalade(env.client, projet_id, question.id, ReponseEscalade("A"))
+
+        async def refus_au_journal() -> bool:
+            return "plan.approbation_refusee" in await _types(fabrique, projet_id)
+
+        await attendre(refus_au_journal)
+        assert retive.restantes == 0
+        [refus] = [
+            e
+            for _, e in await evenements(fabrique, projet_id)
+            if e.type == "plan.approbation_refusee"
+        ]
+        assert attendu in refus.donnees["erreurs"][0] and refus.acteur == "porteur"
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
+        [ouverte] = await escalades_ouvertes(fabrique, projet_id)
+        assert (ouverte.id == question.id) == (chemin != "question")
+        assert (attendu in (ouverte.contexte or "")) == (chemin == "question")
+        assert not banc.depot.branche("plan/v1").fusionnee
+
+        resultat = await approuver_plan(env.client, projet_id, demande)
+        assert resultat is not None and resultat.pilotage_demarre
+        assert banc.depot.branche("plan/v1").fusionnee
+        assert await etats_sessions(fabrique, projet_id)
+        await asyncio.wait_for(handle.result(), DELAI_MAX)
+        await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
 
 
 async def test_aucun_lancement_sans_plan_approuve(

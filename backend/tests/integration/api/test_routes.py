@@ -460,6 +460,23 @@ async def test_approbation_directe_refusee_si_cycle_en_base(
     assert not [a for a in pilote.appels if a[0] == "demarrage"]
 
 
+async def test_plan_du_planificateur_jamais_approuve_sans_sa_planification(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    pilote: FauxPilote,
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """Recette du lot 3, D1 : la planification arrêtée, l'approbation passait par le chemin du
+    plan importé à la main ; la PR n'était jamais fusionnée et le projet se terminait vide."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(update(Plan).where(Plan.projet_id == jeu.projet).values(branche="plan/v1"))
+    refus = await admin.post(f"/projets/{jeu.projet}/plan/approuver")
+    assert refus.status_code == 410
+    assert "Relancez la planification" in refus.json()["detail"]
+    assert not [a for a in pilote.appels if a[0] == "demarrage"]
+    assert "humain.plan.approuve" not in await _types_journal(fabrique, jeu.projet)
+
+
 async def test_pause_reprise_et_arret_d_urgence(
     admin: httpx.AsyncClient,
     jeu: Jeu,

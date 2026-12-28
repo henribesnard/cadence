@@ -99,6 +99,10 @@ MESSAGE_APPROBATION_ENREGISTREE = (
     "arrêté. Elle s'appliquera une seule fois à son retour, même si Temporal redémarre entre-temps "
     ": inutile de recommencer. L'écran se mettra à jour."
 )
+MESSAGE_PLANIFICATION_ARRETEE = (
+    "La planification qui a proposé ce plan s'est arrêtée : votre approbation ne peut plus être "
+    "appliquée et rien n'est lancé. Relancez la planification : un nouveau plan vous sera proposé."
+)
 MESSAGE_ENVOI_INCERTAIN = (
     "Le moteur de Cadence a cessé de répondre pendant l'envoi : impossible de savoir s'il a reçu "
     "votre demande. Rouvrez cet écran dans quelques minutes et recommencez si rien n'a changé."

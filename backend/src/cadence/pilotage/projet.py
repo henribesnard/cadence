@@ -553,7 +553,8 @@ class ProjetWorkflow(Parent):
             )
         )
         if heure_au_depart != self._heure_recapitulatif:  # changée pendant le démarrage
-            await self._recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
+            with contextlib.suppress(FailureError):  # terminé entre-temps
+                await self._recapitulatif.signal("heure_recapitulatif", self._heure_recapitulatif)
         self._detachables = workflow.patched(PATCH_ENFANTS)
         for session in plan:
             await self._demarrer_session(session)
@@ -842,7 +843,8 @@ class ProjetWorkflow(Parent):
                 jalons_leves=(plan.jalons_leves,),
             )
             self._en_attente.add(numero)
-            await self._handles[numero].signal("dependances_evaluees", faits)
+            with contextlib.suppress(FailureError):  # abandonnée entre-temps
+                await self._handles[numero].signal("dependances_evaluees", faits)
         for numero in decision.lancements:
             if numero in self._en_attente:
                 continue
@@ -869,7 +871,8 @@ class ProjetWorkflow(Parent):
             enveloppes = reserver(enveloppes, acces, estime, modele)
             self._engagements[numero] = (acces, estime, modele)
             self._en_attente.add(numero)
-            await self._handles[numero].signal("creneau_libre", creneau)
+            with contextlib.suppress(FailureError):  # abandonnée entre-temps
+                await self._handles[numero].signal("creneau_libre", creneau)
         return bool(decision.a_estimer)
 
     def _ordonnancer(self, sessions: list[SessionPlan], contexte: ContexteProjet) -> Decision:
@@ -1048,15 +1051,17 @@ class ProjetWorkflow(Parent):
             if handle is None or self._vues[numero].etat is Etat.BLOQUEE:
                 continue
             self._en_attente.add(numero)
-            await handle.signal("blocage", MOTIF_BLOCAGE)
-            bloquees.append(numero)
+            with contextlib.suppress(FailureError):  # terminée entre-temps
+                await handle.signal("blocage", MOTIF_BLOCAGE)
+                bloquees.append(numero)
         await self._journaliser("projet.sessions_en_attente", {"sessions": bloquees})
 
     async def _transmettre_niveau(self, decision: DecisionConsignee) -> None:
         for numero in sorted(self._vues):
             handle = self._en_vie(numero)
             if handle is not None and self._vues[numero].etat is Etat.BLOQUEE:
-                await handle.signal("niveau_projet_accepte", decision)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("niveau_projet_accepte", decision)
 
     async def _appliquer_modification(self, modification: PlanModifie) -> None:
         """Relit le plan en base, démarre les sessions ajoutées, abandonne les sessions
@@ -1083,15 +1088,17 @@ class ProjetWorkflow(Parent):
             handle = self._en_vie(numero)
             if handle is not None:
                 self._en_attente.add(numero)
-                await handle.signal("abandon", modification.decision.auteur)
-                abandonnees.append(numero)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("abandon", modification.decision.auteur)
+                    abandonnees.append(numero)
         for numero in modification.a_reprendre:
             handle = self._en_vie(numero)
             if handle is not None:
                 # Sans attente d'état : une session bloquée pour un autre motif ignore ce
                 # signal et ne rapporte rien.
-                await handle.signal("reprise_plan", modification.decision)
-                reprises.append(numero)
+                with contextlib.suppress(FailureError):  # terminée entre-temps
+                    await handle.signal("reprise_plan", modification.decision)
+                    reprises.append(numero)
         await self._journaliser(
             "projet.plan_modifie",
             {"ajoutees": ajoutees, "abandonnees": abandonnees, "reprises": reprises},

@@ -189,7 +189,8 @@ class ClotureWorkflow:
             return
         self._heure = reglages.heure_recapitulatif
         if self._recapitulatif is not None and not self._recapitulatif.done():
-            await self._recapitulatif.signal("heure_recapitulatif", self._heure)
+            with contextlib.suppress(FailureError):  # terminé entre-temps
+                await self._recapitulatif.signal("heure_recapitulatif", self._heure)
 
     @workflow.update(name="verifier_tag")
     async def verifier_tag(self, nom: str) -> str | None:

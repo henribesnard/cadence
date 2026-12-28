@@ -44,7 +44,14 @@ import { Badge } from "@/composants/ui/badge";
 import { Button } from "@/composants/ui/button";
 import { DemarrageProjet } from "@/composants/metier/demarrage-projet";
 import { CartePasse } from "@/composants/metier/passes";
-import { useAgents, useApprouverPlan, useEscalades, usePlanCourant } from "@/donnees/requetes";
+import { ErreurApi, messageDErreur } from "@/donnees/erreurs";
+import {
+  useAgents,
+  useApprouverPlan,
+  useEscalades,
+  useLancerPlanification,
+  usePlanCourant,
+} from "@/donnees/requetes";
 import type {
   ChangementSessionPlan,
   CritiquePlan,
@@ -570,6 +577,25 @@ function ActionRenvoyer({ plan }: { plan: PlanCourant }) {
   );
 }
 
+/** La planification qui portait ce plan ne tourne plus : seule une nouvelle peut le remplacer. */
+function PlanificationArretee({ motif }: { motif: string }) {
+  const relance = useLancerPlanification();
+  return (
+    <div className="space-y-3">
+      <Message etat="erreur" texte={relance.isError ? messageDErreur(relance.error) : motif} />
+      <Button
+        disabled={relance.isPending}
+        onClick={() => {
+          relance.mutate();
+        }}
+      >
+        <Play aria-hidden="true" />
+        {relance.isPending ? "Relance en cours…" : "Relancer la planification"}
+      </Button>
+    </div>
+  );
+}
+
 function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: Approbation }) {
   const gardee = plan.approbation_en_attente;
   if (gardee && !approuver.isPending) {
@@ -599,6 +625,9 @@ function RetourApprobation({ plan, approuver }: { plan: PlanCourant; approuver: 
     );
   }
   if (approuver.isError) {
+    if (approuver.error instanceof ErreurApi && approuver.error.statut === 410) {
+      return <PlanificationArretee motif={approuver.error.message} />;
+    }
     const prefixe = plan.a_demarrer ? "" : "Approbation refusée : ";
     return <Message etat="erreur" texte={`${prefixe}${approuver.error.message}`} />;
   }
