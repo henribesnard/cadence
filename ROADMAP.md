@@ -516,6 +516,7 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-28 08:23 (UTC) | Développement | Claude Code / CLOUD | branche `session/correction-recette-poste-lot4` | en cours | | |
+| 1 | 2026-12-28 10:27 (UTC) | Recette n° 1 | Claude Code / CLOUD | #54 (`5e40164`) | en cours | | |
 
 ### Correction transverse — recette sur le poste, lot 3
 
