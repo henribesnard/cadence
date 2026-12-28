@@ -89,9 +89,10 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
-3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révision 0016, veille des modèles : deux tables et une colonne, rien de modifié ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
-4. **Relancer** ensemble l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
-5. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
+3. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 et 0017, veille des modèles : deux tables et deux colonnes, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+4. **Vérifier la clé du coffre avant de relancer.** Le worker doit recevoir `CADENCE_COFFRE_CLE` avec **la même valeur que l'API** ; le même fichier d'environnement pour les deux suffit, sans jamais afficher la valeur. Sinon, « Agents et modèles » affiche « Clé illisible par Cadence » et nomme la variable. Rien d'autre ne s'arrête, et ressaisir la clé du fournisseur n'y changerait rien : corriger la variable, puis relancer le worker.
+5. **Relancer** ensemble l'API et le worker **avec le même fichier d'environnement**, puis l'interface. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+6. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
 Ce qui change au premier démarrage :
 
@@ -310,6 +311,8 @@ uv run pytest tests/integration/pilotage/test_passerelle.py       # clés et co�
 uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM réel + faux fournisseur (Docker)
 ```
 
+- `configurer` laisse de côté un modèle sans tarif, le nomme avec son accès et configure tous les autres. S'il ne reste aucun modèle, il n'écrit rien et sort en erreur.
+- Avant de choisir un modèle par clé d'API, l'API et le worker demandent à la passerelle ce qu'elle sert (`GET /v1/models`). Un modèle absent de sa réponse n'est pas choisi. Si elle ne répond pas, sa dernière réponse vaut encore ; sans réponse depuis le démarrage, rien n'est écarté, et la passe vérifie de nouveau avant tout appel.
 - `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
 - Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
 - Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées. Il refuse de démarrer si seul le sel manque.
@@ -361,7 +364,17 @@ Chaque jour à 04:20 UTC, le worker lit la liste des modèles de chaque accès d
 
 - **Clés d'API** : le worker les lit dans le coffre avec `CADENCE_COFFRE_CLE`, sinon dans `CADENCE_PASSERELLE_CLE_<ACCÈS>`. OpenRouter publie sa liste sans clé.
 - **Abonnements** : la CLI officielle est lancée dans son image de passe, sans message au modèle. Docker et le jeton du worker sont donc nécessaires, comme pour une passe.
-- **Après l'ajout d'un modèle à une clé d'API**, mettre à jour la passerelle : `cadence-passerelle configurer`, puis la redémarrer (« Passerelle LLM » ci-dessus). Sans tarif dans la grille, le modèle n'est pas choisi.
+- **Clé enregistrée mais illisible** : le worker n'a pas la même `CADENCE_COFFRE_CLE` que l'API. L'écran le dit et nomme la variable.
+- **Modèle à l'essai** : tout juste ajouté, il ne reçoit que des sessions simples. La planification et la vérification finale restent aux autres modèles ; s'il est seul, Cadence demande au porteur. L'essai prend fin à la première session validée ou à la première évaluation. Les modèles déjà en service gardent tous leurs rôles.
+
+**Après l'ajout d'un modèle à une clé d'API**, dans cet ordre :
+
+1. ajouter son prix à la grille de `CADENCE_GRILLE_TARIFAIRE`, **d'abord** : sans lui, l'étape suivante laisse le modèle de côté et Cadence ne le choisit pas ;
+2. lancer `cadence-passerelle configurer` et lire les modèles éventuellement laissés de côté ;
+3. redémarrer la passerelle (« Passerelle LLM » ci-dessus), de préférence entre deux passes ;
+4. relancer l'API et le worker si la grille a changé : ils la lisent au démarrage.
+
+D'ici là, le modèle est affiché « En attente de la passerelle » et les autres continuent de travailler : l'ajout est possible pendant qu'un projet tourne.
 
 ```bash
 cd backend
