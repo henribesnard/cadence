@@ -11,6 +11,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote, application_de_test, client_http, configuration_api, connecter
@@ -43,6 +44,22 @@ def application(
     pilote: FauxPilote,
 ) -> FastAPI:
     return application_de_test(config_api, fabrique, pilote)
+
+
+async def attendre_le_journal(fabrique: async_sessionmaker[AsyncSession]) -> None:
+    """Attend que l'API du journal puisse rendre tout ce qui est écrit : elle retient les événements
+    plus récents que la plus ancienne transaction ouverte sur le serveur (ADR 0014, RL-39)."""
+    async with fabrique() as bd:
+        ecrit = await bd.scalar(text("SELECT pg_snapshot_xmax(pg_current_snapshot())::text"))
+    fin = asyncio.get_running_loop().time() + 60
+    while True:
+        async with fabrique() as bd:
+            horizon = await bd.scalar(text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text"))
+        if int(horizon or 0) >= int(ecrit or 0):
+            return
+        if asyncio.get_running_loop().time() > fin:
+            pytest.fail("Une transaction étrangère à cet essai reste ouverte sur PostgreSQL.")
+        await asyncio.sleep(0.1)
 
 
 async def autoriser(

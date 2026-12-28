@@ -7,6 +7,7 @@ journaux Python et **chaque colonne de chaque table** ; elle n'existe qu'en chif
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ from cadence.persistance.modeles import (
     Acces,
     Agent,
     Base,
+    Evenement,
     Projet,
     SecretValeur,
     Session,
@@ -154,6 +156,21 @@ async def _toutes_les_valeurs(fabrique: async_sessionmaker[AsyncSession]) -> str
     return "\n".join(morceaux)
 
 
+async def _evenements(
+    fabrique: async_sessionmaker[AsyncSession], projet: uuid.UUID
+) -> list[Evenement]:
+    """Événements écrits, lus en base : l'API du journal retient les plus récents tant qu'une autre
+    transaction, même d'un autre essai, est ouverte sur le serveur (ADR 0014, RL-39)."""
+    async with fabrique() as bd:
+        return list(
+            await bd.scalars(
+                select(Evenement)
+                .where(Evenement.projet_id == projet)
+                .order_by(Evenement.xact, Evenement.rang)
+            )
+        )
+
+
 async def test_cle_saisie_jamais_rendue_ni_stockee_en_clair(
     admin: httpx.AsyncClient,
     monde: Monde,
@@ -240,8 +257,8 @@ async def test_cle_d_abonnement_refusee_comme_cle_d_api(
     del abonnement["origine_cle"]
     cree = await admin.post(chemin, json=abonnement)
     assert cree.status_code == 201, cree.text
-    journal = (await admin.get(f"/projets/{monde.projet}/journal")).text
-    assert "CONSOLE" in journal
+    ecrits = [e.donnees for e in await _evenements(fabrique, monde.projet)]
+    assert "CONSOLE" in json.dumps(ecrits)
 
 
 async def test_remplacer_tester_et_revoquer_une_cle(
@@ -272,8 +289,7 @@ async def test_remplacer_tester_et_revoquer_une_cle(
     assert AUTRE_CLE not in await _toutes_les_valeurs(fabrique)
     assert (await admin.post(f"{url}/cle/tester")).status_code == 409
     assert (await admin.delete(f"{url}/cle")).status_code == 409
-    journal = (await admin.get(f"/projets/{monde.projet}/journal")).json()["evenements"]
-    assert [e["type"] for e in journal] == [
+    assert [e.type for e in await _evenements(fabrique, monde.projet)] == [
         "humain.acces.cree",
         "humain.acces.cle_testee",
         "humain.acces.cle_enregistree",
