@@ -95,7 +95,7 @@ avertir() {
   cat <<'FIN'
 À savoir :
 - elle contient toutes les données de vos projets : la garder en lieu sûr, ne pas l'envoyer ;
-- le fichier d'environnement n'y est pas : le copier à part. Sans sa valeur CADENCE_COFFRE_CLE, les clés
+- le fichier d'environnement (.env) n'y est pas : le copier à part. Sans sa valeur CADENCE_COFFRE_CLE, les clés
   enregistrées dans Réglages restent illisibles après une restauration.
 FIN
 }

@@ -85,7 +85,7 @@ jobs:
   # La suite complète (hors `bout-en-bout`) en deux parts parallèles. Les deux filtres sont l'exact
   # complément l'un de l'autre : un nouveau fichier d'essais tombe d'office dans une part. Le job
   # `integration` le vérifie, essai par essai, et calcule la couverture sur l'ensemble.
-  # Déséquilibre : déplacer la lettre de coupure dans les DEUX filtres.
+  # Environ 30 min chacune (2026-12-28). Déséquilibre : déplacer des essais dans les DEUX filtres.
   integration-part:
     name: integration, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
@@ -95,9 +95,9 @@ jobs:
       matrix:
         include:
           - part: pilotage
-            essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[a-b]*
+            essais: tests/integration/pilotage
           - part: reste
-            essais: tests --ignore=tests/bout_en_bout --ignore-glob=*/integration/pilotage/test_[!a-b]* --ignore-glob=*/integration/pilotage/*/*
+            essais: tests --ignore=tests/bout_en_bout --ignore=tests/integration/pilotage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,7 +140,7 @@ jobs:
           ESSAIS: ${{ matrix.essais }}
           PART: ${{ matrix.part }}
         run: |
-          set -f  # les motifs de `--ignore-glob` vont tels quels à pytest
+          set -f  # les filtres vont tels quels à pytest
           mkdir -p part
           uv run pytest $ESSAIS --collect-only -q --no-cov | grep '::' > "part/essais-$PART.txt"
           uv run pytest -v $ESSAIS --cov-fail-under=0 --junitxml="part/junit/$PART.xml"
