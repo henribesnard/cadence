@@ -138,7 +138,7 @@ setup("connexion GitHub puis second facteur, avec garde des routes", async ({ pa
   await page.getByLabel("Code à 6 chiffres").fill(codeTotp(nouveau));
   await page.getByRole("button", { name: "Valider" }).click();
   await expect(page).toHaveURL(/\/plan\?session=/);
-  await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeAttached();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: /^01 · / })).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Carnet de recettes" })).toBeVisible();
 

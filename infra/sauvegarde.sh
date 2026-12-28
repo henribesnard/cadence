@@ -95,7 +95,7 @@ avertir() {
   cat <<'FIN'
 À savoir :
 - elle contient toutes les données de vos projets : la garder en lieu sûr, ne pas l'envoyer ;
-- le fichier .env n'y est pas : le copier à part. Sans sa valeur CADENCE_COFFRE_CLE, les clés
+- le fichier d'environnement n'y est pas : le copier à part. Sans sa valeur CADENCE_COFFRE_CLE, les clés
   enregistrées dans Réglages restent illisibles après une restauration.
 FIN
 }
@@ -320,7 +320,7 @@ restaurer() {
   # Marque laissée par une ancienne version (voir `controler`) : Temporal est de nouveau en accord.
   sql_service "DROP DATABASE IF EXISTS $(nom_sql "$(base_par_defaut)_avant")" 2>/dev/null
   [ -z "$passerelle" ] || docker start "$passerelle" >/dev/null
-  echo "Restauré depuis $dossier. Avant de relancer : revenir à la version de Cadence d'alors, et remettre le fichier .env qui allait avec (CADENCE_COFFRE_CLE)."
+  echo "Restauré depuis $dossier. Avant de relancer : revenir à la version de Cadence d'alors, et remettre le fichier d'environnement qui allait avec (CADENCE_COFFRE_CLE)."
 }
 
 case ${1:-} in
