@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
+  Boxes,
   Gauge,
   Hourglass,
   Ellipsis,
@@ -19,6 +20,7 @@ import {
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { DialogueLimites } from "@/composants/metier/limites";
+import { DialogueModeles } from "@/composants/metier/modeles";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -59,6 +61,7 @@ import type {
   SaisieAcces,
   TypeAcces,
 } from "@/donnees/types";
+import { useProjetCourant } from "@/lib/projet-courant";
 import { resumerLimites } from "@/lib/acces";
 import {
   LIBELLES_VERIFICATION,
@@ -572,7 +575,7 @@ function DialogueRemplacer({
 }
 
 type Dialogue = {
-  type: "remplacer" | "limites" | "essayer" | "revoquer";
+  type: "remplacer" | "limites" | "modeles" | "essayer" | "revoquer";
   acces: AccesModeles;
 } | null;
 
@@ -582,6 +585,7 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
   const [retour, setRetour] = useState<Retour | null>(null);
   const test = useActionReglages((projetId, accesId: string) => api.testerCle(projetId, accesId));
   const essai = useEssaiAcces();
+  const { projetId } = useProjetCourant();
   const revocation = useActionReglages((projetId, accesId: string) =>
     api.revoquerCle(projetId, accesId),
   );
@@ -676,6 +680,14 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setDialogue({ type: "modeles", acces: a });
+                      }}
+                    >
+                      <Boxes aria-hidden="true" />
+                      Modifier les modèles
+                    </DropdownMenuItem>
                     {a.type === "ABONNEMENT" ? (
                       <DropdownMenuItem
                         disabled={essai.isPending}
@@ -742,6 +754,18 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
             setDialogue(null);
           }}
           onRetour={setRetour}
+        />
+      ) : null}
+      {dialogue?.type === "modeles" ? (
+        <DialogueModeles
+          acces={dialogue.acces}
+          projetId={projetId}
+          onFermer={() => {
+            setDialogue(null);
+          }}
+          onEnregistre={(texte) => {
+            setRetour({ ton: "succes", texte });
+          }}
         />
       ) : null}
       {dialogue?.type === "limites" ? (

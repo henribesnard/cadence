@@ -24,6 +24,7 @@ export const SCENARIOS_LIVRAISON = [
   "refusee",
   "correction",
   "echec",
+  "modele-essai",
   "essais",
   "iteration",
   "cloture",
@@ -207,6 +208,7 @@ const PASSE: Passe = {
 
 function livraison(scenario: ScenarioLivraison): Livraison | null {
   if (scenario === "termine") return null;
+  const interrompue = scenario === "echec" || scenario === "modele-essai";
   const refusee = scenario === "refusee" || scenario === "correction";
   const taguee = scenario === "essais" || scenario === "iteration" || scenario === "cloture";
   return {
@@ -217,6 +219,7 @@ function livraison(scenario: ScenarioLivraison): Livraison | null {
         refusee: "TAG_A_CHOISIR",
         correction: "EN_ITERATION",
         echec: "RECETTE_FINALE",
+        "modele-essai": "RECETTE_FINALE",
         essais: "EN_ESSAI",
         iteration: "EN_ITERATION",
         cloture: "CLOTUREE",
@@ -229,37 +232,41 @@ function livraison(scenario: ScenarioLivraison): Livraison | null {
     tag_pose_par: taguee ? "humain:porteur" : null,
     cree_le: ilYA(60 * 4),
     terminee_le: scenario === "cloture" ? ilYA(20) : null,
-    message: scenario === "echec" ? "Le quota de l'abonnement est épuisé." : null,
-    escalade_id: ["version", "refusee", "echec", "essais"].includes(scenario)
+    message:
+      scenario === "modele-essai"
+        ? "Aucun modèle éprouvé n'est disponible. Le seul restant, qwen3-coder-next, vient d'être ajouté et n'a encore validé aucune session."
+        : interrompue
+          ? "Le quota de l'abonnement est épuisé."
+          : null,
+    escalade_id: ["version", "refusee", "echec", "modele-essai", "essais"].includes(scenario)
       ? "es-livraison"
       : null,
+    essai_propose: scenario === "modele-essai" ? "qwen3-coder-next" : null,
     valide_par: scenario === "cloture" ? "humain:porteur" : null,
-    rapport:
-      scenario === "echec"
-        ? null
-        : refusee
-          ? { ...RAPPORT, recette: { ...RAPPORT.recette, verdict: "REFUSEE" } }
-          : RAPPORT,
-    guide: scenario === "echec" ? [] : GUIDE,
+    rapport: interrompue
+      ? null
+      : refusee
+        ? { ...RAPPORT, recette: { ...RAPPORT.recette, verdict: "REFUSEE" } }
+        : RAPPORT,
+    guide: interrompue ? [] : GUIDE,
     essais: !taguee
       ? {}
       : scenario === "cloture"
         ? Object.fromEntries(GUIDE.map((p) => [p.code, "CONFORME" as const]))
         : { T1: "CONFORME", T2: "CONFORME", T4: "DEFAUT" },
-    retours:
-      scenario === "echec"
-        ? []
-        : refusee
-          ? DEFAUTS_BLOQUANTS.map((r) => ({
+    retours: interrompue
+      ? []
+      : refusee
+        ? DEFAUTS_BLOQUANTS.map((r) => ({
+            ...r,
+            envoye_le: scenario === "correction" ? ilYA(12) : null,
+          }))
+        : scenario === "version" || scenario === "cloture"
+          ? [RESERVE]
+          : [RESERVE, ...RETOURS].map((r) => ({
               ...r,
-              envoye_le: scenario === "correction" ? ilYA(12) : null,
-            }))
-          : scenario === "version" || scenario === "cloture"
-            ? [RESERVE]
-            : [RESERVE, ...RETOURS].map((r) => ({
-                ...r,
-                envoye_le: scenario === "iteration" ? ilYA(12) : null,
-              })),
+              envoye_le: scenario === "iteration" ? ilYA(12) : null,
+            })),
   };
 }
 

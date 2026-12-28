@@ -45,6 +45,7 @@ from cadence.adaptateurs.cli_abonnement import (
 from cadence.adaptateurs.interface import Capacites, OrdreDePasse, QuotaEpuise, RelevePublie
 from cadence.adaptateurs.reprise import reprise_annoncee
 from cadence.bac_a_sable.runner import ResultatExecution
+from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert
 from cadence.domaine.etats.modele import TypePasse
 from cadence.domaine.fenetres import Fenetre
 
@@ -237,6 +238,38 @@ def lire_claude(marqueurs: Marqueurs, instant: datetime | None = None) -> Sortie
     )
 
 
+def modeles_claude(octets: bytes) -> tuple[ModeleDecouvert, ...]:
+    """Modèles de `supportedModels()` (`ModelInfo` : `value`, `resolvedModel`, `displayName`).
+
+    Plusieurs choix (`default`, `sonnet`) peuvent désigner le même modèle : une seule entrée, au
+    nom complet, les noms courts en alias."""
+    try:
+        choix = json.loads(octets)
+    except ValueError as erreur:
+        raise ListeInvalide("annonce de Claude Code illisible") from erreur
+    if not isinstance(choix, list):
+        raise ListeInvalide("annonce de Claude Code sans liste")
+    noms: dict[str, str | None] = {}
+    alias: dict[str, set[str]] = {}
+    for c in choix:
+        if not isinstance(c, dict) or not isinstance(c.get("value"), str):
+            raise ListeInvalide("modèle de Claude Code sans nom")
+        valeur = c["value"]
+        modele = c.get("resolvedModel") or valeur
+        if not isinstance(modele, str) or modele == "default":
+            continue
+        courts = alias.setdefault(modele, set())
+        if valeur == "default":
+            noms.setdefault(modele, None)
+            continue
+        noms[modele] = noms.get(modele) or c.get("displayName")
+        courts.update({valeur} - {modele})
+    return tuple(
+        ModeleDecouvert("anthropic", m, None, True, nom=noms[m], alias=tuple(sorted(alias[m])))
+        for m in sorted(noms)
+    )
+
+
 class AdaptateurClaudeCode(AdaptateurCliAbonnement):
     """Claude Code CLI avec le jeton `claude setup-token` du porteur (forfait Claude)."""
 
@@ -256,3 +289,6 @@ class AdaptateurClaudeCode(AdaptateurCliAbonnement):
 
     def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
         return lire_claude(marqueurs, execution.fin or datetime.now(UTC))
+
+    def lire_annonce(self, octets: bytes) -> tuple[ModeleDecouvert, ...]:
+        return modeles_claude(octets)

@@ -12,7 +12,7 @@ Les seuils déjà signalés sont relus dans le journal (événements `budget.seu
 
 import uuid
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Container, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -223,8 +223,14 @@ class DonneesBudget:
 class Selection(Protocol):
     """Sélection du modèle prévu d'une session (`ActivitesSelection`, session 21)."""
 
+    async def lire_servis(self, acces: Sequence[Acces]) -> Container[str] | None: ...
+
     async def prevoir(
-        self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
+        self,
+        demande: DemandeSelection,
+        donnees: DonneesBudget,
+        liste: Sequence[Enveloppe],
+        servis: Container[str] | None = None,
     ) -> ChoixModele: ...
 
 
@@ -418,8 +424,13 @@ class ActivitesBudget:
         acces_des_sessions: dict[str, str] = {}
         modeles_prevus: dict[str, str | None] = {}
         attentes: dict[str, AttentePrevue] = {}
+        servis = (
+            await self.selection.lire_servis(plafonds.acces)
+            if self.selection is not None and lecture.previsions
+            else None
+        )
         for prevision in lecture.previsions:
-            choix = await self._modele_prevu(lecture, prevision, donnees, liste)
+            choix = await self._modele_prevu(lecture, prevision, donnees, liste, servis)
             modele = choix.modele if choix is not None else None
             modeles_prevus[prevision.numero] = modele
             estimations[prevision.numero] = estimer(
@@ -563,6 +574,7 @@ class ActivitesBudget:
         prevision: Prevision,
         donnees: DonneesBudget,
         liste: Sequence[Enveloppe],
+        servis: Container[str] | None,
     ) -> ChoixModele | None:
         """Choix que la sélection ferait pour la prochaine passe (même règle qu'au
         lancement) : il fixe l'accès consommé et l'estimation (§ 3.9)."""
@@ -581,6 +593,7 @@ class ActivitesBudget:
             ),
             donnees,
             liste,
+            servis,
         )
         return choix
 

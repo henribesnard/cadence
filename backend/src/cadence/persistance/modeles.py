@@ -110,6 +110,18 @@ ROLES_UTILISATEUR = ("ADMIN", "RELECTEUR")
 RESULTATS_AUDIT = ("ACCEPTEE", "REFUSEE")
 ETATS_ECHANGE = ("EN_COURS", "TERMINE", "ERREUR", "ARRETE")
 ETATS_ACTION = ("PROPOSEE", "EN_COURS", "FAITE", "REFUSEE", "ANNULEE")
+NATURES_ANNONCE = ("NOUVEAU", "OBSOLETE", "RETIRE", "PLUS_ANNONCE", "PRIX")
+ETATS_LISTE = (
+    "LUE",
+    "INCOMPLETE",
+    "SANS_CLE",
+    "CLE_REFUSEE",
+    "INJOIGNABLE",
+    "ILLISIBLE",
+    "COFFRE_ILLISIBLE",
+    "NON_PRISE_EN_CHARGE",
+)
+"""Issue de la dernière lecture d'une liste de modèles (session 32)."""
 RESULTATS_VERIFICATION = ("VALIDE", "INVALIDE", "NON_TESTABLE", "INJOIGNABLE", "QUOTA_EPUISE")
 """Résultat du dernier test de validité d'une clé ou d'un jeton (sessions 13 et 30)."""
 FENETRES_QUOTA = ("HEURE", "SEMAINE", "MOIS")
@@ -293,6 +305,70 @@ class Agent(Base):
     quota_restant: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB, comment="Accès par abonnement : quota restant tel que rapporté par la CLI."
     )
+    retire_le: Mapped[datetime | None] = mapped_column(
+        comment="Retiré par son fournisseur : plus jamais choisi. Distinct de `exclu`, qui "
+        "reste la décision du porteur ; session 32."
+    )
+    ajoute_le: Mapped[datetime | None] = mapped_column(
+        comment="Ajouté à un accès par le porteur, sans avoir jamais servi : à l'essai jusqu'à une "
+        "évaluation ou une session validée. Nul : modèle d'avant, ou déclaré avec son accès."
+    )
+
+
+class ListeModeles(Base):
+    """Dernière liste de modèles lue chez un fournisseur (session 32, ADR 0028).
+
+    Une ligne par fournisseur et type d'accès : plusieurs projets partagent la même liste, donc
+    la même annonce.
+    """
+
+    __tablename__ = "liste_modeles"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "fournisseur", "type_acces"),
+        dans("type_acces", TYPES_ACCES),
+        dans("etat", ETATS_LISTE),
+    )
+
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    type_acces: Mapped[str] = mapped_column(String(20))
+    etat: Mapped[str] = mapped_column(String(20), comment="Issue de la dernière lecture.")
+    message: Mapped[str | None] = mapped_column(
+        Text, comment="Ce que l'écran en dit ; jamais de clé ni de réponse du fournisseur."
+    )
+    verifiee_le: Mapped[datetime]
+    lue_le: Mapped[datetime | None] = mapped_column(
+        comment="Dernière lecture réussie ; nulle : liste jamais lue."
+    )
+    modeles: Mapped[dict[str, Any]] = mapped_column(
+        server_default=text("'{}'::jsonb"),
+        comment="État connu de chaque modèle (`catalogue.veille.ModeleSuivi`).",
+    )
+    essais: Mapped[dict[str, Any]] = mapped_column(
+        server_default=text("'{}'::jsonb"),
+        comment="Abonnement : modèles essayés à la demande du porteur, "
+        "{modele: {resultat, message, le}}.",
+    )
+
+
+class AnnonceModele(Base):
+    """Un changement constaté chez un fournisseur, annoncé une seule fois (session 32)."""
+
+    __tablename__ = "annonce_modele"
+    __table_args__ = (
+        dans("type_acces", TYPES_ACCES),
+        dans("nature", NATURES_ANNONCE),
+        Index("ix_annonce_modele_organisation_id_cree_le", "organisation_id", "cree_le"),
+    )
+
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    type_acces: Mapped[str] = mapped_column(String(20))
+    modele: Mapped[str] = mapped_column(String(200))
+    nature: Mapped[str] = mapped_column(String(20))
+    donnees: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    envoi_id: Mapped[uuid.UUID | None] = mapped_column(
+        comment="Récapitulatif ou courriel immédiat qui la porte : un seul des deux."
+    )
+    masquee_le: Mapped[datetime | None] = mapped_column(comment="Écartée par le porteur.")
 
 
 class Session(Base):

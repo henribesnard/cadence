@@ -62,6 +62,11 @@ livraison à « Vos essais » avec trois retours non envoyés, et projet arrêt�
 `apres/` : repris par le code actuel, limite relevée depuis l'escalade, livraison
 archivée, restaurée, puis itérée.
 
+`veille/` : mise à jour du poste à la session 32 (`aides.historiques_veille`). `avant/` : code de
+`aa0d2d9`, un projet en itération dont le plan attend, un projet en pause dont une session est
+bloquée. `apres/` : repris par le code actuel ; le récapitulatif de l'ancien code reçoit le signal
+de la veille et envoie l'annonce, puis les deux projets vont à leur terme.
+
 `recapitulatif_arrete_pendant_envoi.json` : code de `main` (`d8b59bc`), deux courriels au lieu d'un
 (`aides.historiques_recapitulatif`, RL-7).
 """
@@ -175,6 +180,18 @@ DOSSIER = Path(__file__).resolve().parents[2] / "donnees" / "historiques"
                 "projet_limite",
                 "session_limite",
                 "recapitulatif_limite",
+            )
+        ),
+        *(
+            (f"veille/{moment}/{nom}.json", nom)
+            for moment in ("avant", "apres")
+            for nom in (
+                "projet_iteration",
+                "cloture_iteration",
+                "recapitulatif_iteration",
+                "projet_en_pause",
+                "session_en_pause",
+                "recapitulatif_en_pause",
             )
         ),
     ],

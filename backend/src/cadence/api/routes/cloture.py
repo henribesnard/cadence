@@ -34,6 +34,7 @@ from cadence.domaine.cloture import (
     VALIDATION_SUSPENDUE,
     Choix,
     EtatCloture,
+    essai_propose,
     lettre_de,
     motif_non_ouvrable,
     refus_de_validation,
@@ -103,15 +104,21 @@ async def lire(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> 
     motif = await _motif(bd, ctx, projet, courante)
     livraison, passes = None, []
     if courante is not None:
+        # Tant que l'escalade n'est pas écrite, aucune réponse n'est possible (RQ-5).
+        question = (
+            await bd.get(Escalade, courante.escalade_id)
+            if courante.escalade_id is not None
+            else None
+        )
         livraison = LivraisonLue(
             **LivraisonResumee.model_validate(courante).model_dump(),
             tag_propose=courante.tag_propose,
             tag_pose_le=courante.tag_pose_le,
             tag_pose_par=courante.tag_pose_par,
             message=courante.message,
-            # Tant que l'escalade n'est pas écrite, aucune réponse n'est possible (RQ-5).
-            escalade_id=await bd.scalar(
-                select(Escalade.id).where(Escalade.id == courante.escalade_id)
+            escalade_id=question.id if question is not None else None,
+            essai_propose=essai_propose(
+                [str(o) for o in question.options] if question is not None else []
             ),
             valide_par=courante.valide_par,
             rapport=courante.rapport,  # type: ignore[arg-type]  # validé par Pydantic

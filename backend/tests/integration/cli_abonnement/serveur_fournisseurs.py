@@ -12,7 +12,8 @@ vrais fournisseurs. Certificat signé par l'autorité de test (`<dossier>/ca-amo
   `<dossier>/requetes.jsonl` avec l'hôte, le chemin et l'en-tête `Authorization` **tel que
   reçu** (le test vérifie que c'est le vrai jeton, posé par le proxy). Le jeton attendu par
   hôte est lu dans `<dossier>/jetons.json` ; sinon 401. Un chemin finissant par `/quota`
-  répond 429 (quota épuisé simulé), tout autre 200.
+  répond 429 (quota épuisé simulé), le catalogue de l'abonnement Vibe (`model-catalog`) deux
+  modèles dont un hors forfait, tout autre 200.
 - `depot.test` : dépôts git du faux serveur du moteur neutre (`serveur_faux.py`, S-19).
 
 Double de test (bibliothèque standard), pas un composant du service.
@@ -34,6 +35,24 @@ NOMS = ["api.mistral.ai", "api.anthropic.com", "depot.test"]
 DOSSIER = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/srv/faux")
 serveur_faux.DOSSIER = DOSSIER
 VERROU = threading.Lock()
+CAPACITES = {"completion_chat": True, "function_calling": True}
+CATALOGUE = {
+    "models": [
+        {
+            "id": "vibe-nouveau",
+            "label": "Vibe Nouveau",
+            "aliases": ["vn"],
+            "recommended": True,
+            "capabilities": CAPACITES,
+        },
+        {
+            "id": "vibe-hors-forfait",
+            "label": "Hors forfait",
+            "requires": {"plan": "autre"},
+            "capabilities": CAPACITES,
+        },
+    ]
+}
 
 
 class Gestionnaire(serveur_faux.Gestionnaire):  # type: ignore[misc]
@@ -53,6 +72,8 @@ class Gestionnaire(serveur_faux.Gestionnaire):  # type: ignore[misc]
             self._envoyer(401, b'{"error": "authentification"}')
         elif self.path.endswith("/quota"):
             self._envoyer(429, b'{"error": {"type": "rate_limit_error"}}')
+        elif "model-catalog" in self.path:
+            self._envoyer(200, json.dumps(CATALOGUE).encode())
         else:
             self._envoyer(200, b'{"ok": true}')
 

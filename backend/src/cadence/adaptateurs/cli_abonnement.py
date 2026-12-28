@@ -34,6 +34,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from cadence.adaptateurs.annonces import programme
 from cadence.adaptateurs.compte_rendu import Accepte, Relancer, decider, vers_interface
 from cadence.adaptateurs.conteneur import (
     MARGE_ARRET,
@@ -61,6 +62,7 @@ from cadence.bac_a_sable.runner import (
     Runner,
     SecretInjecte,
 )
+from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert
 from cadence.domaine.budgets import UNITE_DOLLARS_CLI
 from cadence.domaine.etats.modele import TypePasse
 
@@ -393,6 +395,37 @@ def conclure_essai(
     )
 
 
+# --- Modèles annoncés par la CLI (session 32) ------------------------------------------------
+
+DUREE_ANNONCE = timedelta(minutes=2)
+
+
+class AnnonceImpossible(RuntimeError):
+    """La CLI n'a pas donné sa liste de modèles ; message fixe, sans texte du fournisseur."""
+
+
+def construire_annonce(
+    profil: ProfilCli,
+    annonce_id: uuid.UUID,
+    parametres: ParametresCli,
+    jeton: JetonAbonnement,
+    variables_cli: Mapping[str, str],
+) -> OrdreExecution:
+    """Lecture des modèles que la CLI officielle annonce : aucun message n'est envoyé.
+
+    Le programme est passé à l'interpréteur de l'image, déjà présent dans les images construites
+    avant la session 32."""
+    return OrdreExecution(
+        passe_id=annonce_id,
+        image=parametres.image,
+        commande=("python3", "-c", programme(profil.nom)),
+        domaines=(profil.domaine, *profil.domaines),
+        secrets=(secret_du_jeton(profil, jeton),),
+        variables=dict(variables_cli),
+        limites=replace(parametres.limites, duree=DUREE_ANNONCE),
+    )
+
+
 def conclure_cli(
     nom: str,
     type_attendu: TypePasse | None,
@@ -501,6 +534,28 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
         )
         marqueurs = lire_marqueurs(execution.journaux)
         return conclure_essai(execution, self.lire(marqueurs, execution), marqueurs)
+
+    @abstractmethod
+    def lire_annonce(self, octets: bytes) -> tuple[ModeleDecouvert, ...]:
+        """Modèles annoncés par la CLI (code pur) ; `ListeInvalide` si la forme a changé."""
+
+    async def modeles_annonces(self, annonce_id: uuid.UUID) -> tuple[ModeleDecouvert, ...]:
+        """Modèles que la CLI officielle propose à cet abonnement (session 32)."""
+        execution = await self.runner.executer(
+            construire_annonce(
+                self.profil, annonce_id, self.parametres, self._jeton, self.variables_cli(None)
+            )
+        )
+        sortie = lire_marqueurs(execution.journaux).sortie
+        if sortie is None:
+            raise AnnonceImpossible(
+                "La CLI officielle n'a pas donné sa liste de modèles : abonnement injoignable, "
+                "jeton refusé ou image de passe à reconstruire."
+            )
+        modeles = self.lire_annonce(sortie)
+        if not modeles:
+            raise ListeInvalide("la CLI officielle n'annonce aucun modèle")
+        return modeles
 
     def construire(
         self, ordre: OrdreDePasse, acces: AccesDepot, prompt: str, tentative: int

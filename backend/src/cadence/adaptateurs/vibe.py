@@ -44,6 +44,7 @@ from cadence.adaptateurs.cli_abonnement import (
 from cadence.adaptateurs.interface import Capacites, OrdreDePasse, QuotaEpuise
 from cadence.adaptateurs.reprise import reprise_annoncee
 from cadence.bac_a_sable.runner import ResultatExecution
+from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert
 from cadence.domaine.etats.modele import TypePasse
 
 NOM = "vibe"
@@ -209,6 +210,32 @@ def lire_vibe(marqueurs: Marqueurs, instant: datetime | None = None) -> SortieCl
     )
 
 
+def modeles_vibe(octets: bytes) -> tuple[ModeleDecouvert, ...]:
+    """Choix proposés par `vibe-acp` (`value`, `name`), complétés par le catalogue de
+    l'abonnement. Un modèle que le forfait ne donne pas est au catalogue, pas dans les choix."""
+    try:
+        annonce = json.loads(octets)
+        choix = [(o["value"], o.get("name")) for o in annonce["options"]]
+        details = {m["id"]: m for m in annonce.get("catalogue") or []}
+    except (ValueError, KeyError, TypeError, AttributeError) as erreur:
+        raise ListeInvalide("annonce de Vibe illisible") from erreur
+    modeles = []
+    for valeur, nom in sorted(dict(choix).items()):
+        fiche = _dict(details.get(valeur))
+        contexte = fiche.get("max_context_length")
+        modeles.append(
+            ModeleDecouvert(
+                "mistral",
+                valeur,
+                contexte if isinstance(contexte, int) and contexte > 0 else None,
+                _dict(fiche.get("capabilities")).get("function_calling") is not False,
+                nom=nom if isinstance(nom, str) else None,
+                alias=tuple(sorted(set(fiche.get("aliases") or ()) - {valeur})),
+            )
+        )
+    return tuple(modeles)
+
+
 class AdaptateurVibe(AdaptateurCliAbonnement):
     """Mistral Vibe CLI avec la clé de type Vibe du porteur (allocation Vibe du forfait)."""
 
@@ -234,3 +261,6 @@ class AdaptateurVibe(AdaptateurCliAbonnement):
 
     def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
         return lire_vibe(marqueurs, execution.fin or datetime.now(UTC))
+
+    def lire_annonce(self, octets: bytes) -> tuple[ModeleDecouvert, ...]:
+        return modeles_vibe(octets)

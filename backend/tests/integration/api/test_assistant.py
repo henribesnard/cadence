@@ -1207,3 +1207,15 @@ async def test_projet_archive_on_lit_mais_on_ne_prepare_rien(
     assert (await demander(admin, jeu, "Pause", action={"type": "PAUSE"}))["action"] is None
     await confirmer(admin, jeu, prete, 409)
     assert (await admin.delete(jeu.url)).status_code == 204
+
+
+async def test_modele_que_la_passerelle_ne_sert_pas_encore_jamais_interroge(
+    admin: httpx.AsyncClient, jeu: Jeu, passerelle: FaussePasserelle
+) -> None:
+    """S-32, D1 : ajouté sans mise à jour de la passerelle, il ne prend pas la réponse."""
+    passerelle.servis = set()
+    libre = (await admin.get(jeu.url)).json()["texte_libre"]
+    assert not libre["disponible"] and "La passerelle" in libre["motif"]
+    # Injoignable : on n'en conclut rien.
+    passerelle.injoignable = True
+    assert (await admin.get(jeu.url)).json()["texte_libre"]["disponible"]

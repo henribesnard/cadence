@@ -28,6 +28,9 @@ export const cles = {
   escalade: (id: string) => ["escalades", id] as const,
   jalons: (id: string) => ["projets", id, "jalons"] as const,
   agents: ["agents"] as const,
+  veille: ["modeles", "veille"] as const,
+  modelesAcces: (id: string, accesId: string) =>
+    ["projets", id, "acces", accesId, "modeles"] as const,
   evenements: (id: string) => ["projets", id, "evenements"] as const,
   journal: (id: string, filtres?: FiltresJournal) =>
     filtres
@@ -278,13 +281,73 @@ export function useConsommation() {
  * toutes les deux secondes jusqu'à la fin. Aucun test n'est jamais lancé sans action du porteur.
  */
 export function useEssaiAcces() {
-  return useActionReglages(async (projetId, accesId: string) => {
-    let essai = await api.essayerAcces(projetId, accesId);
+  return useActionReglages(async (projetId, essaye: string | { acces: string; modele: string }) => {
+    const accesId = typeof essaye === "string" ? essaye : essaye.acces;
+    let essai =
+      typeof essaye === "string"
+        ? await api.essayerAcces(projetId, accesId)
+        : await api.essayerModele(projetId, accesId, essaye.modele);
     while (essai.etat === "EN_COURS") {
       await new Promise((suite) => setTimeout(suite, 2_000));
-      essai = await api.lireEssai(projetId, accesId);
+      essai = await api.lireEssai(
+        projetId,
+        accesId,
+        typeof essaye === "string" ? undefined : essaye.modele,
+      );
     }
     return essai;
+  });
+}
+
+/** Nouveautés des fournisseurs (session 32), relues tant qu'une vérification tourne. */
+export function useVeille() {
+  return useQuery({
+    queryKey: cles.veille,
+    queryFn: api.lireVeille,
+    refetchInterval: (requete) => (requete.state.data?.etat === "EN_COURS" ? 2_000 : false),
+  });
+}
+
+export function useVerifierModeles() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.verifierModeles(),
+    onSuccess: (lue) => {
+      client.setQueryData(cles.veille, lue);
+    },
+    onError: () => client.invalidateQueries({ queryKey: cles.veille }),
+  });
+}
+
+export function useMasquerAnnonce() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (annonceId: string) => api.masquerAnnonce(annonceId),
+    onSettled: () => client.invalidateQueries({ queryKey: cles.veille }),
+  });
+}
+
+/** Modèles d'un accès, du projet courant ou d'un autre ; `null` : aucun accès choisi. */
+export function useModelesAcces(acces: { projetId: string; accesId: string } | null) {
+  return useQuery({
+    queryKey: cles.modelesAcces(acces?.projetId ?? "", acces?.accesId ?? ""),
+    queryFn: () => api.lireModelesAcces(acces?.projetId ?? "", acces?.accesId ?? ""),
+    enabled: acces !== null,
+    staleTime: 0,
+  });
+}
+
+export function useChangerModeles() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (c: { projetId: string; accesId: string; ajoutes: string[]; retires: string[] }) =>
+      api.changerModeles(c.projetId, c.accesId, { ajoutes: c.ajoutes, retires: c.retires }),
+    onSuccess: (_, { projetId }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["projets", projetId] }),
+        client.invalidateQueries({ queryKey: cles.agents }),
+        client.invalidateQueries({ queryKey: cles.veille }),
+      ]),
   });
 }
 

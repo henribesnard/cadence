@@ -15,7 +15,7 @@ dite par `ChoixModele.attente` (`attente_acces`).
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Container, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -27,11 +27,13 @@ from temporalio import activity
 
 from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.niveaux import actualiser_niveaux
+from cadence.domaine.budgets import Acces as AccesBudget
 from cadence.domaine.budgets import (
     Enveloppe,
     GrilleTarifaire,
     TypeAcces,
     blocage,
+    cout_jetons,
     enveloppes,
     enveloppes_bloquantes,
     premier_libere,
@@ -46,10 +48,13 @@ from cadence.domaine.selection import (
     ModeleCatalogue,
     Role,
     choisir_modele,
+    options_du_projet,
     role_de,
     texte_aucun_candidat,
 )
-from cadence.persistance.modeles import Agent, Projet, Session
+from cadence.passerelle.client import Passerelle, lire_servis
+from cadence.passerelle.regles import modele_passerelle
+from cadence.persistance.modeles import Acces, Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
 from cadence.pilotage.commandes import empreinte_reglages, projet_archive, projet_arrete
 from cadence.pilotage.regles import catalogue_simule
@@ -80,7 +85,8 @@ def niveaux_du_json(valeurs: dict[str, Any]) -> dict[Role, int]:
     return niveaux
 
 
-def entree_catalogue(agent: Agent) -> ModeleCatalogue:
+def entree_catalogue(agent: Agent, tarifes: Collection[str] | None = None) -> ModeleCatalogue:
+    """`tarifes` : modèles que la passerelle sait facturer, ou `None` sans passerelle."""
     return ModeleCatalogue(
         nom=agent.modele,
         adaptateur=agent.adaptateur,
@@ -94,8 +100,21 @@ def entree_catalogue(agent: Agent) -> ModeleCatalogue:
         contexte_max=agent.contexte_max,
         appel_outils=agent.appel_outils,
         exclu=agent.exclu,
+        retire_le=agent.retire_le.date() if agent.retire_le is not None else None,
+        sans_tarif=(
+            tarifes is not None and agent.type_acces == "cle_api" and agent.modele not in tarifes
+        ),
         evalue=bool(evaluation_du_json(agent.niveau_par_role)),
         type_acces=TypeAcces(agent.type_acces),
+    )
+
+
+def a_l_essai(agent: Agent) -> bool:
+    """Ajouté par le porteur, jamais évalué et sans une seule session validée."""
+    return (
+        agent.ajoute_le is not None
+        and not evaluation_du_json(agent.niveau_par_role)
+        and not agent.taux_validation
     )
 
 
@@ -135,6 +154,7 @@ def resultat(
             justification=f"Aucun modèle disponible : {choix.raison}.",
             ecartes=ecartes,
             escalade=texte_aucun_candidat(choix, numero),
+            remedes=() if numero else options_du_projet(choix),
         )
     justification = choix.justification
     if attente is not None:
@@ -161,14 +181,53 @@ class ActivitesSelection:
         fabrique: async_sessionmaker[AsyncSession],
         grille: GrilleTarifaire,
         budget: ActivitesBudget,
+        passerelle: bool = False,
+        client: Passerelle | None = None,
     ) -> None:
         self.fabrique = fabrique
         self.grille = grille
+        self.tarifes: Collection[str] | None = (
+            frozenset(m for m, t in grille.modeles.items() if cout_jetons(t, 0, 0) is not None)
+            if passerelle
+            else None
+        )
+        self.client = client
+        self._derniers_servis: Container[str] | None = None
         self.budget = budget
         budget.selection = self
 
+    async def lire_servis(self, acces: Sequence[AccesBudget]) -> Container[str] | None:
+        """Modèles que la passerelle sert, constatés auprès d'elle ; `None` : inconnu.
+
+        Injoignable un instant, sa dernière réponse vaut encore ; sans réponse depuis le démarrage
+        du worker, aucun modèle n'est écarté et `ouvrir_cle_passe` vérifie avant de lancer."""
+        if self.client is None or all(a.type_acces is not TypeAcces.CLE_API for a in acces):
+            return None
+        servis = await lire_servis(self.client)
+        if servis is not None:
+            self._derniers_servis = servis
+        return self._derniers_servis
+
+    @staticmethod
+    async def _en_attente_de_la_passerelle(
+        bd: AsyncSession, demande: DemandeSelection, servis: Container[str] | None
+    ) -> frozenset[str]:
+        """Modèles des clés d'API du projet que la passerelle dit ne pas servir."""
+        if servis is None:
+            return frozenset()
+        acces = await bd.execute(
+            select(Acces.nom, Acces.modeles).where(
+                Acces.organisation_id == demande.organisation_id,
+                Acces.projet_id == demande.projet_id,
+                Acces.type_acces == "cle_api",
+            )
+        )
+        return frozenset(
+            m for nom, modeles in acces for m in modeles if modele_passerelle(nom, m) not in servis
+        )
+
     async def _catalogue_et_session(
-        self, demande: DemandeSelection
+        self, demande: DemandeSelection, servis: Container[str] | None
     ) -> tuple[tuple[ModeleCatalogue, ...], int, str | None, bool]:
         org = demande.organisation_id
         async with self.fabrique() as bd:
@@ -206,7 +265,21 @@ class ActivitesSelection:
                 .where(Agent.organisation_id == org, Agent.adaptateur != ADAPTATEUR_SIMULE)
                 .order_by(Agent.modele)
             )
-            catalogue = tuple(entree_catalogue(a) for a in agents)
+            attendus = await self._en_attente_de_la_passerelle(bd, demande, servis)
+            catalogue = tuple(
+                replace(
+                    entree_catalogue(a, self.tarifes),
+                    hors_passerelle=a.type_acces == "cle_api" and a.modele in attendus,
+                    a_l_essai=a_l_essai(a),
+                    apres_accord_projet=(
+                        a_l_essai(a)
+                        and a.ajoute_le is not None
+                        and accepte_le is not None
+                        and a.ajoute_le > accepte_le
+                    ),
+                )
+                for a in agents
+            )
             return catalogue, complexite, impose, niveau_projet
 
     @activity.defn(name="choisir_modele")
@@ -225,7 +298,8 @@ class ActivitesSelection:
             donnees.signalements,
             donnees.releves,
         )
-        choix = await self.prevoir(demande, donnees, liste)
+        servis = await self.lire_servis(donnees.plafonds.acces)
+        choix = await self.prevoir(demande, donnees, liste, servis)
         async with self.fabrique() as bd:
             return replace(
                 choix,
@@ -235,11 +309,17 @@ class ActivitesSelection:
             )
 
     async def prevoir(
-        self, demande: DemandeSelection, donnees: DonneesBudget, liste: Sequence[Enveloppe]
+        self,
+        demande: DemandeSelection,
+        donnees: DonneesBudget,
+        liste: Sequence[Enveloppe],
+        servis: Container[str] | None = None,
     ) -> ChoixModele:
         """Choix d'après un état du budget déjà lu (aussi utilisé par `etat_budget` pour le
         modèle prévu de chaque session, sans seconde lecture du budget)."""
-        catalogue, complexite, impose, niveau_projet = await self._catalogue_et_session(demande)
+        catalogue, complexite, impose, niveau_projet = await self._catalogue_et_session(
+            demande, servis
+        )
         contexte_session = demande.contexte
         demande_choix = DemandeChoix(
             role=role_de(demande.type_passe),
@@ -258,6 +338,8 @@ class ActivitesSelection:
             changer=contexte_session.changer,
             niveau_inferieur_accepte=contexte_session.niveau_inferieur_accepte,
             niveau_inferieur_projet=niveau_projet,
+            finale=demande.type_passe is TypePasse.RECETTE_FINALE,
+            essai_accepte=contexte_session.essai_accepte,
         )
         contexte = ContexteBudget(
             acces=donnees.plafonds.acces,

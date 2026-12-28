@@ -36,6 +36,7 @@ from cadence.persistance.modeles import (
 from cadence.persistance.repositories import ProjetRepository, SessionRepository
 from cadence.pilotage.activites_escalade import ParametresCourriel
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
+from cadence.pilotage.activites_veille import ActivitesVeille
 from cadence.pilotage.escalade import repondre_escalade
 from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
@@ -200,6 +201,8 @@ class Banc:
     """Agent à la place de l'agent simulé (même nom `simule`), ex. `AgentConsommateur`."""
     adaptateurs: Mapping[str, AdaptateurAgent] = field(default_factory=dict)
     """Adaptateurs supplémentaires, sous leur propre nom (ex. `moteur_neutre`, session 19)."""
+    veille: ActivitesVeille | None = None
+    """Veille des modèles (session 32), avec de faux fournisseurs ; par défaut, sans coffre."""
     remplacements: Sequence[Callable[..., Any]] = ()
     """Activités qui remplacent celles du pilotage de même nom (ex. une activité ralentie)."""
 
@@ -218,6 +221,7 @@ class Banc:
             self.parametres,
             self.grille,
             passerelle=self.passerelle,
+            veille=self.veille,
         )
         noms = {_nom_activite(a) for a in self.remplacements}
         activites = [a for a in activites if _nom_activite(a) not in noms]

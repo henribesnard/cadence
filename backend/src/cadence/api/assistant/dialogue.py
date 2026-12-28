@@ -107,6 +107,12 @@ choix n'est pas connu, dis-le. Donne la recommandation enregistrée si elle exis
 SECTIONS = ("avancement", "attente", "depenses", "questions", "sessions", "journal")
 
 
+def _disponibilite(agent: Agent) -> str:
+    if agent.exclu:
+        return "exclu"
+    return "retiré par son fournisseur" if agent.retire_le is not None else "utilisable"
+
+
 def _outil(
     nom: str, description: str, proprietes: Mapping[str, Any], requis: Sequence[str]
 ) -> dict[str, Any]:
@@ -351,10 +357,7 @@ class Dialogue:
                 for e in limites
             ),
             "Modèles :",
-            *(
-                f"- {nom} : {'exclu' if a.exclu else 'utilisable'}"
-                for nom, a in zip(modeles, agents, strict=True)
-            ),
+            *(f"- {nom} : {_disponibilite(a)}" for nom, a in zip(modeles, agents, strict=True)),
         ]
         outils = [
             _outil(

@@ -22,6 +22,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
+from cadence.catalogue.annonces import par_importance, phrase
+from cadence.catalogue.usages import usages, utilisateurs
 from cadence.config import Configuration
 from cadence.domaine.budgets import BudgetInvalide
 from cadence.domaine.escalades import (
@@ -59,6 +61,7 @@ from cadence.notifications.gabarits import (
     rendre_escalade,
     rendre_groupe,
     rendre_jalon,
+    rendre_modeles_menaces,
     rendre_recapitulatif,
     rendre_relance,
 )
@@ -67,6 +70,7 @@ from cadence.observabilite import metriques
 from cadence.persistance.identifiants import uuid7_derive
 from cadence.persistance.modeles import (
     AbonnementNotif,
+    AnnonceModele,
     Decision,
     Escalade,
     Evenement,
@@ -76,6 +80,7 @@ from cadence.persistance.modeles import (
     SessionJalon,
 )
 from cadence.pilotage.activites import DonneeIntrouvable
+from cadence.pilotage.activites_veille import annonces_du_recapitulatif, annonces_urgentes
 from cadence.pilotage.commandes import projet_archive
 from cadence.pilotage.limites import relever
 from cadence.pilotage.regles import en_json
@@ -85,6 +90,7 @@ from cadence.pilotage.types import (
     AnnonceJalons,
     AnnulationEscalade,
     DemandeInstantRecapitulatif,
+    DemandeMenaces,
     DemandeRecapitulatif,
     EcritureDecision,
     EcritureEscalade,
@@ -105,6 +111,9 @@ journal = logging.getLogger(__name__)
 
 LigneEscalade = tuple[Escalade, str | None, str | None]
 """Une escalade, avec le numéro et le nom de sa session s'il y en a une."""
+
+CATEGORIE_MODELES = CategorieEscalade.SECRET_OU_ACCES.value
+"""Changements de modèles (session 32) : ils concernent les accès, donc leurs canaux."""
 
 OUVERTURE = "ouverture"
 LIMITE_RELEVEE = "limite.relevee"
@@ -149,6 +158,10 @@ class ParametresCourriel:
 
     def lien_escalade(self, escalade_id: uuid.UUID) -> str:
         return f"{self.lien_tableau_de_bord}/escalades/{escalade_id}"
+
+    @property
+    def lien_modeles(self) -> str:
+        return f"{self.lien_tableau_de_bord.rstrip('/')}/agents"
 
     @property
     def lien_escalades(self) -> str:
@@ -986,13 +999,25 @@ class ActivitesEscalade:
                     ),
                 ),
             )
-            if not any(escalade.id in nouvelles_ids for escalade, _, _ in lignes):
+            modeles = [
+                self._ligne_de_modele(a)
+                for a in par_importance(
+                    await annonces_du_recapitulatif(
+                        bd,
+                        demande.organisation_id,
+                        demande.projet_id,
+                        demande.evenement_id,
+                        demande.maintenant,
+                    )
+                )
+            ]
+            if not modeles and not any(e.id in nouvelles_ids for e, _, _ in lignes):
                 return 0
             projet = await self._nom_projet(bd, demande.projet_id)
             nouvelles: list[FicheEscalade] = []
             en_attente: list[FicheEscalade] = []
             closes: list[str] = []
-            categories: set[str] = set()
+            categories: set[str] = {CATEGORIE_MODELES} if modeles else set()
             for escalade, numero, nom in lignes:
                 if escalade.etat == EtatEscalade.ANNULEE.value:
                     closes.append(escalade.question)
@@ -1013,6 +1038,8 @@ class ActivitesEscalade:
                 self.parametres.lien_escalades,
                 self.parametres.secrets,
                 closes=closes,
+                modeles=modeles,
+                lien_modeles=self.parametres.lien_modeles,
             )
             canaux = await self._canaux(bd, demande.organisation_id, sorted(categories))
         envoi = Envoi(
@@ -1027,13 +1054,55 @@ class ActivitesEscalade:
             donnees={
                 "objet": "recapitulatif",
                 "escalades": [e.id for e, _, _ in lignes if e.id in nouvelles_ids],
+                **({"modeles": len(modeles)} if modeles else {}),
             },
         )
         await self._diffuser(envoi, canaux)
         return len(nouvelles) + len(closes)
 
+    def _ligne_de_modele(self, a: AnnonceModele) -> str:
+        return self._masquer(phrase(a.nature, a.modele, a.fournisseur, a.type_acces, a.donnees))
+
+    @activity.defn(name="prevenir_modeles_menaces")
+    async def prevenir_modeles_menaces(self, demande: DemandeMenaces) -> bool:
+        """Courriel immédiat : un modèle utilisé va disparaître (session 32). Un seul message
+        pour tous les projets concernés ; le journal de chacun le garde déjà."""
+        org = demande.organisation_id
+        async with self.fabrique() as bd, bd.begin():
+            annonces = await annonces_urgentes(bd, org, demande.evenement_id)
+            lignes: list[tuple[str, str]] = []
+            projets: dict[uuid.UUID, str] = {}
+            for a in annonces:
+                acces = await usages(bd, org, a.fournisseur, a.type_acces)
+                concernes = utilisateurs(acces, [a.modele, *a.donnees.get("alias", ())])
+                projets.update({u.projet_id: u.projet for u in concernes})
+                noms = ", ".join(dict.fromkeys(f"« {u.projet} »" for u in concernes))
+                if noms:
+                    lignes.append((self._ligne_de_modele(a), self._masquer(noms)))
+            if not lignes:
+                return False  # retiré des accès entre-temps
+            projet_id, projet = next(iter(projets.items()))
+            canaux = await self._canaux(bd, org, [CATEGORIE_MODELES])
+        lien = self.parametres.lien_modeles
+        sujet, corps = rendre_modeles_menaces(projet, lignes, lien, self.parametres.secrets)
+        return await self._diffuser(
+            Envoi(
+                evenement_id=demande.evenement_id,
+                organisation_id=org,
+                projet_id=projet_id,
+                session_id=None,
+                horodatage=demande.maintenant,
+                sujet=sujet,
+                corps=corps,
+                court=rendre_court(sujet, lien, self.parametres.secrets),
+                donnees={"objet": "modeles", "modeles": len(lignes)},
+            ),
+            canaux,
+        )
+
     def toutes(self) -> list[Any]:
         return [
+            self.prevenir_modeles_menaces,
             self.creer_escalade,
             self.consigner_decision,
             self.annuler_escalade,

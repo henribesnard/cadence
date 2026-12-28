@@ -31,6 +31,7 @@ import {
 } from "./livraison-fictive";
 import { MODE_API } from "./mode";
 import { creerPlanFictif } from "./plan-fictif";
+import { ANNONCES_FICTIVES, modelesFictifs, veilleFictive } from "./veille-fictive";
 import type {
   ActionTransmise,
   BudgetEnregistre,
@@ -48,6 +49,10 @@ import { incoherenceBudget } from "@/lib/reglages";
 import { maintenant } from "./horloge";
 import type {
   AccesModeles,
+  AnnonceModele,
+  ModelePropose,
+  ModelesDeLAcces,
+  VeilleModeles,
   ConsommationAcces,
   EssaiAcces,
   ReglagesLimites,
@@ -122,11 +127,64 @@ export function changerScenario(scenario: Scenario): void {
 
 let jeu: JeuDeDonnees = creerJeu(scenarioCourant());
 let planFictif: PlanCourant | null = creerPlanFictif(scenarioCourant());
+let annonces: AnnonceModele[] = [...ANNONCES_FICTIVES];
+const essais = new Map<string, ModelePropose["essai"]>();
 let livraisonFictive: EtatLivraisonFictif = creerLivraisonFictive(scenarioCourant());
+
+function modeleEssaye(modele: string, essai: ModelePropose["essai"]): ModelePropose {
+  return {
+    modele,
+    nom: null,
+    contexte_max: null,
+    prix: null,
+    obsolete: false,
+    retrait_le: null,
+    remplacant: null,
+    retire: false,
+    annonce: false,
+    declare: false,
+    exclu: false,
+    exclu_sous: null,
+    servi: null,
+    tarif_connu: null,
+    essai,
+    cout_evaluation_eur: null,
+  };
+}
+
+/** Modèle que le porteur vient d'ajouter : niveau de départ, rien de mesuré. */
+function agentAjoute(acces: AccesModeles, modele: string): Agent {
+  const abonnement = acces.type === "ABONNEMENT";
+  return {
+    id: `ag-${modele}`,
+    libelle: abonnement ? "Claude Code" : "Moteur neutre",
+    adaptateur: abonnement ? "claude_code" : "moteur_neutre",
+    type_acces: acces.type,
+    fournisseur: acces.fournisseur,
+    modele,
+    exclu: false,
+    impose: false,
+    taux_validation: null,
+    cout_moyen_session_eur: null,
+    nb_passes: 0,
+    quota: abonnement ? "Abonnement" : "Clé d'API",
+    budget_restant_eur: null,
+    niveau_developpement: 1,
+    niveau_recette: 1,
+    mesure: false,
+    acces: [acces.nom],
+    en_attente: abonnement ? [] : [acces.nom],
+    a_l_essai: true,
+    retire_le: null,
+    retrait_le: null,
+  };
+}
 
 /** Réinitialise les données (tests). */
 export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
+  annonces = [...ANNONCES_FICTIVES];
+  essais.clear();
   planFictif = creerPlanFictif(scenario);
   livraisonFictive = creerLivraisonFictive(scenario);
   conversationFictive.oublier();
@@ -496,6 +554,68 @@ const apiFictive = {
         verifie_le: maintenant().toISOString(),
       });
       return { etat: "TERMINE", ...resultat };
+    }),
+
+  essayerModele: (_projetId: string, accesId: string, modele: string) =>
+    repondre<EssaiAcces>(() => {
+      const resultat = {
+        resultat: "VALIDE",
+        message: `Le modèle ${modele} a répondu : vous pouvez l'ajouter.`,
+      } as const;
+      essais.set(`${accesId}|${modele}`, { ...resultat, le: maintenant().toISOString() });
+      return { etat: "TERMINE", ...resultat };
+    }),
+
+  lireVeille: () =>
+    repondre<VeilleModeles>(() => veilleFictive(jeu.reglages.acces, annonces, jeu.projets.at(0))),
+
+  verifierModeles: () =>
+    repondre<VeilleModeles>(() => ({
+      ...veilleFictive(jeu.reglages.acces, annonces, jeu.projets.at(0)),
+      etat: "EN_COURS",
+    })),
+
+  masquerAnnonce: (annonceId: string) =>
+    repondre(() => {
+      annonces = annonces.filter((a) => a.id !== annonceId);
+    }),
+
+  lireModelesAcces: (_projetId: string, accesId: string) =>
+    repondre<ModelesDeLAcces>(() => {
+      const lus = modelesFictifs(accesFictif(accesId), jeu.agents);
+      const testes = [...essais].flatMap(([cle, essai]) => {
+        const [acces, modele = ""] = cle.split("|");
+        return acces === accesId && !lus.modeles.some((m) => m.modele === modele)
+          ? [modeleEssaye(modele, essai)]
+          : [];
+      });
+      return { ...lus, modeles: [...lus.modeles, ...testes] };
+    }),
+
+  changerModeles: (
+    _projetId: string,
+    accesId: string,
+    { ajoutes, retires }: { ajoutes: string[]; retires: string[] },
+  ) =>
+    repondre<AccesModeles>(() => {
+      const acces = accesFictif(accesId);
+      const modeles = [...new Set([...acces.modeles, ...ajoutes])]
+        .filter((m) => !retires.includes(m))
+        .sort();
+      if (modeles.length === 0) throw new ErreurApi("Un accès garde au moins un modèle.", 409);
+      acces.modeles = modeles;
+      for (const agent of jeu.agents) {
+        if (retires.includes(agent.modele)) {
+          agent.acces = agent.acces.filter((nom) => nom !== acces.nom);
+        }
+      }
+      for (const modele of ajoutes) {
+        annonces = annonces.filter((a) => a.nature !== "NOUVEAU" || a.modele !== modele);
+        if (!jeu.agents.some((a) => a.modele === modele)) {
+          jeu.agents.push(agentAjoute(acces, modele));
+        }
+      }
+      return acces;
     }),
 
   lireEssai: (_projetId: string, accesId: string) =>

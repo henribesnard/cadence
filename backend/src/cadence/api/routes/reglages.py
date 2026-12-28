@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
+from cadence.api.modeles import essai_lu, liste_de
 from cadence.api.pilote import EtatEssai, prevenir
 from cadence.api.routes.projets import (
     acces_lu,
@@ -38,12 +39,16 @@ from cadence.api.schemas import (
     CategorieNotification,
     CleSaisie,
     EssaiAccesLu,
+    EssaiDemande,
     ModeleImpose,
+    NomModele,
     NotificationsLues,
     NotificationsSaisie,
     SessionLue,
     VerificationLue,
 )
+from cadence.catalogue.usages import exclus
+from cadence.catalogue.veille import etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import EUR, blocage, premier_libere, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
@@ -298,8 +303,11 @@ def _essai_lu(acces: Acces, etat: EtatEssai) -> EssaiAccesLu:
     )
 
 
-async def _modeles_arretes(bd: AsyncSession, ctx: Contexte, acces: Acces) -> tuple[str, ...]:
-    """Modèles de l'accès à ne pas essayer. Refusé (409) si aucun ne peut l'être (RQ-4)."""
+async def _modeles_arretes(
+    bd: AsyncSession, ctx: Contexte, acces: Acces, demande: str | None = None
+) -> tuple[str, ...]:
+    """Modèles de l'accès à ne pas essayer. Refusé (409) si aucun ne peut l'être (RQ-4), ou si
+    le modèle demandé ne le peut pas."""
     _, liste = await limites_du_projet(ctx, acces.projet_id, datetime.now(UTC))
     # Seuls les modèles du catalogue s'essaient ; sans catalogue, le worker dira pourquoi.
     essayables = await bd.scalars(
@@ -312,7 +320,9 @@ async def _modeles_arretes(bd: AsyncSession, ctx: Contexte, acces: Acces) -> tup
         )
         .distinct()
     )
-    modeles: list[str | None] = [*essayables] or [*acces.modeles] or [None]
+    modeles: list[str | None] = (
+        [demande] if demande is not None else [*essayables] or [*acces.modeles] or [None]
+    )
     arrets = {m: blocage(liste, acces.nom, Decimal(0), m) for m in modeles}
     if all(arrets.values()):
         arret = premier_libere(a for a in arrets.values() if a is not None)
@@ -330,21 +340,48 @@ async def _modeles_arretes(bd: AsyncSession, ctx: Contexte, acces: Acces) -> tup
     summary="Tester un abonnement par un appel minimal de sa CLI officielle",
 )
 async def essayer_acces(
-    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+    projet_id: uuid.UUID,
+    acces_id: uuid.UUID,
+    bd: BdDep,
+    ctx: CtxDep,
+    admin: AdminDep,
+    corps: EssaiDemande | None = None,
 ) -> EssaiAccesLu:
     """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
-    arretes = await _modeles_arretes(bd, ctx, acces)
+    modele = corps.modele if corps is not None else None
+    if modele is not None:
+        exclus_ = await exclus(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+        if modele in exclus_:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le modèle « {modele} » est exclu : réintégrez-le avant de le tester.",
+            )
+        liste = await liste_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+        suivi = trouver(etat_du_json(liste.modeles), modele) if liste is not None else None
+        if (autre := nom_ecarte(suivi, exclus_)) is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"« {modele} » est un autre nom de « {autre} », que vous avez exclu : "
+                "réintégrez-le avant de le tester.",
+            )
+    arretes = await _modeles_arretes(bd, ctx, acces, modele)
     lance = await ctx.pilote.demarrer_essai_acces(
-        EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id, arretes)
+        EntreeEssaiAcces(projet_id, ctx.organisation_id, acces_id, arretes, modele)
     )
     if not lance:
         raise HTTPException(status.HTTP_409_CONFLICT, "Un test de cet accès est déjà en cours.")
     await consigner_accepte(
-        bd, ctx, admin, "acces.essai_demande", projet_id, {"acces": acces.nom}, cible=str(acces.id)
+        bd,
+        ctx,
+        admin,
+        "acces.essai_demande",
+        projet_id,
+        {"acces": acces.nom, **({"modele": modele} if modele is not None else {})},
+        cible=str(acces.id),
     )
     return EssaiAccesLu(etat="EN_COURS")
 
@@ -354,10 +391,29 @@ async def essayer_acces(
     summary="Où en est le test d'un abonnement",
 )
 async def lire_essai(
-    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+    projet_id: uuid.UUID,
+    acces_id: uuid.UUID,
+    bd: BdDep,
+    ctx: CtxDep,
+    _: ConnecteDep,
+    modele: NomModele | None = None,
 ) -> EssaiAccesLu:
+    """Avec `modele` : ce que ce modèle a répondu, et non l'état de l'accès (session 32)."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
     etat = await ctx.pilote.etat_essai_acces(acces_id)
+    if modele is not None:
+        if etat is not EtatEssai.TERMINE:
+            return EssaiAccesLu(etat=etat.value)  # type: ignore[arg-type]
+        liste = await liste_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+        essai = essai_lu(liste, modele)
+        if essai is None:
+            return EssaiAccesLu(etat="SANS_REPONSE")
+        return EssaiAccesLu(
+            etat="TERMINE",
+            resultat=essai.resultat,
+            message=essai.message,
+            verifie_le=essai.le,
+        )
     await bd.refresh(acces)
     return _essai_lu(acces, etat)
 
@@ -418,6 +474,11 @@ async def imposer_modele(
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 f"Le modèle « {agent.modele} » est exclu : réintégrez-le avant de l'imposer.",
+            )
+        if agent.retire_le is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Le modèle « {agent.modele} » a été retiré par son fournisseur.",
             )
         modele = agent.modele
     session.modele_impose = corps.agent_id

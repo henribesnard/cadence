@@ -11,6 +11,7 @@ Critères de `sessions/20-adaptateurs-abonnement.md` :
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -156,6 +157,30 @@ async def test_essai_d_un_acces(banc_cli: BancCli, agent: str) -> None:
     refus = await a.essayer(uuid.uuid4(), None)
     assert refus.issue is IssueEssai.INVALIDE, refus
     assert "jeton-refuse" not in repr(refus)
+
+
+@pytest.mark.parametrize(("agent", "image"), [("vibe", IMAGE_VIBE), ("claude_code", IMAGE_CLAUDE)])
+async def test_modeles_annonces_par_la_vraie_cli_sans_message(
+    banc_cli: BancCli, agent: str, image: str
+) -> None:
+    """Session 32 : la CLI officielle des images, non simulée, donne sa liste de modèles sans
+    qu'aucun message ne parte au modèle ; le vrai jeton n'est posé que par le proxy."""
+    a = adaptateur(banc_cli, agent, "aucun-depot")
+    a.parametres = replace(a.parametres, image=image)
+    avant = len(banc_cli.requetes())
+    annonce_id = uuid.uuid4()
+    modeles = await a.modeles_annonces(annonce_id)
+    assert banc_cli.runner()._conteneur(annonce_id) is None
+    if agent == "vibe":
+        assert [(m.modele, m.nom, m.alias) for m in modeles] == [
+            ("vibe-nouveau", "Vibe Nouveau", ("vn",))
+        ]
+    else:
+        # Noms complets, jamais les raccourcis qui changent de modèle sans prévenir.
+        assert modeles and all(m.modele.startswith("claude-") for m in modeles)
+        assert {alias for m in modeles for alias in m.alias} >= {"haiku"}
+    chemins = [r["chemin"] for r in banc_cli.requetes()[avant:]]
+    assert not [c for c in chemins if c.split("?")[0].endswith(("/messages", "/completions"))]
 
 
 async def _environnement_sans_le_jeton(banc: BancCli, passe_id: uuid.UUID) -> bool:

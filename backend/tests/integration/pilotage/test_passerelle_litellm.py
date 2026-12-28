@@ -413,3 +413,15 @@ async def test_passe_reelle_cle_revoquee_meme_en_echec_et_cout_en_base(
                 evenement_id=uuid7(),
             )
         )
+
+
+async def test_modeles_servis_lus_aupres_de_la_vraie_passerelle(litellm: Litellm) -> None:
+    """S-32, D1 : exactement les noms de la configuration chargée ; un modèle ajouté sans mise à
+    jour n'y figure pas, et la passerelle refuse bien tout appel vers lui."""
+    client = litellm.client()
+    assert await client.modeles_servis() == {modele_passerelle(ACCES, m) for m in MODELES}
+    absent = modele_passerelle(ACCES, "modele-ajoute-depuis")
+    cle = cle_de_passe(SEL_ESSAI, uuid.uuid4())
+    await client.creer_cle(cle, f"essai-{uuid.uuid4().hex}", absent, D(1), "3600s", {})
+    reponse = await appeler(litellm.url, cle, absent, "bonjour", 5)
+    assert reponse.status_code == 400 and "Invalid model name" in reponse.text

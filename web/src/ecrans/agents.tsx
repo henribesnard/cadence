@@ -1,13 +1,25 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, CircleSlash, FolderPlus, KeyRound, Settings, Ticket } from "lucide-react";
+import {
+  Ban,
+  Bot,
+  CircleSlash,
+  CloudOff,
+  FolderPlus,
+  Hourglass,
+  KeyRound,
+  Settings,
+  Ticket,
+  Unplug,
+} from "lucide-react";
 
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
+import { NouveautesModeles } from "@/composants/metier/modeles";
 import { Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useAgents, useProjets } from "@/donnees/requetes";
 import type { Agent } from "@/donnees/types";
-import { formaterPourcent } from "@/lib/format";
+import { formaterJourComplet, formaterPourcent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function TauxValidation({ taux }: { taux: number | null }) {
@@ -31,6 +43,61 @@ function TauxValidation({ taux }: { taux: number | null }) {
   );
 }
 
+/** Sessions qu'il se voit confier, de 1 (les plus simples) à 3 (les plus complexes). */
+function Niveaux({ agent }: { agent: Agent }) {
+  return (
+    <>
+      <dd className="chiffres mt-0.5 font-medium">
+        Développement {agent.niveau_developpement} sur 3 · Recette {agent.niveau_recette} sur 3
+      </dd>
+      {agent.a_l_essai ? (
+        <dd className="text-xs text-muted-foreground">
+          À l'essai : seulement des sessions simples, ni planification ni vérification finale sans
+          votre accord
+        </dd>
+      ) : agent.mesure ? null : (
+        <dd className="text-xs text-muted-foreground">
+          Niveau de départ : seulement les sessions les plus simples
+        </dd>
+      )}
+    </>
+  );
+}
+
+/** Pourquoi ce modèle ne sera pas, ou plus, choisi. */
+function Disponibilite({ agent }: { agent: Agent }) {
+  const mentions = [
+    agent.retire_le ? null : agent.retrait_le ? (
+      <p key="retrait" className="flex items-start gap-1.5 text-etat-alerte-texte">
+        <Hourglass aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        Son fournisseur le retire le {formaterJourComplet(agent.retrait_le)}.
+      </p>
+    ) : null,
+    agent.retire_le ? (
+      <p key="retire" className="flex items-start gap-1.5 text-etat-critique-texte">
+        <Ban aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        Retiré par son fournisseur : Cadence ne le choisit plus.
+      </p>
+    ) : null,
+    agent.en_attente.length > 0 && !agent.exclu && !agent.retire_le ? (
+      <p key="passerelle" className="flex items-start gap-1.5 text-etat-alerte-texte">
+        <CloudOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          En attente de la passerelle pour « {agent.en_attente.join(" », « ")} » : il y sera choisi
+          une fois la passerelle mise à jour sur le serveur.
+        </span>
+      </p>
+    ) : null,
+    agent.acces.length === 0 && !agent.exclu && !agent.retire_le ? (
+      <p key="acces" className="flex items-start gap-1.5 text-muted-foreground">
+        <Unplug aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        Aucun accès ne le sert : il ne sera pas choisi.
+      </p>
+    ) : null,
+  ].filter(Boolean);
+  return mentions.length > 0 ? <div className="mb-3 space-y-1 text-xs">{mentions}</div> : null;
+}
+
 function CarteAgent({ agent }: { agent: Agent }) {
   const abonnement = agent.type_acces === "ABONNEMENT";
   return (
@@ -38,7 +105,7 @@ function CarteAgent({ agent }: { agent: Agent }) {
       aria-labelledby={`agent-${agent.id}`}
       className={cn(
         "flex flex-col rounded-xl border bg-card p-4 shadow-1",
-        agent.exclu && "bg-muted/40",
+        (agent.exclu || agent.retire_le !== null) && "bg-muted/40",
       )}
     >
       <div className="flex items-start justify-between gap-3">
@@ -68,12 +135,16 @@ function CarteAgent({ agent }: { agent: Agent }) {
           {agent.exclu ? "Exclu" : abonnement ? "Abonnement" : "Clé d'API"}
         </span>
       </div>
-      <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+      <dl className="my-4 grid grid-cols-2 gap-3 text-sm">
         <div className="col-span-2">
           <dt className="text-xs text-muted-foreground">Validation en première recette</dt>
           <dd className="mt-1">
             <TauxValidation taux={agent.taux_validation} />
           </dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-xs text-muted-foreground">Complexité confiée</dt>
+          <Niveaux agent={agent} />
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Coût moyen par session</dt>
@@ -90,7 +161,8 @@ function CarteAgent({ agent }: { agent: Agent }) {
           <dd className="chiffres mt-0.5 font-medium">{agent.nb_passes ?? "—"}</dd>
         </div>
       </dl>
-      <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+      <Disponibilite agent={agent} />
+      <p className="mt-auto border-t pt-3 text-xs text-muted-foreground">
         {abonnement
           ? `Abonnement, piloté par la CLI ${agent.libelle}`
           : `Clé d'API, pilotée par ${agent.libelle}`}
@@ -122,6 +194,7 @@ export function EcranAgents() {
           )
         }
       />
+      <NouveautesModeles />
       {isError ? (
         <EtatErreur
           description="La liste des agents n'a pas pu être chargée."

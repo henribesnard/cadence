@@ -135,6 +135,21 @@ class FauxPilote:
         self.essai = EtatEssai.EN_COURS
         return True
 
+    veille: EtatEssai = EtatEssai.AUCUN
+    """Où en est la vérification des modèles demandée (session 32)."""
+
+    async def demarrer_veille(self, organisation_id: uuid.UUID) -> bool:
+        self._appeler("veille", organisation_id)
+        if self.veille is EtatEssai.EN_COURS:
+            return False
+        self.veille = EtatEssai.EN_COURS
+        return True
+
+    async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:
+        if self.injoignable:
+            raise PilotageInjoignable
+        return self.veille
+
     async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
         if self.injoignable:
             raise PilotageInjoignable
