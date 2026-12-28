@@ -24,7 +24,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
-from docker.errors import NotFound
+from docker.errors import ImageNotFound, NotFound
 from docker.models.containers import Container
 from docker.types import IPAMConfig, IPAMPool
 
@@ -237,6 +237,10 @@ def banc_tls(
     for chemin in (dossier, fichier):
         chemin.chmod(0o755)
     client = docker.from_env()
+    try:
+        client.images.get(image)
+    except ImageNotFound:  # `containers.create`, contrairement à `run`, ne la télécharge pas
+        client.images.pull(image)
     suffixe = uuid.uuid4().hex[:8]
     octet = secrets.randbelow(200) + 20
     public = client.networks.create(
