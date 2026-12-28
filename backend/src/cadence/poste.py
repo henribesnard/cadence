@@ -2,6 +2,7 @@
 
 Le port de l'API et celui de l'interface suffisent à reconnaître un autre `make poste`, même d'une
 version antérieure ; le worker a en plus son propre verrou (`pilotage.worker.worker_unique`).
+`--api` : dit seulement si l'API répond, pour `infra/sauvegarde.sh`.
 """
 
 import socket
@@ -26,6 +27,9 @@ def occupes(ports: Mapping[str, int]) -> list[str]:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--api"]:
+        print(*occupes({"l'API": PORTS["l'API"]}))
+        return 0
     trouves = occupes(PORTS)
     if not trouves:
         return 0

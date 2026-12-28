@@ -8,7 +8,7 @@ Tableau de bord du porteur de projet : React 19, TypeScript strict, Vite, Tailwi
 
 | Mode       | Activation                                    | Données                                                                                                              |
 | ---------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Maquettes  | par défaut                                    | Données fictives (`src/donnees/fictives.ts`), sans connexion                                                         |
+| Maquettes  | par défaut                                    | Données fictives (`src/donnees/fictives.ts`), sans connexion, annoncées par un bandeau                               |
 | API réelle | `VITE_API_URL=/api` au build ou au `pnpm dev` | API de Cadence via le client généré (`src/api/`), connexion GitHub puis second facteur, mises à jour par le flux SSE |
 
 En mode API, Vite relaie `/api` vers `CADENCE_API_CIBLE` (http://127.0.0.1:8000 par défaut) en retirant le préfixe ; l'API est servie avec la racine `/api`. Même origine : cookie de session et protection CSRF sans CORS.

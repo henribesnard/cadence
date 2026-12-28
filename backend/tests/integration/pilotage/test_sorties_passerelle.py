@@ -41,6 +41,8 @@ ADMINISTRATION = re.compile(
 """Non rejouées avec la clé maîtresse : elles démonteraient la passerelle d'essai. Elles le sont
 avec une clé virtuelle ordinaire."""
 
+SANS_REPONSE = 0
+
 
 @pytest.fixture(scope="module")
 def tls(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Banc34]:
@@ -87,10 +89,15 @@ async def ancienne_cle(tls: Banc34, alias: str, nom: str) -> str:
 
 
 async def balayer(
-    tls: Banc34, routes: Iterable[tuple[str, str]], cle: str, nom: str
+    tls: Banc34,
+    routes: Iterable[tuple[str, str]],
+    cle: str,
+    nom: str,
+    delai: float = 5,
+    ensemble: int = 12,
 ) -> dict[tuple[str, str], int]:
     """Appelle chaque route en désignant le modèle de toutes les façons connues ; rend le statut
-    de chacune (0 : pas de réponse dans le délai)."""
+    de chacune (`SANS_REPONSE` : pas de réponse dans le délai)."""
     corps: dict[str, Any] = {
         "model": nom,
         "messages": [{"role": "user", "content": "un"}],
@@ -111,8 +118,8 @@ async def balayer(
         "x-litellm-model": nom,
         "custom-llm-provider": "openai",
     }
-    places = asyncio.Semaphore(12)
-    async with httpx.AsyncClient(base_url=tls.url, headers=entetes, timeout=5) as client:
+    places = asyncio.Semaphore(ensemble)
+    async with httpx.AsyncClient(base_url=tls.url, headers=entetes, timeout=delai) as client:
 
         async def une(methode: str, chemin: str) -> int:
             adresse = re.sub(r"\{[^}]*\}", nom, chemin).replace("*", "x")
@@ -122,7 +129,7 @@ async def balayer(
                         methode, adresse, params=choix, json=None if methode == "GET" else corps
                     )
                 except httpx.HTTPError:
-                    return 0
+                    return SANS_REPONSE
                 return reponse.status_code
 
         liste = list(routes)
@@ -130,50 +137,72 @@ async def balayer(
     return dict(zip(liste, statuts, strict=True))
 
 
-async def test_aucune_route_ne_joint_une_adresse_devenue_interne(regler: Banc34) -> None:
-    tls = regler
+def routes_attendues(tls: Banc34) -> list[tuple[str, str]]:
     routes = tls.routes()
     assert len(routes) > 1000
     for connue in ("/v1/chat/completions", "/v1/files", "/v1/responses", "/v1/embeddings"):
         assert ("POST", connue) in routes
-    client = tls.client()
-    await client.poser_modele(modele("scelle", sceller(ADRESSE)))
-    large = await ancienne_cle(tls, "essai-large", "scelle")
-    prudentes = [r for r in routes if not ADMINISTRATION.search(r[1])]
-    assert len(prudentes) > 700
+    return routes
 
+
+@pytest.mark.parametrize("cle", ["large", "maitresse"])
+async def test_aucune_route_ne_joint_une_adresse_devenue_interne(regler: Banc34, cle: str) -> None:
+    tls = regler
+    routes = routes_attendues(tls)
+    await tls.client().poser_modele(modele("scelle", sceller(ADRESSE)))
+    if cle == "large":
+        valeur = await ancienne_cle(tls, "essai-large", "scelle")
+    else:
+        valeur = tls.cle_maitre
+        routes = [r for r in routes if not ADMINISTRATION.search(r[1])]
+        assert len(routes) > 700
+
+    avant = tls.recues_interne()
     tls.resoudre(LIBRE, tls.adresse_interne)
-    await balayer(tls, routes, large, "scelle")
-    await balayer(tls, prudentes, tls.cle_maitre, "scelle")
+    await balayer(tls, routes, valeur, "scelle")
     await asyncio.sleep(3)  # une route peut répondre avant d'appeler
-    assert tls.recues_interne() == 0
+    assert tls.recues_interne() == avant
     ailleurs = [
         hote for hote, cles in tls.cles_vues().items() if any(CLE_SERVICE in c for c in cles)
     ]
     assert ailleurs == []
 
-    # Témoin : le même balayage, sans garde, joint bien le serveur interne par de nombreuses routes.
-    await client.poser_modele(replace(modele("temoin", ADRESSE), adresse_libre=False))
+
+async def test_temoin_du_balayage(regler: Banc34) -> None:
+    """Le même balayage, sans garde, joint bien le serveur interne par de nombreuses routes."""
+    tls = regler
+    avant = tls.recues_interne()
+    tls.resoudre(LIBRE, tls.adresse_interne)
+    await tls.client().poser_modele(replace(modele("temoin", ADRESSE), adresse_libre=False))
     temoin = await ancienne_cle(tls, "essai-temoin", "temoin")
-    await balayer(tls, routes, temoin, "temoin")
-    assert tls.recues_interne() > 50
+    await balayer(tls, routes_attendues(tls), temoin, "temoin")
+    assert tls.recues_interne() > avant + 50
 
 
-async def test_cle_de_passe_limitee_a_ses_routes(regler: Banc34) -> None:
+async def ouvertes_a(tls: Banc34, routes: Iterable[tuple[str, str]], cle: str) -> set[str]:
+    """Chemins servis à cette clé. Une route trop lente ne dit rien : elle est redemandée seule,
+    avec un long délai, et doit alors répondre."""
+    statuts = await balayer(tls, routes, cle, "scelle")
+    lentes = [r for r, statut in statuts.items() if statut == SANS_REPONSE]
+    statuts |= await balayer(tls, lentes, cle, "scelle", delai=60, ensemble=1)
+    muettes = [r for r, statut in statuts.items() if statut == SANS_REPONSE]
+    assert muettes == [], "routes sans réponse, même redemandées seules"
+    return {chemin for (_, chemin), statut in statuts.items() if statut == 200}
+
+
+@pytest.mark.parametrize("genre", ["passe", "assistant"])
+async def test_cle_de_passe_limitee_a_ses_routes(regler: Banc34, genre: str) -> None:
     tls = regler
     await tls.client().poser_modele(modele("scelle", sceller(ADRESSE)))
-    for nom, routes in (("passe", routes_de_passe("scelle")), ("assistant", ROUTES_CONVERSATION)):
-        cle = f"sk-essai-{nom}-routes-limitees"
-        await tls.client().creer_cle(cle, f"essai-{nom}", "scelle", None, "600s", {}, routes)
-        statuts = await balayer(tls, tls.routes(), cle, "scelle")
-        ouvertes = {chemin for (_, chemin), statut in statuts.items() if statut in (0, 200)}
-        # Ce qui reste est public chez LiteLLM (santé, page d'accueil) : ouvert sans clé non plus.
-        publiques = await balayer(
-            tls, [r for r, s in statuts.items() if s in (0, 200)], "sk-essai-inconnue", "scelle"
-        )
-        sans_cle = {chemin for (_, chemin), statut in publiques.items() if statut in (0, 200)}
-        # `/spend/logs` : LiteLLM laisse toujours une clé lire ses propres dépenses.
-        assert ouvertes - sans_cle - {"/spend/logs"} == set(routes)
+    permises = routes_de_passe("scelle") if genre == "passe" else ROUTES_CONVERSATION
+    cle = f"sk-essai-{genre}-routes-limitees"
+    await tls.client().creer_cle(cle, f"essai-{genre}", "scelle", None, "600s", {}, permises)
+    routes = tls.routes()
+    ouvertes = await ouvertes_a(tls, routes, cle)
+    # Ce qui reste est public chez LiteLLM (santé, page d'accueil) : ouvert sans clé non plus.
+    sans_cle = await ouvertes_a(tls, [r for r in routes if r[1] in ouvertes], "sk-essai-inconnue")
+    # `/spend/logs` : LiteLLM laisse toujours une clé lire ses propres dépenses.
+    assert ouvertes - sans_cle - {"/spend/logs"} == set(permises)
 
 
 async def test_cles_deja_emises_restreintes(regler: Banc34) -> None:
@@ -190,9 +219,16 @@ async def test_cles_deja_emises_restreintes(regler: Banc34) -> None:
     assert await client.restreindre_cles() == 2
     assert await client.restreindre_cles() == 0
     conversation = [("POST", "/v1/chat/completions")]
+    demande = {"model": "scelle", "messages": [{"role": "user", "content": "un"}], "max_tokens": 3}
     for cle in (passe, assistant):
         assert (await balayer(tls, fichiers, cle, "scelle"))[fichiers[0]] == 403
-        assert (await balayer(tls, conversation, cle, "scelle"))[conversation[0]] == 200
+        async with httpx.AsyncClient(
+            base_url=tls.url, headers={"Authorization": f"Bearer {cle}"}, timeout=30
+        ) as agent:
+            reponse = await agent.post("/v1/chat/completions", json=demande)
+        assert reponse.status_code == 200, reponse.text
+        # Les champs que l'agent n'envoie jamais (ceux du balayage) sont refusés.
+        assert (await balayer(tls, conversation, cle, "scelle"))[conversation[0]] == 400
     assert (await balayer(tls, fichiers, autre, "scelle"))[fichiers[0]] != 403
     etat = await client.etat_cle(empreinte(passe))
     assert etat is not None and etat.budget == 5 and etat.statut == "active"

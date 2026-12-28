@@ -15,7 +15,7 @@ setup("connexion GitHub puis second facteur, avec garde des routes", async ({ pa
   await expect(page).toHaveURL(/\/connexion\?suite=%2Fplan$/);
   await expect(page.getByRole("heading", { level: 1, name: "Connexion à Cadence" })).toBeVisible();
   const bouton = page.getByRole("link", { name: "Se connecter avec GitHub" });
-  await expect(bouton).toHaveAttribute("href", "/api/auth/connexion");
+  await expect(bouton).toHaveAttribute("href", "/api/auth/connexion?suite=%2Fplan");
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme.colorScheme });
     await page.waitForTimeout(350); // fin des transitions de couleur (≤ 200 ms)
@@ -124,16 +124,22 @@ setup("connexion GitHub puis second facteur, avec garde des routes", async ({ pa
   );
   await page.unroute("**/api/auth/second-facteur");
 
-  // Nouvelle étape GitHub : un nouveau secret est créé (l'ancien n'a jamais été activé).
-  await page.goto(`/api/auth/connexion?login=${LOGIN}`);
+  // Nouvelle étape GitHub : un nouveau secret est créé (l'ancien n'a jamais été activé). L'écran
+  // demandé au départ revient après GitHub et le second facteur (RL-35).
+  await page.goto(
+    `/api/auth/connexion?login=${LOGIN}&suite=${encodeURIComponent("/plan?session=01")}`,
+  );
+  await expect(page).toHaveURL(/\/connexion\/second-facteur\?suite=%2Fplan%3Fsession%3D01$/);
   await page.getByRole("button", { name: "Créer mon secret" }).click();
   const nouveau = (await page.getByLabel(/^Secret :/).getAttribute("data-secret")) ?? "";
   expect(nouveau).toMatch(/^[A-Z2-7]{16,}$/);
 
-  // Le bon code ouvre la session et mène à l'accueil.
+  // Le bon code ouvre la session et mène à l'écran demandé.
   await page.getByLabel("Code à 6 chiffres").fill(codeTotp(nouveau));
   await page.getByRole("button", { name: "Valider" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL(/\/plan\?session=/);
+  await expect(page.getByRole("dialog").getByRole("heading", { name: /^01 · / })).toBeVisible();
+  await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Carnet de recettes" })).toBeVisible();
 
   await page.context().storageState({ path: ETAT_CONNEXION });

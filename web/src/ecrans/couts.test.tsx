@@ -59,3 +59,18 @@ describe("Coûts d'un projet qui n'utilise que des abonnements", () => {
     expect(contenu).not.toHaveTextContent(/(^|\D)0,00\s€/);
   });
 });
+
+describe("Coûts d'un projet avec une clé d'API", () => {
+  it("écrit le budget en une phrase entière (RL-31)", async () => {
+    const [projet] = await api.listerProjets();
+    if (!projet) throw new Error("projet de démonstration absent");
+    vi.spyOn(api, "lireProjet").mockResolvedValue({ ...projet, budget_total_eur: 15 });
+    await rendre(
+      <main data-testid="racine-test">
+        <EcranCouts />
+      </main>,
+    );
+    expect(await screen.findByText(/^Budget du projet : 15\s€\./)).toBeVisible();
+    expect(screen.queryByText(/Budget : sur/)).toBeNull();
+  });
+});

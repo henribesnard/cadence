@@ -8,10 +8,14 @@ import os
 import shutil
 import socket
 import subprocess
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+
+from cadence.poste import PORTS
 
 INFRA = Path(__file__).resolve().parents[4] / "infra"
 COMPOSE = ("docker", "compose", "-f", str(INFRA / "docker-compose.dev.yml"))
@@ -39,6 +43,14 @@ class Poste:
             "CADENCE_DEV_TEMPORAL_UI_PORT": str(interface),
             "CADENCE_SAUVEGARDES": str(sauvegardes),
         }
+        self.port = postgres
+        self.utiliser("cadence")
+
+    def utiliser(self, base: str, compte: str = "cadence:cadence", suite: str = "") -> None:
+        """Base de `CADENCE_DATABASE_URL`, telle que `make` la transmet au script."""
+        self.environnement["CADENCE_DATABASE_URL"] = (
+            f"postgresql+asyncpg://{compte}@127.0.0.1:{self.port}/{base}{suite}"
+        )
 
     def lancer(self, *commande: str, reussie: bool = True, delai: int = 120) -> str:
         fini = subprocess.run(
@@ -54,6 +66,17 @@ class Poste:
         return self.compose(
             *("exec", "-T", "postgres", "psql", "-U", "cadence", "-d", base, "-tAc", requete)
         ).strip()
+
+    def attendre(self) -> None:
+        """Un volume neuf redémarre PostgreSQL une fois, après sa première réponse."""
+        for _ in range(60):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
+                self.sql("SELECT 1")
+                return
+            except (OSError, AssertionError):
+                time.sleep(0.5)
+        raise AssertionError("PostgreSQL ne répond pas")
 
     def bases(self) -> set[str]:
         return set(self.sql("SELECT datname FROM pg_database WHERE NOT datistemplate").split())
@@ -242,11 +265,11 @@ def test_panne_en_plein_echange_l_etat_d_avant_revient(poste: Poste, tmp_path: P
     assert poste.bases() == {"cadence", "postgres"}
 
 
-def test_refus_tant_que_cadence_tourne(poste: Poste) -> None:
-    """Un worker en marche pendant l'échange écrirait dans l'ancien état."""
-    poste.sql("CREATE TABLE essai (texte text)")
+@contextmanager
+def _connecte(poste: Poste, base: str = "cadence") -> Iterator[None]:
+    """Un programme garde une connexion ouverte sur cette base, comme le fait le worker."""
     ouvert = subprocess.Popen(
-        [*COMPOSE, "exec", "-T", "postgres", "psql", "-U", "cadence", "-d", "cadence"],
+        [*COMPOSE, "exec", "-T", "postgres", "psql", "-U", "cadence", "-d", base],
         env=poste.environnement,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -258,8 +281,186 @@ def test_refus_tant_que_cadence_tourne(poste: Poste) -> None:
         ouvert.stdin.flush()
         while "connecté" not in ouvert.stdout.readline():
             pass
-        dit = poste.lancer(SCRIPT, "sauvegarder", reussie=False)
-        assert "Cadence tourne encore" in dit
+        yield
     finally:
         ouvert.stdin.close()
         ouvert.wait(timeout=30)
+
+
+def test_refus_tant_que_cadence_tourne(poste: Poste) -> None:
+    """Un worker en marche pendant l'échange écrirait dans l'ancien état."""
+    poste.sql("CREATE TABLE essai (texte text)")
+    with _connecte(poste):
+        dit = poste.lancer(SCRIPT, "sauvegarder", reussie=False)
+        assert "Cadence tourne encore" in dit
+
+
+@pytest.mark.parametrize("geste", ["sauvegarder", "restaurer"])
+def test_refus_quand_l_api_seule_vient_de_demarrer(poste: Poste, geste: str) -> None:
+    """Sans demande reçue, l'API n'a encore ouvert aucune connexion à la base."""
+    poste.sql("CREATE TABLE essai (texte text)")
+    copie = []
+    if geste == "restaurer":
+        poste.lancer(SCRIPT, "sauvegarder")
+        copie = [str(poste.dossiers()[0])]
+    avant = len(poste.dossiers()) if poste.sauvegardes.exists() else 0
+    with socket.create_server(("127.0.0.1", PORTS["l'API"])):
+        dit = poste.lancer(SCRIPT, geste, *copie, reussie=False)
+    assert "Cadence tourne encore : l'API (port 8000) répond" in dit
+    assert (len(poste.dossiers()) if poste.sauvegardes.exists() else 0) == avant
+
+
+# --- RL-36 : la base est celle de `CADENCE_DATABASE_URL`, pas celle du conteneur ----------------
+
+PILOTE = "cadence_pilote"
+
+
+def _conninfo(base: str) -> str:
+    """`psql -d` prend un nom qui contient « = » pour une adresse de connexion."""
+    return "dbname='" + base.replace("'", "\\'") + "'"
+
+
+def _deux_bases(poste: Poste) -> None:
+    """Le cas du pilote : la base par défaut existe, mais les projets sont ailleurs."""
+    poste.sql(f"CREATE DATABASE {PILOTE}")
+    for base, projets in (("cadence", 1), (PILOTE, 2)):
+        poste.sql("CREATE TABLE projet (nom text)", base)
+        for _ in range(projets):
+            poste.sql("INSERT INTO projet VALUES (current_database())", base)
+
+
+def test_base_au_nom_different_sauvegardee_puis_restauree(poste: Poste) -> None:
+    _deux_bases(poste)
+    poste.utiliser(PILOTE)
+    poste.workflow("avant-sauvegarde")
+    dit = poste.lancer(SCRIPT, "sauvegarder")
+    assert f"« {PILOTE} », projets : 2" in dit
+    # L'autre base n'y est pas : c'est dit, au cas où l'adresse serait la mauvaise.
+    assert "contient aussi cadence, qui n'est pas dans cette copie" in dit
+    [sauvegarde] = poste.dossiers()
+
+    poste.sql("UPDATE projet SET nom = 'après'", PILOTE)
+    poste.sql("UPDATE projet SET nom = 'intact'")
+    poste.workflow("apres-sauvegarde")
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde))
+    assert poste.sql("SELECT DISTINCT nom FROM projet", PILOTE) == PILOTE
+    assert poste.sql("SELECT nom FROM projet") == "intact"
+    assert "apres-sauvegarde" not in poste.workflows()
+    assert poste.bases() == {"cadence", PILOTE, "postgres"}
+
+
+def test_copie_d_une_autre_base_jamais_restauree(poste: Poste) -> None:
+    """Une ancienne version copiait la base par défaut et annonçait une copie complète."""
+    _deux_bases(poste)
+    poste.lancer(SCRIPT, "sauvegarder")
+    [ancienne] = poste.dossiers()
+    poste.utiliser(PILOTE)
+    poste.workflow("present")
+    dit = poste.lancer(SCRIPT, "restaurer", str(ancienne), reussie=False)
+    assert f"contient la base « cadence », pas « {PILOTE} »" in dit and "Rien n'est restauré" in dit
+    assert poste.sql("SELECT count(*) FROM projet", PILOTE) == "2"
+    assert "present" in poste.workflows()
+    assert poste.dossiers() == [ancienne]
+
+
+@pytest.mark.parametrize("ouverte", [PILOTE, "cadence"])
+def test_refus_quand_cadence_tourne_sur_l_une_ou_l_autre_base(poste: Poste, ouverte: str) -> None:
+    """Sur la base par défaut aussi : Temporal, lui, est commun."""
+    _deux_bases(poste)
+    poste.lancer(SCRIPT, "sauvegarder")
+    poste.utiliser(PILOTE)
+    poste.lancer(SCRIPT, "sauvegarder")
+    copies = poste.dossiers()
+    with _connecte(poste, ouverte):
+        for commande in (("sauvegarder",), ("restaurer", str(copies[-1]))):
+            dit = poste.lancer(SCRIPT, *commande, reussie=False)
+            assert "Cadence tourne encore" in dit and ouverte in dit
+    assert poste.dossiers() == copies
+
+
+def test_restauration_coupee_sur_cette_base_signalee_puis_reprise(
+    poste: Poste, tmp_path: Path
+) -> None:
+    _deux_bases(poste)
+    poste.utiliser(PILOTE)
+    poste.lancer(SCRIPT, "sauvegarder")
+    [sauvegarde] = poste.dossiers()
+    poste.sql("UPDATE projet SET nom = 'après'", PILOTE)
+    _docker_qui(poste, tmp_path, "kill -9 $PPID; exit 1")
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde), reussie=False)
+    poste.environnement["PATH"] = os.environ["PATH"]
+    poste.compose("up", "--detach", "--wait", "postgres", "temporal")
+    dit = poste.lancer(SCRIPT, "controler", reussie=False)
+    assert f'make restaurer SAUVEGARDE="{sauvegarde}"' in dit
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde))
+    poste.lancer(SCRIPT, "controler")
+    assert poste.sql("SELECT DISTINCT nom FROM projet", PILOTE) == PILOTE
+    assert poste.bases() == {"cadence", PILOTE, "postgres"}
+
+
+def test_restauration_coupee_par_une_ancienne_version(poste: Poste) -> None:
+    """Elle portait sur la base par défaut, mais avait déjà pu remplacer Temporal."""
+    _deux_bases(poste)
+    poste.utiliser(PILOTE)
+    poste.lancer(SCRIPT, "sauvegarder")
+    [sauvegarde] = poste.dossiers()
+    poste.sql("CREATE DATABASE cadence_avant")
+    assert "ancienne version" in poste.lancer(SCRIPT, "controler", reussie=False)
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde))
+    poste.lancer(SCRIPT, "controler")
+    assert poste.bases() == {"cadence", PILOTE, "postgres"}
+
+
+def test_adresse_encodee_compte_a_part_et_machine_neuve(poste: Poste, machine_neuve: Poste) -> None:
+    """Nom à encoder, paramètre après « ? », compte sans privilège ; puis une pile vide, où ni la
+    base ni son contenu n'existent."""
+    base, dans_l_adresse = (
+        """Pilote d'été="1" 100%""",
+        "Pilote%20d%27%C3%A9t%C3%A9%3D%221%22%20100%25",
+    )
+    for pile in (poste, machine_neuve):
+        pile.compose("up", "--detach", "--wait", "postgres", "temporal")
+        pile.attendre()
+        pile.sql("CREATE ROLE \"chef@poste\" LOGIN PASSWORD 'a/b?c'", "postgres")
+        pile.utiliser(dans_l_adresse, "chef%40poste:a%2Fb%3Fc", "?ssl=disable")
+    poste.sql(f"""CREATE DATABASE "{base.replace('"', '""')}" OWNER "chef@poste\"""", "postgres")
+    poste.sql(
+        'SET ROLE "chef@poste"; CREATE TABLE projet (nom text);'
+        " INSERT INTO projet VALUES ('avant')",
+        _conninfo(base),
+    )
+    dit = poste.lancer(SCRIPT, "sauvegarder")
+    assert f"« {base} », projets : 1" in dit
+    assert "a/b?c" not in dit and "a%2Fb" not in dit
+    [sauvegarde] = poste.dossiers()
+    for pile in (poste, machine_neuve):
+        pile.lancer(SCRIPT, "restaurer", str(sauvegarde))
+        lu = pile.sql('SET ROLE "chef@poste"; SELECT nom FROM projet', _conninfo(base))
+        assert lu == "SET\navant"
+        assert "cadence_assistant" in pile.sql(
+            "SELECT roleid::regrole FROM pg_auth_members WHERE member = '\"chef@poste\"'::regrole"
+        )
+
+
+def test_refus_clairs_sans_montrer_l_adresse(poste: Poste, machine_neuve: Poste) -> None:
+    def refus(commande: str = "sauvegarder") -> str:
+        dit = poste.lancer(SCRIPT, commande, reussie=False)
+        assert "motdepasse" not in dit and "postgresql" not in dit
+        return dit
+
+    poste.utiliser("absente")
+    assert "« absente » de CADENCE_DATABASE_URL n'existe pas" in refus()
+    poste.utiliser("cadence", "cadence:motdepasse")
+    assert "refuse le compte ou le mot de passe" in refus()
+    poste.utiliser("litellm", "cadence:motdepasse")
+    assert "réservée" in refus()
+    poste.environnement["CADENCE_DATABASE_URL"] = ""
+    assert "passer par make" in refus()
+    # Un autre PostgreSQL, avec une base du même nom : rien n'est copié à sa place.
+    machine_neuve.compose("up", "--detach", "--wait", "postgres")
+    poste.environnement["CADENCE_DATABASE_URL"] = machine_neuve.environnement[
+        "CADENCE_DATABASE_URL"
+    ]
+    assert "n'est pas dans le PostgreSQL du poste" in refus()
+    poste.lancer(SCRIPT, "controler")
+    assert not poste.sauvegardes.exists()

@@ -340,13 +340,15 @@ export function EcranVueEnsemble() {
                 icone={Activity}
                 titre="Aucune passe en cours"
                 description={
-                  p.plan_execute
-                    ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
-                    : p.marche === "EN_PAUSE"
-                      ? "Le projet est en pause : reprenez-le pour relancer les agents."
-                      : p.attente
-                        ? pourquoiAucunePasse(p.attente)
-                        : "Les prochaines passes démarreront dès qu'une session sera prête."
+                  p.archive_le
+                    ? "Le projet est archivé : plus rien ne démarre. Restaurez-le pour reprendre le travail."
+                    : p.plan_execute
+                      ? "Toutes les sessions du plan sont terminées : il n'y a plus rien à lancer."
+                      : p.marche === "EN_PAUSE"
+                        ? "Le projet est en pause : reprenez-le pour relancer les agents."
+                        : p.attente
+                          ? pourquoiAucunePasse(p.attente)
+                          : "Les prochaines passes démarreront dès qu'une session sera prête."
                 }
               />
             ) : (

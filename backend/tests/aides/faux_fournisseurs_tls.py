@@ -120,6 +120,10 @@ class Fournisseurs(Gestionnaire):
                 "chemin": self.path,
                 "modele": corps.get("model"),
                 "authorization": self.headers.get("Authorization", ""),
+                "entetes": {
+                    n.lower(): v for n, v in self.headers.items() if n.lower() != "authorization"
+                },
+                "champs": sorted(corps),
             }
         )
         if corps.get("stream"):

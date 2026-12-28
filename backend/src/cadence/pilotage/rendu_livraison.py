@@ -14,6 +14,7 @@ from cadence.domaine.cloture import DOSSIER_LIVRAISONS
 from cadence.domaine.depenses import (
     Depense,
     additionner,
+    consommation_fr,
     euros_fr,
     lire_consommations,
     texte_depense,
@@ -47,13 +48,20 @@ def _ligne_version(declaree: Mapping[str, str] | None) -> list[str]:
 
 
 def avec_depenses(rapport: Mapping[str, Any]) -> dict[str, Any]:
-    """Le rapport avec chaque dépense en clair, même écrit par une version antérieure (RP-37)."""
+    """Le rapport avec chaque dépense en clair, même écrit par une version antérieure (RP-37).
+
+    Il donnait les jetons sans dire s'ils venaient d'un forfait. Un fournisseur facturé en euros
+    a servi par clé d'API : ses jetons sont dits à part, jamais attribués à un abonnement
+    (RL-29)."""
     if "depense" in rapport:
         return dict(rapport)
-    lues = [
-        Depense(Decimal(str(c["cout_eur"])), lire_consommations(str(c["consommation"])))
-        for c in rapport["couts"]
-    ]
+    lues, factures = [], []
+    for c in rapport["couts"]:
+        euros = Decimal(str(c["cout_eur"]))
+        toutes = lire_consommations(str(c["consommation"]))
+        jetons = [t for t in toutes if euros > 0 and t.unite == "jetons"]
+        lues.append(Depense(euros, tuple(t for t in toutes if t not in jetons)))
+        factures.append("".join(f", {consommation_fr(t.quantite, t.unite)}" for t in jetons))
     total = additionner(lues)
     return {
         **rapport,
@@ -64,7 +72,8 @@ def avec_depenses(rapport: Mapping[str, Any]) -> dict[str, Any]:
             for s in rapport["sessions"]
         ],
         "couts": [
-            {**c, "depense": texte_depense(d)} for c, d in zip(rapport["couts"], lues, strict=True)
+            {**c, "depense": texte_depense(d) + jetons}
+            for c, d, jetons in zip(rapport["couts"], lues, factures, strict=True)
         ],
     }
 

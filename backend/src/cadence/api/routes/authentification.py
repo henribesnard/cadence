@@ -24,9 +24,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -51,6 +51,7 @@ from cadence.persistance.modeles import Audit, Utilisateur
 ESSAIS_SECOND_FACTEUR_MAX = 5
 """Codes faux acceptés par compte sur `FENETRE_ESSAIS` avant refus systématique."""
 FENETRE_ESSAIS = timedelta(minutes=15)
+SUITE_MAX = 500
 NOMS_DU_POSTE = frozenset({"localhost", "127.0.0.1"})
 ACTION_SECOND_FACTEUR = "auth.second_facteur"
 EN_TETE_ESSAIS_RESTANTS = "X-Cadence-Essais-Restants"
@@ -111,8 +112,25 @@ def _etat_connecte(request: Request, ctx: Contexte, login: str, expire: float) -
     )
 
 
-def _url_tableau(ctx: Contexte, chemin: str) -> str:
-    return ctx.configuration.dashboard_url.rstrip("/") + chemin
+def _url_tableau(ctx: Contexte, chemin: str, **recherche: str | None) -> str:
+    parametres = urlencode({n: v for n, v in recherche.items() if v is not None})
+    suite = f"?{parametres}" if parametres else ""
+    return ctx.configuration.dashboard_url.rstrip("/") + chemin + suite
+
+
+def _ecran_demande(suite: str | None) -> str | None:
+    """Écran à rouvrir après la connexion : un chemin de l'interface, jamais un autre site. Court :
+    il attend le retour de GitHub dans le cookie de session."""
+    if (
+        suite is None
+        or len(suite) > SUITE_MAX
+        or not suite.startswith("/")
+        or suite.startswith("//")
+        or "\\" in suite
+        or not suite.isprintable()
+    ):
+        return None
+    return suite
 
 
 def _adresse_reglee(request: Request, ctx: Contexte) -> str | None:
@@ -126,7 +144,9 @@ def _adresse_reglee(request: Request, ctx: Contexte) -> str | None:
     # Autre port : l'API est appelée directement, son adresse de retour est réglée à part.
     if depart.port != regle.port:
         return None
-    return str(depart.replace(hostname=regle.hostname))
+    adresse = depart.replace(hostname=regle.hostname)
+    suite = _ecran_demande(request.query_params.get("suite"))
+    return str(adresse.include_query_params(suite=suite) if suite else adresse)
 
 
 async def _par_identite(bd: AsyncSession, ctx: Contexte, identite: Identite) -> Utilisateur | None:
@@ -200,22 +220,35 @@ def _en_attente(request: Request) -> _EnAttente:
 
 
 @routeur.get("/connexion", summary="Démarrer la connexion par GitHub")
-async def connexion(request: Request, ctx: CtxDep) -> Response:
+async def connexion(
+    request: Request,
+    ctx: CtxDep,
+    suite: Annotated[
+        str | None, Query(description="Écran de l'interface à rouvrir une fois connecté")
+    ] = None,
+) -> Response:
     if (adresse := _adresse_reglee(request, ctx)) is not None:
         return RedirectResponse(adresse, 303)
     # La session en place n'est pas effacée : seul un rappel réussi la remplace.
+    if ecran := _ecran_demande(suite):
+        request.session["suite"] = ecran
+    else:
+        request.session.pop("suite", None)
     return await ctx.identite.rediriger(request, str(request.url_for("rappel")))
 
 
 @routeur.get("/rappel", name="rappel", summary="Retour de GitHub", include_in_schema=False)
 async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
+    suite = request.session.pop("suite", None)
     try:
         identite = await ctx.identite.identite(request)
     except IdentiteRefusee as refus:
         await auditer_seul(
             ctx, "inconnu", "auth.connexion", resultat="REFUSEE", donnees={"motif": str(refus)}
         )
-        return RedirectResponse(_url_tableau(ctx, f"/connexion?erreur={refus.code}"), 303)
+        return RedirectResponse(
+            _url_tableau(ctx, "/connexion", erreur=refus.code, suite=suite), 303
+        )
     async with ctx.fabrique() as bd, bd.begin():
         utilisateur = await _par_identite(bd, ctx, identite)
         if utilisateur is None:
@@ -236,7 +269,9 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
                 donnees={"github_id": identite.github_id},
             )
     if utilisateur is None:
-        return RedirectResponse(_url_tableau(ctx, "/connexion?erreur=non-autorise"), 303)
+        return RedirectResponse(
+            _url_tableau(ctx, "/connexion", erreur="non-autorise", suite=suite), 303
+        )
     request.session.clear()
     request.session.update(
         {
@@ -246,7 +281,7 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
             "expire": int(time.time()) + DUREE_ETAPE_SECOND_FACTEUR,
         }
     )
-    return RedirectResponse(_url_tableau(ctx, "/connexion/second-facteur"), 303)
+    return RedirectResponse(_url_tableau(ctx, "/connexion/second-facteur", suite=suite), 303)
 
 
 @routeur.get("/etat", summary="État de la connexion en cours")

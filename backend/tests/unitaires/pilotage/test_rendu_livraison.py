@@ -58,10 +58,10 @@ def test_rapport_complet() -> None:
         "Verdict : **validée avec réserves** (modèle mistral-large).",
         "### 01 — Ajout (livrée)",
         "### 02 — Export (abandonnée)",
-        "| Dépense | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
+        "| Dépense | 1,25\u00a0€ |",
         "| 01 | #3 | 4 | 1 | 1,25\u00a0€ |",
-        "| 02 | — | 0 | 0 | abonnement, non détaillé |",
-        "| Mistral | 1,25\u00a0€ + 120\u00a0jetons (abonnement) |",
+        "| 02 | — | 0 | 0 | 0,00\u00a0€ |",
+        "| Mistral | 1,25\u00a0€, 120\u00a0jetons |",
         "## Réserves ouvertes\n\nAucune.",
         "## Non vérifié\n\n- Windows",
     ):
@@ -76,6 +76,19 @@ def test_un_abonnement_ne_s_ecrit_jamais_0_euro_ni_en_unite_interne() -> None:
     assert "| Dépense | 33\u202f518\u202f765\u00a0jetons (abonnement) |" in texte
     assert "0,00" not in texte
     assert avec_depenses(avec_depenses(ancien)) == avec_depenses(ancien)
+
+
+def test_rapport_ancien_avec_une_cle_d_api_et_un_abonnement() -> None:
+    """RL-29 : les jetons d'une clé, déjà payés en euros, ne sont pas ceux d'un abonnement."""
+    couts = [
+        {"fournisseur": "anthropic", "cout_eur": "0.00", "consommation": "28.199 usd_cli"},
+        {"fournisseur": "mistral", "cout_eur": "8.15", "consommation": "33518765 jetons"},
+    ]
+    texte = rendre_rapport(1, None, RAPPORT | {"cout_eur": "8.15", "couts": couts})
+    assert "| Dépense | 8,15\u00a0€ + 28,20\u00a0$ indicatifs (abonnement) |" in texte
+    assert "| Anthropic | 28,20\u00a0$ indicatifs (abonnement) |" in texte
+    assert "| Mistral | 8,15\u00a0€, 33\u202f518\u202f765\u00a0jetons |" in texte
+    assert "| 02 | — | 0 | 0 | abonnement, non détaillé |" in texte
 
 
 def test_un_fournisseur_porte_son_nom_pas_son_identifiant() -> None:

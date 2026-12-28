@@ -102,7 +102,13 @@ def parametres(f: FournisseurCle, modele: str, tarif: dict[str, float]) -> dict[
     valeurs: dict[str, Any] = {"model": f"{f.prefixe}/{modele}", **tarif}
     if f.libre:
         # La garde de sortie ne sert que la conversation : LiteLLM y ramène le reste.
-        valeurs |= {"api_base": sceller(f.api_base or ""), "use_chat_completions_api": True}
+        valeurs |= {
+            "api_base": sceller(f.api_base or ""),
+            "use_chat_completions_api": True,
+            # Sans cela, LiteLLM refuse le choix d'outil d'OpenHands quand le nom contient « gpt-5 »
+            # sans être dans ses listes (RL-38). Les autres réglages y sont acceptés.
+            "allowed_openai_params": ["tools", "tool_choice"],
+        }
     elif f.api_base is not None:
         valeurs["api_base"] = f.api_base
     return valeurs

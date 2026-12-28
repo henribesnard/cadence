@@ -7,6 +7,7 @@ import {
   MarkerType,
   Position,
   ReactFlow,
+  ReactFlowProvider,
   type Edge,
   type Node,
   type NodeProps,
@@ -62,7 +63,7 @@ const NoeudSessionVue = memo(function NoeudSessionVue({ data }: NodeProps<NoeudS
         }}
         style={{ width: TAILLE_NOEUD.largeur, height: TAILLE_NOEUD.hauteur }}
         className={cn(
-          "flex flex-col justify-between rounded-lg border border-l-4 bg-card px-3 py-2 text-left shadow-1 transition-[box-shadow,opacity] duration-150",
+          "flex flex-col justify-between rounded-lg border border-l-4 bg-card px-3 py-1.5 text-left shadow-1 transition-[box-shadow,opacity] duration-150",
           "hover:shadow-2 focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none",
           d.classeBordure,
           critique && "ring-2 ring-primary/70",
@@ -70,14 +71,14 @@ const NoeudSessionVue = memo(function NoeudSessionVue({ data }: NodeProps<NoeudS
           attenue && "opacity-35",
         )}
       >
-        <span className="flex w-full items-center gap-2">
+        <span className="flex w-full items-baseline gap-2" title={session.nom}>
           <span className="chiffres text-xs font-semibold text-muted-foreground">
             <span className="sr-only">Session </span>
             {session.numero}
           </span>
           <span
             className={cn(
-              "truncate text-[13px] leading-tight font-semibold",
+              "line-clamp-3 min-w-0 text-[13px] leading-tight font-semibold break-words",
               d.barre && "line-through",
             )}
           >
@@ -156,15 +157,19 @@ export interface PropsGraphe {
   className?: string;
 }
 
-/** Graphe du plan : couleurs d'état, chemin critique surligné, jalons humains en losanges. */
-export function GraphePlan({
-  sessions,
-  jalons,
-  filtre,
-  selection,
-  onOuvrir,
-  className,
-}: PropsGraphe) {
+/**
+ * Graphe du plan : couleurs d'état, chemin critique surligné, jalons humains en losanges. La
+ * minicarte et le zoom ont leur bande sous le graphe : ils ne couvrent aucune session (RL-34).
+ */
+export function GraphePlan(props: PropsGraphe) {
+  return (
+    <ReactFlowProvider>
+      <Graphe {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function Graphe({ sessions, jalons, filtre, selection, onOuvrir, className }: PropsGraphe) {
   const { sombre } = useTheme();
   const cadre = useRef<HTMLDivElement>(null);
   const critique = useMemo(() => cheminCritique(sessions), [sessions]);
@@ -251,46 +256,48 @@ export function GraphePlan({
 
   return (
     <div
-      ref={cadre}
       className={cn(
-        "relative h-full min-h-[420px] w-full overflow-hidden rounded-xl border bg-card",
+        "flex h-full min-h-[420px] w-full flex-col overflow-hidden rounded-xl border bg-card",
         className,
       )}
     >
-      <ReactFlow
-        nodes={noeuds}
-        edges={liens}
-        nodeTypes={TYPES_NOEUDS}
-        forceColorMode={sombre ? "dark" : "light"}
-        onInit={(graphe) => {
-          const boite = cadre.current?.getBoundingClientRect();
-          if (!boite) return;
-          const places = noeuds.map((n) => ({
-            ...n.position,
-            ...(n.type === "jalon" ? TAILLE_JALON : TAILLE_NOEUD),
-            aSuivre: n.type === "session" && !ETATS_TERMINES.has(n.data.session.etat),
-          }));
-          void graphe.setViewport(
-            cadrageInitial(places, { largeur: boite.width, hauteur: boite.height }),
-          );
-        }}
-        minZoom={0.2}
-        maxZoom={1.6}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        nodesFocusable={false}
-        edgesFocusable={false}
-        elementsSelectable={false}
-        aria-label="Graphe des sessions du plan"
-      >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--border)" />
-        <Controls showInteractive={false} position="top-right" aria-label="Zoom du graphe" />
+      <div ref={cadre} className="min-h-0 flex-1">
+        <ReactFlow
+          nodes={noeuds}
+          edges={liens}
+          nodeTypes={TYPES_NOEUDS}
+          forceColorMode={sombre ? "dark" : "light"}
+          onInit={(graphe) => {
+            const boite = cadre.current?.getBoundingClientRect();
+            if (!boite) return;
+            const places = noeuds.map((n) => ({
+              ...n.position,
+              ...(n.type === "jalon" ? TAILLE_JALON : TAILLE_NOEUD),
+              aSuivre: n.type === "session" && !ETATS_TERMINES.has(n.data.session.etat),
+            }));
+            void graphe.setViewport(
+              cadrageInitial(places, { largeur: boite.width, hauteur: boite.height }),
+            );
+          }}
+          minZoom={0.2}
+          maxZoom={1.6}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          nodesFocusable={false}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          aria-label="Graphe des sessions du plan"
+        >
+          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--border)" />
+        </ReactFlow>
+      </div>
+      <div className="flex items-center gap-3 border-t px-3 py-2">
         <MiniMap
-          position="bottom-left"
           pannable
           zoomable
           ariaLabel="Vue d'ensemble du graphe"
-          className="!hidden !rounded-lg !border !bg-card md:!block"
+          style={{ width: 160, height: 64 }}
+          className="!static !m-0 !hidden !rounded-md !border !bg-card md:!block"
           maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
           nodeColor={(n) =>
             n.type === "jalon"
@@ -299,7 +306,13 @@ export function GraphePlan({
           }
           nodeBorderRadius={4}
         />
-      </ReactFlow>
+        <Controls
+          showInteractive={false}
+          orientation="horizontal"
+          className="!static !m-0"
+          aria-label="Zoom du graphe"
+        />
+      </div>
     </div>
   );
 }

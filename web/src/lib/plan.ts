@@ -76,7 +76,7 @@ export interface Position {
   y: number;
 }
 
-export const TAILLE_NOEUD = { largeur: 216, hauteur: 72 } as const;
+export const TAILLE_NOEUD = { largeur: 224, hauteur: 88 } as const;
 export const TAILLE_JALON = { largeur: 56, hauteur: 56 } as const;
 
 /**

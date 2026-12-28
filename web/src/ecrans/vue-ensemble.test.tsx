@@ -84,4 +84,22 @@ describe("Passes sans session (RP-52)", () => {
     expect(within(bloc).getByText("À mesurer")).toBeVisible();
     expect(screen.queryByText(/il n'y a plus rien à lancer/)).toBeNull();
   });
+
+  it("ne promet aucune passe à un projet archivé (RL-32)", async () => {
+    const [projet] = await api.listerProjets();
+    if (!projet) throw new Error("projet de démonstration absent");
+    vi.spyOn(api, "listerPasses").mockResolvedValue([]);
+    vi.spyOn(api, "lireProjet").mockResolvedValue({
+      ...projet,
+      passes_en_cours: [],
+      archive_le: "2026-07-01T08:00:00Z",
+    });
+    await rendre(
+      <div data-testid="racine-test">
+        <EcranVueEnsemble />
+      </div>,
+    );
+    expect(await screen.findByText(/^Le projet est archivé/)).toBeVisible();
+    expect(screen.queryByText(/prochaines passes démarreront/)).toBeNull();
+  });
 });

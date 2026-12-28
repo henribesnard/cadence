@@ -131,7 +131,15 @@ function effetSurLAssistant(conversation: Conversation | undefined, modele: stri
     : "Répond aussi à vos questions libres. Exclu, elles s'arrêtent : aucun autre modèle ne peut répondre.";
 }
 
-function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] }) {
+function Modeles({
+  agents,
+  sessions,
+}: {
+  agents: Agent[] | undefined;
+  sessions: Session[] | undefined;
+}) {
+  const { isError: echec } = useSessions();
+  const { isError: agentsIllisibles } = useAgents();
   const { data: conversation } = useConversation();
   const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
   const exclusion = useActionReglages((_: string, a: { id: string; exclu: boolean }) =>
@@ -140,9 +148,9 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
   const imposition = useActionReglages((projetId, a: { numero: string; agentId: string | null }) =>
     api.imposerModele(projetId, a.numero, a.agentId),
   );
-  const ouvertes = sessions.filter((s) => !ETATS_TERMINES.has(s.etat));
-  const autorises = agents.filter((a) => !a.exclu);
-  const nomAgent = (id: string | null) => agents.find((a) => a.id === id)?.modele ?? null;
+  const ouvertes = sessions?.filter((s) => !ETATS_TERMINES.has(s.etat));
+  const autorises = (agents ?? []).filter((a) => !a.exclu);
+  const nomAgent = (id: string | null) => agents?.find((a) => a.id === id)?.modele ?? null;
 
   const agir = async (action: () => Promise<unknown>, succes: string) => {
     setRetour(null);
@@ -154,6 +162,13 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
     }
   };
 
+  if (agents === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {agentsIllisibles ? "Les modèles n'ont pas pu être lus." : "Lecture des modèles…"}
+      </p>
+    );
+  }
   if (agents.length === 0) {
     return (
       <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
@@ -167,8 +182,8 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
         {agents.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{a.libelle}</p>
-              <p className="truncate font-mono text-xs text-muted-foreground">
+              <p className="text-sm font-medium break-words">{a.libelle}</p>
+              <p className="font-mono text-xs break-words text-muted-foreground">
                 {a.modele} · {nomFournisseur(a.fournisseur)}
               </p>
               {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
@@ -209,7 +224,11 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
           « Automatique » laisse Cadence choisir selon la complexité, le taux de validation et le
           budget. Un modèle imposé s'applique aux prochaines passes de la session.
         </p>
-        {ouvertes.length === 0 ? (
+        {ouvertes === undefined ? (
+          <p className="text-sm text-muted-foreground">
+            {echec ? "Les sessions n'ont pas pu être lues." : "Lecture des sessions…"}
+          </p>
+        ) : ouvertes.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune session en cours ou à venir.</p>
         ) : (
           <ul className="divide-y rounded-lg border" aria-label="Modèle imposé par session">
@@ -220,7 +239,7 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
                 <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
                   <Label
                     htmlFor={`impose-${s.id}`}
-                    className="min-w-0 flex-1 basis-48 truncate font-normal"
+                    className="min-w-0 flex-1 basis-48 leading-snug font-normal"
                   >
                     <span className="chiffres font-medium">{s.numero}</span> — {s.nom}
                   </Label>
@@ -716,8 +735,8 @@ function FormulaireReglages({
 }: {
   projet: Projet;
   reglages: Reglages;
-  agents: Agent[];
-  sessions: Session[];
+  agents: Agent[] | undefined;
+  sessions: Session[] | undefined;
 }) {
   const archive = Boolean(projet.archive_le);
   const [f, setF] = useState<Formulaire>(() => formulaireDe(reglages));
@@ -1009,8 +1028,8 @@ function FormulaireReglages({
 export function EcranReglages() {
   const projet = useProjet();
   const reglages = useReglages();
-  const { data: agents = [] } = useAgents();
-  const { data: sessions = [] } = useSessions();
+  const { data: agents } = useAgents();
+  const { data: sessions } = useSessions();
 
   if (projet.isError || reglages.isError) {
     return (

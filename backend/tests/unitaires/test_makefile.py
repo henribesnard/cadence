@@ -98,3 +98,49 @@ def test_poste_refuse_de_doubler_un_cadence_en_marche(
         assert "tourne déjà" in capsys.readouterr().err
         monkeypatch.setattr(poste, "PORTS", {"l'interface": ports["l'interface"]})
         assert poste.main() == 0
+        # `infra/sauvegarde.sh` ne demande que l'API.
+        monkeypatch.setattr("sys.argv", ["poste", "--api"])
+        monkeypatch.setattr(poste, "PORTS", ports)
+        assert poste.main() == 0
+        assert capsys.readouterr().out == f"l'API (port {ports["l'API"]})\n"
+        monkeypatch.setattr(poste, "PORTS", {"l'API": ports["l'interface"]})
+        assert poste.main() == 0
+        assert capsys.readouterr().out == "\n"
+
+
+def _lancement(dossier: Path, cible: str, *env: str) -> list[str]:
+    """Ce que `api` et `interface` reçoivent vraiment, avec `uv`, `pnpm` et `docker` factices."""
+    depot, outils, vu = dossier / "depot", dossier / "outils", dossier / "vu"
+    for chemin in (depot / "backend", depot / "infra", depot / "web", outils):
+        chemin.mkdir(parents=True)
+    shutil.copy(MAKEFILE, depot / "backend" / "Makefile")
+    (depot / ".env").write_text("\n".join(env) + "\n", encoding="utf-8")
+    temoin = f'#!/bin/sh\necho "$* VITE=$VITE_API_URL RACINE=$CADENCE_API_RACINE" >> "{vu}"\n'
+    for script in (outils / "uv", outils / "pnpm", outils / "docker"):
+        script.write_text(temoin, encoding="utf-8")
+        script.chmod(0o755)
+    (depot / "infra" / "sauvegarde.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (depot / "infra" / "sauvegarde.sh").chmod(0o755)
+    environnement = {
+        n: v for n, v in os.environ.items() if not n.startswith(("CADENCE_", "VITE_", "MAKE"))
+    }
+    subprocess.run(
+        ["make", cible],  # noqa: S607
+        cwd=depot / "backend",
+        env=environnement | {"PATH": f"{outils}:{os.environ['PATH']}"},
+        check=True,
+        capture_output=True,
+    )
+    return vu.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("env", ["", "CADENCE_API_RACINE=\nVITE_API_URL="])
+def test_poste_relie_l_interface_a_l_api(tmp_path: Path, env: str) -> None:
+    """RL-37 : sans réglage à la main, `make poste` n'ouvre jamais les données d'exemple."""
+    vu = _lancement(tmp_path, "poste", env)
+    assert "run cadence-api VITE=/api RACINE=/api" in vu
+    assert "dev VITE=/api RACINE=/api" in vu
+
+
+def test_interface_seule_reste_sur_les_maquettes(tmp_path: Path) -> None:
+    assert _lancement(tmp_path, "interface") == ["dev VITE= RACINE="]

@@ -42,7 +42,7 @@ from cadence.persistance.modeles import (
 from cadence.persistance.repositories import JournalRepository, SessionRepository
 from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat, ReponseEscalade
-from integration.api.conftest import Connexion
+from integration.api.conftest import Connexion, attendre_le_journal
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
 
@@ -984,6 +984,7 @@ async def _remplir_journal(
             session_id=jeu.s02,
         )
         await journal.ajouter(jeu.projet, "budget.seuil_franchi", "orchestrateur", {"seuil": 80})
+    await attendre_le_journal(fabrique)
 
 
 async def test_journal_filtre_et_pagine(
@@ -1047,6 +1048,7 @@ async def test_journal_de_l_ecran_total_general_et_lignes_sans_changement(
                     donnees={"de": de, "vers": vers},
                 )
             )
+    await attendre_le_journal(fabrique)
     base = f"/projets/{jeu.projet}/journal"
     # L'API rend tout par défaut ; l'écran demande la vue sans ces lignes.
     complet = (await admin.get(base)).json()

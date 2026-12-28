@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from urllib.parse import quote_plus
 
 import httpx
 import pyotp
@@ -81,6 +82,49 @@ async def test_parcours_complet_puis_moi_et_deconnexion(
         ("porteur", "auth.second_facteur", "ACCEPTEE"),
         ("porteur", "auth.deconnexion", "ACCEPTEE"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("suite", "rendue"),
+    [
+        ("/plan", "/plan"),
+        ("/journal?type=session.*&session=08", "/journal?type=session.*&session=08"),
+        ("//ailleurs.exemple.test/plan", None),
+        ("/\\\\ailleurs.exemple.test", None),
+        ("https://ailleurs.exemple.test/", None),
+        ("/plan\r\nX: y", None),
+        ("/" + "a" * 500, None),
+    ],
+)
+async def test_retour_a_l_ecran_demande(
+    application: FastAPI,
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    suite: str,
+    rendue: str | None,
+) -> None:
+    """RL-35 : l'écran demandé avant la connexion revient après GitHub, même après un refus ;
+    jamais l'adresse d'un autre site."""
+    await autoriser(fabrique, organisation, "porteur")
+    tableau = "http://tableau.exemple.test/connexion"
+    fin = f"suite={quote_plus(rendue)}" if rendue else ""
+    async with client_http(application) as client:
+
+        async def arrivee(**parametres: str) -> str:
+            depart = await client.get("/auth/connexion", params=parametres)
+            assert depart.status_code == 302
+            retour = await client.get(depart.headers["location"])
+            assert retour.status_code == 303
+            return str(retour.headers["location"])
+
+        refusee = await arrivee(refus="1", suite=suite)
+        assert refusee == f"{tableau}?erreur=github" + (f"&{fin}" if fin else "")
+        assert await arrivee(login="porteur", suite=suite) == f"{tableau}/second-facteur" + (
+            f"?{fin}" if fin else ""
+        )
+        # Une connexion sans écran demandé n'hérite pas du précédent.
+        await client.get("/auth/connexion", params={"login": "porteur", "suite": suite})
+        assert await arrivee(login="porteur") == f"{tableau}/second-facteur"
 
 
 async def test_compte_hors_liste_blanche_refuse(
