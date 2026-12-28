@@ -93,7 +93,9 @@ function Totaux({ indicateurs: i, plafond }: { indicateurs: Indicateurs; plafond
         libelle="Total du projet"
         valeur={<DepenseCumulee depense={i.depense} />}
         detail={[
-          plafond === null ? null : `Budget : ${libellePlafond(plafond)}.`,
+          plafond === null
+            ? null
+            : `Budget du projet : ${formaterEuros(plafond, { arrondi: true })}.`,
           detailDepense(i.depense),
         ]
           .filter(Boolean)

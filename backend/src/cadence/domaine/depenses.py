@@ -8,7 +8,7 @@ la CLI n'a pas publiée se dit « non mesurée », jamais 0.
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -29,6 +29,8 @@ _UNITES = {
     "requetes": _REQUETES,
     "requete": _REQUETES,  # données antérieures
 }
+_ORDRE = list(_UNITES)
+"""Les dollars avant les jetons, comme `ordonnerConsommations` dans l'interface (RL-28)."""
 
 
 class Famille(StrEnum):
@@ -75,6 +77,13 @@ class Depense:
         )
 
 
+def _ordonnees(quantites: Mapping[str, Decimal]) -> tuple[Consommation, ...]:
+    def rang(unite: str) -> tuple[int, str]:
+        return (_ORDRE.index(unite) if unite in _ORDRE else len(_ORDRE), unite)
+
+    return tuple(Consommation(u, quantites[u]) for u in sorted(quantites, key=rang))
+
+
 def depense(lignes: Iterable[LigneCout]) -> Depense:
     euros, non_mesurees = Decimal(0), 0
     quantites: dict[str, Decimal] = defaultdict(Decimal)
@@ -86,9 +95,7 @@ def depense(lignes: Iterable[LigneCout]) -> Depense:
             non_mesurees += 1
         else:
             quantites[ligne.unite] += ligne.quantite
-    return Depense(
-        euros, tuple(Consommation(u, q) for u, q in sorted(quantites.items())), non_mesurees
-    )
+    return Depense(euros, _ordonnees(quantites), non_mesurees)
 
 
 def additionner(depenses: Iterable[Depense]) -> Depense:
@@ -98,7 +105,7 @@ def additionner(depenses: Iterable[Depense]) -> Depense:
         quantites[c.unite] += c.quantite
     return Depense(
         sum((d.montant_eur for d in liste), Decimal(0)),
-        tuple(Consommation(u, q) for u, q in sorted(quantites.items())),
+        _ordonnees(quantites),
         sum(d.non_mesurees for d in liste),
     )
 
@@ -122,10 +129,10 @@ def euros_fr(montant: Decimal) -> str:
 
 
 def consommation_fr(quantite: Decimal, unite: str) -> str:
-    """« 28,20 $ indicatifs », « 33 518 765 jetons »."""
-    decimales = 0 if quantite == quantite.to_integral_value() else 2
-    if unite == UNITE_DOLLARS_CLI:
-        decimales = 2
+    """« 28,20 $ indicatifs », « 33 518 765 jetons » : un jeton ne se coupe pas, même dans une
+    moyenne (RL-30)."""
+    entiere = unite == "jetons" or quantite == quantite.to_integral_value()
+    decimales = 2 if unite == UNITE_DOLLARS_CLI or not entiere else 0
     singulier, pluriel = _UNITES.get(unite, (unite, unite))
     nom = singulier if abs(quantite) < 2 else pluriel
     return f"{nombre_fr(quantite, decimales)}{ESPACE_INSECABLE}{nom}"

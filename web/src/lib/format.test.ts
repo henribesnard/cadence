@@ -28,6 +28,7 @@ describe("consommation d'un abonnement", () => {
     [0.5, "usd_cli", "0,50 $ indicatifs"],
     [2, "usd_cli", "2,00 $ indicatifs"],
     [150320, "jetons", "150 320 jetons"],
+    [3046388.55, "jetons", "3 046 389 jetons"],
     [3, "requetes", "3 requêtes"],
     [1, "requete", "1 requête"],
     [1, "requetes", "1 requête"],

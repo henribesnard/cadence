@@ -91,6 +91,8 @@ interface UniteConsommation {
   court: string;
   long: string;
   monnaie?: boolean;
+  /** Ne se coupe pas : une moyenne s'arrondit à l'unité (RL-30). */
+  entiere?: boolean;
   /** Forme au-dessous de 2 (« 1 requête »). */
   singulier?: string;
 }
@@ -99,7 +101,7 @@ const REQUETES = { court: "requêtes", long: "requêtes", singulier: "requête" 
 /** Unités de consommation des accès par abonnement (`cadence.adaptateurs`, quotas déclarés). */
 const UNITES: Record<string, UniteConsommation> = {
   usd_cli: { court: "$ indicatifs", long: "$ indicatifs (rapportés par la CLI)", monnaie: true },
-  jetons: { court: "jetons", long: "jetons (rapportés par la CLI)" },
+  jetons: { court: "jetons", long: "jetons (rapportés par la CLI)", entiere: true },
   requetes: REQUETES,
   // Même unité, enregistrée au singulier par des données antérieures.
   requete: REQUETES,
@@ -113,7 +115,8 @@ function consommation(valeur: number | null, unite: string | null, forme: "court
   const connue = unite ? UNITES[unite] : undefined;
   const libelle =
     (Math.abs(valeur) < 2 ? connue?.singulier : undefined) ?? connue?.[forme] ?? unite ?? "";
-  const nombre = (connue?.monnaie ? montants : decimaux).format(valeur);
+  const format = connue?.monnaie ? montants : connue?.entiere ? entiers : decimaux;
+  const nombre = format.format(valeur);
   return normaliser(libelle ? `${nombre} ${libelle}` : nombre);
 }
 

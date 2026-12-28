@@ -528,7 +528,7 @@ export function ContenuFicheSession({
                       >
                         {dep ? <PointEtat etat={dep.etat} /> : null}
                         <span className="chiffres text-muted-foreground">{d}</span>
-                        <span className="min-w-0 flex-1 truncate">{dep?.nom}</span>
+                        <span className="min-w-0 flex-1 break-words">{dep?.nom}</span>
                         {dep ? <BadgeEtat etat={dep.etat} court taille="sm" /> : null}
                       </Link>
                     </li>
