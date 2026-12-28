@@ -27,6 +27,7 @@ describe("Réglages d'un projet archivé (RL-20)", () => {
         .concat(
           within(formulaire).queryAllByRole("spinbutton"),
           within(formulaire).queryAllByRole("switch"),
+          within(formulaire).queryAllByRole("checkbox"),
           within(formulaire).queryAllByRole("combobox"),
           within(formulaire).queryAllByRole("button"),
         );
