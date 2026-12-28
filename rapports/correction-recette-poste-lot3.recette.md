@@ -182,3 +182,16 @@ Correction n° 1 par un agent de développement : D1 à D4, D5 et D6 si possible
 ## Conclusion
 
 Non fusionnable en l'état : l'approbation gardée, cœur du lot, peut encore être perdue, et un début de secret peut s'afficher.
+
+---
+
+# Recette n° 2 (en cours)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2, après la correction n° 1 |
+| Date | 2026-12-28 |
+| PR et commit recetté | #53, `436bac7` |
+| Verdict | **en cours** |
+
+Constats d'étape, à compléter : D1 (16 cas), D3, D5 et D6 rejoués et corrigés ; reprise réelle depuis `aa0d2d9` réussie ; essais unitaires (2 133) et d'intégration (659) réussis.
