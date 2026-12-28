@@ -163,3 +163,52 @@ Non fusionnable : D1, D2 et D3 touchent des critères bloquants. PR non fusionn�
 Correction n° 1 sur la même branche, puis nouvelle recette par un autre agent :
 
 > Récupère la branche de la PR #50 (`git fetch origin && git checkout session/32-veille-modeles && git pull`), lis `CLAUDE.md`, puis corrige la PR d'après le rapport de recette `rapports/32-veille-modeles.recette.md`, en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`.
+
+---
+
+# Recette n° 2
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2, après la correction n° 1 |
+| PR | #50 |
+| Commit recetté | `18047b5` |
+| Date | 2026-12-28 |
+| Environnement | `CLOUD`, Docker démarré dans la session |
+| Secrets utilisés | aucun |
+| Agent de recette | Claude Code, distinct des agents de développement et de correction : oui |
+| **Verdict** | en cours (derniers essais d'interface) |
+
+## État à la fin de la recette n° 2
+
+D1 à D7 et R1 à R3 sont corrigés : je les ai rejoués moi-même, avec mes propres essais. Aucun défaut bloquant. Cinq réserves mineures (V1 à V5).
+
+## Défauts de la recette n° 1, rejoués
+
+| Point | Résultat | Constaté |
+| --- | --- | --- |
+| D1, passerelle pas mise à jour | ✅ | Vraie LiteLLM. Modèle ajouté par l'API, vingt fois moins cher : écarté pour les quatre rôles, affiché en attente. Un projet de deux sessions va à son terme, sans passe perdue ni appel refusé |
+| D1, passerelle mise à jour | ✅ | Le modèle prend la session simple, ses appels passent |
+| D1, passerelle gelée, puis arrêtée | ✅ | Sa dernière réponse vaut encore ; choix rendu en 5 s, puis 0,1 s |
+| D1, premier démarrage sans réponse | ✅ | Le modèle non servi est choisi une fois ; la passe échoue avant tout appel, avec la vraie raison. La suivante prend un modèle servi et les deux sessions sont fusionnées (V5) |
+| D1, plus aucun modèle servi | ✅ | La question nomme le modèle et la passerelle, et conseille de la mettre à jour, pour une session, la planification et la vérification finale |
+| D2, modèle éprouvé disponible | ✅ | Il garde la planification et la vérification finale, même moins bon marché. Si sa limite est atteinte, Cadence attend et le dit |
+| D2, seul modèle à l'essai | ✅ | Question au porteur ; après son accord, plan proposé et vérification faite |
+| D2, modèles déjà en service | ✅ | `claude-sonnet-5-5`, niveau 1, sans aucune session : tous ses rôles, avant et après l'ajout d'un autre modèle |
+| D2, fin de l'essai | ✅ | Après une session réelle validée, le modèle reçoit la planification (voir V2) |
+| Niveau inférieur accepté avant l'ajout, complexité 3 | ✅ | Refusé en développement, correction et recette ; l'ancien modèle continue. Seul restant, il fait l'objet d'une question |
+| D3, trois cas | ✅ | Aucun retrait, aucun courriel, plusieurs jours de suite et deux changements de version |
+| D3, vrai retrait ensuite | ✅ | Annoncé, courriel immédiat, plus choisi. Une version figée retirée l'est aussi, pendant que « latest » reste en service |
+| D4 | ✅ | Le modèle sans tarif est nommé et laissé de côté, les autres sont configurés |
+| D5 | ✅ | Ni annoncé, ni ajoutable, ni testable sous un autre nom |
+| D6 | ✅ | Le message nomme `CADENCE_COFFRE_CLE`, clé absente ou différente |
+| D7 | ✅ | Vrai serveur au compte-gouttes : arrêt au délai prévu, panne notée |
+| R1, R3 | ✅ | Remèdes dans la question ; textes propres aux abonnements |
+| R2 | ✅ | Vraie liste d'OpenRouter (496 modèles) : aucun routeur proposé |
+
+## Mise à jour et reprise
+
+- **Migrations 0016 et 0017** depuis 0015, avec des données : modèles, exclusions, taux et pause identiques avant et après ; `ajoute_le` vide partout. Retour arrière, puis remontée : conformes.
+- **Reprise réelle** depuis `aa0d2d9` : les deux projets, dont celui en pause, vont à leur terme.
+- **Aucun `workflow.patched` nécessaire : confirmé.** Les historiques du dépôt et les douze de cette reprise se rejouent sans écart. J'ai ajouté le cas le plus exposé : une planification et une vérification finale arrêtées « aucun modèle » sous `aa0d2d9`, puis relancées. Sans écart non plus. Les nouvelles options ne viennent que d'une réponse d'activité, absente des anciens historiques.
+- **Essais existants modifiés** : relus, aucun affaiblissement. La mise de côté des accès dans `test_passerelle_configurer.py` est justifiée, et `test_tarif_manquant_code_1` vérifie toujours l'échec.
