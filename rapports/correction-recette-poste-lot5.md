@@ -87,7 +87,8 @@ Avec un fichier d'environnement hors du dépôt, une base « pilote-essai » à 
 
 ## Problèmes rencontrés
 
-Aucun blocage.
+- Première CI complète : trois essais en échec, corrigés. L'essai de connexion attendait un titre masqué par le panneau rouvert. Un message de sauvegarde ne nommait plus `.env` : le mot est rétabli. `test_cles_deja_emises_restreintes` envoyait, avec une clé de passe, une demande portant tous les champs possibles, désormais refusée : il envoie une vraie conversation (servie) **et** vérifie ce refus.
+- La part « reste » prenait 35 min 37 s sur 40 : tous les essais de `integration/pilotage` passent dans l'autre part. Rien n'est ôté : 393 + 2 745 = 3 138 essais, l'ensemble exact.
 
 ## Prochaine étape
 
