@@ -177,11 +177,11 @@ Correction n° 1 sur la même branche, puis nouvelle recette par un autre agent 
 | Environnement | `CLOUD`, Docker démarré dans la session |
 | Secrets utilisés | aucun |
 | Agent de recette | Claude Code, distinct des agents de développement et de correction : oui |
-| **Verdict** | en cours (derniers essais d'interface) |
+| **Verdict** | `VALIDÉE AVEC RÉSERVES` |
 
 ## État à la fin de la recette n° 2
 
-D1 à D7 et R1 à R3 sont corrigés : je les ai rejoués moi-même, avec mes propres essais. Aucun défaut bloquant. Cinq réserves mineures (V1 à V5).
+D1 à D7 et R1 à R3 sont corrigés. J'ai rejoué D1 à D5, D7 et R2 avec mes propres essais ; D6, R1 et R3 par ceux du dépôt, relus. Aucun défaut bloquant. Cinq réserves mineures (V1 à V5).
 
 ## Défauts de la recette n° 1, rejoués
 
@@ -199,7 +199,7 @@ D1 à D7 et R1 à R3 sont corrigés : je les ai rejoués moi-même, avec mes pro
 | Niveau inférieur accepté avant l'ajout, complexité 3 | ✅ | Refusé en développement, correction et recette ; l'ancien modèle continue. Seul restant, il fait l'objet d'une question |
 | D3, trois cas | ✅ | Aucun retrait, aucun courriel, plusieurs jours de suite et deux changements de version |
 | D3, vrai retrait ensuite | ✅ | Annoncé, courriel immédiat, plus choisi. Une version figée retirée l'est aussi, pendant que « latest » reste en service |
-| D4 | ✅ | Le modèle sans tarif est nommé et laissé de côté, les autres sont configurés |
+| D4 | ✅ | Vraie commande, trois accès : les modèles sans tarif sont nommés avec leur accès et laissés de côté, les autres sont configurés |
 | D5 | ✅ | Ni annoncé, ni ajoutable, ni testable sous un autre nom |
 | D6 | ✅ | Le message nomme `CADENCE_COFFRE_CLE`, clé absente ou différente |
 | D7 | ✅ | Vrai serveur au compte-gouttes : arrêt au délai prévu, panne notée |
@@ -212,3 +212,86 @@ D1 à D7 et R1 à R3 sont corrigés : je les ai rejoués moi-même, avec mes pro
 - **Reprise réelle** depuis `aa0d2d9` : les deux projets, dont celui en pause, vont à leur terme.
 - **Aucun `workflow.patched` nécessaire : confirmé.** Les historiques du dépôt et les douze de cette reprise se rejouent sans écart. J'ai ajouté le cas le plus exposé : une planification et une vérification finale arrêtées « aucun modèle » sous `aa0d2d9`, puis relancées. Sans écart non plus. Les nouvelles options ne viennent que d'une réponse d'activité, absente des anciens historiques.
 - **Essais existants modifiés** : relus, aucun affaiblissement. La mise de côté des accès dans `test_passerelle_configurer.py` est justifiée, et `test_tarif_manquant_code_1` vérifie toujours l'échec.
+
+## Commandes rejouées
+
+| Suite | Résultat |
+| --- | --- |
+| `pytest tests/unitaires` (rejeu des historiques compris) | 2 074 réussis |
+| `pytest tests/integration/pilotage` (deux parts, vraie LiteLLM comprise) | 172 + 147 réussis |
+| `pytest tests/integration/api`, `controles`, `test_*.py` | 277 réussis |
+| `pytest` bac à sable, moteur neutre, CLI d'abonnement (Docker réel) | 19 + 5 + 15 réussis |
+| `pytest tests/bout_en_bout` | 12 réussis |
+| `ruff check`, `ruff format --check`, `mypy`, `lint-imports` | conformes |
+| `gitleaks` sur les commits de la PR | aucune fuite |
+| Web : client d'API régénéré sans écart, lint, typage, build, `pnpm test` | conformes, 291 réussis |
+| `pnpm test:e2e` | 202 réussis |
+| `pnpm test:e2e:api` | 101 réussis |
+| `pnpm test:e2e:bout-en-bout` | 3 réussis |
+| `python -m aides.historiques_veille <ancien à aa0d2d9> <dossier>` | réussi |
+
+Aucun essai de ces suites n'a échoué, aucun n'a été relancé. Les deux dernières suites Web n'avaient pas démarré la première fois, avant tout essai : Vite refuse deux serveurs dans le même dossier. Je les ai lancées depuis une autre copie. Suites locales sans mesure de couverture : la CI la mesure.
+
+## Checklist commune
+
+| Point | Résultat | Commentaire |
+| --- | --- | --- |
+| Dépendances fusionnées | ✅ | 21, 30 et lot 2 |
+| Périmètre respecté | ✅ | ni `ROADMAP.md` ni `README.md` |
+| CI verte, tests rejoués | ✅ | 8/8 sur `18047b5` |
+| Aucun test désactivé ou affaibli | ✅ | lignes retirées relues une à une |
+| Aucun secret, aucune donnée réelle, aucun détail d'infrastructure | ✅ | `gitleaks` et recherche manuelle |
+| Éléments « non vérifié » listés | ✅ | |
+| Journal et rapport de développement fidèles | ✅ | le rapport corrige son affirmation fausse de la passe 1 |
+| `organisation_id`, `evenement` en ajout seul, `docs/DESIGN.md` | ✅ | |
+
+## Checklist spécifique
+
+| # | Critère | Résultat | Preuve |
+| --- | --- | --- | --- |
+| 1 | Listes réelles, formats à la source | ✅ | OpenRouter relu en direct ; Mistral `non vérifié` (401 à la recette n° 1) |
+| 2 | Nouveau modèle : une annonce, un clic, niveau 1, session simple seulement | ✅ | D1, D2 ci-dessus |
+| 3 | Modèle retiré, obsolète, tarif modifié ou absent | ✅ | D3, D4 et essais du dépôt |
+| 4 | Pannes : rien retiré à tort | ✅ | essais du dépôt, D7 |
+| 5 | Modèles d'un accès modifiés sans toucher à la clé ni aux limites | ✅ | essais d'API et parcours Web |
+| 6 | Abonnement : confirmé par la CLI, aucun appel facturé sans accord | ✅ | vraies CLI, faux fournisseurs |
+| 7 | Aucune clé visible, organisations étanches | ✅ | essais du dépôt ; la correction n'ajoute aucune sortie de clé |
+| 8 | Rejeu et reprise réelle | ✅ | ci-dessus |
+| 9 | Suite et CI vertes, aucun test affaibli | ✅ | ci-dessus |
+| 10 | Écrans 1 280 et 390 px, clair, sombre, clavier, axe-core | ✅ | parcours rejoués ; captures 2, 3, 5, 6 et 7 relues |
+
+## Réserves
+
+Toutes mineures ; aucune n'arrête un projet.
+
+| # | Constaté | Attendu ou proposé |
+| --- | --- | --- |
+| V1 | Un modèle déclaré avec un **nouvel accès**, puis entré au catalogue par la commande `cadence-catalogue construire`, n'est pas à l'essai : au niveau 1 et moins cher, il reçoit aussitôt la planification et la vérification finale. Ce chemin existait avant cette session et demande une commande sur le serveur ; l'ajout en un clic n'est pas touché | Le mettre à l'essai si un modèle éprouvé existe déjà, ou le dire dans la documentation |
+| V2 | « Première session validée » veut dire validée **dès sa première recette**. Refusée puis corrigée et fusionnée, la session ne met pas fin à l'essai. Règle prudente, texte imprécis | Préciser la documentation et l'ADR 0028 |
+| V3 | Passerelle gelée (et non arrêtée) : « Agents et modèles » et « Modèles de… » s'ouvrent en 5 s, sans la mention « en attente » pendant ce temps. L'API ne garde pas la dernière réponse, contrairement au worker | Garder la dernière réponse côté API |
+| V4 | Un modèle retiré après avoir changé de nom compte double : « 2 modèles que vous utilisez vont disparaître » pour `grand` et `grand-2512` | Une seule annonce par modèle |
+| V5 | Worker démarré pendant que la passerelle est muette : une passe peut être perdue avant le bon choix. Assumé par l'auteur, cause affichée, projet non bloqué | Aucune action nécessaire ; S-34 change ce point |
+
+## Non vérifié
+
+- Liste réelle de Mistral ; modèles annoncés par un vrai abonnement Claude ou Vibe.
+- Mise à jour sur le poste lui-même ; lecteur d'écran.
+
+## Mise à jour du poste
+
+Procédure relue dans `docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste » : juste et complète. Sauvegarder la base d'abord, la procédure ne le rappelle pas.
+
+1. Répondre aux alertes Sécurité, noter l'état des projets, sauvegarder PostgreSQL.
+2. Mettre en pause, attendre la fin de la passe, arrêter interface, API et worker. Laisser PostgreSQL et Temporal démarrés. Jamais deux workers de versions différentes.
+3. `git checkout main && git pull origin main` ; dans `backend/`, `uv sync --frozen` puis `make migrer` (révision finale 0017) ; dans `web/`, `pnpm install --frozen-lockfile`. Images de passe à reconstruire seulement depuis une version antérieure à la session 30.
+4. Vérifier que le worker reçoit `CADENCE_COFFRE_CLE`, la même valeur que l'API, sans l'afficher.
+5. Relancer API et worker avec le même fichier d'environnement, puis l'interface.
+6. Relire l'état, contrôler « Protection de main », reprendre le projet.
+
+Après l'ajout d'un modèle à une **clé d'API** : prix dans la grille, `cadence-passerelle configurer`, redémarrage de la passerelle entre deux passes, puis relance de l'API et du worker. D'ici là, le projet continue avec ses autres modèles. Rien de tout cela pour un abonnement.
+
+Pas de retour à l'ancien code une fois un projet renouvelé ou archivé : corriger en avant.
+
+## Conclusion
+
+Fusionnable. V1 à V4 sont des suites proposées. Mes essais sont restés hors du dépôt, aucun code n'a été modifié.
