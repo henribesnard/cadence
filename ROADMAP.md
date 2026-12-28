@@ -515,6 +515,7 @@ Cadrée le 2026-12-28 : [développement](sessions/correction-recette-poste-lot5.
 
 | Passe | Date | Type | Agent / environnement | PR / commit | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-28 15:21 (UTC) | Développement | Claude Code / CLOUD | branche `session/correction-recette-poste-lot5` | en cours | RL-36 d'abord (sauvegarde de la base réellement utilisée), puis RL-37, RL-40 et les réserves mineures | — |
 
 ### Correction transverse — recette sur le poste, lot 4
 
