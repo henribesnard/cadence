@@ -34,11 +34,7 @@ describe("Coûts d'un projet qui n'utilise que des abonnements", () => {
     vi.spyOn(api, "lireIndicateurs").mockResolvedValue(INDICATEURS);
     const [projet] = await api.listerProjets();
     if (!projet) throw new Error("projet de démonstration absent");
-    vi.spyOn(api, "lireProjet").mockResolvedValue({
-      ...projet,
-      cout_engage_eur: 0,
-      budget_total_eur: 15,
-    });
+    vi.spyOn(api, "lireProjet").mockResolvedValue({ ...projet, cout_engage_eur: 0 });
     const acces = await api.lireConsommation(projet.id);
     vi.spyOn(api, "lireConsommation").mockResolvedValue(
       acces.filter((a) => a.type === "ABONNEMENT"),
@@ -52,8 +48,6 @@ describe("Coûts d'un projet qui n'utilise que des abonnements", () => {
     const contenu = screen.getByRole("main");
     expect(within(contenu).getByText(/^28,20\s\$ indicatifs/)).toBeVisible();
     expect(within(contenu).getByText(/^3,66\s\$ indicatifs/)).toBeVisible();
-    // RL-31 : une phrase entière, plus « Budget : sur 15 € ».
-    expect(within(contenu).getByText(/^Budget du projet : 15\s€\. Abonnement/)).toBeVisible();
     expect(within(contenu).getByText(/^7 sessions fusionnées\. Abonnement/)).toBeVisible();
     expect(within(contenu).getByRole("heading", { name: "Hors sessions" })).toBeVisible();
     expect(within(contenu).getByText("Planification")).toBeVisible();
@@ -63,5 +57,20 @@ describe("Coûts d'un projet qui n'utilise que des abonnements", () => {
       ),
     ).toBeVisible();
     expect(contenu).not.toHaveTextContent(/(^|\D)0,00\s€/);
+  });
+});
+
+describe("Coûts d'un projet avec une clé d'API", () => {
+  it("écrit le budget en une phrase entière (RL-31)", async () => {
+    const [projet] = await api.listerProjets();
+    if (!projet) throw new Error("projet de démonstration absent");
+    vi.spyOn(api, "lireProjet").mockResolvedValue({ ...projet, budget_total_eur: 15 });
+    await rendre(
+      <main data-testid="racine-test">
+        <EcranCouts />
+      </main>,
+    );
+    expect(await screen.findByText(/^Budget du projet : 15\s€\./)).toBeVisible();
+    expect(screen.queryByText(/Budget : sur/)).toBeNull();
   });
 });

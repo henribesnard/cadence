@@ -265,7 +265,7 @@ export function EcranPlan() {
               filtre={misEnAvant}
               selection={recherche.session ?? null}
               onOuvrir={ouvrir}
-              className="h-[calc(100dvh-20rem)] min-h-[460px]"
+              className="h-[calc(100dvh-15rem)] min-h-[540px]"
             />
           ) : (
             <ListePlan

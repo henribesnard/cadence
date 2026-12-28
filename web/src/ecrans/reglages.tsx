@@ -131,7 +131,15 @@ function effetSurLAssistant(conversation: Conversation | undefined, modele: stri
     : "Répond aussi à vos questions libres. Exclu, elles s'arrêtent : aucun autre modèle ne peut répondre.";
 }
 
-function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] | undefined }) {
+function Modeles({
+  agents,
+  sessions,
+}: {
+  agents: Agent[] | undefined;
+  sessions: Session[] | undefined;
+}) {
+  const { isError: echec } = useSessions();
+  const { isError: agentsIllisibles } = useAgents();
   const { data: conversation } = useConversation();
   const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
   const exclusion = useActionReglages((_: string, a: { id: string; exclu: boolean }) =>
@@ -141,8 +149,8 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] | 
     api.imposerModele(projetId, a.numero, a.agentId),
   );
   const ouvertes = sessions?.filter((s) => !ETATS_TERMINES.has(s.etat));
-  const autorises = agents.filter((a) => !a.exclu);
-  const nomAgent = (id: string | null) => agents.find((a) => a.id === id)?.modele ?? null;
+  const autorises = (agents ?? []).filter((a) => !a.exclu);
+  const nomAgent = (id: string | null) => agents?.find((a) => a.id === id)?.modele ?? null;
 
   const agir = async (action: () => Promise<unknown>, succes: string) => {
     setRetour(null);
@@ -154,6 +162,13 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] | 
     }
   };
 
+  if (agents === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {agentsIllisibles ? "Les modèles n'ont pas pu être lus." : "Lecture des modèles…"}
+      </p>
+    );
+  }
   if (agents.length === 0) {
     return (
       <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
@@ -210,7 +225,9 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] | 
           budget. Un modèle imposé s'applique aux prochaines passes de la session.
         </p>
         {ouvertes === undefined ? (
-          <p className="text-sm text-muted-foreground">Lecture des sessions…</p>
+          <p className="text-sm text-muted-foreground">
+            {echec ? "Les sessions n'ont pas pu être lues." : "Lecture des sessions…"}
+          </p>
         ) : ouvertes.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune session en cours ou à venir.</p>
         ) : (
@@ -718,7 +735,7 @@ function FormulaireReglages({
 }: {
   projet: Projet;
   reglages: Reglages;
-  agents: Agent[];
+  agents: Agent[] | undefined;
   sessions: Session[] | undefined;
 }) {
   const archive = Boolean(projet.archive_le);
@@ -1011,7 +1028,7 @@ function FormulaireReglages({
 export function EcranReglages() {
   const projet = useProjet();
   const reglages = useReglages();
-  const { data: agents = [] } = useAgents();
+  const { data: agents } = useAgents();
   const { data: sessions } = useSessions();
 
   if (projet.isError || reglages.isError) {

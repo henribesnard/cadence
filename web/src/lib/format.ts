@@ -30,7 +30,7 @@ const dollars = new Intl.NumberFormat("fr-FR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
 });
-const entiers = new Intl.NumberFormat("fr-FR");
+const entiers = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const pourcents = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const dateExacte = new Intl.DateTimeFormat("fr-FR", {
   timeZone: FUSEAU,
