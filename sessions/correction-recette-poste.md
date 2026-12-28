@@ -125,6 +125,17 @@ Toutes d'affichage, sans perte ni blocage. À grouper avec les constats faits su
 | RL-34 | #54, réserve 7 | Graphe de 19 sessions à 1 280 px : titres longs abrégés, minicarte ou bulle posée sur une session d'un coin |
 | RL-35 | #54, réserve 8 | Réglages dit un instant « Aucune session » au chargement ; `127.0.0.1/plan` sans connexion ramène à l'accueil |
 
+### Réserves de S-34 et défaut de sauvegarde (2026-12-28)
+
+| N° | Gravité | Origine | Constat | Attendu |
+| --- | --- | --- | --- | --- |
+| RL-36 | **Majeur** | Relecture de la procédure du poste | `make sauvegarder` et `make restaurer` traitent la base `POSTGRES_DB` du conteneur, pas celle de `CADENCE_DATABASE_URL`. Sur un poste dont la base porte un autre nom (cas du pilote), la copie annoncée « complète » ne contient pas les projets, et le contrôle « Cadence tourne encore » regarde la mauvaise base | La base réellement utilisée par Cadence est contrôlée, copiée et restaurée ; sinon, refus clair |
+| RL-37 | Mineur | #52, R1 | `make poste` sans `VITE_API_URL=/api` ni `CADENCE_API_RACINE=/api` ouvre l'interface sur des données d'exemple | `make poste` les pose lui-même ; des données d'exemple sont toujours annoncées comme telles |
+| RL-38 | Mineur | #52, R2 | Service par adresse et nom contenant « gpt-5 » inconnu de LiteLLM : la passe échoue au premier appel | La passe aboutit, ou l'écran le dit dès l'ajout du modèle |
+| RL-39 | Mineur | #52, R3 et R4 | Essais trop longs ou instables (sorties de la passerelle, routes d'une clé de passe, clé d'abonnement refusée) | Découpés ou isolés, sans être affaiblis |
+| RL-40 | Mineur | #52, R5 | Durcissement des demandes acceptées par la passerelle pour une clé de passe | Détail transmis en privé |
+| RL-41 | Mineur | #52, R6 | La règle « conversation seule » de la garde n'est couverte par aucun essai propre | Un essai échoue si on l'ôte |
+
 ## 3. À vérifier en réel
 
 - ~~L'envoi d'un courriel d'escalade~~ : vérifié le 2026-12-24 sur le poste, dans Mailpit. Les trois escalades du projet d'essai ont chacune produit un courriel. L'envoi vers une vraie boîte reste à vérifier (S-27).

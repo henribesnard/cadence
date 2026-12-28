@@ -509,6 +509,13 @@ Liste unique des défauts, close avec S-31 : [`sessions/correction-recette-poste
 
 S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraisons (`v0.1.0`, `v0.2.0`), 19 sessions. Le reste de la liste est réparti entre les lots 3 et 4.
 
+### Correction transverse — recette sur le poste, lot 5
+
+Cadrée le 2026-12-28 : [développement](sessions/correction-recette-poste-lot5.md), [recette](sessions/correction-recette-poste-lot5.recette.md). Défaut majeur de sauvegarde (RL-36), puis réserves mineures du lot 4 et de S-34 (RL-28 à RL-41). En attendant, sur un poste dont la base ne porte pas le nom par défaut : copier aussi cette base à part avec `pg_dump`, et ne pas utiliser `make restaurer`.
+
+| Passe | Date | Type | Agent / environnement | PR / commit | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
 ### Correction transverse — recette sur le poste, lot 4
 
 ✅ Fusionnée (#54), recette n° 1 VALIDÉE AVEC RÉSERVES. Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
