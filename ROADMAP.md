@@ -511,12 +511,13 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 ### Correction transverse — recette sur le poste, lot 5
 
-🔴 À corriger (#55). Cadrée le 2026-12-28 : [développement](sessions/correction-recette-poste-lot5.md), [recette](sessions/correction-recette-poste-lot5.recette.md). Défaut majeur de sauvegarde (RL-36), puis réserves mineures du lot 4 et de S-34 (RL-28 à RL-41). En attendant, sur un poste dont la base ne porte pas le nom par défaut : copier aussi cette base à part avec `pg_dump`, et ne pas utiliser `make restaurer`.
+🔵 En correction (#55). Cadrée le 2026-12-28 : [développement](sessions/correction-recette-poste-lot5.md), [recette](sessions/correction-recette-poste-lot5.recette.md). Défaut majeur de sauvegarde (RL-36), puis réserves mineures du lot 4 et de S-34 (RL-28 à RL-41). En attendant, sur un poste dont la base ne porte pas le nom par défaut : copier aussi cette base à part avec `pg_dump`, et ne pas utiliser `make restaurer`.
 
 | Passe | Date | Type | Agent / environnement | PR / commit | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-28 15:21 → 17:36 (UTC) | Développement | Claude Code / CLOUD | #55 (`4cfd334`) | terminée | La sauvegarde traite la base de `CADENCE_DATABASE_URL`, quel que soit son nom, et refuse la copie d'une autre base ; `make poste` relie lui-même l'interface à l'API ; demandes d'une clé de passe durcies ; RL-28 à RL-41 levés, aucun reporté, aucune migration. CI verte. À éprouver : vrai GitHub, vrai poste. Mise à jour du poste : récupérer la version **avant** de sauvegarder | [rapport](rapports/correction-recette-poste-lot5.md) |
 | 1 | 2026-12-28 17:38 → 18:47 (UTC) | Recette n° 1 | Claude Code / CLOUD | #55 (`4cfd334`) | REFUSÉE | Un défaut bloquant : RL-40, durcissement des demandes d'une clé de passe incomplet (détail transmis en privé). Le reste tient : sauvegarde et restauration de la vraie base (RL-36), restauration coupée net puis reprise, mise à jour du poste déroulée depuis `00d73f5`, suites complètes et CI vertes. Quatre réserves mineures. À corriger sur la même branche | [rapport](https://github.com/henribesnard/cadence/blob/session/correction-recette-poste-lot5/rapports/correction-recette-poste-lot5.recette.md) |
+| 2 | 2026-12-28 18:48 (UTC) | Correction n° 1 | Claude Code / CLOUD | #55 | en cours | Défaut bloquant de la recette n° 1 (demandes d'une clé de passe durcies) et ses quatre réserves | — |
 
 ### Correction transverse — recette sur le poste, lot 4
 
