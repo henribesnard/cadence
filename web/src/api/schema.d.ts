@@ -6085,6 +6085,8 @@ export interface operations {
         /** @description Curseur : événements après celui-ci. */
         apres?: string | null;
         limite?: number;
+        /** @description Garder les transitions qui laissent la session dans le même état. L'écran Journal les retire ; le total suit ce choix. */
+        sans_changement?: boolean;
       };
       header?: never;
       path: {

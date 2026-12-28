@@ -16,7 +16,7 @@ import { Flag, Route } from "lucide-react";
 import { memo, useMemo, useRef } from "react";
 
 import type { Jalon, Session } from "@/donnees/types";
-import { ETATS } from "@/lib/etats";
+import { ETATS, ETATS_TERMINES } from "@/lib/etats";
 import {
   cadrageInitial,
   cheminCritique,
@@ -268,6 +268,7 @@ export function GraphePlan({
           const places = noeuds.map((n) => ({
             ...n.position,
             ...(n.type === "jalon" ? TAILLE_JALON : TAILLE_NOEUD),
+            aSuivre: n.type === "session" && !ETATS_TERMINES.has(n.data.session.etat),
           }));
           void graphe.setViewport(
             cadrageInitial(places, { largeur: boite.width, hauteur: boite.height }),

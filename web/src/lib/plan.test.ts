@@ -141,6 +141,19 @@ describe("cadrageInitial (RP-39)", () => {
     expect(coupees).toEqual([]);
   });
 
+  it("s'ouvre sur ce qui avance, pas sur les sessions déjà fusionnées", () => {
+    const noeuds = Array.from({ length: 12 }, (_, i) => ({ ...colonne(i), aSuivre: i >= 5 }));
+    const cadres = noeuds.map((n) => aLEcran(n, cadrageInitial(noeuds, cadre)));
+    expect(cadres[4]!.droite).toBeLessThanOrEqual(0);
+    expect(cadres[5]!.gauche).toBeGreaterThan(0);
+    // Il ne reste que la fin : le cadre est rempli vers la gauche.
+    const fin = noeuds.map((n, i) => ({ ...n, aSuivre: i === 11 }));
+    const visibles = fin
+      .map((n) => aLEcran(n, cadrageInitial(fin, cadre)))
+      .filter((c) => c.gauche >= 0 && c.droite <= cadre.largeur);
+    expect(visibles.length).toBeGreaterThanOrEqual(4);
+  });
+
   it("reste lisible quand le plan est haut, en partant du début", () => {
     const vue = cadrageInitial(
       Array.from({ length: 30 }, (_, i) => colonne(0, i * 96)),

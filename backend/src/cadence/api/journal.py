@@ -78,7 +78,7 @@ class Filtres:
     jusqua: datetime | None = None
     sans_changement: bool = True
     """Garder les transitions qui ne changent pas l'état affiché (« En recette → En recette ») :
-    oui pour l'export et le flux, non pour l'écran (RP-41)."""
+    oui par défaut (API, export, flux), non pour l'écran (RP-41)."""
 
 
 def _changement_visible() -> ColumnElement[bool]:
@@ -168,9 +168,11 @@ async def lire(
     return [lu(e, secrets) for e in lignes]
 
 
-async def compter(bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID) -> int:
-    """Lignes du journal que l'écran montre sans aucun filtre."""
-    toutes = _requete(organisation_id, projet_id, Filtres(sans_changement=False), None)
+async def compter(
+    bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID, sans_changement: bool
+) -> int:
+    """Lignes du journal sans aucun filtre."""
+    toutes = _requete(organisation_id, projet_id, Filtres(sans_changement=sans_changement), None)
     return int(
         await bd.scalar(select(func.count()).select_from(toutes.order_by(None).subquery())) or 0
     )

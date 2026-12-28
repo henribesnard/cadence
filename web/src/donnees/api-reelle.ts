@@ -204,7 +204,12 @@ function pageJournal(
     client.GET("/projets/{projet_id}/journal", {
       params: {
         path: { projet_id: projetId },
-        query: { ...query, limite: PAGE_JOURNAL, ...(apres ? { apres } : {}) },
+        query: {
+          ...query,
+          sans_changement: false,
+          limite: PAGE_JOURNAL,
+          ...(apres ? { apres } : {}),
+        },
       },
     }),
   );
@@ -381,7 +386,7 @@ async function listerEvenements(projetId: string): Promise<Evenement[]> {
       client.GET("/projets/{projet_id}/journal", {
         params: {
           path: { projet_id: projetId },
-          query: { limite: PAGE_JOURNAL, ...(apres ? { apres } : {}) },
+          query: { sans_changement: false, limite: PAGE_JOURNAL, ...(apres ? { apres } : {}) },
         },
       }),
     );

@@ -83,19 +83,28 @@ async def lire_journal(
     jusqua: datetime | None = None,
     apres: Annotated[str | None, Query(description="Curseur : événements après celui-ci.")] = None,
     limite: Annotated[int, Query(ge=1, le=1000)] = 200,
+    sans_changement: Annotated[
+        bool,
+        Query(
+            description="Garder les transitions qui laissent la session dans le même état. "
+            "L'écran Journal les retire ; le total suit ce choix."
+        ),
+    ] = True,
 ) -> PageJournal:
     await projet_ou_404(bd, ctx, projet_id)
     evenements = await journal.lire(
         bd,
         ctx.organisation_id,
         projet_id,
-        replace(_filtres(type, session_id, acteur, depuis, jusqua), sans_changement=False),
+        replace(
+            _filtres(type, session_id, acteur, depuis, jusqua), sans_changement=sans_changement
+        ),
         _curseur(apres),
         limite,
         ctx.valeurs_secretes,
     )
     suivant = evenements[-1].curseur if len(evenements) == limite else None
-    total = await journal.compter(bd, ctx.organisation_id, projet_id)
+    total = await journal.compter(bd, ctx.organisation_id, projet_id, sans_changement)
     return PageJournal(evenements=evenements, suivant=suivant, total=total)
 
 

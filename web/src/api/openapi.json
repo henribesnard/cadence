@@ -10333,6 +10333,18 @@
               "title": "Limite",
               "type": "integer"
             }
+          },
+          {
+            "description": "Garder les transitions qui laissent la session dans le même état. L'écran Journal les retire ; le total suit ce choix.",
+            "in": "query",
+            "name": "sans_changement",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Garder les transitions qui laissent la session dans le même état. L'écran Journal les retire ; le total suit ce choix.",
+              "title": "Sans Changement",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

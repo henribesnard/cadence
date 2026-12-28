@@ -1048,9 +1048,13 @@ async def test_journal_de_l_ecran_total_general_et_lignes_sans_changement(
                 )
             )
     base = f"/projets/{jeu.projet}/journal"
-    tous = (await admin.get(base)).json()
+    # L'API rend tout par défaut ; l'écran demande la vue sans ces lignes.
+    complet = (await admin.get(base)).json()
+    assert complet["total"] == len(complet["evenements"]) == 7
+    ecran = {"sans_changement": False}
+    tous = (await admin.get(base, params=ecran)).json()
     assert tous["total"] == len(tous["evenements"]) == 6
-    filtre = (await admin.get(base, params={"type": "budget.*"})).json()
+    filtre = (await admin.get(base, params={"type": "budget.*", **ecran})).json()
     assert (len(filtre["evenements"]), filtre["total"]) == (1, 6)
     export = await admin.get(f"/projets/{jeu.projet}/journal.csv")
     assert len(export.text.strip().splitlines()) == 1 + 7  # rien n'est effacé du journal
