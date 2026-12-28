@@ -167,6 +167,9 @@ secondes de panne de GitHub, puis le porteur l'apprend au lieu d'attendre sans f
 PATCH_REFUS_GITHUB = "planification-refus-de-fusion"
 """Version (`workflow.patched`) : un refus de GitHub pendant l'approbation va au journal."""
 
+PATCH_REFUS_UNIQUE = "planification-refus-de-fusion-unique"
+"""Version (`workflow.patched`) : une approbation reçue deux fois n'interroge GitHub qu'une fois."""
+
 PHASE_ANALYSE = "ANALYSE"
 PHASE_SUSPENDUE = "SUSPENDUE"
 PHASE_PLANIFICATION = "PLANIFICATION"
@@ -239,6 +242,7 @@ class PlanificationWorkflow:
         self._approuve: PlanApprouveResultat | None = None
         self._verrou = asyncio.Lock()
         self._refus_github = 0
+        self._dernier_refus: tuple[tuple[str, str], str] | None = None
         self._specification_recue = 0
         """Dernière version de la spécification signalée (`specification_modifiee`)."""
         self._en_attente: set[str] = set(entree.en_attente)
@@ -971,7 +975,8 @@ class PlanificationWorkflow:
         self._validations += 1
         contexte = (
             "Le plan a passé les contrôles de format, d'acyclicité et de testabilité. "
-            "Relisez la critique et le plan à l'écran Plan ou dans la PR."
+            "Relisez la critique et le plan à l'écran « Critique et approbation du plan » ou "
+            "dans la PR."
         )
         differentiel = self._verifie.differentiel if self._verifie is not None else None
         if differentiel is not None:
@@ -979,7 +984,8 @@ class PlanificationWorkflow:
         if attente:
             contexte = (
                 "Votre réponse est consignée ; elle n'approuve pas le plan. Modifiez la PR [PLAN] "
-                "si vous le souhaitez, puis approuvez-la ici, à l'écran Plan ou par une revue."
+                "si vous le souhaitez, puis approuvez-la ici, à l'écran « Critique et "
+                "approbation du plan » ou par une revue."
             )
         if refus is not None:
             contexte = refus
@@ -1017,9 +1023,19 @@ class PlanificationWorkflow:
         )
 
     async def _approuver(self, demande: DemandeApprobation) -> PlanApprouveResultat:
+        refus_connus = self._refus_github
         async with self._verrou:
             if self._approuve is not None:
                 return self._approuve
+            if (
+                (refus := self._dernier_refus) is not None
+                and self._refus_github > refus_connus
+                and refus[0] == (demande.auteur, demande.source)
+                and workflow.patched(f"{PATCH_REFUS_UNIQUE}-{self._refus_github}")
+            ):
+                # Le même geste, reçu deux fois (la mise à jour gardée par Temporal et le signal
+                # qui la double, RL-16) : GitHub vient de répondre, un seul refus au journal.
+                raise ApplicationError(refus[1], type="FusionRefusee", non_retryable=True)
             entree, plan = self._entree, self._plan
             assert plan is not None  # noqa: S101 (proposé, donc ouvert)
             if self._phase != PHASE_PROPOSEE:
@@ -1125,6 +1141,7 @@ class PlanificationWorkflow:
                 raise
             message = message_refus_github(erreur.cause, self._pr)
         self._refus_github += 1
+        self._dernier_refus = ((demande.auteur, demande.source), message)
         # Numéro du refus : une réponse `patched` lue pendant un rejeu vaut pour toute la vie.
         if workflow.patched(f"{PATCH_REFUS_GITHUB}-{self._refus_github}"):
             await self._journaliser(

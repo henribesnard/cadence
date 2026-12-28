@@ -1141,7 +1141,7 @@ async def lister_sessions(
     )
     if etat is not None:
         requete = requete.where(Session.etat == etat)
-    attentes = await attentes_des_sessions(bd, projet)
+    attentes = await attentes_des_sessions(bd, ctx, projet)
     return [
         SessionLue.model_validate(s).model_copy(update={"attente": attentes.get(s.numero)})
         for s in await bd.scalars(requete.order_by(Session.numero))

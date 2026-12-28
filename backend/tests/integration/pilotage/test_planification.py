@@ -35,7 +35,7 @@ from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.api.pilote import ApprobationRefusee, approuver_plan
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.github.faits import FusionRefusee
-from cadence.github.faux_depot import FauxDepot
+from cadence.github.faux_depot import DepotSimule, FauxDepot
 from cadence.persistance.fichiers_plan import verifier_plan_propose
 from cadence.persistance.modeles import Passe, Plan, Projet
 from cadence.pilotage.escalade import repondre_escalade
@@ -410,6 +410,49 @@ async def test_fusion_du_plan_refusee_par_github_puis_nouvelle_approbation(
         assert resultat is not None and resultat.pilotage_demarre
         assert banc.depot.branche("plan/v1").fusionnee
         assert await etats_sessions(fabrique, projet_id)
+        await asyncio.wait_for(handle.result(), DELAI_MAX)
+        await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
+
+
+async def test_approbation_recue_deux_fois_un_seul_refus_au_journal(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Réserve A5 du lot 3 : approuvée pendant l'arrêt de l'exécuteur, la même demande arrive par
+    la mise à jour et par le signal qui la double (RL-16)."""
+    banc = Banc(env.client, fabrique)
+    projet_id, organisation = await creer_projet_a_planifier(fabrique, banc.depot)
+    tentatives = 0
+    fusionner = DepotSimule.fusionner
+
+    async def refuser(depot: DepotSimule, branche: str, sha: str | None, titre: str) -> str:
+        nonlocal tentatives
+        tentatives += 1
+        await asyncio.sleep(1)  # la seconde demande arrive pendant que GitHub répond
+        raise FusionRefusee("non_fusionnable", "PR #1")
+
+    monkeypatch.setattr(DepotSimule, "fusionner", refuser)
+    demande = DemandeApprobation("porteur")
+
+    async def refus() -> list[Any]:
+        return [
+            e
+            for _, e in await evenements(fabrique, projet_id)
+            if e.type == "plan.approbation_refusee"
+        ]
+
+    async with banc.worker():
+        handle = await banc.planifier(projet_id, organisation)
+        await attendre(lambda: plan_propose_et_validation_ouverte(fabrique, projet_id))
+        await handle.signal("approbation_transmise", demande)
+        with pytest.raises(ApprobationRefusee, match="ne peut pas fusionner"):
+            await approuver_plan(env.client, projet_id, demande)
+        assert len(await refus()) == 1 and tentatives == 1
+        # Une nouvelle approbation est un nouveau geste : elle interroge GitHub et peut réussir.
+        monkeypatch.setattr(DepotSimule, "fusionner", fusionner)
+        assert await approuver_plan(env.client, projet_id, demande) is not None
+        assert len(await refus()) == 1
         await asyncio.wait_for(handle.result(), DELAI_MAX)
         await env.client.get_workflow_handle(id_projet(projet_id)).terminate()
 

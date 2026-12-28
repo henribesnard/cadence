@@ -362,6 +362,7 @@ const apiFictive = {
         ? filtrerJournal(jeu.evenements, filtres, maintenant())
         : [],
       tronque: false,
+      total: jeu.projets.some((p) => p.id === projetId) ? jeu.evenements.length : 0,
     })),
 
   exporterJournal: (projetId: string, filtres: FiltresJournal) =>

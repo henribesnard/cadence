@@ -138,6 +138,11 @@ ENTETE = "Authorization: Bearer"
             f"Le mot de passe de la base est {MASQUE}.",
         ),
         ("mot de passe : essai-tout-factice", f"mot de passe : {MASQUE}"),
+        # Réserve A4 du lot 3 : les mêmes phrases en anglais.
+        ("The password is Essai-factice-42.", f"The password is {MASQUE}."),
+        ("password for the base is « essaifactice »", f"password for the base is « {MASQUE} »"),
+        ("passphrase : essai-tout-factice", f"passphrase : {MASQUE}"),
+        ("La passphrase est essai42factice.", f"La passphrase est {MASQUE}."),
         ("Mot de passe : « essaifactice »", f"Mot de passe : « {MASQUE} »"),
         ("mot de passe = `essaifactice`, puis valider", f"mot de passe = `{MASQUE}`, puis valider"),
         ("clé d'API : essai42factice", f"clé d'API : {MASQUE}"),
@@ -158,6 +163,10 @@ def test_masquage_garde_le_nom_et_retire_la_valeur(texte: str, attendu: str) -> 
         "Mot de passe : obligatoire, douze caractères au moins.",
         "Mot de passe : 12 caractères au moins.",
         "Le mot de passe est oublié, puis réinitialisé par courriel.",
+        "La clé d'API est `CADENCE_CLE_ESSAI`, à déclarer dans Réglages.",
+        "The password is required, then checked on every page.",
+        "The password is case-sensitive.",
+        "Passphrase : à demander au porteur.",
         "Mot de passe : CADENCE_ADMIN_MOT_DE_PASSE, à renseigner dans .env.",
         "Mot de passe oublié : la page renvoie une erreur 500.",
         "Le champ « mot de passe » : vide, il doit être refusé (C2).",
@@ -185,7 +194,7 @@ def test_courriel_d_escalade_en_francais_avec_lien_direct() -> None:
         "Recommandation : A",
         "En attendant votre réponse\nLa session 01 est bloquée",
         f"Répondre : {LIEN}",
-        "Échéance suggérée : 11/12/2026 à 10:15 (heure de Paris)",
+        "Dernier rappel prévu le : 11/12/2026 à 10:15 (heure de Paris)",
         "Une décision n'est jamais déduite du silence",
     ):
         assert attendu in corps

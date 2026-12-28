@@ -218,18 +218,25 @@ async function journalComplet(
   projetId: string,
   query: { type?: string[]; session_id?: string; depuis?: string },
   garder: number,
-): Promise<{ evenements: Schemas["EvenementLu"][]; total: number; tronque: boolean }> {
+): Promise<{
+  evenements: Schemas["EvenementLu"][];
+  trouves: number;
+  total: number;
+  tronque: boolean;
+}> {
   let evenements: Schemas["EvenementLu"][] = [];
+  let trouves = 0;
   let total = 0;
   let apres: string | undefined;
   for (let page = 0; page < PAGES_JOURNAL_MAX; page += 1) {
     const lu = await pageJournal(projetId, query, apres);
-    total += lu.evenements.length;
+    trouves += lu.evenements.length;
+    total = lu.total;
     evenements = [...evenements, ...lu.evenements].slice(-garder);
-    if (!lu.suivant) return { evenements, total, tronque: false };
+    if (!lu.suivant) return { evenements, trouves, total, tronque: false };
     apres = lu.suivant;
   }
-  return { evenements, total, tronque: true };
+  return { evenements, trouves, total, tronque: true };
 }
 
 function lireSessions(projetId: string) {
@@ -338,12 +345,13 @@ async function requeteJournal(
 async function listerJournal(projetId: string, filtres: FiltresJournal): Promise<JournalLu> {
   const sessions = await lireSessions(projetId);
   const query = await requeteJournal(projetId, filtres, sessions);
-  if (query === null) return { evenements: [], tronque: false };
+  if (query === null) return { evenements: [], tronque: false, total: 0 };
   const lu = await journalComplet(projetId, query, JOURNAL_AFFICHE_MAX);
   const numero = numeros(sessions);
   return {
     evenements: lu.evenements.reverse().map((e) => versEvenement(e, numero)),
-    tronque: lu.tronque || lu.total > JOURNAL_AFFICHE_MAX,
+    tronque: lu.tronque || lu.trouves > JOURNAL_AFFICHE_MAX,
+    total: lu.total,
   };
 }
 

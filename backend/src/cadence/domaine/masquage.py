@@ -7,7 +7,7 @@ ou dans un fichier de décision versionné dans un dépôt. Avant tout envoi ou 
 1. les valeurs de secret connues de la configuration sont remplacées telles quelles ;
 2. les formes usuelles de jeton (clés privées PEM, jetons préfixés des grands fournisseurs,
    JWT, mot de passe dans une URL, affectation `NOM_SECRET=valeur`, en-tête `Bearer …`,
-   « mot de passe : … ») sont remplacées.
+   « mot de passe : … », « password is … ») sont remplacées.
 
 Un texte se masque **avant** d'être coupé (`couper`) : le début d'un secret coupé ne se
 reconnaît plus et resterait lisible.
@@ -58,10 +58,14 @@ _ENTETE = re.compile(
 )
 _PHRASE = re.compile(
     r"""
-    (?P<debut>\b(?:mots?\ de\ passe|mdp|jetons?|cl[ée]s?\ (?:d['\u2019])?API|phrase\ secr[èe]te)
-        (?:[ \t]+[^\s:=.]+){0,6}?[ \t]*(?:[:=]|\best\b)[ \t]*)
+    (?P<debut>\b(?:mots?\ de\ passe|mdp|jetons?|cl[ée]s?\ (?:d['\u2019])?API|phrase\ secr[èe]te
+            |password|passphrase|passwd)
+        (?:[ \t]+[^\s:=.]+){0,6}?[ \t]*(?:[:=]|\b(?:est|is)\b)[ \t]*)
     (?:
-        (?P<ouvre>[«"'`]\s?)(?!\[valeur)[^\s»"'`]{4,}(?P<ferme>\s?[»"'`])
+        (?P<ouvre>[«"'`]\s?)(?!\[valeur)
+            # Un nom de variable entre accents graves reste lisible (réserve A4 du lot 3).
+            (?!(?-i:(?=[A-Z0-9_]*[A-Z]{3})[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\s?[»"'`])
+            [^\s»"'`]{4,}(?P<ferme>\s?[»"'`])
       | (?!https?://|(?-i:[A-Z][A-Z0-9]*_[A-Z0-9_]*\b))   # une adresse, un nom de variable
         (?=[^\s,;]*[0-9!@\#$%^&*_+=]|(?-i:[^\s,;]+[A-Z])
             |[^\s,;-]+-[^\s,;-]+-|[^\s,;]{18})  # jamais un mot ordinaire

@@ -918,9 +918,58 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
         : `Sélection automatique du modèle rétablie${dans}.`;
     case "specification.declaree":
       return "Nouvelle version de la spécification déclarée.";
+    case "fusion.refusee":
+      return `${sur}${MOTIFS_FUSION_REFUSEE[texte(donnees.motif)] ?? "GitHub a refusé la fusion de la PR."}`;
+    case "recette.invalidee":
+      return `${sur}recette à refaire : ${phrase([texte(donnees.motif) || "le code a changé depuis"])}`;
+    case "suites.proposees":
+      return `${sur}validée avec des réserves, notées pour la suite.`;
+    case "transition.interdite":
+      return `${sur}étape inattendue, votre décision est demandée : ${phrase([texte(donnees.erreur)])}`;
+    case "session.perimetre_elargi": {
+      const fichiers = textes(donnees.fichiers);
+      return `${sur}périmètre élargi avec votre accord${fichiers.length > 0 ? ` : ${fichiers.map((f) => `\`${f}\``).join(", ")}` : ""}.`;
+    }
+    case "plan.pr_ouverte":
+      return `PR du plan ouverte${typeof donnees.pr_numero === "number" ? ` : n° ${String(donnees.pr_numero)}` : ""}.`;
+    case "projet.plan_modifie":
+      return `Nouveau plan appliqué : ${compte(textes(donnees.ajoutees).length, "session ajoutée", "sessions ajoutées", true)}, ${compte(textes(donnees.abandonnees).length, "abandonnée", "abandonnées", true)}, ${compte(textes(donnees.reprises).length, "reprise", "reprises", true)}.`;
+    case "projet.sessions_en_attente":
+      return `Sessions en attente de votre décision sur le nouveau plan${listeSessions(donnees.sessions)}.`;
+    case "specification.detectee":
+      return `Spécification modifiée sur GitHub${typeof donnees.version === "number" ? ` : version ${String(donnees.version)}` : ""}${donnees.planification === true ? ", une planification suit" : ""}.`;
+    case "notification.envoyee":
+      return `Message envoyé ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)}.`;
+    case "notification.echouee":
+      return `Message non remis ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)} : l'envoi a échoué.`;
+    case "notification.non_envoyee":
+      return `Message non envoyé ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)} : ${phrase([texte(donnees.motif) || "canal non réglé"])}`;
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+const MOTIFS_FUSION_REFUSEE: Record<string, string> = {
+  tete_modifiee: "la PR a changé après sa recette, elle est revérifiée avant la fusion.",
+  non_fusionnable: "GitHub ne peut pas fusionner la PR (conflit ou contrôle exigé manquant).",
+  pr_absente: "GitHub ne trouve plus la PR.",
+  projet_arrete: "la fusion se fera à la reprise du projet.",
+};
+
+const CANAUX: Record<string, string> = {
+  courriel: "par courriel",
+  mobile: "sur votre téléphone",
+  webhook: "par webhook",
+  issue_github: "par une issue GitHub",
+};
+
+function parCanal(valeur: unknown): string {
+  const canal = texte(valeur).toLowerCase();
+  return CANAUX[canal] ?? (canal ? `par ${canal}` : "");
+}
+
+function sujetNotifie(valeur: unknown): string {
+  return typeof valeur === "string" && valeur ? ` (« ${valeur} »)` : "";
 }
 
 function libelleEssai(valeur: unknown): string {

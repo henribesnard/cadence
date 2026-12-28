@@ -202,7 +202,7 @@ async def _avancement(bd: AsyncSession, ctx: Contexte, projet: Projet) -> Repons
     utiles = len(sessions) - comptes["ABANDONNEE"]
     faites = comptes["FUSIONNEE"]
     actives = [s for s in sessions if s.etat in ETATS_ACTIFS]
-    attentes = await attentes_des_sessions(bd, projet)
+    attentes = await attentes_des_sessions(bd, ctx, projet)
     planifiees = [s for s in sessions if s.etat == "PLANIFIEE"]
     texte = None
     if projet.etat == "CLOTURE":

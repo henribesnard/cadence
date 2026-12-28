@@ -33,6 +33,28 @@ describe("contexte d'une escalade", () => {
     ]);
   });
 
+  it("compte ce qu'un nouveau plan change au lieu d'énumérer les numéros (RP-50)", () => {
+    const plan = (ajoutees: string, modifiees: string, abandonnees: string, attente: string) => [
+      "Le plan a passé les contrôles.",
+      "Changement de spécification : différentiel avec le plan en vigueur.",
+      `- Sessions ajoutées : ${ajoutees}`,
+      `- Sessions modifiées : ${modifiees}`,
+      `- Sessions abandonnées : ${abandonnees}`,
+      `- Sessions en attente jusqu'à votre décision : ${attente}`,
+      "- Sessions fusionnées conservées : 01, 02",
+    ];
+    expect(
+      resumeContexte(plan("12, 13, 14, 15, 16, 17, 18, 19", "aucune", "aucune", "aucune")),
+    ).toEqual({
+      lignes: ["8 sessions ajoutées, aucune modifiée ni abandonnée."],
+      complet: false,
+    });
+    expect(resumeContexte(plan("aucune", "04", "05, 06", "04, 05")).lignes).toEqual([
+      "Aucune session ajoutée, 1 modifiée, 2 abandonnées.",
+      "2 sessions en attente de votre décision.",
+    ]);
+  });
+
   it("rend un contexte court tel quel, et le vide aussi", () => {
     expect(resumeContexte(["Une ligne."])).toEqual({ lignes: ["Une ligne."], complet: true });
     expect(resumeContexte([])).toEqual({ lignes: [], complet: true });
