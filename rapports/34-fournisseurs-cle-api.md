@@ -1,0 +1,91 @@
+# Rapport de fin de session — [S-34] Autres fournisseurs par clé d'API
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/34-fournisseurs-cle-api.md` |
+| Type | Développement |
+| Date | 2026-12-28 |
+| Agent | Claude Code |
+| Environnement | `CLOUD` |
+| Secrets utilisés | aucun |
+| Branche | `session/34-fournisseurs-cle-api` |
+| Commit de départ | `1d40d6e` |
+| Dernier commit | voir la PR |
+| PR | #52 |
+| Durée approximative | 2 h |
+
+## État à la fin de la session
+
+Terminé et prêt pour la recette, une fois la CI verte.
+
+## Ce qui a été fait
+
+- **Ajout d'une clé en quatre étapes, à l'écran** : fournisseur, clé testée, modèles, tarifs et limite. Aucune commande, aucun redémarrage. Avant la clé, l'écran dit où vont les données et sous quelles conditions, ou « inconnu ».
+- **Registre unique** : Mistral, OpenAI, DeepSeek, Kimi (Moonshot AI) et OpenRouter, relevés à la source le 2026-12-28. Un autre service compatible s'ajoute par son adresse.
+- **Mise en service par Cadence** : une planification Temporal porte les clés du coffre dans LiteLLM, par ses fonctions gratuites, à chaque changement et toutes les cinq minutes. Une passerelle vidée se remplit de nouveau.
+- **Remplacer ou retirer une clé** laisse finir la passe en cours. Une clé refusée ne remplace pas celle qui marche.
+- **Tarifs confirmés par le porteur**, avec devise, date et taux de la Banque centrale européenne. Sans tarif, le modèle ne sert pas et l'écran le dit.
+- **Adresse libre gardée** à l'enregistrement et à chaque connexion, par Cadence et par la passerelle.
+- **Accès réglés par fichier** : inchangés, jusqu'à ce que le porteur enregistre de nouveau leur clé.
+- Migration 0019 (additive), ADR 0030, spécification § 3.5, 3.7 et 3.9, documentation.
+
+## Critères d'acceptation
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| 1. Chaque fournisseur ajouté et servant à une passe, sans commande ; coût sur les bonnes limites | ✅ | `test_fournisseurs_litellm.py` : vraie LiteLLM, cinq fournisseurs et un service libre simulés en HTTPS sous leurs noms officiels. L'ajout y passe par les routes de l'API que l'écran appelle ; le parcours à l'écran est éprouvé à part, sur l'API réelle (`web/e2e-api/5-reglages.spec.ts`) |
+| 2. Clé refusée, injoignable, modèle ou tarif absent : message clair, sans effet sur les autres | ✅ | `api/test_fournisseurs.py`, `test_synchro_passerelle.py`, `test_un_acces_defectueux_n_arrete_pas_les_autres` |
+| 3. Remplacement et retrait pendant une passe | ✅ | `test_fournisseurs_litellm.py` : l'appel en cours finit, l'ancienne clé n'est plus reçue ensuite |
+| 4. Adresses internes, locales, redirigées ou changeant de résolution refusées | ✅ | `test_sortie_sure.py`, `test_verification_acces.py` ; vraie LiteLLM : redirection, DNS devenu interne, garde absente ou contournée ; le serveur interne ne reçoit aucune connexion |
+| 5. Aucune clé dans les journaux, l'API, l'interface, Temporal ou un fichier | ✅ | `test_redemarrage_de_la_passerelle_et_aucune_cle_en_clair` (journaux de LiteLLM, son API, toute la base), `test_aucune_cle_en_clair` (API), `test_aucune_cle_dans_les_historiques` (Temporal) |
+| 6. Mise à jour depuis une installation par fichier | ✅ | vraie LiteLLM (`test_fournisseurs_litellm.py`) ; reprise réelle depuis `aa0d2d9` et depuis `main`, une passe Mistral en cours |
+
+**Compatibilité** : les historiques enregistrés se rejouent, sans `workflow.patched` : aucun workflow existant ne change d'étapes. Reprise réelle (`aides.historiques_fournisseurs`) : l'ancien worker s'arrête pendant une passe ; le nouveau prend l'accès en charge, la passe finit avec sa clé, la recette passe par le nouveau nom, les coûts sont justes.
+
+## Défauts trouvés par les essais, et corrigés
+
+- **Tarif long ignoré en silence par LiteLLM.** Il ne connaît que certains seuils. Pour un autre, il reçoit maintenant le plus cher des deux tarifs.
+- **Clé maîtresse changée** : les accès ajoutés restaient bloqués, LiteLLM refusant de reposer un modèle qu'il ne sait plus lire. Cadence ôte la ligne, puis la repose. Rien à ressaisir.
+
+## Écarts par rapport au prompt de session
+
+- **Garde de sortie écrite à la main** : aucune bibliothèque regardée ne convient à la fois à `httpx` asynchrone, au contrôle à la connexion et à l'image de LiteLLM. Justifié dans l'ADR 0030.
+- **Réductions non déduites** (cache, heures creuses de DeepSeek) : Cadence peut compter plus que la facture, jamais moins de ce fait.
+
+## Non vérifié / hypothèses
+
+- **Aucune vraie clé n'a servi.** Le comportement des vrais fournisseurs, facturation comprise, est `non vérifié`.
+- **Prix de Kimi** : illisibles pour un lecteur automatique, à saisir depuis sa page. Son lieu de traitement est « inconnu ».
+- **Prix de DeepSeek** : ordre des colonnes déduit de la page, à comparer avant de confirmer.
+- **OpenAI** : appel d'outils vérifié pour `gpt-6.3-astra` et `gpt-6.2-sol` seulement ; l'écran le dit pour les autres. `gpt-6-luna` n'est pas proposé. Traitement « dans le monde entier par défaut » : déduit, non énoncé.
+- **Banque centrale européenne** : conditions de réutilisation des taux non lues.
+- **Mise à jour sur le vrai poste** et lecteur d'écran : `non vérifié`.
+
+## Problèmes rencontrés
+
+- Les images de passe des agents ne se construisent pas dans cet environnement : 37 essais ne tournent qu'en CI.
+- Une partie des pages officielles refuse les lecteurs automatiques ; rien n'a été contourné.
+
+## Points à éprouver en recette
+
+1. L'adresse libre : adresses IPv6 qui en transportent une autre, nom à plusieurs adresses, garde retirée de la passerelle.
+2. Remplacer ou retirer une clé pendant une passe, passerelle arrêtée puis relancée au milieu.
+3. Changer la clé maîtresse ; redémarrer API et worker pendant l'ajout.
+4. Deux organisations avec le même service et des tarifs différents.
+5. Un accès de fichier pris en charge par l'écran, puis ses variables retirées.
+
+## Mise à jour du poste
+
+Suivre `docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste ». En plus cette fois :
+
+1. projet en pause, passe finie, sauvegarde faite ;
+2. `git pull`, `uv sync --frozen`, **`make migrer`** ;
+3. **`make passerelle-up`, avec les mêmes variables que d'habitude** : le conteneur est recréé, sa base est gardée ;
+4. relancer l'API, le worker et l'interface ;
+5. contrôler que l'accès Mistral marche : **sa clé n'est pas à ressaisir**.
+
+Si l'étape 3 est oubliée, rien ne casse : seuls les accès ajoutés à l'écran restent en attente, et le disent. Aucune variable nouvelle.
+
+## Prochaine étape
+
+Recette indépendante selon `sessions/34-fournisseurs-cle-api.recette.md`.
