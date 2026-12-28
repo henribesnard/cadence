@@ -307,11 +307,9 @@ def _deux_bases(poste: Poste) -> None:
     """Le cas du pilote : la base par défaut existe, mais les projets sont ailleurs."""
     poste.sql(f"CREATE DATABASE {PILOTE}")
     for base, projets in (("cadence", 1), (PILOTE, 2)):
-        poste.sql(
-            "CREATE TABLE projet (nom text);"
-            f" INSERT INTO projet VALUES {', '.join(['(current_database())'] * projets)}",
-            base,
-        )
+        poste.sql("CREATE TABLE projet (nom text)", base)
+        for _ in range(projets):
+            poste.sql("INSERT INTO projet VALUES (current_database())", base)
 
 
 def test_base_au_nom_different_sauvegardee_puis_restauree(poste: Poste) -> None:
