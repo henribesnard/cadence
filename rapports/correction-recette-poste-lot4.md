@@ -15,7 +15,7 @@
 
 ## État à la fin de la session
 
-Terminé. La recette se lance après la fusion de S-34 (#52) et la reprise de `main` par un merge.
+Terminé et prêt pour la recette. `main` est repris. Ce lot est fusionné avant S-34 (#52), qui s'alignera dessus.
 
 ## Ce qui a été fait
 
@@ -134,4 +134,4 @@ L'API GitHub ne permet pas de joindre une image : les captures avant et après s
 
 ## Prochaine étape
 
-S-34 (#52) doit être fusionnée avant. Reprendre alors `main` par un merge, puis lancer la recette `sessions/correction-recette-poste-lot4.recette.md` dans une nouvelle session.
+Lancer la recette `sessions/correction-recette-poste-lot4.recette.md` dans une nouvelle session. S-34 (#52) reprendra ensuite `main` : si elle ajoute un type d'événement, l'inscrire dans `web/src/donnees/types-evenement.json` avec son libellé et sa famille.
