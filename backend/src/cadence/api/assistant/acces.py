@@ -146,8 +146,8 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
         if en_attente:
             return _indisponible(
                 SANS_ACCES,
-                "La passerelle des clés d'API ne sert pas encore les modèles de ce projet : "
-                "mettez-la à jour sur le serveur.",
+                "La passerelle des clés d'API ne sert pas encore les modèles de ce projet : la "
+                "raison est dite sur leur accès, dans les Réglages.",
             )
         return _indisponible(
             SANS_ACCES,
