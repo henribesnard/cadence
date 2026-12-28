@@ -516,6 +516,7 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date | Type | Agent / environnement | PR / commit | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-28 15:21 → 17:36 (UTC) | Développement | Claude Code / CLOUD | #55 (`4cfd334`) | terminée | La sauvegarde traite la base de `CADENCE_DATABASE_URL`, quel que soit son nom, et refuse la copie d'une autre base ; `make poste` relie lui-même l'interface à l'API ; demandes d'une clé de passe durcies ; RL-28 à RL-41 levés, aucun reporté, aucune migration. CI verte. À éprouver : vrai GitHub, vrai poste. Mise à jour du poste : récupérer la version **avant** de sauvegarder | [rapport](rapports/correction-recette-poste-lot5.md) |
+| 1 | 2026-12-28 17:38 (UTC) | Recette n° 1 | Claude Code / CLOUD | #55 (`4cfd334`) | en cours |  |  |
 
 ### Correction transverse — recette sur le poste, lot 4
 
