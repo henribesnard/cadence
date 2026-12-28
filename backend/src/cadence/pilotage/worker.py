@@ -532,14 +532,23 @@ async def _executer(
             f"Worker de pilotage démarré (file de tâches {configuration.temporal_task_queue}).",
             flush=True,
         )
-        await reveiller_les_projets(client, fabrique)
+        reveil = asyncio.create_task(reveiller_les_projets(client, fabrique))
         if not notifieur.actif:
             print(
                 "Notifications par courriel désactivées : CADENCE_SMTP_HOST absente "
                 "(chaque notification non envoyée est journalisée).",
                 flush=True,
             )
-        await arret.wait()
+        # L'arrêt demandé pendant le réveil l'interrompt : le tour de garde des projets suffit.
+        attente = asyncio.create_task(arret.wait())
+        try:
+            await asyncio.wait({reveil, attente}, return_when=asyncio.FIRST_COMPLETED)
+            if reveil.done():
+                reveil.result()  # base illisible : le worker s'arrête en le disant
+            await attente
+        finally:
+            for tache in (reveil, attente):
+                tache.cancel()
     print("Worker de pilotage arrêté.", flush=True)
 
 

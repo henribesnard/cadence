@@ -234,7 +234,7 @@ def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
             "INSERT INTO projet (id, organisation_id, nom, depot) "  # noqa: S608
             f"VALUES ('{projet}', '{org}', 'Poste', 'exemple/poste')",
             "INSERT INTO escalade (id, organisation_id, projet_id, categorie, question) "  # noqa: S608
-            f"VALUES (gen_random_uuid(), '{org}', '{projet}', 'DECISION_PRODUIT', 'Euro ou dollar ?')",
+            f"VALUES (gen_random_uuid(), '{org}', '{projet}', 'DECISION_PRODUIT', 'Euro ?')",
             "INSERT INTO acces (id, organisation_id, projet_id, nom, fournisseur, type_acces, "  # noqa: S608
             f"quotas) VALUES (gen_random_uuid(), '{org}', '{projet}', 'claude', 'x', "
             "'abonnement', '[]'::jsonb)",

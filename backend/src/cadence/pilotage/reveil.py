@@ -18,6 +18,8 @@ from cadence.persistance.modeles import Projet
 from cadence.pilotage.regles import id_cloture, id_planification, id_projet
 from cadence.pilotage.types import ReglagesModifies
 
+SIGNAUX_SIMULTANES = 20
+"""Tous à la fois, ils occupaient le worker au point de retarder son arrêt."""
 DELAI_SIGNAL = timedelta(seconds=10)
 """Relances du SDK comprises."""
 
@@ -37,11 +39,14 @@ async def reveiller_les_projets(client: Client, fabrique: async_sessionmaker[Asy
             )
         ).all()
 
+    place = asyncio.Semaphore(SIGNAUX_SIMULTANES)
+
     async def reveiller(identifiant: str, reglages: ReglagesModifies) -> bool:
         try:
-            await client.get_workflow_handle(identifiant).signal(
-                "reglages_modifies", reglages, rpc_timeout=DELAI_SIGNAL
-            )
+            async with place:
+                await client.get_workflow_handle(identifiant).signal(
+                    "reglages_modifies", reglages, rpc_timeout=DELAI_SIGNAL
+                )
         except RPCError as erreur:
             if erreur.status is not RPCStatusCode.NOT_FOUND:  # rien à réveiller
                 _journal.warning("Réveil de %s remis au tour de garde : %s", identifiant, erreur)

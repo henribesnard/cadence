@@ -11,7 +11,7 @@
 | Branche | `session/correction-recette-poste-lot3` |
 | Commit de départ | `0c36181` (même code que `aa0d2d9`, la version du poste) |
 | Dernier commit | voir la PR |
-| PR | #51 |
+| PR | #51, remplacée par celle de la branche `session/correction-recette-poste-lot3-v2` (voir « Correction n° 1 ») |
 
 ## État à la fin de la session
 
@@ -98,3 +98,79 @@ Aucune variable nouvelle, aucune image de passe à reconstruire. Une question ou
 ## Prochaine étape
 
 Recette dans une nouvelle session `CLOUD` : `sessions/correction-recette-poste-lot3.recette.md`, sur la PR #51. À éprouver en priorité : RL-16 avec Temporal redémarré, trois questions libres de suite, une recette refusée avec tous les critères atteints, les motifs d'attente qui apparaissent puis disparaissent, la reprise depuis la version du poste.
+
+## Correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Correction n° 1 (passe 2), après la recette n° 1 (`rapports/correction-recette-poste-lot3.recette.md`) |
+| Date | 2026-12-28 |
+| Environnement | `CLOUD`, aucun secret |
+| Branche | `session/correction-recette-poste-lot3-v2`, un seul commit depuis `main` |
+
+D1 à D6 et R2 à R6 sont corrigés, aucun n'est reporté. R1 est une limite du petit modèle local de la recette : rien à changer. Ce qui suit remplace, plus haut, les lignes sur S-32, le numéro de migration et la procédure du poste.
+
+| Point | Correction | Essai |
+| --- | --- | --- |
+| **D1** | Un refus de fusion (405, 409) ou une panne réseau de GitHub n'arrête plus la planification, par le bouton comme par la réponse à la question. Le motif est dit en clair et écrit au Journal, la question reste posée, une nouvelle approbation aboutit. Une approbation envoyée à une planification déjà arrêtée est refusée, avec « Relancer la planification ». Même erreur cherchée ailleurs : les signaux entre workflows, dans le projet, la livraison et la session, n'arrêtent plus celui qui les envoie | `test_fusion_du_plan_refusee_par_github_puis_nouvelle_approbation` (trois chemins, trois pannes), `test_plan_du_planificateur_jamais_approuve_sans_sa_planification`, `test_signaux_abrites.py` |
+| **D2** | Les secrets sont masqués avant toute coupe, partout où un texte d'agent est raccourci (`domaine/masquage.py`, `couper`) | `test_notifications.py`, `test_cloture.py` |
+| **D3** | La restauration prépare tout à côté, puis échange. Elle crée le rôle et la base qui manquent sur une machine neuve. En cas d'échec, l'état d'avant est remis et le message le dit. Refusée tant que Cadence tourne | `test_sauvegarde.py` : machine neuve, trois fichiers abîmés, panne en plein échange, Cadence en marche |
+| **D4** | Une raison d'attente disparaît dès qu'une passe a démarré ou qu'une limite a été relevée | `test_attentes.py` |
+| **D5** | `make poste` s'arrête avant tout démarrage si l'API ou l'interface répondent déjà. Le worker prend un verrou PostgreSQL : un second refuse de démarrer, même lancé seul ; un worker tué rend sa place | `test_un_second_worker_est_refuse`, `test_poste_refuse_de_doubler_un_cadence_en_marche` |
+| **D6** | Deux réponses simultanées : la seconde reçoit 409, l'écran montre celle qui s'applique | `test_routes.py` (deux réponses gardées avant la correction) |
+| **R2** | Choix de pilotage : un modèle exclu ne sert plus à l'assistant, sauf choix explicite dans Réglages. La carte d'exclusion dit l'effet, et l'assistant dit ce qui manque. Modèles retirés ou non servis par la passerelle écartés aussi (ADR 0027, point 7) | `test_assistant.py`, `reglages.test.tsx` |
+| **R3** | La sauvegarde rappelle qu'elle est sensible et que `.env` n'y est pas | `test_sauvegarde.py` |
+| **R4** | Message clair à la place de « Activity task failed » | essai de D1 |
+| **R5** | « Bearer … » et « mot de passe : … » masqués, sans toucher aux phrases ordinaires | `test_notifications.py` |
+| **R6** | L'essai du dialogue attendait des durées fixes et comptait ses captures dans son délai. Il attend maintenant le thème et la fin des animations, et chaque capture a son propre délai | Réussi à pleine vitesse, puis avec un navigateur ralenti quatre fois (53 s là où le délai était de 30 s) |
+
+### Intégration de S-32
+
+- La migration du lot est la **0018**, après `0017_modeles_a_l_essai`. De 0015 à 0018 avec des données : rien de saisi ne change, et le retour arrière garde tout (`test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees`).
+- Raisons d'attente : relues, elles concordent. Un modèle retiré, sans tarif ou non servi mène à une session bloquée avec sa question, que l'écran affiche.
+
+### Compatibilité
+
+- Un `workflow.patched` de plus, `planification-refus-de-fusion-<n>`, appelé seulement en cas de refus.
+- Reprise réelle depuis `aa0d2d9` rejouée : aux cas de la passe 1 s'ajoutent deux plans proposés par l'ancien code, dont GitHub refuse la fusion une fois, par la question puis par le bouton. Leurs historiques sont rejoués en CI.
+
+### Décision du pilote : nouvelle branche
+
+J'ai poussé dans `f7083d4` un exemple factice que gitleaks prend pour un vrai en-tête d'autorisation. Aucun vrai secret, mais la CI relit tout l'historique. Ni le contrôle ni l'historique n'ont été touchés. Comme en S-07, le pilote a autorisé une branche `-v2` depuis `main`, au contenu identique, en un seul commit, et une PR qui remplace la #51. L'exemple y est écrit autrement ; l'essai vérifie la même chose.
+
+### Essais modifiés
+
+- `9-moteur-injoignable.spec.ts` approuvait un plan de planificateur sans planification, ce que D1 refuse désormais à raison. Ses données décrivent maintenant un plan sans planificateur ; ses vérifications sont inchangées, et le refus a son propre essai.
+- `9b-dialogue.spec.ts` contrôle l'accessibilité à la position capturée. À une position due au hasard, le bouton « Demander à Cadence » pouvait recouvrir une case à 390 px.
+
+- `reglages.test.tsx` : l'essai d'exclusion, trop long pour ses 5 s sur une machine chargée, est scindé en trois, avec les mêmes vérifications et un délai propre à cet écran.
+
+### Trouvé en plus
+
+Au démarrage du worker, le réveil des projets (passe 1) envoyait tous ses signaux à la fois et n'écoutait pas l'ordre d'arrêt : avec 1 455 projets dans une base d'essais, Ctrl+C prenait plus de 40 s. Il les envoie maintenant par groupes de vingt, et l'arrêt l'interrompt : moins de 2 s dans la même base (`test_l_arret_interrompt_le_reveil_des_projets`, `test_reveil_par_petits_groupes`).
+
+### Limites
+
+- Un mot de passe fait d'un seul mot en minuscules, sans guillemets (« mot de passe : bonjour »), n'est pas masqué : la règle effacerait des phrases ordinaires.
+- Un titre de défaut déjà coupé en base avant ce lot ne peut pas être réparé.
+- `make poste` n'a pas été mené jusqu'à l'API démarrée ici, et reste `non vérifié` sous WSL.
+- Le verrou du worker ne protège pas d'un worker d'une version antérieure : il faut l'arrêter avant de mettre à jour.
+
+### Mise à jour du poste
+
+Depuis `backend/`, détail dans `docs/DEVELOPPEMENT.md` :
+
+1. Mettre le projet en pause, attendre la fin de la passe, arrêter l'interface, l'API et le worker. Laisser PostgreSQL et Temporal démarrés.
+2. **Vérifier qu'aucun ancien terminal ne garde un worker** : `pgrep -af cadence.pilotage.worker` n'affiche rien.
+3. `git checkout main && git pull origin main`, puis `make sauvegarder`. **Copier `.env` à part**, en lieu sûr comme la sauvegarde.
+4. `uv sync --frozen`, `make migrer` (révisions 0016 à 0018), puis `pnpm install --frozen-lockfile` dans `web/`.
+5. Vérifier que le worker reçoit la même `CADENCE_COFFRE_CLE` que l'API (S-32), puis `make poste`.
+6. Contrôler l'état, puis reprendre le projet.
+
+### À rejouer en recette
+
+1. Refus de fusion du plan (405, 409, réseau), par le bouton et par la question, puis nouvelle approbation.
+2. Restauration sur une pile neuve, et avec un fichier abîmé.
+3. `make poste` lancé deux fois ; worker lancé seul en double.
+4. Exclure le modèle de l'assistant, puis le choisir explicitement.
+5. Deux réponses au même instant ; raison d'attente entre deux passes.
