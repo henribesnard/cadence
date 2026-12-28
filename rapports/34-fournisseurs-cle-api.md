@@ -80,15 +80,15 @@ Terminé et prêt pour la recette, une fois la CI verte.
 
 ## Mise à jour du poste
 
-Suivre `docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste ». En plus cette fois :
+**Une seule procédure**, de `aa0d2d9` à cette version : `docs/DEVELOPPEMENT.md`, « Mettre à jour et exploiter un poste ». Cette session n'y ajoute aucune étape :
 
-1. projet en pause, passe finie, sauvegarde faite ;
-2. `git pull`, `uv sync --frozen`, **`make migrer`** ;
-3. **`make passerelle-up`, avec les mêmes variables que d'habitude** : le conteneur est recréé, sa base est gardée ;
-4. relancer l'API, le worker et l'interface ;
+1. projet en pause, passe finie, API, worker et interface arrêtés ;
+2. `git checkout main`, `git pull origin main`, `uv sync --frozen`, puis **`make sauvegarder`** ; copier `.env` à part ;
+3. **`make migrer`** (révisions 0016 à 0019) ; dans `web/`, `pnpm install --frozen-lockfile` ;
+4. **`make poste`**, avec le même fichier d'environnement : il met à jour la passerelle, puis lance le reste ;
 5. contrôler que l'accès Mistral marche : **sa clé n'est pas à ressaisir**.
 
-Si l'étape 3 est oubliée, rien ne casse : seuls les accès ajoutés à l'écran restent en attente, et le disent. Aucune variable nouvelle.
+Une passerelle non mise à jour ne casse rien : seuls les accès ajoutés à l'écran restent en attente, et le disent. Aucune variable nouvelle.
 
 ## Prochaine étape
 

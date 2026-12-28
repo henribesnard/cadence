@@ -28,7 +28,8 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 from aides.passerelle import FaussePasserelle
-from aides.pilotage import SessionJouet, creer_projet
+from aides.pilotage import Banc, SessionJouet, creer_projet, passes
+from cadence.api.attente import attentes_des_sessions
 from cadence.api.pilote import PiloteTemporal
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.budgets import TarifModele as Tarif
@@ -37,8 +38,10 @@ from cadence.passerelle.regles import nom_gere
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import (
     Acces,
+    Cout,
     Evenement,
     Passe,
+    Projet,
     SecretRef,
     ServiceCompatible,
     Session,
@@ -52,6 +55,8 @@ from cadence.pilotage.synchro_passerelle import (
     planifier_synchro,
 )
 from cadence.pilotage.types import BilanSynchro, ProjetServi, ReglagesModifies
+from integration.pilotage.test_budgets import GRILLE_GRATUITE, attendre, regler_budget
+from integration.pilotage.test_quotas_par_acces import GARDE_ESPACEE, RECETTES, abonnement
 
 Fabrique = async_sessionmaker[AsyncSession]
 D = Decimal
@@ -187,7 +192,9 @@ class Monde:
 
 @pytest.fixture
 async def monde(fabrique: Fabrique) -> AsyncIterator[Monde]:
-    projet, organisation = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    projet, organisation = await creer_projet(
+        fabrique, [SessionJouet("01", "Socle", fichiers=("src/a/**",))]
+    )
     yield Monde(
         fabrique,
         FaussePasserelle(GRILLE, servis=set()),
@@ -465,6 +472,57 @@ async def test_workflow_reessaie_et_previent_les_projets(env: WorkflowEnvironmen
             SynchroPasserelleWorkflow.run, id=f"t-{file}", task_queue=file
         )
     assert len(appels) == synchro_passerelle.ESSAIS
+
+
+async def test_une_nouvelle_cle_en_service_leve_l_attente(
+    monde: Monde, env: WorkflowEnvironment
+) -> None:
+    """La seule limite est atteinte et la session dit pourquoi ; la clé ajoutée entre-temps est
+    mise en service, la session repart sans autre geste et n'affiche plus de raison."""
+    quota = {"unite": "requetes", "limite": "1", "fenetre": "MOIS"}
+    await regler_budget(
+        monde.fabrique, monde.projet, monde.organisation, acces=(abonnement([quota], RECETTES),)
+    )
+    async with monde.fabrique() as bd, bd.begin():
+        ancien = await bd.scalar(select(Acces.id).where(Acces.nom == "vibe"))
+        bd.add(
+            Cout(
+                organisation_id=monde.organisation,
+                projet_id=monde.projet,
+                acces_id=ancien,
+                fournisseur="mistral",
+                montant_eur=D(0),
+                quantite=D(1),
+                unite="requetes",
+                source="MESURE",
+                cree_le=await env.get_current_time(),
+            )
+        )
+
+    async def raisons() -> dict[str, str]:
+        async with monde.fabrique() as bd:
+            projet = await bd.get_one(Projet, monde.projet)
+            return {n: a.raison for n, a in (await attentes_des_sessions(bd, projet)).items()}
+
+    async def retenue() -> bool:
+        return "vibe" in (await raisons()).get("01", "")
+
+    banc = Banc(env.client, monde.fabrique, grille=GRILLE_GRATUITE)
+    async with banc.worker():
+        handle = await banc.demarrer(monde.projet, monde.organisation, GARDE_ESPACEE)
+        await attendre(retenue)
+        await monde.tarif("simule-recette-b")
+        acces_id = await monde.acces("neuve", modeles=["simule-recette-b"])
+        [servi] = (await monde.passer()).servis
+        assert (await raisons())["01"]  # rien n'est effacé avant que le projet soit prévenu
+        await handle.signal("reglages_modifies", servi.reglages)
+        await asyncio.wait_for(handle.result(), 60)
+    assert await raisons() == {}
+    [recette] = [p for _, p in await passes(monde.fabrique, monde.projet) if p.type == "RECETTE"]
+    assert (recette.compte_rendu or {}).get("agent") == "simule-recette-b"
+    async with monde.fabrique() as bd:
+        payes = await bd.scalars(select(Cout.acces_id).where(Cout.passe_id == recette.id))
+        assert set(payes) <= {acces_id}
 
 
 async def test_planification_creee_une_fois_et_declenchee_par_l_api(

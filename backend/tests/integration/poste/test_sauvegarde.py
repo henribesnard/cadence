@@ -40,9 +40,9 @@ class Poste:
             "CADENCE_SAUVEGARDES": str(sauvegardes),
         }
 
-    def lancer(self, *commande: str, reussie: bool = True) -> str:
+    def lancer(self, *commande: str, reussie: bool = True, delai: int = 120) -> str:
         fini = subprocess.run(
-            commande, env=self.environnement, capture_output=True, text=True, timeout=120
+            commande, env=self.environnement, capture_output=True, text=True, timeout=delai
         )
         assert (fini.returncode == 0) is reussie, fini.stdout + fini.stderr
         return fini.stdout + fini.stderr

@@ -89,10 +89,10 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois. **Vérifier qu'aucun ancien terminal ne garde un worker** : `pgrep -af cadence.pilotage.worker` ne doit rien afficher. Une version antérieure à ce lot ne se protège pas elle-même.
-3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Elle refuse de partir tant que Cadence tourne. **Cette copie est sensible** : elle contient toutes les données des projets ; seules les clés des fournisseurs y sont chiffrées. La garder en lieu sûr, jamais dans le dépôt. **Copier aussi `.env` à part** : il n'y est pas, et sans sa valeur `CADENCE_COFFRE_CLE` ces clés restent illisibles.
+3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump` (dépenses, et clés ajoutées depuis l'interface, chiffrées). Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Elle refuse de partir tant que Cadence tourne. **Cette copie est sensible** : elle contient toutes les données des projets ; seules les clés des fournisseurs y sont chiffrées. La garder en lieu sûr, jamais dans le dépôt. **Copier aussi `.env` à part** : il n'y est pas, et sans sa valeur `CADENCE_COFFRE_CLE` ces clés restent illisibles.
 4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 à 0019 : des tables et des colonnes ajoutées, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
 5. **Vérifier la clé du coffre avant de relancer.** Le worker doit recevoir `CADENCE_COFFRE_CLE` avec **la même valeur que l'API** ; le même fichier d'environnement pour les deux suffit, sans jamais afficher la valeur. Sinon, « Agents et modèles » affiche « Clé illisible par Cadence » et nomme la variable. Rien d'autre ne s'arrête, et ressaisir la clé du fournisseur n'y changerait rien : corriger la variable, puis relancer le worker.
-6. **Relancer** d'abord la passerelle si elle sert (« Mettre à jour la passerelle » ci-dessous), puis le reste, avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+6. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) met à jour la passerelle si elle sert, puis lance l'API, le worker et l'interface ensemble. Les accès réglés par fichier marchent comme avant, sans rien ressaisir. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
 7. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
 Ce qui change au premier démarrage :
@@ -115,7 +115,7 @@ Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne
 Essayé sur une pile vide, sans rôle ni base de la passerelle : la commande crée ce qui manque. Ne pas lancer `make migrer` avant.
 
 1. Installer Docker et les outils, cloner le dépôt et revenir au commit de la version sauvegardée (`git checkout <commit>`), puis `uv sync --frozen` et, dans `web/`, `pnpm install --frozen-lockfile`. Si cette version est antérieure à ce lot, restaurer depuis une version récente du dépôt, puis y revenir.
-2. Remettre le fichier `.env` copié à part. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages.
+2. Remettre le fichier `.env` copié à part. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages. Avec lui, les clés ajoutées depuis l'interface servent dès le démarrage de la passerelle.
 3. `make restaurer SAUVEGARDE=<dossier>`, puis `make poste`.
 
 ### Relancer un poste
@@ -340,7 +340,7 @@ Choix et limites : [`adr/0015-passerelle-llm.md`](adr/0015-passerelle-llm.md) et
 
 ### Mettre à jour la passerelle
 
-Une fois, à l'installation de la session 34, pour que la passerelle accepte les accès ajoutés depuis l'interface :
+Une fois, à l'installation de la session 34, pour que la passerelle accepte les accès ajoutés depuis l'interface. **Sur un poste, `make poste` le fait** : suivre « Mettre à jour et exploiter un poste », rien de plus. Sans `make poste` :
 
 1. attendre la fin de la passe en cours ;
 2. depuis `backend/`, relancer `make passerelle-up` **avec les mêmes variables que d'habitude** (`CADENCE_PASSERELLE_CLE_MAITRE`, et `CADENCE_PASSERELLE_CONFIG` et `CADENCE_PASSERELLE_FICHIER_CLES` si elles servaient). Le conteneur est recréé, sa base est gardée ;
