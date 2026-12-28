@@ -8,8 +8,9 @@ lève ce refus que pour la conversation, par un client `sortie_sure` : HTTPS, ad
 vérifiées à chaque connexion, aucune redirection suivie.
 
 Elle lit aussi chaque demande faite avec une clé de Cadence (passe ou assistant), quel que soit
-l'accès : seuls passent les champs qu'OpenHands et l'assistant emploient. Tout autre champ est
-refusé d'office.
+l'accès : seuls passent les champs qu'OpenHands et l'assistant emploient, sans paramètre dans
+l'adresse, et pour les seuls modèles de la clé. Le modèle est relu au moment de l'envoi. Tout le
+reste est refusé d'office.
 
 Cadence vérifie que cette garde est chargée
 (`GET /active/callbacks`) avant de mettre en service une adresse libre et avant chaque passe.
@@ -18,6 +19,7 @@ Cadence vérifie que cette garde est chargée
 import importlib.util
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import openai
 from fastapi import HTTPException
@@ -82,6 +84,9 @@ POSES_PAR_LITELLM = frozenset(
     }
 )
 """Ajoutés par LiteLLM avant cette garde."""
+USAGE_EN_FLUX = frozenset({"_litellm_stream_usage_injected", "_litellm_strip_stream_usage"})
+"""Demande en flux sans `stream_options.include_usage` : LiteLLM l'ajoute et pose ces marques. Elle
+les remet à faux quand elles viennent du client : seules les siennes sont vraies."""
 SANS_OBJET = "provider_specific_header"
 """Traduction par LiteLLM d'un en-tête d'OpenHands propre à Claude : jamais utile ici, ôtée."""
 METADONNEES_DE_LITELLM = frozenset(
@@ -132,7 +137,10 @@ def controler_demande(data: dict[str, Any], genre: str) -> None:
         and all(v is True for v in cache.values())
     ):
         raise _refus("champ « cache » non reconnu")
-    if inconnus := sorted(set(data) - champs - POSES_PAR_LITELLM - {compte, "cache"}):
+    if any(data.get(marque) is not True for marque in USAGE_EN_FLUX & set(data)):
+        raise _refus("champ réservé à la passerelle")
+    connus = champs | POSES_PAR_LITELLM | USAGE_EN_FLUX | {compte, "cache"}
+    if inconnus := sorted(set(data) - connus):
         raise _refus(f"champ « {inconnus[0][:60]} » non reconnu")
     metadonnees = data.get(compte)
     if isinstance(metadonnees, dict):
@@ -144,6 +152,35 @@ def controler_demande(data: dict[str, Any], genre: str) -> None:
         not isinstance(o, dict) or o.get("type") != "function" for o in outils
     ):
         raise _refus("seuls les outils de type « function » sont acceptés")
+
+
+def controler_modele(cle: Any, modele: Any) -> None:
+    """Seuls les modèles de la clé, comparés au nom que LiteLLM va servir."""
+    if modele not in (getattr(cle, "models", None) or ()):
+        raise _refus("ce modèle n'est pas celui de la clé")
+
+
+def controler_adresse(data: dict[str, Any]) -> None:
+    """OpenHands et l'assistant n'écrivent rien après « ? »."""
+    recue = data.get("proxy_server_request")
+    adresse = recue.get("url") if isinstance(recue, dict) else None
+    if not isinstance(adresse, str) or urlsplit(adresse).query:
+        raise _refus("aucun paramètre n'est accepté dans l'adresse")
+
+
+def cle_de_cadence(cle: Any) -> bool:
+    return (getattr(cle, "key_alias", None) or "").startswith(CLES_DE_CADENCE)
+
+
+def controler_envoi(kwargs: dict[str, Any]) -> None:
+    """Service choisi, juste avant l'envoi : repli, alias ou répartition n'y changent rien."""
+    comptes = [c for n in ("metadata", "litellm_metadata") if isinstance(c := kwargs.get(n), dict)]
+    cles = [c["user_api_key_auth"] for c in comptes if "user_api_key_auth" in c]
+    for cle in filter(cle_de_cadence, cles):
+        # Le nom demandé, puis celui du service que LiteLLM a retenu.
+        for nom in ("model_group", "deployment_model_name"):
+            for servi in {c[nom] for c in comptes if nom in c} or {None}:
+                controler_modele(cle, servi)
 
 
 def adresse_libre(kwargs: dict[str, Any]) -> bool:
@@ -164,13 +201,15 @@ class GardeSortie(CustomLogger):
         self, user_api_key_dict: Any, cache: Any, data: dict[str, Any], call_type: Any
     ) -> None:
         """Avant tout choix de service, pour chaque demande reçue par la passerelle."""
-        nom = getattr(user_api_key_dict, "key_alias", None) or ""
-        if nom.startswith(CLES_DE_CADENCE):
+        if cle_de_cadence(user_api_key_dict):
+            controler_adresse(data)
+            controler_modele(user_api_key_dict, data.get("model"))
             controler_demande(data, str(getattr(call_type, "value", call_type)))
 
     async def async_pre_call_deployment_hook(
         self, kwargs: dict[str, Any], call_type: Any
     ) -> dict[str, Any] | None:
+        controler_envoi(kwargs)
         if not adresse_libre(kwargs):
             return None
         genre = getattr(call_type, "value", call_type)

@@ -404,4 +404,6 @@ async def test_connexion_par_un_autre_nom_du_poste(
             transport=httpx.ASGITransport(app=application), base_url=f"http://{depart}"
         ) as client:
             reponse = await client.get("/auth/connexion?login=x&suite=/plan")
+            etranger = await client.get("/auth/connexion?suite=//autre.exemple.test")
         assert reponse.headers["location"] == f"{arrivee}?suite=%2Fplan"
+        assert etranger.headers["location"] == arrivee

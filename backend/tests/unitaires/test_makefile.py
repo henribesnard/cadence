@@ -98,6 +98,14 @@ def test_poste_refuse_de_doubler_un_cadence_en_marche(
         assert "tourne déjà" in capsys.readouterr().err
         monkeypatch.setattr(poste, "PORTS", {"l'interface": ports["l'interface"]})
         assert poste.main() == 0
+        # `infra/sauvegarde.sh` ne demande que l'API.
+        monkeypatch.setattr("sys.argv", ["poste", "--api"])
+        monkeypatch.setattr(poste, "PORTS", ports)
+        assert poste.main() == 0
+        assert capsys.readouterr().out == f"l'API (port {ports["l'API"]})\n"
+        monkeypatch.setattr(poste, "PORTS", {"l'API": ports["l'interface"]})
+        assert poste.main() == 0
+        assert capsys.readouterr().out == "\n"
 
 
 def _lancement(dossier: Path, cible: str, *env: str) -> list[str]:

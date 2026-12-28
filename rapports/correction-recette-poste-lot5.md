@@ -97,3 +97,23 @@ Recette, dans une nouvelle session de même environnement :
 > Récupère la branche de la PR #55 (`git fetch origin && git checkout session/correction-recette-poste-lot5 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/correction-recette-poste-lot5.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/correction-recette-poste-lot5.recette.md`, et fusionne la PR si tu la valides.
 
 Le détail de RL-40 est transmis en privé.
+
+## Correction n° 1 (après la recette n° 1, REFUSÉE)
+
+Terminée, prête pour une nouvelle recette. Même branche, aucune migration, aucune variable nouvelle.
+
+| Point | Ce qui change | Essai |
+| --- | --- | --- |
+| Défaut 1 (bloquant), RL-40 | Demandes d'une clé de passe durcies : la clé et l'accès réellement choisi sont comparés à l'arrivée de la demande, puis juste avant l'envoi | `test_demandes_passerelle.py`, vraie image, avec témoins |
+| Réserve 1, RL-36 | Sauvegarde et restauration refusées dès que l'API répond, même si elle n'a encore rien lu | `test_refus_quand_l_api_seule_vient_de_demarrer` |
+| Réserve 2, RL-35 | L'essai existait dans `test_securite.py` (`test_connexion_par_un_autre_nom_du_poste`), hors du fichier regardé par la recette : il échoue bien si l'écran est ôté du renvoi. Complété par une adresse étrangère | le même |
+| Réserve 3, RL-40 | Une demande en flux sans usage demandé est servie | `test_flux_sans_demander_l_usage` |
+| Réserve 4, RL-40 | La partie sans essai a le sien | `test_metadonnees_du_client_otees` |
+
+Six altérations de la garde ont été essayées. Cinq faisaient échouer un essai ; la sixième, couverte par un second contrôle, a maintenant son essai propre.
+
+**Limite de la réserve 1** : l'API est reconnue par son port habituel (8000). Lancée à la main sur un autre port et sans aucune demande reçue, elle n'est pas vue. `make poste` et `make api` emploient ce port.
+
+**Non vérifié** : inchangé. Détail de RL-40 transmis en privé.
+
+Recette à relancer dans une nouvelle session, avec la même phrase que ci-dessus.

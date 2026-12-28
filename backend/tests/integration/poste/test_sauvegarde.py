@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from cadence.poste import PORTS
+
 INFRA = Path(__file__).resolve().parents[4] / "infra"
 COMPOSE = ("docker", "compose", "-f", str(INFRA / "docker-compose.dev.yml"))
 
@@ -291,6 +293,21 @@ def test_refus_tant_que_cadence_tourne(poste: Poste) -> None:
     with _connecte(poste):
         dit = poste.lancer(SCRIPT, "sauvegarder", reussie=False)
         assert "Cadence tourne encore" in dit
+
+
+@pytest.mark.parametrize("geste", ["sauvegarder", "restaurer"])
+def test_refus_quand_l_api_seule_vient_de_demarrer(poste: Poste, geste: str) -> None:
+    """Sans demande reçue, l'API n'a encore ouvert aucune connexion à la base."""
+    poste.sql("CREATE TABLE essai (texte text)")
+    copie = []
+    if geste == "restaurer":
+        poste.lancer(SCRIPT, "sauvegarder")
+        copie = [str(poste.dossiers()[0])]
+    avant = len(poste.dossiers()) if poste.sauvegardes.exists() else 0
+    with socket.create_server(("127.0.0.1", PORTS["l'API"])):
+        dit = poste.lancer(SCRIPT, geste, *copie, reussie=False)
+    assert "Cadence tourne encore : l'API (port 8000) répond" in dit
+    assert (len(poste.dossiers()) if poste.sauvegardes.exists() else 0) == avant
 
 
 # --- RL-36 : la base est celle de `CADENCE_DATABASE_URL`, pas celle du conteneur ----------------

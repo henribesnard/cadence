@@ -84,7 +84,12 @@ exiger_base_du_conteneur() {
 # Temporal est commun à toutes les bases du conteneur : un Cadence branché sur une autre compte
 # aussi, par exemple quand ce terminal n'a pas chargé le bon fichier d'environnement.
 exiger_cadence_arrete() {
-  local occupees
+  local occupees api
+  # Une API qui vient de démarrer n'a encore ouvert aucune connexion à la base.
+  api=$(uv run --project "$infra/../backend" python -m cadence.poste --api) ||
+    echec "Impossible de vérifier que l'API est arrêtée. Rien n'a changé."
+  [ -z "$api" ] ||
+    echec "Cadence tourne encore : $api répond. L'arrêter par Ctrl+C dans son terminal, puis recommencer. Rien n'a changé."
   occupees=$(sql_service "SELECT string_agg(DISTINCT datname, ', ') FROM pg_stat_activity
     WHERE datname NOT IN ('postgres', 'litellm') AND backend_type = 'client backend'")
   [ -z "$occupees" ] ||
