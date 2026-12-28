@@ -63,8 +63,8 @@ def lire_route(texte: str) -> tuple[str, RouteFournisseur]:
 
 async def lire_acces(bd: AsyncSession) -> list[AccesCleApi]:
     """Accès `cle_api` réglés par fichier, de tous les projets ; un même accès dans plusieurs
-    projets ne donne qu'une entrée par modèle dans la configuration. Un accès pris en charge par Cadence
-    y reste tant que son premier réglage n'a pas réussi."""
+    projets ne donne qu'une entrée par modèle dans la configuration. Un accès pris en charge
+    par Cadence y reste tant que son premier réglage n'a pas réussi."""
     lignes = await bd.scalars(
         select(Acces).where(Acces.type_acces == "cle_api", Acces.service_faite.is_(None))
     )

@@ -116,21 +116,33 @@ def _par_jeton(prix_par_million: Decimal) -> float:
     return float(prix_par_million / MILLION)
 
 
+SEUILS_LONGS = {n * 1000: f"{n}k" for n in (100, 128, 200, 272, 512)}
+"""Seuils de tarif long que LiteLLM 1.112.3 connaît (`input_cost_per_token_above_272k_tokens`) :
+tout autre nom est ignoré sans un mot."""
+
+
 def tarif_litellm(tarif: TarifModele) -> dict[str, float]:
     """Tarif au format de LiteLLM : euros par jeton, et tarif long s'il y en a un.
 
     LiteLLM n'accepte que des flottants ici ; le coût enregistré par Cadence est recalculé en
-    `Decimal` depuis les jetons (`cout_mesure`)."""
-    if tarif.entree_eur_par_million is None or tarif.sortie_eur_par_million is None:
+    `Decimal` depuis les jetons (`cout_mesure`). Un seuil que LiteLLM ne connaît pas lui est donné
+    au plus cher des deux tarifs : elle arrête alors trop tôt, jamais trop tard."""
+    entree, sortie, long = tarif.entree_eur_par_million, tarif.sortie_eur_par_million, tarif.long
+    if entree is None or sortie is None:
         raise ConfigurationPasserelleInvalide("tarif incomplet")
-    valeurs = {
-        "input_cost_per_token": _par_jeton(tarif.entree_eur_par_million),
-        "output_cost_per_token": _par_jeton(tarif.sortie_eur_par_million),
-    }
-    if (long := tarif.long) is not None:
-        seuil = f"above_{long.seuil}_tokens"
-        valeurs[f"input_cost_per_token_{seuil}"] = _par_jeton(long.entree_eur_par_million)
-        valeurs[f"output_cost_per_token_{seuil}"] = _par_jeton(long.sortie_eur_par_million)
+    valeurs: dict[str, float] = {}
+    if long is not None and (seuil := SEUILS_LONGS.get(long.seuil)):
+        valeurs[f"input_cost_per_token_above_{seuil}_tokens"] = _par_jeton(
+            long.entree_eur_par_million
+        )
+        valeurs[f"output_cost_per_token_above_{seuil}_tokens"] = _par_jeton(
+            long.sortie_eur_par_million
+        )
+    elif long is not None:
+        entree = max(entree, long.entree_eur_par_million)
+        sortie = max(sortie, long.sortie_eur_par_million)
+    valeurs["input_cost_per_token"] = _par_jeton(entree)
+    valeurs["output_cost_per_token"] = _par_jeton(sortie)
     return valeurs
 
 
