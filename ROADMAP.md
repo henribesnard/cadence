@@ -511,12 +511,13 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 ### Correction transverse — recette sur le poste, lot 4
 
-🟡 En recette (#54). Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+✅ Fusionnée (#54), recette n° 1 VALIDÉE AVEC RÉSERVES. Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-28 08:23 (UTC) | Développement | Claude Code / CLOUD | #54 (`5e40164`) | terminée | Coûts justes avec un abonnement, état du projet exact, écrans lisibles à 390 et 1 280 px, journal et recherche en français clair ; réserves V1 à V4 et A1 à A5 levées. Aucun défaut reporté, aucune migration. CI verte. À éprouver : connexion sur `127.0.0.1` avec le vrai GitHub, vrai redémarrage de PostgreSQL. S-34 reprend `main` après ce lot | [rapport](rapports/correction-recette-poste-lot4.md) |
-| 1 | 2026-12-28 10:27 (UTC) | Recette n° 1 | Claude Code / CLOUD | #54 (`5e40164`) | en cours | | |
+| 1 | 2026-12-28 10:27 → 12:05 (UTC) | Recette n° 1 | Claude Code / CLOUD | #54 (`5e40164`), `586e78e` | VALIDÉE AVEC RÉSERVES | Les cinq points bloquants tiennent : chiffres comparés à la base, interrupteur, vérification finale visible, écrans, suites. Restauration tuée net à 17 instants et toujours réparable, vrais redémarrages de PostgreSQL, reprise réelle depuis la version du poste, 25 mutations sur 26 détectées. Huit réserves mineures d'affichage. Non vérifié : vrai GitHub pour la connexion, chiffres du poste, lecteur d'écran, WSL. CI : job `web-api` coupé pendant l'installation de Chromium, relancé une fois, vert | [rapport](rapports/correction-recette-poste-lot4.recette.md) |
+| — | 2026-12-28 12:05 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #54 → ba7a1bf (squash) | fusionnée | S-34 (#52) peut reprendre `main`. **Au porteur** : mettre le poste à jour une seule fois, avec tous les lots en attente, selon `docs/DEVELOPPEMENT.md`, sauvegarde comprise ; ce lot n'ajoute ni migration, ni variable, ni image. Si `CADENCE_DASHBOARD_URL` est définie, son nom d'hôte doit être celui de l'adresse de retour déclarée chez GitHub. Suites : réserves 1 à 8 à placer dans un prochain lot | [rapport](rapports/correction-recette-poste-lot4.recette.md) |
 
 ### Correction transverse — recette sur le poste, lot 3
 
