@@ -30,6 +30,8 @@ import type {
   AccesModeles,
   ConsommationAcces,
   EssaiAcces,
+  ModelesDeLAcces,
+  VeilleModeles,
   ReglagesLimites,
   Session,
   VerificationCle,
@@ -145,7 +147,22 @@ export interface SourceDonnees {
   ) => Promise<AccesModeles>;
   /** Teste un abonnement par sa CLI officielle : consomme un peu de forfait. */
   essayerAcces: (projetId: string, accesId: string) => Promise<EssaiAcces>;
-  lireEssai: (projetId: string, accesId: string) => Promise<EssaiAcces>;
+  /** Teste un modèle précis d'un abonnement, déclaré ou non (session 32). */
+  essayerModele: (projetId: string, accesId: string, modele: string) => Promise<EssaiAcces>;
+  /** Changements chez les fournisseurs de modèles, et état de chaque liste. */
+  lireVeille: () => Promise<VeilleModeles>;
+  /** Demande une vérification immédiate ; aucun appel facturé. */
+  verifierModeles: () => Promise<VeilleModeles>;
+  masquerAnnonce: (annonceId: string) => Promise<void>;
+  lireModelesAcces: (projetId: string, accesId: string) => Promise<ModelesDeLAcces>;
+  /** Ajoute ou retire des modèles d'un accès, sans toucher à sa clé ni à ses limites. */
+  changerModeles: (
+    projetId: string,
+    accesId: string,
+    changement: { ajoutes: string[]; retires: string[] },
+  ) => Promise<AccesModeles>;
+  /** Avec `modele` : ce que ce modèle a répondu. */
+  lireEssai: (projetId: string, accesId: string, modele?: string) => Promise<EssaiAcces>;
   /** Jauges, arrêts et suivi par modèle de chaque accès. */
   lireConsommation: (projetId: string) => Promise<ConsommationAcces[]>;
   exclureModele: (agentId: string, exclu: boolean) => Promise<Agent>;

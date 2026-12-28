@@ -144,6 +144,12 @@ export const TYPES_TEMPS_REEL = [
   "modele.choisi",
   "modele.aucun_candidat",
   "modele.lancement_differe",
+  // Veille des modèles (session 32) : seulement ceux que le projet utilise.
+  "modele.nouveau",
+  "modele.obsolete",
+  "modele.retire",
+  "modele.plus_annonce",
+  "modele.prix",
 ] as const;
 
 export interface Invalidation {
@@ -209,6 +215,10 @@ function invalidationsMetier(type: string, projetId: string): Invalidation[] {
   if (sujet.startsWith("planification.")) {
     // L'état du projet change aussi (analyse, planification) : sélecteur et barre supérieure.
     return [planCourant, projet, { queryKey: cles.projets, exact: true }];
+  }
+  // Veille des modèles (session 32) : annonces, états et retraits.
+  if (/^modele\.(nouveau|obsolete|retire|plus_annonce|prix)$/.test(sujet)) {
+    return [{ queryKey: cles.veille }, { queryKey: cles.agents }];
   }
   if (sujet.startsWith("modele.")) return plan;
   if (/^(budget|reglages|limite)\./.test(sujet)) {

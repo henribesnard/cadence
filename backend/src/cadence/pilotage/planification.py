@@ -90,6 +90,7 @@ with workflow.unsafe.imports_passed_through():
         renvoi_demande,
         titre_pr_plan,
     )
+    from cadence.domaine.selection import essai_accepte
     from cadence.github.faits import ProtectionDepot
     from cadence.github.protection import contexte_de_protection
     from cadence.pilotage.attente_acces import (
@@ -118,6 +119,7 @@ with workflow.unsafe.imports_passed_through():
         AttenteAcces,
         ChoixModele,
         ConsignePlanification,
+        ContexteChoix,
         CritiqueLue,
         DecisionConsignee,
         DemandeApprobation,
@@ -211,6 +213,8 @@ class PlanificationWorkflow:
         """Modèles dont le quota s'est épuisé en cours de passe depuis la dernière attente."""
         self._signale_par_le_planificateur: tuple[str, ...] = ()
         """Besoins d'une passe bloquée dont le plan est proposé quand même (DP-6)."""
+        self._essai_accepte = False
+        """Le porteur confie cette planification à un modèle pas encore éprouvé (session 32)."""
         self._protection: ProtectionDepot | None = None
         self._validations = 0
         self._renvois: list[DecisionConsignee] = []
@@ -613,7 +617,9 @@ class PlanificationWorkflow:
             await self._decider_echec(
                 texte.question if texte else "Aucun modèle disponible pour la planification.",
                 choix.justification,
-                OPTIONS_PASSE_EN_ECHEC,
+                # L'abandon garde son rang : les remèdes viennent après.
+                (*OPTIONS_PASSE_EN_ECHEC, *choix.remedes),
+                next(iter(choix.remedes), None),
             )
             return None
         await self._journaliser(
@@ -739,6 +745,7 @@ class PlanificationWorkflow:
                     instant=workflow.now(),
                     fuseau=entree.reglages.fuseau,
                     adaptateur_projet=entree.adaptateur,
+                    contexte=ContexteChoix(essai_accepte=self._essai_accepte),
                 ),
                 ChoixModele,
             )
@@ -894,7 +901,9 @@ class PlanificationWorkflow:
             else:
                 return ouverte
 
-    async def _decider_echec(self, question: str, details: str, options: Sequence[str]) -> None:
+    async def _decider_echec(
+        self, question: str, details: str, options: Sequence[str], conseil: str | None = None
+    ) -> None:
         """Escalade technique et attente de la décision : relancer, ou lever `Abandon`."""
         escalade_id = await self._escalader(
             CategorieEscalade.TECHNIQUE,
@@ -902,12 +911,13 @@ class PlanificationWorkflow:
             details or question,
             "La planification est arrêtée jusqu'à votre décision ; aucun plan n'est proposé.",
             options,
-            options[0],
+            conseil or options[0],
         )
         await workflow.wait_condition(lambda: escalade_id in self._decisions)
         decision = self._decisions[escalade_id]
         if abandon_demande(decision.texte):
             raise Abandon(decision)
+        self._essai_accepte |= essai_accepte(decision.texte)
 
     # --- Approbation --------------------------------------------------------------------
 

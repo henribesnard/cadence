@@ -8,6 +8,9 @@ les **noms** des variables d'environnement qui doivent porter les clés d'API da
 conteneur de la passerelle. Aucune clé n'est lue ni écrite : le fichier ne contient que des
 références `os.environ/<NOM>`.
 
+Un modèle sans tarif dans la grille ne peut pas être facturé : il est signalé et laissé de côté, les
+autres sont configurés. S'il n'en reste aucun, rien n'est écrit.
+
 `--route` ajoute ou remplace la route d'un fournisseur (ex. un serveur compatible OpenAI :
 `--route faux=openai@http://faux-fournisseur:8000/v1`).
 """
@@ -15,7 +18,8 @@ références `os.environ/<NOM>`.
 import argparse
 import asyncio
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -30,6 +34,7 @@ from cadence.passerelle.regles import (
     ConfigurationPasserelleInvalide,
     RouteFournisseur,
     generer_configuration,
+    sans_tarif,
     variables_requises,
 )
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
@@ -74,6 +79,16 @@ def ecrire_configuration(
     return variables_requises(acces)
 
 
+def ecarter(
+    acces: Sequence[AccesCleApi], laisses: Collection[tuple[str, str]]
+) -> list[AccesCleApi]:
+    """Accès sans ces couples (accès, modèle) ; un accès qui n'a plus de modèle disparaît."""
+    restes = [
+        replace(a, modeles=tuple(m for m in a.modeles if (a.nom, m) not in laisses)) for a in acces
+    ]
+    return [a for a in restes if a.modeles]
+
+
 async def _principal(arguments: Sequence[str] | None = None) -> int:
     analyseur = argparse.ArgumentParser(prog="cadence-passerelle", description=__doc__)
     commandes = analyseur.add_subparsers(dest="commande", required=True)
@@ -93,6 +108,9 @@ async def _principal(arguments: Sequence[str] | None = None) -> int:
             acces = await lire_acces(bd)
     finally:
         await moteur.dispose()
+    laisses = sans_tarif(acces, grille)
+    # Aucun modèle facturable : la génération échoue et dit pourquoi, sans rien écrire.
+    acces = ecarter(acces, laisses) or acces
     try:
         variables = ecrire_configuration(
             acces, grille, options.sortie, {**ROUTES, **dict(options.route)}
@@ -101,6 +119,14 @@ async def _principal(arguments: Sequence[str] | None = None) -> int:
         print(f"Configuration de la passerelle impossible : {erreur}", file=sys.stderr)
         return 1
     print(f"Configuration écrite : {options.sortie} ({len(acces)} accès cle_api).")
+    if laisses:
+        print(
+            "Laissés de côté, faute de tarif dans la grille (ajoutez-le, puis relancez la "
+            "commande) :",
+            file=sys.stderr,
+        )
+        for nom, modele in laisses:
+            print(f"  {modele} (accès {nom})", file=sys.stderr)
     if variables:
         print("Variables à fournir au conteneur de la passerelle (clés d'API) :")
         for nom in variables:

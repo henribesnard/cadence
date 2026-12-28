@@ -73,6 +73,19 @@ class Coffre:
         return None if chiffre is None else self.dechiffrer(chiffre)
 
     @staticmethod
+    async def contient(
+        bd: AsyncSession, organisation_id: uuid.UUID, secret_ref_id: uuid.UUID
+    ) -> bool:
+        """Une valeur est rangée ; se sait sans la clé maître."""
+        ligne = await bd.scalar(
+            select(SecretValeur.id).where(
+                SecretValeur.organisation_id == organisation_id,
+                SecretValeur.secret_ref_id == secret_ref_id,
+            )
+        )
+        return ligne is not None
+
+    @staticmethod
     async def detruire(
         bd: AsyncSession, organisation_id: uuid.UUID, secret_ref_id: uuid.UUID
     ) -> bool:

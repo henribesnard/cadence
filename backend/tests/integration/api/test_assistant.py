@@ -1505,3 +1505,15 @@ async def test_trop_de_questions_simultanees_refus_immediat(
     # Les places sont rendues : une question seule passe de nouveau.
     modele.scenario = [texte("Encore là."), texte("Encore là.")]
     assert (await demander(admin, jeu, "Et maintenant ?"))["fin"] == "FIN"
+
+
+async def test_modele_que_la_passerelle_ne_sert_pas_encore_jamais_interroge(
+    admin: httpx.AsyncClient, jeu: Jeu, passerelle: FaussePasserelle
+) -> None:
+    """S-32, D1 : ajouté sans mise à jour de la passerelle, il ne prend pas la réponse."""
+    passerelle.servis = set()
+    libre = (await admin.get(jeu.url)).json()["texte_libre"]
+    assert not libre["disponible"] and "La passerelle" in libre["motif"]
+    # Injoignable : on n'en conclut rien.
+    passerelle.injoignable = True
+    assert (await admin.get(jeu.url)).json()["texte_libre"]["disponible"]

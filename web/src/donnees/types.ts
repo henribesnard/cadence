@@ -288,6 +288,20 @@ export interface Agent {
   nb_passes: number | null;
   quota: string;
   budget_restant_eur: number | null;
+  /** Complexité maximale confiée en développement, puis en recette (1 à 3). */
+  niveau_developpement: number;
+  niveau_recette: number;
+  /** Ses niveaux viennent d'une évaluation ou de passes réelles, pas du niveau de départ. */
+  mesure: boolean;
+  /** Accès (projets non archivés) qui le servent ; vide : il ne sera pas choisi. */
+  acces: string[];
+  /** Accès pour lesquels la passerelle ne le sert pas encore : il n'y est pas choisi. */
+  en_attente: string[];
+  /** Ajouté par le porteur et pas encore éprouvé : sessions simples seulement. */
+  a_l_essai: boolean;
+  /** Retiré par son fournisseur, et retrait annoncé (jour). */
+  retire_le: string | null;
+  retrait_le: string | null;
 }
 
 export interface OptionEscalade {
@@ -573,6 +587,106 @@ export interface VerificationCle {
   verifie_le: string;
 }
 
+/** Où en est la dernière lecture de la liste d'un fournisseur (session 32). */
+export type EtatListeModeles =
+  | "JAMAIS_LUE"
+  | "LUE"
+  | "INCOMPLETE"
+  | "SANS_CLE"
+  | "COFFRE_ILLISIBLE"
+  | "CLE_REFUSEE"
+  | "INJOIGNABLE"
+  | "ILLISIBLE"
+  | "NON_PRISE_EN_CHARGE";
+
+export type NatureAnnonce = "NOUVEAU" | "OBSOLETE" | "RETIRE" | "PLUS_ANNONCE" | "PRIX";
+
+/** Prix publié par le fournisseur, en dollars par million de jetons. */
+export interface PrixModele {
+  entree: number;
+  sortie: number;
+}
+
+export interface AnnonceModele {
+  id: string;
+  nature: NatureAnnonce;
+  modele: string;
+  nom: string | null;
+  fournisseur: string;
+  type: TypeAcces;
+  constatee_le: string;
+  retrait_le: string | null;
+  remplacant: string | null;
+  /** De nouveau proposé après un retrait. */
+  revenu: boolean;
+  /** `null` : inconnu, jamais 0. */
+  prix: PrixModele | null;
+  prix_avant: PrixModele | null;
+  /** Projets qui utilisent ce modèle. */
+  projets: string[];
+  ajoutable: boolean;
+}
+
+/** Un accès qui lit la liste d'un fournisseur ; il peut servir plusieurs modèles. */
+export interface AccesDeSource {
+  projet_id: string;
+  projet: string;
+  acces_id: string;
+  acces: string;
+  modeles: string[];
+}
+
+export interface SourceModeles {
+  fournisseur: string;
+  type: TypeAcces;
+  etat: EtatListeModeles;
+  message: string | null;
+  verifiee_le: string | null;
+  lue_le: string | null;
+  acces: AccesDeSource[];
+}
+
+export interface VeilleModeles {
+  etat: "AUCUN" | "EN_COURS" | "TERMINE" | "SANS_REPONSE" | "MOTEUR_INJOIGNABLE";
+  sources: SourceModeles[];
+  annonces: AnnonceModele[];
+}
+
+export interface ModelePropose {
+  modele: string;
+  nom: string | null;
+  contexte_max: number | null;
+  prix: PrixModele | null;
+  obsolete: boolean;
+  retrait_le: string | null;
+  remplacant: string | null;
+  retire: boolean;
+  /** Présent dans la dernière liste lue. */
+  annonce: boolean;
+  /** Déjà servi par cet accès. */
+  declare: boolean;
+  exclu: boolean;
+  /** Autre nom de ce modèle, que le porteur a exclu : il ne s'ajoute pas non plus. */
+  exclu_sous: string | null;
+  /** La passerelle le sert ; `false` : en attente ; `null` : sans objet ou inconnu. */
+  servi: boolean | null;
+  /** Clé d'API : Cadence connaît son tarif. `null` : abonnement. */
+  tarif_connu: boolean | null;
+  essai: { resultat: ResultatVerification; message: string; le: string } | null;
+  /** `null` : inconnu, ou pris sur le forfait. */
+  cout_evaluation_eur: number | null;
+}
+
+export interface ModelesDeLAcces {
+  etat: EtatListeModeles;
+  message: string | null;
+  lue_le: string | null;
+  sessions_reference: number;
+  /** Les clés d'API passent par la passerelle, à mettre à jour après un ajout. */
+  passerelle: boolean;
+  modeles: ModelePropose[];
+}
+
 /** Saisie d'un nouvel accès : la valeur part une seule fois vers l'API, puis est oubliée. */
 /** Console d'API du fournisseur, ou outil officiel d'un abonnement (Vibe, Claude Code). */
 export type OrigineCle = "CONSOLE" | "OUTIL";
@@ -756,7 +870,7 @@ export type EtatLivraison =
   | "REMPLACEE";
 
 export type ChoixLivraison =
-  "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+  "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE" | "ESSAI";
 
 export type NatureRetour = "DEFAUT" | "AMELIORATION";
 export type ResultatEssai = "CONFORME" | "DEFAUT" | "NON_TESTE";
@@ -836,6 +950,8 @@ export interface Livraison extends LivraisonResumee {
   message: string | null;
   /** Question ouverte ; `null` si Cadence n'attend rien du porteur. */
   escalade_id: string | null;
+  /** Modèles pas encore éprouvés à qui confier la vérification, faute d'un autre. */
+  essai_propose: string | null;
   valide_par: string | null;
   rapport: RapportLivraison | null;
   guide: PointGuide[];

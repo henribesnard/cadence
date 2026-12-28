@@ -86,6 +86,11 @@ def id_essai_acces(acces_id: uuid.UUID) -> str:
     return f"essai-acces-{acces_id}"
 
 
+def id_veille(organisation_id: uuid.UUID) -> str:
+    """Vérification des modèles demandée par le porteur (session 32) : une à la fois."""
+    return f"veille-modeles-{organisation_id}"
+
+
 def id_protection(projet_id: uuid.UUID) -> str:
     """Vérification de la protection du dépôt, demandée par le porteur : une à la fois."""
     return f"protection-{projet_id}"

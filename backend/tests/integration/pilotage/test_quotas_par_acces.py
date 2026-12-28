@@ -31,7 +31,15 @@ from cadence.adaptateurs.conteneur import AccesDepot
 from cadence.adaptateurs.simule import Scenario
 from cadence.bac_a_sable.runner import ResultatExecution, Runner
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Cout, Evenement, Passe, ReleveForfait
+from cadence.persistance.modeles import (
+    Acces,
+    Agent,
+    Cout,
+    Evenement,
+    ListeModeles,
+    Passe,
+    ReleveForfait,
+)
 from cadence.pilotage.essai_acces import EssaiAccesWorkflow
 from cadence.pilotage.types import EntreeEssaiAcces
 from integration.pilotage.test_budgets import (
@@ -334,6 +342,78 @@ async def test_essai_d_un_abonnement_range_et_sans_secret(
     assert JETON not in historique
     assert JETON not in repr([teste.donnees, *(s.donnees for s in signales)])
     assert JETON not in (acces.verification_detail or "")
+
+
+INCONNU = _sortie(
+    {
+        "type": "result",
+        "is_error": True,
+        "api_error_status": 404,
+        "total_cost_usd": 0,
+        "result": "There's an issue with the selected model",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("sortie", "issue", "acces_verifie", "nb_couts"),
+    [
+        (REUSSI, "VALIDE", "VALIDE", 1),
+        # Un modèle qui ne répond pas ne dit rien de l'abonnement.
+        (INCONNU, "INJOIGNABLE", None, 0),
+        (REFUSE, "INVALIDE", "INVALIDE", 0),
+    ],
+)
+async def test_essai_d_un_modele_precis(
+    env: WorkflowEnvironment,
+    fabrique: async_sessionmaker[AsyncSession],
+    sortie: str,
+    issue: str,
+    acces_verifie: str | None,
+    nb_couts: int,
+) -> None:
+    """Session 32 : le modèle nommé par le porteur, inconnu du catalogue, est celui essayé."""
+    projet_id, organisation = await creer_projet(fabrique, [SessionJouet("01", "Socle")])
+    acces_id = uuid7()
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Acces(
+                id=acces_id,
+                organisation_id=organisation,
+                projet_id=projet_id,
+                nom="claude",
+                fournisseur="anthropic",
+                type_acces="abonnement",
+                modeles=["modele-abo"],
+            )
+        )
+    runner = RunnerEssai(sorties=[sortie])
+    cli = AdaptateurClaudeCode(
+        cast(Runner, runner),
+        ParametresCli(image="image:essai"),
+        JetonAbonnement("claude_code", SecretStr(JETON)),
+        _aucun_depot,
+    )
+    banc = Banc(env.client, fabrique, adaptateurs={"claude_code": cli})
+    async with banc.worker():
+        await env.client.execute_workflow(
+            EssaiAccesWorkflow.run,
+            EntreeEssaiAcces(projet_id, organisation, acces_id, modele="modele-voulu"),
+            id=f"essai-{acces_id}",
+            task_queue=banc.file,
+        )
+    assert runner.lances[0].variables["CADENCE_MODELE"] == "modele-voulu"
+    async with fabrique() as bd:
+        acces = await bd.get_one(Acces, acces_id)
+        liste = await bd.scalar(
+            select(ListeModeles).where(ListeModeles.organisation_id == organisation)
+        )
+        couts = list(await bd.scalars(select(Cout).where(Cout.projet_id == projet_id)))
+    assert liste is not None and liste.essais["modele-voulu"]["resultat"] == issue
+    assert acces.verification == acces_verifie
+    assert acces.modeles == ["modele-abo"]  # rien n'est ajouté sans l'accord du porteur
+    assert [c.modele for c in couts] == ["modele-voulu"] * nb_couts
+    assert JETON not in repr(liste.essais)
 
 
 async def test_essai_sans_cli_configuree(

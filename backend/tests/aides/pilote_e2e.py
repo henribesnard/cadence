@@ -21,6 +21,9 @@ seulement l'outillage des essais de bout en bout, tout le reste de la pile étan
 
 Le test d'un abonnement (session 30) rend, après un instant, un résultat fixe, rangé par
 l'activité de production `clore_essai_acces` : ni conteneur, ni CLI, ni jeton.
+
+La vérification des modèles (session 32) passe par les activités de production, avec un faux
+OpenRouter : un modèle de plus, et sans tarif, à chaque vérification.
 """
 
 import asyncio
@@ -32,6 +35,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,6 +70,7 @@ from cadence.persistance.modeles import Escalade, Evenement, Passe, Session
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
 from cadence.pilotage.activites_essai import ActivitesEssai
+from cadence.pilotage.activites_veille import ActivitesVeille
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.types import (
     ADAPTATEUR_SIMULE,
@@ -79,6 +84,8 @@ from cadence.pilotage.types import (
     EcritureTransition,
     EntreeEscalade,
     EntreeEssaiAcces,
+    EntreeVeille,
+    OrdreVeille,
     ReponseEscalade,
 )
 
@@ -98,6 +105,8 @@ class PiloteE2E(FauxPilote):
     organisation_id: uuid.UUID | None = None
     depot: FauxDepot = field(default_factory=FauxDepot)
     _essai: asyncio.Task[None] | None = None
+    _veille: asyncio.Task[None] | None = None
+    _verifications: int = 0
 
     def _appeler(self, *appel: Any) -> None:
         coupee = MOTEUR_COUPE.read_text() if MOTEUR_COUPE.exists() else None
@@ -220,6 +229,39 @@ class PiloteE2E(FauxPilote):
             )
         )
         self.essai = EtatEssai.TERMINE
+
+    # --- Veille des modèles (session 32) --------------------------------------------------
+
+    async def demarrer_veille(self, organisation_id: uuid.UUID) -> bool:
+        if not await super().demarrer_veille(organisation_id):
+            return False
+        self._veille = asyncio.create_task(self._verifier_modeles(organisation_id))
+        return True
+
+    async def _verifier_modeles(self, organisation_id: uuid.UUID) -> None:
+        self._verifications += 1
+        nombre = self._verifications
+
+        def openrouter(_: httpx.Request) -> httpx.Response:
+            modeles = [
+                {
+                    "id": f"editeur-e2e/modele-{n}",
+                    "name": f"Modèle E2E {n}",
+                    "context_length": 200_000,
+                    "supported_parameters": ["tools"],
+                    "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+                }
+                for n in range(nombre + 1)
+            ]
+            return httpx.Response(200, json={"data": modeles, "total_count": len(modeles)})
+
+        activites = ActivitesVeille(
+            self._fabrique(), {}, environ={}, transport=httpx.MockTransport(openrouter)
+        )
+        for source in await activites.sources_a_verifier(EntreeVeille(organisation_id)):
+            if source.fournisseur == "openrouter":
+                await activites.verifier_modeles(OrdreVeille(source, uuid7(), datetime.now(UTC)))
+        self.veille = EtatEssai.TERMINE
 
     # --- Signaux de session ---------------------------------------------------------------
 

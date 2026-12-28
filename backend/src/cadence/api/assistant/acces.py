@@ -7,7 +7,7 @@ limites de la clé et du projet, comme toute dépense.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -33,7 +33,8 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.fenetres import Fenetre, bornes
 from cadence.notifications.masquage import masquer
-from cadence.passerelle.regles import PRECISION_COUT
+from cadence.passerelle.client import lire_servis
+from cadence.passerelle.regles import PRECISION_COUT, modele_passerelle
 from cadence.persistance.assistant import espace_assistant
 from cadence.persistance.modeles import (
     Acces,
@@ -93,8 +94,25 @@ def _sert(acces: Acces, agent: Agent) -> bool:
     return agent.fournisseur == acces.fournisseur and agent.modele in acces.modeles
 
 
-def _condition_manquante(cles: Sequence[Acces], agents: Sequence[Agent]) -> str:
-    """Ce qui manque à l'accès le plus proche de convenir, et où le régler (RP-29)."""
+def _cout_max(tarif: TarifModele | None) -> Decimal | None:
+    if tarif is None:
+        return None
+    return cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
+
+
+def _noms(paires: Sequence[tuple[Acces, Agent]]) -> str:
+    return ", ".join(f"« {m} »" for m in dict.fromkeys(g.modele for _, g in paires))
+
+
+def _retenir(
+    cles: Sequence[Acces],
+    agents: Sequence[Agent],
+    servis: Container[str] | None,
+    tarifs: Mapping[str, TarifModele],
+) -> list[AccesRetenu] | str:
+    """Modèles qui peuvent répondre, ou la condition qui manque et où la régler (RP-29).
+
+    Une condition après l'autre : la première que plus aucun modèle ne remplit est nommée."""
     if not cles:
         return (
             "Ce projet n'a aucun accès par clé d'API. Ajoutez-en un dans Réglages : vos "
@@ -106,27 +124,48 @@ def _condition_manquante(cles: Sequence[Acces], agents: Sequence[Agent]) -> str:
             f"La clé de l'accès « {cles[0].nom} » a été refusée par son fournisseur. "
             "Remplacez-la dans Réglages."
         )
-    servis = {a.id: [g for g in agents if _sert(a, g)] for a in valides}
-    connus = [a for a in valides if servis[a.id]]
-    if not connus:
+    restent = [(a, g) for a in valides for g in agents if _sert(a, g)]
+    if not restent:
         return (
             f"Aucun modèle de l'accès par clé d'API « {valides[0].nom} » n'est au catalogue. "
             "Ajoutez-lui un modèle du catalogue dans Réglages."
         )
-    capables = [a for a in connus if any(g.appel_outils for g in servis[a.id])]
-    if not capables:
-        nom = connus[0].nom
-        modele = servis[connus[0].id][0].modele
-        return (
-            f"Le modèle « {modele} » de l'accès « {nom} » ne convient pas à l'assistant : il ne "
-            "sait pas utiliser d'outils. Ajoutez un autre modèle à cet accès dans Réglages."
-        )
-    modeles = dict.fromkeys(g.modele for g in servis[capables[0].id] if g.appel_outils)
-    return (
-        f"Il manque le prix de {', '.join(f'« {m} »' for m in modeles)}, de l'accès "
-        f"« {capables[0].nom} » : sans lui, la dépense ne peut pas être limitée. Ce prix ne se "
-        "règle pas ici : ajoutez-le à la grille tarifaire, sur le poste, puis relancez Cadence."
+    conditions: tuple[tuple[Callable[[Acces, Agent], bool], str], ...] = (
+        (
+            lambda _, g: g.retire_le is None,
+            "Retiré par son fournisseur : {}. Ajoutez un autre modèle à votre clé d'API dans "
+            "« Agents et modèles ».",
+        ),
+        (
+            lambda _, g: not g.exclu,
+            "Vous avez exclu {} dans Réglages, et aucun autre modèle ne peut répondre. "
+            "Réintégrez-le ou ajoutez un autre modèle.",
+        ),
+        (
+            lambda _, g: g.appel_outils,
+            "{} : ne convient pas à l'assistant, faute de savoir utiliser des outils. Ajoutez un "
+            "autre modèle à votre clé d'API dans Réglages.",
+        ),
+        (
+            lambda a, g: servis is None or modele_passerelle(a.nom, g.modele) in servis,
+            "La passerelle des clés d'API ne sert pas encore {} : mettez-la à jour sur le serveur.",
+        ),
+        (
+            lambda _, g: _cout_max(tarifs.get(g.modele)) is not None,
+            "Il manque le prix de {} : sans lui, la dépense ne peut pas être limitée. Ce prix ne "
+            "se règle pas ici : ajoutez-le à la grille tarifaire, sur le poste, puis relancez "
+            "Cadence.",
+        ),
     )
+    for remplie, manque in conditions:
+        avant, restent = restent, [(a, g) for a, g in restent if remplie(a, g)]
+        if not restent:
+            return manque.format(_noms(avant))
+    return [
+        AccesRetenu(a.id, a.nom, a.fournisseur, g.modele, tarif, cout)
+        for a, g in restent
+        if (tarif := tarifs.get(g.modele)) and (cout := _cout_max(tarif)) is not None
+    ]
 
 
 async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesRetenu | TexteLibre:
@@ -154,30 +193,14 @@ async def choisir(bd: AsyncSession, ctx: Contexte, projet: Projet) -> AccesReten
             .order_by(Agent.modele)
         )
     )
-    grille = grille_tarifaire(ctx.configuration.grille_tarifaire)
-    candidats: list[AccesRetenu] = []
-    # Exclure un modèle vaut pour les agents : ici, il répond toujours. C'est ainsi que l'on en
-    # réserve un à l'assistant (RP-30).
-    for acces, modele in (
-        (acces, agent.modele)
-        for acces in cles
-        if acces.verification != "INVALIDE"
-        for agent in agents
-        if _sert(acces, agent) and agent.appel_outils
-    ):
-        tarif = grille.modeles.get(modele)
-        cout = (
-            cout_jetons(tarif, JETONS_CONTEXTE_MAX * APPELS_MAX, JETONS_REPONSE_MAX * APPELS_MAX)
-            if tarif is not None
-            else None
-        )
-        if tarif is not None and cout is not None:
-            candidats.append(
-                AccesRetenu(acces.id, acces.nom, acces.fournisseur, modele, tarif, cout)
-            )
-    if not candidats:
-        motif = _condition_manquante(cles, agents)
-        return _indisponible(SANS_ACCES, masquer(motif, ctx.valeurs_secretes))
+    candidats = _retenir(
+        cles,
+        agents,
+        await lire_servis(ctx.passerelle),
+        grille_tarifaire(ctx.configuration.grille_tarifaire).modeles,
+    )
+    if isinstance(candidats, str):
+        return _indisponible(SANS_ACCES, masquer(candidats, ctx.valeurs_secretes))
     _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
     blocages = []
     for c in sorted(candidats, key=lambda c: (c.cout_max, c.nom, c.modele)):

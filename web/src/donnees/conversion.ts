@@ -8,6 +8,12 @@ import type { components } from "@/api/schema";
 import type {
   Indicateurs,
   AccesModeles,
+  AnnonceModele,
+  ModelesDeLAcces,
+  PrixModele,
+  SourceModeles,
+  TypeAcces,
+  VeilleModeles,
   ConsommationAcces,
   CoutJournalier,
   FenetreLimite,
@@ -49,11 +55,13 @@ import { ETATS_SESSION } from "./types";
 import {
   formaterConsommationCourte,
   formaterDateCourte,
+  formaterJourComplet,
   formaterQuantite,
   formaterTaux,
   LIBELLES_TYPE_PASSE,
 } from "@/lib/format";
 import { ETATS } from "@/lib/etats";
+import { nomFournisseur } from "@/lib/modeles";
 
 type S = components["schemas"];
 
@@ -193,6 +201,57 @@ export function versAgent(agent: S["AgentLu"]): Agent {
     nb_passes: null,
     quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
+    niveau_developpement: agent.niveau_developpement,
+    niveau_recette: agent.niveau_recette,
+    mesure: agent.mesure,
+    acces: agent.acces,
+    en_attente: agent.en_attente,
+    a_l_essai: agent.a_l_essai,
+    retire_le: agent.retire_le ?? null,
+    retrait_le: agent.retrait_le ?? null,
+  };
+}
+
+// --- Veille des modèles (session 32) ----------------------------------------------------------
+
+function versTypeAcces(type: string): TypeAcces {
+  return type === "abonnement" ? "ABONNEMENT" : "CLE_API";
+}
+
+/** Prix en dollars par million de jetons ; `null` : inconnu, jamais 0. */
+function versPrix(prix: S["PrixLu"] | null): PrixModele | null {
+  return prix === null ? null : { entree: Number(prix.entree), sortie: Number(prix.sortie) };
+}
+
+function versAnnonce({ type_acces, ...a }: S["AnnonceModeleLue"]): AnnonceModele {
+  return {
+    ...a,
+    type: versTypeAcces(type_acces),
+    prix: versPrix(a.prix),
+    prix_avant: versPrix(a.prix_avant),
+  };
+}
+
+function versSource({ type_acces, ...s }: S["SourceModelesLue"]): SourceModeles {
+  return { ...s, type: versTypeAcces(type_acces) };
+}
+
+export function versVeille(v: S["VeilleLue"]): VeilleModeles {
+  return {
+    etat: v.etat,
+    sources: v.sources.map(versSource),
+    annonces: v.annonces.map(versAnnonce),
+  };
+}
+
+export function versModelesDeLAcces(m: S["ModelesDeLAcces"]): ModelesDeLAcces {
+  return {
+    ...m,
+    modeles: m.modeles.map((p) => ({
+      ...p,
+      prix: versPrix(p.prix),
+      cout_evaluation_eur: versNombre(p.cout_evaluation_eur),
+    })),
   };
 }
 
@@ -806,11 +865,11 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
     case "acces.cree":
       return `Accès ${nomAcces(donnees)}déclaré, clé enregistrée.`;
     case "acces.modifie":
-      return `Limites de l'accès ${nomAcces(donnees)}modifiées.`;
+      return resumerAccesModifie(donnees);
     case "acces.essai_demande":
-      return `Test de l'abonnement ${nomAcces(donnees)}demandé.`;
+      return `Test de l'abonnement ${nomAcces(donnees)}demandé${modeleVise(donnees)}.`;
     case "acces.teste":
-      return `Abonnement ${nomAcces(donnees)}testé par sa CLI officielle : ${resultatTest(donnees.resultat)}${
+      return `Abonnement ${nomAcces(donnees)}testé par sa CLI officielle${modeleVise(donnees)} : ${resultatTest(donnees.resultat)}${
         typeof donnees.quantite === "string"
           ? ` (${formaterConsommationCourte(versNombre(donnees.quantite), texteOuNul(donnees.unite))})`
           : ""
@@ -827,6 +886,12 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Clé de l'accès ${nomAcces(donnees)}testée : ${resultatTest(donnees.resultat)}.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
+    case "modele.nouveau":
+    case "modele.obsolete":
+    case "modele.retire":
+    case "modele.plus_annonce":
+    case "modele.prix":
+      return resumerModele(type, donnees);
     case "session.modele_impose":
       return typeof donnees.modele === "string"
         ? `Modèle ${donnees.modele} imposé${dans}.`
@@ -861,6 +926,42 @@ function compte(valeur: unknown, singulier: string, pluriel: string, feminin = f
 
 function listeSessions(valeur: unknown): string {
   return Array.isArray(valeur) && valeur.length > 0 ? ` : ${valeur.map(String).join(", ")}` : "";
+}
+
+function resumerAccesModifie(donnees: Record<string, unknown>): string {
+  const noms = (cle: string) =>
+    Array.isArray(donnees[cle]) ? (donnees[cle] as unknown[]).map(String) : [];
+  const ajoutes = noms("modeles_ajoutes");
+  const retires = noms("modeles_retires");
+  if (ajoutes.length + retires.length === 0) {
+    return `Limites de l'accès ${nomAcces(donnees)}modifiées.`;
+  }
+  const changements = [
+    ...(ajoutes.length > 0 ? [`${ajoutes.join(", ")} ajouté${ajoutes.length > 1 ? "s" : ""}`] : []),
+    ...(retires.length > 0 ? [`${retires.join(", ")} retiré${retires.length > 1 ? "s" : ""}`] : []),
+  ];
+  return `Modèles de l'accès ${nomAcces(donnees)}modifiés : ${changements.join(" ; ")}.`;
+}
+
+/** Changement constaté chez un fournisseur (veille, session 32). */
+function resumerModele(type: string, donnees: Record<string, unknown>): string {
+  const modele = texteOuNul(donnees.modele) ?? "";
+  const source = nomFournisseur(texteOuNul(donnees.fournisseur) ?? "");
+  const retrait = texteOuNul(donnees.retrait_le);
+  switch (type) {
+    case "modele.nouveau":
+      return `Modèle ${modele} proposé par ${source}.`;
+    case "modele.obsolete":
+      return retrait
+        ? `Modèle ${modele} : retrait annoncé par ${source} le ${formaterJourComplet(retrait)}.`
+        : `Modèle ${modele} annoncé obsolète par ${source}, sans date de retrait.`;
+    case "modele.retire":
+      return `Modèle ${modele} retiré par ${source} : Cadence ne le choisit plus.`;
+    case "modele.plus_annonce":
+      return `Modèle ${modele} : l'outil officiel de ${source} ne l'annonce plus.`;
+    default:
+      return `Prix du modèle ${modele} modifié par ${source}.`;
+  }
 }
 
 function nomAcces(donnees: Record<string, unknown>): string {

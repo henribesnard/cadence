@@ -62,7 +62,7 @@ EtatCloture = Literal[
     "REMPLACEE",
 ]
 ChoixCloture = Literal[
-    "TAG", "RETOURS", "ACTUALISER", "VALIDER", "RELANCER_RECETTE", "SANS_RECETTE"
+    "TAG", "RETOURS", "ACTUALISER", "VALIDER", "RELANCER_RECETTE", "SANS_RECETTE", "ESSAI"
 ]
 NatureRetour = Literal["DEFAUT", "AMELIORATION"]
 OrigineRetour = Literal["PORTEUR", "RECETTE_FINALE"]
@@ -448,12 +448,27 @@ class VerificationLue(BaseModel):
     verifie_le: datetime
 
 
+NomModele = Annotated[str, Field(pattern=r"^[A-Za-z0-9~][A-Za-z0-9._:/@+\[\]~-]{0,199}$")]
+
+
 class AccesModification(BaseModel):
-    """Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès."""
+    """Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.
+    Les modèles s'ajoutent et se retirent sans ressaisir la clé (session 32)."""
 
     plafond_mensuel_eur: Montant | None = None
     arret_pct: SeuilArret = Decimal(100)
     quotas: Annotated[list[QuotaSaisi], Field(max_length=10)] = []
+    modeles_ajoutes: Annotated[list[NomModele], Field(max_length=50)] = []
+    modeles_retires: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
+    ] = []
+
+
+class EssaiDemande(BaseModel):
+    modele: NomModele | None = Field(
+        default=None,
+        description="Modèle précis à essayer, déclaré ou non ; `null` : un modèle de l'accès.",
+    )
 
 
 class EssaiAccesLu(BaseModel):
@@ -463,6 +478,117 @@ class EssaiAccesLu(BaseModel):
     resultat: ResultatVerification | None = None
     message: str | None = None
     verifie_le: datetime | None = None
+
+
+# --- Veille des modèles (session 32) ---------------------------------------------------------
+
+EtatListe = Literal[
+    "JAMAIS_LUE",
+    "LUE",
+    "INCOMPLETE",
+    "SANS_CLE",
+    "CLE_REFUSEE",
+    "INJOIGNABLE",
+    "ILLISIBLE",
+    "COFFRE_ILLISIBLE",
+    "NON_PRISE_EN_CHARGE",
+]
+
+
+class PrixLu(BaseModel):
+    """Prix publié par le fournisseur, en dollars par million de jetons."""
+
+    entree: Decimal
+    sortie: Decimal
+
+
+class EssaiModeleLu(BaseModel):
+    resultat: ResultatVerification
+    message: str
+    le: datetime
+
+
+class ModeleProposeLu(BaseModel):
+    modele: str
+    nom: str | None = Field(description="Nom affiché par le fournisseur, s'il en donne un.")
+    contexte_max: int | None
+    prix: PrixLu | None = Field(description="`null` : inconnu, jamais 0.")
+    obsolete: bool
+    retrait_le: date | None
+    remplacant: str | None
+    retire: bool = Field(description="Retiré par le fournisseur : Cadence ne le choisit plus.")
+    annonce: bool = Field(description="Présent dans la dernière liste lue.")
+    declare: bool = Field(description="Déjà servi par cet accès.")
+    exclu: bool = Field(description="Écarté par le porteur.")
+    exclu_sous: str | None = Field(
+        description="Autre nom de ce modèle que le porteur a exclu : il ne s'ajoute pas non plus."
+    )
+    servi: bool | None = Field(
+        description="Clé d'API déclarée : la passerelle dit le servir. `false` : en attente de la "
+        "passerelle, donc jamais choisi. `null` : sans objet, ou passerelle injoignable."
+    )
+    tarif_connu: bool | None = Field(
+        description="Clé d'API : la grille tarifaire de Cadence a son prix. `null` : abonnement."
+    )
+    essai: EssaiModeleLu | None = Field(description="Dernier essai volontaire de ce modèle.")
+    cout_evaluation_eur: Decimal | None = Field(
+        description="Coût estimé de son évaluation ; `null` : inconnu, ou pris sur le forfait."
+    )
+
+
+class ModelesDeLAcces(BaseModel):
+    etat: EtatListe
+    message: str | None
+    lue_le: datetime | None
+    sessions_reference: int = Field(description="Sessions de référence d'une évaluation.")
+    passerelle: bool = Field(
+        description="Les clés d'API passent par la passerelle : un modèle ajouté y est servi "
+        "après sa mise à jour."
+    )
+    modeles: list[ModeleProposeLu]
+
+
+class AccesDeSource(BaseModel):
+    projet_id: uuid.UUID
+    projet: str
+    acces_id: uuid.UUID
+    acces: str
+    modeles: list[str]
+
+
+class SourceModelesLue(BaseModel):
+    fournisseur: str
+    type_acces: str
+    etat: EtatListe
+    message: str | None
+    verifiee_le: datetime | None
+    lue_le: datetime | None
+    acces: list[AccesDeSource]
+
+
+class AnnonceModeleLue(BaseModel):
+    id: uuid.UUID
+    nature: Literal["NOUVEAU", "OBSOLETE", "RETIRE", "PLUS_ANNONCE", "PRIX"]
+    modele: str
+    nom: str | None
+    fournisseur: str
+    type_acces: str
+    constatee_le: datetime
+    retrait_le: date | None
+    remplacant: str | None
+    revenu: bool = Field(description="De nouveau proposé après un retrait.")
+    prix: PrixLu | None = Field(description="`null` : inconnu, jamais 0.")
+    prix_avant: PrixLu | None
+    projets: list[str] = Field(description="Projets qui utilisent ce modèle.")
+    ajoutable: bool
+
+
+class VeilleLue(BaseModel):
+    etat: Literal["AUCUN", "EN_COURS", "TERMINE", "SANS_REPONSE", "MOTEUR_INJOIGNABLE"] = Field(
+        description="Où en est la vérification demandée par le porteur."
+    )
+    sources: list[SourceModelesLue]
+    annonces: list[AnnonceModeleLue]
 
 
 # --- Consommation par accès (session 30) ---------------------------------------------------
@@ -565,6 +691,26 @@ class AgentLu(Lecture):
     type_acces: str
     exclu: bool
     taux_validation: Decimal | None
+    niveau_developpement: int = Field(
+        default=1, description="Complexité maximale qu'il se voit confier (1 à 3)."
+    )
+    niveau_recette: int = 1
+    mesure: bool = Field(
+        default=False, description="Ses niveaux viennent d'une évaluation ou de passes réelles."
+    )
+    acces: list[str] = Field(
+        default=[], description="Accès de projets non archivés qui le servent."
+    )
+    en_attente: list[str] = Field(
+        default=[],
+        description="Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.",
+    )
+    a_l_essai: bool = Field(
+        default=False,
+        description="Ajouté par le porteur et pas encore éprouvé : sessions simples seulement.",
+    )
+    retire_le: datetime | None = None
+    retrait_le: date | None = Field(default=None, description="Retrait annoncé par le fournisseur.")
 
 
 class AgentModification(BaseModel):
@@ -810,6 +956,10 @@ class LivraisonLue(LivraisonResumee):
     message: str | None = Field(description="Dernier refus ou incident à montrer au porteur.")
     escalade_id: uuid.UUID | None = Field(
         description="Question ouverte ; `null` si Cadence n'attend rien du porteur."
+    )
+    essai_propose: str | None = Field(
+        description="Modèles pas encore éprouvés à qui confier la vérification finale, faute "
+        "d'un autre ; `null` si la question ne le propose pas."
     )
     valide_par: str | None
     rapport: RapportLivraisonLu | None

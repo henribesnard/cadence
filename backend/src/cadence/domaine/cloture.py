@@ -14,6 +14,7 @@ from enum import StrEnum
 
 from cadence.domaine.escalades import option_retenue, options_lettrees
 from cadence.domaine.etats.modele import Etat
+from cadence.domaine.selection import OPTION_ESSAI, OPTION_REMEDE
 
 DOSSIER_LIVRAISONS = "livraisons"
 """Rapport et guide de chaque livraison : `livraisons/NN/` dans le dépôt du projet."""
@@ -275,6 +276,8 @@ class Choix(StrEnum):
     VALIDER = "VALIDER"
     RELANCER_RECETTE = "RELANCER_RECETTE"
     SANS_RECETTE = "SANS_RECETTE"
+    ESSAI = "ESSAI"
+    """Relancer avec un modèle pas encore éprouvé, faute d'un autre (session 32)."""
 
 
 _CHOIX: tuple[tuple[str, Choix], ...] = (
@@ -285,6 +288,8 @@ _CHOIX: tuple[tuple[str, Choix], ...] = (
     (OPTION_ACTUALISER, Choix.ACTUALISER),
     (OPTION_VALIDER, Choix.VALIDER),
     (OPTION_RELANCER_RECETTE, Choix.RELANCER_RECETTE),
+    (OPTION_REMEDE, Choix.RELANCER_RECETTE),
+    (OPTION_ESSAI, Choix.ESSAI),
     (OPTION_SANS_RECETTE, Choix.SANS_RECETTE),
 )
 
@@ -302,6 +307,12 @@ def lettre_de(options: Sequence[str], choix: Choix) -> str | None:
         if choix_retenu(f"Option {lettre} : {option}") is choix:
             return lettre
     return None
+
+
+def essai_propose(options: Sequence[str]) -> str | None:
+    """Modèles à l'essai qu'une question propose pour la vérification finale (session 32)."""
+    entete = f"{OPTION_ESSAI} : "
+    return next((o.removeprefix(entete) for o in options if o.startswith(entete)), None)
 
 
 def commentaire_de(decision: str, options: Sequence[str]) -> str:

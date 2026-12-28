@@ -103,6 +103,11 @@ export const TYPES_API_PAR_CATEGORIE: Record<CategorieJournal, readonly string[]
     "humain.livraison.*",
     "tag.*",
     "retours.*",
+    "modele.nouveau",
+    "modele.obsolete",
+    "modele.retire",
+    "modele.plus_annonce",
+    "modele.prix",
   ],
 };
 

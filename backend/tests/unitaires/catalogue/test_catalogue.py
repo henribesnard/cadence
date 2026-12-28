@@ -24,6 +24,7 @@ from cadence.catalogue.sources import (
     URL_OPENROUTER,
     ListeInvalide,
     ModeleDecouvert,
+    Prix,
     lire,
     lire_mistral,
     lire_openrouter,
@@ -80,7 +81,9 @@ OPENROUTER = {
 def test_lire_mistral() -> None:
     modeles = {m.modele: m for m in lire_mistral(MISTRAL)}
     assert set(modeles) == {"modele-a", "modele-ancien"}  # ni plongement ni modèle archivé
-    assert modeles["modele-a"] == ModeleDecouvert("mistral", "modele-a", 131072, True)
+    assert modeles["modele-a"] == ModeleDecouvert(
+        "mistral", "modele-a", 131072, True, retrait_ferme=True
+    )
     assert modeles["modele-ancien"].deprecie
     assert not modeles["modele-ancien"].appel_outils
     # L'exemple de la documentation est un tableau nu : accepté aussi.
@@ -90,11 +93,17 @@ def test_lire_mistral() -> None:
 def test_lire_openrouter_ne_reprend_pas_les_prix_en_dollars() -> None:
     modeles = {m.modele: m for m in lire_openrouter(OPENROUTER)}
     assert modeles["editeur/modele-b"] == ModeleDecouvert(
-        "openrouter", "editeur/modele-b", 200000, True
+        "openrouter", "editeur/modele-b", 200000, True, prix=Prix(Decimal(3), Decimal(15))
     )
     assert modeles["editeur/modele-c"].contexte_max is None
     assert not modeles["editeur/modele-c"].appel_outils
+    # Le prix publié (session 32) se lit à l'écran ; il n'entre jamais au catalogue.
     assert not hasattr(modeles["editeur/modele-b"], "tarif")
+    plan = construire(
+        [AccesDeclare("routeur", "openrouter", "cle_api", ("editeur/modele-b",))],
+        {"openrouter": lire_openrouter(OPENROUTER)},
+    )
+    assert not hasattr(plan.entrees[0], "prix")
 
 
 @pytest.mark.parametrize(

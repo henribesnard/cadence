@@ -52,6 +52,7 @@ from cadence.pilotage.regles import (
     id_projet,
     id_protection,
     id_session,
+    id_veille,
 )
 from cadence.pilotage.types import (
     DecisionConsignee,
@@ -61,10 +62,12 @@ from cadence.pilotage.types import (
     EntreePlanification,
     EntreeProjet,
     EntreeProtection,
+    EntreeVeille,
     PlanApprouveResultat,
     RefProjet,
     ReponseEscalade,
 )
+from cadence.pilotage.veille_modeles import DUREE_MAX_VEILLE, VeilleModelesWorkflow
 
 SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 """Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
@@ -206,6 +209,14 @@ class Pilote(Protocol):
 
     async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
         """Où en est le dernier essai de cet accès."""
+        ...
+
+    async def demarrer_veille(self, organisation_id: uuid.UUID) -> bool:
+        """Démarre `VeilleModelesWorkflow` (session 32) ; `False` s'il tourne déjà."""
+        ...
+
+    async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:
+        """Où en est la dernière vérification demandée des modèles."""
         ...
 
     async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
@@ -353,12 +364,34 @@ class PiloteTemporal:
             return False
         return True
 
-    async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+    async def demarrer_veille(self, organisation_id: uuid.UUID) -> bool:
         try:
             with joindre_temporal():
-                description = await self.client.get_workflow_handle(
-                    id_essai_acces(acces_id)
-                ).describe(rpc_timeout=DELAI_SIGNAL)
+                await self.client.start_workflow(
+                    VeilleModelesWorkflow.run,
+                    EntreeVeille(organisation_id),
+                    id=id_veille(organisation_id),
+                    task_queue=self.file_de_taches,
+                    id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                    execution_timeout=DUREE_MAX_VEILLE,
+                    rpc_timeout=DELAI_SIGNAL,
+                )
+        except WorkflowAlreadyStartedError:
+            return False
+        return True
+
+    async def etat_veille(self, organisation_id: uuid.UUID) -> EtatEssai:
+        return await self._etat(id_veille(organisation_id))
+
+    async def etat_essai_acces(self, acces_id: uuid.UUID) -> EtatEssai:
+        return await self._etat(id_essai_acces(acces_id))
+
+    async def _etat(self, identifiant: str) -> EtatEssai:
+        try:
+            with joindre_temporal():
+                description = await self.client.get_workflow_handle(identifiant).describe(
+                    rpc_timeout=DELAI_SIGNAL
+                )
         except RPCError as erreur:
             if erreur.status is RPCStatusCode.NOT_FOUND:
                 return EtatEssai.AUCUN

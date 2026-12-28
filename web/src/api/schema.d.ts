@@ -283,6 +283,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/modeles/annonces/{annonce_id}/masquage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ne plus afficher une annonce de modèle */
+    post: operations["masquer_annonce_modeles_annonces__annonce_id__masquage_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/modeles/veille": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Changements chez les fournisseurs de modèles */
+    get: operations["lire_veille_modeles_veille_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/modeles/veille/verification": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Vérifier maintenant les modèles des fournisseurs (sans appel facturé) */
+    post: operations["verifier_maintenant_modeles_veille_verification_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/moi/notifications": {
     parameters: {
       query?: never;
@@ -399,7 +450,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Limites et seuil d'arrêt d'un accès */
+    /** Limites, seuil d'arrêt et modèles d'un accès */
     patch: operations["modifier_acces_projets__projet_id__acces__acces_id__patch"];
     trace?: never;
   };
@@ -449,7 +500,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Où en est le test d'un abonnement */
+    /**
+     * Où en est le test d'un abonnement
+     * @description Avec `modele` : ce que ce modèle a répondu, et non l'état de l'accès (session 32).
+     */
     get: operations["lire_essai_projets__projet_id__acces__acces_id__essai_get"];
     put?: never;
     /**
@@ -460,6 +514,23 @@ export interface paths {
      *     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces/{acces_id}/modeles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Modèles d'un accès : déclarés, et disponibles chez son fournisseur */
+    get: operations["lister_modeles_de_l_acces_projets__projet_id__acces__acces_id__modeles_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1321,6 +1392,25 @@ export interface components {
        */
       valeur: string;
     };
+    /** AccesDeSource */
+    AccesDeSource: {
+      /** Acces */
+      acces: string;
+      /**
+       * Acces Id
+       * Format: uuid
+       */
+      acces_id: string;
+      /** Modeles */
+      modeles: string[];
+      /** Projet */
+      projet: string;
+      /**
+       * Projet Id
+       * Format: uuid
+       */
+      projet_id: string;
+    };
     /** AccesEnregistre */
     AccesEnregistre: {
       /**
@@ -1408,6 +1498,7 @@ export interface components {
     /**
      * AccesModification
      * @description Seuls les champs envoyés changent ; `quotas` remplace toutes les limites de l'accès.
+     *     Les modèles s'ajoutent et se retirent sans ressaisir la clé (session 32).
      */
     AccesModification: {
       /**
@@ -1415,6 +1506,16 @@ export interface components {
        * @default 100
        */
       arret_pct: number | string;
+      /**
+       * Modeles Ajoutes
+       * @default []
+       */
+      modeles_ajoutes: string[];
+      /**
+       * Modeles Retires
+       * @default []
+       */
+      modeles_retires: string[];
       /** Plafond Mensuel Eur */
       plafond_mensuel_eur?: number | string | null;
       /**
@@ -1461,8 +1562,26 @@ export interface components {
     };
     /** AgentLu */
     AgentLu: {
+      /**
+       * A L Essai
+       * @description Ajouté par le porteur et pas encore éprouvé : sessions simples seulement.
+       * @default false
+       */
+      a_l_essai: boolean;
+      /**
+       * Acces
+       * @description Accès de projets non archivés qui le servent.
+       * @default []
+       */
+      acces: string[];
       /** Adaptateur */
       adaptateur: string;
+      /**
+       * En Attente
+       * @description Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.
+       * @default []
+       */
+      en_attente: string[];
       /** Exclu */
       exclu: boolean;
       /** Fournisseur */
@@ -1472,8 +1591,32 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /**
+       * Mesure
+       * @description Ses niveaux viennent d'une évaluation ou de passes réelles.
+       * @default false
+       */
+      mesure: boolean;
       /** Modele */
       modele: string;
+      /**
+       * Niveau Developpement
+       * @description Complexité maximale qu'il se voit confier (1 à 3).
+       * @default 1
+       */
+      niveau_developpement: number;
+      /**
+       * Niveau Recette
+       * @default 1
+       */
+      niveau_recette: number;
+      /** Retire Le */
+      retire_le?: string | null;
+      /**
+       * Retrait Le
+       * @description Retrait annoncé par le fournisseur.
+       */
+      retrait_le?: string | null;
       /** Taux Validation */
       taux_validation: string | null;
       /** Type Acces */
@@ -1483,6 +1626,51 @@ export interface components {
     AgentModification: {
       /** Exclu */
       exclu: boolean;
+    };
+    /** AnnonceModeleLue */
+    AnnonceModeleLue: {
+      /** Ajoutable */
+      ajoutable: boolean;
+      /**
+       * Constatee Le
+       * Format: date-time
+       */
+      constatee_le: string;
+      /** Fournisseur */
+      fournisseur: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Modele */
+      modele: string;
+      /**
+       * Nature
+       * @enum {string}
+       */
+      nature: "NOUVEAU" | "OBSOLETE" | "RETIRE" | "PLUS_ANNONCE" | "PRIX";
+      /** Nom */
+      nom: string | null;
+      /** @description `null` : inconnu, jamais 0. */
+      prix: components["schemas"]["PrixLu"] | null;
+      prix_avant: components["schemas"]["PrixLu"] | null;
+      /**
+       * Projets
+       * @description Projets qui utilisent ce modèle.
+       */
+      projets: string[];
+      /** Remplacant */
+      remplacant: string | null;
+      /** Retrait Le */
+      retrait_le: string | null;
+      /**
+       * Revenu
+       * @description De nouveau proposé après un retrait.
+       */
+      revenu: boolean;
+      /** Type Acces */
+      type_acces: string;
     };
     /**
      * ApprobationEnAttente
@@ -1840,7 +2028,14 @@ export interface components {
        * Choix
        * @enum {string}
        */
-      choix: "TAG" | "RETOURS" | "ACTUALISER" | "VALIDER" | "RELANCER_RECETTE" | "SANS_RECETTE";
+      choix:
+        | "TAG"
+        | "RETOURS"
+        | "ACTUALISER"
+        | "VALIDER"
+        | "RELANCER_RECETTE"
+        | "SANS_RECETTE"
+        | "ESSAI";
       /**
        * Tag
        * @description Nom du tag, avec le choix `TAG` ; sinon le nom proposé.
@@ -2034,6 +2229,14 @@ export interface components {
       /** Verifie Le */
       verifie_le?: string | null;
     };
+    /** EssaiDemande */
+    EssaiDemande: {
+      /**
+       * Modele
+       * @description Modèle précis à essayer, déclaré ou non ; `null` : un modèle de l'accès.
+       */
+      modele?: string | null;
+    };
     /** EssaiEntree */
     EssaiEntree: {
       /**
@@ -2041,6 +2244,21 @@ export interface components {
        * @enum {string}
        */
       resultat: "CONFORME" | "DEFAUT" | "NON_TESTE";
+    };
+    /** EssaiModeleLu */
+    EssaiModeleLu: {
+      /**
+       * Le
+       * Format: date-time
+       */
+      le: string;
+      /** Message */
+      message: string;
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "VALIDE" | "INVALIDE" | "NON_TESTABLE" | "INJOIGNABLE" | "QUOTA_EPUISE";
     };
     /**
      * EtalonSaisi
@@ -2469,6 +2687,11 @@ export interface components {
        * @description Question ouverte ; `null` si Cadence n'attend rien du porteur.
        */
       escalade_id: string | null;
+      /**
+       * Essai Propose
+       * @description Modèles pas encore éprouvés à qui confier la vérification finale, faute d'un autre ; `null` si la question ne le propose pas.
+       */
+      essai_propose: string | null;
       /** Essais */
       essais: {
         [key: string]: "CONFORME" | "DEFAUT" | "NON_TESTE";
@@ -2553,6 +2776,101 @@ export interface components {
        * @description Agent (modèle) imposé à la session ; `null` rend la sélection automatique.
        */
       agent_id: string | null;
+    };
+    /** ModeleProposeLu */
+    ModeleProposeLu: {
+      /**
+       * Annonce
+       * @description Présent dans la dernière liste lue.
+       */
+      annonce: boolean;
+      /** Contexte Max */
+      contexte_max: number | null;
+      /**
+       * Cout Evaluation Eur
+       * @description Coût estimé de son évaluation ; `null` : inconnu, ou pris sur le forfait.
+       */
+      cout_evaluation_eur: string | null;
+      /**
+       * Declare
+       * @description Déjà servi par cet accès.
+       */
+      declare: boolean;
+      /** @description Dernier essai volontaire de ce modèle. */
+      essai: components["schemas"]["EssaiModeleLu"] | null;
+      /**
+       * Exclu
+       * @description Écarté par le porteur.
+       */
+      exclu: boolean;
+      /**
+       * Exclu Sous
+       * @description Autre nom de ce modèle que le porteur a exclu : il ne s'ajoute pas non plus.
+       */
+      exclu_sous: string | null;
+      /** Modele */
+      modele: string;
+      /**
+       * Nom
+       * @description Nom affiché par le fournisseur, s'il en donne un.
+       */
+      nom: string | null;
+      /** Obsolete */
+      obsolete: boolean;
+      /** @description `null` : inconnu, jamais 0. */
+      prix: components["schemas"]["PrixLu"] | null;
+      /** Remplacant */
+      remplacant: string | null;
+      /**
+       * Retire
+       * @description Retiré par le fournisseur : Cadence ne le choisit plus.
+       */
+      retire: boolean;
+      /** Retrait Le */
+      retrait_le: string | null;
+      /**
+       * Servi
+       * @description Clé d'API déclarée : la passerelle dit le servir. `false` : en attente de la passerelle, donc jamais choisi. `null` : sans objet, ou passerelle injoignable.
+       */
+      servi: boolean | null;
+      /**
+       * Tarif Connu
+       * @description Clé d'API : la grille tarifaire de Cadence a son prix. `null` : abonnement.
+       */
+      tarif_connu: boolean | null;
+    };
+    /** ModelesDeLAcces */
+    ModelesDeLAcces: {
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat:
+        | "JAMAIS_LUE"
+        | "LUE"
+        | "INCOMPLETE"
+        | "SANS_CLE"
+        | "CLE_REFUSEE"
+        | "INJOIGNABLE"
+        | "ILLISIBLE"
+        | "COFFRE_ILLISIBLE"
+        | "NON_PRISE_EN_CHARGE";
+      /** Lue Le */
+      lue_le: string | null;
+      /** Message */
+      message: string | null;
+      /** Modeles */
+      modeles: components["schemas"]["ModeleProposeLu"][];
+      /**
+       * Passerelle
+       * @description Les clés d'API passent par la passerelle : un modèle ajouté y est servi après sa mise à jour.
+       */
+      passerelle: boolean;
+      /**
+       * Sessions Reference
+       * @description Sessions de référence d'une évaluation.
+       */
+      sessions_reference: number;
     };
     /** Moi */
     Moi: {
@@ -2927,6 +3245,16 @@ export interface components {
       preparation: string | null;
       /** Sessions */
       sessions: string[];
+    };
+    /**
+     * PrixLu
+     * @description Prix publié par le fournisseur, en dollars par million de jetons.
+     */
+    PrixLu: {
+      /** Entree */
+      entree: string;
+      /** Sortie */
+      sortie: string;
     };
     /** ProjetCreation */
     ProjetCreation: {
@@ -3707,6 +4035,35 @@ export interface components {
       /** Priorite */
       priorite: number;
     };
+    /** SourceModelesLue */
+    SourceModelesLue: {
+      /** Acces */
+      acces: components["schemas"]["AccesDeSource"][];
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat:
+        | "JAMAIS_LUE"
+        | "LUE"
+        | "INCOMPLETE"
+        | "SANS_CLE"
+        | "CLE_REFUSEE"
+        | "INJOIGNABLE"
+        | "ILLISIBLE"
+        | "COFFRE_ILLISIBLE"
+        | "NON_PRISE_EN_CHARGE";
+      /** Fournisseur */
+      fournisseur: string;
+      /** Lue Le */
+      lue_le: string | null;
+      /** Message */
+      message: string | null;
+      /** Type Acces */
+      type_acces: string;
+      /** Verifiee Le */
+      verifiee_le: string | null;
+    };
     /** SpecificationDeclaration */
     SpecificationDeclaration: {
       /**
@@ -3888,6 +4245,19 @@ export interface components {
       msg: string;
       /** Error Type */
       type: string;
+    };
+    /** VeilleLue */
+    VeilleLue: {
+      /** Annonces */
+      annonces: components["schemas"]["AnnonceModeleLue"][];
+      /**
+       * Etat
+       * @description Où en est la vérification demandée par le porteur.
+       * @enum {string}
+       */
+      etat: "AUCUN" | "EN_COURS" | "TERMINE" | "SANS_REPONSE" | "MOTEUR_INJOIGNABLE";
+      /** Sources */
+      sources: components["schemas"]["SourceModelesLue"][];
     };
     /** VerdictLu */
     VerdictLu: {
@@ -4349,6 +4719,75 @@ export interface operations {
       };
     };
   };
+  masquer_annonce_modeles_annonces__annonce_id__masquage_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        annonce_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_veille_modeles_veille_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VeilleLue"];
+        };
+      };
+    };
+  };
+  verifier_maintenant_modeles_veille_verification_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VeilleLue"];
+        };
+      };
+    };
+  };
   lire_notifications_moi_notifications_get: {
     parameters: {
       query?: never;
@@ -4721,7 +5160,9 @@ export interface operations {
   };
   lire_essai_projets__projet_id__acces__acces_id__essai_get: {
     parameters: {
-      query?: never;
+      query?: {
+        modele?: string | null;
+      };
       header?: never;
       path: {
         projet_id: string;
@@ -4761,7 +5202,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["EssaiDemande"] | null;
+      };
+    };
     responses: {
       /** @description Successful Response */
       202: {
@@ -4770,6 +5215,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EssaiAccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lister_modeles_de_l_acces_projets__projet_id__acces__acces_id__modeles_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelesDeLAcces"];
         };
       };
       /** @description Validation Error */

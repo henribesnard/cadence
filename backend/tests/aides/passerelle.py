@@ -8,7 +8,7 @@
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Container, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -21,7 +21,7 @@ from cadence.adaptateurs.interface import (
 )
 from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.domaine.budgets import GrilleTarifaire, cout_jetons
-from cadence.passerelle.client import ErreurPasserelle, EtatCle
+from cadence.passerelle.client import ErreurPasserelle, EtatCle, PasserelleIndisponible
 from cadence.passerelle.regles import Appel, cle_de_passe, empreinte
 
 SEL_ESSAI = "sel-des-cles-de-passe-pour-les-essais"
@@ -50,6 +50,13 @@ class _Cle:
         return sum((a.depense for a in self.appels), Decimal(0))
 
 
+class _Tous:
+    """Tout nom est servi."""
+
+    def __contains__(self, _: object) -> bool:
+        return True
+
+
 @dataclass
 class FaussePasserelle:
     """Passerelle en mémoire : clés, budgets, révocation et journal des appels."""
@@ -60,6 +67,9 @@ class FaussePasserelle:
     revocations: list[str] = field(default_factory=list)
     suppressions: list[str] = field(default_factory=list)
     refuser_creation: bool = False
+    servis: Container[str] = field(default_factory=_Tous)
+    """Modèles que sa configuration sert ; tous par défaut."""
+    injoignable: bool = False
     journal_en_retard: int = 0
     """Nombre de lectures du journal qui omettent encore le dernier appel (écriture par lots)."""
 
@@ -116,6 +126,11 @@ class FaussePasserelle:
             self.journal_en_retard -= 1
             return cle.appels[:-1]
         return list(cle.appels)
+
+    async def modeles_servis(self) -> Container[str]:
+        if self.injoignable:
+            raise PasserelleIndisponible("passerelle LLM injoignable (essai)")
+        return self.servis
 
     def appeler(self, valeur: str, jetons_entree: int, jetons_sortie: int) -> None:
         """Un appel de modèle fait par l'agent avec la clé `valeur`."""

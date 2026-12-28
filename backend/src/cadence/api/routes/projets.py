@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.attente import attente_du_projet, attentes_des_sessions
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.journal import masquer_modele
+from cadence.api.modeles import changer_modeles
 from cadence.api.notifications import notifications_du_projet
 from cadence.api.passes import passes_lues
 from cadence.api.pilote import (
@@ -1026,7 +1027,7 @@ async def lister_acces(
 
 
 @routeur.patch(
-    "/projets/{projet_id}/acces/{acces_id}", summary="Limites et seuil d'arrêt d'un accès"
+    "/projets/{projet_id}/acces/{acces_id}", summary="Limites, seuil d'arrêt et modèles d'un accès"
 )
 async def modifier_acces(
     projet_id: uuid.UUID,
@@ -1038,11 +1039,14 @@ async def modifier_acces(
 ) -> AccesEnregistre:
     projet = await projet_ou_404(bd, ctx, projet_id)
     acces = await bd.scalar(
-        select(Acces).where(
+        select(Acces)
+        .where(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet_id,
             Acces.id == acces_id,
         )
+        # Deux ajouts de modèles simultanés ne s'effacent pas l'un l'autre.
+        .with_for_update()
     )
     if acces is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Accès introuvable.")
@@ -1060,6 +1064,8 @@ async def modifier_acces(
         acces.arret_pct = corps.arret_pct
     if "quotas" in corps.model_fields_set:
         acces.quotas = quotas_en_base(corps.quotas)
+    if corps.modeles_ajoutes or corps.modeles_retires:
+        await changer_modeles(bd, ctx, acces, corps.modeles_ajoutes, corps.modeles_retires)
     controler_acces(plafonds, acces)
     await bd.flush()
     await bd.refresh(acces)

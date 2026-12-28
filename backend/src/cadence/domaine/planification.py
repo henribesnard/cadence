@@ -218,7 +218,8 @@ def option_choisie(texte_decision: str) -> int | None:
 
 
 def abandon_demande(texte_decision: str) -> bool:
-    """La décision retient la seconde option (abandon) d'une escalade de planification."""
+    """La décision retient la seconde option (abandon) d'une escalade de planification. Une
+    option de plus s'ajoute donc après elle (`OPTIONS_PASSE_EN_ECHEC`)."""
     return option_choisie(texte_decision) == 1
 
 

@@ -54,5 +54,6 @@ Identifiants techniques en anglais (`repository`, `client`, `handler`). Les **te
 - Tout workflow qui peut durer borne son historique par `continue_as_new`, quand Temporal le suggère, ou justifie par une mesure qu'il n'en a pas besoin (même ADR).
 - Le modèle du dialogue ne voit jamais à la fois un texte d'agent ou de dépôt et un outil. Il propose ; le code vérifie ; le porteur confirme ; les commandes existantes appliquent ([ADR 0027](adr/0027-dialogue-avec-cadence.md)).
 - Les tables de l'assistant ne se lisent que par `espace_assistant`, isolées par organisation par PostgreSQL (même ADR).
+- La liste des modèles d'un fournisseur informe, elle ne décide pas : une lecture vide, tronquée ou en erreur ne change rien, et aucun modèle n'entre dans un accès sans l'accord du porteur ([ADR 0028](adr/0028-veille-des-modeles.md)).
 - Chaque action automatique produit un `evenement` (déclencheur, acteur, données, coût).
 - Configuration par variables d'environnement validées au démarrage (`pydantic-settings`) ; liste complète dans `.env.example`.

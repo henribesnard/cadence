@@ -1,0 +1,12 @@
+Bonjour,
+
+{% if lignes | length > 1 %}Des modèles que vous utilisez vont disparaître, ou ont disparu.{% else %}Un modèle que vous utilisez va disparaître, ou a disparu.{% endif %}
+
+{% for changement, projets in lignes %}  - {{ changement }}
+    utilisé par : {{ projets }}
+{% endfor %}
+Un modèle retiré par son fournisseur n'est plus choisi par Cadence. Rien n'est remplacé sans vous : vérifiez qu'il vous reste un modèle de même niveau, ou ajoutez-en un.
+
+Vos modèles : {{ lien }}
+
+{% include "_pied.txt.j2" %}

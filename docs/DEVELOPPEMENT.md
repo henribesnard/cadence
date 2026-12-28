@@ -90,14 +90,16 @@ Puis `make migrer`, reconstruire les images de passe si leur Dockerfile a chang�
 1. **Avant.** Répondre aux alertes Sécurité ouvertes et noter l'état lu avec les commandes ci-dessus. Vérifier que l'App Orchestrateur a la permission « Administration : Read and write » sur le dépôt (`docs/GITHUB-APPS.md` § 4).
 2. **Arrêter.** Mettre le projet en pause (interrupteur « Lancements actifs »), attendre la fin de la passe en cours, puis arrêter l'interface, l'API et le worker (Ctrl+C). **Laisser PostgreSQL et Temporal démarrés.** Jamais deux workers de versions différentes à la fois.
 3. **Sauvegarder** PostgreSQL et Temporal ensemble, API et worker arrêtés : `make sauvegarder`. Le dossier créé (`~/cadence-sauvegardes/<date>`, lisible par vous seul) contient `postgres.dump`, `temporal.tar` et, si la passerelle a servi, `litellm.dump`. Si la commande n'existe pas encore dans votre version, faire l'étape 4 jusqu'à `git pull`, sauvegarder, puis continuer. Ne pas la mettre dans le dépôt.
-4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (le compte utilisé doit pouvoir créer un rôle PostgreSQL depuis la révision 0015, ce qui est le cas de celui du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
-5. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
-6. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
+4. **Mettre à jour.** `git checkout main && git pull origin main`, `uv sync --frozen`, puis **`make migrer`** (révisions 0016 à 0018 : deux tables et des colonnes ajoutées, aucune donnée modifiée ; depuis une version antérieure à la session 33, la révision 0015 crée aussi un rôle PostgreSQL, ce que peut faire le compte du compose). Dans `web/`, `pnpm install --frozen-lockfile`. Aucune variable nouvelle, mais le **worker** lit désormais `CADENCE_COFFRE_CLE`, la même valeur que l'API (« Veille des modèles » ci-dessous), et l'API lit désormais elle aussi celles de la passerelle (« Dialogue avec Cadence » ci-dessous). Reconstruire `cadence-passe-claude-code` et `cadence-passe-vibe` (`infra/README.md`) seulement si leur Dockerfile a changé depuis votre version : c'est le cas si elle est antérieure à la session 30.
+5. **Vérifier la clé du coffre avant de relancer.** Le worker doit recevoir `CADENCE_COFFRE_CLE` avec **la même valeur que l'API** ; le même fichier d'environnement pour les deux suffit, sans jamais afficher la valeur. Sinon, « Agents et modèles » affiche « Clé illisible par Cadence » et nomme la variable. Rien d'autre ne s'arrête, et ressaisir la clé du fournisseur n'y changerait rien : corriger la variable, puis relancer le worker.
+6. **Relancer** avec le même fichier d'environnement : `make poste` (ci-dessous) lance l'API, le worker et l'interface ensemble. L'API a besoin de `CADENCE_SMTP_HOST` et `CADENCE_EMAIL_TO` pour dire vrai sur les notifications.
+7. **Contrôler.** Relire l'état, vérifier Réglages → « Protection de main », puis reprendre le projet. Ne rien terminer ni relancer à la main dans Temporal.
 
 Ce qui change au premier démarrage :
 
 - Cadence protège `main` : **plus de poussée directe**, passer par une PR. Un projet dont le pilotage est terminé n'est pas rattrapé seul : cliquer sur « Vérifier de nouveau ».
 - Une question de plan ouverte avant la mise à jour garde ses deux options. Répondre « Je modifie la PR moi-même » la rouvre avec l'option de renvoi.
+- La première vérification des modèles a lieu dans la nuit, ou au clic sur « Vérifier maintenant ». Elle sert de point de départ : elle n'annonce que ce qui touche vos modèles utilisés.
 - Un jalon humain déjà attendu est annoncé et se lève dans « Ce qui vous attend » ou sur le Plan.
 - Une escalade Budget déjà ouverte propose tout de suite la nouvelle limite : inutile de passer par Réglages.
 - Un historique long est rattrapé seul, une fois les passes finies. Dans l'interface de Temporal, un même `projet-…` montre alors plusieurs exécutions « Continued as New » et une « Running » : c'est normal. « Terminated » ne l'est pas : le signaler, ne rien recréer.
@@ -333,6 +335,8 @@ uv run pytest tests/integration/pilotage/test_passerelle.py       # clés et co�
 uv run pytest tests/integration/pilotage/test_passerelle_litellm.py  # LiteLLM réel + faux fournisseur (Docker)
 ```
 
+- `configurer` laisse de côté un modèle sans tarif, le nomme avec son accès et configure tous les autres. S'il ne reste aucun modèle, il n'écrit rien et sort en erreur.
+- Avant de choisir un modèle par clé d'API, l'API et le worker demandent à la passerelle ce qu'elle sert (`GET /v1/models`). Un modèle absent de sa réponse n'est pas choisi. Si elle ne répond pas, sa dernière réponse vaut encore ; sans réponse depuis le démarrage, rien n'est écarté, et la passe vérifie de nouveau avant tout appel.
 - `CADENCE_PASSERELLE_CONFIG` se lit relativement à `infra/` (dossier du compose).
 - Les tests contre LiteLLM lancent leurs propres conteneurs (PostgreSQL jetable, faux fournisseur, LiteLLM) sur un réseau Docker dédié ; l'image (plus de 3 Go) est téléchargée au premier lancement.
 - Le worker n'ouvre de clé que si `CADENCE_PASSERELLE_URL`, `_CLE_MAITRE` et `_SEL_CLES` sont toutes renseignées. Il refuse de démarrer si seul le sel manque.
@@ -377,6 +381,32 @@ uv run pytest tests/integration/pilotage/test_selection.py --no-cov
 
 - `construire` lit la clé d'un accès dans la variable de la passerelle (`CADENCE_PASSERELLE_CLE_<ACCÈS>`) : à lancer là où ces variables existent ; la clé n'est jamais affichée.
 - Les tests d'intégration du pilotage exigent `gitleaks` et `osv-scanner` sur le `PATH` (contrôles après passe) : sans eux, le contrôle « secrets » échoue et les passes simulées sont comptées en échec.
+
+## Veille des modèles (session 32)
+
+Chaque jour à 04:20 UTC, le worker lit la liste des modèles de chaque accès déclaré (`VeilleModelesWorkflow`, planification `cadence-veille-modeles`). « Agents et modèles » → « Vérifier maintenant » fait la même chose tout de suite. Aucun appel n'est facturé. Choix : [`adr/0028-veille-des-modeles.md`](adr/0028-veille-des-modeles.md).
+
+- **Clés d'API** : le worker les lit dans le coffre avec `CADENCE_COFFRE_CLE`, sinon dans `CADENCE_PASSERELLE_CLE_<ACCÈS>`. OpenRouter publie sa liste sans clé.
+- **Abonnements** : la CLI officielle est lancée dans son image de passe, sans message au modèle. Docker et le jeton du worker sont donc nécessaires, comme pour une passe.
+- **Clé enregistrée mais illisible** : le worker n'a pas la même `CADENCE_COFFRE_CLE` que l'API. L'écran le dit et nomme la variable.
+- **Modèle à l'essai** : tout juste ajouté, il ne reçoit que des sessions simples. La planification et la vérification finale restent aux autres modèles ; s'il est seul, Cadence demande au porteur. L'essai prend fin à la première session validée ou à la première évaluation. Les modèles déjà en service gardent tous leurs rôles.
+
+**Après l'ajout d'un modèle à une clé d'API**, dans cet ordre :
+
+1. ajouter son prix à la grille de `CADENCE_GRILLE_TARIFAIRE`, **d'abord** : sans lui, l'étape suivante laisse le modèle de côté et Cadence ne le choisit pas ;
+2. lancer `cadence-passerelle configurer` et lire les modèles éventuellement laissés de côté ;
+3. redémarrer la passerelle (« Passerelle LLM » ci-dessus), de préférence entre deux passes ;
+4. relancer l'API et le worker si la grille a changé : ils la lisent au démarrage.
+
+D'ici là, le modèle est affiché « En attente de la passerelle » et les autres continuent de travailler : l'ajout est possible pendant qu'un projet tourne.
+
+```bash
+cd backend
+uv run pytest --no-cov tests/unitaires/catalogue tests/unitaires/adaptateurs/test_annonces.py
+uv run pytest --no-cov tests/integration/pilotage/test_veille_modeles.py tests/integration/api/test_veille.py
+uv run pytest --no-cov tests/integration/cli_abonnement -k vraie_cli   # vraies CLI, faux fournisseurs (Docker)
+PYTHONPATH=tests:src uv run python -m aides.historiques_veille <ancien>/backend <dossier>   # mise à jour d'un poste
+```
 
 ## Observabilité (session 25)
 

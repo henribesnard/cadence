@@ -29,6 +29,12 @@ const agentLu = (adaptateur: string, type_acces: string): Schemas["AgentLu"] => 
   type_acces,
   exclu: false,
   taux_validation: null,
+  niveau_developpement: 1,
+  niveau_recette: 1,
+  mesure: false,
+  acces: [],
+  en_attente: [],
+  a_l_essai: false,
 });
 
 const choix: Schemas["ChoixModeleLu"] = {
