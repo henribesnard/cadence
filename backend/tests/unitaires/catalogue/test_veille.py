@@ -18,6 +18,7 @@ from cadence.catalogue.sources import (
 from cadence.catalogue.veille import (
     DELAI_CHUTE,
     DELAI_CONFIRMATION,
+    NATURES_MENACE,
     Comparaison,
     Nature,
     comparer,
@@ -366,3 +367,17 @@ def test_natures_connues_de_la_base() -> None:
     from cadence.persistance.modeles import NATURES_ANNONCE
 
     assert {n.value for n in Nature} == set(NATURES_ANNONCE)
+
+
+def test_modele_renomme_puis_retire_n_est_annonce_qu_une_fois() -> None:
+    """V4 : `grand`, devenu un autre nom de `grand-2512`, reste ce modèle quand il disparaît."""
+    suite: dict[str, Any] = {"declares": ["grand", "grand-2512"], "au_catalogue": ["grand"]}
+    c = suivre(None, [m("grand"), m("y")], T0, **suite)
+    c = suivre(c, [m("grand-2512", alias=("grand",)), m("y")], T0 + JOUR, **suite)
+    menaces = []
+    for jour in range(2, 6):
+        c = suivre(c, [m("y")], T0 + jour * JOUR, **suite)
+        menaces += [x.modele for x in c.changements if x.nature in NATURES_MENACE]
+    assert menaces == ["grand-2512"]
+    renomme = trouver(c.etat, "grand")
+    assert renomme is not None and renomme.retire_le is not None

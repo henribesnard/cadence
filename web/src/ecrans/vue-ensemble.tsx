@@ -20,7 +20,7 @@ import {
 import { BarreAvancement, JaugeBudget } from "@/composants/metier/jauges";
 import { BandeauProtection } from "@/composants/metier/protection";
 import { TexteAgent } from "@/composants/metier/texte-agent";
-import { DateRelative, Montant } from "@/composants/metier/valeurs";
+import { ConsommationPasse, DateRelative, Montant } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import {
   useAgents,
@@ -33,11 +33,12 @@ import {
   type LeveeDeJalon,
   useNotificationsProjet,
   usePasses,
+  usePlanCourant,
   useProjet,
   useSessions,
 } from "@/donnees/requetes";
-import type { Escalade } from "@/donnees/types";
-import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE } from "@/lib/format";
+import type { Escalade, Passe, PlanCourant } from "@/donnees/types";
+import { dureeEntre, formaterPourcent, LIBELLES_TYPE_PASSE, pluriel } from "@/lib/format";
 import { eurosUtiles } from "@/lib/acces";
 import { aSaCarte, pourquoiAucunePasse, sessionsRetenues } from "@/lib/attente";
 import { jalonsALever, type JalonALever } from "@/lib/jalons";
@@ -108,11 +109,68 @@ function EscaladesEnAttente({
   );
 }
 
+/** Aucune session encore : le plan manque, se prépare, attend le porteur, ou démarre (RP-7). */
+function SansSession({ plan }: { plan: PlanCourant | null }) {
+  const textes =
+    plan?.etat === "EN_PREPARATION"
+      ? {
+          titre: "Plan en préparation",
+          description:
+            "L'agent planificateur découpe la spécification en sessions. Vous relirez son plan avant tout démarrage.",
+          action: "Suivre la planification",
+        }
+      : plan?.etat === "PROPOSE"
+        ? {
+            titre: "Un plan attend votre approbation",
+            description: `${pluriel(plan.sessions.length, "session proposée", "sessions proposées")}. Aucun développement ne commence avant votre accord.`,
+            action: "Relire et approuver le plan",
+          }
+        : plan?.etat === "APPROUVE"
+          ? {
+              titre: "Plan approuvé",
+              description: "Ses sessions apparaîtront ici dès que Cadence les aura enregistrées.",
+              action: "Voir le plan approuvé",
+            }
+          : {
+              titre: "Pas encore de plan",
+              description:
+                "Déclarez la spécification et lancez la planification : l'agent planificateur vous proposera un plan à approuver.",
+              action: "Spécification et planification",
+            };
+  return (
+    <EtatVide
+      icone={Network}
+      titre={textes.titre}
+      description={textes.description}
+      action={
+        <Button asChild size="sm">
+          <Link to="/plan/approbation">{textes.action}</Link>
+        </Button>
+      }
+    />
+  );
+}
+
+/** Ce que fait une passe sans session, et l'écran qui la raconte (RP-52). */
+function LienHorsSession({ passe }: { passe: Passe }) {
+  const classe = "block text-sm font-semibold break-words hover:underline";
+  return passe.type === "RECETTE_FINALE" ? (
+    <Link to="/livraison" className={classe}>
+      Vérification finale du produit
+    </Link>
+  ) : (
+    <Link to="/plan/approbation" className={classe}>
+      Préparation du plan
+    </Link>
+  );
+}
+
 export function EcranVueEnsemble() {
   const projet = useProjet();
   const sessions = useSessions();
   const escalades = useEscalades("OUVERTE");
   const passes = usePasses();
+  const plan = usePlanCourant();
   const agents = useAgents();
   const evenements = useEvenements();
   const indicateurs = useIndicateurs();
@@ -136,14 +194,18 @@ export function EcranVueEnsemble() {
   const p = projet.data;
   const listeSessions = sessions.data;
   const acces = consommation.data ?? [];
-  const euros = consommation.data === undefined || eurosUtiles(p, acces);
+  const euros = consommation.data !== undefined && eurosUtiles(p, acces);
+  const forfaitSeul = consommation.data !== undefined && !euros;
   const avancement = calculerAvancement(listeSessions);
   const critique = cheminCritique(listeSessions);
   // La question de livraison a sa carte, avec le parcours complet : pas deux fois la même.
   const enAttente = [...(escalades.data ?? [])]
     .filter((e) => !p.plan_execute || e.categorie !== "LIVRAISON")
     .sort(parUrgence);
-  const enCours = (passes.data ?? []).filter((x) => x.etat === "EN_COURS");
+  const enCours = [
+    ...(p.passes_en_cours ?? []),
+    ...(passes.data ?? []).filter((x) => x.etat === "EN_COURS"),
+  ];
   const attendus = jalonsALever(jalons.data ?? [], listeSessions).filter((j) => j.attendu);
   const plusUrgente = enAttente[0];
   const attenteAffichee = Boolean(p.attente && !aSaCarte(p.attente));
@@ -155,8 +217,8 @@ export function EcranVueEnsemble() {
         titre={p.nom}
         description={
           <>
-            Dépôt <span className="font-mono text-xs">{p.depot}</span> · {listeSessions.length}{" "}
-            sessions
+            Dépôt <span className="font-mono text-xs">{p.depot}</span> ·{" "}
+            {pluriel(listeSessions.length, "session")}
             {avancement.parEtat.ABANDONNEE > 0
               ? ` dont ${avancement.parEtat.ABANDONNEE} abandonnée${avancement.parEtat.ABANDONNEE > 1 ? "s" : ""}`
               : ""}{" "}
@@ -214,16 +276,15 @@ export function EcranVueEnsemble() {
             }
           >
             {listeSessions.length === 0 ? (
-              <EtatVide
-                icone={Network}
-                titre="Pas encore de plan"
-                description="Déclarez la spécification et lancez la planification : l'agent planificateur proposera les sessions dans une PR [PLAN] à valider."
-                action={
-                  <Button asChild size="sm">
-                    <Link to="/plan/approbation">Spécification et planification</Link>
-                  </Button>
-                }
-              />
+              plan.isError ? (
+                <p role="alert" className="text-sm text-etat-critique-texte">
+                  Le plan n'a pas pu être chargé : rechargez la page pour le voir.
+                </p>
+              ) : plan.data === undefined ? (
+                <SqueletteCartes nombre={1} className="grid-cols-1" />
+              ) : (
+                <SansSession plan={plan.data} />
+              )
             ) : (
               <div className="space-y-5">
                 <p className="flex items-baseline gap-2">
@@ -231,7 +292,8 @@ export function EcranVueEnsemble() {
                     {avancement.fusionnees}
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    sessions fusionnées sur {avancement.utiles}
+                    {avancement.fusionnees > 1 ? "sessions fusionnées" : "session fusionnée"} sur{" "}
+                    {avancement.utiles}
                     {avancement.parEtat.ABANDONNEE > 0 ? " (hors abandonnées)" : ""}
                   </span>
                 </p>
@@ -240,7 +302,8 @@ export function EcranVueEnsemble() {
                   <div className="rounded-lg bg-muted/60 p-3">
                     <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <Route aria-hidden="true" className="size-3.5 text-primary" />
-                      Chemin critique · {critique.length} sessions restantes
+                      Chemin critique ·{" "}
+                      {pluriel(critique.length, "session restante", "sessions restantes")}
                     </p>
                     <ol className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                       {critique.slice(0, 12).map((n, i) => (
@@ -297,15 +360,21 @@ export function EcranVueEnsemble() {
                       className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-4"
                     >
                       <div className="min-w-0 flex-1">
-                        <Link
-                          to="/sessions/$numero"
-                          params={{ numero: x.session_numero }}
-                          className="block truncate text-sm font-semibold hover:underline"
-                        >
-                          <span className="chiffres text-muted-foreground">{x.session_numero}</span>{" "}
-                          {session?.nom}
-                        </Link>
-                        <p className="truncate text-xs text-muted-foreground">
+                        {x.session_numero === "" ? (
+                          <LienHorsSession passe={x} />
+                        ) : (
+                          <Link
+                            to="/sessions/$numero"
+                            params={{ numero: x.session_numero }}
+                            className="block text-sm font-semibold break-words hover:underline"
+                          >
+                            <span className="chiffres text-muted-foreground">
+                              {x.session_numero}
+                            </span>{" "}
+                            {session?.nom}
+                          </Link>
+                        )}
+                        <p className="text-xs break-words text-muted-foreground">
                           {LIBELLES_TYPE_PASSE[x.type]}
                           {agent ? ` · ${agent.libelle}` : ""}
                           {(x.modele ?? agent?.modele) ? (
@@ -321,7 +390,11 @@ export function EcranVueEnsemble() {
                         <span className="chiffres w-16 text-right" title="Durée depuis le début">
                           <DureeEnDirect debut={x.debut} />
                         </span>
-                        {x.cout_eur === null ? (
+                        {x.abonnement ? (
+                          <span className="chiffres min-w-16 text-right text-xs text-muted-foreground">
+                            <ConsommationPasse passe={x} />
+                          </span>
+                        ) : x.cout_eur === null ? (
                           <span
                             className="w-16 text-right text-xs text-muted-foreground"
                             title="Le coût est mesuré à la clôture de la passe"
@@ -398,7 +471,7 @@ export function EcranVueEnsemble() {
               </ul>
             ) : null}
             <div className={cn("space-y-5", acces.length > 0 && "mt-4 border-t pt-4")}>
-              {!euros ? (
+              {forfaitSeul ? (
                 <p className="text-xs text-muted-foreground">
                   Aucune dépense en euros : le projet n'utilise que des abonnements.
                 </p>

@@ -80,7 +80,7 @@ worker:
 api:
 	uv run cadence-api
 
-## interface : sert l'interface sur http://127.0.0.1:5173
+## interface : sert l'interface sur http://localhost:5173
 interface:
 	cd ../web && pnpm dev
 
@@ -90,6 +90,7 @@ interface:
 poste:
 	@uv run python -m cadence.poste
 	@$(COMPOSE) up --detach --wait || { echo "L'infrastructure ne démarre pas. Port réservé par Windows : docs/DEVELOPPEMENT.md, « Relancer un poste »." >&2; exit 1; }
+	@../infra/sauvegarde.sh controler
 	@$(if $(strip $(CADENCE_PASSERELLE_CLE_MAITRE)),$(MAKE) --no-print-directory passerelle-up,echo "Passerelle non lancée : CADENCE_PASSERELLE_CLE_MAITRE absente.")
 	@uv run alembic current --check-heads >/dev/null || { echo "La base n'est pas à jour : make sauvegarder, puis make migrer, puis make poste." >&2; exit 1; }
 	@$(MAKE) --no-print-directory -j3 api worker interface

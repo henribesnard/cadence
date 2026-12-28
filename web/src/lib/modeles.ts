@@ -19,11 +19,14 @@ import { formaterDollars, formaterEuros, formaterJourComplet } from "./format";
 const FOURNISSEURS: Record<string, string> = {
   mistral: "Mistral",
   openrouter: "OpenRouter",
+  openai: "OpenAI",
+  deepseek: "DeepSeek",
+  moonshot: "Kimi (Moonshot AI)",
   anthropic: "Anthropic",
 };
 
 export function nomFournisseur(fournisseur: string): string {
-  return FOURNISSEURS[fournisseur] ?? fournisseur;
+  return FOURNISSEURS[fournisseur] ?? fournisseur.replace(/^service-/, "");
 }
 
 export function nomSource(fournisseur: string, type: TypeAcces): string {

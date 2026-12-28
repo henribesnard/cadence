@@ -106,3 +106,78 @@ export function placerGraphe(sessions: Session[], jalons: string[]): Map<string,
   }
   return positions;
 }
+
+/** En dessous, les noms des sessions ne se lisent plus. */
+export const ZOOM_LISIBLE = 0.72;
+const MARGE_CADRAGE = 24;
+
+interface NoeudACadrer {
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+  /** Il reste du travail : ni fusionnée ni abandonnée. */
+  aSuivre?: boolean;
+}
+
+/** Nœuds regroupés par colonne : aucun n'est à cheval sur deux. */
+function enColonnes(noeuds: NoeudACadrer[]): NoeudACadrer[][] {
+  const colonnes: NoeudACadrer[][] = [];
+  let bord = -Infinity;
+  for (const n of [...noeuds].sort((a, b) => a.x - b.x)) {
+    if (n.x >= bord) colonnes.push([]);
+    colonnes.at(-1)?.push(n);
+    bord = Math.max(bord, n.x + n.largeur);
+  }
+  return colonnes;
+}
+
+/**
+ * Cadrage à l'ouverture (RP-39) : le plan entier s'il reste lisible ; sinon des colonnes
+ * entières, sans session coupée au bord, à partir de la première où il reste du travail. Le
+ * reste se découvre en déplaçant le graphe.
+ */
+export function cadrageInitial(
+  noeuds: NoeudACadrer[],
+  cadre: { largeur: number; hauteur: number },
+): { x: number; y: number; zoom: number } {
+  if (noeuds.length === 0) return { x: 0, y: 0, zoom: 1 };
+  const etendue = (visibles: NoeudACadrer[]) => {
+    const gauche = Math.min(...visibles.map((n) => n.x));
+    const haut = Math.min(...visibles.map((n) => n.y));
+    return {
+      gauche,
+      haut,
+      largeur: Math.max(...visibles.map((n) => n.x + n.largeur)) - gauche,
+      hauteur: Math.max(...visibles.map((n) => n.y + n.hauteur)) - haut,
+    };
+  };
+  const zoomPour = (taille: number, place: number) =>
+    (place - 2 * MARGE_CADRAGE) / Math.max(taille, 1);
+  const colonnes = enColonnes(noeuds);
+  const tiennent = (debut: number, fin: number) =>
+    zoomPour(etendue(colonnes.slice(debut, fin).flat()).largeur, cadre.largeur) >= ZOOM_LISIBLE;
+
+  let debut = Math.max(
+    0,
+    colonnes.findIndex((c) => c.some((n) => n.aSuivre)),
+  );
+  let fin = debut + 1;
+  while (fin < colonnes.length && tiennent(debut, fin + 1)) fin += 1;
+  while (debut > 0 && tiennent(debut - 1, fin)) debut -= 1;
+
+  const vue = etendue(colonnes.slice(debut, fin).flat());
+  const tout = debut === 0 && fin === colonnes.length;
+  const enLargeur = zoomPour(vue.largeur, cadre.largeur);
+  // Plan coupé : la largeur seule décide, pour que la colonne voisine reste hors du cadre.
+  const zoom = tout
+    ? Math.max(ZOOM_LISIBLE, Math.min(1, enLargeur, zoomPour(vue.hauteur, cadre.hauteur)))
+    : Math.min(1.25, Math.max(ZOOM_LISIBLE, enLargeur));
+  const libreX = cadre.largeur - vue.largeur * zoom;
+  const libreY = cadre.hauteur - vue.hauteur * zoom;
+  return {
+    x: (tout && libreX > 0 ? libreX / 2 : MARGE_CADRAGE) - vue.gauche * zoom,
+    y: (libreY > 2 * MARGE_CADRAGE ? libreY / 2 : MARGE_CADRAGE) - vue.haut * zoom,
+    zoom,
+  };
+}

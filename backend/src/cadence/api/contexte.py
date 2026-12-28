@@ -28,6 +28,7 @@ from cadence.api.pilote import Pilote
 from cadence.config import Configuration
 from cadence.passerelle.client import Passerelle
 from cadence.passerelle.inference import Inference
+from cadence.passerelle.servis import DerniersServis
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import Audit, Utilisateur
 
@@ -54,6 +55,8 @@ class Contexte:
     passerelle: Passerelle | None = None
     """Passerelle LLM (clés virtuelles) de l'assistant ; absente : pas de texte libre."""
     inference: Inference | None = None
+    servis: DerniersServis = field(default_factory=DerniersServis)
+    """Dernière liste des modèles servis : les écrans n'attendent pas une passerelle gelée."""
     flux_ouverts: dict[uuid.UUID, int] = field(default_factory=dict)
     """Flux SSE ouverts par compte dans ce processus (plafond, `routes.journal`)."""
 

@@ -16,7 +16,8 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 from temporalio.client import Client
 from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.contrib.pydantic import pydantic_data_converter
@@ -453,27 +454,74 @@ DELAI_RELAIS = timedelta(seconds=10)
 """Un worker qu'on vient d'arrêter peut finir ses passes courtes : le suivant l'attend un peu."""
 
 
+PERIODE_DE_GARDE = timedelta(seconds=1)
+"""PostgreSQL redémarré : le verrou est repris bien avant qu'un second worker ait pu démarrer."""
+
+
 @contextlib.asynccontextmanager
 async def worker_unique(
-    moteur: AsyncEngine, file_de_taches: str, delai: timedelta = DELAI_RELAIS
+    moteur: AsyncEngine,
+    file_de_taches: str,
+    arret: asyncio.Event,
+    delai: timedelta = DELAI_RELAIS,
 ) -> AsyncIterator[None]:
     """Verrou de session PostgreSQL tenu tant que le worker tourne, rendu même s'il est tué. Deux
-    workers de versions différentes se partageraient les mêmes projets (recette du lot 3, D5)."""
+    workers de versions différentes se partageraient les mêmes projets (recette du lot 3, D5).
+
+    Le verrou tombe avec sa connexion : il est repris dès que PostgreSQL répond de nouveau. Si un
+    autre worker l'a pris entre-temps, celui-ci lève `arret` et s'arrête (lot 4, A2)."""
     cle = int.from_bytes(hashlib.sha256(file_de_taches.encode()).digest()[:8], signed=True)
+    connexion = await _prendre_la_place(moteur, cle, delai)
+    if connexion is None:
+        raise WorkerDejaLance(
+            "Un worker de Cadence tourne déjà, sans doute dans un autre terminal : "
+            "arrêtez-le (Ctrl+C), puis relancez celui-ci. Rien n'a été démarré."
+        )
+
+    async def garder() -> None:
+        nonlocal connexion
+        while connexion is not None:
+            await asyncio.sleep(PERIODE_DE_GARDE.total_seconds())
+            try:
+                await connexion.scalar(select(1))
+            except (SQLAlchemyError, OSError):
+                await connexion.invalidate()
+                with contextlib.suppress(SQLAlchemyError, OSError):  # pas encore revenu
+                    connexion = await _prendre_la_place(moteur, cle, delai)
+        arret.set()
+
+    garde = asyncio.create_task(garder())
+    try:
+        yield
+    finally:
+        garde.cancel()
+        await asyncio.wait({garde})
+        if connexion is not None:
+            await connexion.invalidate()  # ferme la connexion, donc rend le verrou
+    if connexion is None:
+        raise WorkerDejaLance(
+            "Un autre worker de Cadence a pris la place de celui-ci pendant une coupure de "
+            "PostgreSQL : celui-ci s'est arrêté, l'autre continue."
+        )
+
+
+async def _prendre_la_place(
+    moteur: AsyncEngine, cle: int, delai: timedelta
+) -> AsyncConnection | None:
+    """Connexion qui tient le verrou, ou `None` si un autre l'a encore au bout de `delai`."""
     connexion = await moteur.connect()
     try:
         await connexion.execution_options(isolation_level="AUTOCOMMIT")
         fin = time.monotonic() + delai.total_seconds()
         while not await connexion.scalar(select(func.pg_try_advisory_lock(cle))):
             if time.monotonic() >= fin:
-                raise WorkerDejaLance(
-                    "Un worker de Cadence tourne déjà, sans doute dans un autre terminal : "
-                    "arrêtez-le (Ctrl+C), puis relancez celui-ci. Rien n'a été démarré."
-                )
+                await connexion.close()
+                return None
             await asyncio.sleep(0.5)
-        yield
-    finally:
-        await connexion.invalidate()  # ferme la connexion, donc rend le verrou
+    except BaseException:
+        await connexion.invalidate()
+        raise
+    return connexion
 
 
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
@@ -481,7 +529,7 @@ async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     exiger_le_sel(configuration)
     moteur = creer_moteur(configuration)
     try:
-        async with worker_unique(moteur, configuration.temporal_task_queue):
+        async with worker_unique(moteur, configuration.temporal_task_queue, arret):
             await _executer(configuration, moteur, arret)
     finally:
         await moteur.dispose()

@@ -608,6 +608,7 @@ async def _notifications(
             for a in lignes
         ],
         categories=_categories(),
+        courriel_par_defaut=bool(ctx.configuration.smtp_host and ctx.configuration.email_to),
     )
 
 

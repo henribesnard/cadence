@@ -99,12 +99,14 @@ test("l'escalade créée côté serveur et la pause suivent le flux", async ({ p
   await expect(attente).toContainText("Session 06");
   await expect(page.getByText("2 en attente").first()).toBeAttached();
   // Une action humaine (pause) consigne un événement : l'état global suit sans relecture manuelle.
-  await page.getByRole("switch", { name: "Mettre le projet en pause" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
   await expect(page.getByText("Projet en pause")).toBeVisible();
   await expect(page.getByRole("region", { name: "Activité récente" })).toContainText(
     "Projet mis en pause.",
   );
-  await page.getByRole("switch", { name: "Reprendre les lancements du projet" }).click();
+  await expect(page.getByRole("switch", { name: "Lancements actifs" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Lancements actifs" }).click();
   await expect(page.getByText("Projet en cours")).toBeVisible();
   expect(await toujoursMarquee(page)).toBe(true);
 });

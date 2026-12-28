@@ -83,7 +83,7 @@ export const AGENTS: Agent[] = [
     exclu: false,
     impose: false,
     taux_validation: 0.78,
-    cout_moyen_session_eur: 3.4,
+    depense_par_session: { eur: 3.4, consommations: [], non_mesurees: 0 },
     nb_passes: 41,
     quota: "Crédit API : 62,40 € restants",
     budget_restant_eur: 62.4,
@@ -106,7 +106,7 @@ export const AGENTS: Agent[] = [
     exclu: false,
     impose: false,
     taux_validation: 0.83,
-    cout_moyen_session_eur: 5.9,
+    depense_par_session: { eur: 5.9, consommations: [], non_mesurees: 0 },
     nb_passes: 18,
     quota: "Crédit API partagé avec Devstral",
     budget_restant_eur: 62.4,
@@ -129,7 +129,11 @@ export const AGENTS: Agent[] = [
     exclu: false,
     impose: false,
     taux_validation: 0.91,
-    cout_moyen_session_eur: 2.1,
+    depense_par_session: {
+      eur: 0,
+      consommations: [{ unite: "usd_cli", valeur: 2.1 }],
+      non_mesurees: 0,
+    },
     nb_passes: 27,
     quota: "Abonnement : 64 % de la fenêtre utilisée",
     budget_restant_eur: null,
@@ -152,7 +156,11 @@ export const AGENTS: Agent[] = [
     exclu: false,
     impose: false,
     taux_validation: 0.74,
-    cout_moyen_session_eur: 1.2,
+    depense_par_session: {
+      eur: 0,
+      consommations: [{ unite: "usd_cli", valeur: 1.2 }],
+      non_mesurees: 0,
+    },
     nb_passes: 12,
     quota: "Allocation : 38 % utilisée ce mois",
     budget_restant_eur: null,
@@ -175,7 +183,7 @@ export const AGENTS: Agent[] = [
     exclu: false,
     impose: false,
     taux_validation: 0.69,
-    cout_moyen_session_eur: 1.8,
+    depense_par_session: { eur: 1.8, consommations: [], non_mesurees: 0 },
     nb_passes: 9,
     quota: "Clé plafonnée : 31,10 € restants",
     budget_restant_eur: 31.1,
@@ -198,7 +206,7 @@ export const AGENTS: Agent[] = [
     exclu: true,
     impose: false,
     taux_validation: null,
-    cout_moyen_session_eur: null,
+    depense_par_session: null,
     nb_passes: 0,
     quota: "Exclu par le porteur",
     budget_restant_eur: 31.1,
@@ -1133,6 +1141,7 @@ const REGLAGES: ReglagesFictifs = {
   ],
   notifications: {
     courriel: "porteur@exemple.test",
+    courriel_par_defaut: true,
     abonnements: [
       { categorie: "SECURITE", canal: "COURRIEL" },
       { categorie: "SECURITE", canal: "MOBILE" },
@@ -1542,7 +1551,12 @@ function jeuVide(): JeuDeDonnees {
     couts: [],
     reglages: {
       acces: [],
-      notifications: { courriel: null, abonnements: [], categories: CATEGORIES_NOTIFICATION },
+      notifications: {
+        courriel: null,
+        abonnements: [],
+        categories: CATEGORIES_NOTIFICATION,
+        courriel_par_defaut: true,
+      },
     },
   };
 }

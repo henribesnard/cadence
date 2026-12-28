@@ -31,7 +31,6 @@ from cadence.catalogue.veille import (
     nom_ecarte,
     trouver,
 )
-from cadence.passerelle.client import lire_servis
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
@@ -114,7 +113,7 @@ async def modeles_proposes(
     essayes = set(liste.essais) if liste is not None else set()
     abonnement = acces.type_acces == "abonnement"
     exclus = {a.modele for a in agents.values() if a.exclu}
-    servis = await lire_servis(ctx.passerelle) if not abonnement else None
+    servis = await ctx.servis.lire(ctx.passerelle) if not abonnement else None
     grille = await grille_de(
         bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
     )

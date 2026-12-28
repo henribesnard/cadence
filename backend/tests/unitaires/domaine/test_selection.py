@@ -571,7 +571,10 @@ def test_egalite_de_niveau_et_de_cout_n_est_pas_plus_cher() -> None:
     assert ecart(choix, "mu") is MotifEcart.EGALITE
     assert not any(e.motif is MotifEcart.PLUS_CHER for e in choix.ecartes)
     assert "à égalité avec d'autres." in choix.justification
-    assert "départagé par l'ordre alphabétique du nom du modèle : mu, zeta." in choix.justification
+    assert (
+        "Même niveau et même coût attendu pour mu, zeta : alpha est retenu, premier dans l'ordre "
+        "alphabétique." in choix.justification
+    )
 
 
 def test_meme_cout_niveau_plus_faible_n_est_pas_plus_cher() -> None:
@@ -620,7 +623,10 @@ def test_planification_egalite_citee_dans_la_justification() -> None:
     assert isinstance(choix, Choix)
     assert choix.retenu.modele == "plan-a"
     assert ecart(choix, "plan-b") is MotifEcart.EGALITE
-    assert "départagé par l'ordre alphabétique du nom du modèle : plan-b." in choix.justification
+    assert (
+        "Même niveau et même coût attendu pour plan-b : plan-a est retenu, premier dans l'ordre "
+        "alphabétique." in choix.justification
+    )
 
 
 # --- Passe 4 du pilote réel : catalogue jamais évalué (D-P4-4) et abonnements (D-P3-2) ------

@@ -108,7 +108,7 @@ Ce qui change au premier démarrage :
 
 Retour en arrière : une fois un projet renouvelé ou archivé, l'ancien code ne sait plus le reprendre. Mettre le projet en pause et corriger en avant. En dernier recours, API et worker arrêtés : `make restaurer SAUVEGARDE=~/cadence-sauvegardes/<date>` remet les **deux** bases (jamais une seule), après avoir sauvegardé l'état actuel ; revenir ensuite à la version de Cadence d'alors (`git checkout <commit>`, `uv sync --frozen`) avant de relancer. Ce que Cadence a fait entre-temps sur GitHub, lui, n'est pas annulé : le signaler avant de restaurer.
 
-**Tout ou rien.** La restauration prépare les copies à côté de l'état actuel, puis échange. Si une étape échoue, l'état d'avant est remis et le message finit par « Rien n'a changé ». S'il dit que l'état d'avant n'a pas pu être remis en entier, ne pas démarrer Cadence : corriger la cause affichée, puis relancer la même commande. Prévoir la place de deux copies pendant l'opération.
+**Tout ou rien.** La restauration prépare les copies à côté de l'état actuel, puis échange. Si une étape échoue, l'état d'avant est remis et le message finit par « Rien n'a changé ». S'il dit que l'état d'avant n'a pas pu être remis en entier, ne pas démarrer Cadence : corriger la cause affichée, puis relancer la même commande. Si elle est coupée net (PC éteint, terminal tué) pendant l'échange, elle ne peut rien remettre : `make poste` le voit, ne lance pas Cadence et affiche la commande exacte à relancer. Relancée, elle va jusqu'au bout. Prévoir la place de deux copies pendant l'opération.
 
 ### Restaurer sur une machine neuve
 
@@ -130,7 +130,9 @@ Elle démarre PostgreSQL, Temporal, Mailpit et la passerelle (si `CADENCE_PASSER
 
 - **Configuration.** Elle lit `.env` à la racine du dépôt et l'environnement du terminal. Si vos variables sont dans un autre fichier : `set -a; . CHEMIN; set +a; make poste`.
 - **« La base n'est pas à jour »** : le code a changé depuis la dernière fois. `make sauvegarder`, `make migrer`, puis `make poste`.
-- **« Cadence tourne déjà dans un autre terminal »** : rien n'a été démarré. Arrêter l'autre par Ctrl+C, puis `make poste`. Le worker refuse aussi de démarrer seul en double sur la même file de tâches.
+- **« Cadence tourne déjà dans un autre terminal »** : rien n'a été démarré. Arrêter l'autre par Ctrl+C, puis `make poste`. Le worker refuse aussi de démarrer seul en double sur la même file de tâches, même après un redémarrage de PostgreSQL.
+- **« Une restauration a été coupée avant la fin »** : relancer la commande affichée, puis `make poste`. Rien n'est lancé avant.
+- **Cadence ouvert sur `127.0.0.1`** : la connexion GitHub repart d'elle-même de l'adresse réglée (`CADENCE_DASHBOARD_URL`), celle que GitHub connaît.
 - **Un programme s'arrête aussitôt** : son message dit pourquoi, les deux autres continuent. Corriger, puis Ctrl+C et `make poste`.
 - **« ports are not available » ou « bind: An attempt was made to access a socket… » (Windows, WSL).** Windows réserve parfois au démarrage une plage de ports qui contient celui de PostgreSQL (constaté avec 55432, `CADENCE_DEV_POSTGRES_PORT`). Remède vérifié le 2026-12-27 : fermer Docker, ouvrir PowerShell **en administrateur** et réserver le port une fois pour toutes, puis rouvrir Docker :
 
@@ -423,7 +425,7 @@ Chaque jour à 04:20 UTC, le worker lit la liste des modèles de chaque accès d
 - **Clés d'API** : le worker les lit dans le coffre avec `CADENCE_COFFRE_CLE`, sinon dans `CADENCE_PASSERELLE_CLE_<ACCÈS>`. OpenRouter publie sa liste sans clé.
 - **Abonnements** : la CLI officielle est lancée dans son image de passe, sans message au modèle. Docker et le jeton du worker sont donc nécessaires, comme pour une passe.
 - **Clé enregistrée mais illisible** : le worker n'a pas la même `CADENCE_COFFRE_CLE` que l'API. L'écran le dit et nomme la variable.
-- **Modèle à l'essai** : tout juste ajouté, il ne reçoit que des sessions simples. La planification et la vérification finale restent aux autres modèles ; s'il est seul, Cadence demande au porteur. L'essai prend fin à la première session validée ou à la première évaluation. Les modèles déjà en service gardent tous leurs rôles.
+- **Modèle à l'essai** : tout juste ajouté, il ne reçoit que des sessions simples. La planification et la vérification finale restent aux autres modèles ; s'il est seul, Cadence demande au porteur. L'essai prend fin à la première session validée **dès sa première recette**, ou à la première évaluation. Une session refusée, corrigée puis validée ne suffit pas : le modèle reste à l'essai. Les modèles déjà en service gardent tous leurs rôles.
 
 **Après l'ajout d'un modèle à une clé réglée depuis l'interface** : confirmer son tarif à l'écran, rien d'autre.
 

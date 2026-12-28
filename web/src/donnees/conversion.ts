@@ -6,6 +6,7 @@
 import type { components } from "@/api/schema";
 
 import type {
+  DepenseTotale,
   Indicateurs,
   AccesModeles,
   AnnonceModele,
@@ -59,6 +60,7 @@ import {
   formaterQuantite,
   formaterTaux,
   LIBELLES_TYPE_PASSE,
+  ordonnerConsommations,
 } from "@/lib/format";
 import { ETATS } from "@/lib/etats";
 import { nomFournisseur } from "@/lib/modeles";
@@ -115,6 +117,7 @@ export function versProjet(
     cloture_refusee: detail.cloture_refusee,
     cloture_message: detail.cloture_message ?? null,
     attente: versAttente(detail.attente),
+    passes_en_cours: detail.passes_en_cours.map((x) => versPasse(x, "")),
   };
 }
 
@@ -156,7 +159,13 @@ export function depuisSaisieProjet(saisie: SaisieProjet): S["ProjetCreation"] {
 
 export function versProjetResume(projet: S["ProjetLu"]): Projet {
   const resume = versProjet(
-    { ...projet, cout_total_eur: "0", escalades_ouvertes: 0, sessions_par_etat: {} },
+    {
+      ...projet,
+      cout_total_eur: "0",
+      escalades_ouvertes: 0,
+      sessions_par_etat: {},
+      passes_en_cours: [],
+    },
     null,
   );
   // La liste ne publie pas la spécification : inconnue (et non « aucune »).
@@ -184,6 +193,16 @@ export function libelleAdaptateur(adaptateur: string | null | undefined): string
   return LIBELLES_ADAPTATEUR[adaptateur] ?? adaptateur;
 }
 
+export function versDepense(lue: S["DepenseLue"]): DepenseTotale {
+  return {
+    eur: versNombre(lue.montant_eur) ?? 0,
+    consommations: ordonnerConsommations(
+      lue.consommations.map((c) => ({ unite: c.unite, valeur: versNombre(c.quantite) })),
+    ),
+    non_mesurees: lue.non_mesurees,
+  };
+}
+
 export function versAgent(agent: S["AgentLu"]): Agent {
   const abonnement = agent.type_acces === "abonnement";
   return {
@@ -196,9 +215,8 @@ export function versAgent(agent: S["AgentLu"]): Agent {
     exclu: agent.exclu,
     impose: false,
     taux_validation: versNombre(agent.taux_validation),
-    // Non publiés par l'API (`AgentLu`) : affichés « — » plutôt qu'un zéro trompeur.
-    cout_moyen_session_eur: null,
-    nb_passes: null,
+    depense_par_session: agent.depense_par_session ? versDepense(agent.depense_par_session) : null,
+    nb_passes: agent.passes,
     quota: abonnement ? "Abonnement" : "Clé d'API",
     budget_restant_eur: null,
     niveau_developpement: agent.niveau_developpement,
@@ -357,7 +375,7 @@ export function totalConsommations(
     const unite = p.unite_consommation ?? null;
     totaux.set(unite, (totaux.get(unite) ?? 0) + valeur);
   }
-  const mesurees: Consommation[] = [...totaux].map(([unite, valeur]) => ({ unite, valeur }));
+  const mesurees = ordonnerConsommations([...totaux].map(([unite, valeur]) => ({ unite, valeur })));
   return sansMesure ? [...mesurees, { unite: null, valeur: null }] : mesurees;
 }
 
@@ -886,6 +904,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Clé de l'accès ${nomAcces(donnees)}remplacée.`;
     case "acces.cle_testee":
       return `Clé de l'accès ${nomAcces(donnees)}testée : ${resultatTest(donnees.resultat)}.`;
+    case "acces.tarifs_confirmes":
+      return `Tarifs de l'accès ${nomAcces(donnees)}confirmés.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
     case "modele.nouveau":
@@ -900,9 +920,58 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
         : `Sélection automatique du modèle rétablie${dans}.`;
     case "specification.declaree":
       return "Nouvelle version de la spécification déclarée.";
+    case "fusion.refusee":
+      return `${sur}${MOTIFS_FUSION_REFUSEE[texte(donnees.motif)] ?? "GitHub a refusé la fusion de la PR."}`;
+    case "recette.invalidee":
+      return `${sur}recette à refaire : ${phrase([texte(donnees.motif) || "le code a changé depuis"])}`;
+    case "suites.proposees":
+      return `${sur}validée avec des réserves, notées pour la suite.`;
+    case "transition.interdite":
+      return `${sur}étape inattendue, votre décision est demandée : ${phrase([texte(donnees.erreur)])}`;
+    case "session.perimetre_elargi": {
+      const fichiers = textes(donnees.fichiers);
+      return `${sur}périmètre élargi avec votre accord${fichiers.length > 0 ? ` : ${fichiers.map((f) => `\`${f}\``).join(", ")}` : ""}.`;
+    }
+    case "plan.pr_ouverte":
+      return `PR du plan ouverte${typeof donnees.pr_numero === "number" ? ` : n° ${String(donnees.pr_numero)}` : ""}.`;
+    case "projet.plan_modifie":
+      return `Nouveau plan appliqué : ${compte(textes(donnees.ajoutees).length, "session ajoutée", "sessions ajoutées", true)}, ${compte(textes(donnees.abandonnees).length, "abandonnée", "abandonnées", true)}, ${compte(textes(donnees.reprises).length, "reprise", "reprises", true)}.`;
+    case "projet.sessions_en_attente":
+      return `Sessions en attente de votre décision sur le nouveau plan${listeSessions(donnees.sessions)}.`;
+    case "specification.detectee":
+      return `Spécification modifiée sur GitHub${typeof donnees.version === "number" ? ` : version ${String(donnees.version)}` : ""}${donnees.planification === true ? ", une planification suit" : ""}.`;
+    case "notification.envoyee":
+      return `Message envoyé ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)}.`;
+    case "notification.echouee":
+      return `Message non remis ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)} : l'envoi a échoué.`;
+    case "notification.non_envoyee":
+      return `Message non envoyé ${parCanal(donnees.canal)}${sujetNotifie(donnees.sujet)} : ${phrase([texte(donnees.motif) || "canal non réglé"])}`;
     default:
       return `Événement « ${type} »${dans}.`;
   }
+}
+
+const MOTIFS_FUSION_REFUSEE: Record<string, string> = {
+  tete_modifiee: "la PR a changé après sa recette, elle est revérifiée avant la fusion.",
+  non_fusionnable: "GitHub ne peut pas fusionner la PR (conflit ou contrôle exigé manquant).",
+  pr_absente: "GitHub ne trouve plus la PR.",
+  projet_arrete: "la fusion se fera à la reprise du projet.",
+};
+
+const CANAUX: Record<string, string> = {
+  courriel: "par courriel",
+  mobile: "sur votre téléphone",
+  webhook: "par webhook",
+  issue_github: "par une issue GitHub",
+};
+
+function parCanal(valeur: unknown): string {
+  const canal = texte(valeur).toLowerCase();
+  return CANAUX[canal] ?? (canal ? `par ${canal}` : "");
+}
+
+function sujetNotifie(valeur: unknown): string {
+  return typeof valeur === "string" && valeur ? ` (« ${valeur} »)` : "";
 }
 
 function libelleEssai(valeur: unknown): string {
@@ -1318,6 +1387,7 @@ export function versNotifications(n: S["NotificationsLues"]): Notifications {
       libelle: c.libelle,
       immediat: c.immediat,
     })),
+    courriel_par_defaut: n.courriel_par_defaut,
   };
 }
 
@@ -1336,8 +1406,14 @@ export function depuisNotifications(
 export function versIndicateurs(lus: S["IndicateursLus"]): Indicateurs {
   return {
     sessions_fusionnees: lus.sessions_fusionnees,
-    cout_total_eur: versNombre(lus.cout_total_eur) ?? 0,
-    cout_par_session_fusionnee_eur: versNombre(lus.cout_par_session_fusionnee_eur),
+    depense: versDepense(lus.depense),
+    depense_par_session_fusionnee: lus.depense_par_session_fusionnee
+      ? versDepense(lus.depense_par_session_fusionnee)
+      : null,
+    repartition: lus.repartition.map((p) => ({
+      famille: p.famille,
+      depense: versDepense(p.depense),
+    })),
     passes_par_session: versNombre(lus.passes_par_session),
     par_modele: lus.par_modele.map((t) => ({
       modele: t.modele,
@@ -1357,16 +1433,10 @@ function versLivraison(lue: S["LivraisonLue"]): Livraison {
     rapport: rapport
       ? {
           ...rapport,
-          cout_eur: versNombre(rapport.cout_eur) ?? 0,
           recette: {
             ...rapport.recette,
             verdict: rapport.recette.verdict as ValeurVerdict | null,
           },
-          sessions: rapport.sessions.map((s) => ({
-            ...s,
-            cout_eur: versNombre(s.cout_eur) ?? 0,
-          })),
-          couts: rapport.couts.map((c) => ({ ...c, cout_eur: versNombre(c.cout_eur) ?? 0 })),
         }
       : null,
   };

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.attente import attente_du_projet, attentes_des_sessions
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.depenses import depense_lue
 from cadence.api.journal import masquer_modele
 from cadence.api.modeles import changer_modeles
 from cadence.api.notifications import notifications_du_projet
@@ -39,6 +40,7 @@ from cadence.api.schemas import (
     JalonLu,
     NiveauInferieurAccepte,
     NotificationsProjet,
+    PartDepense,
     PasseLue,
     PlanApprouve,
     PlanDetail,
@@ -69,10 +71,12 @@ from cadence.domaine.budgets import (
     verifier_saisie,
 )
 from cadence.domaine.cloture import plan_execute
+from cadence.domaine.depenses import Depense, Famille, depense, par_famille
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.domaine.plan import trouver_cycles
 from cadence.github.faits import AccesApp, EtatAcces
+from cadence.persistance.depenses import lire_lignes
 from cadence.persistance.fournisseurs import demander_reglage, fournisseur_de
 from cadence.persistance.modeles import (
     Acces,
@@ -277,7 +281,27 @@ async def _detail(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ProjetDeta
         specification=(
             SpecificationLue.model_validate(specification) if specification is not None else None
         ),
+        passes_en_cours=await _passes_du_plan_en_cours(bd, ctx, projet),
     )
+
+
+async def _passes_du_plan_en_cours(
+    bd: AsyncSession, ctx: Contexte, projet: Projet
+) -> list[PasseLue]:
+    """Planification et vérification finale : elles n'ont pas de session (RP-52)."""
+    passes = await bd.scalars(
+        select(Passe)
+        .join(Plan, Plan.id == Passe.plan_id)
+        .where(
+            Passe.organisation_id == ctx.organisation_id,
+            Plan.projet_id == projet.id,
+            Passe.etat == "EN_COURS",
+        )
+    )
+    return [
+        masquer_modele(lue, ctx.valeurs_secretes)
+        for lue in await passes_lues(bd, ctx.organisation_id, list(passes), PasseLue)
+    ]
 
 
 async def _protection(bd: AsyncSession, projet: Projet) -> ProtectionLue | None:
@@ -1146,7 +1170,7 @@ async def lister_sessions(
     )
     if etat is not None:
         requete = requete.where(Session.etat == etat)
-    attentes = await attentes_des_sessions(bd, projet)
+    attentes = await attentes_des_sessions(bd, ctx, projet)
     return [
         SessionLue.model_validate(s).model_copy(update={"attente": attentes.get(s.numero)})
         for s in await bd.scalars(requete.order_by(Session.numero))
@@ -1191,6 +1215,10 @@ async def indicateurs(
     resultat = calculer(
         (PasseVue(*ligne) for ligne in lignes), {numero: etat for numero, etat in etats}
     )
+    couts = [li.cout for li in await lire_lignes(bd, ctx.organisation_id, projet_id)]
+    parts = par_famille(couts)
+    sessions = parts.get(Famille.SESSIONS, Depense())
+    fusionnees = resultat.sessions_fusionnees
     return IndicateursLus(
         sessions_fusionnees=resultat.sessions_fusionnees,
         cout_total_eur=resultat.cout_total_eur,
@@ -1204,5 +1232,12 @@ async def indicateurs(
                 taux=t.taux,
             )
             for t in resultat.par_modele
+        ],
+        depense=depense_lue(depense(couts)),
+        depense_par_session_fusionnee=depense_lue(sessions.divisee(fusionnees))
+        if fusionnees
+        else None,
+        repartition=[
+            PartDepense(famille=f.value, depense=depense_lue(d)) for f, d in parts.items()
         ],
     )

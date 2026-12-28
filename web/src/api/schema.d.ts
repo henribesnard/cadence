@@ -1710,6 +1710,8 @@ export interface components {
       acces: string[];
       /** Adaptateur */
       adaptateur: string;
+      /** @description Dépense moyenne par session où il a travaillé ; `null` : aucune encore. */
+      depense_par_session?: components["schemas"]["DepenseLue"] | null;
       /**
        * En Attente
        * @description Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.
@@ -1744,6 +1746,12 @@ export interface components {
        * @default 1
        */
       niveau_recette: number;
+      /**
+       * Passes
+       * @description Passes terminées, tous projets confondus.
+       * @default 0
+       */
+      passes: number;
       /** Retire Le */
       retire_le?: string | null;
       /**
@@ -2111,6 +2119,16 @@ export interface components {
       /** Type Acces */
       type_acces: string;
     };
+    /** ConsommationLue */
+    ConsommationLue: {
+      /** Quantite */
+      quantite: string;
+      /**
+       * Unite
+       * @description Unité rapportée par la CLI (ex. `usd_cli`, `jetons`).
+       */
+      unite: string;
+    };
     /**
      * ConsommationModele
      * @description Suivi d'un modèle de l'accès sur le mois en cours.
@@ -2163,6 +2181,11 @@ export interface components {
       consommation: string;
       /** Cout Eur */
       cout_eur: string;
+      /**
+       * Depense
+       * @description En clair : euros facturés et forfaits, séparés.
+       */
+      depense: string;
       /** Fournisseur */
       fournisseur: string;
     };
@@ -2204,6 +2227,21 @@ export interface components {
        * @description Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.
        */
       suite?: string | null;
+    };
+    /**
+     * DepenseLue
+     * @description Euros facturés et, à part, consommation des abonnements : jamais convertie en euros.
+     */
+    DepenseLue: {
+      /** Consommations */
+      consommations: components["schemas"]["ConsommationLue"][];
+      /** Montant Eur */
+      montant_eur: string;
+      /**
+       * Non Mesurees
+       * @description Passes d'abonnement dont la consommation n'a pas été publiée.
+       */
+      non_mesurees: number;
     };
     /**
      * DepensesDuJour
@@ -2619,10 +2657,19 @@ export interface components {
       cout_par_session_fusionnee_eur: string | null;
       /** Cout Total Eur */
       cout_total_eur: string;
+      /** @description Tout ce que le projet a dépensé. */
+      depense: components["schemas"]["DepenseLue"];
+      /** @description Passes de toutes les sessions, divisées par les sessions fusionnées. */
+      depense_par_session_fusionnee: components["schemas"]["DepenseLue"] | null;
       /** Par Modele */
       par_modele: components["schemas"]["TauxModeleLu"][];
       /** Passes Par Session */
       passes_par_session: string | null;
+      /**
+       * Repartition
+       * @description À quoi la dépense a servi ; la somme des parts est `depense`.
+       */
+      repartition: components["schemas"]["PartDepense"][];
       /** Sessions Fusionnees */
       sessions_fusionnees: number;
     };
@@ -3149,6 +3196,11 @@ export interface components {
        * @description Adresse des envois par courriel du compte.
        */
       courriel: string | null;
+      /**
+       * Courriel Par Defaut
+       * @description Une adresse réglée à l'installation reçoit ce que personne n'a choisi.
+       */
+      courriel_par_defaut: boolean;
     };
     /**
      * NotificationsProjet
@@ -3184,6 +3236,20 @@ export interface components {
        * @description Curseur de la page suivante (`apres`).
        */
       suivant: string | null;
+      /**
+       * Total
+       * @description Événements du projet, sans aucun filtre.
+       */
+      total: number;
+    };
+    /** PartDepense */
+    PartDepense: {
+      depense: components["schemas"]["DepenseLue"];
+      /**
+       * Famille
+       * @enum {string}
+       */
+      famille: "SESSIONS" | "PLANIFICATION" | "VERIFICATION_FINALE" | "ASSISTANT" | "ESSAIS_ACCES";
     };
     /** PasseDetail */
     PasseDetail: {
@@ -3615,6 +3681,12 @@ export interface components {
       niveau_inferieur?: components["schemas"]["NiveauInferieurAccepte"] | null;
       /** Nom */
       nom: string;
+      /**
+       * Passes En Cours
+       * @description Passes en cours qui ne sont pas celles d'une session : planification et vérification finale.
+       * @default []
+       */
+      passes_en_cours: components["schemas"]["PasseLue"][];
       /** Pause */
       pause: boolean;
       /**
@@ -3829,6 +3901,11 @@ export interface components {
       cout_eur: string;
       /** Couts */
       couts: components["schemas"]["CoutLivraisonLu"][];
+      /**
+       * Depense
+       * @description En clair : euros facturés et forfaits, séparés.
+       */
+      depense: string;
       /** Livrees */
       livrees: number;
       /** Non Verifies */
@@ -4264,6 +4341,11 @@ export interface components {
       cout_eur: string;
       /** Criteres */
       criteres: string[];
+      /**
+       * Depense
+       * @description En clair : euros facturés et forfaits, séparés.
+       */
+      depense: string;
       /** Etat */
       etat: string;
       /** Nom */
@@ -6500,6 +6582,8 @@ export interface operations {
         /** @description Curseur : événements après celui-ci. */
         apres?: string | null;
         limite?: number;
+        /** @description Garder les transitions qui laissent la session dans le même état. L'écran Journal les retire ; le total suit ce choix. */
+        sans_changement?: boolean;
       };
       header?: never;
       path: {

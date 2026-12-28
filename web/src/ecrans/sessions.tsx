@@ -6,7 +6,7 @@ import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
 import { PanneauLateral } from "@/composants/metier/panneau-lateral";
 import { TableauFiltrable, type Colonne, type Filtre } from "@/composants/metier/tableau-filtrable";
-import { DateRelative, Depense } from "@/composants/metier/valeurs";
+import { DateRelative, DepenseOuRien } from "@/composants/metier/valeurs";
 import { libelleAdaptateur, modelesParRole } from "@/donnees/conversion";
 import { useAgents, usePasses, useSessions } from "@/donnees/requetes";
 import type { Passe, Session } from "@/donnees/types";
@@ -169,7 +169,7 @@ export function EcranSessions() {
     {
       id: "cout",
       titre: "Coût",
-      rendu: (s) => <Depense eur={s.cout_eur} consommations={s.consommations} />,
+      rendu: (s) => <DepenseOuRien eur={s.cout_eur} consommations={s.consommations} />,
       tri: (s) => s.cout_eur,
       className: "text-right whitespace-normal",
     },
@@ -214,7 +214,7 @@ export function EcranSessions() {
     <div className="space-y-5">
       <EnTeteEcran
         titre="Sessions"
-        description="Toutes les sessions du plan, avec leur état, le modèle choisi et leur coût."
+        description="Toutes les sessions du plan, avec leur état, le modèle choisi et leur coût. Les numéros de PR sont ceux de GitHub : la première est celle du plan."
       />
       <BandeauEscalades filtre={(e) => e.session_numero !== null} />
       {isError ? (
@@ -250,7 +250,7 @@ export function EcranSessions() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <BadgeEtat etat={s.etat} taille="sm" />
                 <span className="text-xs text-muted-foreground">
-                  <Depense eur={s.cout_eur} consommations={s.consommations} />
+                  <DepenseOuRien eur={s.cout_eur} consommations={s.consommations} />
                 </span>
               </div>
               <CarteModeles

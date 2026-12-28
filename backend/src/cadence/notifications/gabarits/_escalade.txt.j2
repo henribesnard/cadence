@@ -2,7 +2,7 @@ Projet : {{ e.projet }}
 {% if e.session %}Session : {{ e.session }}
 {% endif %}Catégorie : {{ e.categorie }}
 Ouverte le : {{ e.cree_le }}
-Échéance suggérée : {{ e.echeance }}
+Dernier rappel prévu le : {{ e.echeance }}
 
 Contexte
 {{ e.contexte }}
@@ -18,4 +18,5 @@ Recommandation : {{ e.recommandation }}
 En attendant votre réponse
 {{ e.bloque }}
 
-Répondre : {{ e.lien }}
+{% if e.lien_plan %}Relire le plan : {{ e.lien_plan }}
+{% endif %}Répondre : {{ e.lien }}

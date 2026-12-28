@@ -385,6 +385,7 @@ async def test_notifications_par_categorie_et_canal(
     assert lues["abonnements"] == [] and lues["courriel"] is None
     immediates = {c["categorie"] for c in lues["categories"] if c["immediat"]}
     assert immediates == {"BUDGET", "SECURITE"}
+    assert lues["courriel_par_defaut"] is False  # RP-31 : l'écran dit que personne n'est prévenu
     sans_adresse = await admin.put(
         "/moi/notifications",
         json={"abonnements": [{"categorie": "BUDGET", "canal": "COURRIEL"}]},

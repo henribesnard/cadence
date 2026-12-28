@@ -10,6 +10,7 @@ import {
   derniereVerification,
   empechement,
   formaterPrix,
+  nomFournisseur,
   phraseAnnonce,
   phraseEvaluation,
 } from "./modeles";
@@ -229,5 +230,16 @@ describe("données de l'API", () => {
     expect(resumerEvenement("humain.acces.modifie", { acces: "studio", quotas: [] }, null)).toBe(
       "Limites de l'accès « studio » modifiées.",
     );
+  });
+});
+
+describe("nom d'un fournisseur", () => {
+  it("est celui que le porteur connaît, jamais un identifiant interne", () => {
+    expect(["openai", "deepseek", "moonshot", "service-studio"].map(nomFournisseur)).toEqual([
+      "OpenAI",
+      "DeepSeek",
+      "Kimi (Moonshot AI)",
+      "studio",
+    ]);
   });
 });

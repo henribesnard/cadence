@@ -61,6 +61,8 @@ export interface JournalLu {
   evenements: Evenement[];
   /** Vrai si le journal dépasse ce qui a été lu (affiner les filtres ou exporter). */
   tronque: boolean;
+  /** Événements du projet, sans aucun filtre (« 72 sur 335 »). */
+  total: number;
 }
 
 export interface ExportJournal {

@@ -615,7 +615,7 @@ class Dialogue:
                 PASSES_MAX if numero else PASSES_PAR_SESSION,
                 self.ctx.valeurs_secretes,
             )
-            attentes = await attentes_des_sessions(bd, self.projet)
+            attentes = await attentes_des_sessions(bd, self.ctx, self.projet)
             contenu["sessions"] = [
                 {
                     "numero": s.numero,

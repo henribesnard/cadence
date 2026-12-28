@@ -72,6 +72,7 @@ import {
 } from "@/lib/reglages";
 import { erreurCourriel } from "@/lib/courriel";
 import { formaterEuros } from "@/lib/format";
+import { nomFournisseur } from "@/lib/modeles";
 import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
@@ -168,7 +169,7 @@ function Modeles({ agents, sessions }: { agents: Agent[]; sessions: Session[] })
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{a.libelle}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">
-                {a.modele} · {a.fournisseur}
+                {a.modele} · {nomFournisseur(a.fournisseur)}
               </p>
               {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
                 <p id={`assistant-${a.id}`} className="mt-1 text-xs text-muted-foreground">
@@ -473,6 +474,26 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
   );
 }
 
+/** Une catégorie sans canal choisi n'est pas muette : dire où elle part (RP-31). */
+function SansChoix({
+  parDefaut,
+  abonnements,
+}: {
+  parDefaut: boolean;
+  abonnements: AbonnementNotification[];
+}) {
+  return (
+    <p className={cn("text-sm", parDefaut ? "text-muted-foreground" : "text-etat-alerte-texte")}>
+      {abonnements.length === 0 ? "Aucun canal choisi. Tout" : "Une catégorie sans case cochée"}
+      {parDefaut
+        ? " part par courriel, à l'adresse réglée à l'installation de Cadence."
+        : abonnements.length === 0
+          ? " devrait partir par courriel, mais aucune adresse n'est réglée à l'installation : vous ne recevrez rien. Indiquez votre adresse et cochez au moins un canal."
+          : " n'est envoyée à personne : aucune adresse n'est réglée à l'installation."}
+    </p>
+  );
+}
+
 function GrilleNotifications({
   notifications,
   abonnements,
@@ -509,9 +530,9 @@ function GrilleNotifications({
           {notifications.categories.map((n) => (
             <tr key={n.categorie}>
               <th scope="row" className="px-3 py-2 text-left font-medium">
-                {n.libelle}
+                {n.libelle}{" "}
                 {n.immediat ? (
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">
                     toujours immédiat
                   </span>
                 ) : null}
@@ -942,6 +963,10 @@ function FormulaireReglages({
                 />
               </div>
             </fieldset>
+            <SansChoix
+              parDefaut={reglages.notifications.courriel_par_defaut}
+              abonnements={f.abonnements}
+            />
             <GrilleNotifications
               inactif={archive}
               notifications={reglages.notifications}
@@ -1072,6 +1097,10 @@ export function ReglagesSansProjet() {
                   className="bg-card"
                 />
               </div>
+              <SansChoix
+                parDefaut={lues.data.courriel_par_defaut}
+                abonnements={valeurs.abonnements}
+              />
               <GrilleNotifications
                 notifications={lues.data}
                 abonnements={valeurs.abonnements}

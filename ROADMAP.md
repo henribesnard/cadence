@@ -103,7 +103,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 31 | [Recette complète sur le poste, projet plus complexe, menée par GitHub Copilot dans VS Code](sessions/31-recette-poste.md) | 30, correction transverse « essai de livraison » | POSTE (à lancer par le porteur, prompt fourni) | fichiers du poste | ✅ Terminée (rapport sur `session/31-recette-poste`) | |
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
-| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | 🔵 En cours | #52 |
 
 ## Jalons humains
 
@@ -511,7 +511,13 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 ### Correction transverse — recette sur le poste, lot 4
 
-⬜ À faire, peut partir (lot 3 fusionné). Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+✅ Fusionnée (#54), recette n° 1 VALIDÉE AVEC RÉSERVES. Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-28 08:23 (UTC) | Développement | Claude Code / CLOUD | #54 (`5e40164`) | terminée | Coûts justes avec un abonnement, état du projet exact, écrans lisibles à 390 et 1 280 px, journal et recherche en français clair ; réserves V1 à V4 et A1 à A5 levées. Aucun défaut reporté, aucune migration. CI verte. À éprouver : connexion sur `127.0.0.1` avec le vrai GitHub, vrai redémarrage de PostgreSQL. S-34 reprend `main` après ce lot | [rapport](rapports/correction-recette-poste-lot4.md) |
+| 1 | 2026-12-28 10:27 → 12:05 (UTC) | Recette n° 1 | Claude Code / CLOUD | #54 (`5e40164`), `586e78e` | VALIDÉE AVEC RÉSERVES | Les cinq points bloquants tiennent : chiffres comparés à la base, interrupteur, vérification finale visible, écrans, suites. Restauration tuée net à 17 instants et toujours réparable, vrais redémarrages de PostgreSQL, reprise réelle depuis la version du poste, 25 mutations sur 26 détectées. Huit réserves mineures d'affichage. Non vérifié : vrai GitHub pour la connexion, chiffres du poste, lecteur d'écran, WSL. CI : job `web-api` coupé pendant l'installation de Chromium, relancé une fois, vert | [rapport](rapports/correction-recette-poste-lot4.recette.md) |
+| — | 2026-12-28 12:05 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #54 → ba7a1bf (squash) | fusionnée | S-34 (#52) peut reprendre `main`. **Au porteur** : mettre le poste à jour une seule fois, avec tous les lots en attente, selon `docs/DEVELOPPEMENT.md`, sauvegarde comprise ; ce lot n'ajoute ni migration, ni variable, ni image. Si `CADENCE_DASHBOARD_URL` est définie, son nom d'hôte doit être celui de l'adresse de retour déclarée chez GitHub. Suites : réserves 1 à 8 à placer dans un prochain lot | [rapport](rapports/correction-recette-poste-lot4.recette.md) |
 
 ### Correction transverse — recette sur le poste, lot 3
 
@@ -616,4 +622,6 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-28 04:48 (UTC) | Développement | Claude Code / CLOUD | branche `session/34-fournisseurs-cle-api` | en cours | | |
+| 1 | 2026-12-28 04:48 → 09:39 (UTC) | Développement | Claude Code / CLOUD | #52 (6406dcf) | terminée, prête pour la recette | Clé d'API ajoutée depuis l'écran, sans commande ni redémarrage : Mistral, OpenAI, DeepSeek, Kimi, OpenRouter ou service compatible par son adresse, gardée à chaque connexion. Tarifs confirmés par le porteur. Accès par fichier inchangés. Migration 0019, ADR 0030. `main` reprise après #53. Job d'intégration de la CI scindé en deux parts. CI verte (10 jobs), reprise réelle depuis `aa0d2d9` et `main` réussie. `non vérifié` : vraies clés et facturation, prix de Kimi, vrai poste | [rapport](rapports/34-fournisseurs-cle-api.md) |
+| 1 | 2026-12-28 09:41 → 10:18 (UTC) | Recette n° 1 | Claude Code / CLOUD | #52 (6406dcf) | REFUSÉE | Un défaut bloquant : garde de sortie des services par adresse incomplète (détail transmis en privé). Deux défauts mineurs. Le reste de la checklist tient. À corriger sur la même branche | [rapport](https://github.com/henribesnard/cadence/blob/session/34-fournisseurs-cle-api/rapports/34-fournisseurs-cle-api.recette.md) |
+| 2 | 2026-12-28 10:38 → … (UTC) | Correction n° 1 | Claude Code / CLOUD | #52 | en cours | Défauts D1 à D4 de la recette n° 1 | — |

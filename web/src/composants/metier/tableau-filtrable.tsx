@@ -19,6 +19,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/composants/ui/table";
+import { formaterNombre } from "@/lib/format";
+import { sansAccent } from "@/lib/recherche";
 import { cn } from "@/lib/utils";
 
 import { EtatVide } from "./etats-ecran";
@@ -54,6 +56,8 @@ interface Props<T> {
   /** Rendu en carte pour les écrans étroits. */
   carte: (ligne: T) => ReactNode;
   vide?: { titre: string; description: string };
+  /** Toutes les lignes qui existent, quand `lignes` est déjà filtré par le serveur. */
+  total?: number;
   barreActions?: ReactNode;
 }
 
@@ -71,6 +75,7 @@ export function TableauFiltrable<T>({
   onOuvrir,
   carte,
   vide = { titre: "Aucun résultat", description: "Modifiez la recherche ou retirez des filtres." },
+  total = lignes.length,
   barreActions,
 }: Props<T>) {
   const [recherche, setRecherche] = useState("");
@@ -78,9 +83,9 @@ export function TableauFiltrable<T>({
   const [tri, setTri] = useState<{ colonne: string; sens: Sens } | null>(null);
 
   const visibles = useMemo(() => {
-    const terme = recherche.trim().toLocaleLowerCase("fr-FR");
+    const terme = sansAccent(recherche.trim());
     let resultat = lignes.filter((l) => {
-      if (terme && !texteRecherche(l).toLocaleLowerCase("fr-FR").includes(terme)) return false;
+      if (terme && !sansAccent(texteRecherche(l)).includes(terme)) return false;
       return filtres.every((f) => {
         const valeurs = actifs[f.id] ?? [];
         return valeurs.length === 0 || valeurs.includes(f.valeurDe(l));
@@ -201,7 +206,7 @@ export function TableauFiltrable<T>({
           </Button>
         ) : null}
         <p className="chiffres ml-auto text-sm text-muted-foreground" aria-live="polite">
-          {visibles.length} sur {lignes.length}
+          {formaterNombre(visibles.length)} sur {formaterNombre(total)}
         </p>
         {barreActions}
       </div>

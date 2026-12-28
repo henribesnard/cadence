@@ -102,7 +102,7 @@ async def obtenir(session_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep)
     choix = choix_lu(dernier_choix) if dernier_choix is not None else None
     documents, commit_fusion = await documents_de_session(bd, session, passes)
     projet = await bd.get_one(Projet, session.projet_id)
-    attente = (await attentes_des_sessions(bd, projet)).get(session.numero)
+    attente = (await attentes_des_sessions(bd, ctx, projet)).get(session.numero)
     return SessionDetail(
         documents=documents,
         commit_fusion=commit_fusion,

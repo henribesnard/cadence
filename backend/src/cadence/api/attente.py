@@ -8,7 +8,7 @@ la fin du journal et l'état des sessions ; elle ne recalcule aucune règle de b
 import uuid
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import Contexte
-from cadence.api.limites import limites_des_escalades
+from cadence.api.limites import limites_des_escalades, limites_du_projet
 from cadence.api.schemas import (
     ActionAttente,
     AttenteProjet,
@@ -25,7 +25,7 @@ from cadence.api.schemas import (
     SessionEnAttente,
 )
 from cadence.domaine.attentes import CauseAttente, SituationProjet, attente_de
-from cadence.domaine.budgets import Enveloppe
+from cadence.domaine.budgets import Enveloppe, arrete_la_passe
 from cadence.domaine.etats.modele import ETATS_FINAUX, CategorieEscalade, Etat
 from cadence.domaine.etats.table import ETATS_EN_ATTENTE_DE_PASSE
 from cadence.domaine.ordonnancement import (
@@ -61,9 +61,12 @@ LIMITE_ATTEINTE = "Attend un accès aux modèles : la limite réglée ne laisse 
 
 
 async def attente_du_projet(
-    bd: AsyncSession, ctx: Contexte, projet: Projet
+    bd: AsyncSession, ctx: Contexte, projet: Projet, *, dernier_mot: bool = False
 ) -> AttenteProjet | None:
-    """`None` : le travail avance, ou l'arrêt vient du porteur (pause, arrêt d'urgence)."""
+    """`None` : le travail avance, ou l'arrêt vient du porteur (pause, arrêt d'urgence).
+
+    `dernier_mot` : le dernier motif écrit par le pilotage, même si une limite a changé depuis
+    (suivi d'une hausse qui n'a rien relancé)."""
     if arrete(projet):
         return None
     # Une seule passe en cours, et le projet avance.
@@ -93,7 +96,7 @@ async def attente_du_projet(
     )
     # Une planification peut accompagner l'exécution (plan différentiel) : les sessions d'abord.
     return (
-        await _attente_des_sessions(bd, ctx, projet, ouvertes)
+        await _attente_des_sessions(bd, ctx, projet, ouvertes, dernier_mot=dernier_mot)
         or await _attente_hors_session(bd, ctx, projet, ouvertes, "planification", "PLANIFICATION")
         or await _attente_hors_session(bd, ctx, projet, ouvertes, "cloture", "VERIFICATION_FINALE")
     )
@@ -203,8 +206,52 @@ async def _escalade_a_relever(
     )
 
 
+async def _limite_changee_depuis(bd: AsyncSession, projet: Projet, instant: datetime) -> bool:
+    change = await _dernier(
+        bd,
+        projet,
+        or_(
+            Evenement.type.in_(LIMITES_CHANGEES),
+            and_(
+                Evenement.type == "humain.reglages.modifies",
+                Evenement.donnees.has_any(array(PLAFONDS_DU_PROJET)),
+            ),
+        ),
+    )
+    return change is not None and change.cree_le > instant
+
+
+async def _encore_retenues(
+    bd: AsyncSession, ctx: Contexte, projet: Projet, attente: Evenement
+) -> list[Mapping[str, Any]]:
+    """Sessions d'un `projet.en_attente` que leur limite retient toujours.
+
+    Une limite relevée pendant l'arrêt de l'exécuteur ne retient plus rien, mais il ne l'écrira
+    qu'à son retour : « relevez la limite » serait faux d'ici là (réserve A3 du lot 3). La règle
+    reste celle du pilotage, appliquée à ses propres enveloppes."""
+    sessions: list[Mapping[str, Any]] = list(attente.donnees.get("sessions", []))
+    if not sessions or not await _limite_changee_depuis(bd, projet, attente.cree_le):
+        return sessions
+    _, liste = await limites_du_projet(ctx, projet.id, datetime.now(UTC))
+    estimations = attente.donnees.get("estimations", {})
+
+    def bloque(s: Mapping[str, Any]) -> bool:
+        limites = s.get("limites")
+        if not limites:  # attente ancienne : ses limites ne sont pas connues
+            return True
+        cout = Decimal(str(estimations.get(str(s["numero"]), 0)))
+        return any(e.cle_sans_periode in limites and arrete_la_passe(e, cout) for e in liste)
+
+    return [s for s in sessions if bloque(s)]
+
+
 async def _attente_des_sessions(
-    bd: AsyncSession, ctx: Contexte, projet: Projet, ouvertes: list[Escalade]
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet: Projet,
+    ouvertes: list[Escalade],
+    *,
+    dernier_mot: bool,
 ) -> AttenteProjet | None:
     org = ctx.organisation_id
     approuve = await bd.scalar(
@@ -225,9 +272,10 @@ async def _attente_des_sessions(
     budget: Mapping[str, Any] = (
         dernier.donnees if dernier is not None and dernier.type == EN_ATTENTE else {}
     )
-    retenues = {
-        str(s["numero"]): s for s in budget.get("sessions", []) if str(s["numero"]) in restantes
-    }
+    dites: list[Mapping[str, Any]] = budget.get("sessions", [])
+    if dernier is not None and dites and not dernier_mot:
+        dites = await _encore_retenues(bd, ctx, projet, dernier)
+    retenues = {str(s["numero"]): s for s in dites if str(s["numero"]) in restantes}
     if not retenues and any(
         Etat(s.etat) not in (Etat.BLOQUEE, Etat.PLANIFIEE) for s in restantes.values()
     ):
@@ -292,7 +340,9 @@ async def _attente_des_sessions(
     )
 
 
-async def attentes_des_sessions(bd: AsyncSession, projet: Projet) -> dict[str, AttenteSessionLue]:
+async def attentes_des_sessions(
+    bd: AsyncSession, ctx: Contexte, projet: Projet
+) -> dict[str, AttenteSessionLue]:
     """Pourquoi chaque session non finie n'avance pas (RP-44) : seule source de la fiche, de la
     Vue d'ensemble et de l'assistant. Vide tant que le plan n'est pas approuvé."""
     org = projet.organisation_id
@@ -356,7 +406,7 @@ async def attentes_des_sessions(bd: AsyncSession, projet: Projet) -> dict[str, A
         pause=projet.pause or projet.archive_le is not None,
         arret_urgence=projet.arret_urgence,
     )
-    limites = await _retenues_par_une_limite(bd, projet)
+    limites = await _retenues_par_une_limite(bd, ctx, projet)
     lues: dict[str, AttenteSessionLue] = {}
     for n in vues:
         attente = attente_de(n, vues, situation)
@@ -378,7 +428,9 @@ async def attentes_des_sessions(bd: AsyncSession, projet: Projet) -> dict[str, A
     return lues
 
 
-async def _retenues_par_une_limite(bd: AsyncSession, projet: Projet) -> dict[str, str]:
+async def _retenues_par_une_limite(
+    bd: AsyncSession, ctx: Contexte, projet: Projet
+) -> dict[str, str]:
     """Dernier refus du pilotage faute de budget ou de quota, avec sa raison si rien n'avance.
 
     Le pilotage n'écrit rien quand un refus cesse : il ne vaut plus pour une session dont une
@@ -389,24 +441,13 @@ async def _retenues_par_une_limite(bd: AsyncSession, projet: Projet) -> dict[str
         depuis = dernier.cree_le
         retenues = {
             str(s["numero"]): str(s.get("raison") or LIMITE_ATTEINTE)
-            for s in dernier.donnees.get("sessions", [])
+            for s in await _encore_retenues(bd, ctx, projet, dernier)
         }
     else:
         refus = await _dernier(bd, projet, Evenement.type == "budget.lancements_refuses")
         if refus is None or (dernier is not None and dernier.cree_le > refus.cree_le):
             return {}
-        releve = await _dernier(
-            bd,
-            projet,
-            or_(
-                Evenement.type.in_(LIMITES_CHANGEES),
-                and_(
-                    Evenement.type == "humain.reglages.modifies",
-                    Evenement.donnees.has_any(array(PLAFONDS_DU_PROJET)),
-                ),
-            ),
-        )
-        if releve is not None and releve.cree_le > refus.cree_le:
+        if await _limite_changee_depuis(bd, projet, refus.cree_le):
             return {}
         depuis = refus.cree_le
         retenues = {str(n): LIMITE_ATTEINTE for n in refus.donnees.get("sessions", [])}

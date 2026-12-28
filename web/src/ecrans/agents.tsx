@@ -15,11 +15,11 @@ import {
 import { EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, EtatVide, SqueletteTableau } from "@/composants/metier/etats-ecran";
 import { NouveautesModeles } from "@/composants/metier/modeles";
-import { Montant } from "@/composants/metier/valeurs";
+import { DepenseCumulee } from "@/composants/metier/valeurs";
 import { Button } from "@/composants/ui/button";
 import { useAgents, useProjets } from "@/donnees/requetes";
 import type { Agent } from "@/donnees/types";
-import { formaterJourComplet, formaterPourcent } from "@/lib/format";
+import { formaterJourComplet, formaterNombre, formaterPourcent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function TauxValidation({ taux }: { taux: number | null }) {
@@ -110,12 +110,17 @@ function CarteAgent({ agent }: { agent: Agent }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={`agent-${agent.id}`} className="truncate text-sm font-semibold">
+          <h2 id={`agent-${agent.id}`} className="text-sm font-semibold break-words">
             {agent.libelle}
           </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {agent.fournisseur} · <span className="font-mono">{agent.modele}</span>
+          <p className="text-xs text-muted-foreground">
+            {agent.fournisseur} · <span className="font-mono break-all">{agent.modele}</span>
           </p>
+          {agent.acces.length > 0 ? (
+            <p className="text-xs break-words text-muted-foreground">
+              Accès : {agent.acces.join(", ")}
+            </p>
+          ) : null}
         </div>
         <span
           className={cn(
@@ -147,18 +152,20 @@ function CarteAgent({ agent }: { agent: Agent }) {
           <Niveaux agent={agent} />
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Coût moyen par session</dt>
+          <dt className="text-xs text-muted-foreground">
+            {abonnement ? "Consommation moyenne par session" : "Coût moyen par session"}
+          </dt>
           <dd className="mt-0.5 font-medium">
-            {agent.cout_moyen_session_eur === null ? (
-              "—"
+            {agent.depense_par_session === null ? (
+              <span className="font-normal text-muted-foreground">Aucune session travaillée</span>
             ) : (
-              <Montant eur={agent.cout_moyen_session_eur} />
+              <DepenseCumulee depense={agent.depense_par_session} />
             )}
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Passes</dt>
-          <dd className="chiffres mt-0.5 font-medium">{agent.nb_passes ?? "—"}</dd>
+          <dd className="chiffres mt-0.5 font-medium">{formaterNombre(agent.nb_passes)}</dd>
         </div>
       </dl>
       <Disponibilite agent={agent} />

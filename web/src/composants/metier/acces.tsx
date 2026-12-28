@@ -341,11 +341,11 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
               )}
               <div className="min-w-0 flex-1 basis-40">
                 <div className="flex flex-wrap items-center gap-x-3">
-                  <p className="min-w-0 truncate font-mono text-sm">{a.nom}</p>
+                  <p className="min-w-0 font-mono text-sm break-words">{a.nom}</p>
                   <EtatCle acces={a} />
                   {a.service ? <EtatServiceAcces service={a.service} /> : null}
                 </div>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="text-xs break-words text-muted-foreground">
                   {a.fournisseur_nom} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
                   {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
                 </p>

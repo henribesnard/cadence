@@ -3,7 +3,13 @@
  * Europe/Paris, montants avec unité, durées lisibles (« 1 h 12 »), dates relatives.
  */
 import { maintenant } from "@/donnees/horloge";
-import type { CategorieEscalade, TypePasse, ValeurVerdict, Verdict } from "@/donnees/types";
+import type {
+  CategorieEscalade,
+  Consommation,
+  TypePasse,
+  ValeurVerdict,
+  Verdict,
+} from "@/donnees/types";
 
 const FUSEAU = "Europe/Paris";
 
@@ -13,10 +19,11 @@ const euros = new Intl.NumberFormat("fr-FR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+/** Plafond : sans décimales quand il est rond (« 250 € », mais « 0,50 € »). */
 const eurosRonds = new Intl.NumberFormat("fr-FR", {
   style: "currency",
   currency: "EUR",
-  maximumFractionDigits: 0,
+  trailingZeroDisplay: "stripIfInteger",
 });
 /** Prix en dollars par million de jetons : quatre décimales au besoin, jamais arrondi à zéro. */
 const dollars = new Intl.NumberFormat("fr-FR", {
@@ -59,7 +66,9 @@ const ESPACE_INSECABLE = new RegExp(String.fromCharCode(0xa0), "g");
 const ESPACE_FINE_INSECABLE = String.fromCharCode(0x202f);
 const normaliser = (s: string) => s.replace(ESPACE_INSECABLE, ESPACE_FINE_INSECABLE);
 
+/** Une dépense plus petite que le centime n'est pas nulle : elle ne s'écrit jamais « 0,00 € ». */
 export function formaterEuros(montant: number, options?: { arrondi?: boolean }): string {
+  if (montant > 0 && montant < 0.005) return normaliser(`moins de ${euros.format(0.01)}`);
   return normaliser((options?.arrondi ? eurosRonds : euros).format(montant));
 }
 
@@ -106,6 +115,33 @@ function consommation(valeur: number | null, unite: string | null, forme: "court
     (Math.abs(valeur) < 2 ? connue?.singulier : undefined) ?? connue?.[forme] ?? unite ?? "";
   const nombre = (connue?.monnaie ? montants : decimaux).format(valeur);
   return normaliser(libelle ? `${nombre} ${libelle}` : nombre);
+}
+
+const ORDRE_UNITES = ["usd_cli", "jetons", "requetes", "requete"];
+
+/** Unités toujours dans le même ordre, une consommation non mesurée en dernier (RP-28). */
+export function ordonnerConsommations(consommations: Consommation[]): Consommation[] {
+  const rang = (c: Consommation) => {
+    if (c.unite === null) return ORDRE_UNITES.length + 1;
+    const i = ORDRE_UNITES.indexOf(c.unite);
+    return i === -1 ? ORDRE_UNITES.length : i;
+  };
+  return [...consommations].sort(
+    (a, b) => rang(a) - rang(b) || (a.unite ?? "").localeCompare(b.unite ?? ""),
+  );
+}
+
+export function enCapitale(texte: string): string {
+  return texte.charAt(0).toUpperCase() + texte.slice(1);
+}
+
+/** « 1,25 € + 28,20 $ indicatifs », comme `cadence.domaine.depenses.texte_depense`. */
+export function formaterDepense(eur: number, consommations: Consommation[]): string {
+  const parties = [
+    ...(eur > 0 || consommations.length === 0 ? [formaterEuros(eur)] : []),
+    ...consommations.map((c) => formaterConsommationCourte(c.valeur, c.unite)),
+  ];
+  return enCapitale(parties.join(" + "));
 }
 
 /** Forme courte : « 0,42 $ indicatifs » ; `null` : « non mesurée ». */
@@ -245,4 +281,15 @@ export function resumerVerdict(verdict: Verdict): string {
 
 export function pluriel(n: number, singulier: string, plurielForme = `${singulier}s`): string {
   return `${formaterNombre(n)} ${n > 1 ? plurielForme : singulier}`;
+}
+
+const ENVIRONNEMENTS: Record<string, string> = {
+  CLOUD: "Cloud",
+  "CLOUD-SECRETS": "Cloud, avec des clés de test",
+};
+
+/** Où tourne une session : « Cloud » plutôt que le code du plan (RP-43) ; sa précision est gardée. */
+export function libelleEnvironnement(valeur: string): string {
+  const [, code = "", precision = ""] = /^([A-Z-]+)(.*)$/.exec(valeur) ?? [];
+  return code in ENVIRONNEMENTS ? `${ENVIRONNEMENTS[code] ?? ""}${precision}` : valeur || "—";
 }

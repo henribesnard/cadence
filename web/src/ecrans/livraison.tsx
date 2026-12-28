@@ -32,7 +32,7 @@ import {
 } from "@/composants/metier/livraison";
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { CartePasse } from "@/composants/metier/passes";
-import { Champ, DateRelative, Montant } from "@/composants/metier/valeurs";
+import { Champ, DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,6 +71,7 @@ import type {
   SaisieRetour,
 } from "@/donnees/types";
 import { LIBELLES_VERDICT, pluriel } from "@/lib/format";
+import { nomFournisseur } from "@/lib/modeles";
 import {
   actionEssais,
   bilanEssais,
@@ -582,8 +583,8 @@ function Rapport({
             <span className="chiffres">{rapport.livrees}</span>
             {rapport.abandonnees > 0 ? ` (${pluriel(rapport.abandonnees, "abandonnée")})` : ""}
           </Champ>
-          <Champ libelle="Coût du projet">
-            <Montant eur={rapport.cout_eur} />
+          <Champ libelle="Dépense du projet" className="[&>dd]:whitespace-normal">
+            <span className="chiffres">{rapport.depense}</span>
           </Champ>
           <Champ libelle="Vérification finale" className="[&>dd]:whitespace-normal">
             {recette.verdict ? LIBELLES_VERDICT[recette.verdict] : VERDICT_ABSENT}
@@ -628,7 +629,7 @@ function Rapport({
                     ? ` · ${pluriel(s.recettes_refusees, "recette refusée", "recettes refusées")}`
                     : ""}
                   {" · "}
-                  <Montant eur={s.cout_eur} />
+                  {s.depense}
                 </p>
               </div>
               {s.criteres.length > 0 ? (
@@ -652,17 +653,12 @@ function Rapport({
           vide="Aucun point signalé comme non vérifié."
           elements={rapport.non_verifies}
         />
-        <Section titre="Coûts par fournisseur">
+        <Section titre="Dépense par fournisseur">
           <ul className="space-y-2 text-sm">
             {rapport.couts.map((c) => (
               <li key={c.fournisseur} className="flex flex-wrap justify-between gap-x-4">
-                <span>{c.fournisseur}</span>
-                <span className="chiffres text-right">
-                  <Montant eur={c.cout_eur} />
-                  {c.consommation ? (
-                    <span className="text-muted-foreground"> · {c.consommation}</span>
-                  ) : null}
-                </span>
+                <span>{nomFournisseur(c.fournisseur)}</span>
+                <span className="chiffres text-right">{c.depense}</span>
               </li>
             ))}
           </ul>

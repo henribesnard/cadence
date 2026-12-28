@@ -11,7 +11,8 @@ from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -30,6 +31,7 @@ from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 from aides.passerelle import FaussePasserelle
 from aides.pilotage import Banc, SessionJouet, creer_projet, passes
 from cadence.api.attente import attentes_des_sessions
+from cadence.api.contexte import Contexte
 from cadence.api.pilote import PiloteTemporal
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.budgets import TarifModele as Tarif
@@ -534,7 +536,8 @@ async def test_une_nouvelle_cle_en_service_leve_l_attente(
     async def raisons() -> dict[str, str]:
         async with monde.fabrique() as bd:
             projet = await bd.get_one(Projet, monde.projet)
-            return {n: a.raison for n, a in (await attentes_des_sessions(bd, projet)).items()}
+            ctx = cast(Contexte, SimpleNamespace(organisation_id=monde.organisation))
+            return {n: a.raison for n, a in (await attentes_des_sessions(bd, ctx, projet)).items()}
 
     async def retenue() -> bool:
         return "vibe" in (await raisons()).get("01", "")

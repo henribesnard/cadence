@@ -179,6 +179,54 @@ def test_restauration_impossible_rien_ne_change(poste: Poste, abime: str) -> Non
     assert poste.bases() == {"cadence", "litellm", "postgres"}
 
 
+def _docker_qui(poste: Poste, dossier: Path, geste: str) -> None:
+    """`docker` remplacé par un relais qui fait `geste` au moment de remplacer Temporal."""
+    faux = dossier / "bin" / "docker"
+    faux.parent.mkdir(exist_ok=True)
+    faux.write_text(
+        f'#!/bin/sh\ncase "$*" in *"mkdir .avant"*) {geste};; esac\n'
+        f'exec {shutil.which("docker")} "$@"\n'
+    )
+    faux.chmod(0o755)
+    poste.environnement["PATH"] = f"{faux.parent}:{os.environ['PATH']}"
+
+
+def test_restauration_tuee_en_plein_echange_signalee_puis_reprise(
+    poste: Poste, tmp_path: Path
+) -> None:
+    """Lot 4, A1 : tué net (`kill -9`), le script ne remet rien et ne dit rien. `make poste` le
+    dit au démarrage, avec la commande à relancer."""
+    poste.sql("CREATE TABLE essai (texte text); INSERT INTO essai VALUES ('avant')")
+    poste.workflow("avant-sauvegarde")
+    poste.lancer(SCRIPT, "sauvegarder")
+    poste.lancer(SCRIPT, "controler")  # poste en ordre : rien à dire
+    [sauvegarde] = poste.dossiers()
+    poste.sql("UPDATE essai SET texte = 'présent'")
+    poste.workflow("present")
+
+    _docker_qui(poste, tmp_path, "kill -9 $PPID; exit 1")
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde), reussie=False)
+    assert poste.sql("SELECT texte FROM essai") == "avant"  # l'un sans l'autre
+    poste.compose("up", "--detach", "--wait", "postgres", "temporal")  # ce que fait `make poste`
+    dit = poste.lancer(SCRIPT, "controler", reussie=False)
+    assert "coupée avant la fin" in dit
+    assert f'make restaurer SAUVEGARDE="{sauvegarde}"' in dit
+
+    # Une reprise qui échoue à son tour ne fait pas oublier que le poste est à moitié restauré.
+    _docker_qui(poste, tmp_path, 'echo "panne simulée" >&2; exit 1')
+    dit = poste.lancer(SCRIPT, "restaurer", str(sauvegarde), reussie=False)
+    assert "panne simulée" in dit and "toujours pas finie" in dit
+    assert "coupée avant la fin" in poste.lancer(SCRIPT, "controler", reussie=False)
+
+    poste.environnement["PATH"] = os.environ["PATH"]
+    poste.lancer(SCRIPT, "restaurer", str(sauvegarde))
+    poste.lancer(SCRIPT, "controler")
+    assert poste.sql("SELECT texte FROM essai") == "avant"
+    restaures = poste.workflows()
+    assert "avant-sauvegarde" in restaures and "present" not in restaures
+    assert poste.bases() == {"cadence", "postgres"}
+
+
 def test_panne_en_plein_echange_l_etat_d_avant_revient(poste: Poste, tmp_path: Path) -> None:
     """Les bases sont échangées, puis Docker lâche au moment de remplacer Temporal."""
     poste.sql("CREATE TABLE essai (texte text); INSERT INTO essai VALUES ('avant')")
@@ -186,15 +234,7 @@ def test_panne_en_plein_echange_l_etat_d_avant_revient(poste: Poste, tmp_path: P
     [sauvegarde] = poste.dossiers()
     poste.sql("UPDATE essai SET texte = 'présent'")
     poste.workflow("present")
-    vrai = shutil.which("docker")
-    faux = tmp_path / "bin" / "docker"
-    faux.parent.mkdir()
-    faux.write_text(
-        f'#!/bin/sh\ncase "$*" in *"mkdir .avant"*) echo "panne simulée" >&2; exit 1;; esac\n'
-        f'exec {vrai} "$@"\n'
-    )
-    faux.chmod(0o755)
-    poste.environnement["PATH"] = f"{faux.parent}:{os.environ['PATH']}"
+    _docker_qui(poste, tmp_path, 'echo "panne simulée" >&2; exit 1')
     dit = poste.lancer(SCRIPT, "restaurer", str(sauvegarde), reussie=False)
     assert "panne simulée" in dit and "Rien n'a changé" in dit
     assert poste.sql("SELECT texte FROM essai") == "présent"

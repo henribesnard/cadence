@@ -140,7 +140,7 @@ export function JaugeLimite({
         </p>
       ) : jauge.releve_le !== null ? (
         <p className="text-xs text-muted-foreground">
-          Publié
+          Pourcentage publié par le fournisseur.
           <LuLe iso={jauge.releve_le} />
         </p>
       ) : avertissement ? (
@@ -178,9 +178,9 @@ function EnTeteAcces({ acces }: { acces: ConsommationAcces }) {
   const Icone = abonnement ? Ticket : KeyRound;
   const arrete = acces.arrets.some((a) => a.modele === null);
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <Icone aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <h3 className="min-w-0 truncate font-mono text-sm font-medium">{acces.nom}</h3>
+      <h3 className="min-w-0 font-mono text-sm font-medium break-words">{acces.nom}</h3>
       <span className="text-xs whitespace-nowrap text-muted-foreground">
         {abonnement ? "Abonnement" : "Clé d'API"}
       </span>

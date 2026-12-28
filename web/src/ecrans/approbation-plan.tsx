@@ -61,6 +61,7 @@ import type {
   PlanCourant,
   QuestionCritique,
 } from "@/donnees/types";
+import { libelleEnvironnement } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const LIBELLES_ETAT: Record<EtatPlan, { libelle: string; classe: string }> = {
@@ -408,7 +409,7 @@ function SectionSessions({ plan }: { plan: PlanCourant }) {
                 <td className="chiffres py-2 pr-3">
                   {[...s.depend_de, ...s.jalons].join(", ") || "—"}
                 </td>
-                <td className="py-2 pr-3">{s.environnement}</td>
+                <td className="py-2 pr-3">{libelleEnvironnement(s.environnement)}</td>
                 <td className="chiffres py-2 pr-3 text-right">{s.complexite}</td>
                 <td className="chiffres py-2 text-right">{s.nb_criteres}</td>
               </tr>

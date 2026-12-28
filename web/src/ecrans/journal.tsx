@@ -300,6 +300,7 @@ export function EcranJournal() {
           <TableauFiltrable
             libelle="Événements du journal"
             lignes={evenements}
+            total={data.total}
             colonnes={colonnes}
             cle={(e) => e.id}
             texteRecherche={(e) =>
