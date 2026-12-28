@@ -107,3 +107,25 @@ Aucun.
 ## Prochaine étape
 
 Corriger D1 sur la branche de la PR (D2 et D3 au passage), puis lancer la recette n° 2 : *« Fais la recette de la session 34 »*.
+
+---
+
+# Recette n° 2, après la correction n° 1
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2 |
+| Date | 2026-12-28 |
+| Agent | Claude Code ; ni développeur, ni correcteur, ni agent de la recette n° 1 |
+| Environnement | `CLOUD`, Docker, vrais PostgreSQL, Temporal, LiteLLM et OpenHands, fournisseurs simulés |
+| Secrets utilisés | aucun (valeurs factices) |
+| PR et commit recetté | #52, `c83c922`, CI 10/10 verte |
+| **Verdict** | **en cours** (rapport poussé en cours de route) |
+
+## Acquis à ce stade
+
+- Unitaires : 2 291 réussis. Intégration : 2 775 + 316 = 3 091 réussis, aucun perdu ni en double, y compris les essais que la recette n° 1 n'avait pas pu jouer. Couverture combinée : 96 %.
+- D1 : aucune route essayée ne mène un service par adresse vers une adresse interne.
+- D2 et D3 : corrigés.
+- Procédure du poste déroulée réellement depuis `aa0d2d9` : elle va au bout ; un manque de documentation relevé.
+- Restent : passerelle sans garde (fin), essais cassés exprès, parcours navigateur, bout en bout.
