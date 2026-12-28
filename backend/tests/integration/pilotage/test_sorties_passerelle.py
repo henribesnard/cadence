@@ -219,9 +219,16 @@ async def test_cles_deja_emises_restreintes(regler: Banc34) -> None:
     assert await client.restreindre_cles() == 2
     assert await client.restreindre_cles() == 0
     conversation = [("POST", "/v1/chat/completions")]
+    demande = {"model": "scelle", "messages": [{"role": "user", "content": "un"}], "max_tokens": 3}
     for cle in (passe, assistant):
         assert (await balayer(tls, fichiers, cle, "scelle"))[fichiers[0]] == 403
-        assert (await balayer(tls, conversation, cle, "scelle"))[conversation[0]] == 200
+        async with httpx.AsyncClient(
+            base_url=tls.url, headers={"Authorization": f"Bearer {cle}"}, timeout=30
+        ) as agent:
+            reponse = await agent.post("/v1/chat/completions", json=demande)
+        assert reponse.status_code == 200, reponse.text
+        # Les champs que l'agent n'envoie jamais (ceux du balayage) sont refusés.
+        assert (await balayer(tls, conversation, cle, "scelle"))[conversation[0]] == 400
     assert (await balayer(tls, fichiers, autre, "scelle"))[fichiers[0]] != 403
     etat = await client.etat_cle(empreinte(passe))
     assert etat is not None and etat.budget == 5 and etat.statut == "active"
