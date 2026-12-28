@@ -511,7 +511,7 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 ### Correction transverse — recette sur le poste, lot 4
 
-⬜ À faire, peut partir (lot 3 fusionné). Affichage, et réserves V1 à V4 de la recette de S-32. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+⬜ À faire, peut partir (lot 3 fusionné). Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
 
 ### Correction transverse — recette sur le poste, lot 3
 
