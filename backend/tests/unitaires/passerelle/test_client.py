@@ -19,6 +19,8 @@ from cadence.passerelle.client import (
     ClientPasserelle,
     ErreurPasserelle,
     EtatCle,
+    ModelePose,
+    ModeleRegle,
     PasserelleIndisponible,
     lire_servis,
 )
@@ -228,3 +230,68 @@ async def test_modeles_servis_inconnus_si_la_passerelle_ne_le_dit_pas(
 ) -> None:
     """Rien n'est déduit d'une réponse qui ne dit rien : `None`, pas « aucun modèle »."""
     assert await lire_servis(client(lambda _: reponse)) is None
+
+
+# --- Modèles réglés par Cadence (session 34) ------------------------------------------------
+
+REGLE = ModeleRegle("id-1", "cadence/a/m", "a", {"model": "openai/m", "api_key": "essai"}, True)
+
+
+async def test_modeles_poses_ignore_ceux_du_fichier() -> None:
+    donnees = [
+        {"model_name": "studio/m", "model_info": {"id": "x"}},
+        {"model_name": "cadence/a/m", "model_info": {"id": "id-1", "cadence_acces": "a"}},
+        {"model_name": "sans-infos"},
+    ]
+    c = client(lambda _: httpx.Response(200, json={"data": donnees}))
+    assert await c.modeles_poses() == [ModelePose("id-1", "cadence/a/m", "a")]
+    for reponse in (httpx.Response(200, json={"data": [1]}), httpx.Response(403)):
+        with pytest.raises(ErreurPasserelle):
+            await client(lambda _, r=reponse: r).modeles_poses()  # type: ignore[misc]
+
+
+async def test_poser_un_modele() -> None:
+    recues: list[httpx.Request] = []
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        recues.append(requete)
+        return httpx.Response(200, json={})
+
+    await client(repondre).poser_modele(REGLE)
+    assert recues[0].url.path == "/model/new"
+    assert json.loads(recues[0].content) == {
+        "model_name": "cadence/a/m",
+        "litellm_params": {"model": "openai/m", "api_key": "essai"},
+        "model_info": {"id": "id-1", "cadence_acces": "a", "cadence_adresse_libre": True},
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "texte", "erreur", "message"),
+    [
+        (500, "Set `'STORE_MODEL_IN_DB='True'`", ErreurPasserelle, "Mettre à jour la passerelle"),
+        (502, "panne", PasserelleIndisponible, "502"),
+        (400, "clé essai refusée", ErreurPasserelle, r"refusé \(400\)"),
+    ],
+)
+async def test_modele_refuse_sans_citer_la_reponse(
+    code: int, texte: str, erreur: type[Exception], message: str
+) -> None:
+    """La réponse de LiteLLM pourrait contenir la clé : elle n'est jamais recopiée."""
+    with pytest.raises(erreur, match=message) as levee:
+        await client(lambda _: httpx.Response(code, text=texte)).poser_modele(REGLE)
+    assert texte not in str(levee.value)
+
+
+async def test_oter_un_modele_deja_ote() -> None:
+    for code in (200, 400, 404):
+        await client(lambda _, c=code: httpx.Response(c, json={})).oter_modele("id-1")  # type: ignore[misc]
+    with pytest.raises(ErreurPasserelle, match="403"):
+        await client(lambda _: httpx.Response(403)).oter_modele("id-1")
+
+
+async def test_garde_de_sortie_chargee() -> None:
+    assert await client(lambda _: httpx.Response(200, text='["GardeSortie"]')).garde_active()
+    assert not await client(lambda _: httpx.Response(200, text="[]")).garde_active()
+    with pytest.raises(ErreurPasserelle):
+        await client(lambda _: httpx.Response(401)).garde_active()
