@@ -46,6 +46,8 @@ class PosteAvecPasserelle(Poste):
         base = self.environnement["CADENCE_DEV_POSTGRES_PORT"]
         self.url = f"postgresql+asyncpg://cadence:cadence@127.0.0.1:{base}/cadence"
         self.environnement["CADENCE_DATABASE_URL"] = self.url
+        temporal = self.environnement["CADENCE_DEV_TEMPORAL_PORT"]
+        self.environnement["CADENCE_TEMPORAL_ADDRESS"] = f"127.0.0.1:{temporal}"
 
     def lancer_passerelle(self) -> None:
         """Comme `make passerelle-up` ; le premier lancement télécharge l'image."""

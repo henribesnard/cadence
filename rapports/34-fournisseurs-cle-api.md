@@ -12,7 +12,7 @@
 | Commit de départ | `1d40d6e` |
 | Dernier commit | voir la PR |
 | PR | #52 |
-| Durée approximative | 2 h |
+| Durée approximative | 4 h, attentes comprises |
 
 ## État à la fin de la session
 
@@ -29,7 +29,16 @@ Terminé et prêt pour la recette, une fois la CI verte.
 - **Accès réglés par fichier** : inchangés, jusqu'à ce que le porteur enregistre de nouveau leur clé.
 - Migration 0019 (additive), ADR 0030, spécification § 3.5, 3.7 et 3.9, documentation.
 
-**Job d'intégration de la CI scindé** (demande du pilote : 48 min 41 s sur #53, pour une limite de 50). Deux parts parallèles, coupées par deux filtres natifs de pytest, exactement complémentaires. Le job final garde le nom d'avant : il échoue si une part échoue, est annulée ou est sautée, si un essai manque ou compte double, ou si la couverture de l'ensemble passe sous les mêmes seuils. Preuve : 280 + 2 616 essais, liste identique aux 2 896 de la suite entière. Un nouveau fichier est pris d'office (`test_ci.py`). L'artefact `junit` reste publié, avec un fichier par part. `main` n'est pas protégée et aucun code ne lit ce nom ; il est gardé par prudence.
+**Après la fusion du lot 3 (#53)** : `main` reprise par un merge, migration 0019 placée après la 0018. Vérifié sur l'ensemble réuni :
+
+- **Attente** : une session retenue par la seule limite dit pourquoi ; la clé ajoutée entre-temps est mise en service, la session repart et la raison disparaît (`test_une_nouvelle_cle_en_service_leve_l_attente`) ;
+- **Assistant** : un modèle exclu d'une clé ajoutée ne répond que si le porteur le choisit ; sa clé retirée, rien ne le remplace (`test_exclu_un_modele_ajoute_ne_repond_que_choisi`) ;
+- **Migration 0015 → 0019 avec données**, clé d'API comprise, aller et retour : rien ne change, tout reste réglé par fichier ;
+- **Reprise réelle** : depuis `aa0d2d9` et depuis `main`, puis le scénario du lot 3 depuis `aa0d2d9` ;
+- **Sauvegarde et restauration avec la vraie passerelle** : une clé ajoutée à l'écran revient sur le poste et sur une machine neuve, chiffrée dans la copie (`test_sauvegarde_cles.py`) ;
+- **Une seule procédure de mise à jour** : `make poste` met aussi la passerelle à jour, aucune étape en plus.
+
+**Job d'intégration de la CI scindé** (demande du pilote : 48 min 41 s sur #53, pour une limite de 50). Deux parts parallèles, coupées par deux filtres natifs de pytest, exactement complémentaires. Le job final garde le nom d'avant : il échoue si une part échoue, est annulée ou est sautée, si un essai manque ou compte double, ou si la couverture de l'ensemble passe sous les mêmes seuils. Preuve avant la reprise de `main` : 280 + 2 616 essais, liste identique aux 2 896 de la suite entière ; la CI refait ce contrôle à chaque passage. Un nouveau fichier est pris d'office (`test_ci.py`). Durées mesurées en CI avant la reprise de `main` : 19 min 48 s et 20 min 46 s, verdict en 33 s. L'artefact `junit` reste publié, avec un fichier par part. `main` n'est pas protégée et aucun code ne lit ce nom ; il est gardé par prudence.
 
 ## Critères d'acceptation
 
