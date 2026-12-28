@@ -12,7 +12,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -165,9 +165,34 @@ async def test_relances_a_24_puis_72_heures_puis_reste_ouverte(
     creee = (await journal_de(fabrique, projet_id, "escalade.creee"))[0]
     debut = datetime.fromisoformat(creee.donnees["horodatage"])
     ecarts = [datetime.fromisoformat(e.donnees["horodatage"]) - debut for e in envois]
-    # À la seconde près : chaque activation du workflow avance l'horloge de quelques ms.
-    assert [round(e.total_seconds()) for e in ecarts] == [0, 24 * 3600, 72 * 3600]
+    # L'instant décidé par le workflow, pas la vitesse de la machine : aucune minuterie avant le
+    # premier envoi, puis une à 24 h et une à 72 h de l'ouverture.
+    premier_envoi, echeances = await minuteries(handle, debut)
+    assert premier_envoi == 0
+    assert [round(e.total_seconds()) for e in echeances] == [24 * 3600, 72 * 3600]
+    assert timedelta(0) <= ecarts[0]
+    assert all(envoi >= echeance for envoi, echeance in zip(ecarts[1:], echeances, strict=True))
     assert await decisions(fabrique, entree.escalade_id) == []
+
+
+async def minuteries(
+    handle: WorkflowHandle[Any, Any], debut: datetime
+) -> tuple[int, list[timedelta]]:
+    """Minuteries posées avant le premier envoi, et échéance de chacune depuis `debut`."""
+    activation, avant_envoi, envoyee = debut, 0, False
+    echeances: list[timedelta] = []
+    async for evenement in handle.fetch_history_events():
+        if evenement.HasField("workflow_task_started_event_attributes"):
+            activation = evenement.event_time.ToDatetime(tzinfo=UTC)  # `workflow.now()`
+        elif evenement.HasField("activity_task_scheduled_event_attributes"):
+            activite = evenement.activity_task_scheduled_event_attributes.activity_type.name
+            envoyee = envoyee or activite == "notifier_escalade"
+        elif evenement.HasField("timer_started_event_attributes"):
+            duree = evenement.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+            echeances.append(activation + duree - debut)
+            avant_envoi += not envoyee
+    assert envoyee
+    return avant_envoi, echeances
 
 
 async def decisions(

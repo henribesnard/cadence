@@ -80,6 +80,7 @@ Décisions : [ADR 0029](../docs/adr/0029-reponse-gardee-par-temporal.md) ; ADR 0
 
 - Le premier essai du tour de garde (RL-15) réussissait même sans lui. Il a été réécrit, puis éprouvé en cassant le code.
 - **Régression trouvée par la CI** : les réglages d'un projet archivé une fois désactivés (RL-20), le tableau des notifications ne défilait plus au clavier à 390 px. Il prend maintenant lui-même le focus, hors des groupes désactivés ; l'essai est inchangé.
+- **Essai instable, antérieur au lot** : `test_relances_a_24_puis_72_heures_puis_reste_ouverte` a échoué une fois en CI (`[1, 86400, 259200]`). Il arrondissait à la seconde le temps réel d'écriture de l'escalade. Reproduit en ralentissant cette écriture de 0,7 s. Il lit maintenant dans l'historique les instants décidés par le workflow ; un décalage de 2 s d'une relance ou du premier envoi le fait toujours échouer. La CI n'a pas été relancée sur le même commit.
 - **S-32** (#50) n'est pas fusionnée. La migration de ce lot est la 0017 et suit la 0015 ; celle de S-32 est la 0016. **La seconde PR fusionnée doit reprendre `main` et rechaîner la sienne**, sinon Alembic voit deux têtes. L'assistant devra aussi écarter les modèles retirés par S-32 (`api/assistant/acces.py`).
 
 ## Mise à jour du poste
