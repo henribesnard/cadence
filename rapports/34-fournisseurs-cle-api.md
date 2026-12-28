@@ -42,6 +42,8 @@ Terminé et prêt pour la recette, une fois la CI verte.
 
 **Compatibilité** : les historiques enregistrés se rejouent, sans `workflow.patched` : aucun workflow existant ne change d'étapes. Reprise réelle (`aides.historiques_fournisseurs`) : l'ancien worker s'arrête pendant une passe ; le nouveau prend l'accès en charge, la passe finit avec sa clé, la recette passe par le nouveau nom, les coûts sont justes.
 
+**Procédure du poste essayée** avec les vraies commandes : `make passerelle-up` depuis `main`, avec un accès par fichier, puis depuis cette version. Le conteneur est recréé, le modèle du fichier est toujours servi, la garde de sortie est active et un modèle s'ajoute à chaud.
+
 ## Défauts trouvés par les essais, et corrigés
 
 - **Tarif long ignoré en silence par LiteLLM.** Il ne connaît que certains seuils. Pour un autre, il reçoit maintenant le plus cher des deux tarifs.
