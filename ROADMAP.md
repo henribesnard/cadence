@@ -511,7 +511,11 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 ### Correction transverse — recette sur le poste, lot 4
 
-⬜ À faire, peut partir (lot 3 fusionné). Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+🔵 En cours. Affichage, réserves V1 à V4 de la recette de S-32 et A1 à A5 de celle du lot 3. [Session](sessions/correction-recette-poste-lot4.md), [recette](sessions/correction-recette-poste-lot4.recette.md).
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-28 08:23 (UTC) | Développement | Claude Code / CLOUD | branche `session/correction-recette-poste-lot4` | en cours | | |
 
 ### Correction transverse — recette sur le poste, lot 3
 
