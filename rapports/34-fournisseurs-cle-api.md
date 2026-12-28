@@ -68,7 +68,7 @@ Terminé et prêt pour la recette, une fois la CI verte.
 ## Non vérifié / hypothèses
 
 - **Aucune vraie clé n'a servi.** Le comportement des vrais fournisseurs, facturation comprise, est `non vérifié`.
-- **Prix de Kimi** : illisibles pour un lecteur automatique, à saisir depuis sa page. Son lieu de traitement est « inconnu ».
+- **Kimi** : lieu de traitement « inconnu ». Ses prix, d'abord à saisir, sont préremplis depuis la correction n° 1.
 - **Prix de DeepSeek** : ordre des colonnes déduit de la page, à comparer avant de confirmer.
 - **OpenAI** : appel d'outils vérifié pour `gpt-6.3-astra` et `gpt-6.2-sol` seulement ; l'écran le dit pour les autres. `gpt-6-luna` n'est pas proposé. Traitement « dans le monde entier par défaut » : déduit, non énoncé.
 - **Banque centrale européenne** : conditions de réutilisation des taux non lues.
@@ -97,8 +97,31 @@ Terminé et prêt pour la recette, une fois la CI verte.
 4. **`make poste`**, avec le même fichier d'environnement : il met à jour la passerelle, puis lance le reste ;
 5. contrôler que l'accès Mistral marche : **sa clé n'est pas à ressaisir**.
 
-Une passerelle non mise à jour ne casse rien : seuls les accès ajoutés à l'écran restent en attente, et le disent. Aucune variable nouvelle.
+Une passerelle non mise à jour ne gêne pas les accès réglés par fichier ; ceux ajoutés à l'écran restent en attente ou s'arrêtent, et le disent. Aucune variable nouvelle.
 
 ## Prochaine étape
 
 Recette indépendante selon `sessions/34-fournisseurs-cle-api.recette.md`.
+
+## Correction n° 1
+
+Date : 2026-12-28. Même branche, après le rapport de recette `5558b1c`.
+
+| Défaut | Correction | Essai (échoue avant, réussit après) |
+| --- | --- | --- |
+| D1 — garde incomplète | LiteLLM ne reçoit plus qu'une adresse scellée, qui ne mène nulle part. Seule la garde la lit, pour la seule conversation. Tout le reste est refusé d'office, routes futures comprises | `test_sorties_passerelle.py` : toutes les routes déclarées par l'image, avec une clé large puis la clé maîtresse, 0 connexion interne ; le témoin non scellé en ouvre plus de 50 |
+| D2 — passerelle sans garde | Modèles ôtés avant l'erreur ; garde vérifiée aussi à l'ouverture de la clé d'une passe et avant l'assistant. Même un modèle resté posé ne joint personne | `test_fournisseurs_litellm.py`, `test_synchro_passerelle.py`, `test_assistant_acces_ajoute.py` |
+| Clés de passe trop larges (déjà dans `main`) | Routes limitées à celles relevées en faisant tourner OpenHands 1.16.0 ; l'assistant n'a que la conversation. Clés déjà émises restreintes au premier passage, budget gardé | `test_sorties_passerelle.py` : toutes les routes, liste exacte de celles ouvertes ; `test_client.py` |
+| Passerelle non recréée quand un fichier monté change | L'empreinte de ces fichiers entre dans la définition du conteneur | `test_passerelle_recreee.py` : vrais `make`, compose et LiteLLM ; rien ne bouge si rien n'a changé |
+| D3 — sous-dossier dans deux parts de la CI | Filtre complété | `test_ci.py` |
+| D4 — prix de Kimi | Lus mot pour mot sur `https://platform.kimi.ai/` : 2 et 10 $, 4 et 20 $ (rapide), 3 et 15 $ (`kimi-k3`), par million. Préremplis, à confirmer par le porteur | `test_fournisseurs.py` |
+
+**Choix.** Un filtrage réseau du conteneur a été étudié et écarté : il demande des droits d'administration réseau, et son fonctionnement sous WSL ne peut pas être vérifié ici (ADR 0030). L'adresse libre est donc gardée.
+
+**Mise à jour du poste** : procédure inchangée, aucune migration ni variable de plus.
+
+**À éprouver en recette** : une passerelle relancée sans garde, une clé de passe émise par l'ancienne version encore ouverte, un modèle dont le nom contient `gpt-5`, chez OpenAI et chez un service par adresse.
+
+**Limite connue** : pour les modèles qu'OpenHands appelle par `/responses`, LiteLLM ouvre aussi les routes placées dessous. Chez un service par adresse, elles ne joignent personne ; chez OpenAI, elles restent limitées au modèle de la passe ou à un identifiant de réponse déjà connu.
+
+**Vérifications.** Unitaires : 2 266 réussis. Intégration : tout réussit sauf 37 essais dont les images d'agents ne se construisent pas ici (couverts par la CI). Reprise réelle depuis `aa0d2d9` et depuis `main` : réussie. Un essai plus ancien, `test_veille.py`, lisait parfois le modèle d'une autre organisation et échouait au hasard : il ne lit plus que la sienne.

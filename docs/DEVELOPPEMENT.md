@@ -346,7 +346,9 @@ Une fois, à l'installation de la session 34, pour que la passerelle accepte les
 2. depuis `backend/`, relancer `make passerelle-up` **avec les mêmes variables que d'habitude** (`CADENCE_PASSERELLE_CLE_MAITRE`, et `CADENCE_PASSERELLE_CONFIG` et `CADENCE_PASSERELLE_FICHIER_CLES` si elles servaient). Le conteneur est recréé, sa base est gardée ;
 3. contrôler : les accès existants marchent comme avant.
 
-Sans cela, rien ne casse : seuls les accès ajoutés depuis l'interface restent en attente, et leur ligne renvoie ici.
+Sans cela, les accès réglés par fichier marchent comme avant. Ceux ajoutés depuis l'interface restent en attente, ou s'arrêtent s'ils servaient déjà par une adresse, et leur ligne renvoie ici.
+
+`make passerelle-up` recrée le conteneur quand un des fichiers de Cadence montés dans la passerelle a changé, et ne touche à rien sinon. **Ne pas lancer la passerelle par `docker compose` directement** : cette comparaison n'aurait pas lieu.
 
 **Changer `CADENCE_PASSERELLE_CLE_MAITRE`** : entre deux passes, la changer pour la passerelle, l'API et le worker, puis relancer les trois. Cadence pose de nouveau les clés ajoutées depuis l'interface, en cinq minutes au plus. Rien à ressaisir.
 

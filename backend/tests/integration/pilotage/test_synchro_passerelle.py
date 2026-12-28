@@ -34,7 +34,9 @@ from cadence.api.pilote import PiloteTemporal
 from cadence.domaine.budgets import GrilleTarifaire
 from cadence.domaine.budgets import TarifModele as Tarif
 from cadence.passerelle import configurer
+from cadence.passerelle.client import ErreurPasserelle
 from cadence.passerelle.regles import nom_gere
+from cadence.passerelle.sortie_sure import sceller
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import (
     Acces,
@@ -319,7 +321,37 @@ async def test_adresse_libre_seulement_derriere_la_garde(monde: Monde) -> None:
     monde.passerelle.garde = True
     await monde.passer()
     [pose] = monde.passerelle.poses.values()
-    assert pose.adresse_libre and pose.parametres["api_base"] == "https://llm.exemple.fr/v1"
+    assert pose.adresse_libre and pose.parametres["api_base"] == sceller(
+        "https://llm.exemple.fr/v1"
+    )
+    # Passerelle relancée sans sa garde : ôté, même si une passe s'en sert, et l'écran le dit.
+    await monde.passe("libre")
+    bon = await monde.acces("bon")
+    monde.passerelle.garde = False
+    await monde.passer()
+    assert monde.noms() == {nom_gere(bon, "du-fichier")}
+    assert "Mettre à jour la passerelle" in ((await monde.lire(acces_id)).service_erreur or "")
+    monde.passerelle.garde = True
+    await monde.passer()
+    assert pose.id in monde.passerelle.poses
+    assert (await monde.lire(acces_id)).service_erreur is None
+
+
+async def test_cles_deja_emises_restreintes_a_chaque_passage(monde: Monde) -> None:
+    """Sans attendre un accès réglé depuis l'interface : un poste réglé par fichier aussi."""
+    assert await monde.passer() == BilanSynchro()
+    assert monde.passerelle.restrictions == 1
+    monde.passerelle.injoignable = True
+    assert (await monde.passer()).a_reprendre
+    monde.passerelle.injoignable = False
+
+    async def refuser() -> int:
+        raise ErreurPasserelle("restriction d'une clé refusée (400)")
+
+    monde.passerelle.restreindre_cles = refuser  # type: ignore[method-assign]
+    acces_id = await monde.acces("oa")
+    await monde.passer()
+    assert (await monde.lire(acces_id)).service_faite == 1  # les accès se règlent quand même
 
 
 async def test_adresse_devenue_interdite_en_base(monde: Monde) -> None:

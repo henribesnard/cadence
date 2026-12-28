@@ -118,6 +118,9 @@ services:
     # `cadence.yaml` inclut la configuration générée (`config.yaml`) et pose la garde de sortie des
     # services joints par leur adresse (session 34, ADR 0030).
     command: ["--config", "/app/cadence.yaml", "--port", "4000"]
+    labels:
+      # Calculée par `make passerelle-up` : un de ces fichiers change, le conteneur est recréé.
+      cadence.extensions: ${CADENCE_PASSERELLE_EMPREINTE:-}
     environment:
       LITELLM_MASTER_KEY: ${CADENCE_PASSERELLE_CLE_MAITRE:-}
       # DATABASE_URL est construite au démarrage (entrypoint), utilisateur et mot de passe

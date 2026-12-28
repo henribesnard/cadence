@@ -24,6 +24,7 @@ from cadence.passerelle.client import (
     PasserelleIndisponible,
     lire_servis,
 )
+from cadence.passerelle.regles import routes_de_passe
 
 D = Decimal
 MAITRE = "sk-maitre-factice"
@@ -53,7 +54,7 @@ async def test_creation_de_cle() -> None:
         "models": ["acces/modele"],
         "duration": "3600s",
         "metadata": {"passe": "1"},
-        "key_type": "llm_api",
+        "allowed_routes": ["/v1/chat/completions", "/chat/completions"],
         "max_budget": 0.25,
         "budget_limits": [{"max_budget": 0.25, "budget_duration": "30d"}],
     }
@@ -301,6 +302,58 @@ async def test_oter_un_modele_deja_ote() -> None:
         await client(lambda _, c=code: httpx.Response(c, json={})).oter_modele("id-1")  # type: ignore[misc]
     with pytest.raises(ErreurPasserelle, match="403"):
         await client(lambda _: httpx.Response(403)).oter_modele("id-1")
+
+
+async def test_cles_deja_emises_restreintes() -> None:
+    cles = [
+        {"token": "e1", "key_alias": "cadence-passe-1", "models": ["a/m"], "allowed_routes": ["x"]},
+        {"token": "e2", "key_alias": "cadence-passe-2", "models": ["a/gpt-5.5"]},
+        {
+            "token": "e3",
+            "key_alias": "cadence-passe-3",
+            "models": ["a/m"],
+            "allowed_routes": list(routes_de_passe("a/m")),
+        },
+        {"token": "e4", "key_alias": "autre-cadence-passe-4", "models": ["a/m"]},
+        {"token": "e5", "key_alias": "cadence-passe-5", "models": []},
+    ]
+    changees: dict[str, list[str]] = {}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path == "/key/list":
+            if requete.url.params["key_alias"] != "cadence-passe-":
+                return httpx.Response(200, json={"keys": [], "total_pages": 0})
+            page = int(requete.url.params["page"])
+            return httpx.Response(200, json={"keys": cles[(page - 1) * 3 :][:3], "total_pages": 2})
+        corps = json.loads(requete.content)
+        changees[corps["key"]] = corps["allowed_routes"]
+        return httpx.Response(404 if corps["key"] == "e5" else 200, json={})
+
+    assert await client(repondre).restreindre_cles() == 2
+    assert changees["e1"] == list(routes_de_passe("a/m"))
+    assert "/responses" not in changees["e1"] and "/responses" in changees["e2"]
+    assert set(changees) == {"e1", "e2", "e5"}
+
+
+@pytest.mark.parametrize(
+    ("liste", "changement", "message"),
+    [
+        (httpx.Response(403), httpx.Response(200), r"liste des clés refusée \(403\)"),
+        (httpx.Response(200, json=[]), httpx.Response(200), "illisible"),
+        (
+            httpx.Response(200, json={"keys": [{"token": "e", "key_alias": "cadence-passe-1"}]}),
+            httpx.Response(400),
+            r"restriction d'une clé refusée \(400\)",
+        ),
+    ],
+)
+async def test_restriction_des_cles_impossible(
+    liste: httpx.Response, changement: httpx.Response, message: str
+) -> None:
+    with pytest.raises(ErreurPasserelle, match=message):
+        await client(
+            lambda r: liste if r.url.path == "/key/list" else changement
+        ).restreindre_cles()
 
 
 async def test_garde_de_sortie_chargee() -> None:

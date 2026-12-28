@@ -8,7 +8,7 @@
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Container, Mapping
+from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -28,7 +28,7 @@ from cadence.passerelle.client import (
     ModeleRegle,
     PasserelleIndisponible,
 )
-from cadence.passerelle.regles import Appel, cle_de_passe, empreinte
+from cadence.passerelle.regles import ROUTES_CONVERSATION, Appel, cle_de_passe, empreinte
 
 SEL_ESSAI = "sel-des-cles-de-passe-pour-les-essais"
 
@@ -48,6 +48,7 @@ class _Cle:
     modele: str
     budget: Decimal | None
     metadonnees: Mapping[str, str]
+    routes: tuple[str, ...]
     statut: str = "active"
     appels: list[Appel] = field(default_factory=list)
 
@@ -82,6 +83,7 @@ class FaussePasserelle:
     refuses: set[str] = field(default_factory=set)
     """Modèles (`<préfixe>/<modèle>`) que la passerelle refuse d'ajouter."""
     garde: bool = True
+    restrictions: int = 0
     journal_en_retard: int = 0
     """Nombre de lectures du journal qui omettent encore le dernier appel (écriture par lots)."""
 
@@ -93,12 +95,20 @@ class FaussePasserelle:
         budget_eur: Decimal | None,
         duree: str,
         metadonnees: Mapping[str, str],
+        routes: Sequence[str] = ROUTES_CONVERSATION,
     ) -> None:
         if self.refuser_creation:
             raise ErreurPasserelle(f"création de la clé {alias} refusée (400) : essai")
         if any(c.alias == alias for c in self.cles.values()):
             raise ErreurPasserelle(f"création de la clé {alias} refusée (400) : alias pris")
-        self.cles[empreinte(cle)] = _Cle(cle, alias, modele, budget_eur, dict(metadonnees))
+        self.cles[empreinte(cle)] = _Cle(
+            cle, alias, modele, budget_eur, dict(metadonnees), tuple(routes)
+        )
+
+    async def restreindre_cles(self) -> int:
+        self._joindre()
+        self.restrictions += 1
+        return 0
 
     async def etat_cle(self, trace: str) -> EtatCle | None:
         cle = self.cles.get(trace)

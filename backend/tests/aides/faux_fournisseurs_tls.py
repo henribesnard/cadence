@@ -7,6 +7,7 @@ code. Chacun publie sa liste de modèles dans son propre format, refuse une clé
 
 - `POST …/chat/completions` : réponse de `faux_fournisseur_llm`, après `attendre-<s>` secondes si un
   message contient ce mot ; un message `mille-<n>` compte pour n mille jetons lus ;
+- `GET /cles` : clés reçues par nom d'hôte, quelle que soit la route ;
 - un chemin sous `/redirige` renvoie vers `http://interne:9999/…`.
 
 Bibliothèque standard seulement : il tourne dans l'image de LiteLLM.
@@ -19,7 +20,7 @@ import sys
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -64,7 +65,12 @@ class Fournisseurs(Gestionnaire):
     def _autorise(self) -> bool:
         return self.headers.get("Authorization", "").startswith("Bearer essai-bonne")
 
+    cles_vues: ClassVar[dict[str, list[str]]] = {}
+
     def _refuse(self) -> bool:
+        vues = self.cles_vues.setdefault(self.headers.get("Host", ""), [])
+        if (cle := self.headers.get("Authorization", "")) not in vues:
+            vues.append(cle)
         if self.path.startswith("/redirige"):
             self.send_response(307)
             self.send_header("Location", "http://interne:9999/latest/meta-data")
@@ -79,6 +85,9 @@ class Fournisseurs(Gestionnaire):
     def do_GET(self) -> None:
         if self.path == "/requetes":
             self._repondre(200, self.recues)
+            return
+        if self.path == "/cles":
+            self._repondre(200, [self.cles_vues])
             return
         hote = self.headers.get("Host", "")
         # OpenRouter publie sa liste sans clé.

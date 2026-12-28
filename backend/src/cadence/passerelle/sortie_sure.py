@@ -10,6 +10,10 @@ ne sont jamais suivies.
 Ce fichier n'utilise que `httpx`, `httpcore` et la bibliothèque standard : il est aussi monté tel
 quel dans le conteneur de LiteLLM (`infra/passerelle/garde_sortie.py`). Choix d'un code maison :
 docs/adr/0030-fournisseurs-par-cle-d-api.md.
+
+LiteLLM n'apprend jamais la vraie adresse d'un service : Cadence lui donne une adresse **scellée**
+(`sceller`), sous un domaine qui n'existe pas. Seule la garde sait la lire. Ce qui ne passe pas par
+elle, dans cette version ou une autre, ne peut donc joindre personne.
 """
 
 import asyncio
@@ -29,6 +33,10 @@ _TRADUCTIONS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:f
 """Préfixes NAT64 : ils mènent à une adresse IPv4, éventuellement interne."""
 
 SUFFIXES_LOCAUX = (".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".intranet")
+
+
+HOTE_SCELLE = "service.garde.invalid"
+"""Domaine réservé (RFC 6761, `.invalid`) : aucun DNS ne lui donne d'adresse."""
 
 
 class AdresseRefusee(httpcore.ConnectError):
@@ -89,6 +97,22 @@ def verifier_adresse(adresse: str) -> str:
         raise AdresseInvalide("Cette adresse n'est pas lisible.")
     suffixe = f":{port}" if port not in (None, 443) else ""
     return f"https://{hote}{suffixe}{parties.path}"
+
+
+def sceller(adresse: str) -> str:
+    """Adresse inutilisable sans la garde, qui porte celle du service."""
+    return f"https://{HOTE_SCELLE}/{verifier_adresse(adresse).removeprefix('https://')}"
+
+
+def est_scellee(adresse: object) -> bool:
+    return isinstance(adresse, str) and adresse.startswith(f"https://{HOTE_SCELLE}/")
+
+
+def desceller(adresse: str) -> str:
+    """Adresse du service, vérifiée de nouveau : la base de LiteLLM a pu être modifiée."""
+    if not est_scellee(adresse):
+        raise AdresseInvalide("Cette adresse n'a pas été posée par Cadence.")
+    return verifier_adresse(f"https://{adresse.removeprefix(f'https://{HOTE_SCELLE}/')}")
 
 
 class ReseauPublic(httpcore.AsyncNetworkBackend):

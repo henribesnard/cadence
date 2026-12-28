@@ -25,7 +25,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from cadence.domaine.budgets import GrilleTarifaire
-from cadence.passerelle.client import ErreurPasserelle, Passerelle
+from cadence.passerelle.client import PASSERELLE_A_METTRE_A_JOUR, ErreurPasserelle, Passerelle
 from cadence.passerelle.regles import (
     ConfigurationPasserelleInvalide,
     alias_cle,
@@ -34,8 +34,9 @@ from cadence.passerelle.regles import (
     duree_cle,
     empreinte,
     mesure_complete,
+    routes_de_passe,
 )
-from cadence.persistance.fournisseurs import grille_de, nom_servi
+from cadence.persistance.fournisseurs import fournisseur_de, grille_de, nom_servi
 from cadence.persistance.modeles import Acces
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.types import (
@@ -123,6 +124,12 @@ class ActivitesPasserelle:
                 )
             )
             grille = await grille_de(bd, demande.organisation_id, self.grille)
+            fournisseur = (
+                await fournisseur_de(bd, demande.organisation_id, acces.fournisseur)
+                if acces is not None
+                else None
+            )
+        libre = fournisseur is not None and fournisseur.libre
         if acces is None:
             return None
         cle = cle_de_passe(self.sel, demande.passe_id)
@@ -141,6 +148,9 @@ class ActivitesPasserelle:
                         f"la passerelle des clés d'API ne sert pas encore « {demande.modele} » "
                         f"pour l'accès « {acces.nom} » : voyez son état dans les Réglages"
                     )
+                if libre and not await self.passerelle.garde_active():
+                    # Sans attendre la synchronisation, qui l'ôte dans les cinq minutes.
+                    raise ClePasseRefusee(PASSERELLE_A_METTRE_A_JOUR)
                 await self.passerelle.creer_cle(
                     cle,
                     alias,
@@ -153,6 +163,7 @@ class ActivitesPasserelle:
                         "session": demande.session_numero,
                         "passe": str(demande.passe_id),
                     },
+                    routes_de_passe(modele),
                 )
             elif etat.statut != "active":
                 # Reprise après la révocation : une clé révoquée ne renaît jamais.

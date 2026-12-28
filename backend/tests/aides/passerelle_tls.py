@@ -125,8 +125,8 @@ class Banc34:
     dossier: Path
     adresse_faux: str
     adresse_interne: str
-    creer: Callable[[str], Container]
-    """Crée et démarre la passerelle, avec cette clé maîtresse."""
+    creer: Callable[[str, bool], Container]
+    """Crée et démarre la passerelle, avec cette clé maîtresse, avec ou sans sa garde."""
 
     def client(self) -> ClientPasserelle:
         return ClientPasserelle(self.url, self.cle_maitre)
@@ -172,8 +172,26 @@ class Banc34:
         """Comme `make passerelle-up` avec une autre clé : conteneur recréé, même base."""
         self.passerelle.remove(force=True)
         self.cle_maitre = f"sk-essai-{secrets.token_urlsafe(24)}"
-        self.passerelle = self.creer(self.cle_maitre)
+        self.passerelle = self.creer(self.cle_maitre, True)
         self._attendre()
+
+    def recreer(self, garde: bool) -> None:
+        """Même base, même clé maîtresse ; sans garde, comme avant la session 34."""
+        self.passerelle.remove(force=True)
+        self.passerelle = self.creer(self.cle_maitre, garde)
+        self._attendre()
+
+    def cles_vues(self) -> dict[str, list[str]]:
+        """Clés reçues par chaque faux fournisseur, toutes routes comprises."""
+        [vues] = self._requetes(self.faux, "https://127.0.0.1/cles")
+        return vues
+
+    def routes(self) -> list[tuple[str, str]]:
+        """Toutes les routes de cette LiteLLM : celles de l'application, celles de sa
+        documentation et celles que ses groupes de droits nomment."""
+        sortie = cast(bytes, self.passerelle.exec_run(["python", "-c", ROUTES]).output).decode()
+        [ligne] = [li for li in sortie.splitlines() if li.startswith("ROUTES")]
+        return [(m, c) for m, c in json.loads(ligne.removeprefix("ROUTES"))]
 
     def _attendre(self) -> None:
         self.passerelle.reload()
@@ -184,6 +202,31 @@ class Banc34:
 
     def journaux(self) -> str:
         return self.passerelle.logs().decode(errors="replace")
+
+
+ROUTES = """
+import json
+from litellm.proxy._types import LiteLLMRoutes
+from litellm.proxy.proxy_server import app
+
+vues = set()
+
+def voir(routes, prefixe=""):
+    for r in routes:
+        chemin = prefixe + getattr(r, "path", "")
+        if getattr(r, "methods", None):
+            vues.update((m, chemin) for m in r.methods if m not in ("HEAD", "OPTIONS"))
+        elif getattr(r, "routes", None):
+            voir(r.routes, chemin)
+
+voir(app.routes)
+for chemin, methodes in app.openapi()["paths"].items():
+    vues.update((m.upper(), chemin) for m in methodes if m not in ("head", "options"))
+for groupe in LiteLLMRoutes:
+    chemins = [c for c in groupe.value if isinstance(c, str) and c.startswith("/")]
+    vues.update((m, c) for c in chemins for m in ("GET", "POST"))
+print("ROUTES" + json.dumps(sorted(vues)))
+"""
 
 
 def attendre_postgres(conteneur: Container) -> None:
@@ -305,10 +348,13 @@ def banc_tls(
         prive.connect(interne, aliases=["interne"])
         attendre_postgres(base)
 
-        def creer(cle: str) -> Container:
+        def creer(cle: str, garde: bool = True) -> Container:
             passerelle = client.containers.create(
                 image,
-                command=service["command"],
+                command=[
+                    c if garde else c.replace("cadence.yaml", "config.yaml")
+                    for c in service["command"]
+                ],
                 name=f"cadence-s34-llm-{suffixe}",
                 network=prive.name,
                 environment={

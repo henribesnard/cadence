@@ -30,8 +30,10 @@ Ajouter une clé demandait un prix dans un fichier, une commande et un redémarr
 ## Décisions : service joint par son adresse
 
 12. **HTTPS et adresses publiques seulement**, vérifiées à l'enregistrement puis **à chaque connexion**. Le nom est résolu une fois, toutes ses adresses doivent être publiques, et la connexion part vers l'une d'elles : un DNS qui change de réponse ne contourne rien. Aucune redirection n'est suivie.
-13. **La même garde dans la passerelle.** L'extension officielle `async_pre_call_deployment_hook` donne à LiteLLM un client qui applique ces règles (`infra/passerelle/garde_sortie.py`). Seule la conversation est servie. Cadence vérifie que la garde est chargée avant de poser une adresse libre, et refuse sinon.
-14. **L'adresse d'un service ne change pas.** Une autre adresse est un autre service : une clé n'est jamais envoyée ailleurs que là où le porteur l'a donnée.
+13. **Dans la passerelle, le refus est la règle.** LiteLLM ne reçoit jamais la vraie adresse d'un service, mais une adresse **scellée**, sous un domaine réservé qui n'existe pas (`.invalid`, RFC 6761). Seule la garde (`infra/passerelle/garde_sortie.py`, extension officielle `async_pre_call_deployment_hook`) sait la lire, et ne le fait que pour la conversation, avec un client qui applique la règle 12. Toute autre route, toute bibliothèque interne, toute version future de LiteLLM et une passerelle lancée sans la garde ne trouvent personne à joindre. Un essai le vérifie sur **toutes les routes** que l'image déclare, avec un témoin non scellé.
+14. **Sans la garde, le service s'arrête.** Cadence vérifie qu'elle est chargée avant de poser un service, avant d'ouvrir la clé d'une passe et avant une réponse de l'assistant. Si elle manque, la synchronisation ôte les modèles déjà posés et l'écran dit quoi faire.
+15. **Une clé n'ouvre que ce que l'agent emploie.** Clé de passe : conversation et description du modèle, plus `/responses` pour les modèles qu'OpenHands appelle ainsi (relevé sur OpenHands 1.16.0). Clé de l'assistant : conversation seule. Les clés émises avant cette règle sont restreintes au premier passage de la synchronisation, qui part au démarrage du worker, accès par fichier compris.
+16. **L'adresse d'un service ne change pas.** Une autre adresse est un autre service : une clé n'est jamais envoyée ailleurs que là où le porteur l'a donnée.
 
 ## Code maison justifié
 
@@ -46,6 +48,8 @@ Migration additive : `acces.service_revision`, `service_faite`, `service_erreur`
 
 ## Écarté
 
+- **Filtrer le réseau du conteneur** (pare-feu dans un conteneur voisin) : couvre tout, mais demande des droits d'administration réseau et un fonctionnement identique sous Linux, WSL et Docker Desktop, non vérifiable ici. L'adresse scellée obtient le refus par défaut sans droit supplémentaire.
+- **Modifier LiteLLM** : une copie à entretenir à chaque version.
 - **L'API de Cadence règle elle-même la passerelle** : une passerelle arrêtée ferait perdre le réglage. Temporal le rejoue.
 - **Rendre à LiteLLM le soin de garder la clé seul** : sa base perdue, il faudrait ressaisir les clés.
 - **Bloquer les adresses internes par le seul contrôle du nom** : le DNS peut répondre autre chose à l'appel.
@@ -57,7 +61,8 @@ Adresses des pages : dans le registre. OpenRouter ajoute 5,5 % à l'achat de cr�
 
 ## Non vérifié
 
-- **Prix de Kimi** : les tableaux de sa page sont vides pour un lecteur automatique. À saisir par le porteur. Lieu de traitement non trouvé : affiché « inconnu ».
+- **Kimi** : lieu de traitement non trouvé, affiché « inconnu ». Prix lus sur la page d'accueil de sa plateforme, les tableaux de sa page de tarifs étant vides pour un lecteur automatique.
+- **`/responses` chez OpenAI** : les droits d'une clé LiteLLM valent pour une route et celles placées dessous. Une clé de passe d'un modèle appelé ainsi peut donc aussi relire une réponse d'OpenAI dont elle connaîtrait l'identifiant.
 - **DeepSeek** : l'ordre des colonnes de prix a été déduit de la page. À comparer à la page avant de confirmer.
 - **OpenAI** : appel d'outils vérifié pour `gpt-6.3-astra` et `gpt-6.2-sol` seulement ; l'écran le dit pour les autres. `gpt-6-luna` n'appelle des outils que sans raisonnement : il n'est pas proposé. Le traitement « dans le monde entier par défaut » est déduit de l'option d'hébergement régional.
 - **BCE** : conditions de réutilisation des taux non lues.

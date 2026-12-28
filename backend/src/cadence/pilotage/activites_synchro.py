@@ -37,7 +37,7 @@ from cadence.passerelle.client import (
     PasserelleIndisponible,
 )
 from cadence.passerelle.regles import id_modele, nom_gere, tarif_litellm
-from cadence.passerelle.sortie_sure import AdresseInvalide, verifier_adresse
+from cadence.passerelle.sortie_sure import AdresseInvalide, sceller, verifier_adresse
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.fournisseurs import fournisseur_de, grille_de
 from cadence.persistance.modeles import Acces, Evenement, Projet, SecretValeur
@@ -100,7 +100,10 @@ async def passe_en_cours(bd: AsyncSession, acces: Acces) -> bool:
 def parametres(f: FournisseurCle, modele: str, tarif: dict[str, float]) -> dict[str, Any]:
     """Paramètres LiteLLM d'un modèle, sans sa clé."""
     valeurs: dict[str, Any] = {"model": f"{f.prefixe}/{modele}", **tarif}
-    if f.api_base is not None:
+    if f.libre:
+        # La garde de sortie ne sert que la conversation : LiteLLM y ramène le reste.
+        valeurs |= {"api_base": sceller(f.api_base or ""), "use_chat_completions_api": True}
+    elif f.api_base is not None:
         valeurs["api_base"] = f.api_base
     return valeurs
 
@@ -128,7 +131,18 @@ class ActivitesSynchro:
                     .order_by(Acces.id)
                 )
             )
-        if not ids or self.passerelle is None:
+        if self.passerelle is None:
+            return BilanSynchro()
+        try:
+            # Avant tout réglage, accès par fichier compris : les clés émises par une version
+            # précédente ouvraient plus que la conversation.
+            await self.passerelle.restreindre_cles()
+        except PasserelleIndisponible:
+            if not ids:
+                return BilanSynchro(a_reprendre=True)
+        except ErreurPasserelle as erreur:
+            journal.warning("Clés de passe non restreintes : %s", erreur)
+        if not ids:
             return BilanSynchro()
         async with self.fabrique() as verrou, verrou.begin():
             await verrou.execute(select(func.pg_advisory_xact_lock(VERROU)))
@@ -167,6 +181,9 @@ class ActivitesSynchro:
                 revision = acces.service_revision
                 voulu = await self._voulu(bd, acces, revision)
             if voulu.libre and voulu.modeles and not await passerelle.garde_active():
+                # Même déjà en service, même si une passe s'en sert : sans garde, il ne sert plus.
+                for p in poses:
+                    await passerelle.oter_modele(p.id)
                 raise ReglageImpossible(PASSERELLE_A_METTRE_A_JOUR)
             presents = {p.id for p in poses}
             for modele in voulu.modeles:

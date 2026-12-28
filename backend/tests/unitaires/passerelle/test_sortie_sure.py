@@ -15,7 +15,10 @@ from cadence.passerelle.sortie_sure import (
     AdresseRefusee,
     ReseauPublic,
     client_public,
+    desceller,
     est_publique,
+    est_scellee,
+    sceller,
     verifier_adresse,
 )
 
@@ -192,6 +195,30 @@ async def test_client_public_refuse_une_adresse_interne(monkeypatch: pytest.Monk
         with pytest.raises(httpx.UnsupportedProtocol):
             await client.get("http://api.exemple.fr/v1/models")
         assert client.follow_redirects is False
+
+
+def test_adresse_scellee_illisible_sans_la_garde() -> None:
+    adresse = "https://llm.exemple.fr:8443/v1"
+    scellee = sceller(adresse)
+    assert httpx.URL(scellee).host.endswith(".invalid")
+    assert est_scellee(scellee) and not est_scellee(adresse) and not est_scellee(None)
+    assert desceller(scellee) == adresse
+
+
+@pytest.mark.parametrize(
+    "adresse",
+    [
+        "https://llm.exemple.fr/v1",  # jamais posée ainsi par Cadence
+        "https://service.garde.invalid/169.254.169.254/v1",
+        "https://service.garde.invalid/interne.local/v1",
+        "https://service.garde.invalid/moi@llm.exemple.fr/v1",
+        "https://service.garde.invalid/",
+        "",
+    ],
+)
+def test_adresse_scellee_verifiee_de_nouveau(adresse: str) -> None:
+    with pytest.raises(AdresseInvalide):
+        desceller(adresse)
 
 
 def test_monte_seul_dans_la_passerelle() -> None:

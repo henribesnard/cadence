@@ -227,12 +227,13 @@ MOONSHOT = FournisseurCle(
     confidentialite="https://platform.kimi.ai/docs/agreement/userprivacy",
     lieu=None,
     entrainement="Les conditions permettent d'utiliser vos échanges pour améliorer le service.",
-    # La page des tarifs n'a pas pu être lue : ses tableaux sont vides pour un lecteur automatique.
-    note_tarifs="Cadence n'a pas pu lire les prix de Kimi : recopiez-les depuis sa page de tarifs.",
+    # Prix lus le 2026-12-28 sur https://platform.kimi.ai/ (tableaux de `page_tarifs` vides pour un
+    # lecteur automatique). Un seul prix, quelle que soit la longueur de l'appel.
+    note_tarifs="Prix hors taxes.",
     modeles={
-        "kimi-k3.1-pro": ModelePublie(contexte=1_048_576, outils=True),
-        "kimi-k3.1-pro-highspeed": ModelePublie(contexte=1_048_576, outils=True),
-        "kimi-k3": ModelePublie(contexte=1_048_576, outils=True),
+        "kimi-k3.1-pro": _prix("2", "10", 1_048_576, True),
+        "kimi-k3.1-pro-highspeed": _prix("4", "20", 1_048_576, True),
+        "kimi-k3": _prix("3", "15", 1_048_576, True),
     },
 )
 

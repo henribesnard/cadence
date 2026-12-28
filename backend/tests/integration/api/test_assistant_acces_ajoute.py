@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aides.dialogue import Jeu
 from aides.modele import FauxModele, outil, texte
 from aides.passerelle import FaussePasserelle
-from cadence.passerelle.regles import nom_gere
-from cadence.persistance.modeles import Acces, Agent, TarifModele
+from cadence.passerelle.regles import ROUTES_CONVERSATION, nom_gere
+from cadence.persistance.modeles import Acces, Agent, ServiceCompatible, TarifModele
 from integration.api.test_assistant import (
     application,
     config_api,
@@ -95,6 +95,42 @@ async def test_l_assistant_compte_au_tarif_confirme(
     await admin.put(f"{jeu.url}/plafond", json={"plafond_eur": "0"})
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
     assert libre["disponible"] is False and "à 0 €" in libre["motif"]
+
+
+async def test_service_par_adresse_jamais_interroge_sans_la_garde(
+    admin: httpx.AsyncClient,
+    jeu: Jeu,
+    ajoute: uuid.UUID,
+    modele: FauxModele,
+    passerelle: FaussePasserelle,
+    fabrique: Fabrique,
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        acces = await bd.get_one(Acces, ajoute)
+        ancien, acces.fournisseur = acces.fournisseur, "service-essai"
+        for table in (Agent, TarifModele):
+            await bd.execute(
+                update(table)
+                .where(table.modele == MODELE, table.fournisseur == ancien)
+                .values(fournisseur="service-essai")
+            )
+        bd.add(
+            ServiceCompatible(
+                organisation_id=acces.organisation_id,
+                identifiant="service-essai",
+                nom="Service",
+                adresse="https://llm.exemple.fr/v1",
+            )
+        )
+    passerelle.servis = {nom_gere(ajoute, MODELE)}
+    passerelle.garde = False
+    modele.scenario = [outil("consulter", sections=["avancement"]), texte("Une session.")]
+    await demander(admin, jeu, "Raconte")
+    assert passerelle.cles == {} and len(modele.scenario) == 2
+    passerelle.garde = True
+    await demander(admin, jeu, "Raconte")
+    [cle] = passerelle.cles.values()
+    assert cle.routes == ROUTES_CONVERSATION
 
 
 async def test_pas_en_service_sans_tarif_ou_retire_l_assistant_ne_l_utilise_pas(

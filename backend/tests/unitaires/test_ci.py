@@ -37,6 +37,8 @@ def test_chaque_fichier_d_essais_est_dans_une_seule_part() -> None:
 def test_un_nouveau_fichier_est_pris_d_office() -> None:
     for initiale in "abcdefghijklmnopqrstuvwxyz0_Z":
         assert len(_parts_de(f"tests/integration/pilotage/test_{initiale}neuf.py")) == 1
+    for nom in ("test_a", "test_c", "test_z"):
+        assert _parts_de(f"tests/integration/pilotage/sous/{nom}.py") == ["pilotage"]
     assert _parts_de("tests/integration/neuf/test_neuf.py") == ["reste"]
     assert _parts_de("tests/unitaires/test_neuf.py") == ["reste"]
 

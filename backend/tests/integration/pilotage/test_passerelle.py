@@ -25,7 +25,7 @@ from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse
 from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
-from cadence.passerelle.regles import alias_cle, cle_de_passe, empreinte
+from cadence.passerelle.regles import alias_cle, cle_de_passe, empreinte, routes_de_passe
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Cout, Projet
 from cadence.pilotage.activites_passerelle import (
@@ -137,6 +137,7 @@ async def test_cle_par_passe_revoquee_et_cout_mesure(
         assert cle.budget == D(5)
         assert cle.modele.startswith("mistral-studio/simule-")
         assert cle.metadonnees["projet"] == str(projet_id)
+        assert cle.routes == routes_de_passe(cle.modele)
     # … et révoquée en fin de passe : plus aucune clé active.
     assert passerelle.alias_actifs() == []
     assert sorted(passerelle.revocations) == sorted(alias_cle(p.id) for p in lignes)

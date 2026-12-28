@@ -6,7 +6,8 @@ Seuls les points d'accès utiles à Cadence, vérifiés dans le code source de L
 2026-12-08 contre l'image officielle :
 
 - créer la clé d'une passe : `POST /key/generate` (`key`, `key_alias`, `models`,
-  `max_budget`, `budget_limits`, `duration`, `metadata`, `key_type`) ;
+  `max_budget`, `budget_limits`, `duration`, `metadata`, `allowed_routes`) ;
+- restreindre les clés déjà émises : `GET /key/list` puis `POST /key/update` (`allowed_routes`) ;
 - état et dépense d'une clé, même supprimée : `GET /key/info?key=<empreinte>`
   (`info.status`, `info.spend`, `info.budget_limits_usage`) ;
 - révoquer : `POST /key/block` (`key` : empreinte), effet immédiat (401 « Key is blocked ») ;
@@ -26,7 +27,7 @@ Le client HTTP est `httpx` (déjà présent par githubkit) ; les relances sont c
 Temporal (les activités appelantes), aucune ici.
 """
 
-from collections.abc import Container, Mapping
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -35,7 +36,13 @@ from typing import Any, Protocol
 import httpx
 
 from cadence.domaine.masquage import couper
-from cadence.passerelle.regles import Appel
+from cadence.passerelle.regles import (
+    PREFIXE_ALIAS,
+    PREFIXE_ALIAS_ASSISTANT,
+    ROUTES_CONVERSATION,
+    Appel,
+    routes_de_passe,
+)
 
 TAILLE_PAGE = 1000
 """Taille de page maximale de `/spend/logs/v2` (LiteLLM 1.112.3 : `le=1000`)."""
@@ -127,7 +134,12 @@ class Passerelle(Protocol):
         budget_eur: Decimal | None,
         duree: str,
         metadonnees: Mapping[str, str],
+        routes: Sequence[str] = ROUTES_CONVERSATION,
     ) -> None: ...
+
+    async def restreindre_cles(self) -> int:
+        """Ramène les clés de Cadence encore valides à leurs seules routes ; rend leur nombre."""
+        ...
 
     async def etat_cle(self, empreinte: str) -> EtatCle | None: ...
 
@@ -235,6 +247,7 @@ class ClientPasserelle:
         budget_eur: Decimal | None,
         duree: str,
         metadonnees: Mapping[str, str],
+        routes: Sequence[str] = ROUTES_CONVERSATION,
     ) -> None:
         corps: dict[str, Any] = {
             "key": cle,
@@ -242,7 +255,7 @@ class ClientPasserelle:
             "models": [modele],
             "duration": duree,
             "metadata": dict(metadonnees),
-            "key_type": "llm_api",
+            "allowed_routes": list(routes),
         }
         if budget_eur is not None:
             corps["max_budget"] = float(budget_eur)
@@ -260,6 +273,59 @@ class ClientPasserelle:
                 f"création de la clé {alias} refusée ({reponse.status_code}) : "
                 f"{self._message(reponse)}"
             )
+
+    async def restreindre_cles(self) -> int:
+        nombre = 0
+        for prefixe in (PREFIXE_ALIAS, PREFIXE_ALIAS_ASSISTANT):
+            for cle in await self._cles_valides(prefixe):
+                modeles = [str(m) for m in cle.get("models") or ()]
+                routes = (
+                    list(routes_de_passe(modeles[0] if modeles else ""))
+                    if prefixe == PREFIXE_ALIAS
+                    else list(ROUTES_CONVERSATION)
+                )
+                if cle.get("allowed_routes") == routes:
+                    continue
+                reponse = await self._requete(
+                    "POST",
+                    "/key/update",
+                    json={"key": str(cle.get("token")), "allowed_routes": routes},
+                )
+                if reponse.status_code == 404:
+                    continue  # supprimée entre-temps
+                if reponse.status_code != 200:
+                    raise ErreurPasserelle(f"restriction d'une clé refusée ({reponse.status_code})")
+                nombre += 1
+        return nombre
+
+    async def _cles_valides(self, prefixe: str) -> list[dict[str, Any]]:
+        cles: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            reponse = await self._requete(
+                "GET",
+                "/key/list",
+                params={
+                    "key_alias": prefixe,
+                    "substring_matching": "true",
+                    "return_full_object": "true",
+                    "status": "active",
+                    "sort_by": "created_at",
+                    "size": "100",
+                    "page": str(page),
+                },
+            )
+            if reponse.status_code != 200:
+                raise ErreurPasserelle(f"liste des clés refusée ({reponse.status_code})")
+            try:
+                corps = reponse.json()
+                cles.extend(c for c in corps["keys"] if str(c.get("key_alias")).startswith(prefixe))
+                pages = int(corps.get("total_pages") or 1)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise ErreurPasserelle("liste des clés illisible") from None
+            if page >= pages:
+                return cles
+            page += 1
 
     async def etat_cle(self, empreinte: str) -> EtatCle | None:
         reponse = await self._requete("GET", "/key/info", params={"key": empreinte})

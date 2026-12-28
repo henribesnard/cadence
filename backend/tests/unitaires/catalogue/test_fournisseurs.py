@@ -40,10 +40,14 @@ def test_chaque_fournisseur_est_complet(f: FournisseurCle) -> None:
 
 
 def test_ce_qui_n_est_pas_verifie_est_dit_inconnu() -> None:
-    """Prix et lieu de traitement de Kimi : introuvables à la source, jamais devinés."""
+    """Lieu de traitement de Kimi : introuvable à la source, jamais deviné."""
     kimi = REGISTRE["moonshot"]
-    assert kimi.lieu is None and kimi.note_tarifs is not None
-    assert all(m.entree is None for m in kimi.modeles.values())
+    assert kimi.lieu is None
+    assert {n: (m.entree, m.sortie) for n, m in kimi.modeles.items()} == {
+        "kimi-k3.1-pro": (Decimal(2), Decimal(10)),
+        "kimi-k3.1-pro-highspeed": (Decimal(4), Decimal(20)),
+        "kimi-k3": (Decimal(3), Decimal(15)),
+    }
 
 
 def test_liste_openai_completee_par_sa_documentation() -> None:

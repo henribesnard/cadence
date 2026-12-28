@@ -26,6 +26,13 @@ from cadence.catalogue.fournisseurs import REGISTRE
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele, cout_jetons
 
 PREFIXE_ALIAS = "cadence-passe-"
+PREFIXE_ALIAS_ASSISTANT = "cadence-assistant-"
+
+ROUTES_CONVERSATION = ("/v1/chat/completions", "/chat/completions")
+"""Tout ce que l'assistant appelle. LiteLLM refuse à la clé toute autre route."""
+_REPONSES_OPENHANDS = ("gpt-5", "codex-mini-latest")
+"""Morceaux de nom pour lesquels OpenHands 1.16.0 (SDK 1.21.0, `RESPONSES_API_MODELS`) emploie
+`/responses` au lieu de la conversation."""
 """Alias LiteLLM d'une clé virtuelle de passe : `cadence-passe-<passe_id>`."""
 
 PREFIXE_GERE = "cadence/"
@@ -226,6 +233,15 @@ def variables_requises(acces: Iterable[AccesCleApi]) -> tuple[str, ...]:
 def alias_cle(passe_id: uuid.UUID) -> str:
     """Alias LiteLLM de la clé virtuelle d'une passe."""
     return f"{PREFIXE_ALIAS}{passe_id}"
+
+
+def routes_de_passe(modele: str) -> tuple[str, ...]:
+    """Seules routes ouvertes à la clé d'une passe, relevées le 2026-12-28 en faisant tourner
+    OpenHands 1.16.0 : la description du modèle, puis la conversation."""
+    routes: tuple[str, ...] = (*ROUTES_CONVERSATION, "/v1/model/info")
+    if any(morceau in modele.lower() for morceau in _REPONSES_OPENHANDS):
+        routes += ("/responses",)
+    return routes
 
 
 def cle_de_passe(sel: str, passe_id: uuid.UUID) -> str:

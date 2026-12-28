@@ -42,6 +42,7 @@ from cadence.passerelle.regles import (
     nom_gere,
     variable_cle,
 )
+from cadence.passerelle.sortie_sure import sceller
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import Acces, Passe, Session, Utilisateur
@@ -264,7 +265,7 @@ FOURNISSEURS: list[tuple[dict[str, Any], str, str, str, str, str]] = [
     ({"fournisseur": "mistral"}, "mistral-5-flash", "api.mistral.ai", "0.21", "0.60", "1"),
     ({"fournisseur": "openai"}, "gpt-6.2-sol", "api.openai.com", "2", "10", "1.25"),
     ({"fournisseur": "deepseek"}, "deepseek-flash", "api.deepseek.com", "0.30", "1.20", "1.25"),
-    ({"fournisseur": "moonshot"}, "kimi-k3", "api.moonshot.ai", "1", "2", "1"),
+    ({"fournisseur": "moonshot"}, "kimi-k3", "api.moonshot.ai", "3", "15", "1.25"),
     ({"fournisseur": "openrouter"}, "editeur/modele-ouvert", "openrouter.ai", "3", "15", "1.25"),
     (
         {"service": {"nom": "Service libre", "adresse": f"https://{LIBRE}/v1"}},
@@ -489,8 +490,8 @@ async def test_adresse_libre_redirigee_ou_devenue_interne_refusee(monde: Monde) 
                 "model_name": "essai-devie",
                 "litellm_params": {
                     "model": "openai/simule-dev-a",
-                    "api_base": f"https://{LIBRE}/redirige",
-                    "api_key": "essai-bonne-deviee",
+                    "api_base": sceller(f"https://{LIBRE}/redirige"),
+                    "api_key": "essai-bonne-appel-devie",
                 },
                 "model_info": {
                     "id": "essai-devie",
@@ -500,8 +501,11 @@ async def test_adresse_libre_redirigee_ou_devenue_interne_refusee(monde: Monde) 
             },
         )
         assert reponse.status_code == 200, reponse.text
+    vues = monde.tls.cles_vues().get(LIBRE, [])
     devie = await converser(monde.tls.url, monde.tls.cle_maitre, "essai-devie")
     assert devie.status_code >= 400
+    # Le service a bien reçu l'appel et répondu par une redirection, que rien n'a suivie.
+    assert len(monde.tls.cles_vues()[LIBRE]) == len(vues) + 1
     assert monde.tls.recues_interne() == 0
 
 
@@ -582,6 +586,43 @@ async def test_un_acces_defectueux_n_arrete_pas_les_autres(monde: Monde) -> None
     assert pose.status_code == 200, pose.text
     await monde.synchro.synchroniser_passerelle()
     cle, valeur = await monde.ouvrir("kimi-k3")
+    assert (await monde.converser(cle, valeur)).status_code == 200
+
+
+async def test_passerelle_relancee_sans_sa_garde(monde: Monde) -> None:
+    """Un service déjà en service ne sert plus sans la garde, dès la passe suivante."""
+    cree = await monde.ajouter(
+        "libre",
+        {"service": {"nom": "Sans garde", "adresse": f"https://{AUTRE_LIBRE}/v1"}},
+        ["simule-dev-a"],
+    )
+    await monde.ajouter("oa", {"fournisseur": "openai"}, ["gpt-6.2-sol"])
+    await monde.synchro.synchroniser_passerelle()
+    cle, valeur = await monde.ouvrir("simule-dev-a")
+    assert (await monde.converser(cle, valeur)).status_code == 200
+
+    def suivre() -> None:
+        monde.passe.passerelle = monde.synchro.passerelle = monde.tls.client()
+
+    await asyncio.to_thread(monde.tls.recreer, False)
+    try:
+        suivre()
+        monde.tls.resoudre(AUTRE_LIBRE, monde.tls.adresse_interne)
+        assert (await monde.converser(cle, valeur)).status_code >= 400
+        with pytest.raises(ClePasseRefusee, match="Mettre à jour la passerelle"):
+            await monde.ouvrir("simule-dev-a")
+        await monde.synchro.synchroniser_passerelle()
+        assert [p.nom for p in await monde.tls.client().modeles_poses()] != []
+        assert not [p for p in await monde.tls.client().modeles_poses() if p.acces_id == cree["id"]]
+        assert (await monde.acces(cree["id"]))["service"]["etat"] == "ERREUR"
+        # Les autres accès ne dépendent pas de la garde.
+        autre, sienne = await monde.ouvrir("gpt-6.2-sol")
+        assert (await monde.converser(autre, sienne)).status_code == 200
+        assert monde.tls.recues_interne() == 0
+    finally:
+        await asyncio.to_thread(monde.tls.recreer, True)
+        suivre()
+    await monde.synchro.synchroniser_passerelle()
     assert (await monde.converser(cle, valeur)).status_code == 200
 
 

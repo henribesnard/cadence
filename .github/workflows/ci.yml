@@ -97,7 +97,7 @@ jobs:
           - part: pilotage
             essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[a-b]*
           - part: reste
-            essais: tests --ignore=tests/bout_en_bout --ignore-glob=*/integration/pilotage/test_[!a-b]*
+            essais: tests --ignore=tests/bout_en_bout --ignore-glob=*/integration/pilotage/test_[!a-b]* --ignore-glob=*/integration/pilotage/*/*
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
