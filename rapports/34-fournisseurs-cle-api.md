@@ -29,6 +29,8 @@ Terminé et prêt pour la recette, une fois la CI verte.
 - **Accès réglés par fichier** : inchangés, jusqu'à ce que le porteur enregistre de nouveau leur clé.
 - Migration 0019 (additive), ADR 0030, spécification § 3.5, 3.7 et 3.9, documentation.
 
+**Job d'intégration de la CI scindé** (demande du pilote : 48 min 41 s sur #53, pour une limite de 50). Deux parts parallèles, coupées par deux filtres natifs de pytest, exactement complémentaires. Le job final garde le nom d'avant : il échoue si une part échoue, est annulée ou est sautée, si un essai manque ou compte double, ou si la couverture de l'ensemble passe sous les mêmes seuils. Preuve : 280 + 2 616 essais, liste identique aux 2 896 de la suite entière. Un nouveau fichier est pris d'office (`test_ci.py`). L'artefact `junit` reste publié, avec un fichier par part. `main` n'est pas protégée et aucun code ne lit ce nom ; il est gardé par prudence.
+
 ## Critères d'acceptation
 
 | Critère | Atteint | Comment c'est vérifié |
