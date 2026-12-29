@@ -4,6 +4,7 @@ import {
   AIDE_QUESTION,
   QUESTIONS_FREQUENTES,
   type ActionPreparee,
+  type ChoixAssistant,
   type Conversation,
   type Echange,
   type FragmentReponse,
@@ -11,12 +12,11 @@ import {
   type ReponseCadence,
 } from "./dialogue";
 import { maintenant } from "./horloge";
-import type { Escalade, Projet, Session } from "./types";
+import type { Agent, Escalade, Projet, Session } from "./types";
 import { formaterEuros } from "@/lib/format";
 
 export interface DonneesDialogue {
-  /** Modèles exclus par le porteur. */
-  exclus: string[];
+  agents: Agent[];
   projet: Projet | undefined;
   sessions: Session[];
   escalades: Escalade[];
@@ -186,7 +186,45 @@ function relever(faite: boolean): ActionPreparee {
 let echanges: Echange[] | null = null;
 let plafond = 2;
 let modeleChoisi: string | null = null;
-const MODELES_ASSISTANT = ["devstral-medium", "mistral-large"];
+const ACCES_ASSISTANT = "mistral";
+/** Coût maximal d'une question ; un modèle absent d'ici a un coût inconnu. */
+const COUTS_MAX: Record<string, string> = {
+  "devstral-medium": "0.014800",
+  "mistral-large": "0.017100",
+  "mistral-small-2603": "0.004100",
+  "mistral-5-nano": "0.006200",
+  "mistral-5-flash": "0.012600",
+  "mistral-large-4": "0.021400",
+};
+
+/** Une ligne par modèle de la clé d'API : le nom principal répond pour tous ses noms. */
+function choixAssistant(agents: Agent[]): ChoixAssistant[] {
+  const siens = agents.filter(
+    (a) => a.type_acces === "CLE_API" && a.acces.includes(ACCES_ASSISTANT),
+  );
+  return siens
+    .filter((a) => a.modele === a.nom_principal)
+    .map((a) => {
+      const noms = siens.filter((b) => b.nom_principal === a.nom_principal);
+      const attend = a.en_attente.includes(ACCES_ASSISTANT);
+      return {
+        modele: a.modele,
+        autres_noms: a.autres_noms,
+        acces: ACCES_ASSISTANT,
+        niveau_developpement: a.mesure ? a.niveau_developpement : null,
+        niveau_recette: a.mesure ? a.niveau_recette : null,
+        cout_max_eur: COUTS_MAX[a.modele] ?? null,
+        exclu: noms.every((b) => b.exclu),
+        raison: attend ? "Pas encore en service" : null,
+        selectionnable: true,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.raison !== null) - Number(b.raison !== null) ||
+        Number(a.cout_max_eur ?? Infinity) - Number(b.cout_max_eur ?? Infinity),
+    );
+}
 
 function ajouter(
   texte: string,
@@ -244,8 +282,8 @@ function commencer(etat: EtatDialogue | null, donnees: DonneesDialogue): void {
   }
 }
 
-function texteLibre(exclus: string[]): Conversation["texte_libre"] {
-  const permis = MODELES_ASSISTANT.filter((m) => !exclus.includes(m));
+function texteLibre(choix: ChoixAssistant[]): Conversation["texte_libre"] {
+  const permis = choix.filter((c) => !c.exclu && c.raison === null).map((c) => c.modele);
   switch (etatDialogue()) {
     case "plafond":
       return {
@@ -266,7 +304,7 @@ function texteLibre(exclus: string[]): Conversation["texte_libre"] {
         return {
           disponible: false,
           titre: "Questions libres indisponibles",
-          motif: `Vous avez exclu ${MODELES_ASSISTANT.map((m) => `« ${m} »`).join(", ")}, et aucun autre modèle ne peut répondre. Pour l'utiliser seulement ici, choisissez-le dans Réglages, section Assistant.`,
+          motif: `Vous avez exclu ${choix.map((c) => `« ${c.modele} »`).join(", ")}, et aucun autre modèle ne peut répondre. Pour l'utiliser seulement ici, choisissez-le dans Réglages, section Assistant.`,
         };
       return {
         disponible: true,
@@ -282,11 +320,17 @@ function texteLibre(exclus: string[]): Conversation["texte_libre"] {
 export const conversationFictive = {
   lire(donnees: DonneesDialogue): Conversation {
     if (echanges === null) commencer(etatDialogue(), donnees);
+    const choix = choixAssistant(donnees.agents);
+    const enPanne = ["plafond", "sans-acces"].includes(etatDialogue() ?? "");
     return {
       echanges: echanges ?? [],
-      texte_libre: texteLibre(donnees.exclus),
+      texte_libre: texteLibre(choix),
       modele_choisi: modeleChoisi,
-      modeles_possibles: MODELES_ASSISTANT,
+      modeles_possibles: choix.map((c) => c.modele),
+      choix,
+      automatique: enPanne
+        ? null
+        : (choix.find((c) => !c.exclu && c.raison === null)?.modele ?? null),
       plafond_eur: String(plafond),
       depense_eur: etatDialogue() === "plafond" ? "2.00" : "0.12",
       conservation_jours: 30,

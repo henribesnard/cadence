@@ -1,4 +1,5 @@
 /** Fournisseurs, préparation d'une clé et tarifs des maquettes (session 34). */
+import { autresNoms, nomPrincipal } from "./equivalences-fictives";
 import { ErreurApi } from "./erreurs";
 import { maintenant } from "./horloge";
 import type {
@@ -13,7 +14,12 @@ import type {
   TauxLu,
 } from "./types";
 
-const COMMUN = { adresse: null, releve_le: "2026-12-05", abonnement_aussi: false } as const;
+const COMMUN = {
+  adresse: null,
+  releve_le: "2026-12-05",
+  abonnement_aussi: false,
+  devise: "USD",
+} as const;
 
 export const FOURNISSEURS_FICTIFS: FournisseurCle[] = [
   {
@@ -87,7 +93,24 @@ const PUBLIES: Record<string, TarifLu> = {
   "devstral-medium": publie("0.400000", "2.000000"),
   "mistral-large": publie("0.700000", "2.100000"),
 };
-const confirmes = new Map<string, TarifLu>();
+
+function confirme(entree: string, sortie: string, devise: string, taux: number): TarifLu {
+  return {
+    ...publie(entree, sortie, devise),
+    entree_eur: (Number(entree) / taux).toFixed(6),
+    sortie_eur: (Number(sortie) / taux).toFixed(6),
+    origine: "CONFIRME",
+    taux: String(taux),
+    taux_le: devise === "EUR" ? null : "2026-12-04",
+    confirme_le: "2026-12-04T10:00:00Z",
+  };
+}
+
+/** Le poste du porteur : le même modèle saisi en dollars sous un nom, en euros sous l'autre. */
+const confirmes = new Map<string, TarifLu>([
+  ["mistral|mistral-large-4", confirme("0.500000", "1.500000", "USD", 1.12)],
+  ["mistral|mistral-large-4-0", confirme("0.500000", "1.500000", "EUR", 1)],
+]);
 
 export function fournisseurFictif(choix: ChoixFournisseur): FournisseurCle {
   if (choix.service) {
@@ -104,6 +127,7 @@ export function fournisseurFictif(choix: ChoixFournisseur): FournisseurCle {
       note_tarifs: null,
       releve_le: null,
       abonnement_aussi: false,
+      devise: null,
     };
   }
   const connu = FOURNISSEURS_FICTIFS.find((f) => f.identifiant === choix.fournisseur);
@@ -118,6 +142,8 @@ function modele(
 ): ModeleDeLaCle {
   return {
     modele: nom,
+    autres_noms: autresNoms(nom),
+    exclu: false,
     nom: null,
     contexte_max: 256_000,
     proposable: true,
@@ -132,6 +158,7 @@ export function preparationFictive(
   choix: ChoixFournisseur,
   valeur: string,
   servis: string[],
+  exclus: string[] = [],
 ): PreparationCle {
   const fournisseur = fournisseurFictif(choix);
   if (
@@ -160,9 +187,11 @@ export function preparationFictive(
     }),
     modele("exemple-nouveau", null, { outils_inconnus: true, contexte_max: null }),
     modele("exemple-image", null, { proposable: false, contexte_max: null }),
-  ].map((m) =>
-    servis.includes(m.modele) ? { ...m, refus: "Un autre accès du projet le sert déjà." } : m,
-  );
+  ].map((m) => {
+    if (servis.includes(m.modele)) return { ...m, refus: "Un autre accès du projet le sert déjà." };
+    if (exclus.includes(m.modele)) return { ...m, exclu: true, refus: "Vous l'avez exclu." };
+    return m;
+  });
   return {
     resultat: "VALIDE",
     message: "Clé acceptée par le fournisseur.",
@@ -185,6 +214,7 @@ export function tarifsFictifs(acces: AccesModeles): TarifsDeLAcces {
     },
     modeles: acces.modeles.map((m) => ({
       modele: m,
+      nom_principal: nomPrincipal(m, acces.modeles),
       actuel: confirmes.get(`${acces.fournisseur}|${m}`) ?? null,
       propose: PUBLIES[m] ?? null,
     })),

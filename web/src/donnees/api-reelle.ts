@@ -87,6 +87,7 @@ import type {
   ReglagesBudget,
   ReglagesLimites,
   OrigineCle,
+  ChangementModeles,
   ChoixFournisseur,
   FournisseurCle,
   PreparationCle,
@@ -502,6 +503,7 @@ async function ajouterCle(projetId: string, saisie: SaisieCleApi): Promise<Acces
           ...saisie.choix,
           nom: saisie.nom,
           modeles: saisie.modeles,
+          modeles_assistant_seulement: saisie.assistant_seulement ? saisie.modeles : [],
           tarifs: saisie.tarifs,
           plafond_mensuel_eur: saisie.plafond_mensuel_eur?.toFixed(2) ?? null,
           origine_cle: saisie.origine_cle,
@@ -594,13 +596,17 @@ function corpsPartiel(corps: Partial<Schemas["AccesModification"]>) {
 async function changerModeles(
   projetId: string,
   accesId: string,
-  { ajoutes, retires }: { ajoutes: string[]; retires: string[] },
+  { ajoutes, retires, assistantSeulement }: ChangementModeles,
 ): Promise<AccesModeles> {
   return versAcces(
     await lire(
       client.PATCH("/projets/{projet_id}/acces/{acces_id}", {
         ...cheminAcces(projetId, accesId),
-        body: corpsPartiel({ modeles_ajoutes: ajoutes, modeles_retires: retires }),
+        body: corpsPartiel({
+          modeles_ajoutes: ajoutes,
+          modeles_retires: retires,
+          modeles_assistant_seulement: assistantSeulement ? ajoutes : [],
+        }),
       }),
     ),
   );

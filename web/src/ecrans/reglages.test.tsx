@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { api } from "@/donnees/api";
+import { api, reinitialiserDonnees } from "@/donnees/api";
 import { rendre } from "@/test/rendu";
 
 import { EcranReglages } from "./reglages";
@@ -92,13 +92,68 @@ describe("Modèle de l'assistant (RP-30)", ECRAN_ENTIER, () => {
     await screen.findByText(/Vous avez exclu « devstral-medium », « mistral-large »/);
     screen.getByLabelText("Modèle de l'assistant").focus();
     await userEvent.keyboard("{Enter}");
-    const option = "devstral-medium (exclu pour les agents)";
-    expect(await screen.findByRole("option", { name: option })).toBeVisible();
+    const option = await screen.findByRole("option", {
+      name: /^devstral-medium .*exclu des agents/,
+    });
+    expect(option).toBeVisible();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await screen.findByText(/Répond en ce moment : devstral-medium/);
     const choisi = await modele(/devstral-medium/);
     await waitFor(() => {
       expect(choisi).toHaveAccessibleDescription(/même exclu : vous l'avez choisi/);
     });
+  });
+});
+
+describe("Le même modèle sous deux noms (session 35)", ECRAN_ENTIER, () => {
+  const poste = async () => {
+    reinitialiserDonnees("modeles");
+    await ouvrir(false);
+  };
+  afterEach(() => {
+    reinitialiserDonnees();
+  });
+
+  it("tient sur une ligne, et l'exclure l'exclut sous tous ses noms", async () => {
+    await poste();
+    const nano = await screen.findByLabelText(/mistral-5-nano/, { selector: "[role=switch]" });
+    expect(screen.queryByLabelText(/mistral-5-0-nano/, { selector: "[role=switch]" })).toBeNull();
+    // Exclu sous un seul de ses noms : c'est dit, pas masqué.
+    expect(
+      screen.getByLabelText(/mistral-5-flash/, { selector: "[role=switch]" }),
+    ).toHaveAccessibleDescription(/Exclu sous le nom mistral-5-0-flash seulement/);
+    await userEvent.click(nano);
+    await waitFor(async () => {
+      const exclus = (await api.listerAgents()).filter((a) => a.exclu).map((a) => a.modele);
+      expect(exclus).toEqual(expect.arrayContaining(["mistral-5-nano", "mistral-5-0-nano"]));
+    });
+  });
+
+  it("l'assistant dit niveau, prix et accès de chaque modèle ; « Automatique » nomme le sien", async () => {
+    await poste();
+    (await screen.findByLabelText("Modèle de l'assistant")).focus();
+    await userEvent.keyboard("{Enter}");
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(5);
+    const noms = [
+      /^Automatique Prend maintenant mistral-5-nano/,
+      /^mistral-large-4 Niveau 2 sur 3 · au plus 0,0214\s€ par question · accès « mistral ».*mistral-large-4-0/,
+      /^mistral-small-2603 Niveau inconnu .* exclu des agents/,
+    ];
+    for (const name of noms) expect(screen.getByRole("option", { name })).toBeVisible();
+  });
+
+  it("avec un seul modèle, propose d'en ajouter un pour l'assistant seulement", async () => {
+    reinitialiserDonnees();
+    const [projet] = await api.listerProjets();
+    await api.changerModeles(projet!.id, "ac-mistral", {
+      ajoutes: [],
+      retires: ["mistral-large"],
+      assistantSeulement: false,
+    });
+    await ouvrir(false);
+    await screen.findByText("Un seul modèle peut répondre.");
+    await userEvent.click(screen.getByText("Ajouter un modèle"));
+    expect(await screen.findByLabelText("Pour l'assistant seulement")).toBeChecked();
   });
 });

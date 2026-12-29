@@ -9,6 +9,7 @@ import { ArrowLeft, Database, Globe, GraduationCap, Plus, Search, Ticket } from 
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { ChampCle, ChampOrigine, type Retour } from "@/composants/metier/champs-cle";
+import { ChoixUsage } from "@/composants/metier/usage-modeles";
 import { ChampsTarifs, LienExterne } from "@/composants/metier/tarifs";
 import { Button } from "@/composants/ui/button";
 import { Checkbox } from "@/composants/ui/checkbox";
@@ -37,6 +38,7 @@ import type {
 } from "@/donnees/types";
 import { formaterJourComplet, formaterNombre, pluriel } from "@/lib/format";
 import {
+  deviseProposee,
   ecrireDecimal,
   erreurAdresse,
   ligneTarif,
@@ -402,6 +404,7 @@ function details(m: ModeleDeLaCle): string {
     ? `${ecrireDecimal(m.tarif.entree)} / ${ecrireDecimal(m.tarif.sortie)} ${m.tarif.devise} par million de jetons`
     : "prix à saisir";
   return [
+    m.autres_noms.length > 0 ? `aussi ${m.autres_noms.join(", ")}` : null,
     m.nom !== null && m.nom !== m.modele ? m.nom : null,
     m.contexte_max === null ? null : `${formaterNombre(m.contexte_max)} jetons de contexte`,
     prix,
@@ -410,14 +413,23 @@ function details(m: ModeleDeLaCle): string {
     .join(" · ");
 }
 
+/** Un modèle que le porteur a exclu peut encore répondre à ses questions, jamais aux agents. */
+function refuse(m: ModeleDeLaCle, assistantSeul: boolean): boolean {
+  return m.refus !== null && !(assistantSeul && m.exclu);
+}
+
 function EtapeModeles({
   lue,
+  assistantSeul,
+  onAssistantSeul,
   choisis,
   onChoisis,
   onRetour,
   onSuite,
 }: {
   lue: PreparationCle;
+  assistantSeul: boolean;
+  onAssistantSeul: (seul: boolean) => void;
   choisis: ReadonlySet<string>;
   onChoisis: (c: ReadonlySet<string>) => void;
   onRetour: () => void;
@@ -426,8 +438,8 @@ function EtapeModeles({
   const id = useId();
   const [recherche, setRecherche] = useState("");
   const [tous, setTous] = useState(false);
-  const affiches = modelesAffiches(lue.modeles, recherche, tous);
-  const caches = lue.modeles.length - modelesAffiches(lue.modeles, "", false).length;
+  const affiches = modelesAffiches(lue.modeles, recherche, tous, assistantSeul);
+  const caches = lue.modeles.length - modelesAffiches(lue.modeles, "", false, assistantSeul).length;
   const basculer = (modele: string) => {
     const suite = new Set(choisis);
     if (!suite.delete(modele)) suite.add(modele);
@@ -443,10 +455,13 @@ function EtapeModeles({
         if (choisis.size > 0) onSuite();
       }}
     >
-      <p className="text-sm text-muted-foreground">
-        Un modèle ajouté commence au niveau 1 : Cadence ne lui confie que les sessions les plus
-        simples, jusqu'à ce qu'il ait fait ses preuves.
-      </p>
+      <ChoixUsage assistantSeul={assistantSeul} onAssistantSeul={onAssistantSeul} />
+      {assistantSeul ? null : (
+        <p className="text-sm text-muted-foreground">
+          Un modèle ajouté commence au niveau 1 : Cadence ne lui confie que les sessions les plus
+          simples, jusqu'à ce qu'il ait fait ses preuves.
+        </p>
+      )}
       <div className="relative">
         <Search
           aria-hidden="true"
@@ -473,7 +488,7 @@ function EtapeModeles({
             <Checkbox
               id={`${id}-${String(i)}`}
               checked={choisis.has(m.modele)}
-              disabled={m.refus !== null}
+              disabled={refuse(m, assistantSeul)}
               onCheckedChange={() => {
                 basculer(m.modele);
               }}
@@ -489,7 +504,9 @@ function EtapeModeles({
                 className="chiffres mt-0.5 space-y-0.5 text-xs text-muted-foreground"
               >
                 <p>{details(m)}</p>
-                {m.refus !== null ? (
+                {assistantSeul && m.exclu ? (
+                  <p>Exclu des agents, et il le reste.</p>
+                ) : m.refus !== null ? (
                   <p>{m.refus}</p>
                 ) : !m.proposable ? (
                   <p className="text-etat-alerte-texte">
@@ -546,6 +563,7 @@ function EtapeModeles({
 
 function EtapeTarifs({
   lue,
+  assistantSeul,
   modeles,
   choix,
   origine,
@@ -554,6 +572,7 @@ function EtapeTarifs({
   onAjoute,
 }: {
   lue: PreparationCle;
+  assistantSeul: boolean;
   modeles: string[];
   choix: ChoixFournisseur;
   origine: OrigineCle | null;
@@ -564,7 +583,11 @@ function EtapeTarifs({
   const id = useId();
   const [lignes, setLignes] = useState<LigneTarif[]>(() =>
     modeles.map((nom) =>
-      ligneTarif(nom, lue.modeles.find((m) => m.modele === nom)?.tarif ?? null, "USD"),
+      ligneTarif(
+        nom,
+        lue.modeles.find((m) => m.modele === nom)?.tarif ?? null,
+        deviseProposee(lue.fournisseur),
+      ),
     ),
   );
   const [taux, setTaux] = useState<Record<string, LigneTaux>>(() => lignesTaux(lue.taux));
@@ -592,12 +615,15 @@ function EtapeTarifs({
         choix,
         nom,
         modeles,
+        assistant_seulement: assistantSeul,
         tarifs: tarifsSaisis(lignes, taux),
         plafond_mensuel_eur: montant,
         origine_cle: origine,
         valeur: valeur.trim(),
       });
-      onAjoute(`Accès « ${cree.nom} » ajouté. Cadence le met en service, sans rien faire de plus.`);
+      onAjoute(
+        `Accès « ${cree.nom} » ajouté. Cadence le met en service, sans rien faire de plus.${assistantSeul ? " Choisissez son modèle dans « Assistant » pour qu'il réponde." : ""}`,
+      );
     } catch (erreur) {
       setRefus(messageDErreur(erreur));
     }
@@ -797,6 +823,7 @@ function Parcours({ onFermer, onRetour }: { onFermer: () => void; onRetour: (r: 
   const [origine, setOrigine] = useState<OrigineCle | null>(null);
   const [lue, setLue] = useState<PreparationCle | null>(null);
   const [choisis, setChoisis] = useState<ReadonlySet<string>>(new Set());
+  const [assistantSeul, setAssistantSeul] = useState(false);
   const fournisseurs = useFournisseurs();
   const f = fournisseurs.data?.find((x) => x.identifiant === choix) ?? null;
   const titre = useRef<HTMLParagraphElement>(null);
@@ -862,7 +889,9 @@ function Parcours({ onFermer, onRetour }: { onFermer: () => void; onRetour: (r: 
           }}
           onPrepare={(p) => {
             setLue(p);
-            const possibles = new Set(p.modeles.filter((m) => !m.refus).map((m) => m.modele));
+            const possibles = new Set(
+              p.modeles.filter((m) => !refuse(m, assistantSeul)).map((m) => m.modele),
+            );
             setChoisis(new Set([...choisis].filter((m) => possibles.has(m))));
             setEtape("modeles");
           }}
@@ -871,6 +900,14 @@ function Parcours({ onFermer, onRetour }: { onFermer: () => void; onRetour: (r: 
       {etape === "modeles" && lue ? (
         <EtapeModeles
           lue={lue}
+          assistantSeul={assistantSeul}
+          onAssistantSeul={(seul) => {
+            setAssistantSeul(seul);
+            const refuses = new Set(
+              lue.modeles.filter((m) => refuse(m, seul)).map((m) => m.modele),
+            );
+            setChoisis(new Set([...choisis].filter((m) => !refuses.has(m))));
+          }}
           choisis={choisis}
           onChoisis={setChoisis}
           onRetour={() => {
@@ -884,6 +921,7 @@ function Parcours({ onFermer, onRetour }: { onFermer: () => void; onRetour: (r: 
       {etape === "tarifs" && lue ? (
         <EtapeTarifs
           lue={lue}
+          assistantSeul={assistantSeul}
           modeles={[...choisis].sort()}
           choix={demande}
           origine={origine}

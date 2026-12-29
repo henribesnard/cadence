@@ -2,8 +2,11 @@
  * Textes de la veille des modèles (session 32). Code pur et testé : les constats viennent du
  * serveur, l'écran les dit en français clair. Un prix absent est « inconnu », jamais 0.
  */
+import type { ChoixAssistant } from "@/donnees/dialogue";
 import type {
   AccesDeSource,
+  AccesModeles,
+  Agent,
   AnnonceModele,
   EtatListeModeles,
   ModelePropose,
@@ -14,7 +17,7 @@ import type {
   VeilleModeles,
 } from "@/donnees/types";
 
-import { formaterDollars, formaterEuros, formaterJourComplet } from "./format";
+import { formaterDollars, formaterEuros, formaterEurosFins, formaterJourComplet } from "./format";
 
 const FOURNISSEURS: Record<string, string> = {
   mistral: "Mistral",
@@ -119,19 +122,115 @@ export function phraseEvaluation(
 export function chercherModeles(modeles: ModelePropose[], recherche: string): ModelePropose[] {
   const mots = recherche.toLocaleLowerCase("fr-FR").split(/\s+/).filter(Boolean);
   return modeles.filter((m) => {
-    const texte = `${m.modele} ${m.nom ?? ""}`.toLocaleLowerCase("fr-FR");
+    const texte = `${[m.modele, ...m.autres_noms].join(" ")} ${m.nom ?? ""}`.toLocaleLowerCase(
+      "fr-FR",
+    );
     return mots.every((mot) => texte.includes(mot));
   });
 }
 
-/** Pourquoi un modèle proposé ne peut pas être ajouté ; `null` : il peut l'être. */
-export function empechement(m: ModelePropose, type: TypeAcces): string | null {
-  if (m.exclu) return "Exclu par vous : autorisez-le de nouveau dans « Modèles » pour l'ajouter.";
-  if (m.exclu_sous) return `Autre nom de ${m.exclu_sous}, que vous avez exclu.`;
+/**
+ * Pourquoi un modèle proposé ne peut pas être ajouté ; `null` : il peut l'être. Pour l'assistant
+ * seulement, une exclusion n'empêche rien : le modèle reste exclu des agents.
+ */
+export function empechement(
+  m: ModelePropose,
+  type: TypeAcces,
+  assistantSeul = false,
+): string | null {
+  if (m.exclu && !assistantSeul)
+    return "Exclu par vous : autorisez-le de nouveau dans « Modèles » pour l'ajouter.";
+  if (m.exclu_sous && !assistantSeul) return `Autre nom de ${m.exclu_sous}, que vous avez exclu.`;
   const repond = m.essai?.resultat === "VALIDE";
   if (type === "ABONNEMENT") {
     return m.annonce || repond ? null : "Non annoncé : testez-le d'abord.";
   }
   if (m.retire) return "Retiré par son fournisseur.";
   return m.annonce ? null : "Absent de la liste du fournisseur.";
+}
+
+// --- Un modèle, une ligne (session 35) --------------------------------------------------------
+
+/**
+ * Regroupe ce qui porte le même nom principal, dans l'ordre reçu, ce nom en tête. L'équivalence
+ * vient du serveur, qui la lit dans la liste du fournisseur ; rien n'est déduit ici d'un nom.
+ */
+export function parModele<T extends { modele: string; nom_principal: string }>(
+  lignes: readonly T[],
+  source: (ligne: T) => string = () => "",
+): (readonly [T, ...T[]])[] {
+  const groupes = new Map<string, [T, ...T[]]>();
+  for (const ligne of lignes) {
+    const cle = `${source(ligne)}|${ligne.nom_principal}`;
+    const groupe = groupes.get(cle);
+    if (!groupe) groupes.set(cle, [ligne]);
+    else if (ligne.modele === ligne.nom_principal) groupe.unshift(ligne);
+    else groupe.push(ligne);
+  }
+  return [...groupes.values()];
+}
+
+/** Une clé d'API et un abonnement ne se mélangent jamais : ni leurs noms, ni leurs coûts. */
+export function agentsParModele(agents: readonly Agent[]): (readonly [Agent, ...Agent[]])[] {
+  return parModele(agents, (a) => `${a.fournisseur}|${a.type_acces}|${a.adaptateur}`);
+}
+
+/** Modèles d'un accès, un par ligne : « a (aussi b), c ». */
+export function resumerModeles(acces: AccesModeles, agents: readonly Agent[]): string {
+  const principal = (modele: string) =>
+    agents.find(
+      (a) => a.modele === modele && a.type_acces === acces.type && a.acces.includes(acces.nom),
+    )?.nom_principal ?? modele;
+  return parModele(acces.modeles.map((modele) => ({ modele, nom_principal: principal(modele) })))
+    .map(([m, ...autres]) =>
+      autres.length > 0
+        ? `${m.modele} (aussi ${autres.map((a) => a.modele).join(", ")})`
+        : m.modele,
+    )
+    .join(", ");
+}
+
+/** Exclusion d'un modèle sous tous ses noms : un seul nom permis suffit pour qu'il soit choisi. */
+export function etatExclusion([premier, ...autres]: readonly [Agent, ...Agent[]]): {
+  exclu: boolean;
+  avertissement: string | null;
+} {
+  const noms = [premier, ...autres];
+  const permis = noms.filter((a) => !a.exclu).map((a) => a.modele);
+  const exclus = noms.filter((a) => a.exclu).map((a) => a.modele);
+  return {
+    exclu: permis.length === 0,
+    avertissement:
+      permis.length > 0 && exclus.length > 0
+        ? `Exclu sous le nom ${exclus.join(", ")} seulement : Cadence peut encore le choisir sous ${permis.join(", ")}.`
+        : null,
+  };
+}
+
+// --- Modèle de l'assistant (session 35) ---------------------------------------------------------
+
+/** « niveau 2 sur 3 » ; jamais mesuré : « niveau inconnu », et non le niveau de départ. */
+export function phraseNiveau(c: ChoixAssistant): string {
+  const { niveau_developpement: dev, niveau_recette: recette } = c;
+  if (dev === null || recette === null) return "niveau inconnu";
+  return dev === recette
+    ? `niveau ${dev} sur 3`
+    : `niveau ${dev} sur 3 en développement, ${recette} en recette`;
+}
+
+/** Ce qu'une question peut coûter au plus, d'après la grille tarifaire. */
+export function phraseCout(c: ChoixAssistant): string {
+  if (c.cout_max_eur === null) return "prix inconnu";
+  return `au plus ${formaterEurosFins(Number(c.cout_max_eur))} par question`;
+}
+
+/** Ce qu'il faut savoir d'un modèle avant de le choisir pour l'assistant, en une ligne. */
+export function detailsChoix(c: ChoixAssistant): string {
+  const details = [
+    phraseNiveau(c),
+    phraseCout(c),
+    `accès « ${c.acces} »`,
+    ...(c.exclu ? ["exclu des agents"] : []),
+  ].join(" · ");
+  return details.charAt(0).toLocaleUpperCase("fr-FR") + details.slice(1);
 }

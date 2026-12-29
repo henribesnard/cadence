@@ -93,8 +93,13 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
 function SelectItem({
   className,
   children,
+  description,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & {
+  /** Précision sous le nom, dans la liste seulement : le nom choisi s'affiche seul. */
+  description?: React.ReactNode;
+}) {
+  const id = React.useId();
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -103,6 +108,7 @@ function SelectItem({
         className,
       )}
       {...props}
+      {...(description === undefined ? {} : { "aria-labelledby": `${id}-nom ${id}` })}
     >
       <span
         data-slot="select-item-indicator"
@@ -112,7 +118,16 @@ function SelectItem({
           <CheckIcon className="size-4" />
         </SelectPrimitive.ItemIndicator>
       </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {description === undefined ? (
+        <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      ) : (
+        <div className="min-w-0">
+          <SelectPrimitive.ItemText id={`${id}-nom`}>{children}</SelectPrimitive.ItemText>{" "}
+          <div id={id} className="text-xs text-muted-foreground">
+            {description}
+          </div>
+        </div>
+      )}
     </SelectPrimitive.Item>
   );
 }

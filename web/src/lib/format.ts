@@ -76,6 +76,11 @@ export function formaterDollars(montant: number): string {
   return normaliser(`${dollars.format(montant)} $`);
 }
 
+/** Petit montant en euros : quatre décimales au besoin, là où deux donneraient « 0,00 € ». */
+export function formaterEurosFins(montant: number): string {
+  return normaliser(`${dollars.format(montant)} €`);
+}
+
 export function formaterNombre(n: number): string {
   return normaliser(entiers.format(n));
 }

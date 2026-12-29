@@ -2,6 +2,7 @@
 import type { Schemas } from "@/api/client";
 
 export type Conversation = Schemas["ConversationLue"];
+export type ChoixAssistant = Schemas["ChoixAssistant"];
 export type Echange = Schemas["EchangeLu"];
 export type ReponseCadence = Schemas["ReponseAssistant"];
 export type ActionPreparee = Schemas["ActionLue"];

@@ -186,6 +186,7 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   acces: "Accès arrêtés",
   executeur: "Exécuteur arrêté",
   attente: "Limite atteinte, rien n'avance",
+  modeles: "Un modèle sous deux noms",
   extreme: "Données extrêmes (200 sessions)",
   vide: "Projet vide",
   termine: "Livraison : plan exécuté",

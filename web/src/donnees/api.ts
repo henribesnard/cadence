@@ -15,6 +15,7 @@ import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
 import { creerJeu, retenirLesFusions, type JeuDeDonnees, type Scenario } from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
+import { autresNoms, avecNomsPrincipaux, etatFictif } from "./equivalences-fictives";
 import { conversationFictive, type DonneesDialogue } from "./conversation-fictive";
 import type {
   ActionPreparee,
@@ -85,6 +86,7 @@ import type {
   Projet,
   Reglages,
   ReglagesBudget,
+  ChangementModeles,
   ChoixFournisseur,
   FournisseurCle,
   PreparationCle,
@@ -124,6 +126,7 @@ export function scenarioCourant(): Scenario {
     valeur === "acces" ||
     valeur === "executeur" ||
     valeur === "attente" ||
+    valeur === "modeles" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur
@@ -150,6 +153,8 @@ let livraisonFictive: EtatLivraisonFictif = creerLivraisonFictive(scenarioCouran
 function modeleEssaye(modele: string, essai: ModelePropose["essai"]): ModelePropose {
   return {
     modele,
+    autres_noms: [],
+    nom_principal: modele,
     nom: null,
     contexte_max: null,
     prix: null,
@@ -169,7 +174,7 @@ function modeleEssaye(modele: string, essai: ModelePropose["essai"]): ModeleProp
 }
 
 /** Modèle que le porteur vient d'ajouter : niveau de départ, rien de mesuré. */
-function agentAjoute(acces: AccesModeles, modele: string): Agent {
+function agentAjoute(acces: AccesModeles, modele: string, exclu = false): Agent {
   const abonnement = acces.type === "ABONNEMENT";
   return {
     id: `ag-${modele}`,
@@ -178,7 +183,9 @@ function agentAjoute(acces: AccesModeles, modele: string): Agent {
     type_acces: acces.type,
     fournisseur: acces.fournisseur,
     modele,
-    exclu: false,
+    autres_noms: autresNoms(modele),
+    nom_principal: modele,
+    exclu,
     impose: false,
     taux_validation: null,
     depense_par_session: null,
@@ -189,7 +196,7 @@ function agentAjoute(acces: AccesModeles, modele: string): Agent {
     niveau_recette: 1,
     mesure: false,
     acces: [acces.nom],
-    en_attente: abonnement ? [] : [acces.nom],
+    en_attente: !abonnement && acces.service?.etat === "SERVEUR" ? [acces.nom] : [],
     a_l_essai: true,
     retire_le: null,
     retrait_le: null,
@@ -482,7 +489,7 @@ const apiFictive = {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       return {
         budget: budgetDuProjet(projet),
-        acces: jeu.reglages.acces,
+        acces: accesLus(),
         notifications: jeu.reglages.notifications,
         pause: projet.marche !== "EN_COURS",
         arret_urgence: projet.marche === "ARRETE",
@@ -526,6 +533,7 @@ const apiFictive = {
         verifie_le: null,
         fournisseur_nom: saisie.fournisseur,
         service: saisie.type === "CLE_API" ? { etat: "SERVEUR" } : null,
+        etat: null,
       };
       jeu.reglages.acces.push(acces);
       return acces;
@@ -539,6 +547,7 @@ const apiFictive = {
         choix,
         valeur,
         jeu.reglages.acces.flatMap((a) => (a.type === "CLE_API" ? a.modeles : [])),
+        jeu.agents.filter((a) => a.exclu).map((a) => a.modele),
       ),
     ),
 
@@ -563,8 +572,10 @@ const apiFictive = {
         verification_detail: "Clé acceptée par le fournisseur.",
         verifie_le: maintenant().toISOString(),
         service: { etat: "EN_COURS", adresse: fournisseur.adresse },
+        etat: null,
       };
       jeu.reglages.acces.push(acces);
+      ajouterAgents(acces, acces.modeles, saisie.assistant_seulement);
       // Le serveur porte la clé dans la passerelle quelques instants plus tard.
       setTimeout(() => {
         acces.service = { etat: "PRET", adresse: fournisseur.adresse };
@@ -674,7 +685,7 @@ const apiFictive = {
   changerModeles: (
     _projetId: string,
     accesId: string,
-    { ajoutes, retires }: { ajoutes: string[]; retires: string[] },
+    { ajoutes, retires, assistantSeulement }: ChangementModeles,
   ) =>
     repondre<AccesModeles>(() => {
       const acces = accesFictif(accesId);
@@ -690,10 +701,8 @@ const apiFictive = {
       }
       for (const modele of ajoutes) {
         annonces = annonces.filter((a) => a.nature !== "NOUVEAU" || a.modele !== modele);
-        if (!jeu.agents.some((a) => a.modele === modele)) {
-          jeu.agents.push(agentAjoute(acces, modele));
-        }
       }
+      ajouterAgents(acces, ajoutes, assistantSeulement);
       return acces;
     }),
 
@@ -713,7 +722,12 @@ const apiFictive = {
   exclureModele: (agentId: string, exclu: boolean) =>
     repondre<Agent>(() => {
       const agent = jeu.agents.find((a) => a.id === agentId) ?? introuvable("Modèle");
-      agent.exclu = exclu;
+      // Comme le serveur : l'exclusion porte sur le modèle, sous tous ses noms, dans cette source.
+      for (const a of jeu.agents) {
+        const meme = a.modele === agent.modele || agent.autres_noms.includes(a.modele);
+        if (meme && a.fournisseur === agent.fournisseur && a.type_acces === agent.type_acces)
+          a.exclu = exclu;
+      }
       return agent;
     }),
 
@@ -837,10 +851,32 @@ const apiFictive = {
     }),
 };
 
+/** Les accès, chacun avec son état du moment. */
+function accesLus(): AccesModeles[] {
+  const consommations = consommationFictive(jeu.reglages.acces);
+  return jeu.reglages.acces.map((a) => ({
+    ...a,
+    etat: etatFictif(a, consommations.find((c) => c.acces_id === a.id)?.arrets ?? []),
+  }));
+}
+
+function ajouterAgents(acces: AccesModeles, modeles: string[], assistantSeulement: boolean): void {
+  for (const modele of modeles) {
+    const connu = jeu.agents.find((a) => a.modele === modele && a.type_acces === acces.type);
+    if (connu) {
+      connu.exclu ||= assistantSeulement;
+      if (!connu.acces.includes(acces.nom)) connu.acces.push(acces.nom);
+    } else {
+      jeu.agents.push(agentAjoute(acces, modele, assistantSeulement));
+    }
+  }
+  jeu.agents = avecNomsPrincipaux(jeu.agents);
+}
+
 function donneesDialogue(projetId: string): DonneesDialogue {
   return {
     projet: jeu.projets.find((p) => p.id === projetId),
-    exclus: jeu.agents.filter((a) => a.exclu).map((a) => a.modele),
+    agents: jeu.agents,
     sessions: jeu.sessions.filter((s) => s.projet_id === projetId),
     escalades: jeu.escalades.filter((e) => e.projet_id === projetId),
   };

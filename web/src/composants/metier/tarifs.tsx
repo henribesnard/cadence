@@ -34,17 +34,21 @@ import {
   DEVISES,
   apercuEuros,
   devisesAConvertir,
+  deviseProposee,
   ecrireDecimal,
   erreurTarif,
   erreurTaux,
   ligneTarif,
   lignesTaux,
+  lireDecimal,
+  prixDifferents,
   sansPrix,
   tarifsSaisis,
   tarifsValides,
   type LigneTarif,
   type LigneTaux,
 } from "@/lib/fournisseurs";
+import { parModele } from "@/lib/modeles";
 import { cn } from "@/lib/utils";
 
 /** Lien vers le site du fournisseur, dans un nouvel onglet. */
@@ -81,6 +85,11 @@ function Prix({
   onChange: (valeur: string) => void;
 }) {
   const apercu = ligne.devise === "EUR" ? null : apercuEuros(ligne[champ], ligne.devise, taux);
+  const sansTaux =
+    apercu === null &&
+    ligne.devise !== "EUR" &&
+    lireDecimal(ligne[champ]) !== null &&
+    erreurTaux(taux[ligne.devise]) !== null;
   return (
     <div className="min-w-0 space-y-1">
       <Label htmlFor={id} className="text-xs text-muted-foreground">
@@ -99,7 +108,7 @@ function Prix({
         className="chiffres bg-card"
       />
       <p id={`${id}-euros`} className="chiffres min-h-4 text-xs text-muted-foreground">
-        {apercu === null ? null : <>≈ {apercu}</>}
+        {apercu === null ? sansTaux ? "≈ ? €, taux manquant" : null : <>≈ {apercu}</>}
       </p>
     </div>
   );
@@ -111,6 +120,7 @@ export function ChampsTarifs({
   lignes,
   taux,
   tente,
+  principal = (modele) => modele,
   onLignes,
   onTaux,
 }: {
@@ -118,6 +128,8 @@ export function ChampsTarifs({
   lignes: LigneTarif[];
   taux: Record<string, LigneTaux>;
   tente: boolean;
+  /** Nom principal d'un modèle : le même pour tous les noms que le fournisseur dit équivalents. */
+  principal?: (modele: string) => string;
   onLignes: (l: LigneTarif[]) => void;
   onTaux: (t: Record<string, LigneTaux>) => void;
 }) {
@@ -125,6 +137,7 @@ export function ChampsTarifs({
   const changer = (modele: string, changement: Partial<LigneTarif>) => {
     onLignes(lignes.map((l) => (l.modele === modele ? { ...l, ...changement } : l)));
   };
+  const ecarts = prixDifferents(lignes, principal, taux);
   const manquants = lignes.filter(sansPrix).map((l) => l.modele);
   return (
     <div className="space-y-3">
@@ -139,6 +152,11 @@ export function ChampsTarifs({
           ? ` Proposés d'après cette page, lue le ${formaterJourComplet(fournisseur.releve_le)} : vérifiez-les.`
           : null}
       </p>
+      {fournisseur.devise === null ? (
+        <p className="text-sm">
+          Cadence ne connaît pas la devise de ce fournisseur : vérifiez-la sur sa page.
+        </p>
+      ) : null}
       {fournisseur.note_tarifs ? <p className="text-sm">{fournisseur.note_tarifs}</p> : null}
       <ul className="divide-y rounded-lg border" aria-label="Tarifs">
         {lignes.map((l, i) => {
@@ -146,7 +164,15 @@ export function ChampsTarifs({
           const base = `${id}-${String(i)}`;
           return (
             <li key={l.modele} className="space-y-2 p-3">
-              <p className="font-mono text-sm break-all">{l.modele}</p>
+              <p className="font-mono text-sm break-all">
+                {l.modele}
+                {principal(l.modele) === l.modele ? null : (
+                  <span className="font-sans text-xs text-muted-foreground">
+                    {" "}
+                    · autre nom de {principal(l.modele)}
+                  </span>
+                )}
+              </p>
               <div
                 role="group"
                 aria-label={`Prix de ${l.modele}`}
@@ -197,6 +223,12 @@ export function ChampsTarifs({
                   </Select>
                 </div>
               </div>
+              {!sansPrix(l) && fournisseur.devise !== null && l.devise !== fournisseur.devise ? (
+                <p className="text-xs text-etat-alerte-texte">
+                  {fournisseur.nom} publie ses prix en {fournisseur.devise} : vérifiez que ceux-ci
+                  sont bien en {l.devise}.
+                </p>
+              ) : null}
               {l.long ? (
                 <p className="chiffres text-xs text-muted-foreground">
                   Au-delà de {formaterNombre(l.long.seuil)} jetons lus en un appel :{" "}
@@ -208,6 +240,19 @@ export function ChampsTarifs({
           );
         })}
       </ul>
+      {ecarts.map((noms) => (
+        <p
+          key={noms.join()}
+          role="status"
+          className="flex items-start gap-2 rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte"
+        >
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {noms.join(" et ")} sont le même modèle, mais leurs prix en euros diffèrent. Vérifiez la
+            devise de chacun ; vous pouvez enregistrer quand même.
+          </span>
+        </p>
+      ))}
       {devisesAConvertir(lignes).map((devise) => {
         const ligne = taux[devise] ?? { valeur: "", le: "" };
         const erreur = tente ? erreurTaux(ligne) : null;
@@ -274,7 +319,14 @@ function depart(lus: TarifsDeLAcces): { lignes: LigneTarif[]; taux: Record<strin
       taux[m.actuel.devise] = { valeur: ecrireDecimal(m.actuel.taux), le: m.actuel.taux_le };
     }
   }
-  return { lignes: lus.modeles.map((m) => ligneTarif(m.modele, m.actuel ?? m.propose)), taux };
+  const devise = deviseProposee(lus.fournisseur);
+  return {
+    // Les noms d'un même modèle se suivent : leurs prix se comparent d'un coup d'œil.
+    lignes: parModele(lus.modeles)
+      .flat()
+      .map((m) => ligneTarif(m.modele, m.actuel ?? m.propose, devise)),
+    taux,
+  };
 }
 
 function FormulaireTarifs({
@@ -324,6 +376,9 @@ function FormulaireTarifs({
         lignes={lignes}
         taux={taux}
         tente={tente}
+        principal={(modele) =>
+          lus.modeles.find((m) => m.modele === modele)?.nom_principal ?? modele
+        }
         onLignes={setLignes}
         onTaux={setTaux}
       />
