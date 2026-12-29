@@ -21,6 +21,7 @@ ip_passerelle=${CADENCE_IP_PASSERELLE:-10.213.7.2}
 branche=${CADENCE_BRANCHE:-main}
 restic_image=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 # Options de construction propres à un réseau particulier (mandataire, autorité) : rien d'habituel.
+export COMPOSE_PROGRESS=quiet
 read -ra construire_options <<<"${CADENCE_CONSTRUIRE_OPTIONS:-}"
 
 echec() {
@@ -47,6 +48,13 @@ situation() { cat "$racine/situation" 2>/dev/null || echo neuf; }
 passer_a() { echo "$1" >"$racine/situation"; }
 
 version_du_depot() { git -C "$depot" rev-parse --short=12 HEAD; }
+
+# Les services lisent ces fichiers sous d'autres comptes : jamais avec le masque strict d'ici.
+poser_version() {
+  (umask 022 && git -C "$depot" checkout --quiet --detach "$1")
+  chmod -R go+rX "$depot"
+}
+
 passerelle_reglee() { grep -q '^CADENCE_PASSERELLE_CLE_MAITRE=.' "$racine/.env" 2>/dev/null; }
 
 pile() {
@@ -141,6 +149,7 @@ nettoyer_images() {
   garder="$(reglage CADENCE_VERSION)|$(cut -d' ' -f1 "$racine/precedente" 2>/dev/null || echo aucune)"
   docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^cadence-(service|web):' |
     grep -vE ":($garder)\$" | while read -r nom; do docker rmi "$nom" >/dev/null 2>&1 || true; done
+  docker volume prune --force >/dev/null 2>&1 || true # volumes sans nom seulement
   for nom in docker docker_passes; do
     "$nom" image prune --force >/dev/null 2>&1 || true
     "$nom" builder prune --force --filter until=336h >/dev/null 2>&1 || true
@@ -371,7 +380,7 @@ mettre_a_jour() {
     echo "Cadence est déjà à jour."
     return 0
   fi
-  git -C "$depot" checkout --quiet --detach "$cible"
+  poser_version "$cible"
   # La suite appartient à la nouvelle version, ce fichier compris. Le verrou suit (descripteur 9).
   exec "$depot/infra/serveur/cadence.sh" _mettre-a-jour "$ancienne"
 }
@@ -385,8 +394,13 @@ finir_mise_a_jour() {
   annuler() {
     trap - EXIT
     set +e
+    # Les conteneurs de cette version vont disparaître, leurs journaux avec.
+    if [ "$base_changee" = oui ]; then
+      pile logs --tail 20 api worker >"$racine/echec-mise-a-jour.log" 2>&1
+      echo "Dernières lignes de cette version : $racine/echec-mise-a-jour.log" >&2
+    fi
     echo "La mise à jour a échoué, pour la raison écrite ci-dessus. Retour à la version d'avant…" >&2
-    git -C "$depot" checkout --quiet --detach "$ancienne"
+    poser_version "$ancienne"
     regler_installation CADENCE_VERSION "$ancienne_version"
     if [ -n "$copie_faite" ] || [ "$(pile ps --status running --services | grep -cxE 'api|worker')" != 2 ]; then
       # Le script d'avant, avec sa pile à lui.
@@ -445,7 +459,7 @@ revenir() {
   [ -d "$copie" ] || echec "la copie d'avant la mise à jour n'est plus là. Choisir une copie dans « sudo cadence etat », puis : sudo cadence restaurer <dossier>"
   confirmer "Retour à la version $version, avec les données d'avant la mise à jour ($(basename "$copie")). Le travail fait depuis sera oublié par Cadence. L'état présent est d'abord copié."
   arreter_cadence
-  git -C "$depot" checkout --quiet --detach "$commit"
+  poser_version "$commit"
   regler_installation CADENCE_VERSION "$version"
   rm -f "$racine/precedente"
   exec "$depot/infra/serveur/cadence.sh" _restaurer "$copie"
@@ -537,12 +551,12 @@ Où garder les copies, chiffrées, ailleurs que sur ce serveur ?
   S3 ou compatible :  s3:https://<adresse du service>/<espace>/cadence
   Autre machine SSH :  sftp://<compte>@<machine>:<port>/<dossier>
 FIN
-  read -rp "Adresse : " ou
+  read -rp "Adresse : " ou || true
   case $ou in
   s3:https://*/*)
     depot_s3=$ou
-    read -rp "Identifiant de la clé d'accès : " identifiant
-    read -rsp "Clé secrète (rien ne s'affiche) : " secret
+    read -rp "Identifiant de la clé d'accès : " identifiant || true
+    read -rsp "Clé secrète (rien ne s'affiche) : " secret || true
     echo
     [ -n "$identifiant" ] && [ -n "$secret" ] || echec "identifiant ou clé vide. Rien n'a changé."
     printf 'RESTIC_REPOSITORY=%s\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
@@ -562,7 +576,7 @@ FIN
     ssh-keygen -lf "$reglages_restic/ssh/known_hosts"
     echo "Ajouter cette ligne au fichier ~/.ssh/authorized_keys de son compte :"
     cat "$reglages_restic/ssh/id_ed25519.pub"
-    read -rp "Puis Entrée. " _
+    read -rp "Puis Entrée. " _ || true
     [ -n "$chemin" ] || echec "dossier absent de l'adresse. Rien n'a changé."
     printf 'RESTIC_REPOSITORY=%s\n' "$ou" >"$reglages_restic/acces.env.nouveau"
     ;;
@@ -606,7 +620,7 @@ FIN
 confirmer_cle() {
   local fin attendue maison
   sauvegarde_reglee || echec "sauvegarde pas encore réglée : sudo cadence configurer-sauvegarde"
-  read -rp "Lire la copie gardée sur votre poste, ligne CLE= : ses 6 derniers caractères ? " fin
+  read -rp "Lire la copie gardée sur votre poste, ligne CLE= : ses 6 derniers caractères ? " fin || true
   attendue=$(tail -c 6 "$reglages_restic/cle")
   [ "$fin" = "$attendue" ] || echec "ce n'est pas la fin de la clé. La copier de nouveau : sudo cadence donner-cle"
   touch "$reglages_restic/cle-gardee"
@@ -647,9 +661,7 @@ sauvegarder_ailleurs() {
 }
 
 # Trois copies locales, plus celle du retour arrière.
-purger_total() { awk '{n += $2} END {print NR " tables, " n " lignes"}' "$1"; }
-
-copies() {
+purger_copies() {
   local garder dossier
   garder=$(cut -d' ' -f3 "$racine/precedente" 2>/dev/null || true)
   find "$racine/sauvegardes" -mindepth 1 -maxdepth 1 -type d -name '20*' | sort -r | tail -n +4 |

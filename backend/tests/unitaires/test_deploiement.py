@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import make_url
 
 from cadence import deploiement
-from cadence.config import charger_configuration
+from cadence.config import charger_configuration, cle_pem
 from cadence.deploiement import DeploiementImpossible, lire
 
 ADRESSE = "https://cadence.example.org"
@@ -125,9 +125,7 @@ def test_cle_privee_en_plusieurs_lignes_lisible_sur_le_serveur(
     assert "\n" not in exporte["CADENCE_GITHUB_ORCH_PRIVATE_KEY"]
     lue = charger_configuration(exporte | {"CADENCE_TEMPORAL_ADDRESS": "temporal:7233"})
     assert lue.github_orch_private_key is not None
-    assert "BEGIN RSA PRIVATE KEY" in deploiement.cle_pem(
-        lue.github_orch_private_key.get_secret_value()
-    )
+    assert "BEGIN RSA PRIVATE KEY" in cle_pem(lue.github_orch_private_key.get_secret_value())
 
 
 def test_fichiers_designes_par_le_poste_suivent(poste: dict[str, str], tmp_path: Path) -> None:

@@ -9,6 +9,7 @@
 # seconde coupe le mot de passe, et refuse tant qu'une connexion par clé n'a pas été constatée.
 # shellcheck disable=SC2015  # « A && B || echec » : echec arrête le script
 set -euo pipefail
+umask 022
 
 administrateur=cadence       # se connecte, passe par sudo
 compte_service=cadence-service # fait tourner le worker de Cadence
