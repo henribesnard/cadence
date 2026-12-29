@@ -222,14 +222,15 @@ def test_mesures_lisibles(site: Site) -> None:
 
     def lues() -> bool:
         serveur.reussir("cadence surveiller")
-        return "passe(s) ensemble" in serveur.lancer("cadence mesures 1").texte
+        # Le total du serveur est lu à la minute ronde : une de plus que le premier relevé.
+        return "serveur entier, 1 passe(s)" in serveur.lancer("cadence mesures 1").texte
 
-    attendre(lues, "le relevé arrive dans Prometheus", 180)
+    attendre(lues, "le relevé arrive dans Prometheus", 240)
     dit = serveur.reussir("cadence mesures 1")
     for attendu in ("passerelle-llm", "postgres", "worker", "proxy-sortie", "docker-des-passes"):
         assert re.search(rf"^  {attendu} .* (Mo|Go) .* cœur$", dit, re.M), dit
     assert re.search(r"Disque : [1-9]\S* Go libres", dit), dit
-    assert "serveur entier, 1 passe(s)" in dit and "Une passe de plus" in dit
+    assert "passe(s) ensemble" in dit and "Une passe de plus" in dit
 
 
 def test_redemarrage_et_voisins_inchanges(site: Site) -> None:
