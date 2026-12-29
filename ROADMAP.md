@@ -650,3 +650,4 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-29 08:46 (UTC) | Développement | Claude Code / CLOUD | #56 (`6ab9ed7`) | terminée | Une ligne par modèle (alias publiés par le fournisseur seulement), choix de l'assistant avec niveau, prix et accès, « Pour l'assistant seulement » dès l'ajout, état des accès, tarifs. Corrigé aussi : deux fournisseurs servant un modèle du même nom bloquaient l'assistant. Aucune migration, aucune variable. CI verte. Non vérifié : que Mistral déclare équivalents les noms du poste ; sinon ils restent sur deux lignes | [rapport](rapports/35-choix-des-modeles.md) |
+| 1 | 2026-12-29 10:57 (UTC) | Recette n° 1 | Claude Code / CLOUD | #56 (`6ab9ed7`) | en cours | | |
