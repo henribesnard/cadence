@@ -125,6 +125,14 @@ export const LIBELLES_VERIFICATION: Record<ResultatVerification, string> = {
   INJOIGNABLE: "Fournisseur injoignable",
 };
 
+/** Un abonnement n'a pas de clé : son test dit si la connexion marche (session 35). */
+export const LIBELLES_ABONNEMENT: Record<ResultatVerification, string> = {
+  ...LIBELLES_VERIFICATION,
+  VALIDE: "Abonnement valide",
+  INVALIDE: "Abonnement refusé",
+  NON_TESTABLE: "Non testé",
+};
+
 /** Bascule une case de la grille catégorie × canal (ordre stable : catégorie puis canal). */
 export function basculerAbonnement(
   abonnements: AbonnementNotification[],

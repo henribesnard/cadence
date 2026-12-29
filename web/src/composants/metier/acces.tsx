@@ -62,7 +62,7 @@ import type { AccesModeles, EtatAcces, OrigineCle, ResultatVerification } from "
 import { useProjetCourant } from "@/lib/projet-courant";
 import { messagesAcces, resumerLimites } from "@/lib/acces";
 import { resumerModeles } from "@/lib/modeles";
-import { LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
+import { LIBELLES_ABONNEMENT, LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
 const PRESENTATIONS_ETAT: Record<
@@ -158,9 +158,11 @@ export function EtatCle({ acces }: { acces: AccesModeles }) {
       )}
     >
       {ICONES_VERIFICATION[acces.verification]}
-      {acces.type === "ABONNEMENT" && acces.verification === "NON_TESTABLE"
-        ? "Non testé"
-        : LIBELLES_VERIFICATION[acces.verification]}
+      {
+        (acces.type === "ABONNEMENT" ? LIBELLES_ABONNEMENT : LIBELLES_VERIFICATION)[
+          acces.verification
+        ]
+      }
       {acces.verifie_le ? (
         <span className="font-normal text-muted-foreground">
           · <DateRelative iso={acces.verifie_le} />

@@ -204,7 +204,7 @@ function LigneSource({
               type="button"
               variant="link"
               size="sm"
-              className="h-auto p-0 text-left whitespace-normal"
+              className="h-auto min-h-6 max-w-full shrink p-0 text-left wrap-anywhere whitespace-normal"
               onClick={() => {
                 onVoir(a);
               }}

@@ -164,10 +164,9 @@ async def creer_poste(
                     lue_le=maintenant,
                     modeles=liste(declares),
                 ),
+                ReglageAssistant(organisation_id=organisation, modele=PETIT),
             ]
         )
-        # Le réglage de l'organisation existe déjà dès que sa conversation a été lue.
-        await bd.merge(ReglageAssistant(organisation_id=organisation, modele=PETIT))
         for type_acces, fournisseur, adaptateur, modeles in (
             ("cle_api", "mistral", "moteur_neutre", CLE),
             ("abonnement", "mistral", "vibe", ("mistral-large-4-0",)),

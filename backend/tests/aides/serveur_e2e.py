@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import uvicorn
-from sqlalchemy import make_url, select, text, update
+from sqlalchemy import delete, make_url, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -96,7 +96,16 @@ from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Jalon, Plan, Session, Utilisateur
+from cadence.persistance.modeles import (
+    Acces,
+    Agent,
+    Jalon,
+    ListeModeles,
+    Plan,
+    ReglageAssistant,
+    Session,
+    Utilisateur,
+)
 from cadence.pilotage.activites import ActivitesPersistance, enregistrer_releves
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
@@ -188,8 +197,24 @@ async def poste() -> str:
     """Projet du choix des modèles (session 35) : l'état du poste, et un modèle à ajouter."""
     moteur = creer_moteur(_configuration())
     try:
+        fabrique = fabrique_de_sessions(moteur)
+        async with fabrique() as bd, bd.begin():
+            # Un essai précédent a pu régler l'assistant et faire lire la liste de Mistral : ceux du
+            # poste les remplacent.
+            await bd.execute(
+                delete(ReglageAssistant).where(
+                    ReglageAssistant.organisation_id == ORGANISATION_DEMO
+                )
+            )
+            await bd.execute(
+                delete(ListeModeles).where(
+                    ListeModeles.organisation_id == ORGANISATION_DEMO,
+                    ListeModeles.fournisseur == "mistral",
+                    ListeModeles.type_acces == "cle_api",
+                )
+            )
         cree = await creer_poste(
-            fabrique_de_sessions(moteur),
+            fabrique,
             ORGANISATION_DEMO,
             {**DECLARES, "devstral-e2e": ("devstral-e2e-1",)},
         )

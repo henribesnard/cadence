@@ -411,7 +411,11 @@ class Dialogue:
                 .limit(100)
             )
         )
-        modeles = {f"{a.modele} ({a.type_acces}, {a.adaptateur})": str(a.id) for a in agents}
+        # Deux fournisseurs peuvent servir le même nom : sans le leur, l'un effacerait l'autre.
+        modeles = {
+            f"{a.modele} ({a.fournisseur}, {a.type_acces}, {a.adaptateur})": str(a.id)
+            for a in agents
+        }
         faits = [
             f"Projet {'en pause' if self.projet.pause or self.projet.arret_urgence else 'actif'}.",
             f"Récapitulatif quotidien à {self.projet.heure_recapitulatif:%H:%M}.",

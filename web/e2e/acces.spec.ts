@@ -126,7 +126,7 @@ for (const [largeur, hauteur] of [
       await expect(ligne).toContainText("non testée");
       await ouvrir();
       await confirmation.getByRole("button", { name: "Lancer le test" }).click();
-      await expect(ligne).toContainText("Clé valide");
+      await expect(ligne).toContainText("Abonnement valide");
       await sansDebordement(page);
     });
   });

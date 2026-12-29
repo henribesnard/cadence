@@ -535,6 +535,41 @@ async def test_un_nom_sans_prix_laisse_repondre_l_autre(
     assert choix["mistral-large-4"]["raison"] == "Tarif à confirmer"
 
 
+async def test_le_meme_nom_chez_deux_fournisseurs_laisse_l_assistant_repondre(
+    admin: httpx.AsyncClient, poste: Poste, fabrique: Fabrique, modele: FauxModele
+) -> None:
+    """Deux clés d'API peuvent servir un modèle du même nom : chacun reste désigné sans doute."""
+    async with fabrique() as bd, bd.begin():
+        double = Agent(
+            organisation_id=poste.organisation,
+            adaptateur="moteur_neutre",
+            fournisseur="openai",
+            modele=PETIT,
+            type_acces="cle_api",
+            appel_outils=True,
+        )
+        bd.add(double)
+        await bd.flush()
+        voulu = str(double.id)
+    jeu = Jeu(
+        poste.organisation,
+        poste.projet,
+        poste.session,
+        poste.claude,
+        poste.cle,
+        uuid.uuid4(),
+        datetime.now(UTC),
+    )
+    nom = f"{PETIT} (openai, cle_api, moteur_neutre)"
+    modele.scenario = [outil("preparer_action", type="EXCLURE_MODELE", modele=nom)]
+    echange = await demander(admin, jeu, f"Exclus {PETIT} d'OpenAI")
+    assert echange["fin"] == "FIN" and echange["action"] is not None, echange
+    r = await admin.post(f"{jeu.url}/actions/{echange['action']['id']}/confirmation")
+    assert r.status_code == 200, r.text
+    async with fabrique() as bd:
+        assert (await bd.get_one(Agent, uuid.UUID(voulu))).exclu
+
+
 async def test_exclusion_par_l_assistant_dit_les_deux_noms(
     admin: httpx.AsyncClient, poste: Poste
 ) -> None:
