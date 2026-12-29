@@ -124,6 +124,10 @@ Essayé sur une pile vide, sans rôle ni base de la passerelle : la commande cr�
 2. Remettre le fichier d'environnement copié à part, et le charger s'il est hors du dépôt. Il donne aussi le nom de la base, le même que dans la copie. Sans lui, tout revient sauf les clés des fournisseurs, à ressaisir dans Réglages. Avec lui, les clés ajoutées depuis l'interface servent dès le démarrage de la passerelle.
 3. `make restaurer SAUVEGARDE=<dossier>`, puis `make poste`.
 
+### Passer sur un serveur
+
+`make migrer-vers-serveur SERVEUR=https://…` prépare le transfert, puis ce poste ne pilote plus rien : `make poste` s'arrête et donne l'adresse du serveur. `make revenir-au-poste CODE=…` l'annule tant que le serveur n'a pas été activé. Marche à suivre complète : [EXPLOITATION.md](EXPLOITATION.md), « Migrer le poste ».
+
 ### Relancer un poste
 
 Après un redémarrage du PC, une fois Docker ouvert, une seule commande depuis `backend/` :
@@ -292,6 +296,14 @@ uv run pytest tests/integration/controles --no-cov        # gitleaks et osv-scan
 uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en bout
 ```
 
+## Essayer un serveur (session 36)
+
+```bash
+cd backend && uv run pytest tests/serveur --no-cov -v -x
+```
+
+Un conteneur Ubuntu avec systemd joue le serveur, vierge ou déjà occupé (`test_partage.py`) ; un second garde les sauvegardes ; un compose à part joue le poste. Les essais se suivent et s'arrêtent au premier échec. Prévoir 25 Go de disque, 10 Go de mémoire et une demi-heure la première fois. Tout est effacé à la fin, sauf avec `CADENCE_ESSAI_GARDER=oui` : la machine `cadence-essai-serveur` reste alors ouverte à `docker exec`.
+
 ## Commandes utiles (depuis `backend/`)
 
 | Commande | Rôle |
@@ -317,9 +329,10 @@ uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en b
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
-| `integration, part pilotage-a-f`, `part pilotage` et `part reste` | `make infra-up`, `make migrer`, puis chacun sa part de la suite complète, en parallèle. Un nouveau fichier d'essais tombe d'office dans une part |
-| `integration` | Verdict des trois parts : échoue si l'une échoue, est annulée ou est sautée, ou si un essai manque ou compte double. Couverture de l'ensemble (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
+| `integration, part pilotage-a-f`, `part pilotage`, `part poste` et `part reste` | `make infra-up`, `make migrer`, puis chacun sa part de la suite complète, en parallèle. Un nouveau fichier d'essais tombe d'office dans une part |
+| `integration` | Verdict des quatre parts : échoue si l'une échoue, est annulée ou est sautée, ou si un essai manque ou compte double. Couverture de l'ensemble (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
 | `bout-en-bout` | Scénarios de bout en bout sur la pile complète (pytest), puis parcours de l'interface pendant un scénario (Playwright) ; durée mesurée dans le résumé du job (objectif : moins de 15 minutes) |
+| `serveur` | `shellcheck` des scripts, puis la vie d'un serveur vierge : première installation ; préparation, transfert d'un poste, ports, isolation des passes, sauvegarde chiffrée, mise à jour et arrêt brutal pendant une passe, serveur perdu |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |
 | `web` | Interface : `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, puis Playwright (axe-core sur chaque écran, captures clair et sombre en 1440 et 390 px jointes à l'exécution sous le nom `captures-web`) |
 

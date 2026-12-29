@@ -1,0 +1,17 @@
+# Façade HTTPS du serveur (docker-compose.prod.yml). Certificats obtenus et renouvelés par Caddy.
+{
+	# Administration par un socket local du conteneur seulement (`cadence sites` recharge).
+	admin unix//run/caddy/admin.sock
+	servers {
+		protocols h1 h2
+	}
+	# Réglages généraux ajoutés sur ce serveur, s'il y en a (docs/MIGRATION-SERVEUR.md).
+	import /etc/caddy-sites/*.global
+}
+
+{$CADENCE_DOMAINE} {
+	import cadence.routes
+}
+
+# Autres applications du serveur : un fichier chacune.
+import /etc/caddy-sites/*.caddy

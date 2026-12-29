@@ -67,6 +67,9 @@ for (const [theme, colorScheme] of [
 
         // Exclu des agents, il répond pourtant : c'est le porteur qui le choisit ici.
         await page.keyboard.type("mistral-small");
+        // Radix met l'option en évidence dans un `setTimeout` : Entrée, plus rapide que toute main,
+        // choisissait sinon celle d'avant.
+        await expect(petit).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(page.getByText("Répond en ce moment : mistral-small-2603")).toBeVisible();
       });

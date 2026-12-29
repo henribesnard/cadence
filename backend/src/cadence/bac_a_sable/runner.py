@@ -38,6 +38,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from pathlib import Path
 
 import docker
 import docker.errors
@@ -85,8 +86,19 @@ class ErreurRunner(RuntimeError):
     """Erreur du runner de passes."""
 
 
+MEMINFO = Path("/proc/meminfo")
+
+
+def memoire_disponible_mo(source: Path = MEMINFO) -> int:
+    """Mémoire que la machine peut encore donner sans échange (`MemAvailable` du noyau)."""
+    for ligne in source.read_text(encoding="ascii").splitlines():
+        if ligne.startswith("MemAvailable:"):
+            return int(ligne.split()[1]) // 1024
+    raise ErreurRunner(f"MemAvailable absent de {source}")
+
+
 class CapaciteAtteinte(ErreurRunner):
-    """Le nombre maximal de passes simultanées est atteint : réessayer plus tard."""
+    """Passes simultanées au maximum, ou mémoire de la machine trop juste : réessayer plus tard."""
 
 
 class OrdreInvalide(ErreurRunner, ValueError):
@@ -255,6 +267,18 @@ class Runner:
     def _passes_actives(self) -> int:
         return len(self.client.containers.list(all=True, filters=self._filtre()))
 
+    def _exiger_memoire(self, limite_mo: int) -> None:
+        """Fait attendre la passe plutôt que de priver de mémoire le reste de la machine."""
+        reserve = self.configuration.memoire_reserve_mo
+        if reserve is None:
+            return
+        disponible = memoire_disponible_mo()
+        if disponible < limite_mo + reserve:
+            raise CapaciteAtteinte(
+                f"{disponible} Mo de mémoire disponible sur la machine, "
+                f"{limite_mo + reserve} nécessaires pour lancer cette passe"
+            )
+
     def _environnement(self, ordre: OrdreExecution, jeton: str) -> dict[str, str]:
         for nom in ordre.variables:
             if nom in VARIABLES_RESERVEES or not _nom_variable_valide(nom):
@@ -298,13 +322,15 @@ class Runner:
             ),
         )  # Validation des domaines et injections avant toute création.
         with self._verrou, self._verrou_hote():
-            if self._passes_actives() >= self.configuration.passes_simultanees_max:
+            actives = self._passes_actives()
+            if actives >= self.configuration.passes_simultanees_max:
                 raise CapaciteAtteinte(
                     f"{self.configuration.passes_simultanees_max} passe(s) déjà en cours"
                 )
+            self._exiger_memoire(ordre.limites.memoire_mo)
             jeton = secrets.token_urlsafe(32)
             environnement = self._environnement(ordre, jeton)
-            self.proxy.demarrer()
+            self.proxy.demarrer(remplacable=actives == 0)
             self.proxy.enregistrer(
                 regles.ConfigurationPasse(
                     passe_id=ordre.passe_id,

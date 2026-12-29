@@ -7,6 +7,7 @@ et le mode réduit (une seule passe à la fois).
 """
 
 import asyncio
+import contextlib
 import json
 import uuid
 from datetime import timedelta
@@ -16,6 +17,7 @@ import pytest
 from pydantic import SecretStr
 
 from aides.bac_a_sable import Banc
+from cadence.bac_a_sable.proxy_sortie import ProxySortie
 from cadence.bac_a_sable.runner import (
     PREFIXE_FACTICE,
     CapaciteAtteinte,
@@ -562,3 +564,29 @@ async def test_ordres_invalides_refuses_avant_tout_lancement(banc: Banc, image_p
             await runner.executer(o)
         assert ressources_restantes(banc, o.passe_id) == []
     assert issubclass(OrdreInvalide, ValueError)
+
+
+# --- Serveur : proxy remplacé à la mise à jour, nom interne (session 36) ----------------------
+
+
+async def test_proxy_remplace_a_la_mise_a_jour_jamais_sous_une_passe(
+    banc: Banc, image_python: str
+) -> None:
+    ancienne = banc.configuration().model_copy(
+        update={"nom_proxy": f"{banc.prefixe}-proxy-maj", "prefixe": f"{banc.prefixe}-maj"}
+    )
+    nouvelle = ancienne.model_copy(update={"hotes_internes": f"interne.test={banc.ip_echo}"})
+    try:
+        premier = ProxySortie(banc.client, ancienne).demarrer()
+        sortie = ProxySortie(banc.client, nouvelle)
+        # Une passe s'en sert encore : le même proxy reste.
+        assert sortie.demarrer().id == premier.id
+        # Plus aucune passe : la version installée prend la place, et connaît le nom interne.
+        second = sortie.demarrer(remplacable=True)
+        assert second.id != premier.id
+        lu = second.exec_run(["getent", "hosts", "interne.test"]).output
+        assert isinstance(lu, bytes) and banc.ip_echo in lu.decode()
+        assert sortie.demarrer(remplacable=True).id == second.id
+    finally:
+        with contextlib.suppress(docker.errors.NotFound):
+            banc.client.containers.get(nouvelle.nom_proxy).remove(force=True)

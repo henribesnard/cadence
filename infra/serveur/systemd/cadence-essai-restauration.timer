@@ -1,0 +1,10 @@
+[Unit]
+Description=Cadence : essai de restauration chaque dimanche
+
+[Timer]
+OnCalendar=Sun *-*-* 05:20:00
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Cadence : relevé des services et des sauvegardes
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cadence surveiller
+TimeoutStartSec=5min

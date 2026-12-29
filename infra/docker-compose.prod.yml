@@ -1,0 +1,364 @@
+# Pile de production de Cadence (session 36, docs/adr/0032-production-sur-un-serveur.md).
+#
+# Ne pas lancer à la main : `sudo cadence …` (infra/serveur/cadence.sh) prépare les secrets de
+# chaque service, la version et les dossiers. Exploitation : docs/EXPLOITATION.md.
+#
+# Règles, contrôlées par `tests/unitaires/test_compose_prod.py` :
+# - seul `caddy` publie des ports, 80 et 443 ; tout le reste vit dans des réseaux internes ;
+#   sur un serveur qui a déjà son Caddy, un seul port local : docker-compose.facade-locale.yml ;
+# - images épinglées par empreinte ; redémarrage automatique ; mémoire et journaux plafonnés ;
+# - chaque service ne reçoit que ses secrets (`secrets/*.env`, écrits par `cadence`) ;
+# - le socket du Docker principal n'est monté nulle part. Le worker ne voit que celui des passes.
+#
+# PostgreSQL, Temporal et la passerelle portent les noms du compose de développement :
+# `infra/sauvegarde.sh` sauvegarde et restaure l'un comme l'autre.
+
+name: cadence
+
+x-journaux: &journaux
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+# Tous les services réunis ont un plafond de mémoire (unité cadence.slice, preparer.sh) : même
+# ensemble, ils ne prennent jamais celle des autres applications du serveur.
+x-commun: &commun
+  restart: unless-stopped
+  cgroup_parent: cadence.slice
+  logging: *journaux
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+# Calculée par `cadence` : un fichier monté change, le conteneur est recréé.
+x-fichiers: &fichiers
+  cadence.fichiers: ${CADENCE_EMPREINTE:-}
+
+x-service: &service
+  <<: *commun
+  image: cadence-service:${CADENCE_VERSION:?lancer par « cadence »}
+  pull_policy: never
+  read_only: true
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+
+services:
+  # --- Façade : seul service joignable d'Internet ---------------------------------------------
+  # Sert Cadence, et plus tard d'autres applications du serveur : un fichier `*.caddy` par
+  # application dans `sites/` (docs/MIGRATION-SERVEUR.md).
+  caddy:
+    <<: *commun
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    labels: *fichiers
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      CADENCE_DOMAINE: ${CADENCE_DOMAINE:?lancer par « cadence »}
+    ports:
+      # Adresse écrite en toutes lettres : sans elle, Docker ne publie que sur la machine
+      # (infra/serveur/preparer.sh). IPv4 seulement : pas d'enregistrement DNS de type AAAA.
+      - "0.0.0.0:${CADENCE_PORT_HTTP:-80}:80"
+      - "0.0.0.0:${CADENCE_PORT_HTTPS:-443}:443"
+    volumes:
+      - ./serveur/caddy:/etc/caddy:ro
+      - ${CADENCE_RACINE:-/opt/cadence}/sites:/etc/caddy-sites:ro
+      - caddy:/data
+    tmpfs: ["/config", "/run/caddy"]
+    networks: [facade, applications]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 5s
+
+  web:
+    <<: *commun
+    image: cadence-web:${CADENCE_VERSION:?lancer par « cadence »}
+    pull_policy: never
+    read_only: true
+    networks: [facade]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/sante-web"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # --- Service --------------------------------------------------------------------------------
+  api:
+    <<: *service
+    command: ["cadence-api", "--hote", "0.0.0.0", "--racine", "/api"]
+    env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/api.env", format: raw }]
+    environment:
+      # Adresse et schéma d'origine transmis par Caddy, seul à joindre l'API par la façade.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes: &reglages
+      - ${CADENCE_RACINE:-/opt/cadence}/reglages:/etc/cadence:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+    networks: [facade, donnees, surveillance]
+    mem_limit: 1g
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/sante', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    <<: *service
+    command: ["python", "-m", "cadence.pilotage.worker"]
+    # Compte à part, différent de celui du démon des passes ; il n'a en commun avec lui que le
+    # groupe qui ouvre le socket et le dossier d'état du proxy (ADR 0032).
+    user: "${CADENCE_UID_WORKER:?lancer par « cadence »}:${CADENCE_UID_WORKER}"
+    group_add: ["${CADENCE_GID_PASSES:?lancer par « cadence »}"]
+    env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/worker.env", format: raw }]
+    environment:
+      DOCKER_HOST: unix://${CADENCE_ETAT:-/var/lib/cadence}/docker-passes/docker.sock
+    volumes:
+      - ${CADENCE_RACINE:-/opt/cadence}/reglages:/etc/cadence:ro
+      # Mêmes chemins que sur l'hôte : le démon des passes les monte à son tour.
+      - ${CADENCE_ETAT:-/var/lib/cadence}/bac-a-sable:${CADENCE_ETAT:-/var/lib/cadence}/bac-a-sable
+      - ${CADENCE_ETAT:-/var/lib/cadence}/docker-passes:${CADENCE_ETAT:-/var/lib/cadence}/docker-passes
+      - ${CADENCE_ETAT:-/var/lib/cadence}/autorites:${CADENCE_ETAT:-/var/lib/cadence}/autorites:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+    networks: [donnees, sortie, surveillance]
+    mem_limit: 2g
+    # Les activités en cours ont 10 s pour finir ; les passes, elles, continuent sans le worker.
+    stop_grace_period: 60s
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9108/metrics', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Commandes ponctuelles lancées par `cadence` : migrations, contrôles, sauvegarde.
+  outils: &outils
+    <<: *service
+    profiles: [outils]
+    restart: "no"
+    env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/worker.env", format: raw }]
+    volumes: *reglages
+    networks: [donnees]
+    mem_limit: 1g
+
+  # Essai d'envoi : le relais de courriel est sur Internet, les données restent hors de portée.
+  courriel:
+    <<: *outils
+    command: ["python", "-m", "cadence.notifications.essai"]
+    networks: [sortie]
+
+  # --- Données --------------------------------------------------------------------------------
+  postgres:
+    <<: *commun
+    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/postgres.env", format: raw }]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    networks: [donnees]
+    shm_size: 256m
+    mem_limit: 2g
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Même serveur et même fichier SQLite que sur le poste : l'historique des projets en cours y est,
+  # et aucun outil ne le transfère vers PostgreSQL (ADR 0032, décision 3).
+  temporal:
+    <<: *commun
+    image: temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225
+    command:
+      - server
+      - start-dev
+      - --ip=0.0.0.0
+      - --db-filename=/home/temporal/temporal.db
+      - --ui-disable-news-fetch
+    volumes: ["temporal:/home/temporal"]
+    networks: [donnees]
+    mem_limit: 2g
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # --- Passerelle LLM (docs/adr/0015 et 0030) ---------------------------------------------------
+  # Profil « passerelle » : lancée si CADENCE_PASSERELLE_CLE_MAITRE est réglée.
+  passerelle-llm-base:
+    <<: *commun
+    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    profiles: [passerelle]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    # Base et compte de la passerelle, qui n'a jamais le mot de passe de la base de Cadence.
+    env_file:
+      - { path: "${CADENCE_RACINE:-/opt/cadence}/secrets/postgres.env", format: raw }
+      - { path: "${CADENCE_RACINE:-/opt/cadence}/secrets/passerelle-base.env", format: raw }
+    command:
+      - sh
+      - -c
+      - >-
+        PGPASSWORD="$$POSTGRES_PASSWORD" exec psql -X -q -v ON_ERROR_STOP=1
+        -h postgres -U "$$POSTGRES_USER" -d postgres -f /compte.sql
+    volumes: ["./passerelle/compte.sql:/compte.sql:ro"]
+    # Sinon l'image réserve ici un volume sans nom, qui resterait à chaque mise à jour.
+    tmpfs: ["/var/lib/postgresql/data"]
+    networks: [donnees]
+    mem_limit: 128m
+
+  passerelle-llm:
+    <<: *commun
+    image: ghcr.io/berriai/litellm:v1.112.3@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799
+    profiles: [passerelle]
+    depends_on:
+      passerelle-llm-base: { condition: service_completed_successfully }
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ -z "$$LITELLM_MASTER_KEY" ]; then
+        echo "CADENCE_PASSERELLE_CLE_MAITRE absente : la passerelle ne démarre pas sans clé maîtresse" >&2;
+        exit 2; fi;
+        DATABASE_URL="$$(python -c 'import os; from urllib.parse import quote as q; e = os.environ;
+        print("postgresql://%s:%s@postgres:5432/litellm" % (q(e["BASE_UTILISATEUR"], safe=""),
+        q(e["BASE_MOT_DE_PASSE"], safe="")))')"; export DATABASE_URL;
+        exec /app/docker-entrypoint.sh "$$@"
+      - passerelle-llm
+    command: ["--config", "/app/cadence.yaml", "--port", "4000"]
+    labels: *fichiers
+    env_file:
+      - { path: "${CADENCE_RACINE:-/opt/cadence}/secrets/passerelle.env", format: raw }
+      - { path: "${CADENCE_RACINE:-/opt/cadence}/secrets/passerelle-base.env", format: raw }
+    environment:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      STORE_MODEL_IN_DB: "True"
+    volumes:
+      - ${CADENCE_RACINE:-/opt/cadence}/reglages/passerelle.yaml:/app/config.yaml:ro
+      - ./passerelle/cadence.yaml:/app/cadence.yaml:ro
+      - ./passerelle/garde_sortie.py:/app/garde_sortie.py:ro
+      - ../backend/src/cadence/passerelle/sortie_sure.py:/app/sortie_sure.py:ro
+    networks: [donnees, sortie, passerelle]
+    mem_limit: 3g
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/readiness', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+
+  # HTTPS interne vers la passerelle, exigé par le proxy des passes (ADR 0016). Joignable par le
+  # seul démon des passes, à une adresse fixe d'un réseau sans accès à Internet (ADR 0032). Il ne
+  # laisse passer que l'inférence : l'administration des clés n'est pas à la portée des passes.
+  passerelle-tls:
+    <<: *commun
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    labels: *fichiers
+    profiles: [passerelle]
+    cap_add: [NET_BIND_SERVICE]
+    volumes:
+      - ./serveur/caddy-passerelle:/etc/caddy:ro
+      - caddy_passerelle:/data
+    tmpfs: ["/config"]
+    networks:
+      passerelle: {}
+      passes:
+        ipv4_address: ${CADENCE_IP_PASSERELLE:-10.213.7.2}
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # --- Surveillance -----------------------------------------------------------------------------
+  prometheus:
+    <<: *commun
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    labels: *fichiers
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - ${CADENCE_RACINE:-/opt/cadence}/secrets/metriques:/etc/secrets:ro
+      - prometheus:/prometheus
+    networks: [surveillance]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  alertmanager:
+    <<: *commun
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    labels: *fichiers
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+    volumes:
+      - ${CADENCE_RACINE:-/opt/cadence}/secrets/alertes:/etc/alertmanager:ro
+      - alertmanager:/alertmanager
+    networks: [surveillance, sortie]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  # Mémoire du serveur, et place sur le disque qui porte `etat/` : inutile de lui montrer tout le
+  # système de fichiers. Relais de l'état relevé chaque minute par `cadence surveiller`.
+  node-exporter:
+    <<: *commun
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    command:
+      - --collector.disable-defaults
+      - --collector.filesystem
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.textfile
+      - --collector.textfile.directory=/etat
+    volumes:
+      - ${CADENCE_RACINE:-/opt/cadence}/etat:/etat:ro
+    networks: [surveillance]
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+networks:
+  # Caddy, l'interface et l'API.
+  facade: {}
+  # Autres applications du serveur, servies par le même Caddy, sans accès à Cadence.
+  applications:
+    name: ${CADENCE_RESEAU_APPLICATIONS:-applications}
+  donnees: { internal: true }
+  surveillance: { internal: true }
+  passerelle: { internal: true }
+  sortie: {}
+  passes:
+    internal: true
+    ipam:
+      config: [{ subnet: "${CADENCE_RESEAU_PASSES:-10.213.7.0/29}" }]
+
+volumes:
+  postgres:
+  temporal:
+  caddy:
+  caddy_passerelle:
+  prometheus:
+  alertmanager:

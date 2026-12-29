@@ -1,0 +1,9 @@
+[Unit]
+Description=Cadence : sauvegarde chiffrée hors du serveur
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cadence sauvegarder
+TimeoutStartSec=4h

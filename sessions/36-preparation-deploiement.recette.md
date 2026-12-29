@@ -21,7 +21,7 @@ Tu es l'agent de recette. Tu n'as pas développé cette session. Tu ne modifies 
 | 7 | Sauvegarde chiffrée illisible sans la clé, échec signalé, restauration complète sur une pile vide. | oui |
 | 8 | Arrêt brutal et mise à jour pendant une passe ; retour en arrière. | oui |
 | 9 | Aucun secret dans les journaux, la liste des processus ou les messages d'erreur ; aucun détail d'un serveur réel dans le dépôt. | oui |
-| 10 | Mesures de mémoire refaites ; conclusion sur 24 Go justifiée. | oui |
+| 10 | Mesures de mémoire refaites ; conclusion sur 12 Go partagés (décision du porteur du 2026-12-29) justifiée. | oui |
 | 11 | Poste local inchangé ; suites et CI vertes ; aucun test affaibli. | oui |
 
 ## Fin

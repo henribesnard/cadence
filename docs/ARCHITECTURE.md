@@ -19,10 +19,14 @@ backend/                 Service Python (uv)
     controles/           Contrôles après passe (périmètre, tests, secrets, dépendances)
     notifications/       Courriel, webhooks, ntfy, issues GitHub
     api/                 FastAPI : REST, authentification, SSE
-  tests/                 unitaires/, integration/, bout_en_bout/
+    deploiement.py       Réglages d'un serveur : export du poste, un fichier de secrets par service
+    mesures_serveur.py   Mémoire et processeur sur plusieurs jours (`sudo cadence mesures`)
+    poste_migre.py       Refus de démarrer sur un poste transféré vers un serveur
+  tests/                 unitaires/, integration/, bout_en_bout/, serveur/ (vie d'un serveur vierge)
 web/                     Interface (React + TypeScript, pnpm) — voir docs/DESIGN.md
 prompts/                 Gabarits Jinja2 des passes et modèles de fichiers (AGENTS.md, sessions)
-infra/                   docker compose (dev, prod), images de passe, proxy de sortie
+infra/                   docker compose (dev, prod), images de passe, proxy de sortie,
+                         serveur/ (préparation, commande `cadence`, façade HTTPS)
 docs/  spec/  sessions/  rapports/  templates/
 ```
 

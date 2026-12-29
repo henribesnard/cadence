@@ -1,0 +1,83 @@
+# Alertes du serveur (session 36, docs/EXPLOITATION.md, « Alertes »). Vérifiées par
+# `promtool test rules alertes-serveur.test.yml` (CI). `cadence_*` : relevé de `cadence surveiller`.
+groups:
+  - name: serveur
+    rules:
+      - alert: ServeurDisquePresquePlein
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/etat"}
+          / node_filesystem_size_bytes{mountpoint="/etat"} < 0.15
+        for: 10m
+        labels: { severite: alerte }
+        annotations:
+          resume: "Disque du serveur presque plein"
+          description: "Il reste {{ $value | humanizePercentage }} de place. À 0 %, Cadence s'arrête."
+
+      - alert: ServeurMemoirePresquePleine
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.08
+        for: 10m
+        labels: { severite: alerte }
+        annotations:
+          resume: "Mémoire du serveur presque pleine"
+          description: "Il reste {{ $value | humanizePercentage }} de mémoire depuis 10 minutes."
+
+      # Une passe attend que la mémoire se libère : sans cette alerte, rien ne le dirait.
+      - alert: ServeurPasseSansMemoire
+        expr: |
+          sum(node_memory_MemAvailable_bytes) < sum(cadence_passe_memoire_necessaire_octets)
+          and on() sum(cadence_passes_en_cours) == 0
+        for: 30m
+        labels: { severite: alerte }
+        annotations:
+          resume: "Pas assez de mémoire libre pour lancer une passe"
+          description: "Il reste {{ $value | humanize1024 }}o disponibles depuis 30 minutes : les passes attendent."
+
+      - alert: ServeurServiceArrete
+        expr: cadence_service_actif == 0
+        for: 5m
+        labels: { severite: critique }
+        annotations:
+          resume: "Un service de Cadence est arrêté : {{ $labels.service }}"
+          description: "{{ $labels.service }} ne tourne pas depuis 5 minutes."
+
+      # Le relevé lui-même ne vient plus : aucune des alertes ci-dessus ne serait fiable.
+      - alert: ServeurReleveAbsent
+        expr: |
+          time() - node_textfile_mtime_seconds{file=~".*cadence.prom"} > 900
+          or absent(node_textfile_mtime_seconds{file=~".*cadence.prom"})
+        for: 15m
+        labels: { severite: critique }
+        annotations:
+          resume: "Le serveur n'est plus surveillé"
+          description: "Le relevé de Cadence ne se met plus à jour."
+
+      - alert: ServeurSauvegardeEnEchec
+        expr: cadence_sauvegarde_echec == 1
+        labels: { severite: critique }
+        annotations:
+          resume: "La dernière sauvegarde a échoué"
+          description: "La copie hors du serveur n'a pas pu être faite, ou n'a pas pu être relue."
+
+      # Vaut aussi quand rien n'est réglé (horodatage 0), ou quand la minuterie ne part plus.
+      - alert: ServeurSauvegardeAncienne
+        expr: time() - cadence_sauvegarde_reussie_horodatage_secondes > 36 * 3600
+        for: 1h
+        labels: { severite: critique }
+        annotations:
+          resume: "Aucune sauvegarde récente hors du serveur"
+          description: "Rien n'a été copié hors du serveur depuis plus de 36 heures."
+
+      - alert: ServeurRestaurationEnEchec
+        expr: cadence_restauration_echec == 1
+        labels: { severite: critique }
+        annotations:
+          resume: "La dernière sauvegarde ne se restaure pas"
+          description: "L'essai de restauration a échoué : la copie n'est peut-être pas utilisable."
+
+      - alert: ServeurRedemarrageAttendu
+        expr: cadence_redemarrage_attendu == 1
+        for: 3d
+        labels: { severite: alerte }
+        annotations:
+          resume: "Le serveur attend un redémarrage"
+          description: "Une mise à jour de sécurité n'est complète qu'après : sudo reboot."

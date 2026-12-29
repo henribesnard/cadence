@@ -69,6 +69,7 @@ from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessio
 from cadence.persistance.coffre import Coffre
 from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.worker import connecter
+from cadence.poste_migre import PosteMigre, refuser_si_migre
 
 TITRE = "API de Cadence"
 VERSION = "1.0.0"
@@ -365,7 +366,8 @@ def main() -> int:
         configurer_traces("cadence-api")
         application = _application_du_service(configuration)
         options = options_serveur(application, configuration)
-    except ConfigurationInvalide as erreur:
+        asyncio.run(refuser_si_migre(configuration))
+    except (ConfigurationInvalide, PosteMigre) as erreur:
         print(erreur, file=sys.stderr)
         return 2
     asyncio.run(uvicorn.Server(options).serve())

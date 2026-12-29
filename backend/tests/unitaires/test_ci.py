@@ -1,4 +1,4 @@
-"""La suite d'intégration est coupée en trois parts : aucun essai ne peut s'y perdre."""
+"""La suite d'intégration est coupée en parts : aucun essai ne peut s'y perdre."""
 
 from fnmatch import fnmatch
 from pathlib import Path
@@ -8,6 +8,8 @@ import yaml
 
 TESTS = Path(__file__).resolve().parents[1]
 CI = TESTS.parents[1] / ".github" / "workflows" / "ci.yml"
+A_PART = {"bout-en-bout": "tests/bout_en_bout", "serveur": "tests/serveur"}
+"""Suites longues qui ont leur propre job, joué à chaque exécution."""
 JOBS: dict[str, Any] = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]
 
 
@@ -30,8 +32,21 @@ def test_chaque_fichier_d_essais_est_dans_une_seule_part() -> None:
     fichiers = [str(f.relative_to(TESTS.parent)) for f in TESTS.rglob("test_*.py")]
     assert len(fichiers) > 100
     for fichier in fichiers:
-        attendu = 0 if fichier.startswith("tests/bout_en_bout/") else 1
+        attendu = 0 if fichier.startswith(tuple(f"{d}/" for d in A_PART.values())) else 1
         assert len(_parts_de(fichier)) == attendu, fichier
+
+
+def test_les_suites_a_part_sont_jouees_en_entier() -> None:
+    # `bout-en-bout` joue son dossier ; `serveur` a un job par fichier.
+    cibles = {
+        "bout-en-bout": "tests/bout_en_bout",
+        "serveur": "tests/serveur/${{ matrix.fichier }}.py",
+    }
+    for job, cible in cibles.items():
+        lancees = [e["run"] for e in JOBS[job]["steps"] if f"pytest {cible} " in str(e.get("run"))]
+        assert len(lancees) == 1 and " -k" not in lancees[0] and "if" not in JOBS[job], job
+    joues = [p["fichier"] for p in JOBS["serveur"]["strategy"]["matrix"]["include"]]
+    assert sorted(joues) == sorted(f.stem for f in (TESTS / "serveur").rglob("test_*.py"))
 
 
 def test_un_nouveau_fichier_est_pris_d_office() -> None:
@@ -41,6 +56,7 @@ def test_un_nouveau_fichier_est_pris_d_office() -> None:
         assert _parts_de(f"tests/integration/pilotage/sous/{nom}.py") == ["pilotage"]
     assert _parts_de("tests/integration/neuf/test_neuf.py") == ["reste"]
     assert _parts_de("tests/unitaires/test_neuf.py") == ["reste"]
+    assert _parts_de("tests/integration/poste/test_neuf.py") == ["poste"]
 
 
 def test_le_verdict_tient_compte_de_toutes_les_parts() -> None:

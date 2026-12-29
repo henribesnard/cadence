@@ -44,7 +44,7 @@ endif
 export
 
 .PHONY: infra-up infra-down passerelle-up passerelle-down migrer demo worker api \
-	interface poste sauvegarder restaurer
+	interface poste sauvegarder restaurer migrer-vers-serveur revenir-au-poste
 
 ## infra-up : démarre PostgreSQL, Temporal et Mailpit, et attend qu'ils soient prêts
 infra-up:
@@ -104,3 +104,12 @@ sauvegarder:
 ## restaurer : remet PostgreSQL et Temporal d'une même sauvegarde (SAUVEGARDE=<dossier>)
 restaurer:
 	@../infra/sauvegarde.sh restaurer "$(SAUVEGARDE)"
+
+## migrer-vers-serveur : prépare le transfert de ce poste (SERVEUR=https://…), qui ne pilote alors
+## plus rien (docs/EXPLOITATION.md, « Migrer le poste »)
+migrer-vers-serveur:
+	@../infra/sauvegarde.sh migrer "$(SERVEUR)"
+
+## revenir-au-poste : annule le transfert, avec le code donné par « sudo cadence abandonner »
+revenir-au-poste:
+	@../infra/sauvegarde.sh revenir

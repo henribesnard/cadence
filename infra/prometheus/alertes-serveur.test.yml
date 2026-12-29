@@ -1,0 +1,140 @@
+# Essais des alertes du serveur (`promtool test rules alertes-serveur.test.yml`).
+rule_files:
+  - alertes-serveur.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: disque et mémoire
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{mountpoint="/etat",fstype="ext4"}'
+        values: "20x9 10x30"
+      - series: 'node_filesystem_size_bytes{mountpoint="/etat",fstype="ext4"}'
+        values: "100x40"
+      - series: "node_memory_MemAvailable_bytes"
+        values: "9x9 7x30"
+      - series: "node_memory_MemTotal_bytes"
+        values: "100x40"
+    alert_rule_test:
+      - { eval_time: 15m, alertname: ServeurDisquePresquePlein, exp_alerts: [] }
+      - eval_time: 21m
+        alertname: ServeurDisquePresquePlein
+        exp_alerts:
+          - exp_labels: { severite: alerte, mountpoint: /etat, fstype: ext4 }
+            exp_annotations:
+              resume: "Disque du serveur presque plein"
+              description: "Il reste 10% de place. À 0 %, Cadence s'arrête."
+      - { eval_time: 15m, alertname: ServeurMemoirePresquePleine, exp_alerts: [] }
+      - eval_time: 21m
+        alertname: ServeurMemoirePresquePleine
+        exp_alerts:
+          - exp_labels: { severite: alerte }
+            exp_annotations:
+              resume: "Mémoire du serveur presque pleine"
+              description: "Il reste 7% de mémoire depuis 10 minutes."
+
+  - name: passe qui attend de la mémoire
+    interval: 1m
+    input_series:
+      - series: "node_memory_MemAvailable_bytes"
+        values: "1073741824x90"
+      - series: "cadence_passe_memoire_necessaire_octets"
+        values: "4294967296x90"
+      - series: "cadence_passes_en_cours"
+        values: "1x39 0x50"
+    alert_rule_test:
+      # Une passe tourne : la suivante attend son tour, c'est normal.
+      - { eval_time: 39m, alertname: ServeurPasseSansMemoire, exp_alerts: [] }
+      - eval_time: 75m
+        alertname: ServeurPasseSansMemoire
+        exp_alerts:
+          - exp_labels: { severite: alerte }
+            exp_annotations:
+              resume: "Pas assez de mémoire libre pour lancer une passe"
+              description: "Il reste 1Gio disponibles depuis 30 minutes : les passes attendent."
+
+  - name: service arrêté, relevé figé
+    interval: 1m
+    input_series:
+      - series: 'cadence_service_actif{service="worker"}'
+        values: "1x4 0x40"
+      - series: 'cadence_service_actif{service="api"}'
+        values: "1x44"
+      # Le fichier n'est plus réécrit après 5 minutes.
+      - series: 'node_textfile_mtime_seconds{file="/etat/cadence.prom"}'
+        values: "0+60x5 300x40"
+    alert_rule_test:
+      - { eval_time: 8m, alertname: ServeurServiceArrete, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: ServeurServiceArrete
+        exp_alerts:
+          - exp_labels: { severite: critique, service: worker }
+            exp_annotations:
+              resume: "Un service de Cadence est arrêté : worker"
+              description: "worker ne tourne pas depuis 5 minutes."
+      - { eval_time: 20m, alertname: ServeurReleveAbsent, exp_alerts: [] }
+      - eval_time: 40m
+        alertname: ServeurReleveAbsent
+        exp_alerts:
+          - exp_labels: { severite: critique, file: /etat/cadence.prom }
+            exp_annotations:
+              resume: "Le serveur n'est plus surveillé"
+              description: "Le relevé de Cadence ne se met plus à jour."
+
+  - name: relevé jamais écrit
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ServeurReleveAbsent
+        exp_alerts:
+          - exp_labels: { severite: critique }
+            exp_annotations:
+              resume: "Le serveur n'est plus surveillé"
+              description: "Le relevé de Cadence ne se met plus à jour."
+
+  - name: sauvegardes et redémarrage
+    interval: 1m
+    input_series:
+      # Réussie à t = 0, puis plus rien ; un échec la nuit suivante.
+      - series: "cadence_sauvegarde_reussie_horodatage_secondes"
+        values: "0x4500"
+      - series: "cadence_sauvegarde_echec"
+        values: "0x1439 1x200 0x2900"
+      - series: "cadence_restauration_echec"
+        values: "0x1439 1x200 0x2900"
+      - series: "cadence_redemarrage_attendu"
+        values: "1x4500"
+    alert_rule_test:
+      - { eval_time: 23h, alertname: ServeurSauvegardeEnEchec, exp_alerts: [] }
+      - eval_time: 24h
+        alertname: ServeurSauvegardeEnEchec
+        exp_alerts:
+          - exp_labels: { severite: critique }
+            exp_annotations:
+              resume: "La dernière sauvegarde a échoué"
+              description: "La copie hors du serveur n'a pas pu être faite, ou n'a pas pu être relue."
+      - { eval_time: 36h, alertname: ServeurSauvegardeAncienne, exp_alerts: [] }
+      - eval_time: 39h
+        alertname: ServeurSauvegardeAncienne
+        exp_alerts:
+          - exp_labels: { severite: critique }
+            exp_annotations:
+              resume: "Aucune sauvegarde récente hors du serveur"
+              description: "Rien n'a été copié hors du serveur depuis plus de 36 heures."
+      - eval_time: 24h
+        alertname: ServeurRestaurationEnEchec
+        exp_alerts:
+          - exp_labels: { severite: critique }
+            exp_annotations:
+              resume: "La dernière sauvegarde ne se restaure pas"
+              description: "L'essai de restauration a échoué : la copie n'est peut-être pas utilisable."
+      - { eval_time: 71h, alertname: ServeurRedemarrageAttendu, exp_alerts: [] }
+      - eval_time: 73h
+        alertname: ServeurRedemarrageAttendu
+        exp_alerts:
+          - exp_labels: { severite: alerte }
+            exp_annotations:
+              resume: "Le serveur attend un redémarrage"
+              description: "Une mise à jour de sécurité n'est complète qu'après : sudo reboot."

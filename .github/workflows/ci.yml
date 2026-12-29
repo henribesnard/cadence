@@ -82,7 +82,7 @@ jobs:
       # qui exécute la suite complète.
       - run: uv run pytest tests/unitaires --no-cov -v
 
-  # La suite complète (hors `bout-en-bout`) en trois parts parallèles. Les filtres sont l'exact
+  # La suite complète (hors `bout-en-bout`) en quatre parts parallèles. Les filtres sont l'exact
   # complément les uns des autres : un nouveau fichier d'essais tombe d'office dans une part. Le job
   # `integration` le vérifie, essai par essai, et calcule la couverture sur l'ensemble.
   # Moins de 25 min chacune, pour une limite de 40 (2026-12-28) : une machine lente a déjà mis moitié
@@ -99,8 +99,10 @@ jobs:
             essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[!a-f]* --ignore-glob=*/integration/pilotage/*/*
           - part: pilotage
             essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[a-f]*
+          - part: poste
+            essais: tests/integration/poste
           - part: reste
-            essais: tests --ignore=tests/bout_en_bout --ignore=tests/integration/pilotage
+            essais: tests --ignore=tests/bout_en_bout --ignore=tests/serveur --ignore=tests/integration/pilotage --ignore=tests/integration/poste
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +138,7 @@ jobs:
       # ports liés à 127.0.0.1, attente des contrôles de santé.
       - run: make infra-up
       - run: make migrer
-      # Le seuil de couverture se juge sur les trois parts réunies, dans le job `integration`.
+      # Le seuil de couverture se juge sur les quatre parts réunies, dans le job `integration`.
       - name: Essais de la part
         shell: bash  # avec `pipefail` : une collecte en échec se voit
         env:
@@ -181,7 +183,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           working-directory: backend
       - run: uv sync --frozen
-      - name: Réunir les mesures des trois parts
+      - name: Réunir les mesures des quatre parts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -198,20 +200,20 @@ jobs:
           name: junit
           path: backend/junit/
           retention-days: 90
-      - name: Les trois parts ont réussi
+      - name: Les quatre parts ont réussi
         env:
           RESULTAT: ${{ needs.integration-part.result }}
         run: |
-          echo "Résultat des trois parts : $RESULTAT"
+          echo "Résultat des quatre parts : $RESULTAT"
           test "$RESULTAT" = success
       - name: Chaque essai est dans une part, et une seule
         shell: bash  # avec `pipefail` : une collecte en échec se voit
         run: |
-          uv run pytest tests --ignore=tests/bout_en_bout --collect-only -q --no-cov \
+          uv run pytest tests --ignore=tests/bout_en_bout --ignore=tests/serveur --collect-only -q --no-cov \
             | grep '::' | sort > attendus.txt
           sort parts/*/essais-*.txt | diff attendus.txt -
           echo "$(wc -l < attendus.txt) essais, aucun perdu ni en double."
-      - run: uv run coverage combine parts/integration-pilotage-a-f/coverage.pilotage-a-f parts/integration-pilotage/coverage.pilotage parts/integration-reste/coverage.reste
+      - run: uv run coverage combine parts/integration-pilotage-a-f/coverage.pilotage-a-f parts/integration-pilotage/coverage.pilotage parts/integration-poste/coverage.poste parts/integration-reste/coverage.reste
       # Suite complète : seuil de `pyproject.toml` (90 %).
       - run: uv run coverage report
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
@@ -311,6 +313,46 @@ jobs:
         run: docker compose -f ../infra/docker-compose.dev.yml logs --no-color
       - run: make infra-down
         if: always()
+
+  serveur:
+    # Session 36 (ADR 0032) : un serveur Ubuntu vierge (conteneur avec systemd), de la préparation à
+    # la perte totale : installation, transfert du poste, ports, isolation des passes, sauvegarde
+    # chiffrée, mise à jour et arrêt brutal pendant une passe. Agents et dépôt GitHub simulés.
+    # Un job par fichier d'essais : chacun a son serveur, et garde de la marge sous 40 minutes.
+    name: serveur, ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: transfert, sauvegarde, mise à jour, reprise
+            fichier: test_serveur
+          - part: première installation
+            fichier: test_installation
+          - part: serveur partagé avec d'autres applications
+            fichier: test_partage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          working-directory: backend
+      - run: uv sync --frozen
+      - name: Relire les scripts (shellcheck)
+        working-directory: .
+        run: shellcheck infra/sauvegarde.sh infra/serveur/*.sh backend/tests/serveur/*.sh
+      - name: Vie d'un serveur (pytest)
+        run: uv run pytest tests/serveur/${{ matrix.fichier }}.py --no-cov -v -x --durations=0 --junitxml=junit/serveur.xml
+      - name: Publier le rapport JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: serveur-${{ matrix.fichier }}
+          path: backend/junit/serveur.xml
+          retention-days: 14
 
   gitleaks:
     name: gitleaks (recherche de secrets)
