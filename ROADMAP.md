@@ -104,7 +104,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
-| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | 🟡 En recette | #56 |
 
 ## Jalons humains
 
@@ -649,4 +649,4 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-29 08:46 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
+| 1 | 2026-12-29 08:46 (UTC) | Développement | Claude Code / CLOUD | #56 (`6ab9ed7`) | terminée | Une ligne par modèle (alias publiés par le fournisseur seulement), choix de l'assistant avec niveau, prix et accès, « Pour l'assistant seulement » dès l'ajout, état des accès, tarifs. Corrigé aussi : deux fournisseurs servant un modèle du même nom bloquaient l'assistant. Aucune migration, aucune variable. CI verte. Non vérifié : que Mistral déclare équivalents les noms du poste ; sinon ils restent sur deux lignes | [rapport](rapports/35-choix-des-modeles.md) |
