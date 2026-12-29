@@ -14,4 +14,15 @@ Le proxy de sortie n'a pas d'image propre : le runner lance l'image officielle d
 
 Construire les images de passe : `docker build -t cadence-passe-python infra/images/passe-python` (idem `passe-node`, `passe-openhands`) ; pour `passe-vibe` et `passe-claude-code`, le contexte est `infra/images` : `docker build -t cadence-passe-vibe -f infra/images/passe-vibe/Dockerfile infra/images`. Régénérer `passe-vibe/requirements.txt` : `uv pip compile infra/images/passe-vibe/requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes --no-header -o infra/images/passe-vibe/requirements.txt` ; `passe-claude-code/package-lock.json` : `npm install --package-lock-only --ignore-scripts` dans ce dossier. Les tests du bac à sable et du moteur neutre les construisent sous le nom `cadence-passe-*:test` si elles sont absentes.
 
-À venir : compose de production (27).
+Production (session 36, [ADR 0032](../docs/adr/0032-production-sur-un-serveur.md), mode d'emploi [EXPLOITATION.md](../docs/EXPLOITATION.md)) :
+
+| Fichier | Rôle |
+| --- | --- |
+| `docker-compose.prod.yml` | Pile du serveur. Ne pas la lancer à la main : `sudo cadence …` |
+| `serveur/preparer.sh` | Prépare un Ubuntu LTS vierge ; relançable. `verrouiller-ssh` coupe le mot de passe |
+| `serveur/cadence.sh` | Commande `cadence` : installer, importer, mettre à jour, sauvegarder, restaurer |
+| `serveur/caddy/`, `serveur/caddy-passerelle/` | Façade HTTPS ; HTTPS interne de la passerelle LLM pour les passes |
+| `serveur/systemd/` | Surveillance chaque minute, sauvegarde chaque nuit, essai de restauration chaque dimanche |
+| `images/service/`, `images/web/` | Images de l'API, du worker et de l'interface |
+| `prometheus/alertes-serveur.yml` | Alertes disque, mémoire, service arrêté, sauvegarde |
+| `sauvegarde.sh` | Copie, restauration et transfert, sur le poste comme sur le serveur |

@@ -238,13 +238,13 @@ def test_preparation_interrompue_puis_relancee(site: Site) -> None:
     serveur.crochet("avant")
     assert serveur.lancer(f"timeout 12 {PREPARER}").code == 124
     assert "SERVEUR PRÊT." in serveur.reussir(PREPARER)
-    serveur.crochet("apres")
     avant = serveur.reussir("systemctl show -p MainPID docker cadence-pare-feu ssh; sha256sum "
                             "/etc/docker/daemon.json /etc/ssh/sshd_config")  # fmt: skip
     assert "SERVEUR PRÊT." in serveur.reussir(PREPARER)
     apres = serveur.reussir("systemctl show -p MainPID docker cadence-pare-feu ssh; sha256sum "
                             "/etc/docker/daemon.json /etc/ssh/sshd_config")  # fmt: skip
     assert apres == avant, "la seconde exécution a redémarré ou réécrit quelque chose"
+    serveur.crochet("apres")
 
 
 def test_le_mot_de_passe_ssh_n_est_coupe_qu_apres_une_connexion_par_cle(site: Site) -> None:
@@ -277,7 +277,7 @@ def test_le_poste_transfere_ne_pilote_plus_rien_et_dit_pourquoi(site: Site) -> N
             assert valeur not in dit, nom
     for commande in (
         (sys.executable, "-m", "cadence.pilotage.worker"),
-        (sys.executable, "-m", "cadence.api.application"),
+        ("uv", "run", "cadence-api"),
         ("make", "sauvegarder"),
         ("make", "migrer-vers-serveur", f"SERVEUR={ADRESSE}"),
         ("make", "revenir-au-poste", "CODE=faux"),

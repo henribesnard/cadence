@@ -239,10 +239,11 @@ async def test_chaque_alerte_de_la_specification_se_declenche(
     assert resultat.returncode == 0, resultat.stdout + resultat.stderr
 
 
-def test_les_regles_sont_valides() -> None:
+@pytest.mark.parametrize("nom", ["alertes", "alertes-serveur"])
+def test_les_regles_sont_valides(nom: str) -> None:
     promtool = shutil.which("promtool")
     assert promtool is not None, "promtool absent du PATH (installé par la CI)"
-    for commande in (["check", "rules", str(REGLES)], ["test", "rules", "alertes.test.yml"]):
+    for commande in (["check", "rules", f"{nom}.yml"], ["test", "rules", f"{nom}.test.yml"]):
         resultat = subprocess.run(
             [promtool, *commande], capture_output=True, text=True, check=False, cwd=REGLES.parent
         )
