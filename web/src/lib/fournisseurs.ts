@@ -4,9 +4,9 @@
  * Les prix restent des textes exacts jusqu'au serveur : il fait seul la conversion en euros. Ce que
  * l'écran affiche en euros est un aperçu.
  */
-import type { ModeleDeLaCle, TarifLu, TarifSaisi, TauxLu } from "@/donnees/types";
+import type { FournisseurCle, ModeleDeLaCle, TarifLu, TarifSaisi, TauxLu } from "@/donnees/types";
 
-import { formaterDollars } from "./format";
+import { formaterEurosFins } from "./format";
 
 /** Prix d'un modèle en cours de saisie, tels que tapés. */
 export interface LigneTarif {
@@ -41,7 +41,15 @@ export function ecrireDecimal(valeur: string | number): string {
   return utiles === "" ? entier : `${entier},${utiles}`;
 }
 
-export function ligneTarif(modele: string, tarif: TarifLu | null, devise = "EUR"): LigneTarif {
+/**
+ * Devise proposée quand le fournisseur n'a pas de prix connu pour ce modèle : celle de sa page de
+ * tarifs. Inconnue : le dollar, la plus courante, et l'écran demande de vérifier.
+ */
+export function deviseProposee(fournisseur: FournisseurCle): string {
+  return fournisseur.devise ?? "USD";
+}
+
+export function ligneTarif(modele: string, tarif: TarifLu | null, devise: string): LigneTarif {
   return {
     modele,
     entree: tarif ? ecrireDecimal(tarif.entree) : "",
@@ -115,7 +123,34 @@ export function apercuEuros(
   const change = devise === "EUR" ? "1" : lireDecimal(taux[devise]?.valeur ?? "");
   if (change === null || Number(change) <= 0) return null;
   // Quatre décimales au besoin, comme les prix publiés en dollars.
-  return formaterDollars(Number(valeur) / Number(change)).replace("$", "€");
+  return formaterEurosFins(Number(valeur) / Number(change));
+}
+
+/** Prix saisi, en euros ; `null` si le prix ou le taux manque. */
+function enEuros(l: LigneTarif, taux: Record<string, LigneTaux>): [number, number] | null {
+  const entree = lireDecimal(l.entree);
+  const sortie = lireDecimal(l.sortie);
+  const change = l.devise === "EUR" ? "1" : lireDecimal(taux[l.devise]?.valeur ?? "");
+  if (entree === null || sortie === null || change === null || Number(change) <= 0) return null;
+  return [Number(entree) / Number(change), Number(sortie) / Number(change)];
+}
+
+/** Les noms d'un même modèle dont les prix diffèrent une fois en euros ; [] : tout concorde. */
+export function prixDifferents(
+  lignes: readonly LigneTarif[],
+  principal: (modele: string) => string,
+  taux: Record<string, LigneTaux>,
+): string[][] {
+  const groupes = new Map<string, { modele: string; prix: string }[]>();
+  for (const l of lignes) {
+    const prix = enEuros(l, taux)?.map((p) => p.toFixed(6));
+    if (!prix) continue;
+    const nom = principal(l.modele);
+    groupes.set(nom, [...(groupes.get(nom) ?? []), { modele: l.modele, prix: prix.join("|") }]);
+  }
+  return [...groupes.values()]
+    .filter((g) => new Set(g.map((l) => l.prix)).size > 1)
+    .map((g) => g.map((l) => l.modele));
 }
 
 /** Tarifs à envoyer : les lignes sans prix sont laissées de côté. */
@@ -161,12 +196,16 @@ export function modelesAffiches(
   modeles: readonly ModeleDeLaCle[],
   recherche: string,
   tous: boolean,
+  assistantSeul = false,
 ): ModeleDeLaCle[] {
   const mots = recherche.trim().toLocaleLowerCase("fr").split(/\s+/).filter(Boolean);
   return modeles
     .filter((m) => {
-      if (mots.length === 0) return tous || (m.proposable && m.refus === null);
-      const texte = `${m.modele} ${m.nom ?? ""}`.toLocaleLowerCase("fr");
+      if (mots.length === 0)
+        return tous || (m.proposable && (m.refus === null || (assistantSeul && m.exclu)));
+      const texte = `${[m.modele, ...m.autres_noms].join(" ")} ${m.nom ?? ""}`.toLocaleLowerCase(
+        "fr",
+      );
       return mots.every((mot) => texte.includes(mot));
     })
     .sort(

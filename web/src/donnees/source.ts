@@ -24,6 +24,7 @@ import type {
   Reglages,
   ReglagesBudget,
   OrigineCle,
+  ChangementModeles,
   ChoixFournisseur,
   FournisseurCle,
   PreparationCle,
@@ -182,7 +183,7 @@ export interface SourceDonnees {
   changerModeles: (
     projetId: string,
     accesId: string,
-    changement: { ajoutes: string[]; retires: string[] },
+    changement: ChangementModeles,
   ) => Promise<AccesModeles>;
   /** Avec `modele` : ce que ce modèle a répondu. */
   lireEssai: (projetId: string, accesId: string, modele?: string) => Promise<EssaiAcces>;

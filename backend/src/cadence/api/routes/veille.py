@@ -18,6 +18,7 @@ from cadence.api.schemas import (
     SourceModelesLue,
     VeilleLue,
 )
+from cadence.catalogue.equivalences import Equivalences
 from cadence.catalogue.usages import Usage, usages, utilisateurs
 from cadence.catalogue.veille import (
     NATURES_MENACE,
@@ -64,10 +65,10 @@ def _annonce(
 ) -> AnnonceModeleLue:
     d = a.donnees
     utilisee_par = utilisateurs(acces, [a.modele, *d.get("alias", ())])
-    suivi = trouver(liste, a.modele)
+    suivi, memes = trouver(liste, a.modele), Equivalences.de_l_etat(liste)
     exclu = any(
         (a.fournisseur, a.type_acces, nom) in exclus
-        for nom in (a.modele, *(suivi.alias if suivi is not None else ()))
+        for nom in (a.modele, *(suivi.alias if suivi is not None else ()), *memes.autres(a.modele))
     )
     return AnnonceModeleLue(
         id=a.id,
@@ -87,7 +88,7 @@ def _annonce(
         and suivi is not None
         and suivi.present
         and not exclu
-        and any(a.modele not in u.modeles for u in acces),
+        and any(memes.noms(a.modele).isdisjoint(u.modeles) for u in acces),
     )
 
 

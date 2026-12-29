@@ -7,6 +7,7 @@ import type {
   ModelesDeLAcces,
   VeilleModeles,
 } from "./types";
+import { autresNoms, nomPrincipal } from "./equivalences-fictives";
 import { nomFournisseur } from "@/lib/modeles";
 
 const VERIFIEE_LE = "2026-12-07T04:20:00Z";
@@ -116,7 +117,8 @@ export function veilleFictive(
 }
 
 export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeLAcces {
-  const exclus = new Set(agents.filter((a) => a.exclu).map((a) => a.modele));
+  const siens = agents.filter((a) => a.type_acces === acces.type);
+  const exclus = new Set(siens.filter((a) => a.exclu).map((a) => a.modele));
   const enAttente = new Set(
     agents.filter((a) => a.en_attente.includes(acces.nom)).map((a) => a.modele),
   );
@@ -129,6 +131,8 @@ export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeL
     const cle = acces.type === "CLE_API";
     return {
       modele,
+      autres_noms: autresNoms(modele),
+      nom_principal: nomPrincipal(modele, acces.modeles),
       nom: null,
       contexte_max: 256_000,
       prix: cle ? (nouveau?.prix ?? null) : null,
@@ -139,7 +143,7 @@ export function modelesFictifs(acces: AccesModeles, agents: Agent[]): ModelesDeL
       annonce: true,
       declare,
       exclu: exclus.has(modele),
-      exclu_sous: null,
+      exclu_sous: declare ? null : (autresNoms(modele).find((n) => exclus.has(n)) ?? null),
       servi: cle && declare ? !enAttente.has(modele) : null,
       tarif_connu: cle ? modele !== "devstral-next" : null,
       essai: null,

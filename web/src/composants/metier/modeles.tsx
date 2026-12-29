@@ -24,6 +24,7 @@ import {
 import { useId, useState, type ReactNode } from "react";
 
 import { EtatErreur } from "@/composants/metier/etats-ecran";
+import { ChoixUsage } from "@/composants/metier/usage-modeles";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
   AlertDialog,
@@ -79,6 +80,7 @@ import {
   LIBELLES_LISTE,
   listeEnEchec,
   nomSource,
+  parModele,
   phraseAnnonce,
   phraseEvaluation,
   TITRES_ANNONCE,
@@ -164,7 +166,13 @@ function IconeListe({ etat }: { etat: EtatListeModeles }) {
   return <CircleHelp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 }
 
-function LigneSource({ source }: { source: SourceModeles }) {
+function LigneSource({
+  source,
+  onVoir,
+}: {
+  source: SourceModeles;
+  onVoir: (acces: AccesDeSource) => void;
+}) {
   return (
     <li className="flex items-start gap-2 text-sm">
       <IconeListe etat={source.etat} />
@@ -189,6 +197,25 @@ function LigneSource({ source }: { source: SourceModeles }) {
             ) : null}
           </p>
         ) : null}
+        <p className="flex flex-wrap gap-x-3">
+          {source.acces.map((a) => (
+            <Button
+              key={a.acces_id}
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto min-h-6 max-w-full shrink p-0 text-left wrap-anywhere whitespace-normal"
+              onClick={() => {
+                onVoir(a);
+              }}
+            >
+              Voir les modèles de « {a.acces} »
+              {source.acces.some((b) => b.acces === a.acces && b.acces_id !== a.acces_id)
+                ? `, projet ${a.projet}`
+                : ""}
+            </Button>
+          ))}
+        </p>
       </div>
     </li>
   );
@@ -218,6 +245,7 @@ export function NouveautesModeles() {
   const masquage = useMasquerAnnonce();
   const [tout, setTout] = useState(false);
   const [ajout, setAjout] = useState<AnnonceModele | null>(null);
+  const [vu, setVu] = useState<{ acces: AccesDeSource; type: TypeAcces } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   if (isError) {
@@ -277,7 +305,8 @@ export function NouveautesModeles() {
       ) : null}
       {veille.annonces.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground">
-          Rien de nouveau depuis la dernière vérification.
+          Rien de nouveau depuis la dernière vérification. Les modèles déjà publiés se voient sous
+          chaque accès, ci-dessous.
         </p>
       ) : (
         <ul className="divide-y" aria-label="Changements annoncés">
@@ -320,7 +349,14 @@ export function NouveautesModeles() {
         className="grid grid-cols-1 gap-x-6 gap-y-2 border-t bg-muted/30 px-4 py-3 sm:grid-cols-2"
       >
         {veille.sources.map((s) => (
-          <LigneSource key={`${s.fournisseur}-${s.type}`} source={s} />
+          <LigneSource
+            key={`${s.fournisseur}-${s.type}`}
+            source={s}
+            onVoir={(acces) => {
+              setMessage(null);
+              setVu({ acces, type: s.type });
+            }}
+          />
         ))}
       </ul>
       {ajout ? (
@@ -330,9 +366,19 @@ export function NouveautesModeles() {
           onFermer={() => {
             setAjout(null);
           }}
-          onAjoute={(acces, passerelle) => {
-            setMessage(messageDAjout([ajout.modele], acces, ajout.type, passerelle));
+          onAjoute={(acces, passerelle, assistantSeul) => {
+            setMessage(messageDAjout([ajout.modele], acces, ajout.type, passerelle, assistantSeul));
           }}
+        />
+      ) : null}
+      {vu ? (
+        <DialogueModeles
+          acces={{ id: vu.acces.acces_id, nom: vu.acces.acces, type: vu.type }}
+          projetId={vu.acces.projet_id}
+          onFermer={() => {
+            setVu(null);
+          }}
+          onEnregistre={setMessage}
         />
       ) : null}
     </section>
@@ -344,13 +390,17 @@ function messageDAjout(
   acces: string,
   type: TypeAcces,
   passerelle: boolean,
+  assistantSeul: boolean,
 ): string {
-  const quoi =
-    modeles.length === 1
-      ? `${modeles[0] ?? ""} ajouté à « ${acces} », au niveau 1.`
-      : `${modeles.length} modèles ajoutés à « ${acces} », au niveau 1.`;
+  const un = modeles.length === 1;
+  const ajout = un
+    ? `${modeles[0] ?? ""} ajouté à « ${acces} »`
+    : `${modeles.length} modèles ajoutés à « ${acces} »`;
+  const quoi = assistantSeul
+    ? `${ajout}, pour l'assistant seulement. ${un ? "Choisissez-le" : "Choisissez-en un"} dans Réglages, « Assistant », pour qu'il réponde.`
+    : `${ajout}, au niveau 1.`;
   return type === "CLE_API" && passerelle
-    ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${modeles.length === 1 ? "le" : "les"} choisira une fois sa clé enregistrée de nouveau, ou la passerelle mise à jour sur le serveur.`
+    ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${un ? "le" : "les"} choisira une fois sa clé enregistrée de nouveau, ou la passerelle mise à jour sur le serveur.`
     : quoi;
 }
 
@@ -368,28 +418,34 @@ function Consequences({
   modele,
   lus,
   type,
+  assistantSeul,
   avecPrix = true,
 }: {
   modele: ModelePropose | undefined;
   lus: ModelesDeLAcces;
   type: TypeAcces;
+  assistantSeul: boolean;
   avecPrix?: boolean;
 }) {
   const sansTarif = type === "CLE_API" && modele?.tarif_connu !== true;
   return (
     <ul className="space-y-2 text-sm">
-      <Point icone={ArrowRight}>
-        Il commence au <strong className="font-semibold">niveau 1</strong> : Cadence ne lui confiera
-        que les sessions les plus simples. La planification et la vérification finale restent à vos
-        modèles déjà éprouvés ; sans aucun autre modèle, Cadence vous demande avant.
-      </Point>
+      {assistantSeul ? null : (
+        <Point icone={ArrowRight}>
+          Il commence au <strong className="font-semibold">niveau 1</strong> : Cadence ne lui
+          confiera que les sessions les plus simples. La planification et la vérification finale
+          restent à vos modèles déjà éprouvés ; sans aucun autre modèle, Cadence vous demande avant.
+        </Point>
+      )}
       {avecPrix && type === "CLE_API" ? (
         <Point icone={Tag}>Prix : {formaterPrix(modele?.prix ?? null)}.</Point>
       ) : null}
-      <Point icone={CircleHelp}>
-        {phraseEvaluation(modele, lus, type)} Cette évaluation n'est pas encore disponible : son
-        niveau évoluera avec ses vraies sessions.
-      </Point>
+      {assistantSeul ? null : (
+        <Point icone={CircleHelp}>
+          {phraseEvaluation(modele, lus, type)} Cette évaluation n'est pas encore disponible : son
+          niveau évoluera avec ses vraies sessions.
+        </Point>
+      )}
       {sansTarif ? (
         <li className="flex items-start gap-2 rounded-lg bg-etat-alerte-fond p-2.5 text-etat-alerte-texte">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -419,9 +475,10 @@ function DialogueAjoutModele({
   annonce: AnnonceModele;
   acces: AccesDeSource[];
   onFermer: () => void;
-  onAjoute: (acces: string, passerelle: boolean) => void;
+  onAjoute: (acces: string, passerelle: boolean, assistantSeul: boolean) => void;
 }) {
   const [choisi, setChoisi] = useState(acces[0]?.acces_id ?? "");
+  const [assistantSeul, setAssistantSeul] = useState(false);
   const cible = acces.find((a) => a.acces_id === choisi) ?? null;
   const lecture = useModelesAcces(
     cible ? { projetId: cible.projet_id, accesId: cible.acces_id } : null,
@@ -438,11 +495,12 @@ function DialogueAjoutModele({
         accesId: cible.acces_id,
         ajoutes: [annonce.modele],
         retires: [],
+        assistantSeulement: assistantSeul,
       });
     } catch {
       return; // le refus s'affiche dans le dialogue
     }
-    onAjoute(cible.acces, lecture.data?.passerelle ?? false);
+    onAjoute(cible.acces, lecture.data?.passerelle ?? false, assistantSeul);
     onFermer();
   };
 
@@ -479,8 +537,16 @@ function DialogueAjoutModele({
             ))}
           </RadioGroup>
         </fieldset>
+        {annonce.type === "CLE_API" ? (
+          <ChoixUsage assistantSeul={assistantSeul} onAssistantSeul={setAssistantSeul} />
+        ) : null}
         {lecture.data ? (
-          <Consequences modele={modele} lus={lecture.data} type={annonce.type} />
+          <Consequences
+            modele={modele}
+            lus={lecture.data}
+            type={annonce.type}
+            assistantSeul={assistantSeul}
+          />
         ) : lecture.isError ? null : (
           <Skeleton className="h-32" />
         )}
@@ -521,7 +587,7 @@ const DERNIERE_ETAPE =
 
 function EtatModele({ m, gere }: { m: ModelePropose; gere: boolean }) {
   const mentions = [
-    m.exclu && m.declare ? "exclu par vous" : null,
+    m.exclu && m.declare ? "exclu des agents par vous" : null,
     m.servi === false && !m.retire
       ? m.tarif_connu === false
         ? gere
@@ -545,15 +611,58 @@ function EtatModele({ m, gere }: { m: ModelePropose; gere: boolean }) {
   ) : null;
 }
 
+/** Un nom servi par l'accès ; `autreNom` : le même modèle, ajouté aussi sous ce nom. */
+function LigneServie({
+  m,
+  gere,
+  retire,
+  autreNom = false,
+  onBasculer,
+}: {
+  m: ModelePropose;
+  gere: boolean;
+  retire: boolean;
+  autreNom?: boolean;
+  onBasculer: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        {autreNom ? (
+          <span className="block text-xs text-muted-foreground">Aussi servi sous </span>
+        ) : null}
+        <span
+          className={cn(
+            "font-mono break-all",
+            autreNom ? "text-xs" : "text-sm",
+            retire && "text-muted-foreground line-through",
+          )}
+        >
+          {m.modele}
+        </span>
+        <EtatModele m={m} gere={gere} />
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onBasculer}>
+        {retire ? <Undo2 aria-hidden="true" /> : <X aria-hidden="true" />}
+        {retire ? "Garder" : autreNom ? "Retirer ce nom" : "Retirer"}
+        <span className="sr-only"> {m.modele}</span>
+      </Button>
+    </div>
+  );
+}
+
 /** Modèles d'un accès (Réglages) : en ajouter, en retirer, sans ressaisir la clé. */
 export function DialogueModeles({
   acces,
   projetId,
+  pourAssistant = false,
   onFermer,
   onEnregistre,
 }: {
-  acces: AccesModeles;
+  acces: Pick<AccesModeles, "id" | "nom" | "type">;
   projetId: string;
+  /** Ouvert depuis les réglages de l'assistant : « pour l'assistant seulement » est coché. */
+  pourAssistant?: boolean;
   onFermer: () => void;
   onEnregistre: (texte: string) => void;
 }) {
@@ -565,7 +674,8 @@ export function DialogueModeles({
   const [recherche, setRecherche] = useState("");
 
   const abonnement = acces.type === "ABONNEMENT";
-  const gere = acces.service !== null && acces.service.etat !== "SERVEUR";
+  const [assistantSeul, setAssistantSeul] = useState(pourAssistant && !abonnement);
+  const gere = !abonnement && lus?.passerelle === false;
   const declares = lus?.modeles.filter((m) => m.declare) ?? [];
   const disponibles = chercherModeles(lus?.modeles.filter((m) => !m.declare) ?? [], recherche);
   const montres = disponibles.slice(0, PROPOSES_MAX);
@@ -579,13 +689,20 @@ export function DialogueModeles({
         accesId: acces.id,
         ajoutes: [...ajoutes],
         retires: [...retires],
+        assistantSeulement: assistantSeul,
       });
     } catch {
       return; // le refus s'affiche dans le dialogue
     }
     onEnregistre(
       ajoutes.size > 0
-        ? messageDAjout([...ajoutes], acces.nom, acces.type, lus?.passerelle ?? false)
+        ? messageDAjout(
+            [...ajoutes],
+            acces.nom,
+            acces.type,
+            lus?.passerelle ?? false,
+            assistantSeul,
+          )
         : `Modèles de « ${acces.nom} » enregistrés.`,
     );
     onFermer();
@@ -602,8 +719,10 @@ export function DialogueModeles({
         <DialogHeader>
           <DialogTitle>Modèles de « {acces.nom} »</DialogTitle>
           <DialogDescription>
-            {abonnement ? "La connexion" : "La clé"} et les limites de cet accès ne changent pas. Un
-            modèle ajouté ne reçoit d'abord que les sessions les plus simples (niveau 1).
+            {abonnement ? "La connexion" : "La clé"} et les limites de cet accès ne changent pas.
+            {abonnement
+              ? " Un modèle ajouté sert aux agents ; il ne reçoit d'abord que les sessions les plus simples (niveau 1)."
+              : " Donné aux agents, un modèle ajouté ne reçoit d'abord que les sessions les plus simples (niveau 1)."}
           </DialogDescription>
         </DialogHeader>
         {error ? (
@@ -617,42 +736,52 @@ export function DialogueModeles({
                 Servis par cet accès
               </h3>
               <ul className="divide-y rounded-lg border" aria-label="Modèles servis">
-                {declares.map((m) => {
-                  const retire = retires.has(m.modele);
-                  return (
-                    <li key={m.modele} className="flex items-center gap-3 px-3 py-2">
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            "font-mono text-sm break-all",
-                            retire && "text-muted-foreground line-through",
-                          )}
-                        >
-                          {m.modele}
-                        </span>
-                        <EtatModele m={m} gere={gere} />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setRetires(basculer(retires, m.modele));
+                {parModele(declares).map(([m, ...autres]) => (
+                  <li key={m.modele} className="space-y-1 px-3 py-2">
+                    <LigneServie
+                      m={m}
+                      gere={gere}
+                      retire={retires.has(m.modele)}
+                      onBasculer={() => {
+                        setRetires(basculer(retires, m.modele));
+                      }}
+                    />
+                    {autres.map((autre) => (
+                      <LigneServie
+                        key={autre.modele}
+                        m={autre}
+                        autreNom
+                        gere={gere}
+                        retire={retires.has(autre.modele)}
+                        onBasculer={() => {
+                          setRetires(basculer(retires, autre.modele));
                         }}
-                      >
-                        {retire ? <Undo2 aria-hidden="true" /> : <X aria-hidden="true" />}
-                        {retire ? "Garder" : "Retirer"}
-                        <span className="sr-only"> {m.modele}</span>
-                      </Button>
-                    </li>
-                  );
-                })}
+                      />
+                    ))}
+                  </li>
+                ))}
               </ul>
             </section>
             <section aria-labelledby={`${id}-ajouter`} className="space-y-2">
               <h3 id={`${id}-ajouter`} className="text-sm font-medium">
                 {abonnement ? "Annoncés par l'outil officiel" : "Proposés par le fournisseur"}
               </h3>
+              {abonnement ? null : (
+                <ChoixUsage
+                  assistantSeul={assistantSeul}
+                  onAssistantSeul={(seul) => {
+                    setAssistantSeul(seul);
+                    if (!seul) {
+                      const refuses = new Set(
+                        lus.modeles
+                          .filter((m) => empechement(m, acces.type) !== null)
+                          .map((m) => m.modele),
+                      );
+                      setAjoutes(new Set([...ajoutes].filter((m) => !refuses.has(m))));
+                    }
+                  }}
+                />
+              )}
               {lus.etat !== "LUE" && lus.message ? (
                 <p className="rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte">
                   {lus.message}
@@ -685,12 +814,17 @@ export function DialogueModeles({
               ) : (
                 <ul className="divide-y rounded-lg border" aria-label="Modèles disponibles">
                   {montres.map((m) => {
-                    const refus = empechement(m, acces.type);
+                    const refus = empechement(m, acces.type, assistantSeul);
                     const ajoute = ajoutes.has(m.modele);
                     return (
                       <li key={m.modele} className="flex items-center gap-3 px-3 py-2">
                         <div className="min-w-0 flex-1">
                           <span className="font-mono text-sm break-all">{m.modele}</span>
+                          {m.autres_noms.length > 0 ? (
+                            <span className="block text-xs break-words text-muted-foreground">
+                              Aussi nommé {m.autres_noms.join(", ")}
+                            </span>
+                          ) : null}
                           {abonnement ? null : (
                             <span className="block text-xs text-muted-foreground">
                               Prix : {formaterPrix(m.prix)}
@@ -698,6 +832,11 @@ export function DialogueModeles({
                             </span>
                           )}
                           <EtatModele m={m} gere={gere} />
+                          {assistantSeul && (m.exclu || m.exclu_sous) ? (
+                            <span className="block text-xs text-muted-foreground">
+                              Exclu des agents, et il le reste.
+                            </span>
+                          ) : null}
                           {refus ? (
                             <span className="block text-xs text-muted-foreground">{refus}</span>
                           ) : null}
@@ -733,13 +872,14 @@ export function DialogueModeles({
                 </p>
               ) : null}
             </section>
-            {abonnement ? <TesterModele acces={acces} /> : null}
+            {abonnement ? <TesterModele acces={acces} projetId={projetId} /> : null}
             {[...ajoutes].length === 1 ? (
               <section aria-label="Avant d'ajouter" className="rounded-lg border p-3">
                 <Consequences
                   modele={lus.modeles.find((m) => ajoutes.has(m.modele))}
                   lus={lus}
                   type={acces.type}
+                  assistantSeul={assistantSeul}
                   avecPrix={false}
                 />
               </section>
@@ -803,7 +943,13 @@ function ConsequencesDePlusieurs({
 }
 
 /** Test volontaire d'un modèle que l'outil officiel n'annonce pas ; il consomme du forfait. */
-function TesterModele({ acces }: { acces: AccesModeles }) {
+function TesterModele({
+  acces,
+  projetId,
+}: {
+  acces: Pick<AccesModeles, "id" | "nom">;
+  projetId: string;
+}) {
   const id = useId();
   const [nom, setNom] = useState("");
   const [demande, setDemande] = useState(false);
@@ -872,7 +1018,7 @@ function TesterModele({ acces }: { acces: AccesModeles }) {
             <AlertDialogCancel>Ne pas tester</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                essai.mutate({ acces: acces.id, modele });
+                essai.mutate({ projet: projetId, acces: acces.id, modele });
               }}
             >
               Lancer le test

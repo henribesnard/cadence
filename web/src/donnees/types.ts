@@ -297,6 +297,10 @@ export interface Agent {
   type_acces: "ABONNEMENT" | "CLE_API";
   fournisseur: string;
   modele: string;
+  /** Autres noms que le fournisseur déclare équivalents : même modèle (session 35). */
+  autres_noms: string[];
+  /** Nom affiché pour ce modèle : le même pour tous ses noms équivalents. */
+  nom_principal: string;
   exclu: boolean;
   impose: boolean;
   taux_validation: number | null;
@@ -603,6 +607,8 @@ export interface AccesModeles {
   fournisseur_nom: string;
   /** Clé d'API seulement : où elle en est dans la passerelle (session 34). */
   service: ServiceAcces | null;
+  /** Peut-il servir maintenant ? `null` : pas dit par cette réponse, la liste le dira. */
+  etat: EtatAcces | null;
 }
 
 type Schemas = components["schemas"];
@@ -612,6 +618,7 @@ export interface ChoixFournisseur {
   service?: Schemas["ServiceSaisi"];
 }
 export type ServiceAcces = Schemas["ServiceLu"];
+export type EtatAcces = Schemas["EtatAccesLu"];
 export type FournisseurCle = Schemas["FournisseurLu"];
 export type PreparationCle = Schemas["PreparationLue"];
 export type ModeleDeLaCle = Schemas["ModeleDeLaCle"];
@@ -625,6 +632,8 @@ export interface SaisieCleApi {
   choix: ChoixFournisseur;
   nom: string;
   modeles: string[];
+  /** Ces modèles répondent à l'assistant et sont exclus des agents dès l'ajout. */
+  assistant_seulement: boolean;
   tarifs: TarifSaisi[];
   plafond_mensuel_eur: number | null;
   origine_cle: OrigineCle | null;
@@ -702,8 +711,19 @@ export interface VeilleModeles {
   annonces: AnnonceModele[];
 }
 
+/** Modèles à ajouter et à retirer d'un accès, sans toucher à sa clé. */
+export interface ChangementModeles {
+  ajoutes: string[];
+  retires: string[];
+  /** Les modèles ajoutés sont exclus des agents dès l'ajout. */
+  assistantSeulement: boolean;
+}
+
 export interface ModelePropose {
   modele: string;
+  /** Autres noms que le fournisseur déclare équivalents. */
+  autres_noms: string[];
+  nom_principal: string;
   nom: string | null;
   contexte_max: number | null;
   prix: PrixModele | null;

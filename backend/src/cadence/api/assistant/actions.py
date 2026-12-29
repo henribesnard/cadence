@@ -348,22 +348,23 @@ def _reprise(projet: Projet, demande: Reprendre) -> ActionPreparee:
 
 
 async def _effet_sur_l_assistant(
-    bd: AsyncSession, ctx: Contexte, projet: Projet, agent: Agent, *, exclure: bool
+    bd: AsyncSession, ctx: Contexte, projet: Projet, agents: Sequence[Agent], *, exclure: bool
 ) -> str:
     """Exclure un modèle vaut aussi pour l'assistant, sauf choix explicite du porteur (RP-30)."""
-    if agent.type_acces != "cle_api":
+    noms = {a.modele for a in agents}
+    if agents[0].type_acces != "cle_api":
         return "Rien ne change pour l'assistant : il n'utilise jamais un abonnement."
     choisi = (await lire_reglage(ctx)).modele
-    if choisi == agent.modele:
+    if choisi in noms:
         return "L'assistant l'utilise toujours : vous l'avez choisi pour lui dans Réglages."
     if not exclure:
         return "L'assistant pourra de nouveau l'utiliser, s'il est le moins cher."
     if choisi is not None:
         return "Rien ne change pour l'assistant : vous avez choisi son modèle dans Réglages."
     avant = await choisir(bd, ctx, projet, None)
-    if isinstance(avant, TexteLibre) or avant.modele != agent.modele:
+    if isinstance(avant, TexteLibre) or avant.modele not in noms:
         return "L'assistant ne l'utilisera pas non plus, sauf si vous le choisissez dans Réglages."
-    apres = await choisir(bd, ctx, projet, None, ecarte=agent.modele)
+    apres = await choisir(bd, ctx, projet, None, ecartes=noms)
     if isinstance(apres, TexteLibre):
         return (
             "L'assistant ne répondra plus aux questions libres, car aucun autre modèle ne peut le "
@@ -379,24 +380,27 @@ async def _modele(
     if agent is None:
         raise ActionRefusee("Ce modèle n'est pas au catalogue de votre organisation.")
     exclure = isinstance(demande, ExclureModele)
-    if agent.exclu == exclure:
+    concernes = await administration.meme_modele(bd, ctx.organisation_id, agent)
+    if all(a.exclu == exclure for a in concernes):
         raise ActionRefusee(f"Ce modèle est déjà {'exclu' if exclure else 'utilisable'}.")
     utilisable, exclu = ValeurCarte(valeur="Utilisable"), ValeurCarte(valeur="Exclu")
+    autres = ", ".join(a.modele for a in concernes[1:])
     acces = "clé d'API" if agent.type_acces == "cle_api" else "abonnement"
     return ActionPreparee(
         demande,
         CarteAction(
             titre="Exclure un modèle" if exclure else "Réintégrer un modèle",
             cible=f"{agent.modele} ({acces})",
-            avant=utilisable if exclure else exclu,
+            avant=exclu if agent.exclu else utilisable,
             apres=exclu if exclure else utilisable,
             effets=[
                 "Cadence ne le choisit plus pour les prochaines passes."
                 if exclure
                 else "Cadence peut de nouveau le choisir pour les prochaines passes.",
+                *([f"Vaut aussi pour son autre nom : {autres}."] if autres else []),
                 "Vaut pour tous les projets de votre organisation.",
                 "Les passes en cours se terminent.",
-                await _effet_sur_l_assistant(bd, ctx, projet, agent, exclure=exclure),
+                await _effet_sur_l_assistant(bd, ctx, projet, concernes, exclure=exclure),
             ],
         ),
     )

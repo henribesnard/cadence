@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { creerJeu } from "@/donnees/fictives";
+import type { ChoixAssistant } from "@/donnees/dialogue";
 import { resumerEvenement, versModelesDeLAcces, versVeille } from "@/donnees/conversion";
 import { invalidationsPour, TYPES_TEMPS_REEL } from "@/donnees/temps-reel";
 import type { AnnonceModele, ModelePropose, SourceModeles } from "@/donnees/types";
 
 import {
   accesPossibles,
+  agentsParModele,
+  detailsChoix,
+  etatExclusion,
+  resumerModeles,
   chercherModeles,
   derniereVerification,
   empechement,
@@ -38,6 +44,8 @@ const annonce = (a: Partial<AnnonceModele>): AnnonceModele => ({
 
 const propose = (m: Partial<ModelePropose>): ModelePropose => ({
   modele: "m1",
+  autres_noms: [],
+  nom_principal: "m1",
   nom: null,
   contexte_max: null,
   prix: null,
@@ -242,4 +250,94 @@ describe("nom d'un fournisseur", () => {
       "studio",
     ]);
   });
+});
+
+describe("un modèle, une ligne (session 35)", () => {
+  const { agents, reglages } = creerJeu("modeles");
+  const groupes = agentsParModele(agents);
+  const groupe = (nom: string, type = "CLE_API") =>
+    groupes.find(([a]) => a.modele === nom && a.type_acces === type)!;
+
+  it("regroupe les noms équivalents, sans jamais mêler une clé d'API et un abonnement", () => {
+    expect(groupe("mistral-5-flash").map((a) => a.modele)).toEqual([
+      "mistral-5-flash",
+      "mistral-5-0-flash",
+    ]);
+    expect(groupe("mistral-large-4").every((a) => a.type_acces === "CLE_API")).toBe(true);
+    expect(groupe("mistral-large-4-0", "ABONNEMENT")).toHaveLength(1);
+    expect(groupes.flat()).toHaveLength(agents.length);
+  });
+
+  it("ne regroupe pas deux noms qui se ressemblent sans équivalence déclarée", () => {
+    const [a] = agents;
+    const seuls = [
+      { ...a!, modele: "m-4", nom_principal: "m-4" },
+      { ...a!, modele: "m-4-0", nom_principal: "m-4-0" },
+    ];
+    expect(agentsParModele(seuls)).toHaveLength(2);
+  });
+
+  it("met le nom principal en tête, même lu en second", () => {
+    const [un, deux] = groupe("mistral-large-4");
+    expect(agentsParModele([deux!, un])[0]?.[0].modele).toBe("mistral-large-4");
+  });
+
+  it("dit qu'une exclusion ne vaut que sous un nom", () => {
+    const etat = etatExclusion(groupe("mistral-5-flash"));
+    expect(etat.exclu).toBe(false);
+    expect(etat.avertissement).toContain("Exclu sous le nom mistral-5-0-flash seulement");
+    expect(etatExclusion(groupe("mistral-small-2603"))).toEqual({
+      exclu: true,
+      avertissement: null,
+    });
+    expect(etatExclusion(groupe("mistral-5-nano")).avertissement).toBeNull();
+  });
+
+  it("résume les modèles d'un accès, un par ligne", () => {
+    const acces = reglages.acces.find((a) => a.nom === "mistral")!;
+    expect(resumerModeles(acces, agents)).toContain("mistral-large-4 (aussi mistral-large-4-0)");
+    expect(resumerModeles(acces, [])).toBe(acces.modeles.join(", "));
+  });
+
+  it("laisse ajouter un modèle exclu pour l'assistant seulement, rien d'autre", () => {
+    expect(empechement(propose({ exclu: true }), "CLE_API", true)).toBeNull();
+    expect(empechement(propose({ exclu_sous: "m" }), "CLE_API", true)).toBeNull();
+    expect(empechement(propose({ exclu: true, retire: true }), "CLE_API", true)).toMatch(/Retiré/);
+  });
+});
+
+describe("choix de l'assistant (session 35)", () => {
+  const choix = (c: Partial<ChoixAssistant>): ChoixAssistant => ({
+    modele: "m",
+    autres_noms: [],
+    acces: "cle",
+    niveau_developpement: 2,
+    niveau_recette: 2,
+    cout_max_eur: "0.012345",
+    exclu: false,
+    raison: null,
+    selectionnable: true,
+    ...c,
+  });
+
+  it("dit le niveau, le prix d'une question et l'accès", () => {
+    expect(net(detailsChoix(choix({})))).toBe(
+      "Niveau 2 sur 3 · au plus 0,0123 € par question · accès « cle »",
+    );
+    expect(detailsChoix(choix({ niveau_recette: 1, exclu: true }))).toMatch(
+      /^Niveau 2 sur 3 en développement, 1 en recette .* · exclu des agents$/,
+    );
+  });
+
+  it("dit « inconnu » plutôt que d'inventer un niveau ou un prix", () => {
+    const inconnu = choix({ niveau_developpement: null, niveau_recette: null, cout_max_eur: null });
+    expect(detailsChoix(inconnu)).toBe("Niveau inconnu · prix inconnu · accès « cle »");
+  });
+});
+
+it("le journal dit qu'un modèle ajouté est réservé à l'assistant", () => {
+  const donnees = { acces: "cle", modeles_ajoutes: ["m"], modeles_assistant_seulement: ["m"] };
+  expect(resumerEvenement("humain.acces.modifie", donnees, null)).toContain(
+    "m ajouté ; pour l'assistant seulement : m.",
+  );
 });

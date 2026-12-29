@@ -19,6 +19,7 @@ import {
   ShieldOff,
   Ticket,
   WifiOff,
+  type LucideIcon,
 } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
@@ -56,49 +57,54 @@ import {
 } from "@/composants/ui/dropdown-menu";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useActionReglages, useEssaiAcces, useFournisseurs } from "@/donnees/requetes";
-import type { AccesModeles, OrigineCle, ResultatVerification, ServiceAcces } from "@/donnees/types";
+import { useActionReglages, useAgents, useEssaiAcces, useFournisseurs } from "@/donnees/requetes";
+import type { AccesModeles, EtatAcces, OrigineCle, ResultatVerification } from "@/donnees/types";
 import { useProjetCourant } from "@/lib/projet-courant";
-import { resumerLimites } from "@/lib/acces";
-import { LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
+import { messagesAcces, resumerLimites } from "@/lib/acces";
+import { resumerModeles } from "@/lib/modeles";
+import { LIBELLES_ABONNEMENT, LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
-/** Où en est une clé d'API que Cadence met elle-même en service (session 34). */
-function EtatServiceAcces({ service }: { service: ServiceAcces }) {
-  const base = "inline-flex items-center gap-1 text-xs font-medium";
-  if (service.etat === "EN_COURS") {
-    return (
-      <span className={cn(base, "text-etat-info-texte")}>
-        <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-        Mise en service…
-      </span>
-    );
-  }
-  if (service.etat === "PRET") {
-    return (
-      <span className={cn(base, "text-etat-succes-texte")}>
-        <Plug aria-hidden="true" className="size-3.5" />
-        En service
-      </span>
-    );
-  }
-  if (service.etat === "ERREUR" || service.etat === "INCONNU") {
-    return (
-      <span className={cn(base, "text-etat-critique-texte")}>
-        <CircleAlert aria-hidden="true" className="size-3.5" />
-        {service.etat === "INCONNU" ? "Fournisseur inconnu" : "Pas en service"}
-      </span>
-    );
-  }
-  return null;
-}
+const PRESENTATIONS_ETAT: Record<
+  EtatAcces["etat"],
+  { libelle: string; icone: LucideIcon; classe: string }
+> = {
+  EN_SERVICE: { libelle: "En service", icone: Plug, classe: "text-etat-succes-texte" },
+  MISE_EN_SERVICE: {
+    libelle: "Mise en service…",
+    icone: LoaderCircle,
+    classe: "text-etat-info-texte",
+  },
+  LIMITE_ATTEINTE: {
+    libelle: "Limite atteinte",
+    icone: Hourglass,
+    classe: "text-etat-alerte-texte",
+  },
+  A_VERIFIER: { libelle: "À vérifier", icone: CircleHelp, classe: "text-muted-foreground" },
+  PAS_EN_SERVICE: {
+    libelle: "Pas en service",
+    icone: CircleAlert,
+    classe: "text-etat-critique-texte",
+  },
+};
 
-/** Ce que le porteur peut faire d'un accès qui ne sert pas ; `null` : rien à dire. */
-function messageService(service: ServiceAcces): string | null {
-  if (service.etat === "INCONNU") {
-    return "Cadence ne connaît pas ce fournisseur : cet accès n'est pas utilisé, vos autres accès continuent. Ajoutez un nouvel accès en le choisissant dans la liste.";
-  }
-  return service.etat === "ERREUR" ? (service.message ?? null) : null;
+/** Peut-il servir maintenant ? Mêmes mots pour une clé d'API et un abonnement (session 35). */
+function EtatDeLAcces({ etat }: { etat: EtatAcces }) {
+  const { libelle, icone: Icone, classe } = PRESENTATIONS_ETAT[etat.etat];
+  return (
+    <span className={cn("inline-flex flex-wrap items-center gap-1 text-xs font-medium", classe)}>
+      <Icone
+        aria-hidden="true"
+        className={cn("size-3.5", etat.etat === "MISE_EN_SERVICE" && "motion-safe:animate-spin")}
+      />
+      {libelle}
+      {etat.etat === "LIMITE_ATTEINTE" && etat.reprise ? (
+        <span className="font-normal text-muted-foreground">
+          · reprise <DateRelative iso={etat.reprise} />
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 const ICONES_VERIFICATION: Record<ResultatVerification, ReactNode> = {
@@ -121,6 +127,14 @@ const COULEURS_VERIFICATION: Record<ResultatVerification, string> = {
 export function EtatCle({ acces }: { acces: AccesModeles }) {
   // Le test d'un abonnement porte sur le jeton du worker : il vaut même sans clé au coffre.
   if (!acces.cle_enregistree && acces.verification === null) {
+    if (acces.service?.etat === "SERVEUR" && acces.etat?.etat === "EN_SERVICE") {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          <KeyRound aria-hidden="true" className="size-3.5" />
+          Clé réglée sur le serveur
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-etat-critique-texte">
         <CircleAlert aria-hidden="true" className="size-3.5" />
@@ -144,9 +158,11 @@ export function EtatCle({ acces }: { acces: AccesModeles }) {
       )}
     >
       {ICONES_VERIFICATION[acces.verification]}
-      {acces.type === "ABONNEMENT" && acces.verification === "NON_TESTABLE"
-        ? "Non testé"
-        : LIBELLES_VERIFICATION[acces.verification]}
+      {
+        (acces.type === "ABONNEMENT" ? LIBELLES_ABONNEMENT : LIBELLES_VERIFICATION)[
+          acces.verification
+        ]
+      }
       {acces.verifie_le ? (
         <span className="font-normal text-muted-foreground">
           · <DateRelative iso={acces.verifie_le} />
@@ -275,6 +291,7 @@ type Dialogue = {
 } | null;
 
 export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
+  const { data: agents = [] } = useAgents();
   const [ajout, setAjout] = useState(false);
   const [dialogue, setDialogue] = useState<Dialogue>(null);
   const [retour, setRetour] = useState<Retour | null>(null);
@@ -342,22 +359,25 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
               <div className="min-w-0 flex-1 basis-40">
                 <div className="flex flex-wrap items-center gap-x-3">
                   <p className="min-w-0 font-mono text-sm break-words">{a.nom}</p>
+                  {a.etat ? <EtatDeLAcces etat={a.etat} /> : null}
                   <EtatCle acces={a} />
-                  {a.service ? <EtatServiceAcces service={a.service} /> : null}
                 </div>
                 <p className="text-xs break-words text-muted-foreground">
                   {a.fournisseur_nom} · {a.type === "ABONNEMENT" ? "Abonnement" : "Clé d'API"}
-                  {a.modeles.length > 0 ? ` · ${a.modeles.join(", ")}` : ""}
+                  {a.modeles.length > 0 ? ` · ${resumerModeles(a, agents)}` : ""}
                 </p>
                 <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
-                {a.verification !== null &&
-                a.verification !== "VALIDE" &&
-                a.verification_detail !== null ? (
-                  <p className="text-xs text-muted-foreground">{a.verification_detail}</p>
-                ) : null}
-                {a.service && messageService(a.service) !== null ? (
-                  <p className="text-xs text-etat-critique-texte">{messageService(a.service)}</p>
-                ) : null}
+                {messagesAcces(a).map((m) => (
+                  <p
+                    key={m.texte}
+                    className={cn(
+                      "text-xs",
+                      m.grave ? "text-etat-critique-texte" : "text-muted-foreground",
+                    )}
+                  >
+                    {m.texte}
+                  </p>
+                ))}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button

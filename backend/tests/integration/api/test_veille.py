@@ -424,9 +424,33 @@ async def test_modele_exclu_refuse_sous_ses_autres_noms(
                 exclu=True,
             )
         )
-    lus = {m["modele"]: m for m in (await admin.get(f"{monde.url}/modeles")).json()["modeles"]}
-    assert (lus["ed/exclu-2"]["exclu"], lus["ed/exclu-2"]["exclu_sous"]) == (False, "ed/exclu")
+
+    async def lire() -> dict[str, dict[str, Any]]:
+        lus = (await admin.get(f"{monde.url}/modeles")).json()["modeles"]
+        return {m["modele"]: m for m in lus}
+
+    # Session 35 : un modèle, une ligne. Elle le dit exclu, quel que soit le nom affiché.
+    lus = await lire()
+    assert "ed/exclu-2" not in lus and lus["ed/exclu"]["autres_noms"] == ["ed/exclu-2"]
     assert (lus["ed/exclu"]["exclu"], lus["ed/exclu"]["exclu_sous"]) == (True, None)
+    async with fabrique() as bd, bd.begin():
+        court = {"ed/x": {"alias": ["ed/exclu"]}}
+        await bd.execute(
+            update(ListeModeles)
+            .where(ListeModeles.fournisseur == "openrouter")
+            .values(modeles={**LISTE, **court})
+        )
+    lus = await lire()
+    assert "ed/exclu" not in lus
+    assert (lus["ed/x"]["exclu"], lus["ed/x"]["exclu_sous"]) == (False, "ed/exclu")
+    ajout = await _changer(admin, monde.url, modeles_ajoutes=["ed/x"])
+    assert ajout.status_code == 409 and "autre nom de « ed/exclu »" in ajout.json()["detail"]
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(ListeModeles)
+            .where(ListeModeles.fournisseur == "openrouter")
+            .values(modeles={**LISTE, **autre})
+        )
     ajout = await _changer(admin, monde.url, modeles_ajoutes=["ed/exclu-2"])
     assert ajout.status_code == 409 and "autre nom de « ed/exclu »" in ajout.json()["detail"]
     annonces = (await admin.get("/modeles/veille")).json()["annonces"]

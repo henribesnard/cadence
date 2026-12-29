@@ -181,6 +181,40 @@ export function resumerLimites(acces: AccesModeles): string {
   return parties.join(" · ");
 }
 
+/**
+ * Ce qu'il faut lire sous un accès qui ne sert pas. Le détail du dernier test est plus précis que
+ * l'état quand il dit la même chose : un seul des deux s'affiche alors.
+ */
+export function messagesAcces(a: AccesModeles): { texte: string; grave: boolean }[] {
+  if (a.service?.etat === "INCONNU") {
+    return [
+      {
+        texte:
+          "Cadence ne connaît pas ce fournisseur : cet accès n'est pas utilisé, vos autres accès continuent. Ajoutez un nouvel accès en le choisissant dans la liste.",
+        grave: true,
+      },
+    ];
+  }
+  const test =
+    a.verification !== null && a.verification !== "VALIDE" ? a.verification_detail : null;
+  const service = a.service?.etat === "ERREUR" ? (a.service.message ?? null) : null;
+  // « Clé manquante » et « non testée » se lisent déjà à côté du nom.
+  const enTete =
+    a.verification === null &&
+    (a.etat?.etat === "A_VERIFIER" || (!a.cle_enregistree && a.service?.etat !== "SERVEUR"));
+  const parLeTest =
+    test !== null &&
+    (a.verification === "INVALIDE" ||
+      (a.verification === "INJOIGNABLE" && a.etat?.etat === "A_VERIFIER"));
+  const etat = service !== null || enTete || parLeTest ? null : (a.etat?.message ?? null);
+  const grave = a.etat?.etat === "PAS_EN_SERVICE";
+  return [
+    ...(test === null ? [] : [{ texte: test, grave: false }]),
+    ...(service === null ? [] : [{ texte: service, grave: true }]),
+    ...(etat === null ? [] : [{ texte: etat, grave }]),
+  ];
+}
+
 // --- Saisie ------------------------------------------------------------------------------
 
 /** Seuil d'arrêt proposé : la marge laisse finir les passes déjà lancées. */

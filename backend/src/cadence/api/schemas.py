@@ -366,6 +366,18 @@ class ServiceLu(BaseModel):
     adresse: str | None = Field(default=None, description="Service ajouté par son adresse.")
 
 
+class EtatAccesLu(BaseModel):
+    """L'accès peut-il servir maintenant ? Constaté, jamais supposé (session 35)."""
+
+    etat: Literal[
+        "EN_SERVICE", "MISE_EN_SERVICE", "LIMITE_ATTEINTE", "A_VERIFIER", "PAS_EN_SERVICE"
+    ]
+    message: str | None = None
+    reprise: datetime | None = Field(
+        default=None, description="Limite atteinte : quand il reprendra ; `null` : inconnu."
+    )
+
+
 class AccesLu(Lecture):
     """Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
     et le résultat de son dernier test."""
@@ -386,6 +398,10 @@ class AccesLu(Lecture):
     verifie_le: datetime | None = None
     fournisseur_nom: str = ""
     service: ServiceLu | None = Field(default=None, description="`null` : abonnement.")
+    etat: EtatAccesLu | None = Field(
+        default=None,
+        description="Calculé pour la liste des accès ; `null` en réponse à une modification.",
+    )
 
 
 class AccesEnregistre(AccesLu, DemandeEnregistree):
@@ -483,6 +499,9 @@ class FournisseurLu(BaseModel):
     lieu: str | None = Field(description="Où les données sont traitées.")
     entrainement: str | None
     note_tarifs: str | None
+    devise: str | None = Field(
+        description="Devise de ses prix publiés ; `null` : inconnue, à choisir."
+    )
     releve_le: date | None = Field(description="Date de lecture de ces informations.")
     abonnement_aussi: bool = Field(
         description="Ce fournisseur vend aussi un abonnement : l'origine de la clé est demandée."
@@ -568,6 +587,9 @@ class TarifLu(PrixParMillion):
 
 class ModeleDeLaCle(BaseModel):
     modele: str
+    autres_noms: list[str] = Field(
+        description="Autres noms que le fournisseur déclare équivalents, triés."
+    )
     nom: str | None
     contexte_max: int | None
     proposable: bool = Field(
@@ -577,6 +599,10 @@ class ModeleDeLaCle(BaseModel):
         description="Le fournisseur ne dit pas si ce modèle appelle des outils."
     )
     refus: str | None = Field(description="Pourquoi il ne peut pas être ajouté.")
+    exclu: bool = Field(
+        description="Refusé seulement parce que le porteur l'a exclu : il peut encore être ajouté "
+        "pour l'assistant seulement."
+    )
     tarif: TarifLu | None = Field(description="`null` : prix inconnu, à saisir.")
 
 
@@ -599,6 +625,13 @@ class AccesCleCreation(ChoixFournisseur):
     modeles: Annotated[list["NomModele"], Field(min_length=1, max_length=50)]
     tarifs: Annotated[list[TarifSaisi], Field(max_length=50)] = []
     plafond_mensuel_eur: Montant | None = None
+    modeles_assistant_seulement: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
+    ] = Field(
+        default=[],
+        description="Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus "
+        "dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.",
+    )
     origine_cle: OrigineCle = None
     valeur: ValeurSecrete
 
@@ -609,6 +642,9 @@ class TarifsSaisis(BaseModel):
 
 class TarifDuModele(BaseModel):
     modele: str
+    nom_principal: str = Field(
+        description="Nom affiché pour ce modèle : le même pour tous ses noms équivalents."
+    )
     actuel: TarifLu | None = Field(description="`null` : aucun, ce modèle ne sert pas.")
     propose: TarifLu | None = Field(description="Prix publié ; `null` : inconnu de Cadence.")
 
@@ -644,6 +680,13 @@ class AccesModification(BaseModel):
     modeles_retires: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
     ] = []
+    modeles_assistant_seulement: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]], Field(max_length=50)
+    ] = Field(
+        default=[],
+        description="Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus "
+        "dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.",
+    )
 
 
 class EssaiDemande(BaseModel):
@@ -692,6 +735,12 @@ class EssaiModeleLu(BaseModel):
 
 class ModeleProposeLu(BaseModel):
     modele: str
+    autres_noms: list[str] = Field(
+        description="Autres noms que le fournisseur déclare équivalents, triés."
+    )
+    nom_principal: str = Field(
+        description="Nom affiché pour ce modèle : le même pour tous ses noms équivalents."
+    )
     nom: str | None = Field(description="Nom affiché par le fournisseur, s'il en donne un.")
     contexte_max: int | None
     prix: PrixLu | None = Field(description="`null` : inconnu, jamais 0.")
@@ -901,6 +950,13 @@ class AgentLu(Lecture):
     en_attente: list[str] = Field(
         default=[],
         description="Accès pour lesquels la passerelle dit ne pas encore servir ce modèle.",
+    )
+    autres_noms: list[str] = Field(
+        default=[], description="Autres noms que le fournisseur déclare équivalents, triés."
+    )
+    nom_principal: str = Field(
+        default="",
+        description="Nom affiché pour ce modèle : le même pour tous ses noms équivalents.",
     )
     a_l_essai: bool = Field(
         default=False,
@@ -1629,6 +1685,28 @@ class TexteLibre(BaseModel):
     )
 
 
+class ChoixAssistant(BaseModel):
+    """Un modèle que l'assistant pourrait employer. Une valeur inconnue vaut `null`, jamais 0."""
+
+    modele: str
+    autres_noms: list[str] = Field(
+        description="Autres noms que le fournisseur déclare équivalents, triés."
+    )
+    acces: str = Field(description="Accès par clé d'API qui répond, ou qui devrait répondre.")
+    niveau_developpement: int | None = Field(
+        description="Niveau de l'agent (1 à 3) ; `null` : jamais mesuré."
+    )
+    niveau_recette: int | None
+    cout_max_eur: Decimal | None = Field(
+        description="Ce qu'une question peut coûter au plus, selon la grille ; `null` : inconnu."
+    )
+    exclu: bool = Field(
+        description="Exclu des agents : il ne répond que si le porteur le choisit pour l'assistant."
+    )
+    raison: str | None = Field(description="Pourquoi il ne peut pas répondre ; `null` : il répond.")
+    selectionnable: bool
+
+
 class ConversationLue(BaseModel):
     echanges: list[EchangeLu]
     texte_libre: TexteLibre
@@ -1637,6 +1715,10 @@ class ConversationLue(BaseModel):
     )
     modeles_possibles: list[str] = Field(
         description="Modèles des clés d'API du projet que le porteur peut choisir, exclus compris."
+    )
+    choix: list[ChoixAssistant] = Field(description="Une ligne par modèle, avec ce qui l'attend.")
+    automatique: str | None = Field(
+        description="Modèle que « Automatique » prendrait maintenant ; `null` : aucun."
     )
     plafond_eur: Decimal
     depense_eur: Decimal = Field(description="Dépense de l'assistant ce mois-ci.")

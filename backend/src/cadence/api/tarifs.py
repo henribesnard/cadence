@@ -1,7 +1,7 @@
 """Fournisseurs et tarifs vus par l'écran : prix publiés, prix confirmés, euros (session 34)."""
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -42,6 +42,7 @@ def fournisseur_lu(f: FournisseurCle) -> FournisseurLu:
         lieu=f.lieu,
         entrainement=f.entrainement,
         note_tarifs=f.note_tarifs,
+        devise=None if f.libre else f.devise,
         releve_le=None if f.libre else RELEVE,
         abonnement_aussi=f.identifiant in ADAPTATEURS_ABONNEMENT,
     )
@@ -79,6 +80,14 @@ def tarif_publie(f: FournisseurCle, modele: str, prix: Prix | None = None) -> Ta
         sortie_eur=None,
         origine="PUBLIE",
     )
+
+
+def tarif_propose(
+    f: FournisseurCle, noms: Iterable[str], prix: Mapping[str, Prix | None]
+) -> TarifLu | None:
+    """Prix publié sous un des noms équivalents d'un modèle, le premier d'abord."""
+    lus = (tarif_publie(f, nom, prix.get(nom)) for nom in noms)
+    return next((t for t in lus if t is not None), None)
 
 
 async def tarifs_confirmes(

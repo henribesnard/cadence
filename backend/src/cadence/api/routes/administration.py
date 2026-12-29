@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.depenses import ActiviteAgent, activite_par_agent, depense_lue
+from cadence.api.modeles import agents_de, equivalences_de, session_imposant
 from cadence.api.schemas import (
     AgentLu,
     AgentModification,
@@ -17,12 +18,13 @@ from cadence.api.schemas import (
     UtilisateurLu,
     UtilisateurModification,
 )
+from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.usages import usages, utilisateurs
 from cadence.catalogue.veille import etat_du_json, trouver
 from cadence.domaine.selection import Role
 from cadence.persistance.depenses import lire_lignes
-from cadence.persistance.modeles import Agent, ListeModeles, Session, Utilisateur
+from cadence.persistance.modeles import Agent, ListeModeles, Utilisateur
 from cadence.persistance.repositories import AgentRepository
 from cadence.pilotage.activites_selection import a_l_essai, entree_catalogue
 
@@ -48,18 +50,27 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
         select(ListeModeles).where(ListeModeles.organisation_id == ctx.organisation_id)
     )
     etats = {(li.fournisseur, li.type_acces): etat_du_json(li.modeles) for li in listes}
+    memes = {cle: Equivalences.de_l_etat(etat) for cle, etat in etats.items()}
+    connus: dict[tuple[str, str], set[str]] = {}
+    for f, t, m in await bd.execute(
+        select(Agent.fournisseur, Agent.type_acces, Agent.modele).where(
+            Agent.organisation_id == ctx.organisation_id
+        )
+    ):
+        connus.setdefault((f, t), set()).add(m)
+    declares: dict[tuple[str, str], set[str]] = {}
+    for u in acces:
+        declares.setdefault((u.fournisseur, u.type_acces), set()).update(u.modeles)
     servis = await ctx.servis.lire(ctx.passerelle)
     activites = activite_par_agent(await lire_lignes(bd, ctx.organisation_id))
     lus = []
     for a in agents:
-        suivi = trouver(etats.get((a.fournisseur, a.type_acces), {}), a.modele)
+        cle = (a.fournisseur, a.type_acces)
+        suivi = trouver(etats.get(cle, {}), a.modele)
+        noms = memes.get(cle, Equivalences()).noms(a.modele)
         entree = entree_catalogue(a)
         activite = activites.get(a.id, ActiviteAgent())
-        siens = [
-            u
-            for u in utilisateurs(acces, [a.modele])
-            if (u.fournisseur, u.type_acces) == (a.fournisseur, a.type_acces)
-        ]
+        siens = [u for u in utilisateurs(acces, [a.modele]) if (u.fournisseur, u.type_acces) == cle]
         lus.append(
             AgentLu.model_validate(a).model_copy(
                 update={
@@ -78,6 +89,10 @@ async def _agents_lus(bd: AsyncSession, ctx: Contexte, agents: Sequence[Agent]) 
                             and (u.noms.get(a.modele) or "") not in servis
                         )
                     ],
+                    "autres_noms": sorted(noms - {a.modele}),
+                    "nom_principal": nom_principal(
+                        noms & connus.get(cle, {a.modele}), declares.get(cle, ())
+                    ),
                     "a_l_essai": a_l_essai(a),
                     "retrait_le": suivi.retrait_le if suivi is not None else None,
                     "passes": activite.passes,
@@ -96,30 +111,33 @@ async def lister_agents(bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> list[AgentLu]
     return await _agents_lus(bd, ctx, agents)
 
 
-@routeur.patch("/agents/{agent_id}", summary="Exclure ou réintégrer un agent")
+async def meme_modele(bd: AsyncSession, organisation_id: uuid.UUID, agent: Agent) -> list[Agent]:
+    """Cet agent, puis ceux que son fournisseur déclare être le même modèle sous un autre nom."""
+    cle = (agent.fournisseur, agent.type_acces)
+    noms = (await equivalences_de(bd, organisation_id)).get(cle, Equivalences()).noms(agent.modele)
+    connus = await agents_de(bd, organisation_id, *cle)
+    return [agent, *(connus[n] for n in sorted(noms - {agent.modele}) if n in connus)]
+
+
+@routeur.patch(
+    "/agents/{agent_id}", summary="Exclure ou réintégrer un modèle, sous tous ses noms équivalents"
+)
 async def modifier_agent(
     agent_id: uuid.UUID, corps: AgentModification, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> AgentLu:
     agent: Agent | None = await AgentRepository(bd, ctx.organisation_id).obtenir(agent_id)
     if agent is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent introuvable.")
+    concernes = await meme_modele(bd, ctx.organisation_id, agent)
     if corps.exclu:
-        imposee = await bd.scalar(
-            select(Session.numero)
-            .where(
-                Session.organisation_id == ctx.organisation_id,
-                Session.modele_impose == agent_id,
-                Session.etat.not_in(("FUSIONNEE", "ABANDONNEE")),
-            )
-            .order_by(Session.numero)
-            .limit(1)
-        )
+        imposee = await session_imposant(bd, ctx.organisation_id, [a.id for a in concernes])
         if imposee is not None:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 f"Ce modèle est imposé à la session {imposee} : retirez-le d'abord.",
             )
-    agent.exclu = corps.exclu
+    for a in concernes:
+        a.exclu = corps.exclu
     await bd.flush()
     await auditer(
         bd,
@@ -127,7 +145,11 @@ async def modifier_agent(
         admin.login,
         "agent.modifie",
         cible=str(agent_id),
-        donnees={"modele": agent.modele, "exclu": corps.exclu},
+        donnees={
+            "modele": agent.modele,
+            "exclu": corps.exclu,
+            "autres_noms": [a.modele for a in concernes if a is not agent],
+        },
     )
     return (await _agents_lus(bd, ctx, [agent]))[0]
 

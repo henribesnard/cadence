@@ -8,6 +8,7 @@ import { api } from "./api";
 import type { Conversation } from "./dialogue";
 export type { MarcheChangee } from "./source";
 import type {
+  ChangementModeles,
   ChoixFournisseur,
   ChoixLivraison,
   EtatEscalade,
@@ -284,8 +285,17 @@ export function useConsommation() {
  * Test volontaire d'un abonnement : l'appel part au pilotage, puis l'écran relit son résultat
  * toutes les deux secondes jusqu'à la fin. Aucun test n'est jamais lancé sans action du porteur.
  */
+interface EssaiModele {
+  projet: string;
+  acces: string;
+  modele: string;
+}
+
 export function useEssaiAcces() {
-  return useActionReglages(async (projetId, essaye: string | { acces: string; modele: string }) => {
+  const client = useQueryClient();
+  return useActionReglages(async (courant, essaye: string | EssaiModele) => {
+    // Un accès listé dans « Agents et modèles » peut appartenir à un autre projet.
+    const projetId = typeof essaye === "string" ? courant : essaye.projet;
     const accesId = typeof essaye === "string" ? essaye : essaye.acces;
     let essai =
       typeof essaye === "string"
@@ -298,6 +308,9 @@ export function useEssaiAcces() {
         accesId,
         typeof essaye === "string" ? undefined : essaye.modele,
       );
+    }
+    if (projetId !== courant) {
+      await client.invalidateQueries({ queryKey: cles.projet(projetId) });
     }
     return essai;
   });
@@ -367,8 +380,12 @@ export function useModelesAcces(acces: { projetId: string; accesId: string } | n
 export function useChangerModeles() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (c: { projetId: string; accesId: string; ajoutes: string[]; retires: string[] }) =>
-      api.changerModeles(c.projetId, c.accesId, { ajoutes: c.ajoutes, retires: c.retires }),
+    mutationFn: ({
+      projetId,
+      accesId,
+      ...changement
+    }: ChangementModeles & { projetId: string; accesId: string }) =>
+      api.changerModeles(projetId, accesId, changement),
     onSuccess: (_, { projetId }) =>
       Promise.all([
         client.invalidateQueries({ queryKey: ["projets", projetId] }),
@@ -395,7 +412,7 @@ export function useReglages() {
     enabled: projetId !== "",
     // Une clé en cours de mise en service : l'écran suit jusqu'au résultat (session 34).
     refetchInterval: (q) =>
-      q.state.data?.acces.some((a) => a.service?.etat === "EN_COURS") ? 3_000 : false,
+      q.state.data?.acces.some((a) => a.etat?.etat === "MISE_EN_SERVICE") ? 3_000 : false,
   });
 }
 

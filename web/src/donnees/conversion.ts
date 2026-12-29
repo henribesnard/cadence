@@ -212,6 +212,8 @@ export function versAgent(agent: S["AgentLu"]): Agent {
     type_acces: abonnement ? "ABONNEMENT" : "CLE_API",
     fournisseur: agent.fournisseur,
     modele: agent.modele,
+    autres_noms: agent.autres_noms,
+    nom_principal: agent.nom_principal,
     exclu: agent.exclu,
     impose: false,
     taux_validation: versNombre(agent.taux_validation),
@@ -999,6 +1001,12 @@ function listeSessions(valeur: unknown): string {
   return Array.isArray(valeur) && valeur.length > 0 ? ` : ${valeur.map(String).join(", ")}` : "";
 }
 
+/** Modèles exclus des agents dès leur ajout (session 35). */
+function pourAssistant(modeles: string[]): string {
+  if (modeles.length === 0) return "";
+  return ` ; pour l'assistant seulement : ${modeles.join(", ")}`;
+}
+
 function resumerAccesModifie(donnees: Record<string, unknown>): string {
   const noms = (cle: string) =>
     Array.isArray(donnees[cle]) ? (donnees[cle] as unknown[]).map(String) : [];
@@ -1011,7 +1019,7 @@ function resumerAccesModifie(donnees: Record<string, unknown>): string {
     ...(ajoutes.length > 0 ? [`${ajoutes.join(", ")} ajouté${ajoutes.length > 1 ? "s" : ""}`] : []),
     ...(retires.length > 0 ? [`${retires.join(", ")} retiré${retires.length > 1 ? "s" : ""}`] : []),
   ];
-  return `Modèles de l'accès ${nomAcces(donnees)}modifiés : ${changements.join(" ; ")}.`;
+  return `Modèles de l'accès ${nomAcces(donnees)}modifiés : ${changements.join(" ; ")}${pourAssistant(noms("modeles_assistant_seulement"))}.`;
 }
 
 /** Changement constaté chez un fournisseur (veille, session 32). */
@@ -1271,6 +1279,7 @@ export function versAcces(a: S["AccesLu"]): AccesModeles {
     verifie_le: a.verifie_le ?? null,
     fournisseur_nom: a.fournisseur_nom || a.fournisseur,
     service: a.service ?? null,
+    etat: a.etat ?? null,
   };
 }
 

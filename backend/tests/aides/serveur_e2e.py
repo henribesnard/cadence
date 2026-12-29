@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import uvicorn
-from sqlalchemy import make_url, select, text, update
+from sqlalchemy import delete, make_url, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -66,6 +66,7 @@ from aides.dialogue import Jeu, creer_jeu, demarrer_passe, ouvrir_escalade
 from aides.modele import ModeleDeDemonstration
 from aides.passerelle import FaussePasserelle
 from aides.pilote_e2e import MOTEUR_COUPE, PiloteE2E
+from aides.poste import DECLARES, creer_poste
 from cadence.adaptateurs import simule_planification as planificateur
 from cadence.adaptateurs.interface import CompteRendu, RelevePublie, ResultatPasse
 from cadence.adaptateurs.taux_change import Taux
@@ -95,7 +96,16 @@ from cadence.notifications.courriel import NotifieurSmtp
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
 from cadence.persistance.demo import ORGANISATION_DEMO, PROJET_DEMO, charger_demo
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Jalon, Plan, Session, Utilisateur
+from cadence.persistance.modeles import (
+    Acces,
+    Agent,
+    Jalon,
+    ListeModeles,
+    Plan,
+    ReglageAssistant,
+    Session,
+    Utilisateur,
+)
 from cadence.pilotage.activites import ActivitesPersistance, enregistrer_releves
 from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.activites_escalade import ActivitesEscalade, ParametresCourriel
@@ -179,6 +189,36 @@ async def dialogue() -> str:
                 "question": str(question),
             }
         )
+    finally:
+        await moteur.dispose()
+
+
+async def poste() -> str:
+    """Projet du choix des modèles (session 35) : l'état du poste, et un modèle à ajouter."""
+    moteur = creer_moteur(_configuration())
+    try:
+        fabrique = fabrique_de_sessions(moteur)
+        async with fabrique() as bd, bd.begin():
+            # Un essai précédent a pu régler l'assistant et faire lire la liste de Mistral : ceux du
+            # poste les remplacent.
+            await bd.execute(
+                delete(ReglageAssistant).where(
+                    ReglageAssistant.organisation_id == ORGANISATION_DEMO
+                )
+            )
+            await bd.execute(
+                delete(ListeModeles).where(
+                    ListeModeles.organisation_id == ORGANISATION_DEMO,
+                    ListeModeles.fournisseur == "mistral",
+                    ListeModeles.type_acces == "cle_api",
+                )
+            )
+        cree = await creer_poste(
+            fabrique,
+            ORGANISATION_DEMO,
+            {**DECLARES, "devstral-e2e": ("devstral-e2e-1",)},
+        )
+        return json.dumps({"projet": str(cree.projet)})
     finally:
         await moteur.dispose()
 
@@ -818,6 +858,7 @@ def main(argv: list[str] | None = None) -> None:
     commande_moteur.add_argument("--demande", default="", help="seule demande coupée")
     commande_jalon = sous.add_parser("jalon")
     commande_jalon.add_argument("code")
+    sous.add_parser("poste")
     commande_dialogue = sous.add_parser("dialogue")
     commande_dialogue.add_argument("--passe", nargs=2, type=uuid.UUID)
     commande_escalade = sous.add_parser("escalade")
@@ -843,6 +884,8 @@ def main(argv: list[str] | None = None) -> None:
             asyncio.run(passe_du_dialogue(*arguments.passe))
         else:
             print(asyncio.run(dialogue()))
+    elif arguments.commande == "poste":
+        print(asyncio.run(poste()))
     elif arguments.commande == "servir":
         servir(arguments.port, arguments.tableau)
     elif arguments.commande == "transition":

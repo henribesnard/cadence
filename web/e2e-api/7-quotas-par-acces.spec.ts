@@ -88,7 +88,7 @@ test("1 280 px : limites, test, arrêt à 80 % et reprise annoncée en direct", 
   await capturer(page, "30-test-abonnement", false);
   await page.getByRole("button", { name: "Lancer le test" }).click();
   await expect(page.getByRole("status").filter({ hasText: "en cours" })).toBeVisible();
-  await expect(ligne(page)).toContainText("Clé valide", { timeout: 15_000 });
+  await expect(ligne(page)).toContainText("Abonnement valide", { timeout: 15_000 });
 
   await page.goto("/");
   await attendreEcran(page, PROJET);

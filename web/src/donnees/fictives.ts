@@ -5,6 +5,7 @@
  */
 import { etatDialogue } from "./dialogue-fictif";
 import { dans, ilYA } from "./horloge";
+import { accesDuPoste, agentsDuPoste } from "./equivalences-fictives";
 import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
   Agent,
@@ -30,6 +31,7 @@ export type Scenario =
   | "planification"
   | "jalon"
   | "attente"
+  | "modeles"
   | "acces"
   | "executeur"
   | "vide"
@@ -72,6 +74,8 @@ export const AGENTS: Agent[] = [
     type_acces: "CLE_API",
     fournisseur: "Mistral",
     modele: "devstral-medium",
+    autres_noms: [],
+    nom_principal: "devstral-medium",
     niveau_developpement: 3,
     niveau_recette: 2,
     mesure: true,
@@ -95,6 +99,8 @@ export const AGENTS: Agent[] = [
     type_acces: "CLE_API",
     fournisseur: "Mistral",
     modele: "mistral-large",
+    autres_noms: [],
+    nom_principal: "mistral-large",
     niveau_developpement: 3,
     niveau_recette: 3,
     mesure: true,
@@ -118,6 +124,8 @@ export const AGENTS: Agent[] = [
     type_acces: "ABONNEMENT",
     fournisseur: "Anthropic",
     modele: "claude-sonnet",
+    autres_noms: [],
+    nom_principal: "claude-sonnet",
     niveau_developpement: 3,
     niveau_recette: 3,
     mesure: true,
@@ -145,6 +153,8 @@ export const AGENTS: Agent[] = [
     type_acces: "ABONNEMENT",
     fournisseur: "Mistral",
     modele: "vibe",
+    autres_noms: [],
+    nom_principal: "vibe",
     niveau_developpement: 2,
     niveau_recette: 2,
     mesure: true,
@@ -172,6 +182,8 @@ export const AGENTS: Agent[] = [
     type_acces: "CLE_API",
     fournisseur: "OpenRouter",
     modele: "qwen3-coder",
+    autres_noms: [],
+    nom_principal: "qwen3-coder",
     niveau_developpement: 2,
     niveau_recette: 1,
     mesure: true,
@@ -195,6 +207,8 @@ export const AGENTS: Agent[] = [
     type_acces: "CLE_API",
     fournisseur: "OpenRouter",
     modele: "gpt",
+    autres_noms: [],
+    nom_principal: "gpt",
     niveau_developpement: 1,
     niveau_recette: 1,
     mesure: false,
@@ -1077,6 +1091,7 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur: "mistral",
       fournisseur_nom: "Mistral",
       service: { etat: "SERVEUR" },
+      etat: null,
       type: "CLE_API",
       modeles: ["devstral-medium", "mistral-large"],
       plafond_mensuel_eur: 120,
@@ -1093,6 +1108,7 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur: "openrouter",
       fournisseur_nom: "OpenRouter",
       service: { etat: "SERVEUR" },
+      etat: null,
       type: "CLE_API",
       modeles: ["qwen3-coder", "deepseek-v3"],
       plafond_mensuel_eur: 60,
@@ -1109,6 +1125,7 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur: "anthropic",
       fournisseur_nom: "Anthropic",
       service: null,
+      etat: null,
       type: "ABONNEMENT",
       modeles: ["claude-sonnet"],
       plafond_mensuel_eur: null,
@@ -1125,6 +1142,7 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur: "mistral",
       fournisseur_nom: "Mistral",
       service: null,
+      etat: null,
       type: "ABONNEMENT",
       modeles: ["devstral-vibe"],
       plafond_mensuel_eur: null,
@@ -1314,6 +1332,7 @@ function jeuAcces(): JeuDeDonnees {
     fournisseur,
     fournisseur_nom: fournisseur === "mistral" ? "Mistral" : "Anthropic",
     service: null,
+    etat: null,
     type: "ABONNEMENT" as const,
     modeles: [modele],
     plafond_mensuel_eur: null,
@@ -1396,6 +1415,7 @@ function jeuAcces(): JeuDeDonnees {
           ...acces("mistral-studio", "mistral", "mistral-small"),
           type: "CLE_API",
           service: { etat: "SERVEUR" },
+          etat: null,
           plafond_mensuel_eur: etatDialogue() === "sans-acces" ? 3 : 15,
           limites: [],
         },
@@ -1661,6 +1681,16 @@ function jeuExecuteurArrete(): JeuDeDonnees {
   return jeu;
 }
 
+/** L'état du poste du porteur avant la session 35 : le même modèle ajouté sous deux noms. */
+function jeuModeles(): JeuDeDonnees {
+  const jeu = jeuNominal();
+  return {
+    ...jeu,
+    agents: agentsDuPoste(),
+    reglages: { ...jeu.reglages, acces: accesDuPoste() },
+  };
+}
+
 export function creerJeu(scenario: Scenario): JeuDeDonnees {
   if (estScenarioLivraison(scenario)) return jeuLivraison(scenario);
   switch (scenario) {
@@ -1675,6 +1705,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuAcces();
     case "attente":
       return jeuAttente();
+    case "modeles":
+      return jeuModeles();
     case "executeur":
       return jeuExecuteurArrete();
     case "vide":

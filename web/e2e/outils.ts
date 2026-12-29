@@ -73,10 +73,15 @@ export async function attendreEcran(page: Page, titre: string): Promise<void> {
 }
 
 /** Analyse axe-core (WCAG 2.2 A et AA) de toute la page, panneaux ouverts compris. */
-export async function analyserAccessibilite(page: Page) {
-  const resultat = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
+export async function analyserAccessibilite(page: Page, zone?: string) {
+  const analyse = new AxeBuilder({ page }).withTags([
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa",
+  ]);
+  const resultat = await (zone ? analyse.include(zone) : analyse).analyze();
   return resultat.violations.map((v) => ({
     regle: v.id,
     impact: v.impact,

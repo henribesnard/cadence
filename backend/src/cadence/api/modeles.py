@@ -21,7 +21,9 @@ from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import EssaiModeleLu, ModeleProposeLu, PrixLu
 from cadence.catalogue.commande import enregistrer
 from cadence.catalogue.construction import AccesDeclare, construire
+from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.sources import ModeleDecouvert, Prix
+from cadence.catalogue.usages import usages
 from cadence.catalogue.veille import (
     ModeleSuivi,
     Nature,
@@ -82,6 +84,36 @@ async def agents_de(
     return {a.modele: a for a in lignes}
 
 
+async def equivalences_de(
+    bd: AsyncSession, organisation_id: uuid.UUID
+) -> dict[tuple[str, str], Equivalences]:
+    """Noms déclarés équivalents, par fournisseur et type d'accès : jamais de l'un à l'autre."""
+    listes = await bd.scalars(
+        select(ListeModeles).where(ListeModeles.organisation_id == organisation_id)
+    )
+    return {
+        (li.fournisseur, li.type_acces): Equivalences.de_l_etat(etat_du_json(li.modeles))
+        for li in listes
+    }
+
+
+async def session_imposant(
+    bd: AsyncSession, organisation_id: uuid.UUID, agents: Collection[uuid.UUID]
+) -> int | None:
+    """Première session en cours à laquelle un de ces modèles est imposé."""
+    numero: int | None = await bd.scalar(
+        select(Session.numero)
+        .where(
+            Session.organisation_id == organisation_id,
+            Session.modele_impose.in_(agents),
+            Session.etat.not_in(ETATS_FINAUX),
+        )
+        .order_by(Session.numero)
+        .limit(1)
+    )
+    return numero
+
+
 def prix_lu(prix: Prix | None) -> PrixLu | None:
     return PrixLu(entree=prix.entree, sortie=prix.sortie) if prix is not None else None
 
@@ -106,7 +138,8 @@ def cout_evaluation(ctx: Contexte, modele: str) -> Decimal | None:
 async def modeles_proposes(
     bd: AsyncSession, ctx: Contexte, acces: Acces, liste: ListeModeles | None
 ) -> list[ModeleProposeLu]:
-    """Modèles déclarés d'abord, puis ceux que l'accès pourrait servir."""
+    """Modèles déclarés d'abord, puis ceux que l'accès pourrait servir. Les noms équivalents d'un
+    modèle à ajouter tiennent en une ligne ; un nom déjà déclaré garde la sienne."""
     agents = await agents_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
     etat = etat_du_json(liste.modeles) if liste is not None else {}
     declares = set(acces.modeles)
@@ -117,7 +150,10 @@ async def modeles_proposes(
     grille = await grille_de(
         bd, ctx.organisation_id, grille_tarifaire(ctx.configuration.grille_tarifaire)
     )
-    noms = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
+    memes = Equivalences.de_l_etat(etat)
+    candidats = declares | essayes | {m.modele for m in etat.values() if m.proposable and m.present}
+    principaux = {n: nom_principal(memes.noms(n) & candidats, declares) for n in candidats}
+    noms = declares | set(principaux.values())
     proposes = []
     for nom in sorted(noms, key=lambda n: (n not in declares, n)):
         m = trouver(etat, nom)
@@ -125,6 +161,8 @@ async def modeles_proposes(
         proposes.append(
             ModeleProposeLu(
                 modele=nom,
+                autres_noms=memes.autres(nom),
+                nom_principal=principaux[nom],
                 nom=m.nom if m else None,
                 contexte_max=(m.contexte_max if m else None)
                 or (agent.contexte_max if agent else None),
@@ -137,7 +175,9 @@ async def modeles_proposes(
                 declare=nom in declares,
                 exclu=nom in exclus,
                 exclu_sous=(
-                    nom_ecarte(m, exclus) if nom not in declares and nom not in exclus else None
+                    nom_ecarte(m, exclus) or memes.parmi(nom, exclus)
+                    if nom not in declares and nom not in exclus
+                    else None
                 ),
                 servi=(
                     (nom_servi(acces, nom) or "") in servis
@@ -164,12 +204,13 @@ def _verifier_ajout(
     liste: ListeModeles | None,
     agent: Agent | None,
     exclus: Collection[str],
+    memes: Equivalences,
 ) -> ModeleSuivi | None:
     """L'entrée du fournisseur pour ce modèle, ou 409 en disant pourquoi il ne s'ajoute pas."""
-    if agent is not None and agent.exclu:
+    if modele in exclus:
         raise _conflit(f"Le modèle « {modele} » est exclu : réintégrez-le avant de l'ajouter.")
     m = trouver(etat_du_json(liste.modeles), modele) if liste is not None else None
-    if (autre := nom_ecarte(m, exclus)) is not None:
+    if (autre := nom_ecarte(m, exclus) or memes.parmi(modele, exclus)) is not None:
         raise _conflit(
             f"« {modele} » est un autre nom de « {autre} », que vous avez exclu : réintégrez-le "
             "avant de l'ajouter."
@@ -254,12 +295,14 @@ async def changer_modeles(
     acces: Acces,
     ajoutes: Collection[str],
     retires: Collection[str],
+    assistant_seulement: Collection[str] = (),
 ) -> None:
     """Change la liste des modèles d'un accès, déjà verrouillé par l'appelant.
 
     Un modèle ajouté entre au catalogue au niveau 1 (aucun niveau mesuré), à l'essai s'il n'a
     jamais servi : ni planification ni vérification finale sans l'accord du porteur. Un modèle
-    retiré y reste, avec son historique, mais aucun accès ne le sert plus."""
+    retiré y reste, avec son historique, mais aucun accès ne le sert plus. `assistant_seulement` :
+    modèles ajoutés que les agents ne prendront jamais (voir `reserver_a_l_assistant`)."""
     if commun := set(ajoutes) & set(retires):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -270,10 +313,23 @@ async def changer_modeles(
     agents = await agents_de(bd, org, acces.fournisseur, acces.type_acces)
     liste = await liste_de(bd, org, acces.fournisseur, acces.type_acces)
     await _verifier_retrait(bd, acces, retires, [agents[m] for m in retires if m in agents])
+    if hors := set(assistant_seulement) - set(ajoutes):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"« {min(hors)} » n'est pas ajouté : il ne peut pas être réservé à l'assistant.",
+        )
+    memes = Equivalences.de_l_etat(etat_du_json(liste.modeles) if liste is not None else {})
     exclus = {a.modele for a in agents.values() if a.exclu}
+    gardes = set(acces.modeles) - set(retires)
     decouverts = []
     for modele in nouveaux:
-        m = _verifier_ajout(acces, modele, liste, agents.get(modele), exclus)
+        if (jumeau := memes.parmi(modele, gardes)) is not None:
+            raise _conflit(
+                f"« {modele} » et « {jumeau} » sont deux noms du même modèle : gardez-en un seul."
+            )
+        gardes.add(modele)
+        ecartes = () if modele in assistant_seulement else exclus
+        m = _verifier_ajout(acces, modele, liste, agents.get(modele), ecartes, memes)
         if m is not None:
             decouverts.append(
                 ModeleDecouvert(
@@ -286,6 +342,52 @@ async def changer_modeles(
     acces.modeles = [m for m in modeles if m not in nouveaux]
     if nouveaux:
         await inscrire_au_catalogue(bd, acces, decouverts, nouveaux)
+    # Un modèle déjà servi par cet accès n'est pas « ajouté » : son usage par les agents se règle
+    # par son interrupteur, jamais ici.
+    await reserver_a_l_assistant(bd, acces, set(assistant_seulement) & set(nouveaux), memes)
+
+
+async def reserver_a_l_assistant(
+    bd: AsyncSession, acces: Acces, modeles: Collection[str], memes: Equivalences
+) -> None:
+    """Exclut des agents des modèles qu'on vient d'ajouter, dans la même transaction : aucune
+    sélection ne peut les voir utilisables. L'assistant ne les prend que si le porteur les choisit.
+
+    L'exclusion vaut pour toute l'organisation et tous les noms du modèle : refusée si un accès le
+    fait déjà travailler, pour ne pas l'arrêter ailleurs sans le dire."""
+    if not modeles:
+        return
+    if acces.type_acces != "cle_api":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "L'assistant n'utilise jamais un abonnement : ajoutez ce modèle à une clé d'API.",
+        )
+    org = acces.organisation_id
+    noms = memes.etendre(modeles)
+    agents = [
+        a
+        for a in (await agents_de(bd, org, acces.fournisseur, acces.type_acces)).values()
+        if a.modele in noms
+    ]
+    libres = {a.modele for a in agents if not a.exclu}
+    for u in await usages(bd, org, acces.fournisseur, acces.type_acces):
+        if u.acces_id != acces.id and (partages := libres & set(u.modeles)):
+            raise _conflit(
+                f"« {min(partages)} » sert déjà aux agents par l'accès « {u.acces} » du projet "
+                f"« {u.projet} ». Pour le réserver à l'assistant, excluez-le d'abord dans "
+                "Réglages, section Modèles."
+            )
+    if (imposee := await session_imposant(bd, org, [a.id for a in agents])) is not None:
+        raise _conflit(
+            f"Ce modèle est imposé à la session {imposee} : rétablissez d'abord le choix "
+            "automatique."
+        )
+    await bd.execute(
+        update(Agent)
+        .where(Agent.id.in_([a.id for a in agents]))
+        .values(exclu=True)
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 async def noter_liste(

@@ -14,6 +14,7 @@ import {
   jaugePrincipale,
   jourCivil,
   libelleFenetre,
+  messagesAcces,
   limiteProposee,
   limitesDeDepart,
   limitesEnDouble,
@@ -207,5 +208,39 @@ describe("saisie des limites", () => {
     expect(preparerLimites("ABONNEMENT", "", "", [{ ...saisie, arret: "" }], NUL)).toHaveProperty(
       "refus",
     );
+  });
+});
+
+describe("ce qui empêche un accès de servir (session 35)", () => {
+  const textes = (a: Partial<AccesModeles>) =>
+    messagesAcces({ ...acces("mistral"), ...a }).map((m) => m.texte);
+  const etat = (nom: "EN_SERVICE" | "A_VERIFIER" | "PAS_EN_SERVICE", message: string | null) => ({
+    etat: nom,
+    message,
+    reprise: null,
+  });
+
+  it("ne dit rien d'un accès en service", () => {
+    expect(textes({ etat: etat("EN_SERVICE", null) })).toEqual([]);
+  });
+
+  it("dit une fois ce que le test et l'état disent tous deux", () => {
+    const refusee = {
+      verification: "INVALIDE",
+      verification_detail: "Clé refusée (401).",
+    } as const;
+    expect(textes({ ...refusee, etat: etat("PAS_EN_SERVICE", "La clé a été refusée.") })).toEqual([
+      "Clé refusée (401).",
+    ]);
+    const jamais = { verification: null, verification_detail: null };
+    expect(textes({ ...jamais, etat: etat("A_VERIFIER", "Jamais testé.") })).toEqual([]);
+  });
+
+  it("dit que la passerelle est arrêtée, même avec une clé valide ou réglée par fichier", () => {
+    const muette = etat("PAS_EN_SERVICE", "La passerelle ne répond pas.");
+    expect(textes({ etat: muette })).toEqual(["La passerelle ne répond pas."]);
+    expect(textes({ etat: muette, verification: null, cle_enregistree: false })).toEqual([
+      "La passerelle ne répond pas.",
+    ]);
   });
 });

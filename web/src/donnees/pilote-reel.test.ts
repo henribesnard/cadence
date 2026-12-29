@@ -26,6 +26,8 @@ const agentLu = (adaptateur: string, type_acces: string): Schemas["AgentLu"] => 
   adaptateur,
   fournisseur: "anthropic",
   modele: "claude-opus-5-5",
+  autres_noms: [],
+  nom_principal: "claude-opus-5-5",
   type_acces,
   exclu: false,
   taux_validation: null,

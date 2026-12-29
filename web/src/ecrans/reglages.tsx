@@ -7,13 +7,14 @@
  * d'urgence agissent aussitôt, chacun avec sa confirmation. Après chaque action, l'écran
  * relit ce que le serveur a enregistré.
  */
-import { CircleCheck, OctagonX, Play, Save, Undo2 } from "lucide-react";
+import { CircleCheck, OctagonX, Play, Plus, Save, Undo2 } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
 import { ArchiverProjet } from "@/composants/metier/archivage";
 import { ListeAcces } from "@/composants/metier/acces";
 import { BandeauEscalades, EnTeteEcran } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
+import { DialogueModeles } from "@/composants/metier/modeles";
 import { ProtectionDepot } from "@/composants/metier/protection";
 import { DateRelative } from "@/composants/metier/valeurs";
 import {
@@ -55,6 +56,7 @@ import {
 } from "@/donnees/requetes";
 import type {
   AbonnementNotification,
+  AccesModeles,
   Agent,
   Notifications,
   Projet,
@@ -72,8 +74,9 @@ import {
 } from "@/lib/reglages";
 import { erreurCourriel } from "@/lib/courriel";
 import { formaterEuros } from "@/lib/format";
-import { nomFournisseur } from "@/lib/modeles";
+import { agentsParModele, detailsChoix, etatExclusion, nomFournisseur } from "@/lib/modeles";
 import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
+import { useProjetCourant } from "@/lib/projet-courant";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 
@@ -121,14 +124,69 @@ function budgetDe(f: Formulaire, r: Reglages): ReglagesBudget {
 }
 
 /** Ce que devient l'assistant si l'on exclut le modèle qui lui sert (RP-30). */
-function effetSurLAssistant(conversation: Conversation | undefined, modele: string): string | null {
-  if (!conversation || conversation.texte_libre.modele !== modele) return null;
-  if (conversation.modele_choisi === modele)
+function effetSurLAssistant(
+  conversation: Conversation | undefined,
+  noms: readonly Agent[],
+): string | null {
+  if (noms[0]?.type_acces !== "CLE_API") return null;
+  const parmi = (modele: string | null | undefined) => noms.some((a) => a.modele === modele);
+  if (!conversation || !parmi(conversation.texte_libre.modele)) return null;
+  if (parmi(conversation.modele_choisi))
     return "Répond aussi à vos questions libres, même exclu : vous l'avez choisi pour l'assistant.";
   const { remplacant } = conversation.texte_libre;
   return remplacant
     ? `Répond aussi à vos questions libres. Exclu, il laisse la place à ${remplacant}.`
     : "Répond aussi à vos questions libres. Exclu, elles s'arrêtent : aucun autre modèle ne peut répondre.";
+}
+
+/** Un modèle, sous tous ses noms, et s'il peut servir aux agents. */
+function LigneModele({
+  noms,
+  effet,
+  occupe,
+  onAutorise,
+}: {
+  noms: readonly [Agent, ...Agent[]];
+  effet: string | null;
+  occupe: boolean;
+  onAutorise: (autorise: boolean) => void;
+}) {
+  const [a, ...ajoutes] = noms;
+  const { exclu, avertissement } = etatExclusion(noms);
+  const aussi = [...new Set([...ajoutes.map((b) => b.modele), ...a.autres_noms])];
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium break-words">{a.libelle}</p>
+        <p className="font-mono text-xs break-words text-muted-foreground">
+          {a.modele} · {nomFournisseur(a.fournisseur)}
+        </p>
+        {aussi.length > 0 ? (
+          <p className="text-xs break-words text-muted-foreground">
+            Aussi nommé {aussi.join(", ")}
+          </p>
+        ) : null}
+        <div id={`details-${a.id}`} className="space-y-1">
+          {avertissement ? (
+            <p className="mt-1 text-xs text-etat-alerte-texte">{avertissement}</p>
+          ) : null}
+          {effet ? <p className="mt-1 text-xs text-muted-foreground">{effet}</p> : null}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`autorise-${a.id}`}
+          checked={!exclu}
+          disabled={occupe}
+          aria-describedby={effet || avertissement ? `details-${a.id}` : undefined}
+          onCheckedChange={onAutorise}
+        />
+        <Label htmlFor={`autorise-${a.id}`} className="font-normal">
+          Autorisé<span className="sr-only"> : {a.modele}</span>
+        </Label>
+      </div>
+    </li>
+  );
 }
 
 function Modeles({
@@ -179,43 +237,21 @@ function Modeles({
   return (
     <div className="space-y-5">
       <ul className="divide-y rounded-lg border" aria-label="Modèles autorisés">
-        {agents.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium break-words">{a.libelle}</p>
-              <p className="font-mono text-xs break-words text-muted-foreground">
-                {a.modele} · {nomFournisseur(a.fournisseur)}
-              </p>
-              {a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele) ? (
-                <p id={`assistant-${a.id}`} className="mt-1 text-xs text-muted-foreground">
-                  {effetSurLAssistant(conversation, a.modele)}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch
-                id={`autorise-${a.id}`}
-                checked={!a.exclu}
-                disabled={exclusion.isPending}
-                aria-describedby={
-                  a.type_acces === "CLE_API" && effetSurLAssistant(conversation, a.modele)
-                    ? `assistant-${a.id}`
-                    : undefined
-                }
-                onCheckedChange={(autorise) =>
-                  void agir(
-                    () => exclusion.mutateAsync({ id: a.id, exclu: !autorise }),
-                    autorise
-                      ? `${a.modele} peut de nouveau être choisi.`
-                      : `${a.modele} ne sera plus choisi.`,
-                  )
-                }
-              />
-              <Label htmlFor={`autorise-${a.id}`} className="font-normal">
-                Autorisé<span className="sr-only"> : {a.modele}</span>
-              </Label>
-            </div>
-          </li>
+        {agentsParModele(agents).map((noms) => (
+          <LigneModele
+            key={noms[0].id}
+            noms={noms}
+            effet={effetSurLAssistant(conversation, noms)}
+            occupe={exclusion.isPending}
+            onAutorise={(autorise) =>
+              void agir(
+                () => exclusion.mutateAsync({ id: noms[0].id, exclu: !autorise }),
+                autorise
+                  ? `${noms[0].modele} peut de nouveau être choisi.`
+                  : `${noms[0].modele} ne sera plus choisi.`,
+              )
+            }
+          />
         ))}
       </ul>
       <div className="space-y-2">
@@ -235,6 +271,10 @@ function Modeles({
             {ouvertes.map((s) => {
               const impose = s.modele_impose;
               const choix = autorises.some((a) => a.id === impose) ? impose : null;
+              // Un modèle, une ligne ; un nom déjà imposé reste celui de sa ligne.
+              const options = agentsParModele(autorises).map(
+                (noms) => noms.find((a) => a.id === choix) ?? noms[0],
+              );
               return (
                 <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
                   <Label
@@ -261,7 +301,7 @@ function Modeles({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={AUTOMATIQUE}>Automatique</SelectItem>
-                      {autorises.map((a) => (
+                      {options.map((a) => (
                         <SelectItem key={a.id} value={a.id}>
                           {a.modele}
                         </SelectItem>
@@ -361,57 +401,155 @@ function NiveauInferieurProjet({ projet }: { projet: Projet }) {
   );
 }
 
+/** Où ajouter un modèle pour l'assistant : l'accès qui sert déjà, sinon la première clé d'API. */
+function AjouterPourAssistant({
+  acces,
+  choix,
+}: {
+  acces: AccesModeles[];
+  choix: Conversation["choix"];
+}) {
+  const { projetId } = useProjetCourant();
+  const [ouvert, setOuvert] = useState(false);
+  const [retour, setRetour] = useState<string | null>(null);
+  const cles = acces.filter((a) => a.type === "CLE_API");
+  const cible = cles.find((a) => a.nom === choix[0]?.acces) ?? cles[0];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <p className="text-muted-foreground">
+        {cible
+          ? choix.length === 0
+            ? "Aucun modèle ne peut répondre."
+            : "Un seul modèle peut répondre."
+          : "L'assistant a besoin d'une clé d'API : vos abonnements ne servent qu'aux agents."}
+      </p>
+      {cible ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setRetour(null);
+            setOuvert(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          Ajouter un modèle
+        </Button>
+      ) : (
+        <Button asChild variant="outline" size="sm">
+          <a href="#acces">Ajouter une clé d'API</a>
+        </Button>
+      )}
+      <p role="status" className="w-full text-etat-succes-texte empty:hidden">
+        {retour}
+      </p>
+      {ouvert && cible ? (
+        <DialogueModeles
+          acces={cible}
+          projetId={projetId}
+          pourAssistant
+          onFermer={() => {
+            setOuvert(false);
+          }}
+          onEnregistre={setRetour}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /** Modèle des questions libres : automatique parmi les modèles permis, ou choisi ici (RP-30). */
 function ModeleAssistant({
   archive,
+  acces,
   conversation,
 }: {
   archive: boolean;
+  acces: AccesModeles[];
   conversation: Conversation;
 }) {
   const id = useId();
-  const { data: agents = [] } = useAgents();
   const [erreur, setErreur] = useState<string | null>(null);
-  const choix = useActionReglages((projetId, modele: string | null) =>
+  const reglage = useActionReglages((projetId, modele: string | null) =>
     api.choisirModeleAssistant(projetId, modele),
   );
-  const { modele_choisi: choisi, modeles_possibles: possibles, texte_libre: libre } = conversation;
-  const options = choisi && !possibles.includes(choisi) ? [choisi, ...possibles] : possibles;
-  const exclus = new Set(
-    agents.filter((a) => a.exclu && a.type_acces === "CLE_API").map((a) => a.modele),
-  );
+  const { modele_choisi: choisi, choix, automatique, texte_libre: libre } = conversation;
+  // Un modèle choisi que plus aucune clé ne sert reste visible, avec ce qui l'empêche.
+  const perdu = choisi !== null && !choix.some((c) => c.modele === choisi) ? choisi : null;
+  const enCours = choix.find((c) => c.modele === (choisi ?? automatique));
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <Label htmlFor={id}>Modèle de l'assistant</Label>
       <Select
         value={choisi ?? AUTOMATIQUE}
-        disabled={choix.isPending || archive || options.length === 0}
+        disabled={reglage.isPending || archive || (choix.length === 0 && perdu === null)}
         onValueChange={(v) => {
           setErreur(null);
-          choix.mutate(v === AUTOMATIQUE ? null : v, {
+          reglage.mutate(v === AUTOMATIQUE ? null : v, {
             onError: (err) => {
               setErreur(messageDErreur(err));
             },
           });
         }}
       >
-        <SelectTrigger id={id} className="w-full bg-card">
+        <SelectTrigger id={id} aria-describedby={`${id}-detail`} className="w-full bg-card">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={AUTOMATIQUE}>Automatique (le moins cher)</SelectItem>
-          {options.map((m) => (
-            <SelectItem key={m} value={m}>
-              {m}
-              {exclus.has(m) ? " (exclu pour les agents)" : ""}
+        <SelectContent className="max-w-[calc(100vw-2rem)]">
+          <SelectItem
+            value={AUTOMATIQUE}
+            description={
+              automatique
+                ? `Prend maintenant ${automatique}, le moins cher de ceux que vous permettez.`
+                : "Aucun modèle permis ne peut répondre pour l'instant."
+            }
+          >
+            Automatique
+          </SelectItem>
+          {perdu ? (
+            <SelectItem value={perdu} description="Plus aucune clé d'API ne le sert.">
+              {perdu}
+            </SelectItem>
+          ) : null}
+          {choix.map((c) => (
+            <SelectItem
+              key={c.modele}
+              value={c.modele}
+              disabled={!c.selectionnable && c.modele !== choisi}
+              description={
+                <>
+                  {detailsChoix(c)}{" "}
+                  {c.autres_noms.length > 0 ? (
+                    <span className="block">Aussi nommé {c.autres_noms.join(", ")}</span>
+                  ) : null}{" "}
+                  {c.raison ? (
+                    <span className="block text-etat-alerte-texte">
+                      Ne peut pas répondre : {c.raison}
+                    </span>
+                  ) : null}
+                </>
+              }
+            >
+              {c.modele}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
-      <p className="text-xs text-muted-foreground">
-        « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle répond
-        même s'il est exclu pour les agents.
-      </p>
+      <div id={`${id}-detail`} className="space-y-1 text-xs text-muted-foreground">
+        {enCours ? (
+          <p>
+            {choisi === null ? (
+              <span className="font-mono break-all">{enCours.modele} · </span>
+            ) : null}
+            {detailsChoix(enCours)}
+          </p>
+        ) : null}
+        <p>
+          « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle
+          répond même s'il est exclu pour les agents.
+        </p>
+      </div>
       <p
         role={erreur ? "alert" : "status"}
         className={cn("text-sm", erreur && "font-medium text-etat-critique-texte")}
@@ -421,12 +559,13 @@ function ModeleAssistant({
             ? `Répond en ce moment : ${libre.modele}, par l'accès « ${libre.acces ?? ""} ».`
             : libre.motif)}
       </p>
+      {choix.length <= 1 && !archive ? <AjouterPourAssistant acces={acces} choix={choix} /> : null}
     </div>
   );
 }
 
 /** Plafond mensuel des questions libres (session 33) ; commun à tous les projets. */
-function PlafondAssistant({ archive }: { archive: boolean }) {
+function PlafondAssistant({ archive, acces }: { archive: boolean; acces: AccesModeles[] }) {
   const { data } = useConversation();
   const [saisie, setSaisie] = useState<string | null>(null);
   const [retour, setRetour] = useState<{ ton: "succes" | "erreur"; texte: string } | null>(null);
@@ -484,7 +623,7 @@ function PlafondAssistant({ archive }: { archive: boolean }) {
       >
         {retour?.texte}
       </p>
-      <ModeleAssistant archive={archive} conversation={data} />
+      <ModeleAssistant archive={archive} acces={acces} conversation={data} />
       <p className="text-xs text-muted-foreground">
         Vos échanges sont gardés {data.conservation_jours} jours et s'effacent depuis la bulle. Les
         actions confirmées restent au Journal.
@@ -924,7 +1063,7 @@ function FormulaireReglages({
             titre="Assistant"
             description="La bulle « Demander à Cadence ». Les questions fréquentes ne coûtent rien ; les questions libres passent par une clé d'API du projet et comptent aussi dans la limite de cette clé."
           >
-            <PlafondAssistant archive={archive} />
+            <PlafondAssistant archive={archive} acces={reglages.acces} />
           </Bloc>
 
           <Bloc

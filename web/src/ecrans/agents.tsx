@@ -116,6 +116,11 @@ function CarteAgent({ agent }: { agent: Agent }) {
           <p className="text-xs text-muted-foreground">
             {agent.fournisseur} · <span className="font-mono break-all">{agent.modele}</span>
           </p>
+          {agent.autres_noms.length > 0 ? (
+            <p className="text-xs break-words text-muted-foreground">
+              Aussi nommé {agent.autres_noms.join(", ")}
+            </p>
+          ) : null}
           {agent.acces.length > 0 ? (
             <p className="text-xs break-words text-muted-foreground">
               Accès : {agent.acces.join(", ")}

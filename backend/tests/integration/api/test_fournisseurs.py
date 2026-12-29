@@ -559,3 +559,112 @@ async def test_aucune_cle_en_clair(
     assert {"humain.acces.cree", "humain.acces.cle_enregistree"} <= types
     entier = "\n".join(textes)
     assert CLE not in entier and AUTRE_CLE not in entier
+
+
+# --- Session 35 : un modèle, une ligne ; pour l'assistant seulement ; devise ----------------------
+
+
+def _alias(fournisseur: Fournisseur, declares: dict[str, tuple[str, ...]]) -> None:
+    """La liste de la clé publie ces modèles, avec leurs alias."""
+
+    async def modeles(f: FournisseurCle, valeur: str) -> tuple[ModeleDecouvert, ...]:
+        return tuple(
+            ModeleDecouvert(f.identifiant, n, 1000, True, alias=a) for n, a in declares.items()
+        )
+
+    fournisseur.modeles = modeles  # type: ignore[method-assign]
+
+
+async def test_preparation_une_ligne_par_modele(
+    admin: httpx.AsyncClient, projet: uuid.UUID, fournisseur: Fournisseur
+) -> None:
+    _alias(
+        fournisseur,
+        {
+            "mistral-5-0-flash": ("mistral-5-flash",),
+            "mistral-5-flash": ("mistral-5-0-flash",),
+            "mistral-large-4": (),
+            "mistral-large-4-0": (),
+        },
+    )
+    lue = (
+        await admin.post(
+            f"/projets/{projet}/acces-cle/preparation",
+            json={"fournisseur": "mistral", "valeur": CLE},
+        )
+    ).json()
+    assert {m["modele"]: m["autres_noms"] for m in lue["modeles"]} == {
+        "mistral-5-flash": ["mistral-5-0-flash"],
+        "mistral-large-4": [],
+        "mistral-large-4-0": [],
+    }
+    assert lue["fournisseur"]["devise"] == "USD"
+    double = await admin.post(
+        f"/projets/{projet}/acces-cle",
+        json=corps(
+            fournisseur="mistral",
+            origine_cle="CONSOLE",
+            modeles=["mistral-5-flash", "mistral-5-0-flash"],
+            tarifs=[],
+        ),
+    )
+    assert double.status_code == 409, double.text
+    assert "deux noms du même modèle" in double.json()["detail"]
+
+
+async def test_ajout_pour_l_assistant_seulement(
+    admin: httpx.AsyncClient, projet: uuid.UUID, organisation: uuid.UUID, fabrique: Fabrique
+) -> None:
+    hors = await admin.post(
+        f"/projets/{projet}/acces-cle", json=corps(modeles_assistant_seulement=["modele-b"])
+    )
+    assert hors.status_code == 422 and "« modele-b »" in hors.json()["detail"]
+    assert await _nombre(fabrique, Acces, organisation) == 0
+    cree = await admin.post(
+        f"/projets/{projet}/acces-cle",
+        json=corps(modeles=["modele-a", "modele-b"], modeles_assistant_seulement=["modele-b"]),
+    )
+    assert cree.status_code == 201, cree.text
+    agents = {a["modele"]: a["exclu"] for a in (await admin.get("/agents")).json()}
+    assert agents == {"modele-a": False, "modele-b": True}
+
+
+async def test_modele_exclu_ajoutable_pour_l_assistant_seulement(
+    admin: httpx.AsyncClient, projet: uuid.UUID, organisation: uuid.UUID, fabrique: Fabrique
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            Agent(
+                organisation_id=organisation,
+                adaptateur="moteur_neutre",
+                fournisseur="openai",
+                modele="modele-a",
+                type_acces="cle_api",
+                exclu=True,
+            )
+        )
+    lue = (
+        await admin.post(
+            f"/projets/{projet}/acces-cle/preparation",
+            json={"fournisseur": "openai", "valeur": CLE},
+        )
+    ).json()
+    etats = {m["modele"]: (m["refus"], m["exclu"]) for m in lue["modeles"]}
+    assert etats["modele-a"] == ("Vous avez exclu ce modèle.", True)
+    assert etats["sans-outils"][1] is False
+    cree = await admin.post(
+        f"/projets/{projet}/acces-cle", json=corps(modeles_assistant_seulement=["modele-a"])
+    )
+    assert cree.status_code == 201, cree.text
+    assert (await admin.get("/agents")).json()[0]["exclu"] is True
+
+
+async def test_devise_inconnue_d_un_service_par_adresse(
+    admin: httpx.AsyncClient, projet: uuid.UUID
+) -> None:
+    lue = (
+        await admin.post(
+            f"/projets/{projet}/acces-cle/preparation", json={**libre(), "valeur": CLE}
+        )
+    ).json()
+    assert lue["fournisseur"]["devise"] is None
