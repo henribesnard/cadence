@@ -62,18 +62,32 @@ controler_machine() {
 
 # --- Paquets --------------------------------------------------------------------------------------
 
+# Un serveur neuf se met à jour tout seul au démarrage, et une exécution coupée laisse apt finir :
+# attendre son tour (dix minutes au plus) au lieu d'échouer.
+paquets() {
+  local dit essai
+  for ((essai = 0; essai < 120; essai++)); do
+    dit=$(LC_ALL=C "$@" 2>&1 >/dev/null) && return 0
+    grep -qiE 'lock (was|is)|could not get lock|unable to lock' <<<"$dit" || break
+    [ "$essai" -gt 0 ] || echo "  une autre installation est en cours sur ce serveur : attente…"
+    sleep 5
+  done
+  tail -n 10 <<<"$dit" >&2
+  echec "les paquets n'ont pas pu être installés. Vérifier la connexion du serveur, puis relancer la même commande."
+}
+
 installer_paquets() {
   etape "Mises à jour et outils (plusieurs minutes la première fois)"
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-  local attente=(-o DPkg::Lock::Timeout=600 -yq)
+  local attente=(-yq)
   # Une installation coupée laisse des paquets à moitié configurés.
-  dpkg --configure -a >/dev/null
-  apt-get "${attente[@]}" update >/dev/null
+  paquets dpkg --configure -a
+  paquets apt-get "${attente[@]}" update
   # Garder les fichiers de réglage déjà en place : jamais de question, jamais de réglage SSH perdu.
   local garder=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-  apt-get "${attente[@]}" "${garder[@]}" upgrade >/dev/null
-  apt-get "${attente[@]}" "${garder[@]}" install ca-certificates curl git jq openssh-server sudo \
-    nftables iptables iproute2 uidmap slirp4netns dbus-user-session unattended-upgrades >/dev/null
+  paquets apt-get "${attente[@]}" "${garder[@]}" upgrade
+  paquets apt-get "${attente[@]}" "${garder[@]}" install ca-certificates curl git jq openssh-server sudo \
+    nftables iptables iproute2 uidmap slirp4netns dbus-user-session unattended-upgrades
   poser /etc/apt/apt.conf.d/52cadence-mises-a-jour <<'FIN' || true
 // Correctifs de sécurité chaque jour. Pas de redémarrage tout seul : l'alerte
 // « redémarrage attendu » prévient (docs/EXPLOITATION.md).
@@ -100,9 +114,9 @@ Components: stable
 Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/docker.asc
 FIN
-    apt-get "${attente[@]}" update >/dev/null
-    apt-get "${attente[@]}" "${garder[@]}" install docker-ce docker-ce-cli containerd.io \
-      docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras >/dev/null
+    paquets apt-get "${attente[@]}" update
+    paquets apt-get "${attente[@]}" "${garder[@]}" install docker-ce docker-ce-cli containerd.io \
+      docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
   fi
   fait "Docker $(docker --version | sed 's/^[^0-9]*\([0-9.]*\).*/\1/')"
 }

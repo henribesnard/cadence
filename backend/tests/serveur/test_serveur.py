@@ -207,6 +207,14 @@ def _empaqueter(cible: Path) -> None:
     executer("tar", "-C", str(DEPOT), "-czf", str(cible), "-T", "-", entree=presents)
 
 
+def _relever_les_arguments(serveur: Machine) -> None:
+    """Garde les arguments de toute commande qui dure : un secret n'y passe jamais."""
+    serveur.reussir(
+        "nohup bash -c 'while :; do ps -eww -o args=; sleep 0.3; done' "
+        ">> /root/arguments.log 2>&1 < /dev/null &"
+    )
+
+
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
     dossier = tmp_path_factory.mktemp("serveur")
@@ -232,10 +240,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
         " > /root/.ssh/authorized_keys"
         " && mkdir -p /opt/cadence/sites && echo local_certs > /opt/cadence/sites/essai.global"
     )
-    serveur.reussir(
-        "nohup bash -c 'while :; do ps -eww -o args=; sleep 0.3; done' "
-        "> /root/arguments.log 2>&1 < /dev/null &"
-    )
+    _relever_les_arguments(serveur)
     poste = Poste(dossier)
     try:
         yield Site(serveur, stockage, poste, cle)
@@ -507,9 +512,13 @@ def test_mise_a_jour_pendant_une_passe_puis_retour_arriere(site: Site) -> None:
     assert site.version() == suivante and site.etat_passe(passe) == "running"
     attendre(lambda: _sain(site), "retour à la version d'avant")
 
-    # Retour demandé : code et données d'avant la mise à jour réussie.
+    # Retour demandé : code et données d'avant la mise à jour réussie. La passe d'alors continue ;
+    # celle lancée depuis, inconnue de ces données, est arrêtée et rend sa place.
+    recente = site.lancer_passe(1200)
     site.sql("INSERT INTO essai VALUES (2)")
-    serveur.reussir("cadence revenir", entree="oui\n")
+    dit = serveur.reussir("cadence revenir", entree="oui\n")
+    assert "1 passe(s) lancée(s) après cette copie : arrêtée(s)" in dit
+    serveur.refuser(f"{PASSES} inspect {recente}")
     assert site.version() == avant and site.sql("SELECT count(*) FROM essai") == "1"
     assert site.etat_passe(passe) == "running"
 
@@ -521,6 +530,7 @@ def test_arret_brutal_pendant_une_passe(site: Site) -> None:
     executer("docker", "kill", serveur.nom)
     executer("docker", "start", serveur.nom)
     serveur.attendre_systeme()
+    _relever_les_arguments(serveur)
     attendre(lambda: _sain(site), "Cadence repart sans aucune commande", 240)
     assert site.sql("SELECT sum(n) FROM essai") == "4"
     assert site.etat_passe(passe) == "exited"  # le pilotage la verra finie, et la relancera
@@ -535,6 +545,7 @@ def test_aucun_secret_dans_les_journaux_ni_les_arguments(site: Site) -> None:
         "bash -s", entree=(ICI / "chercher_secrets.sh").read_text(encoding="utf-8")
     ).split()
     assert int(trouve[0]) >= 8
+    serveur.reussir("grep -q 'cadence sauvegarder' /root/arguments.log")  # le relevé a bien vu
     assert trouve[1:] == []
 
 
@@ -557,3 +568,4 @@ def test_serveur_perdu_puis_repris_sur_une_machine_vide(site: Site) -> None:
     attendre(lambda: _sain(site), "tous les services en marche")
     assert site.sql("SELECT sum(n) FROM essai") == "9"
     assert "AVEC SUCCÈS" in serveur.reussir("cadence essayer-restauration")
+    test_aucun_secret_dans_les_journaux_ni_les_arguments(site)

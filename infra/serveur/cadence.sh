@@ -407,6 +407,7 @@ finir_mise_a_jour() {
       if [ "$base_changee" = oui ]; then
         arreter_cadence
         copies restaurer "$copie_faite" >/dev/null 2>&1
+        ecarter_passes_inconnues "$copie_faite" >&2
       fi
       pile down >/dev/null 2>&1
       "$depot/infra/serveur/cadence.sh" _relancer
@@ -499,6 +500,30 @@ sauvegarder() {
   echo "  arrêt de $((SECONDS - debut)) s ; les passes en cours ont continué"
 }
 
+# Les données d'une copie ne connaissent pas les passes lancées après elle : personne ne les
+# relirait, elles garderaient leur place et pourraient encore pousser du code. Les autres continuent.
+ecarter_passes_inconnues() {
+  local limite passe creee inconnues=()
+  limite=$(stat -c %Y "$1/postgres.dump")
+  while read -r passe; do
+    [ -n "$passe" ] || continue
+    creee=$(docker_passes inspect --format '{{.Created}}' "$passe")
+    [ "$(date -d "$creee" +%s)" -le "$limite" ] ||
+      inconnues+=("$(docker_passes inspect --format '{{index .Config.Labels "cadence.passe"}}' "$passe")")
+  done < <(docker_passes ps --all --quiet --filter label=cadence.passe)
+  [ "${#inconnues[@]}" -gt 0 ] || return 0
+  pile run --rm --no-deps -T worker python - "${inconnues[@]}" <<'FIN' >/dev/null
+import asyncio, sys, uuid
+from cadence.bac_a_sable.configuration import ConfigurationBacASable
+from cadence.bac_a_sable.runner import Runner
+
+runner = Runner(ConfigurationBacASable())
+for passe in sys.argv[1:]:
+    asyncio.run(runner.supprimer(uuid.UUID(passe)))
+FIN
+  echo "  ${#inconnues[@]} passe(s) lancée(s) après cette copie : arrêtée(s)"
+}
+
 restaurer() {
   local source=${1:-}
   [ -d "$source" ] || echec "indiquer le dossier : sudo cadence restaurer $racine/sauvegardes/<date>"
@@ -523,6 +548,7 @@ finir_restauration() {
     echec "les données n'ont pas été remplacées. Relancer : sudo cadence demarrer"
   }
   mettre_base_a_jour || echec "la base restaurée n'a pas pu être mise à jour."
+  ecarter_passes_inconnues "$source" || echec "des passes lancées après cette copie n'ont pas pu être arrêtées."
   demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
   echo "RESTAURÉ."
 }
