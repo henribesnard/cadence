@@ -29,6 +29,8 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Règles de l'interface (professionnelle, intuitive, moderne) |
 | [`docs/ENVIRONNEMENTS.md`](docs/ENVIRONNEMENTS.md) | Environnements d'exécution et noms des variables |
 | [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md) | Actions réservées au porteur de projet |
+| [`docs/EXPLOITATION.md`](docs/EXPLOITATION.md) | Installer Cadence sur un serveur, y transférer un poste, sauvegarder, dépanner |
+| [`docs/MIGRATION-SERVEUR.md`](docs/MIGRATION-SERVEUR.md) | Déplacer d'autres applications depuis un ancien serveur |
 | [`docs/AUDIT-VPS.md`](docs/AUDIT-VPS.md) | Résumé public de l'audit de la machine d'hébergement |
 | [`CLAUDE.md`](CLAUDE.md) | Règles lues automatiquement par chaque agent |
 

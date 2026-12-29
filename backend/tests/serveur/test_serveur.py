@@ -20,6 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
@@ -33,6 +34,7 @@ RACINE = "/opt/cadence"
 PREPARER = f"bash {RACINE}/depot/infra/serveur/preparer.sh"
 PASSES = "docker -H unix:///var/lib/cadence/docker-passes/docker.sock"
 PREFIXE_POSTE = "cadence-essai-poste"
+MODELE_DU_POSTE = "modele-du-poste"
 PORTS_INTERNES = (2375, 3000, 4000, 5432, 7233, 8000, 8080, 8233, 9090, 9093, 9100)
 
 
@@ -74,6 +76,10 @@ class Poste:
             "CADENCE_SAUVEGARDES": str(self.dossier / "copies"),
             "CADENCE_ORGANISATION_ID": str(uuid.uuid4()),
             "CADENCE_DASHBOARD_URL": "http://localhost:5173",
+            "CADENCE_DEV_PASSERELLE_PORT": "14036",
+            "CADENCE_PASSERELLE_URL": "http://127.0.0.1:14036",
+            "CADENCE_PASSERELLE_CLE_MAITRE": f"sk-{_aleatoire()}",
+            "CADENCE_PASSERELLE_SEL_CLES": _aleatoire(),
             "CADENCE_GITHUB_OAUTH_CLIENT_ID": "essai",
             "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": _aleatoire(),
             "CADENCE_GITHUB_ORCH_APP_ID": "1",
@@ -106,8 +112,19 @@ class Poste:
         return self.reussir("docker", "compose", "-f", fichier, *arguments)
 
     def remplir(self) -> None:
-        self.compose("down", "--volumes")
+        self.compose("--profile", "passerelle", "down", "--volumes")
         self.compose("up", "--detach", "--wait", "postgres", "temporal")
+        self.compose("--profile", "passerelle", "up", "--detach", "--wait", "passerelle-llm")
+        # Modèle ajouté depuis l'interface : LiteLLM en chiffre la clé dans sa propre base.
+        httpx.post(
+            f"{self.reglages['CADENCE_PASSERELLE_URL']}/model/new",
+            headers={"Authorization": f"Bearer {self.reglages['CADENCE_PASSERELLE_CLE_MAITRE']}"},
+            json={
+                "model_name": MODELE_DU_POSTE,
+                "litellm_params": {"model": "mistral/essai", "api_key": _aleatoire()},
+            },
+            timeout=30,
+        ).raise_for_status()
         self.compose(
             *("exec", "-T", "postgres", "psql", "-U", "cadence", "-d", "postgres"),
             *("-qc", "CREATE DATABASE cadence_pilote"),
@@ -225,7 +242,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
         if not os.environ.get("CADENCE_ESSAI_GARDER"):
             serveur.detruire()
             stockage.detruire()
-            poste.compose("down", "--volumes")
+            poste.compose("--profile", "passerelle", "down", "--volumes")
 
 
 def _sain(site: Site) -> bool:
@@ -320,6 +337,15 @@ def test_migration_sans_perte_ni_doublon(site: Site) -> None:
     assert etat["executions"] == [poste.jeu["execution"]]
     assert (etat["escalade"], etat["decisions"], etat["passes"]) == ("OUVERTE", 0, 1)
 
+    # La passerelle sert le modèle ajouté sur le poste : sa clé maîtresse et sa base ont suivi.
+    modeles = serveur.reussir(
+        "docker exec -i cadence-worker-1 python -",
+        entree="import os, urllib.request as r; e = os.environ; print(r.urlopen(r.Request("
+        "e['CADENCE_PASSERELLE_URL'] + '/v1/model/info', headers={'Authorization': 'Bearer '"
+        " + e['CADENCE_PASSERELLE_CLE_MAITRE']})).read().decode())",
+    )
+    assert MODELE_DU_POSTE in modeles
+
     # La réponse n'est traitée qu'une fois, et la passe suivante est la deuxième.
     serveur.reussir("rm -rf /root/tests")
     serveur.deposer(DEPOT / "backend" / "tests", "/root/tests")
@@ -336,7 +362,7 @@ def test_migration_sans_perte_ni_doublon(site: Site) -> None:
     assert bilan["passes"][:3] == [
         "01 DEVELOPPEMENT 1 BLOQUEE",
         "01 DEVELOPPEMENT 2 TERMINEE",
-        "01 RECETTE 1 TERMINEE",
+        "01 RECETTE 3 TERMINEE",
     ]
     assert bilan["lancees"] == len(bilan["passes"])
     # Le reste des essais ne porte plus sur ce projet, dont le dépôt GitHub n'existe pas.
