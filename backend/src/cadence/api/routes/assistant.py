@@ -19,6 +19,8 @@ from cadence.api.assistant.acces import (
     choisir,
     depense_du_mois,
     lire_reglage,
+    lire_situation,
+    lister_choix,
     modeles_possibles,
     reserver,
     texte_libre,
@@ -68,11 +70,15 @@ async def lire_conversation(
 ) -> ConversationLue:
     projet = await projet_ou_404(bd, ctx, projet_id)
     reglage, depense = await lire_reglage(ctx), await depense_du_mois(bd, ctx.organisation_id)
+    situation = await lire_situation(bd, ctx, projet)
+    choix = lister_choix(ctx, situation, reglage.modele)
     return ConversationLue(
         echanges=await conversation.lire(bd, ctx, connecte, projet),
-        texte_libre=await texte_libre(bd, ctx, projet, reglage, depense),
+        texte_libre=await texte_libre(bd, ctx, projet, reglage, depense, situation),
         modele_choisi=reglage.modele,
         modeles_possibles=await modeles_possibles(bd, ctx, projet),
+        choix=choix.modeles,
+        automatique=choix.automatique,
         plafond_eur=reglage.plafond,
         depense_eur=depense,
         conservation_jours=CONSERVATION.days,

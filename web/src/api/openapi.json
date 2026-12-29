@@ -61,6 +61,18 @@
             "title": "Modeles",
             "type": "array"
           },
+          "modeles_assistant_seulement": {
+            "default": [],
+            "description": "Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.",
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modeles Assistant Seulement",
+            "type": "array"
+          },
           "nom": {
             "pattern": "^[a-z0-9][a-z0-9_.-]{0,99}$",
             "title": "Nom",
@@ -288,6 +300,17 @@
             "title": "Cle Enregistree",
             "type": "boolean"
           },
+          "etat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EtatAccesLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calculé pour la liste des accès ; `null` en réponse à une modification."
+          },
           "fournisseur": {
             "title": "Fournisseur",
             "type": "string"
@@ -417,6 +440,17 @@
             "default": false,
             "title": "Cle Enregistree",
             "type": "boolean"
+          },
+          "etat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EtatAccesLu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calculé pour la liste des accès ; `null` en réponse à une modification."
           },
           "fournisseur": {
             "title": "Fournisseur",
@@ -554,6 +588,18 @@
             },
             "maxItems": 50,
             "title": "Modeles Ajoutes",
+            "type": "array"
+          },
+          "modeles_assistant_seulement": {
+            "default": [],
+            "description": "Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.",
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modeles Assistant Seulement",
             "type": "array"
           },
           "modeles_retires": {
@@ -702,6 +748,15 @@
             "title": "Adaptateur",
             "type": "string"
           },
+          "autres_noms": {
+            "default": [],
+            "description": "Autres noms que le fournisseur déclare équivalents, triés.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Autres Noms",
+            "type": "array"
+          },
           "depense_par_session": {
             "anyOf": [
               {
@@ -755,6 +810,12 @@
             "default": 1,
             "title": "Niveau Recette",
             "type": "integer"
+          },
+          "nom_principal": {
+            "default": "",
+            "description": "Nom affiché pour ce modèle : le même pour tous ses noms équivalents.",
+            "title": "Nom Principal",
+            "type": "string"
           },
           "passes": {
             "default": 0,
@@ -1356,6 +1417,97 @@
         "title": "ChangerHeureRecapitulatif",
         "type": "object"
       },
+      "ChoixAssistant": {
+        "description": "Un modèle que l'assistant pourrait employer. Une valeur inconnue vaut `null`, jamais 0.",
+        "properties": {
+          "acces": {
+            "description": "Accès par clé d'API qui répond, ou qui devrait répondre.",
+            "title": "Acces",
+            "type": "string"
+          },
+          "autres_noms": {
+            "description": "Autres noms que le fournisseur déclare équivalents, triés.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Autres Noms",
+            "type": "array"
+          },
+          "cout_max_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce qu'une question peut coûter au plus, selon la grille ; `null` : inconnu.",
+            "title": "Cout Max Eur"
+          },
+          "exclu": {
+            "description": "Exclu des agents : il ne répond que si le porteur le choisit pour l'assistant.",
+            "title": "Exclu",
+            "type": "boolean"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "niveau_developpement": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Niveau de l'agent (1 à 3) ; `null` : jamais mesuré.",
+            "title": "Niveau Developpement"
+          },
+          "niveau_recette": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niveau Recette"
+          },
+          "raison": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi il ne peut pas répondre ; `null` : il répond.",
+            "title": "Raison"
+          },
+          "selectionnable": {
+            "title": "Selectionnable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "modele",
+          "autres_noms",
+          "acces",
+          "niveau_developpement",
+          "niveau_recette",
+          "cout_max_eur",
+          "exclu",
+          "raison",
+          "selectionnable"
+        ],
+        "title": "ChoixAssistant",
+        "type": "object"
+      },
       "ChoixModeleLu": {
         "description": "Dernier choix de modèle de la session et sa justification (session 21).",
         "properties": {
@@ -1737,6 +1889,26 @@
       },
       "ConversationLue": {
         "properties": {
+          "automatique": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modèle que « Automatique » prendrait maintenant ; `null` : aucun.",
+            "title": "Automatique"
+          },
+          "choix": {
+            "description": "Une ligne par modèle, avec ce qui l'attend.",
+            "items": {
+              "$ref": "#/components/schemas/ChoixAssistant"
+            },
+            "title": "Choix",
+            "type": "array"
+          },
           "conservation_jours": {
             "title": "Conservation Jours",
             "type": "integer"
@@ -1786,6 +1958,8 @@
           "texte_libre",
           "modele_choisi",
           "modeles_possibles",
+          "choix",
+          "automatique",
           "plafond_eur",
           "depense_eur",
           "conservation_jours"
@@ -2468,6 +2642,51 @@
         "title": "EtalonSaisi",
         "type": "object"
       },
+      "EtatAccesLu": {
+        "description": "L'accès peut-il servir maintenant ? Constaté, jamais supposé (session 35).",
+        "properties": {
+          "etat": {
+            "enum": [
+              "EN_SERVICE",
+              "MISE_EN_SERVICE",
+              "LIMITE_ATTEINTE",
+              "A_VERIFIER",
+              "PAS_EN_SERVICE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "reprise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limite atteinte : quand il reprendra ; `null` : inconnu.",
+            "title": "Reprise"
+          }
+        },
+        "required": [
+          "etat"
+        ],
+        "title": "EtatAccesLu",
+        "type": "object"
+      },
       "EtatAnnonce": {
         "description": "Où en est l'annonce d'une escalade au porteur.",
         "enum": [
@@ -2807,6 +3026,18 @@
             ],
             "title": "Confidentialite"
           },
+          "devise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Devise de ses prix publiés ; `null` : inconnue, à choisir.",
+            "title": "Devise"
+          },
           "entrainement": {
             "anyOf": [
               {
@@ -2896,6 +3127,7 @@
           "lieu",
           "entrainement",
           "note_tarifs",
+          "devise",
           "releve_le",
           "abonnement_aussi"
         ],
@@ -3823,6 +4055,14 @@
       },
       "ModeleDeLaCle": {
         "properties": {
+          "autres_noms": {
+            "description": "Autres noms que le fournisseur déclare équivalents, triés.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Autres Noms",
+            "type": "array"
+          },
           "contexte_max": {
             "anyOf": [
               {
@@ -3833,6 +4073,11 @@
               }
             ],
             "title": "Contexte Max"
+          },
+          "exclu": {
+            "description": "Refusé seulement parce que le porteur l'a exclu : il peut encore être ajouté pour l'assistant seulement.",
+            "title": "Exclu",
+            "type": "boolean"
           },
           "modele": {
             "title": "Modele",
@@ -3885,11 +4130,13 @@
         },
         "required": [
           "modele",
+          "autres_noms",
           "nom",
           "contexte_max",
           "proposable",
           "outils_inconnus",
           "refus",
+          "exclu",
           "tarif"
         ],
         "title": "ModeleDeLaCle",
@@ -3923,6 +4170,14 @@
             "description": "Présent dans la dernière liste lue.",
             "title": "Annonce",
             "type": "boolean"
+          },
+          "autres_noms": {
+            "description": "Autres noms que le fournisseur déclare équivalents, triés.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Autres Noms",
+            "type": "array"
           },
           "contexte_max": {
             "anyOf": [
@@ -3996,6 +4251,11 @@
             "description": "Nom affiché par le fournisseur, s'il en donne un.",
             "title": "Nom"
           },
+          "nom_principal": {
+            "description": "Nom affiché pour ce modèle : le même pour tous ses noms équivalents.",
+            "title": "Nom Principal",
+            "type": "string"
+          },
           "obsolete": {
             "title": "Obsolete",
             "type": "boolean"
@@ -4066,6 +4326,8 @@
         },
         "required": [
           "modele",
+          "autres_noms",
+          "nom_principal",
           "nom",
           "contexte_max",
           "prix",
@@ -7698,6 +7960,11 @@
             "title": "Modele",
             "type": "string"
           },
+          "nom_principal": {
+            "description": "Nom affiché pour ce modèle : le même pour tous ses noms équivalents.",
+            "title": "Nom Principal",
+            "type": "string"
+          },
           "propose": {
             "anyOf": [
               {
@@ -7712,6 +7979,7 @@
         },
         "required": [
           "modele",
+          "nom_principal",
           "actuel",
           "propose"
         ],
@@ -8578,7 +8846,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Exclure ou réintégrer un agent",
+        "summary": "Exclure ou réintégrer un modèle, sous tous ses noms équivalents",
         "tags": [
           "administration"
         ]

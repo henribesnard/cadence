@@ -10,6 +10,7 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
@@ -22,7 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.adaptateurs.verification_acces import ResultatVerification, Verification
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep
-from cadence.api.modeles import agents_de, inscrire_au_catalogue, liste_de, noter_liste
+from cadence.api.modeles import (
+    agents_de,
+    inscrire_au_catalogue,
+    liste_de,
+    noter_liste,
+    reserver_a_l_assistant,
+)
 from cadence.api.pilote import prevenir
 from cadence.api.routes.projets import (
     acces_lu,
@@ -55,10 +62,11 @@ from cadence.api.tarifs import (
     fournisseur_lu,
     grille_de_l_organisation,
     tarif_du_fichier,
-    tarif_publie,
+    tarif_propose,
     tarifs_confirmes,
     taux_lus,
 )
+from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.fournisseurs import (
     PREFIXE_SERVICE,
     REGISTRE,
@@ -152,24 +160,50 @@ async def _sonder(
     return verification, modeles
 
 
-async def _occupes(bd: AsyncSession, projet_id: uuid.UUID, sauf: str | None = None) -> set[str]:
+@dataclass(frozen=True)
+class _Pris:
+    """Ce qui empêche d'ajouter un modèle, sous chacun des noms que son fournisseur lui donne."""
+
+    memes: Equivalences
+    exclus: frozenset[str]
+    occupes: frozenset[str]
     """Modèles déjà servis par un autre accès du projet : un modèle n'en a qu'un."""
-    listes = await bd.scalars(
-        select(Acces.modeles).where(
-            Acces.projet_id == projet_id, Acces.type_acces == "cle_api", Acces.nom != (sauf or "")
+
+    def exclu(self, m: ModeleDecouvert) -> bool:
+        return not self.exclus.isdisjoint({*self.memes.noms(m.modele), *m.alias})
+
+    def refus(self, m: ModeleDecouvert) -> str | None:
+        """Hors exclusion : celle-ci n'empêche pas un ajout pour l'assistant seulement."""
+        if m.modele in self.occupes:
+            return "Un autre accès du projet le sert déjà."
+        if not m.appel_outils:
+            return "Il n'utilise pas d'outils : un agent ne peut pas travailler avec lui."
+        return None
+
+
+async def _pris(
+    bd: AsyncSession,
+    ctx: Contexte,
+    projet_id: uuid.UUID,
+    fournisseur: str,
+    lus: Sequence[ModeleDecouvert],
+) -> _Pris:
+    memes = Equivalences.des_modeles(lus)
+    agents = await agents_de(bd, ctx.organisation_id, fournisseur, "cle_api")
+    lignes = await bd.execute(
+        select(Acces.fournisseur, Acces.modeles).where(
+            Acces.organisation_id == ctx.organisation_id,
+            Acces.projet_id == projet_id,
+            Acces.type_acces == "cle_api",
         )
     )
-    return {m for modeles in listes for m in modeles}
+    occupes: set[str] = set()
+    for f, modeles in lignes:
+        occupes |= memes.etendre(modeles) if f == fournisseur else set(modeles)
+    return _Pris(memes, frozenset(a.modele for a in agents.values() if a.exclu), frozenset(occupes))
 
 
-def _refus(m: ModeleDecouvert, exclus: set[str], occupes: set[str]) -> str | None:
-    if exclus & {m.modele, *m.alias}:
-        return "Vous avez exclu ce modèle."
-    if m.modele in occupes:
-        return "Un autre accès du projet le sert déjà."
-    if not m.appel_outils:
-        return "Il n'utilise pas d'outils : un agent ne peut pas travailler avec lui."
-    return None
+EXCLU = "Vous avez exclu ce modèle."
 
 
 @routeur.get("/fournisseurs", summary="Fournisseurs de modèles joignables par clé d'API")
@@ -195,10 +229,16 @@ async def preparer(
     await projet_ou_404(bd, ctx, projet_id)
     f = await _choisi(bd, ctx, corps)
     verification, lus = await _sonder(ctx, f, corps.valeur.get_secret_value())
-    agents = await agents_de(bd, ctx.organisation_id, f.identifiant, "cle_api")
-    exclus = {a.modele for a in agents.values() if a.exclu}
-    occupes = await _occupes(bd, projet_id)
+    pris = await _pris(bd, ctx, projet_id, f.identifiant, lus)
     confirmes = await tarifs_confirmes(bd, ctx.organisation_id, f.identifiant)
+    publies = {m.modele: m.prix for m in lus}
+    # Une ligne par modèle : ses autres noms déclarés s'y lisent, sans s'ajouter en double.
+    proposables = {m.modele for m in lus if m.proposable}
+
+    def principal(m: ModeleDecouvert) -> bool:
+        noms = pris.memes.noms(m.modele) & publies.keys()
+        return m.modele == nom_principal(noms & proposables or noms)
+
     return PreparationLue(
         resultat=verification.resultat.value,
         message=verification.message,
@@ -206,30 +246,42 @@ async def preparer(
         modeles=[
             ModeleDeLaCle(
                 modele=m.modele,
+                autres_noms=pris.memes.autres(m.modele),
                 nom=m.nom,
                 contexte_max=m.contexte_max,
                 proposable=m.proposable,
                 outils_inconnus=m.outils_inconnus,
-                refus=_refus(m, exclus, occupes),
-                tarif=confirmes.get(m.modele) or tarif_publie(f, m.modele, m.prix),
+                refus=pris.refus(m) or (EXCLU if pris.exclu(m) else None),
+                exclu=pris.refus(m) is None and pris.exclu(m),
+                tarif=confirmes.get(m.modele)
+                or tarif_propose(f, (m.modele, *pris.memes.autres(m.modele)), publies),
             )
             for m in lus
+            if principal(m)
         ],
         taux=await taux_lus(ctx) if lus else [],
     )
 
 
 def _choix_des_modeles(
-    noms: Sequence[str], lus: Sequence[ModeleDecouvert], exclus: set[str], occupes: set[str]
+    noms: Sequence[str],
+    lus: Sequence[ModeleDecouvert],
+    pris: _Pris,
+    assistant_seulement: Sequence[str],
 ) -> list[ModeleDecouvert]:
     par_nom = {m.modele: m for m in lus}
-    choisis = []
+    choisis: list[ModeleDecouvert] = []
     for nom in sorted(set(noms)):
         m = par_nom.get(nom)
         if m is None:
             raise _conflit(f"« {nom} » n'est pas dans la liste de modèles de cette clé.")
-        if (refus := _refus(m, exclus, occupes)) is not None:
+        exclu = pris.exclu(m) and nom not in assistant_seulement
+        if (refus := pris.refus(m) or (EXCLU if exclu else None)) is not None:
             raise _conflit(f"« {nom} » ne peut pas être ajouté. {refus}")
+        if (jumeau := pris.memes.parmi(nom, [c.modele for c in choisis])) is not None:
+            raise _conflit(
+                f"« {nom} » et « {jumeau} » sont deux noms du même modèle : gardez-en un seul."
+            )
         choisis.append(m)
     return choisis
 
@@ -251,17 +303,14 @@ async def ajouter(
         verifier_origine("cle_api", corps.origine_cle)
     if en_trop := {t.modele for t in corps.tarifs} - set(corps.modeles):
         raise _invalide(f"Un tarif porte sur un modèle non choisi : « {min(en_trop)} ».")
+    if en_trop := set(corps.modeles_assistant_seulement) - set(corps.modeles):
+        raise _invalide(f"Un modèle réservé à l'assistant n'est pas choisi : « {min(en_trop)} ».")
     valeur = corps.valeur.get_secret_value()
     verification, lus = await _sonder(ctx, f, valeur)
     if verification.resultat is not ResultatVerification.VALIDE:
         raise _conflit(f"Rien n'a été ajouté. {verification.message}")
-    agents = await agents_de(bd, ctx.organisation_id, f.identifiant, "cle_api")
-    choisis = _choix_des_modeles(
-        corps.modeles,
-        lus,
-        {a.modele for a in agents.values() if a.exclu},
-        await _occupes(bd, projet_id),
-    )
+    pris = await _pris(bd, ctx, projet_id, f.identifiant, lus)
+    choisis = _choix_des_modeles(corps.modeles, lus, pris, corps.modeles_assistant_seulement)
     if f.libre:
         await _enregistrer_service(bd, ctx, f)
     maintenant = datetime.now(UTC)
@@ -293,6 +342,7 @@ async def ajouter(
     del valeur
     await noter_liste(bd, ctx.organisation_id, f.identifiant, lus, maintenant)
     await inscrire_au_catalogue(bd, acces, choisis)
+    await reserver_a_l_assistant(bd, acces, corps.modeles_assistant_seulement, pris.memes)
     if corps.tarifs:
         await confirmer_tarifs(bd, ctx, f, corps.tarifs, admin.login)
     await bd.refresh(acces)
@@ -307,6 +357,7 @@ async def ajouter(
             "fournisseur": f.nom,
             "type_acces": "cle_api",
             "modeles": acces.modeles,
+            "modeles_assistant_seulement": sorted(set(corps.modeles_assistant_seulement)),
             "origine_cle": corps.origine_cle,
         },
         cible=str(acces.id),
@@ -353,11 +404,14 @@ async def _acces_par_cle(
     return acces, f
 
 
-async def _prix_de_la_liste(bd: AsyncSession, ctx: Contexte, f: FournisseurCle) -> dict[str, Prix]:
-    """Prix de la dernière liste lue par la veille (OpenRouter les y publie)."""
+async def _derniere_liste(
+    bd: AsyncSession, ctx: Contexte, f: FournisseurCle
+) -> tuple[dict[str, Prix], Equivalences]:
+    """Prix de la dernière liste lue par la veille (OpenRouter les y publie), noms équivalents."""
     liste = await liste_de(bd, ctx.organisation_id, f.identifiant, "cle_api")
     etat = etat_du_json(liste.modeles) if liste is not None else {}
-    return {nom: m.prix for nom, m in etat.items() if m.prix is not None}
+    prix = {nom: m.prix for nom, m in etat.items() if m.prix is not None}
+    return prix, Equivalences.de_l_etat(etat)
 
 
 @routeur.get(
@@ -369,14 +423,15 @@ async def lire_tarifs(
     acces, f = await _acces_par_cle(bd, ctx, projet_id, acces_id)
     confirmes = await tarifs_confirmes(bd, ctx.organisation_id, f.identifiant)
     grille = await grille_de_l_organisation(bd, ctx)
-    prix = await _prix_de_la_liste(bd, ctx, f)
+    prix, memes = await _derniere_liste(bd, ctx, f)
     return TarifsDeLAcces(
         fournisseur=fournisseur_lu(f),
         modeles=[
             TarifDuModele(
                 modele=m,
+                nom_principal=nom_principal(memes.noms(m) & set(acces.modeles)),
                 actuel=confirmes.get(m) or tarif_du_fichier(grille, f.identifiant, m),
-                propose=tarif_publie(f, m, prix.get(m)),
+                propose=tarif_propose(f, (m, *memes.autres(m)), prix),
             )
             for m in sorted(acces.modeles)
         ],

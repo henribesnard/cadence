@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.attente import attente_du_projet, attentes_des_sessions
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.depenses import depense_lue
+from cadence.api.etat_acces import avec_etats
 from cadence.api.journal import masquer_modele
 from cadence.api.modeles import changer_modeles
 from cadence.api.notifications import notifications_du_projet
@@ -1080,7 +1081,9 @@ async def lister_acces(
         .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id)
         .order_by(Acces.nom)
     )
-    return [await acces_lu(bd, ctx, a) for a in lignes]
+    trouves = list(lignes)
+    lus = [await acces_lu(bd, ctx, a) for a in trouves]
+    return await avec_etats(bd, ctx, projet_id, trouves, lus)
 
 
 @routeur.patch(
@@ -1121,8 +1124,15 @@ async def modifier_acces(
         acces.arret_pct = corps.arret_pct
     if "quotas" in corps.model_fields_set:
         acces.quotas = quotas_en_base(corps.quotas)
-    if corps.modeles_ajoutes or corps.modeles_retires:
-        await changer_modeles(bd, ctx, acces, corps.modeles_ajoutes, corps.modeles_retires)
+    if corps.modeles_ajoutes or corps.modeles_retires or corps.modeles_assistant_seulement:
+        await changer_modeles(
+            bd,
+            ctx,
+            acces,
+            corps.modeles_ajoutes,
+            corps.modeles_retires,
+            corps.modeles_assistant_seulement,
+        )
         demander_reglage(acces)
     controler_acces(plafonds, acces)
     await bd.flush()

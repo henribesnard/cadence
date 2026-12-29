@@ -34,7 +34,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Exclure ou réintégrer un agent */
+    /** Exclure ou réintégrer un modèle, sous tous ses noms équivalents */
     patch: operations["modifier_agent_agents__agent_id__patch"];
     trace?: never;
   };
@@ -1450,6 +1450,12 @@ export interface components {
       fournisseur?: string | null;
       /** Modeles */
       modeles: string[];
+      /**
+       * Modeles Assistant Seulement
+       * @description Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.
+       * @default []
+       */
+      modeles_assistant_seulement: string[];
       /** Nom */
       nom: string;
       /**
@@ -1543,6 +1549,8 @@ export interface components {
        * @default false
        */
       cle_enregistree: boolean;
+      /** @description Calculé pour la liste des accès ; `null` en réponse à une modification. */
+      etat?: components["schemas"]["EtatAccesLu"] | null;
       /** Fournisseur */
       fournisseur: string;
       /**
@@ -1597,6 +1605,8 @@ export interface components {
        * @default false
        */
       cle_enregistree: boolean;
+      /** @description Calculé pour la liste des accès ; `null` en réponse à une modification. */
+      etat?: components["schemas"]["EtatAccesLu"] | null;
       /** Fournisseur */
       fournisseur: string;
       /**
@@ -1645,6 +1655,12 @@ export interface components {
        * @default []
        */
       modeles_ajoutes: string[];
+      /**
+       * Modeles Assistant Seulement
+       * @description Parmi les modèles ajoutés, ceux que les agents ne prendront jamais : exclus dès leur ajout, ils ne répondent que si le porteur les choisit pour l'assistant.
+       * @default []
+       */
+      modeles_assistant_seulement: string[];
       /**
        * Modeles Retires
        * @default []
@@ -1710,6 +1726,12 @@ export interface components {
       acces: string[];
       /** Adaptateur */
       adaptateur: string;
+      /**
+       * Autres Noms
+       * @description Autres noms que le fournisseur déclare équivalents, triés.
+       * @default []
+       */
+      autres_noms: string[];
       /** @description Dépense moyenne par session où il a travaillé ; `null` : aucune encore. */
       depense_par_session?: components["schemas"]["DepenseLue"] | null;
       /**
@@ -1746,6 +1768,12 @@ export interface components {
        * @default 1
        */
       niveau_recette: number;
+      /**
+       * Nom Principal
+       * @description Nom affiché pour ce modèle : le même pour tous ses noms équivalents.
+       * @default
+       */
+      nom_principal: string;
       /**
        * Passes
        * @description Passes terminées, tous projets confondus.
@@ -2011,6 +2039,48 @@ export interface components {
       type: "HEURE_RECAPITULATIF";
     };
     /**
+     * ChoixAssistant
+     * @description Un modèle que l'assistant pourrait employer. Une valeur inconnue vaut `null`, jamais 0.
+     */
+    ChoixAssistant: {
+      /**
+       * Acces
+       * @description Accès par clé d'API qui répond, ou qui devrait répondre.
+       */
+      acces: string;
+      /**
+       * Autres Noms
+       * @description Autres noms que le fournisseur déclare équivalents, triés.
+       */
+      autres_noms: string[];
+      /**
+       * Cout Max Eur
+       * @description Ce qu'une question peut coûter au plus, selon la grille ; `null` : inconnu.
+       */
+      cout_max_eur: string | null;
+      /**
+       * Exclu
+       * @description Exclu des agents : il ne répond que si le porteur le choisit pour l'assistant.
+       */
+      exclu: boolean;
+      /** Modele */
+      modele: string;
+      /**
+       * Niveau Developpement
+       * @description Niveau de l'agent (1 à 3) ; `null` : jamais mesuré.
+       */
+      niveau_developpement: number | null;
+      /** Niveau Recette */
+      niveau_recette: number | null;
+      /**
+       * Raison
+       * @description Pourquoi il ne peut pas répondre ; `null` : il répond.
+       */
+      raison: string | null;
+      /** Selectionnable */
+      selectionnable: boolean;
+    };
+    /**
      * ChoixModeleLu
      * @description Dernier choix de modèle de la session et sa justification (session 21).
      */
@@ -2152,6 +2222,16 @@ export interface components {
     };
     /** ConversationLue */
     ConversationLue: {
+      /**
+       * Automatique
+       * @description Modèle que « Automatique » prendrait maintenant ; `null` : aucun.
+       */
+      automatique: string | null;
+      /**
+       * Choix
+       * @description Une ligne par modèle, avec ce qui l'attend.
+       */
+      choix: components["schemas"]["ChoixAssistant"][];
       /** Conservation Jours */
       conservation_jours: number;
       /**
@@ -2456,6 +2536,24 @@ export interface components {
       taux: number | string;
     };
     /**
+     * EtatAccesLu
+     * @description L'accès peut-il servir maintenant ? Constaté, jamais supposé (session 35).
+     */
+    EtatAccesLu: {
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "EN_SERVICE" | "MISE_EN_SERVICE" | "LIMITE_ATTEINTE" | "A_VERIFIER" | "PAS_EN_SERVICE";
+      /** Message */
+      message?: string | null;
+      /**
+       * Reprise
+       * @description Limite atteinte : quand il reprendra ; `null` : inconnu.
+       */
+      reprise?: string | null;
+    };
+    /**
      * EtatAnnonce
      * @description Où en est l'annonce d'une escalade au porteur.
      * @enum {string}
@@ -2606,6 +2704,11 @@ export interface components {
       conditions: string | null;
       /** Confidentialite */
       confidentialite: string | null;
+      /**
+       * Devise
+       * @description Devise de ses prix publiés ; `null` : inconnue, à choisir.
+       */
+      devise: string | null;
       /** Entrainement */
       entrainement: string | null;
       /** Identifiant */
@@ -3012,8 +3115,18 @@ export interface components {
     };
     /** ModeleDeLaCle */
     ModeleDeLaCle: {
+      /**
+       * Autres Noms
+       * @description Autres noms que le fournisseur déclare équivalents, triés.
+       */
+      autres_noms: string[];
       /** Contexte Max */
       contexte_max: number | null;
+      /**
+       * Exclu
+       * @description Refusé seulement parce que le porteur l'a exclu : il peut encore être ajouté pour l'assistant seulement.
+       */
+      exclu: boolean;
       /** Modele */
       modele: string;
       /** Nom */
@@ -3051,6 +3164,11 @@ export interface components {
        * @description Présent dans la dernière liste lue.
        */
       annonce: boolean;
+      /**
+       * Autres Noms
+       * @description Autres noms que le fournisseur déclare équivalents, triés.
+       */
+      autres_noms: string[];
       /** Contexte Max */
       contexte_max: number | null;
       /**
@@ -3082,6 +3200,11 @@ export interface components {
        * @description Nom affiché par le fournisseur, s'il en donne un.
        */
       nom: string | null;
+      /**
+       * Nom Principal
+       * @description Nom affiché pour ce modèle : le même pour tous ses noms équivalents.
+       */
+      nom_principal: string;
       /** Obsolete */
       obsolete: boolean;
       /** @description `null` : inconnu, jamais 0. */
@@ -4490,6 +4613,11 @@ export interface components {
       actuel: components["schemas"]["TarifLu"] | null;
       /** Modele */
       modele: string;
+      /**
+       * Nom Principal
+       * @description Nom affiché pour ce modèle : le même pour tous ses noms équivalents.
+       */
+      nom_principal: string;
       /** @description Prix publié ; `null` : inconnu de Cadence. */
       propose: components["schemas"]["TarifLu"] | null;
     };
