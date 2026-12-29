@@ -104,7 +104,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
-| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | 🟡 En recette | #56 |
+| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #56 |
 
 ## Jalons humains
 
@@ -650,4 +650,5 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-29 08:46 (UTC) | Développement | Claude Code / CLOUD | #56 (`6ab9ed7`) | terminée | Une ligne par modèle (alias publiés par le fournisseur seulement), choix de l'assistant avec niveau, prix et accès, « Pour l'assistant seulement » dès l'ajout, état des accès, tarifs. Corrigé aussi : deux fournisseurs servant un modèle du même nom bloquaient l'assistant. Aucune migration, aucune variable. CI verte. Non vérifié : que Mistral déclare équivalents les noms du poste ; sinon ils restent sur deux lignes | [rapport](rapports/35-choix-des-modeles.md) |
-| 1 | 2026-12-29 10:57 (UTC) | Recette n° 1 | Claude Code / CLOUD | #56 (`6ab9ed7`) | en cours | | |
+| 1 | 2026-12-29 10:57 → 12:13 (UTC) | Recette n° 1 | Claude Code / CLOUD | #56 (`6ab9ed7`) | VALIDÉE AVEC RÉSERVES | Les huit points bloquants tiennent : modèle réservé à l'assistant jamais pris par un agent, exclusions, tarifs et dépenses conservés à la mise à jour et au retour arrière. Réserves mineures d'affichage R1 à R4. Non vérifié : noms équivalents réellement déclarés par Mistral, poste réel, lecteur d'écran | [rapport](rapports/35-choix-des-modeles.recette.md) |
+| — | 2026-12-29 12:13 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #56 → 3f5609a (squash) | fusionnée | **Au porteur** : mettre le poste à jour selon `docs/DEVELOPPEMENT.md`, sauvegarde comprise ; aucune variable, image ni migration nouvelle. Puis corriger les tarifs saisis en euros par erreur (Réglages, accès, « Gérer », « Voir et confirmer les tarifs »). Suites : R1 à R4 au prochain lot de corrections, RG-02 à comparer par modèle et non par nom | [rapport](rapports/35-choix-des-modeles.recette.md) |
