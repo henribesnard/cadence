@@ -663,3 +663,4 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-29 13:15 (UTC) | Développement | Claude Code / CLOUD | `8df2e60` / #57 | terminé, CI verte | Installation sur serveur vierge ou déjà occupé, transfert du poste, sauvegarde chiffrée, alertes et mesures, essayés sur un serveur recréé. Cible ramenée à 12 Go partagés (décision du porteur du 2026-12-29) : une passe à la fois. | [rapport](https://github.com/henribesnard/cadence/blob/session/36-preparation-deploiement/rapports/36-preparation-deploiement.md) |
+| 1 | 2026-12-29 17:41 (UTC) | Recette n° 1 | Claude Code / CLOUD | #57 (`8df2e60`) | en cours | Installation, transfert, serveur partagé, reprises et mesures rejoués depuis zéro. | — |
