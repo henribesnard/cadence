@@ -104,7 +104,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
-| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 
 ## Jalons humains
 
@@ -644,3 +644,9 @@ S-31 est terminée le 2026-12-27 (UTC) : projet d'essai clôturé, deux livraiso
 | 2 | 2026-12-28 10:38 → 13:25 (UTC) | Correction n° 1 | Claude Code / CLOUD | #52 (c83c922) | terminée, prête pour la recette | D1 à D4 corrigés, chacun avec son essai : un service par adresse n'est joignable que par la garde, pour la seule conversation, tout le reste étant refusé d'office. Clés de passe et de l'assistant limitées aux routes nécessaires, celles déjà émises comprises. `make passerelle-up` recrée la passerelle quand un fichier monté change. Prix de Kimi préremplis. `main` reprise après #54, sans nouvelle migration ni variable. CI verte (10 contrôles), reprise réelle depuis `aa0d2d9` réussie. `non vérifié` : vraies clés et facturation, vrai poste | [rapport](rapports/34-fournisseurs-cle-api.md) |
 | 2 | 2026-12-28 13:26 → 15:17 (UTC) | Recette n° 2 | Claude Code / CLOUD | #52 (c83c922), 7da7d4f | VALIDÉE AVEC RÉSERVES | Défaut bloquant corrigé : aucune adresse interne jointe sur toutes les routes de la vraie LiteLLM, avec ou sans la garde, témoin à l'appui. Vraies passes OpenHands avec chaque type d'accès, anciennes clés restreintes, reprises depuis `aa0d2d9` et `main`, procédure du poste déroulée en entier. Suites complètes et CI vertes. Six réserves mineures (R1 à R6). **Non vérifié** : WSL, vraie connexion GitHub, vrais fournisseurs et vraies clés | [rapport](rapports/34-fournisseurs-cle-api.recette.md) |
 | — | 2026-12-28 15:17 (UTC) | Fusion | Claude Code / CLOUD (agent de recette) | #52 → 1a4a142 (squash) | fusionnée | **Au porteur** : mettre le poste à jour une seule fois, avec tous les lots en attente, selon `docs/DEVELOPPEMENT.md`, sauvegarde comprise. **Avant `make poste`, ajouter à `.env`** `VITE_API_URL=/api` et `CADENCE_API_RACINE=/api` (R1), sinon l'interface montre des données d'exemple. Suites : R1 à R6 au prochain lot de corrections | [rapport](rapports/34-fournisseurs-cle-api.recette.md) |
+
+### S-35 — Choix des modèles : clair et sans doublon
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-29 08:46 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
