@@ -12,7 +12,7 @@
 | Commit de départ | `dc41d02` |
 | Dernier commit | voir la PR |
 | PR | #57 |
-| Durée approximative | DUREE |
+| Durée approximative | 3 h 15 |
 
 ## État à la fin de la session
 
@@ -57,15 +57,15 @@ Mesuré le 2026-12-29 dans le cloud, sur le serveur d'essai de la session 36 (je
 | Deux passes | 3,5 Go avec une charge d'essai de 1,7 Go chacune | 4 Go chacune |
 | **Total avec deux passes au maximum** | **environ 10 Go** | |
 
-**24 Go suffisent.** Il reste environ 13 Go en usage courant. Pour d'autres applications, compter **6 à 8 Go au plus** : le reste absorbe les pointes de Cadence. Toutes les passes réunies ne dépassent jamais la mémoire du serveur moins 12 Go : une passe trop gourmande est arrêtée, Cadence continue (constaté).
+**24 Go suffisent.** Il reste environ 13 Go, même avec deux passes au maximum. Pour d'autres applications, compter **6 à 8 Go au plus** : le reste absorbe les pointes de Cadence. Toutes les passes réunies ne dépassent jamais la mémoire du serveur moins 12 Go : une passe trop gourmande est arrêtée, Cadence continue (constaté).
 
 | Disque | Taille |
 | --- | --- |
-| Images et cache de construction | 11 Go |
-| Docker des passes, avec une image d'agent | 1 à 4 Go selon les agents |
+| Images des services et cache de construction | 10,5 Go |
+| Docker des passes, avec les trois images d'agents | 5,6 Go |
 | Données et copies locales | moins de 1 Go au départ |
 
-Prévoir **30 Go** pour Cadence, images de deux versions et copies comprises : sur 150 Go, il en reste plus de 100. Ces chiffres sont à relire sur votre serveur après quelques semaines.
+Soit **16 Go** juste après l'installation. Prévoir **30 Go** avec le temps (estimation : images de deux versions, cache, copies) : sur 150 Go, il en reste plus de 100. À relire avec `sudo cadence etat` après quelques semaines.
 
 ## Écarts par rapport au prompt de session
 
@@ -93,6 +93,12 @@ Limite connue : Cadence ne détecte pas un ancien serveur encore allumé après 
 - Un port publié par Docker contourne `ufw` : règles posées avant sa traduction d'adresses.
 - `git checkout` lancé avec un masque strict rendait des fichiers illisibles dans les images : droits remis avant chaque construction.
 - Un garde-fou existant interdit de nommer les jetons d'abonnement hors de `config.py` : respecté, l'essai n'a pas changé.
+
+## Défauts trouvés par les essais, corrigés ici
+
+- Première mise à jour : elle s'arrêtait sur une erreur après avoir réussi, faute d'ancienne image à effacer.
+- Préparation relancée pendant qu'une installation de paquets finissait : elle échouait ; elle attend son tour.
+- Retour à une copie : les passes lancées après elle gardaient leur place et pouvaient encore pousser du code ; elles sont arrêtées.
 
 ## Suites proposées
 
