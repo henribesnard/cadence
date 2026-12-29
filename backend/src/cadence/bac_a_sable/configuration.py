@@ -40,6 +40,17 @@ class ConfigurationBacASable(BaseSettings):
     passes_simultanees_max: Annotated[
         int, Field(ge=1, le=64, description="Nombre maximal de conteneurs de passe en même temps.")
     ] = 2
+    memoire_reserve_mo: Annotated[
+        int | None,
+        Field(
+            ge=0,
+            description=(
+                "Mémoire (Mo) que la machine doit encore avoir de libre si la passe à lancer prend "
+                "toute sa limite ; sinon la passe attend (serveur partagé, ADR 0032). Par défaut : "
+                "aucun contrôle."
+            ),
+        ),
+    ] = None
     image_proxy: Annotated[str, Field(min_length=1)] = IMAGE_PROXY
     nom_proxy: Annotated[str, Field(min_length=1)] = "cadence-proxy-sortie"
     reseau_sortie: Annotated[

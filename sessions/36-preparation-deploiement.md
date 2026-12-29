@@ -15,7 +15,17 @@ Tout ce qui permet d'installer Cadence sur un serveur neuf et d'y transférer le
 
 ## Cible
 
-Serveur loué, Ubuntu LTS, 8 cœurs partagés, 24 Go de mémoire, au moins 150 Go de disque, vierge. Cadence y est seule au départ ; d'autres applications du porteur pourront suivre. Deux passes simultanées au plus par défaut.
+> **Modifiée le 2026-12-29 par décision du porteur** : le serveur sera d'abord plus petit et partagé. Il décidera de l'agrandir ou non d'après des mesures réelles de Cadence.
+
+Serveur loué, Ubuntu LTS, 6 cœurs partagés, 12 Go de mémoire, 200 Go de disque SSD (ou 100 Go NVMe). Il héberge **aussi** les applications existantes du porteur, migrées en premier. Conséquences :
+
+- une seule passe à la fois par défaut ; une passe attend si la mémoire libre ne suffit pas ;
+- cohabitation dès le premier jour : reverse proxy déjà en place, ports réglables et conflits nommés, réseaux, volumes et mémoire séparés ; Cadence ne fait jamais tomber les autres applications, une passe ne les voit pas ;
+- la préparation d'un serveur déjà réglé constate et complète, sans rien défaire ni redémarrer ;
+- mesures au repos, avec une et deux passes, et une commande qui les refait plusieurs jours sur le vrai serveur ;
+- `docs/MIGRATION-SERVEUR.md` (livrable 9) est prioritaire : cette migration passe avant l'installation de Cadence.
+
+Un serveur vierge, dont Cadence tient elle-même 80 et 443, reste pris en charge.
 
 ## Livrables (par priorité)
 

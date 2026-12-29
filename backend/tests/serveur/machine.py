@@ -50,6 +50,8 @@ class Machine:
                 ("docker", "/var/lib/docker"),
                 ("ctr", "/var/lib/containerd"),
                 ("passes", "/var/lib/cadence-passes"),
+                # Un vrai système de fichiers, sans quoi la place libre n'est pas relevée.
+                ("donnees", "/opt/cadence"),
             )
             for option in ("-v", f"{self.nom}-{court}:{chemin}")
         ]
@@ -62,7 +64,7 @@ class Machine:
 
     def detruire(self) -> None:
         executer("docker", "rm", "--force", "--volumes", self.nom)
-        volumes = [f"{self.nom}-{court}" for court in ("docker", "ctr", "passes")]
+        volumes = [f"{self.nom}-{court}" for court in ("docker", "ctr", "passes", "donnees")]
         executer("docker", "volume", "rm", "--force", *volumes)
 
     def attendre_systeme(self) -> None:

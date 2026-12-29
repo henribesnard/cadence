@@ -25,7 +25,7 @@ Cadence tourne sur le serveur du porteur, en HTTPS, avec ses projets repris du p
 
 L'agent ne fait jamais ces gestes et ne demande jamais ces valeurs :
 
-1. Louer le serveur (Ubuntu 24.04 LTS, 24 Go de mémoire, 150 Go de disque) et créer l'enregistrement DNS A, sans AAAA.
+1. Louer le serveur (Ubuntu 24.04 LTS, 12 Go de mémoire au moins, 60 Go de disque libres), y migrer d'abord ses autres applications (`docs/MIGRATION-SERVEUR.md`), et créer l'enregistrement DNS A, sans AAAA.
 2. Taper toute commande `sudo`, dans sa propre fenêtre. L'agent les donne une à une et lit ce que le porteur recopie.
 3. Saisir les réglages (`sudo cadence regler`), les clés, les mots de passe, l'accès au stockage des sauvegardes.
 4. Changer l'adresse de retour de l'App GitHub « Orchestrateur ».
@@ -49,9 +49,9 @@ L'agent ne fait jamais ces gestes et ne demande jamais ces valeurs :
 | 4 | Fichier d'échange actif | `swapon --show` |
 | 5 | Redémarrage du serveur pendant une passe | `sudo reboot`, puis `sudo cadence etat` : tout repart, la passe est relancée une fois |
 | 6 | Connexion GitHub, clés d'API, abonnements | Connexion, puis « Tester » sur chaque accès des Réglages |
-| 7 | Une alerte arrive | Arrêter un service avec le porteur, attendre le courriel, redémarrer |
+| 7 | Un courriel arrive | `sudo cadence essayer-courriel`, puis arrêter un service avec le porteur, attendre le courriel, redémarrer |
 | 8 | Sauvegarde sur le vrai stockage | `sudo cadence sauvegarder`, puis `sudo cadence essayer-restauration` |
-| 9 | Mémoire et disque, deux passes en cours | `sudo cadence etat`, comparé aux mesures de `docs/EXPLOITATION.md` |
+| 9 | Mémoire et disque sous un vrai travail | `sudo cadence mesures` après quelques jours, comparé à `docs/EXPLOITATION.md` ; conclusion pour le porteur : garder ou agrandir |
 | 10 | Le poste relancé ne pilote rien | `make poste` : il s'arrête et donne l'adresse du serveur |
 
 ## Hors périmètre
@@ -64,13 +64,14 @@ Rien de particulier au-delà des autres sessions du plan.
 - [ ] Les projets du poste ont repris, sans passe ni décision en double
 - [ ] Restauration d'une sauvegarde essayée et consignée
 - [ ] Un redémarrage du serveur ne perd aucun workflow en cours
+- [ ] Les autres applications du serveur n'ont été ni modifiées ni redémarrées
 - [ ] Les 10 vérifications ci-dessus sont faites
 - [ ] Aucune information sensible du serveur dans le dépôt
 - [ ] CI verte ; rapport `rapports/27-deploiement.md` poussé ; aucun secret ni détail sensible d'infrastructure dans la PR
 
 ## Points d'attention
 
-- **L'agent n'a pas `sudo`** : il tourne sous le compte `cadence` et ne connaît pas son mot de passe. Il ne peut donc lire aucun secret.
+- **L'agent n'a pas `sudo`** : il tourne sous le compte ordinaire du porteur (`cadence` sur un serveur vierge) et ne connaît pas son mot de passe. Il ne peut donc lire aucun secret.
 - Essayer tout sauf l'activation avant de migrer : `sudo cadence importer`, regarder, puis au besoin `sudo cadence abandonner`.
 - Une étape qui n'affiche pas ce que dit `docs/EXPLOITATION.md` arrête la session. On ne contourne pas un refus.
 

@@ -18,7 +18,8 @@ PROD: dict[str, Any] = yaml.safe_load((INFRA / "docker-compose.prod.yml").read_t
 DEV: dict[str, Any] = yaml.safe_load((INFRA / "docker-compose.dev.yml").read_text("utf-8"))
 SERVICES: dict[str, dict[str, Any]] = PROD["services"]
 PERMANENTS = {n: s for n, s in SERVICES.items() if "restart" in s and s["restart"] != "no"}
-FACADE = (INFRA / "serveur/caddy/Caddyfile").read_text("utf-8")
+LOCALE = (INFRA / "docker-compose.facade-locale.yml").read_text("utf-8")
+FACADE = (INFRA / "serveur/caddy/cadence.routes").read_text("utf-8")
 INTERNE = (INFRA / "serveur/caddy-passerelle/Caddyfile").read_text("utf-8")
 
 
@@ -81,6 +82,23 @@ def test_la_passerelle_ne_montre_aux_passes_que_les_routes_de_leurs_cles() -> No
     [routes] = re.findall(r"@inference path (.+)", INTERNE)
     toutes = {r for modele in ("mistral-large", "gpt-5") for r in regles.routes_de_passe(modele)}
     assert set(routes.split()) == toutes
+
+
+def test_les_deux_facades_servent_les_memes_routes() -> None:
+    for nom in ("Caddyfile", "facade-locale.Caddyfile"):
+        texte = (INFRA / "serveur/caddy" / nom).read_text("utf-8")
+        assert texte.count("import cadence.routes") == 1, nom
+        assert "reverse_proxy" not in texte, nom
+
+
+def test_derriere_un_autre_reverse_proxy_un_seul_port_et_local() -> None:
+    publies = re.findall(r'^\s+- "(.+)"$', LOCALE, re.M)
+    assert "ports: !override" in LOCALE
+    assert publies == ["127.0.0.1:${CADENCE_PORT_LOCAL:?lancer par « cadence »}:80"]
+
+
+def test_tous_les_services_partagent_un_plafond_de_memoire() -> None:
+    assert {s.get("cgroup_parent") for s in SERVICES.values()} == {"cadence.slice"}
 
 
 def test_la_facade_cache_les_pages_internes_de_l_api() -> None:

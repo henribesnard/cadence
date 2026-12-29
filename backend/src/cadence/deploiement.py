@@ -12,6 +12,7 @@ en argument : les messages ne citent que des noms.
 - `distribuer <racine>` : écrit un fichier par service, avec les seuls secrets qui le concernent.
 """
 
+import hmac
 import os
 import secrets
 import shutil
@@ -64,7 +65,11 @@ PROPRES_AU_POSTE = (
     "CADENCE_AGENT_SIMULE",
 )
 """Ports, chemins et adresses de la machine : le serveur a les siens."""
-GARDEES = {"CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX"}
+MEMOIRE_RESERVE_MO = 512
+
+# Rôle et base PostgreSQL de la passerelle LLM (infra/passerelle/compte.sql).
+COMPTE_PASSERELLE = "litellm"
+"""Laissée libre par toute passe, même si elle prend sa limite : le serveur est partagé."""
 
 RESERVEES_AU_WORKER = {
     "CADENCE_PASSERELLE_SEL_CLES",
@@ -173,7 +178,7 @@ def pour_le_serveur(
         for nom, valeur in environnement.items()
         if (nom.startswith("CADENCE_") or nom.startswith("OTEL_"))
         and valeur.strip()
-        and (nom in GARDEES or not nom.startswith(PROPRES_AU_POSTE))
+        and not nom.startswith(PROPRES_AU_POSTE)
     }
     dits: list[str] = []
     try:
@@ -393,8 +398,14 @@ def _sans(valeurs: Mapping[str, str], noms: Iterable[str]) -> Valeurs:
     return {n: v for n, v in valeurs.items() if v and n not in exclus}
 
 
-def distribuer(racine: Path, etat: Path, groupe_passes: int, ip_passerelle: str) -> None:
-    """Un fichier par service, dans `secrets/`, réécrits en entier à chaque fois."""
+def distribuer(
+    racine: Path, etat: Path, groupe_passes: int, ip_passerelle: str, passes_max: int
+) -> None:
+    """Un fichier par service, dans `secrets/`, réécrits en entier à chaque fois.
+
+    `passes_max` : passes simultanées que la mémoire de ce serveur permet. Une valeur écrite dans
+    `.env` l'emporte ; le contrôle de la mémoire libre, lui, vaut toujours.
+    """
     valeurs = lire(racine / ".env")
     passerelle = bool(valeurs.get("CADENCE_PASSERELLE_CLE_MAITRE"))
     cles = {n: v for n, v in valeurs.items() if n.startswith("CADENCE_PASSERELLE_CLE_")}
@@ -407,7 +418,11 @@ def distribuer(racine: Path, etat: Path, groupe_passes: int, ip_passerelle: str)
     # Adresse qui vaut mot de passe, pour `cadence surveiller` seul.
     communes = _sans(valeurs, {*cles, "CADENCE_SURVEILLANCE_URL"})
     ecrire(dossier / "api.env", lignes(_sans(communes, RESERVEES_AU_WORKER)))
-    worker = _sans(communes, RESERVEES_A_L_API) | {
+    worker = {
+        "CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX": str(passes_max),
+        "CADENCE_BAC_A_SABLE_MEMOIRE_RESERVE_MO": str(MEMOIRE_RESERVE_MO),
+    }
+    worker |= _sans(communes, RESERVEES_A_L_API) | {
         "CADENCE_METRIQUES_PORT": PORT_METRIQUES_WORKER,
         "CADENCE_METRIQUES_ADRESSE": "0.0.0.0",  # noqa: S104 (réseau interne de la pile)
         "CADENCE_BAC_A_SABLE_DOSSIER_ETAT": str(etat / "bac-a-sable"),
@@ -439,8 +454,19 @@ def distribuer(racine: Path, etat: Path, groupe_passes: int, ip_passerelle: str)
             _sans(cles, ())
             | {
                 "LITELLM_MASTER_KEY": valeurs.get("CADENCE_PASSERELLE_CLE_MAITRE", ""),
-                "BASE_UTILISATEUR": compte,
-                "BASE_MOT_DE_PASSE": mot,
+            }
+        ),
+    )
+    # Le moteur de base de LiteLLM (Prisma) montre un instant ce mot de passe dans la liste des
+    # programmes : il n'ouvre que la base de la passerelle, et ne dit rien de celui de Cadence.
+    ecrire(
+        dossier / "passerelle-base.env",
+        lignes(
+            {
+                "BASE_UTILISATEUR": COMPTE_PASSERELLE,
+                "BASE_MOT_DE_PASSE": hmac.new(
+                    mot.encode(), COMPTE_PASSERELLE.encode(), "sha256"
+                ).hexdigest(),
             }
         ),
     )
@@ -493,7 +519,7 @@ def main(arguments: list[str] | None = None) -> int:
         elif commande == "reprendre":
             reprendre(Path(reste[0]), Path(reste[1]))
         elif commande == "distribuer":
-            distribuer(Path(reste[0]), Path(reste[1]), int(reste[2]), reste[3])
+            distribuer(Path(reste[0]), Path(reste[1]), int(reste[2]), reste[3], int(reste[4]))
         elif commande == "verifier":
             bloquants, avis = verifier(lire(Path(reste[0]) / ".env"), adresse_du_serveur(reste[1]))
             for dit in avis:

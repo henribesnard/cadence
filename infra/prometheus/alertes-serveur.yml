@@ -21,6 +21,17 @@ groups:
           resume: "Mémoire du serveur presque pleine"
           description: "Il reste {{ $value | humanizePercentage }} de mémoire depuis 10 minutes."
 
+      # Une passe attend que la mémoire se libère : sans cette alerte, rien ne le dirait.
+      - alert: ServeurPasseSansMemoire
+        expr: |
+          sum(node_memory_MemAvailable_bytes) < sum(cadence_passe_memoire_necessaire_octets)
+          and on() sum(cadence_passes_en_cours) == 0
+        for: 30m
+        labels: { severite: alerte }
+        annotations:
+          resume: "Pas assez de mémoire libre pour lancer une passe"
+          description: "Il reste {{ $value | humanize1024 }}o disponibles depuis 30 minutes : les passes attendent."
+
       - alert: ServeurServiceArrete
         expr: cadence_service_actif == 0
         for: 5m

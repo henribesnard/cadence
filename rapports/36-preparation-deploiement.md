@@ -12,11 +12,11 @@
 | Commit de départ | `dc41d02` |
 | Dernier commit | voir la PR |
 | PR | #57 |
-| Durée approximative | 3 h 15 |
+| Durée approximative | 5 h |
 
 ## État à la fin de la session
 
-Terminé et prêt pour la recette, une fois la CI verte.
+Terminé et prêt pour la recette, une fois la CI verte. La cible a changé en cours de session, par décision du porteur du 2026-12-29 : serveur de 12 Go, partagé avec ses applications déjà migrées.
 
 ## Ce qui a été fait
 
@@ -29,7 +29,12 @@ Terminé et prêt pour la recette, une fois la CI verte.
 7. **Sauvegarde chiffrée** chaque nuit (restic, S3 ou SFTP), restauration essayée chaque dimanche, récupération complète sur un serveur vide.
 8. **Alertes** : disque, mémoire, service arrêté, sauvegarde, restauration, redémarrage attendu ; appel facultatif à une surveillance extérieure.
 9. **Documentation** : `docs/EXPLOITATION.md`, `docs/MIGRATION-SERVEUR.md`, ADR 0032, fiche et prompt de S-27.
-10. **Essais** : `backend/tests/serveur` recrée un serveur vierge et déroule sa vie entière ; nouveau job CI `serveur`.
+10. **Serveur partagé** : la préparation ajoute sans rien modifier ni redémarrer. Derrière un Caddy déjà en place, Cadence n'écoute que sur un port local, réglable ; `cadence relier-caddy` ajoute un seul bloc, validé avant d'être posé. Tout conflit de port est nommé avant de construire.
+11. **Une passe à la fois sous 20 Go**, et seulement si la mémoire libre suffit ; sinon elle attend et une alerte le dit. Plafond commun de mémoire pour les services, un autre pour les passes.
+12. **Mesures sur le vrai serveur** : `sudo cadence mesures`, moyenne et maximum sur plusieurs jours, par service et par passe, avec une conclusion.
+13. **Essai d'envoi de courriel** à l'installation, et par `sudo cadence essayer-courriel`. Le jeton n'est jamais affiché.
+14. **Essais** : `backend/tests/serveur` déroule la vie d'un serveur vierge, puis celle d'un serveur déjà occupé ; job CI `serveur`, en trois parts.
+15. **À part, essai instable d'interface corrigé** : `web/e2e/choix-modeles.spec.ts:45` pressait Entrée avant que la liste ait mis en évidence l'option tapée. Cause reproduite 4 fois sur 4 ; l'essai attend maintenant cette mise en évidence (16 passages réussis sur 16). Aucun délai changé.
 
 ## Critères d'acceptation
 
@@ -43,32 +48,37 @@ Terminé et prêt pour la recette, une fois la CI verte.
 | Ports | ✅ | Balayage depuis l'extérieur : 22, 80 et 443 seulement |
 | Mémoire et disque mesurés | ✅ | Tableau ci-dessous |
 | Un seul Cadence actif | ✅ | `tests/integration/poste/test_migration.py` et `test_serveur.py` |
-| Aucun secret affiché, en argument ou dans un journal | ✅ | Toutes les valeurs du serveur cherchées dans les journaux et dans les arguments relevés toutes les 0,3 s |
+| Serveur partagé : rien de modifié ni redémarré, conflit de port nommé, une passe ne voit pas les autres applications | ✅ | `test_partage.py` : mêmes processus, dates de démarrage, fichiers et versions avant et après |
+| Aucun secret affiché, en argument ou dans un journal | ✅ | Toutes les valeurs du serveur cherchées dans les journaux et dans les arguments relevés toutes les 0,3 s. Une exception connue et contenue : ADR 0032, décision 19 |
 | Poste inchangé, suites et CI vertes | ✅ | Suites existantes ; voir la PR |
 
 ## Mémoire et disque
 
-Mesuré le 2026-12-29 dans le cloud, sur le serveur d'essai de la session 36 (jeu de données réduit).
+Mesuré le 2026-12-29 dans le cloud, sur un serveur d'essai, avec des passes d'essai (`non vérifié` avec de vrais agents sur votre serveur : c'est le rôle de `sudo cadence mesures`).
 
-| Mémoire | Mesuré | Plafond |
+| Mémoire | Occupée | Plafond |
 | --- | --- | --- |
-| Services de Cadence, au repos (dont 1 Go pour la passerelle LLM) | 1,5 Go | 11,2 Go |
-| Docker, système, proxy de sortie | 0,6 Go | |
-| Deux passes | 3,5 Go avec une charge d'essai de 1,7 Go chacune | 4 Go chacune |
-| **Total avec deux passes au maximum** | **environ 10 Go** | |
+| Services de Cadence, au repos (dont 1 Go pour la passerelle LLM) | 1,5 Go | 4 Go, tous réunis |
+| Docker, proxy de sortie des passes | 0,6 Go | |
+| **Cadence au repos** | **2,1 Go** | |
+| **Avec une passe au maximum** | **6,1 Go** | 4 Go par passe |
+| Avec deux passes au maximum | 10,1 Go | |
 
-**24 Go suffisent.** Il reste environ 13 Go, même avec deux passes au maximum. Pour d'autres applications, compter **6 à 8 Go au plus** : le reste absorbe les pointes de Cadence. Toutes les passes réunies ne dépassent jamais la mémoire du serveur moins 12 Go : une passe trop gourmande est arrêtée, Cadence continue (constaté).
+**12 Go suffisent pour une passe à la fois**, à côté d'applications qui occupent 1,5 Go système compris : environ 7,6 Go au plus fort, soit 4 Go de marge. **Deux passes au maximum n'y tiennent pas** (11,6 Go) : passer à 24 Go avant d'en autoriser deux, sauf si vos mesures montrent des passes bien plus légères.
 
-| Disque | Taille |
+| Disque, juste après l'installation | Taille |
 | --- | --- |
 | Images des services et cache de construction | 10,5 Go |
 | Docker des passes, avec les trois images d'agents | 5,6 Go |
 | Données et copies locales | moins de 1 Go au départ |
 
-Soit **16 Go** juste après l'installation. Prévoir **30 Go** avec le temps (estimation : images de deux versions, cache, copies) : sur 150 Go, il en reste plus de 100. À relire avec `sudo cadence etat` après quelques semaines.
+Prévoir **30 Go** avec le temps (estimation), et l'alerte à 15 % de place libre. Sur 100 ou 200 Go, il en reste largement.
+
+Une passe trop gourmande est arrêtée seule, Cadence continue (constaté).
 
 ## Écarts par rapport au prompt de session
 
+- **Cible** : section de la fiche corrigée dans cette PR, sur décision du porteur du 2026-12-29 ; spécification § 3.12 mise à jour avec les mesures.
 - **Temporal garde SQLite** en production : l'historique du poste ne se convertit pas (ADR 0032, décision 2).
 - **Pas de versionnement des workers** : un worker unique, les passes sont détachées (décision 3).
 - Le serveur vierge des essais est un conteneur Ubuntu avec systemd, pas une machine virtuelle.
@@ -83,7 +93,7 @@ Repris dans `sessions/27-deploiement.md` :
 - redémarrage d'une vraie machine ;
 - connexion GitHub, clés et abonnements réels depuis l'adresse du serveur ;
 - stockage S3 réel : seul SFTP a été joué de bout en bout ;
-- envoi réel d'un courriel d'alerte (les règles et leur déclenchement sont essayés) ;
+- relais de courriel réel sur le port 465 (l'envoi est essayé avec un relais d'essai, et le chiffrement dès la connexion par un essai unitaire) ;
 - outils d'agents réels sous charge : la mémoire des passes est mesurée avec des charges d'essai.
 
 Limite connue : Cadence ne détecte pas un ancien serveur encore allumé après une récupération sur un nouveau. La commande le rappelle.
@@ -98,11 +108,11 @@ Limite connue : Cadence ne détecte pas un ancien serveur encore allumé après 
 
 - Première mise à jour : elle s'arrêtait sur une erreur après avoir réussi, faute d'ancienne image à effacer.
 - Préparation relancée pendant qu'une installation de paquets finissait : elle échouait ; elle attend son tour.
+- La passerelle LLM recevait le mot de passe de la base de Cadence, que son outil interne montrait un instant dans la liste des programmes : elle a maintenant un compte limité à sa base.
 - Retour à une copie : les passes lancées après elle gardaient leur place et pouvaient encore pousser du code ; elles sont arrêtées.
 
 ## Suites proposées
 
-- `web/e2e/choix-modeles.spec.ts:45` (S-35) échoue par moments, déjà sur `main` (`d11007b`). Cause probable : Entrée est pressée avant que la liste ait mis en évidence l'option tapée. Laissé tel quel, hors périmètre.
 - Déplacer Temporal vers PostgreSQL si Cadence sert un jour plusieurs personnes.
 - IPv6 pour la façade.
 

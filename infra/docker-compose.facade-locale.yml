@@ -1,0 +1,10 @@
+# Serveur qui a déjà son reverse proxy : Cadence n'écoute que sur la machine, sur un port réglable.
+# Ajouté par `cadence` à docker-compose.prod.yml ; le Caddy de l'hôte y renvoie le nom de domaine
+# (`sudo cadence relier-caddy`, docs/EXPLOITATION.md).
+services:
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/facade-locale.Caddyfile", "--adapter", "caddyfile"]
+    ports: !override
+      - "127.0.0.1:${CADENCE_PORT_LOCAL:?lancer par « cadence »}:80"
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/facade-locale.Caddyfile", "--adapter", "caddyfile"]

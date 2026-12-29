@@ -101,6 +101,8 @@ def test_migration_sans_perte_ni_doublon(site: Site) -> None:
     poste, serveur = site.poste, site.serveur
     dossier, _ = poste.migrer()
     serveur.deposer(dossier, "/home/cadence/")
+    # Une seule passe à la fois par défaut sous 20 Go ; la suite en demande deux.
+    serveur.reussir(f"echo CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX=2 >> {RACINE}/.env")
     dit = serveur.reussir(f"cadence importer /home/cadence/{dossier.name}")
     assert "identiques à la copie" in dit
     serveur.reussir("cadence activer", entree="oui\n")
@@ -223,6 +225,21 @@ def test_une_passe_ne_voit_ni_secret_ni_reseau_de_production(site: Site) -> None
     assert "rootless" in serveur.reussir(f"{PASSES} info --format '{{{{.SecurityOptions}}}}'")
     for chemin in (f"{RACINE}/.env", f"{RACINE}/secrets/worker.env", "/var/run/docker.sock"):
         serveur.refuser(f"runuser -u cadence-passes -- test -r {chemin}")
+
+
+def test_la_passerelle_n_a_que_sa_base(site: Site) -> None:
+    """Après transfert, tout appartenait au compte de Cadence (ADR 0032, décision 19)."""
+    lu = site.serveur.reussir(
+        "docker exec -i cadence-postgres-1 sh -c 'psql -U $POSTGRES_USER -d litellm -tA'",
+        entree="""
+SELECT count(*) > 50, count(*) FILTER (WHERE relowner <> 'litellm'::regrole) FROM pg_class
+  WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'S', 'v');
+SELECT datname FROM pg_database WHERE NOT datistemplate
+  AND has_database_privilege('litellm', oid, 'CONNECT');
+SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = 'litellm';
+""",
+    )
+    assert lu.split() == ["t|0", "litellm", "f"]
 
 
 def test_sauvegarde_chiffree_et_restauration_essayee(site: Site) -> None:

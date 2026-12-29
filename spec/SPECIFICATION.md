@@ -389,7 +389,7 @@ Schéma OpenAPI généré et publié ; une CLI `orch` reprend les mêmes opérat
 - Docker Compose sur un VPS pour la v1 : `api`, `web`, `worker-pilotage`, `worker-agents`, `temporal`, `temporal-ui`, `postgres`, `passerelle-llm`, `proxy-sortie`, `coffre`, `caddy` (TLS). Le runner peut être le même hôte (Docker rootless) ou une machine dédiée.
 - Sauvegarde quotidienne chiffrée de PostgreSQL hors site ; test de restauration mensuel. L'état du projet reste reconstructible depuis le dépôt (principe 2).
 - Mises à jour sans perte : les workers Temporal sont versionnés (*worker versioning*) pour que les workflows en cours terminent sur l'ancien code.
-- Dimensionnement indicatif : 4 vCPU / 16 Go pour l'Orchestrateur + 2 vCPU / 4 Go par passe locale simultanée (`non vérifié`). L'audit du VPS existant (4.4) le confirme ou l'ajuste.
+- Dimensionnement, mesuré en session 36 : 2,1 Go de mémoire au repos et 30 Go de disque pour l'Orchestrateur, + 2 vCPU / 4 Go au plus par passe locale simultanée. Une passe à la fois sur 12 Go, deux sur 24 Go. `sudo cadence mesures` refait ces mesures sur le vrai serveur (`docs/EXPLOITATION.md`).
 
 ### 3.13 Stratégie de test
 

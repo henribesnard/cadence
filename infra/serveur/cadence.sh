@@ -57,17 +57,25 @@ poser_version() {
 
 passerelle_reglee() { grep -q '^CADENCE_PASSERELLE_CLE_MAITRE=.' "$racine/.env" 2>/dev/null; }
 
+# « fournie » : le Caddy de la pile tient 80 et 443. « locale » : ce serveur a déjà le sien, et
+# Cadence n'écoute que sur 127.0.0.1.
+facade_locale() { [ "$(reglage FACADE)" = locale ]; }
+
+fichiers_de_pile() {
+  echo "$depot/infra/docker-compose.prod.yml$(! facade_locale || echo ":$depot/infra/docker-compose.facade-locale.yml")"
+}
+
 pile() {
   local profils=""
   ! passerelle_reglee || profils=passerelle
-  COMPOSE_PROFILES=$profils COMPOSE_FILE=$depot/infra/docker-compose.prod.yml \
+  COMPOSE_PROFILES=$profils COMPOSE_FILE=$(fichiers_de_pile) \
     COMPOSE_ENV_FILES=$installation COMPOSE_PROJECT_NAME=$projet docker compose "$@"
 }
 
 total() { awk '{n += $2} END {print NR " tables, " n " lignes"}' "$1"; }
 
 copies() {
-  COMPOSE_FILE=$depot/infra/docker-compose.prod.yml COMPOSE_ENV_FILES=$installation \
+  COMPOSE_FILE=$(fichiers_de_pile) COMPOSE_ENV_FILES=$installation \
     COMPOSE_PROJECT_NAME=$projet CADENCE_SERVEUR=oui \
     CADENCE_SAUVEGARDES=$racine/sauvegardes "$depot/infra/sauvegarde.sh" "$@"
 }
@@ -76,7 +84,7 @@ docker_passes() { docker --host "unix://$socket_passes" "$@"; }
 
 # Module Python de Cadence, avec accès aux seuls fichiers de l'installation, sans réseau.
 module() {
-  docker run --rm --network none --user 0:0 --volume "$racine:$racine" \
+  docker run --rm --network none --cgroup-parent cadence.slice --user 0:0 --volume "$racine:$racine" \
     --volume "$racine/reglages:/etc/cadence:ro" \
     "cadence-service:$(reglage CADENCE_VERSION)" python -m cadence.deploiement "$@"
 }
@@ -108,6 +116,152 @@ confirmer() {
   [ "$reponse" = oui ] || echec "rien n'a changé."
 }
 
+# --- Façade et ports ----------------------------------------------------------------------------------
+
+memoire_go() { echo $(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 + 1)); }
+
+# Sous 20 Go, une seule passe à la fois (ADR 0032). « CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX »
+# dans .env l'emporte.
+passes_conseillees() { [ "$(memoire_go)" -lt 20 ] && echo 1 || echo 2; }
+
+# Nom du programme, ou du conteneur, qui écoute déjà sur ce port. Vide : libre, ou à Cadence.
+occupant() {
+  local conteneur programme
+  conteneur=$(docker ps --filter "publish=$1" --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | head -1)
+  [ "${conteneur%% *}" != "$projet" ] || return 0
+  programme=$(ss -Hltnp "sport = :$1" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1)
+  if [ -n "${conteneur#* }" ]; then
+    echo "le conteneur ${conteneur#* }"
+  elif [ -n "$programme" ]; then
+    echo "$programme"
+  fi
+}
+
+port_local() {
+  local port
+  port=$(reglage CADENCE_PORT_LOCAL)
+  echo "${port:-8480}"
+}
+
+exiger_port_libre() {
+  local qui
+  [[ $1 =~ ^[0-9]{4,5}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ] ||
+    echec "« $1 » n'est pas un port utilisable : choisir un nombre entre 1024 et 65535."
+  qui=$(occupant "$1")
+  [ -z "$qui" ] ||
+    echec "le port $1 est déjà pris par $qui. Rien n'a changé. En choisir un autre : sudo cadence port 8481 ; puis relancer la même commande."
+}
+
+# Avant toute construction : jamais deux programmes sur 80 et 443, et tout conflit est nommé.
+choisir_facade() {
+  local qui=""
+  if [ -z "$(reglage FACADE)" ]; then
+    qui=$(occupant 80)
+    qui=${qui:-$(occupant 443)}
+    regler_installation FACADE "$([ -n "$qui" ] && echo locale || echo fournie)"
+    [ -z "$qui" ] || etape "80 et 443 sont tenus par $qui : Cadence écoutera sur un port de la machine seulement"
+  fi
+  if facade_locale; then
+    regler_installation CADENCE_PORT_LOCAL "$(port_local)"
+    exiger_port_libre "$(port_local)"
+  else
+    for port in 80 443; do
+      qui=$(occupant "$port")
+      [ -z "$qui" ] || echec "le port $port est pris par $qui, alors que Cadence a été installé avec son propre reverse proxy. Rien n'a changé."
+    done
+  fi
+}
+
+changer_port() {
+  exiger_port_libre "${1:-}"
+  [ "$(reglage FACADE)" != fournie ] || echec "ici, Cadence tient lui-même 80 et 443 : aucun autre port à régler."
+  regler_installation CADENCE_PORT_LOCAL "$1"
+  echo "Port $1 retenu."
+  [ -f "$racine/.env" ] && [ "$(situation)" != neuf ] || return 0
+  demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
+  echo "Donner ce port au Caddy de ce serveur : sudo cadence relier-caddy"
+}
+
+bloc_caddy() {
+  local adresse
+  adresse=$(reglage ADRESSE)
+  printf '%s\n' "# >>> cadence (écrit par « sudo cadence relier-caddy »)" \
+    "${adresse#https://} {" "	reverse_proxy 127.0.0.1:$(port_local)" "}" "# <<< cadence"
+}
+
+# Valide sous le compte du service et avec ses variables : en root, Caddy créerait des journaux que
+# le service ne pourrait plus écrire.
+valider_caddy() {
+  local options=() fichier compte
+  compte=$(systemctl show caddy --property User --value)
+  while read -r fichier _; do
+    [ -z "$fichier" ] || options+=(--property "EnvironmentFile=$fichier")
+  done < <(systemctl show caddy --property EnvironmentFiles --value)
+  dit=$(systemd-run --quiet --wait --pipe --collect --property "User=${compte:-root}" "${options[@]}" \
+    caddy validate --config "$1" --adapter caddyfile 2>&1)
+}
+
+# Ajoute un seul bloc à la fin du Caddyfile de l'hôte, ou remplace ce bloc-là. Le reste n'est jamais
+# réécrit ; un résultat refusé par Caddy n'est pas posé.
+relier_caddy() {
+  local fichier essai domaine
+  facade_locale || echec "ici, Cadence a son propre reverse proxy : rien à relier."
+  domaine=$(reglage ADRESSE)
+  domaine=${domaine#https://}
+  a_la_main() {
+    echo "À ajouter vous-même au reverse proxy de ce serveur :" >&2
+    bloc_caddy >&2
+    echec "$1"
+  }
+  systemctl is-active --quiet caddy ||
+    a_la_main "pas de service « caddy » en marche sur ce serveur. Rien n'a changé."
+  fichier=$(systemctl show caddy --property ExecStart --value | sed -nE 's/.*--config[ =]([^ ;]+).*/\1/p')
+  fichier=${fichier:-/etc/caddy/Caddyfile}
+  [ -f "$fichier" ] && [[ $fichier != *.json ]] || a_la_main "le réglage de Caddy ($fichier) n'est pas un Caddyfile. Rien n'a changé."
+  valider_caddy "$fichier" || { tail -n 3 <<<"$dit" >&2 && a_la_main "le Caddyfile présent est déjà refusé par Caddy : le corriger d'abord. Rien n'a changé."; }
+
+  essai=$(mktemp "$(dirname "$fichier")/.cadence.XXXXXX")
+  sed '/^# >>> cadence /,/^# <<< cadence$/d' "$fichier" >"$essai"
+  if grep -v '^[[:space:]]*#' "$essai" | grep -qwF "$domaine"; then
+    rm -f "$essai"
+    echec "$domaine est déjà dans $fichier, hors du bloc de Cadence. Rien n'a changé : le retirer, ou y mettre « reverse_proxy 127.0.0.1:$(port_local) »."
+  fi
+  bloc_caddy >>"$essai"
+  chmod --reference="$fichier" "$essai" && chown --reference="$fichier" "$essai"
+  if cmp -s "$essai" "$fichier"; then
+    rm -f "$essai"
+    echo "Caddy est déjà relié."
+    return 0
+  fi
+  if ! valider_caddy "$essai"; then
+    rm -f "$essai"
+    tail -n 3 <<<"$dit" >&2
+    a_la_main "Caddy refuse l'ajout. Rien n'a changé."
+  fi
+  bloc_caddy
+  oui_ou_nettoyer=$essai
+  trap 'rm -f "$oui_ou_nettoyer"' EXIT
+  confirmer "Ce bloc va être ajouté à la fin de $fichier, déjà validé par Caddy ; le reste ne change pas."
+  cp -p "$fichier" "$fichier.avant-cadence"
+  cat "$essai" >"$fichier" # même fichier, même propriétaire, lien symbolique gardé
+  if ! systemctl reload caddy; then
+    cat "$fichier.avant-cadence" >"$fichier"
+    systemctl reload caddy || true
+    echec "Caddy n'a pas rechargé : l'ancien réglage est remis."
+  fi
+  echo "CADDY RELIÉ. L'ancien fichier est gardé : $fichier.avant-cadence"
+  verifier_de_l_exterieur
+}
+
+# Un refus n'arrête rien : Cadence marche sans courriel, mais ne prévient alors personne.
+essayer_courriel() {
+  if ! grep -q '^CADENCE_SMTP_HOST=.' "$racine/.env" || ! grep -q '^CADENCE_EMAIL_TO=.' "$racine/.env"; then
+    echo "Courriel : pas réglé, aucune alerte ne vous parviendra (sudo cadence regler)."
+    return 1
+  fi
+  pile run --rm --no-deps -T courriel 2>&1
+}
+
 # --- Images -----------------------------------------------------------------------------------------
 
 batir() {
@@ -122,9 +276,9 @@ construire() {
   local version=$1 images=$depot/infra/images
   etape "Construction de la version $version (jusqu'à 20 minutes la première fois)"
   : >"$racine/construction.log"
-  batir docker build "${construire_options[@]}" -t "cadence-service:$version" \
+  batir docker build --cgroup-parent cadence.slice "${construire_options[@]}" -t "cadence-service:$version" \
     -f "$images/service/Dockerfile" "$depot"
-  batir docker build "${construire_options[@]}" -t "cadence-web:$version" \
+  batir docker build --cgroup-parent cadence.slice "${construire_options[@]}" -t "cadence-web:$version" \
     -f "$images/web/Dockerfile" "$depot"
 }
 
@@ -169,7 +323,7 @@ preparer_services() {
   regler_installation CADENCE_UID_WORKER "$(stat -c %u "$etat/bac-a-sable")"
   regler_installation CADENCE_GID_PASSES "$gid"
   regler_installation CADENCE_IP_PASSERELLE "$ip_passerelle"
-  module distribuer "$racine" "$etat" "$gid" "$ip_passerelle"
+  module distribuer "$racine" "$etat" "$gid" "$ip_passerelle" "$(passes_conseillees)"
   # Compose ne voit pas qu'un fichier monté a changé : leur empreinte entre dans la définition.
   regler_installation CADENCE_EMPREINTE "$(cat "$racine"/reglages/* "$racine"/secrets/alertes/* \
     "$racine"/secrets/metriques/* "$depot"/infra/passerelle/* "$depot"/infra/prometheus/* \
@@ -207,6 +361,7 @@ mettre_base_a_jour() { lancer pile run --rm --no-deps -T outils alembic upgrade 
 demarrer_services() {
   local sans=()
   etape "Démarrage"
+  ! facade_locale || exiger_port_libre "$(port_local)"
   # Données importées mais pas encore activées : tout se consulte, rien ne travaille.
   [ "$(situation)" = actif ] || sans=(--scale worker=0)
   base_prete || return 1
@@ -230,6 +385,11 @@ verifier_de_l_exterieur() {
   adresse=$(reglage ADRESSE)
   domaine=${adresse#https://}
   port=$(reglage CADENCE_PORT_HTTPS)
+  if facade_locale; then
+    curl -fsS --noproxy '*' --max-time 10 -H "Host: $domaine" -o /dev/null \
+      "http://127.0.0.1:$(port_local)/api/sante" 2>/dev/null ||
+      { echo "Cadence ne répond pas sur son port $(port_local)." >&2 && return 1; }
+  fi
   for essai in 1 2 3 4; do
     if curl -fsS --noproxy '*' --max-time 10 --resolve "$domaine:${port:-443}:127.0.0.1" -o /dev/null \
       "$adresse${port:+:$port}/api/sante" 2>/dev/null; then
@@ -238,6 +398,14 @@ verifier_de_l_exterieur() {
     fi
     sleep "$essai"
   done
+  if facade_locale; then
+    cat <<FIN
+  Cadence tourne sur le port $(port_local) de ce serveur, mais $adresse ne répond pas encore en HTTPS :
+  - relier le Caddy de ce serveur : sudo cadence relier-caddy
+  - puis vérifier que l'enregistrement DNS de $domaine (type A) porte bien l'adresse de ce serveur.
+FIN
+    return 0
+  fi
   cat <<FIN
   Cadence tourne, mais $adresse ne répond pas encore en HTTPS. Vérifier que :
   - l'enregistrement DNS de $domaine (type A) porte bien l'adresse de ce serveur ;
@@ -265,6 +433,7 @@ installer() {
   actif) echec "Cadence est déjà installé. Pour changer de version : sudo cadence mettre-a-jour" ;;
   *) echec "des données ont été importées ici. Terminer par « sudo cadence activer », ou les écarter par « sudo cadence abandonner »." ;;
   esac
+  choisir_facade
   construire "$(version_du_depot)"
   regler_installation CADENCE_VERSION "$(version_du_depot)"
   adresse=$(module adresse "$adresse") || exit 1
@@ -281,8 +450,10 @@ installer() {
   passer_a actif
   demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
   poser_unites
+  etape "Essai d'envoi d'un courriel"
+  essayer_courriel || true
   cat <<FIN
-CADENCE EST INSTALLÉ. Reste à faire :
+CADENCE EST INSTALLÉ. Reste à faire :$(! facade_locale || printf '\n0. Relier le Caddy de ce serveur : sudo cadence relier-caddy')
 1. Dans l'App GitHub « Orchestrateur », adresse de retour : $adresse/api/auth/rappel
 2. Autoriser votre compte GitHub : sudo cadence utilisateur ajouter <votre compte>
 3. sudo cadence configurer-sauvegarde
@@ -303,6 +474,7 @@ importer() {
     chown -R root:root "$copie.partiel" && chmod -R go= "$copie.partiel"
     rm -rf "$copie" && mv "$copie.partiel" "$copie"
   fi
+  choisir_facade
   construire "$(version_du_depot)"
   regler_installation CADENCE_VERSION "$(version_du_depot)"
   adresse=$(module adresse "$adresse") || exit 1
@@ -333,9 +505,11 @@ importer() {
   passer_a en-attente
   demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
   poser_unites
+  etape "Essai d'envoi d'un courriel"
+  essayer_courriel || true
   cat <<FIN
 
-DONNÉES IMPORTÉES. Aucun travail n'a commencé.
+DONNÉES IMPORTÉES. Aucun travail n'a commencé.$(! facade_locale || printf '\n0. Relier le Caddy de ce serveur : sudo cadence relier-caddy')
 1. Dans l'App GitHub « Orchestrateur » : adresse de retour  $adresse/api/auth/rappel
 2. Ouvrir $adresse, se connecter, vérifier vos projets. Ne rien décider ni lancer pour l'instant.
 3. Tout y est : sudo cadence activer          (à partir de là, plus de retour au poste)
@@ -560,7 +734,7 @@ reglages_restic=$racine/secrets/sauvegarde
 # restic dans un conteneur : dépôt et accès par fichier, clé de chiffrement par fichier.
 restic() {
   local cache=${projet}_restic
-  docker run --rm --interactive --network "${CADENCE_RESEAU_SAUVEGARDE:-bridge}" --hostname cadence \
+  docker run --rm --interactive --cgroup-parent cadence.slice --network "${CADENCE_RESEAU_SAUVEGARDE:-bridge}" --hostname cadence \
     --env-file "$reglages_restic/acces.env" --env RESTIC_PASSWORD_FILE=/reglages/cle \
     --env RESTIC_CACHE_DIR=/cache --volume "$cache:/cache" \
     --volume "$reglages_restic:/reglages:ro" --volume "$reglages_restic/ssh:/root/.ssh:ro" \
@@ -764,6 +938,54 @@ services_attendus() {
 
 valeur() { cat "$racine/etat/$1.valeur" 2>/dev/null || echo 0; }
 
+# « mémoire processeur » d'un groupe de processus : mémoire réellement tenue, sans le cache que le
+# noyau rend à la demande ; secondes de processeur depuis le début.
+usage_du_groupe() {
+  local groupe=/sys/fs/cgroup$1 occupee cache
+  [ -r "$groupe/memory.current" ] || return 1
+  occupee=$(cat "$groupe/memory.current")
+  cache=$(awk '$1 == "inactive_file" {print $2}' "$groupe/memory.stat")
+  echo "$((occupee > cache ? occupee - cache : 0)) $(awk '$1 == "usage_usec" {printf "%.3f", $2 / 1000000}' "$groupe/cpu.stat")"
+}
+
+groupe_du_processus() { sed -n 's/^0:://p' "/proc/$1/cgroup" 2>/dev/null; }
+
+# Ce que prend chaque service et chaque passe (`sudo cadence mesures`). Un service arrêté entre deux
+# lignes est simplement absent de ce relevé.
+relever_usages() {
+  local nom pid memoire processeur passes=0 reste uid
+  echo "# TYPE cadence_memoire_octets gauge"
+  echo "# TYPE cadence_processeur_secondes_total counter"
+  echo "# TYPE cadence_passe_memoire_octets gauge"
+  while read -r nom pid; do
+    read -r memoire processeur < <(usage_du_groupe "$(groupe_du_processus "$pid")") || continue
+    echo "cadence_memoire_octets{service=\"$nom\"} $memoire"
+    echo "cadence_processeur_secondes_total{service=\"$nom\"} $processeur"
+  done < <(pile ps --quiet | xargs -r docker inspect \
+    --format '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Pid}}' 2>/dev/null)
+
+  uid=$(stat -c %u "$etat/docker-passes")
+  read -r reste _ < <(usage_du_groupe "/user.slice/user-$uid.slice") || reste=0
+  while read -r nom pid; do
+    read -r memoire processeur < <(usage_du_groupe "$(groupe_du_processus "$pid")") || continue
+    reste=$((reste > memoire ? reste - memoire : 0))
+    if [ "$nom" = proxy-sortie ]; then
+      echo "cadence_memoire_octets{service=\"$nom\"} $memoire"
+      echo "cadence_processeur_secondes_total{service=\"$nom\"} $processeur"
+    else
+      passes=$((passes + 1))
+      echo "cadence_passe_memoire_octets{passe=\"${nom:0:8}\"} $memoire"
+    fi
+  done < <(docker_passes ps --quiet | xargs -r docker --host "unix://$socket_passes" inspect \
+    --format '{{or (index .Config.Labels "cadence.passe") (index .Config.Labels "cadence.role")}} {{.State.Pid}}' 2>/dev/null)
+  echo "cadence_memoire_octets{service=\"docker-des-passes\"} $reste"
+  echo "# TYPE cadence_passes_en_cours gauge"
+  echo "cadence_passes_en_cours $passes"
+  # Limite d'une passe (4 Go) et réserve laissée au serveur : cadence.deploiement.
+  echo "# TYPE cadence_passe_memoire_necessaire_octets gauge"
+  echo "cadence_passe_memoire_necessaire_octets $(((4096 + 512) * 1024 * 1024))"
+}
+
 # Relevé lu par Prometheus (node-exporter, dossier etat/), chaque minute.
 surveiller() {
   local service nouveau=$racine/etat/.cadence.prom.$$ tournent tout=1 actif redemarrer=0 url
@@ -779,6 +1001,11 @@ surveiller() {
     actif=1
     docker_passes info >/dev/null 2>&1 || { actif=0 && tout=0; }
     echo "cadence_service_actif{service=\"docker-des-passes\"} $actif"
+    # Sans cette table, les passes atteindraient les autres applications : la remettre aussitôt.
+    actif=1
+    nft list table inet cadence >/dev/null 2>&1 ||
+      systemctl reload-or-restart cadence-pare-feu.service >/dev/null 2>&1 || { actif=0 && tout=0; }
+    echo "cadence_service_actif{service=\"pare-feu\"} $actif"
     [ ! -e /var/run/reboot-required ] || redemarrer=1
     echo "# TYPE cadence_redemarrage_attendu gauge"
     echo "cadence_redemarrage_attendu $redemarrer"
@@ -788,6 +1015,7 @@ surveiller() {
       echo "# TYPE cadence_${service}_echec gauge"
       echo "cadence_${service}_echec $(valeur ${service}_echec)"
     done
+    relever_usages
   } >"$nouveau"
   chmod 644 "$nouveau"
   mv -f "$nouveau" "$racine/etat/cadence.prom"
@@ -813,7 +1041,7 @@ montrer_etat() {
   done
   docker_passes info >/dev/null 2>&1 && echo "  en marche   docker-des-passes ($(docker_passes ps --quiet --filter label=cadence.passe.prefixe | grep -c .) passe(s))" ||
     echo "  À VOIR      docker-des-passes"
-  echo "Disque : $(df --output=avail -h / | tail -1 | tr -d ' ') libres. Mémoire : $(free -h | awk '/^Mem/ {print $7}') disponibles."
+  echo "Disque : $(df --output=avail -h / | tail -1 | tr -d ' ') libres. Mémoire : $(free -h | awk '/^Mem/ {print $7}') disponibles. Passes à la fois : $(sed -n 's/^CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX=//p' "$racine/secrets/worker.env")."
   if ! sauvegarde_reglee; then
     echo "Sauvegarde : PAS RÉGLÉE. sudo cadence configurer-sauvegarde"
   else
@@ -842,6 +1070,7 @@ appliquer() {
 }
 
 recharger_sites() {
+  ! facade_locale || echec "ici, vos autres sites sont servis par le Caddy du serveur, pas par celui de Cadence."
   pile exec -T caddy caddy validate --config /etc/caddy/Caddyfile >"$racine/demarrage.log" 2>&1 ||
     { tail -n 3 "$racine/demarrage.log" >&2 && echec "un fichier de $racine/sites est refusé. Cadence et les autres sites n'ont pas changé."; }
   pile exec -T caddy caddy reload --config /etc/caddy/Caddyfile --address unix//run/caddy/admin.sock >/dev/null 2>&1 ||
@@ -868,6 +1097,10 @@ sudo cadence …
   copies                       copies gardées hors du serveur
   sites                        recharger les autres applications (docs/MIGRATION-SERVEUR.md)
   journaux [service]           dernières lignes
+  mesures [jours]              mémoire et processeur, par service et par passe (7 jours sinon)
+  essayer-courriel             envoyer un message d'essai
+  relier-caddy                 serveur qui a déjà un Caddy : lui ajouter l'adresse de Cadence
+  port <numéro>                serveur qui a déjà un Caddy : changer le port local de Cadence
   utilisateur lister|ajouter|retirer [compte GitHub]   qui peut se connecter
   temporal …                   commandes de Temporal (docs/DEVELOPPEMENT.md)
 Mode d'emploi : docs/EXPLOITATION.md
@@ -882,7 +1115,7 @@ principal() {
   esac
   exiger_prepare
   case $commande in
-  etat | surveiller | journaux | utilisateur | temporal | copies | donner-cle | confirmer-cle) ;;
+  etat | surveiller | journaux | mesures | utilisateur | temporal | copies | donner-cle | confirmer-cle) ;;
   sauvegarder | essayer-restauration) verrouiller 1800 ;;
   _*) ;; # suite d'une commande qui tient déjà le verrou
   *) verrouiller 5 ;;
@@ -895,6 +1128,7 @@ principal() {
   _restaurer) finir_restauration "$@" ;;
   _relancer) preparer_services && demarrer_services ;;
   regler) regler ;;
+  port) changer_port "$@" ;;
   surveiller) surveiller ;;
   abandonner) abandonner ;;
   *)
@@ -923,6 +1157,9 @@ principal() {
     copies) restic snapshots --compact ;;
     etat) montrer_etat ;;
     sites) recharger_sites ;;
+    mesures) pile exec -T api python -m cadence.mesures_serveur --jours "${1:-7}" ;;
+    essayer-courriel) essayer_courriel ;;
+    relier-caddy) relier_caddy ;;
     journaux) pile logs --tail 200 "$@" ;;
     utilisateur) pile run --rm --no-deps outils cadence-utilisateur "$@" ;;
     temporal) pile exec temporal temporal "$@" ;;

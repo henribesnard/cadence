@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import docker
 import pytest
 from pydantic import SecretStr
 
@@ -16,6 +17,8 @@ from cadence.bac_a_sable.configuration import (
 from cadence.bac_a_sable.runner import (
     CHEMIN_CA,
     PREFIXE_FACTICE,
+    CapaciteAtteinte,
+    ErreurRunner,
     Limites,
     OrdreExecution,
     OrdreInvalide,
@@ -23,6 +26,7 @@ from cadence.bac_a_sable.runner import (
     SecretInjecte,
     _date_docker,
     memoire_depassee,
+    memoire_disponible_mo,
     verifier_montages,
 )
 from cadence.config import ConfigurationInvalide
@@ -200,3 +204,42 @@ def test_configuration_invalide_nommee(variable: str, valeur: str) -> None:
 )
 def test_memoire_depassee(etat: dict[str, object], delai_depasse: bool, attendu: bool) -> None:
     assert memoire_depassee(etat, delai_depasse) is attendu
+
+
+@pytest.mark.parametrize(
+    ("reserve", "disponible_mo", "attend"),
+    [(None, 10, False), (512, 4608, False), (512, 4607, True), (0, 4095, True)],
+)
+def test_une_passe_attend_quand_la_machine_manque_de_memoire(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reserve: int | None,
+    disponible_mo: int,
+    attend: bool,
+) -> None:
+    """La passe garde sa limite de 4 096 Mo : rien n'est lancé si la réserve serait entamée."""
+    client = MagicMock()
+    client.containers.list.return_value = []
+    client.containers.get.side_effect = docker.errors.NotFound("absent")
+    monkeypatch.setattr("cadence.bac_a_sable.runner.memoire_disponible_mo", lambda: disponible_mo)
+    runner = Runner(
+        ConfigurationBacASable(dossier_etat=tmp_path, memoire_reserve_mo=reserve), client
+    )
+    runner.proxy = MagicMock()
+    if not attend:
+        runner._exiger_memoire(Limites().memoire_mo)
+        return
+    with pytest.raises(CapaciteAtteinte, match=f"{disponible_mo} Mo de mémoire disponible"):
+        runner._demarrer(ordre(limites=Limites()))
+    runner.proxy.demarrer.assert_not_called()
+    client.networks.create.assert_not_called()
+
+
+def test_memoire_disponible_lue_du_noyau(tmp_path: Path) -> None:
+    source = tmp_path / "meminfo"
+    source.write_text("MemTotal: 12000000 kB\nMemFree: 1 kB\nMemAvailable:    8388608 kB\n")
+    assert memoire_disponible_mo(source) == 8192
+    assert memoire_disponible_mo() > 0
+    source.write_text("MemTotal: 1 kB\n")
+    with pytest.raises(ErreurRunner):
+        memoire_disponible_mo(source)

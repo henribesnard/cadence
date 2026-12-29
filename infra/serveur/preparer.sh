@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prépare un serveur Ubuntu LTS vierge pour Cadence (session 36, docs/EXPLOITATION.md).
+# Prépare un serveur Ubuntu LTS pour Cadence (session 36, docs/EXPLOITATION.md).
 #
 #   sudo bash /opt/cadence/depot/infra/serveur/preparer.sh
 #   sudo bash /opt/cadence/depot/infra/serveur/preparer.sh verrouiller-ssh
@@ -7,6 +7,10 @@
 # Relançable à tout moment, même après une interruption : chaque étape regarde l'état présent et ne
 # fait que ce qui manque. La première commande ne touche jamais à la façon de se connecter. La
 # seconde coupe le mot de passe, et refuse tant qu'une connexion par clé n'a pas été constatée.
+#
+# Serveur PARTAGÉ, c'est-à-dire qui fait déjà tourner autre chose : le script n'ajoute que ce qui est
+# propre à Cadence. Il ne met rien à jour, ne redémarre aucun service présent et ne change ni leurs
+# réglages, ni SSH, ni le pare-feu en place : il dit ce qui manque.
 # shellcheck disable=SC2015  # « A && B || echec » : echec arrête le script
 set -euo pipefail
 umask 022
@@ -18,6 +22,8 @@ etat=/var/lib/cadence
 racine=/opt/cadence
 reseau_passes_ip=10.213.7.2  # passerelle LLM vue des passes (docker-compose.prod.yml)
 depot=$(cd "$(dirname "$0")/../.." && pwd)
+constat=$racine/serveur.constat # ce qui était là avant la première exécution
+partage=non docker_present=non
 
 echec() {
   echo >&2
@@ -42,6 +48,38 @@ poser() {
 
 # --- Contrôles ------------------------------------------------------------------------------------
 
+actif() { systemctl is-active --quiet "$1" 2>/dev/null; }
+memoire_go() { echo $(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 + 1)); }
+
+# Vierge ou partagé : décidé une fois, avant tout changement, et relu ensuite. Sans cela, une
+# relance prendrait pour ceux d'une autre application les services posés par ce script.
+constater() {
+  etape "Ce qui tourne déjà ici"
+  install -d -m 755 "$racine"
+  if [ ! -s "$constat" ]; then
+    local traces=()
+    if command -v dockerd >/dev/null; then
+      docker_present=oui
+      traces+=("Docker")
+    fi
+    ! command -v ufw >/dev/null || ! LC_ALL=C ufw status | grep -q '^Status: active' || traces+=("ufw")
+    [ -z "$(ss -Hltn 'sport = :80 or sport = :443')" ] || traces+=("un serveur web")
+    for nom in caddy nginx apache2 postgresql redis-server mysql mariadb; do
+      ! actif "$nom" || traces+=("$nom")
+    done
+    [ "${#traces[@]}" -eq 0 ] || partage=oui
+    printf 'partage=%s\ndocker_present=%s\n' "$partage" "$docker_present" >"$constat"
+  fi
+  partage=$(sed -n 's/^partage=//p' "$constat")
+  docker_present=$(sed -n 's/^docker_present=//p' "$constat")
+  if [ "$partage" = oui ]; then
+    [ -z "${SUDO_USER:-}" ] || administrateur=$SUDO_USER
+    fait "serveur partagé : rien de ce qui est en place ne sera modifié ni redémarré"
+  else
+    fait "serveur vierge"
+  fi
+}
+
 controler_machine() {
   etape "Contrôle de la machine"
   [ "$(id -u)" = 0 ] || echec "à lancer avec sudo."
@@ -55,7 +93,7 @@ controler_machine() {
     echo "  attention : cgroup v2 absent. La mémoire de chaque passe ne pourra pas être limitée."
   memoire=$(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024))
   libre=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-  [ "$memoire" -ge 14 ] || echo "  attention : $memoire Go de mémoire. Prévoir 24 Go pour deux passes à la fois."
+  [ "$memoire" -ge 11 ] || echo "  attention : $memoire Go de mémoire. 12 Go au moins sont conseillés, 24 Go pour deux passes à la fois."
   [ "$libre" -ge 40 ] || echec "$libre Go libres sur le disque : il en faut au moins 40, 150 conseillés."
   fait "Ubuntu $VERSION_ID, $memoire Go de mémoire, $libre Go libres"
 }
@@ -76,10 +114,62 @@ paquets() {
   echec "les paquets n'ont pas pu être installés. Vérifier la connexion du serveur, puis relancer la même commande."
 }
 
+# Dépôt officiel de Docker : https://docs.docker.com/engine/install/ubuntu/
+installer_docker() { # options d'apt-get en plus
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  local UBUNTU_CODENAME="" VERSION_CODENAME=""
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  poser /etc/apt/sources.list.d/docker.sources <<FIN || true
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: ${UBUNTU_CODENAME:-$VERSION_CODENAME}
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+FIN
+  paquets apt-get "${attente[@]}" update
+  paquets apt-get "${attente[@]}" "$@" install docker-ce docker-ce-cli containerd.io \
+    docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
+}
+
+# Serveur partagé : seulement ce qui manque, sans mettre à jour ni redémarrer le reste.
+completer_paquets() {
+  export NEEDRESTART_MODE=l
+  local manquants=() paquet
+  if [ "$docker_present" = oui ] && ! dpkg -s docker-ce >/dev/null 2>&1; then
+    echec "Docker n'a pas été installé ici depuis son dépôt officiel (paquet docker-ce), le seul essayé avec Cadence. Rien n'a changé. Voir docs/EXPLOITATION.md, « Serveur partagé »."
+  fi
+  for paquet in ca-certificates curl git jq sudo nftables iproute2 uidmap slirp4netns dbus-user-session; do
+    dpkg -s "$paquet" >/dev/null 2>&1 || manquants+=("$paquet")
+  done
+  if [ "$docker_present" = oui ]; then
+    for paquet in docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras; do
+      dpkg -s "$paquet" >/dev/null 2>&1 || manquants+=("$paquet")
+    done
+  fi
+  # Seulement si une installation a été coupée, par exemple une exécution de ce script.
+  [ -z "$(dpkg --audit)" ] || paquets dpkg --configure -a
+  if [ "${#manquants[@]}" -gt 0 ]; then
+    paquets apt-get "${attente[@]}" update
+    paquets apt-get "${attente[@]}" --no-upgrade --no-install-recommends install "${manquants[@]}"
+  fi
+  [ "$docker_present" = oui ] || installer_docker --no-upgrade
+  [ "$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -c '"1"')" != 0 ] ||
+    reste+=("les correctifs de sécurité automatiques semblent coupés sur ce serveur : sudo apt install unattended-upgrades")
+  fait "${#manquants[@]} paquet(s) ajouté(s), aucun mis à jour ; Docker $(docker --version | sed 's/^[^0-9]*\([0-9.]*\).*/\1/')"
+}
+
 installer_paquets() {
   etape "Mises à jour et outils (plusieurs minutes la première fois)"
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
   local attente=(-yq)
+  if [ "$partage" = oui ]; then
+    completer_paquets
+    return 0
+  fi
   # Une installation coupée laisse des paquets à moitié configurés.
   paquets dpkg --configure -a
   paquets apt-get "${attente[@]}" update
@@ -97,26 +187,9 @@ Unattended-Upgrade::Automatic-Reboot "false";
 FIN
   fait "système à jour ; correctifs de sécurité installés chaque jour"
 
-  # Dépôt officiel de Docker : https://docs.docker.com/engine/install/ubuntu/
   if ! command -v dockerd >/dev/null || ! command -v dockerd-rootless.sh >/dev/null ||
     ! docker compose version >/dev/null 2>&1; then
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    chmod a+r /etc/apt/keyrings/docker.asc
-    local UBUNTU_CODENAME="" VERSION_CODENAME=""
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    poser /etc/apt/sources.list.d/docker.sources <<FIN || true
-Types: deb
-URIs: https://download.docker.com/linux/ubuntu
-Suites: ${UBUNTU_CODENAME:-$VERSION_CODENAME}
-Components: stable
-Architectures: $(dpkg --print-architecture)
-Signed-By: /etc/apt/keyrings/docker.asc
-FIN
-    paquets apt-get "${attente[@]}" update
-    paquets apt-get "${attente[@]}" "${garder[@]}" install docker-ce docker-ce-cli containerd.io \
-      docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
+    installer_docker "${garder[@]}"
   fi
   fait "Docker $(docker --version | sed 's/^[^0-9]*\([0-9.]*\).*/\1/')"
 }
@@ -124,6 +197,11 @@ FIN
 # --- Comptes --------------------------------------------------------------------------------------
 
 creer_administrateur() {
+  if [ "$partage" = oui ]; then
+    etape "Compte d'administration"
+    fait "« $administrateur » et SSH gardés tels quels"
+    return 0
+  fi
   etape "Compte « $administrateur », pour ne plus se connecter en root"
   id "$administrateur" >/dev/null 2>&1 ||
     adduser --quiet --disabled-password --gecos "" "$administrateur"
@@ -192,8 +270,10 @@ creer_echange() {
     fi
     grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
   fi
-  poser /etc/sysctl.d/90-cadence.conf <<<'vm.swappiness = 10' || true
-  sysctl -q -p /etc/sysctl.d/90-cadence.conf || true
+  if [ "$partage" = non ]; then
+    poser /etc/sysctl.d/90-cadence.conf <<<'vm.swappiness = 10' || true
+    sysctl -q -p /etc/sysctl.d/90-cadence.conf || true
+  fi
   fait "$(swapon --show=SIZE --noheadings | tr -s ' \n' ' ')"
 }
 
@@ -201,6 +281,25 @@ creer_echange() {
 
 regler_docker() {
   etape "Docker des services"
+  # Tous les services de Cadence réunis : les autres applications gardent leur mémoire.
+  local plafond=8
+  [ "$(memoire_go)" -ge 20 ] || plafond=4
+  if poser /etc/systemd/system/cadence.slice <<FIN; then
+[Unit]
+Description=Services de Cadence, mémoire plafonnée
+
+[Slice]
+MemoryMax=${plafond}G
+FIN
+    systemctl daemon-reload
+  fi
+  if [ "$docker_present" = oui ]; then
+    docker info >/dev/null 2>&1 || echec "le Docker de ce serveur ne répond pas. Voir : sudo systemctl status docker"
+    [ "$(docker info --format '{{.CgroupDriver}}')" = systemd ] ||
+      echo "  attention : le plafond commun de $plafond Go ne s'applique pas avec ce réglage de Docker ; chaque service garde le sien."
+    fait "celui de ce serveur, laissé tel quel ; $plafond Go au plus pour les services de Cadence"
+    return 0
+  fi
   install -d -m 755 /etc/docker
   # Un port publié sans adresse n'est ouvert que sur la machine elle-même : `docker run -p` contourne
   # sinon tout pare-feu ordinaire. Journaux plafonnés ; les conteneurs survivent à une mise à jour.
@@ -225,7 +324,7 @@ regler_docker() {
     systemctl start docker
   fi
   docker info >/dev/null 2>&1 || echec "Docker ne démarre pas. Voir : sudo journalctl -u docker -n 50"
-  fait "ports publiés sur la machine seulement, sauf 80 et 443 de Cadence ; journaux plafonnés"
+  fait "ports publiés sur la machine seulement, sauf 80 et 443 de Cadence ; $plafond Go au plus pour ses services"
 }
 
 # --- Docker des passes : le code écrit par les agents ---------------------------------------------
@@ -299,8 +398,9 @@ FIN
 Delegate=cpu cpuset io memory pids
 FIN
   # Toutes les passes ensemble ne prennent jamais la mémoire des services.
-  memoire=$(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 + 1))
-  plafond=$((memoire - 12 > 4 ? memoire - 12 : 4))
+  # Une passe à la fois sous 20 Go, deux au-delà : 4 Go chacune, plus le proxy et ce Docker.
+  memoire=$(memoire_go)
+  plafond=$((memoire < 20 ? 5 : 9))
   poser "/etc/systemd/system/user-$uid.slice.d/cadence.conf" <<FIN && change=oui
 [Slice]
 MemoryMax=${plafond}G
@@ -349,7 +449,7 @@ docker_passes() { docker --host "unix://$etat/docker-passes/docker.sock" "$@"; }
 # conteneur : c'est ce qui le rend valable aussi pour un port publié par Docker.
 poser_pare_feu() {
   etape "Pare-feu"
-  local ports uid plage dns noms=""
+  local ports uid plage dns noms="" arrivee="" dit
   ports=$({
     sshd_dit -T 2>/dev/null | awk '$1 == "port" {print $2}'
     port_de_la_session
@@ -360,17 +460,12 @@ poser_pare_feu() {
   # Serveurs de noms de la machine, seule adresse interne utile aux passes.
   dns=$(awk '$1 == "nameserver" && $2 !~ /:/ {print $2}' /etc/resolv.conf | sort -u | paste -sd, -)
   [ -z "$dns" ] || noms="ip daddr { $dns } meta l4proto { tcp, udp } th dport 53 accept"
-  poser /etc/cadence-pare-feu.nft <<FIN || true
-#!/usr/sbin/nft -f
-# Écrit par infra/serveur/preparer.sh. Ne pas modifier : relancer le script.
-table inet cadence
-delete table inet cadence
-table inet cadence {
-	# Avant Docker (dstnat = -100), après le suivi des connexions (-200).
+  if [ "$partage" = non ]; then
+    arrivee="# Avant Docker (dstnat = -100), après le suivi des connexions (-200).
 	chain arrivee {
 		type filter hook prerouting priority -150; policy accept;
-		iifname { "lo", "docker0" } accept
-		iifname "br-*" accept
+		iifname { \"lo\", \"docker0\" } accept
+		iifname \"br-*\" accept
 		ct state established,related accept
 		ct state invalid drop
 		meta l4proto { icmp, ipv6-icmp } accept
@@ -378,7 +473,15 @@ table inet cadence {
 		udp sport 547 udp dport 546 accept
 		tcp dport { $ports, 80, 443 } accept
 		drop
-	}
+	}"
+  fi
+  poser /etc/cadence-pare-feu.nft <<FIN || true
+#!/usr/sbin/nft -f
+# Écrit par infra/serveur/preparer.sh. Ne pas modifier : relancer le script.
+table inet cadence
+delete table inet cadence
+table inet cadence {
+	$arrivee
 	# Le Docker des passes joint Internet par son proxy de sortie, et rien de la machine, de ses
 	# services ni de son réseau local ; seule exception, l'inférence de la passerelle LLM.
 	chain depart {
@@ -417,7 +520,19 @@ FIN
   systemctl enable --quiet cadence-pare-feu.service
   systemctl reload-or-restart cadence-pare-feu.service
   nft list table inet cadence >/dev/null || echec "le pare-feu n'est pas en place."
-  fait "seuls répondent : SSH ($ports), 80 et 443"
+  if [ "$partage" = non ]; then
+    fait "seuls répondent : SSH ($ports), 80 et 443"
+    return 0
+  fi
+  fait "les passes n'atteignent ni ce serveur ni ses autres applications"
+  if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active'; then
+    fait "ufw gardé tel quel pour le reste ; Cadence n'ouvre aucun port"
+  else
+    reste+=("aucun pare-feu ufw actif sur ce serveur partagé : vérifier ce qui est ouvert avec « sudo ss -tlnp », puis le régler vous-même")
+  fi
+  # Un port publié par Docker sur toutes les adresses passe devant ufw.
+  dit=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '(0\.0\.0\.0|\[::\]):' | awk '{print $1}' | paste -sd, - || true)
+  [ -z "$dit" ] || reste+=("un pare-feu ufw ne protège pas les ports que Docker publie sur toutes les adresses : à revoir pour $dit")
 }
 
 # --- SSH --------------------------------------------------------------------------------------------
@@ -446,6 +561,8 @@ journal_ssh() {
 verrouiller_ssh() {
   [ "$(id -u)" = 0 ] || echec "à lancer avec sudo."
   etape "Connexion par clé seulement"
+  [ "$(sed -n 's/^partage=//p' "$constat" 2>/dev/null)" != oui ] ||
+    echec "serveur partagé : ses réglages SSH sont les vôtres. Rien n'a changé."
   local connexion adresse port reglage=/etc/ssh/sshd_config.d/10-cadence.conf effectif ancien=""
   connexion=$(connexion_ssh)
   read -r adresse port _ <<<"$connexion"
@@ -501,6 +618,7 @@ poser_commande() {
 preparer() {
   reste=()
   controler_machine
+  constater
   installer_paquets
   creer_administrateur
   creer_comptes_de_service
@@ -511,7 +629,10 @@ preparer() {
   poser_commande
   echo
   echo "SERVEUR PRÊT."
-  if grep -qx 'passwordauthentication yes' < <(sshd_dit -T -C "user=$administrateur,host=x,addr=192.0.2.1" 2>/dev/null); then
+  if [ "$partage" = oui ]; then
+    ! grep -qx 'passwordauthentication yes' < <(sshd_dit -T 2>/dev/null) ||
+      reste+=("SSH accepte encore les mots de passe sur ce serveur : les couper vous-même une fois votre clé essayée")
+  elif grep -qx 'passwordauthentication yes' < <(sshd_dit -T -C "user=$administrateur,host=x,addr=192.0.2.1" 2>/dev/null); then
     reste+=("garder cette fenêtre ouverte, se connecter dans une AUTRE par « ssh $administrateur@<adresse du serveur> », et y lancer : sudo bash $depot/infra/serveur/preparer.sh verrouiller-ssh")
   fi
   [ ! -e /var/run/reboot-required ] ||

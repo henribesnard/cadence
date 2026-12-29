@@ -1,0 +1,14 @@
+# Cadence derrière le Caddy déjà installé sur le serveur : HTTP simple, joignable de la machine
+# seulement (docker-compose.facade-locale.yml). HTTPS et certificats restent à ce Caddy-là.
+{
+	admin off
+	auto_https off
+	servers {
+		# Le seul client possible est le reverse proxy de l'hôte, vu à l'adresse du pont Docker.
+		trusted_proxies static private_ranges
+	}
+}
+
+http://{$CADENCE_DOMAINE} {
+	import cadence.routes
+}

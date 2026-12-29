@@ -218,20 +218,28 @@ def _importer(poste: dict[str, str], racine: Path) -> None:
 
 
 def _distribuer(racine: Path) -> dict[str, dict[str, str]]:
-    deploiement.distribuer(racine, Path("/var/lib/cadence"), 995, "10.213.7.2")
+    deploiement.distribuer(racine, Path("/var/lib/cadence"), 995, "10.213.7.2", 1)
     return {f.stem: lire(f) for f in (racine / "secrets").glob("*.env")}
 
 
 def test_chaque_service_ne_recoit_que_ses_secrets(poste: dict[str, str], racine: Path) -> None:
     _importer(poste, racine)
     services = _distribuer(racine)
-    assert set(services) == {"api", "worker", "postgres", "passerelle"}
+    assert set(services) == {"api", "worker", "postgres", "passerelle", "passerelle-base"}
     assert not deploiement.RESERVEES_AU_WORKER & set(services["api"])
     assert not deploiement.RESERVEES_A_L_API & set(services["worker"])
     assert "CADENCE_PASSERELLE_CLE_ESSAI" not in services["api"]
     assert services["passerelle"]["CADENCE_PASSERELLE_CLE_ESSAI"] == "valeur-acces"
     assert set(services["postgres"]) == {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"}
     assert services["postgres"]["POSTGRES_DB"] == "cadence_pilote"
+    # La passerelle a son compte : le mot de passe de Cadence n'y est ni donné ni déductible.
+    base = services["passerelle-base"]
+    assert base["BASE_UTILISATEUR"] == "litellm"
+    assert len(base["BASE_MOT_DE_PASSE"]) == 64
+    mot = services["postgres"]["POSTGRES_PASSWORD"]
+    for nom in ("passerelle", "passerelle-base"):
+        assert mot not in "".join(services[nom].values())
+    assert _distribuer(racine)["passerelle-base"] == base
     # Les secrets communs restent identiques des deux côtés : même base, même coffre.
     for nom in ("CADENCE_COFFRE_CLE", "CADENCE_DATABASE_URL", "CADENCE_TEMPORAL_TASK_QUEUE"):
         assert services["api"][nom] == services["worker"][nom]
@@ -258,7 +266,22 @@ def test_worker_regle_pour_le_docker_des_passes(poste: dict[str, str], racine: P
         "UTILISATEUR_PROXY": "0:0",
         "CA_AMONT": "/var/lib/cadence/autorites/ca-amont.pem",
         "HOTES_INTERNES": "passerelle.cadence.internal=10.213.7.2",
+        "MEMOIRE_RESERVE_MO": "512",
+        "PASSES_SIMULTANEES_MAX": "1",
     }
+
+
+def test_le_porteur_peut_depasser_les_passes_conseillees(
+    poste: dict[str, str], racine: Path
+) -> None:
+    """Le réglage du poste ne vaut pas pour le serveur ; celui écrit sur le serveur, si."""
+    nom = "CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX"
+    _importer(poste | {nom: "4"}, racine)
+    assert _distribuer(racine)["worker"][nom] == "1"
+    deploiement.ecrire(racine / ".env", deploiement.lignes(lire(racine / ".env") | {nom: "2"}))
+    worker = _distribuer(racine)["worker"]
+    assert worker[nom] == "2"
+    assert worker["CADENCE_BAC_A_SABLE_MEMOIRE_RESERVE_MO"] == "512"
 
 
 def test_l_adresse_de_surveillance_reste_hors_des_services(

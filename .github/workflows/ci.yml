@@ -330,6 +330,8 @@ jobs:
             fichier: test_serveur
           - part: première installation
             fichier: test_installation
+          - part: serveur partagé avec d'autres applications
+            fichier: test_partage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

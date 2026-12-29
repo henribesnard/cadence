@@ -1,0 +1,20 @@
+# Ce que Cadence sert, quelle que soit la façade.
+header {
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options nosniff
+	X-Frame-Options DENY
+	Referrer-Policy strict-origin-when-cross-origin
+	Permissions-Policy "camera=(), geolocation=(), microphone=()"
+	-Server
+}
+# Métriques et documentation de l'API : jamais d'Internet.
+@interne path /api/metrics* /api/docs* /api/redoc* /api/openapi.json*
+handle @interne {
+	respond 404
+}
+handle_path /api/* {
+	reverse_proxy api:8000
+}
+handle {
+	reverse_proxy web:8080
+}

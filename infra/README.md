@@ -19,7 +19,8 @@ Production (session 36, [ADR 0032](../docs/adr/0032-production-sur-un-serveur.md
 | Fichier | Rôle |
 | --- | --- |
 | `docker-compose.prod.yml` | Pile du serveur. Ne pas la lancer à la main : `sudo cadence …` |
-| `serveur/preparer.sh` | Prépare un Ubuntu LTS vierge ; relançable. `verrouiller-ssh` coupe le mot de passe |
+| `docker-compose.facade-locale.yml` | Serveur qui a déjà un reverse proxy : un seul port, sur 127.0.0.1 |
+| `serveur/preparer.sh` | Prépare un Ubuntu LTS, vierge ou déjà occupé ; relançable. `verrouiller-ssh` coupe le mot de passe |
 | `serveur/cadence.sh` | Commande `cadence` : installer, importer, mettre à jour, sauvegarder, restaurer |
 | `serveur/caddy/`, `serveur/caddy-passerelle/` | Façade HTTPS ; HTTPS interne de la passerelle LLM pour les passes |
 | `serveur/systemd/` | Surveillance chaque minute, sauvegarde chaque nuit, essai de restauration chaque dimanche |

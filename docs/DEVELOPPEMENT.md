@@ -302,7 +302,7 @@ uv run pytest tests/integration/pilotage/test_controles.py --no-cov  # bout en b
 cd backend && uv run pytest tests/serveur --no-cov -v -x
 ```
 
-Un conteneur Ubuntu avec systemd joue le serveur vierge ; un second garde les sauvegardes ; un compose à part joue le poste. Les essais se suivent et s'arrêtent au premier échec. Prévoir 25 Go de disque, 10 Go de mémoire et une demi-heure la première fois. Tout est effacé à la fin, sauf avec `CADENCE_ESSAI_GARDER=oui` : la machine `cadence-essai-serveur` reste alors ouverte à `docker exec`.
+Un conteneur Ubuntu avec systemd joue le serveur, vierge ou déjà occupé (`test_partage.py`) ; un second garde les sauvegardes ; un compose à part joue le poste. Les essais se suivent et s'arrêtent au premier échec. Prévoir 25 Go de disque, 10 Go de mémoire et une demi-heure la première fois. Tout est effacé à la fin, sauf avec `CADENCE_ESSAI_GARDER=oui` : la machine `cadence-essai-serveur` reste alors ouverte à `docker exec`.
 
 ## Commandes utiles (depuis `backend/`)
 

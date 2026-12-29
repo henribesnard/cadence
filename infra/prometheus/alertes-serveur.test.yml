@@ -34,6 +34,26 @@ tests:
               resume: "Mémoire du serveur presque pleine"
               description: "Il reste 7% de mémoire depuis 10 minutes."
 
+  - name: passe qui attend de la mémoire
+    interval: 1m
+    input_series:
+      - series: "node_memory_MemAvailable_bytes"
+        values: "1073741824x90"
+      - series: "cadence_passe_memoire_necessaire_octets"
+        values: "4294967296x90"
+      - series: "cadence_passes_en_cours"
+        values: "1x39 0x50"
+    alert_rule_test:
+      # Une passe tourne : la suivante attend son tour, c'est normal.
+      - { eval_time: 39m, alertname: ServeurPasseSansMemoire, exp_alerts: [] }
+      - eval_time: 75m
+        alertname: ServeurPasseSansMemoire
+        exp_alerts:
+          - exp_labels: { severite: alerte }
+            exp_annotations:
+              resume: "Pas assez de mémoire libre pour lancer une passe"
+              description: "Il reste 1Gio disponibles depuis 30 minutes : les passes attendent."
+
   - name: service arrêté, relevé figé
     interval: 1m
     input_series:

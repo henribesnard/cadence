@@ -20,6 +20,7 @@ backend/                 Service Python (uv)
     notifications/       Courriel, webhooks, ntfy, issues GitHub
     api/                 FastAPI : REST, authentification, SSE
     deploiement.py       Réglages d'un serveur : export du poste, un fichier de secrets par service
+    mesures_serveur.py   Mémoire et processeur sur plusieurs jours (`sudo cadence mesures`)
     poste_migre.py       Refus de démarrer sur un poste transféré vers un serveur
   tests/                 unitaires/, integration/, bout_en_bout/, serveur/ (vie d'un serveur vierge)
 web/                     Interface (React + TypeScript, pnpm) — voir docs/DESIGN.md
