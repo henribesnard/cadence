@@ -196,8 +196,9 @@ sauvegarder() {
 
 verifier() {
   local copie sommaire contenue
-  [ -s "$1/postgres.dump" ] && [ -s "$1/temporal.tar" ] ||
+  if [ ! -s "$1/postgres.dump" ] || [ ! -s "$1/temporal.tar" ]; then
     echec "Sauvegarde incomplète dans $1 : il faut postgres.dump et temporal.tar. Rien n'est restauré."
+  fi
   for copie in postgres litellm; do
     [ "$copie" = postgres ] || [ -e "$1/$copie.dump" ] || continue
     sommaire=$("${compose[@]}" exec -T postgres pg_restore --list <"$1/$copie.dump") ||

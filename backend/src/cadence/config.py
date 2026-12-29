@@ -18,6 +18,8 @@ from pydantic import Field, SecretStr, ValidationError, field_validator, model_v
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 PREFIXE = "CADENCE_"
+VARIABLES_D_ABONNEMENT = ("CADENCE_CLAUDE_CODE_JETON", "CADENCE_VIBE_CLE")
+"""Jetons d'abonnement : sur un serveur, seul le worker les reçoit (`cadence.deploiement`)."""
 LONGUEUR_MIN_CLE_SESSION = 32
 SCHEMA_BASE_DE_DONNEES = "postgresql+asyncpg://"
 GRILLE_TARIFAIRE_PAR_DEFAUT = (

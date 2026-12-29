@@ -26,7 +26,12 @@ from cryptography.fernet import Fernet
 from sqlalchemy import make_url
 
 from cadence.base_du_poste import BaseInconnue, base_et_acces
-from cadence.config import ConfigurationInvalide, charger_configuration, cle_pem
+from cadence.config import (
+    VARIABLES_D_ABONNEMENT,
+    ConfigurationInvalide,
+    charger_configuration,
+    cle_pem,
+)
 
 GRILLE = "grille-tarifaire.yaml"
 PASSERELLE = "passerelle.yaml"
@@ -63,8 +68,7 @@ GARDEES = {"CADENCE_BAC_A_SABLE_PASSES_SIMULTANEES_MAX"}
 
 RESERVEES_AU_WORKER = {
     "CADENCE_PASSERELLE_SEL_CLES",
-    "CADENCE_VIBE_CLE",
-    "CADENCE_CLAUDE_CODE_JETON",
+    *VARIABLES_D_ABONNEMENT,
     "CADENCE_GITHUB_ORCH_PRIVATE_KEY",
     "CADENCE_GITHUB_AGENTS_PRIVATE_KEY",
     "CADENCE_SMTP_PASSWORD",
@@ -285,8 +289,7 @@ A_REMPLIR = (
     "CADENCE_SMTP_PASSWORD",
     "CADENCE_EMAIL_FROM",
     "CADENCE_EMAIL_TO",
-    "CADENCE_CLAUDE_CODE_JETON",
-    "CADENCE_VIBE_CLE",
+    *VARIABLES_D_ABONNEMENT,
 )
 
 
