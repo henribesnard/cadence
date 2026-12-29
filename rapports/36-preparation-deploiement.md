@@ -48,7 +48,24 @@ Terminé et prêt pour la recette, une fois la CI verte.
 
 ## Mémoire et disque
 
-MESURES
+Mesuré le 2026-12-29 dans le cloud, sur le serveur d'essai de la session 36 (jeu de données réduit).
+
+| Mémoire | Mesuré | Plafond |
+| --- | --- | --- |
+| Services de Cadence, au repos (dont 1 Go pour la passerelle LLM) | 1,5 Go | 11,2 Go |
+| Docker, système, proxy de sortie | 0,6 Go | |
+| Deux passes | 3,5 Go avec une charge d'essai de 1,7 Go chacune | 4 Go chacune |
+| **Total avec deux passes au maximum** | **environ 10 Go** | |
+
+**24 Go suffisent.** Il reste environ 13 Go en usage courant. Pour d'autres applications, compter **6 à 8 Go au plus** : le reste absorbe les pointes de Cadence. Toutes les passes réunies ne dépassent jamais la mémoire du serveur moins 12 Go : une passe trop gourmande est arrêtée, Cadence continue (constaté).
+
+| Disque | Taille |
+| --- | --- |
+| Images et cache de construction | 11 Go |
+| Docker des passes, avec une image d'agent | 1 à 4 Go selon les agents |
+| Données et copies locales | moins de 1 Go au départ |
+
+Prévoir **30 Go** pour Cadence, images de deux versions et copies comprises : sur 150 Go, il en reste plus de 100. Ces chiffres sont à relire sur votre serveur après quelques semaines.
 
 ## Écarts par rapport au prompt de session
 

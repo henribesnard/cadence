@@ -215,6 +215,16 @@ def _relever_les_arguments(serveur: Machine) -> None:
     )
 
 
+def _vider(serveur: Machine) -> None:
+    """Rend le serveur à l'état « préparé » : ni donnée, ni réglage, ni secret."""
+    serveur.reussir(
+        "cadence arreter; docker ps -aq | xargs -r docker rm -f; "
+        "docker volume ls -q | grep ^cadence | xargs docker volume rm; "
+        f"cd {RACINE} && rm -rf .env situation installation.env precedente migration.env secrets "
+        "reglages etat sauvegardes"
+    )
+
+
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
     dossier = tmp_path_factory.mktemp("serveur")
@@ -554,12 +564,7 @@ def test_serveur_perdu_puis_repris_sur_une_machine_vide(site: Site) -> None:
     site.sql("INSERT INTO essai VALUES (5)")
     serveur.reussir("cadence sauvegarder")
     # Il ne reste que le code public et le fichier gardé par le porteur.
-    serveur.reussir(
-        "cadence arreter; docker ps -aq | xargs -r docker rm -f; "
-        "docker volume ls -q | grep ^cadence | xargs docker volume rm; "
-        f"cd {RACINE} && rm -rf .env situation installation.env precedente migration.env secrets "
-        "reglages etat sauvegardes"
-    )
+    _vider(serveur)
     fichier = "/home/cadence/cadence-recuperation.env"
     serveur.reussir(f"cat > {fichier}", entree=site.recuperation)
     dit = serveur.reussir(f"cadence recuperer {fichier}")
@@ -569,3 +574,30 @@ def test_serveur_perdu_puis_repris_sur_une_machine_vide(site: Site) -> None:
     assert site.sql("SELECT sum(n) FROM essai") == "9"
     assert "AVEC SUCCÈS" in serveur.reussir("cadence essayer-restauration")
     test_aucun_secret_dans_les_journaux_ni_les_arguments(site)
+
+
+def test_installation_depuis_zero_sans_poste(site: Site) -> None:
+    serveur, reglages = site.serveur, site.poste.reglages
+    _vider(serveur)
+    dit = serveur.refuser(f"cadence installer {ADRESSE}")
+    assert "CADENCE_GITHUB_ORCH_*" in dit and "sudo cadence regler" in dit
+    assert serveur.lancer("docker inspect cadence-api-1").code != 0, "rien ne doit démarrer"
+
+    # Le porteur remplit ce qui manque ; les clés propres au serveur sont déjà tirées.
+    saisis = [n for n in reglages if n.startswith("CADENCE_GITHUB_")]
+    serveur.reussir("cat > /root/saisie", entree="".join(f"{n}={reglages[n]}\n" for n in saisis))
+    serveur.reussir(
+        'printf \'#!/bin/sh\\nsed -i /^CADENCE_GITHUB_/d "$1"; cat /root/saisie >> "$1"\' '
+        "> /root/editeur && chmod +x /root/editeur && EDITOR=/root/editeur cadence regler"
+    )
+    assert "CADENCE EST INSTALLÉ" in serveur.reussir("cadence installer", delai=1500)
+    attendre(lambda: _sain(site), "tous les services en marche")
+    images = serveur.reussir(f"{PASSES} images --format '{{{{.Repository}}}}'").split()
+    assert {
+        "cadence-passe-vibe",
+        "cadence-passe-claude-code",
+        "cadence-passe-openhands",
+    } <= set(images)
+    serveur.reussir("cadence utilisateur ajouter compte-d-essai")
+    assert "compte-d-essai" in serveur.reussir("cadence utilisateur lister")
+    assert "déjà installé" in serveur.refuser(f"cadence installer {ADRESSE}")
