@@ -104,6 +104,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 32 | [Veille des modèles des fournisseurs](sessions/32-veille-modeles.md) | 21, 30, lot 2 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #50 |
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
+| 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -498,6 +499,10 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 ### Modification du plan — S-32 et S-33 (2026-12-25)
 
 Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28. Décision du porteur du même jour : S-33 passe au plus tôt. Sa maquette part sans attendre ; son développement suit la fusion du lot 2, avant le lot 3 et S-32.
+
+### Modification du plan — S-35 (2026-12-29)
+
+Demandée par le porteur après la mise à jour réussie de son poste (lot 5 compris, base en 0019). Elle réunit les évolutions consignées le 2026-12-28 dans `sessions/correction-recette-poste.md` et ses constats du jour sur le choix des modèles. Sans lien avec S-27 ni S-28.
 
 ### Modification du plan — S-34 (2026-12-26)
 
