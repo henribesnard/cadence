@@ -291,6 +291,8 @@ Description=Services de Cadence, mémoire plafonnée
 
 [Slice]
 MemoryMax=${plafond}G
+# Sinon un débordement irait dans la mémoire d'échange et ralentirait tout le serveur.
+MemorySwapMax=512M
 FIN
     systemctl daemon-reload
   fi
@@ -405,6 +407,7 @@ FIN
   poser "/etc/systemd/system/user-$uid.slice.d/cadence.conf" <<FIN && change=oui
 [Slice]
 MemoryMax=${plafond}G
+MemorySwapMax=512M
 CPUWeight=50
 FIN
   # Ubuntu 23.10 et suivantes : l'autorisation de rootlesskit vient du paquet apparmor.
