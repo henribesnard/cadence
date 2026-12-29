@@ -142,7 +142,8 @@ completer_paquets() {
   if [ "$docker_present" = oui ] && ! dpkg -s docker-ce >/dev/null 2>&1; then
     echec "Docker n'a pas été installé ici depuis son dépôt officiel (paquet docker-ce), le seul essayé avec Cadence. Rien n'a changé. Voir docs/EXPLOITATION.md, « Serveur partagé »."
   fi
-  for paquet in ca-certificates curl git jq sudo nftables iproute2 uidmap slirp4netns dbus-user-session; do
+  for paquet in ca-certificates curl git jq sudo nftables iproute2 uidmap slirp4netns dbus-user-session \
+    apparmor; do
     dpkg -s "$paquet" >/dev/null 2>&1 || manquants+=("$paquet")
   done
   if [ "$docker_present" = oui ]; then
