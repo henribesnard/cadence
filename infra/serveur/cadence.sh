@@ -118,6 +118,7 @@ batir() {
 }
 
 construire() {
+  chmod -R go+rX "$depot" # lus dans les images par d'autres comptes
   local version=$1 images=$depot/infra/images
   etape "Construction de la version $version (jusqu'à 20 minutes la première fois)"
   : >"$racine/construction.log"

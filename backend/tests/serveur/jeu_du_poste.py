@@ -22,7 +22,10 @@ from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import Escalade, SecretRef
 from cadence.pilotage.worker import connecter
 
-SESSIONS = [SessionJouet("01", "Socle"), SessionJouet("02", "Écrans", ("01",))]
+SESSIONS = [
+    SessionJouet("01", "Socle", fichiers=("src/**",)),
+    SessionJouet("02", "Écrans", ("01",), ("web/**",)),
+]
 VALEUR_RANGEE = "valeur-rangee-dans-le-coffre"
 SCENARIO = Scenario({("01", TypePasse.DEVELOPPEMENT, 1): Comportement.BLOQUE})
 
