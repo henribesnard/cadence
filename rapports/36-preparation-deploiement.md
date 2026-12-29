@@ -109,6 +109,7 @@ Limite connue : Cadence ne détecte pas un ancien serveur encore allumé après 
 - Première mise à jour : elle s'arrêtait sur une erreur après avoir réussi, faute d'ancienne image à effacer.
 - Préparation relancée pendant qu'une installation de paquets finissait : elle échouait ; elle attend son tour.
 - La passerelle LLM recevait le mot de passe de la base de Cadence, que son outil interne montrait un instant dans la liste des programmes : elle a maintenant un compte limité à sa base.
+- Plafond commun de mémoire : un service emballé débordait dans la mémoire d'échange au lieu d'être arrêté ; l'échange est plafonné aussi.
 - Retour à une copie : les passes lancées après elle gardaient leur place et pouvaient encore pousser du code ; elles sont arrêtées.
 
 ## Suites proposées

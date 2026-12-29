@@ -35,7 +35,7 @@ VOISINS = (
     "docker inspect --format '{{.Name}} {{.State.StartedAt}} {{.RestartCount}}' "
     "application relais; "
     "sha256sum /etc/docker/daemon.json /etc/ssh/sshd_config /etc/ufw/user.rules; "
-    "dpkg-query -W caddy docker-ce containerd.io ufw openssh-server; swapon --show"
+    "dpkg-query -W caddy docker-ce containerd.io ufw openssh-server; swapon --show=NAME,SIZE"
 )
 
 
