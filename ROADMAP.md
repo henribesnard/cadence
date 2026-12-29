@@ -96,7 +96,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ✅ Fusionnée | #33 |
-| 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
+| 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, 36, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | ⬜ À faire | |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
@@ -105,6 +105,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 33 | [Dialogue avec Cadence](sessions/33-dialogue-cadence.md) | 11, 13, 17, 22, 30, lot 2 des corrections | CLOUD (Docker requis), maquette à valider par le porteur | aucun | ✅ Fusionnée | #49 |
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
 | 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #56 |
+| 36 | [Préparer l'installation sur serveur et la migration du poste](sessions/36-preparation-deploiement.md) | 25, 26, 35, lot 5 des corrections | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -499,6 +500,10 @@ Demande du porteur : corriger dès que possible tous les défauts identifiés, p
 ### Modification du plan — S-32 et S-33 (2026-12-25)
 
 Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des fournisseurs depuis l'interface (S-32), et dialoguer avec Cadence depuis une bulle (S-33). À lancer après le lot 2 des corrections, qui touche les mêmes écrans. Elles ne bloquent ni S-27 ni S-28. Décision du porteur du même jour : S-33 passe au plus tôt. Sa maquette part sans attendre ; son développement suit la fusion du lot 2, avant le lot 3 et S-32.
+
+### Modification du plan — S-36 (2026-12-29)
+
+Le porteur prend un serveur dédié à Cadence et demande l'installation et la migration de son poste. S-27 est partagée : S-36 prépare et essaie tout dans le cloud, sans attendre H02 ; S-27 l'exécute sur le serveur et dépend désormais de S-36.
 
 ### Modification du plan — S-35 (2026-12-29)
 

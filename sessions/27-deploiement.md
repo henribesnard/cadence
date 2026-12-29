@@ -3,11 +3,13 @@
 | Champ | Valeur |
 | --- | --- |
 | Phase | F — Mise en service |
-| Dépend de | 25, 26, H02 |
+| Dépend de | 25, 26, 36, H02 |
 | Environnement | `HÔTE` (session à lancer par le porteur, prompt fourni) — voir `docs/ENVIRONNEMENTS.md` |
 | Secrets | fichier `/opt/cadence/.env` sur l'hôte |
 | Branche | `session/27-deploiement` |
 | Recette | `sessions/27-deploiement.recette.md` |
+
+> **Modifiée le 2026-12-29.** Les livrables 1 à 7 sont préparés et essayés dans le cloud par [S-36](36-preparation-deploiement.md). S-27 les exécute sur le vrai serveur, vérifie ce que le cloud ne permettait pas, puis migre le poste du porteur.
 
 ## Objectif
 
