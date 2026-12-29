@@ -35,7 +35,7 @@ Terminé et prêt pour la recette, une fois la CI verte.
 
 | Critère | Atteint | Comment c'est vérifié |
 | --- | --- | --- |
-| Installation depuis zéro | ✅ | `test_serveur.py` (préparation interrompue, relancée) ; `cadence installer` joué à la main sur le banc |
+| Installation depuis zéro | ✅ | `test_serveur.py` (préparation interrompue puis relancée ; `cadence installer` sur un serveur vide, sans poste) |
 | Migration fidèle, sans perte ni doublon | ✅ | Base et file aux noms choisis, projet en cours, question ouverte, clé au coffre, modèle de la passerelle, historique Temporal : comptes identiques, même exécution, une décision, passes 1, 2, 3 |
 | Redémarrage brutal pendant une passe | ✅ | Machine tuée puis rallumée : tout repart sans commande, données intactes |
 | Mise à jour pendant une passe | ✅ | La passe continue ; version en panne : retour automatique ; retour demandé |
@@ -96,6 +96,7 @@ Limite connue : Cadence ne détecte pas un ancien serveur encore allumé après 
 
 ## Suites proposées
 
+- `web/e2e/choix-modeles.spec.ts:45` (S-35) échoue par moments, déjà sur `main` (`d11007b`). Cause probable : Entrée est pressée avant que la liste ait mis en évidence l'option tapée. Laissé tel quel, hors périmètre.
 - Déplacer Temporal vers PostgreSQL si Cadence sert un jour plusieurs personnes.
 - IPv6 pour la façade.
 

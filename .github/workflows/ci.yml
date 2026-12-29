@@ -318,9 +318,18 @@ jobs:
     # Session 36 (ADR 0032) : un serveur Ubuntu vierge (conteneur avec systemd), de la préparation à
     # la perte totale : installation, transfert du poste, ports, isolation des passes, sauvegarde
     # chiffrée, mise à jour et arrêt brutal pendant une passe. Agents et dépôt GitHub simulés.
-    name: serveur (préparation, migration, sauvegarde, mise à jour, reprise)
+    # Un job par fichier d'essais : chacun a son serveur, et garde de la marge sous 40 minutes.
+    name: serveur, ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: transfert, sauvegarde, mise à jour, reprise
+            fichier: test_serveur
+          - part: première installation
+            fichier: test_installation
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -334,12 +343,12 @@ jobs:
         working-directory: .
         run: shellcheck infra/sauvegarde.sh infra/serveur/*.sh backend/tests/serveur/*.sh
       - name: Vie d'un serveur (pytest)
-        run: uv run pytest tests/serveur --no-cov -v -x --durations=0 --junitxml=junit/serveur.xml
+        run: uv run pytest tests/serveur/${{ matrix.fichier }}.py --no-cov -v -x --durations=0 --junitxml=junit/serveur.xml
       - name: Publier le rapport JUnit
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: serveur
+          name: serveur-${{ matrix.fichier }}
           path: backend/junit/serveur.xml
           retention-days: 14
 

@@ -1,6 +1,6 @@
 """Un serveur vierge, de la préparation à la perte totale (session 36, ADR 0032).
 
-    cd backend && uv run pytest tests/serveur --no-cov -v
+    cd backend && uv run pytest tests/serveur/test_serveur.py --no-cov -v
 
 Les essais se suivent, comme la vie d'un serveur : chacun part de l'état laissé par le précédent.
 La machine est un conteneur Ubuntu avec systemd ; le code essayé est celui du dépôt présent, et
@@ -8,262 +8,28 @@ les commandes sont celles du porteur (docs/EXPLOITATION.md). Il faut Docker, 10 
 25 Go de disque. Aucun appel à un fournisseur : l'agent et le dépôt GitHub sont simulés.
 """
 
-import base64
 import json
-import os
 import re
 import socket
-import subprocess
 import sys
-import uuid
-from collections.abc import Iterator
-from dataclasses import dataclass, field
-from pathlib import Path
 
-import httpx
-import pytest
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from serveur.banc import (
+    ADRESSE,
+    ICI,
+    LONG,
+    MODELE_DU_POSTE,
+    PASSES,
+    PREPARER,
+    RACINE,
+    Site,
+    relever_les_arguments,
+    sain,
+)
+from serveur.machine import DEPOT, attendre, executer
 
-from serveur.machine import DEPOT, Machine, attendre, executer
-
-ICI = Path(__file__).parent
-ADRESSE = "https://cadence.example.org"
-RACINE = "/opt/cadence"
-PREPARER = f"bash {RACINE}/depot/infra/serveur/preparer.sh"
-PASSES = "docker -H unix:///var/lib/cadence/docker-passes/docker.sock"
-PREFIXE_POSTE = "cadence-essai-poste"
-MODELE_DU_POSTE = "modele-du-poste"
 PORTS_INTERNES = (2375, 3000, 4000, 5432, 7233, 8000, 8080, 8233, 9090, 9093, 9100)
 
-
-pytestmark = pytest.mark.timeout(1800)
-"""Construire les images et préparer la machine dépassent la limite ordinaire."""
-
-
-def _aleatoire() -> str:
-    return Fernet.generate_key().decode()
-
-
-@dataclass
-class Poste:
-    """Le poste du porteur : base et file aux noms choisis, réglages hors du dépôt."""
-
-    dossier: Path
-    reglages: dict[str, str] = field(default_factory=dict)
-    jeu: dict[str, str] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        cle = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.TraditionalOpenSSL,
-            serialization.NoEncryption(),
-        )
-        self.reglages = {
-            "COMPOSE_PROJECT_NAME": PREFIXE_POSTE,
-            "CADENCE_DEV_POSTGRES_PORT": "15436",
-            "CADENCE_DEV_TEMPORAL_PORT": "17236",
-            "CADENCE_DEV_TEMPORAL_UI_PORT": "18236",
-            "CADENCE_DATABASE_URL": (
-                "postgresql+asyncpg://cadence:cadence@127.0.0.1:15436/cadence_pilote"
-            ),
-            "CADENCE_TEMPORAL_ADDRESS": "127.0.0.1:17236",
-            "CADENCE_TEMPORAL_TASK_QUEUE": "file-du-poste",
-            "CADENCE_COFFRE_CLE": _aleatoire(),
-            "CADENCE_API_CLE_SESSION": _aleatoire(),
-            "CADENCE_API_CLE_CHIFFREMENT": _aleatoire(),
-            "CADENCE_SAUVEGARDES": str(self.dossier / "copies"),
-            "CADENCE_ORGANISATION_ID": str(uuid.uuid4()),
-            "CADENCE_DASHBOARD_URL": "http://localhost:5173",
-            "CADENCE_DEV_PASSERELLE_PORT": "14036",
-            "CADENCE_PASSERELLE_URL": "http://127.0.0.1:14036",
-            "CADENCE_PASSERELLE_CLE_MAITRE": f"sk-{_aleatoire()}",
-            "CADENCE_PASSERELLE_SEL_CLES": _aleatoire(),
-            "CADENCE_MOTEUR_NEUTRE_IMAGE": "cadence-passe-openhands:test",
-            "CADENCE_GITHUB_OAUTH_CLIENT_ID": "essai",
-            "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": _aleatoire(),
-            "CADENCE_GITHUB_ORCH_APP_ID": "1",
-            "CADENCE_GITHUB_ORCH_INSTALLATION_ID": "1",
-            "CADENCE_GITHUB_ORCH_LOGIN": "essai[bot]",
-            "CADENCE_GITHUB_ORCH_PRIVATE_KEY": base64.b64encode(cle).decode(),
-        }
-
-    def lancer(self, *commande: str, delai: float = 180) -> tuple[int, str]:
-        propre = {n: v for n, v in os.environ.items() if not n.startswith("CADENCE_")}
-        fait = subprocess.run(
-            commande,
-            cwd=DEPOT / "backend",
-            env={**propre, "PYTHONPATH": "tests", **self.reglages},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=delai,
-            check=False,
-        )
-        return fait.returncode, fait.stdout
-
-    def reussir(self, *commande: str) -> str:
-        code, texte = self.lancer(*commande)
-        assert code == 0, f"{commande} : code {code}\n{texte}"
-        return texte
-
-    def compose(self, *arguments: str) -> str:
-        fichier = str(DEPOT / "infra" / "docker-compose.dev.yml")
-        return self.reussir("docker", "compose", "-f", fichier, *arguments)
-
-    def remplir(self) -> None:
-        self.compose("--profile", "passerelle", "down", "--volumes")
-        self.compose("up", "--detach", "--wait", "postgres", "temporal")
-        self.compose("--profile", "passerelle", "up", "--detach", "--wait", "passerelle-llm")
-        # Modèle ajouté depuis l'interface : LiteLLM en chiffre la clé dans sa propre base.
-        httpx.post(
-            f"{self.reglages['CADENCE_PASSERELLE_URL']}/model/new",
-            headers={"Authorization": f"Bearer {self.reglages['CADENCE_PASSERELLE_CLE_MAITRE']}"},
-            json={
-                "model_name": MODELE_DU_POSTE,
-                "litellm_params": {"model": "mistral/essai", "api_key": _aleatoire()},
-            },
-            timeout=30,
-        ).raise_for_status()
-        self.compose(
-            *("exec", "-T", "postgres", "psql", "-U", "cadence", "-d", "postgres"),
-            *("-qc", "CREATE DATABASE cadence_pilote"),
-        )
-        self.reussir(sys.executable, "-m", "alembic", "upgrade", "head")
-        sortie = self.reussir(sys.executable, "-m", "serveur.jeu_du_poste")
-        self.jeu = json.loads(sortie.splitlines()[-1])
-        # Le jeu crée son organisation : c'est la sienne que sert le poste.
-        self.reglages["CADENCE_ORGANISATION_ID"] = self.jeu["organisation"]
-
-    def migrer(self) -> tuple[Path, str]:
-        """Dossier à envoyer, et ce que lit le porteur."""
-        dit = self.reussir("make", "migrer-vers-serveur", f"SERVEUR={ADRESSE}")
-        trouve = re.search(r'scp -r "(.+?)"', dit)
-        assert trouve, dit
-        return Path(trouve[1]), dit
-
-
-@dataclass
-class Site:
-    """Tout ce que les essais se passent de main en main."""
-
-    serveur: Machine
-    stockage: Machine
-    poste: Poste
-    cle_ssh: Path
-    recuperation: str = ""
-
-    def poser_code(self, message: str, casser: str = "") -> None:
-        """Publie une version sur le faux GitHub du serveur (`/srv/origine.git`)."""
-        self.serveur.reussir(
-            "cd /srv/travail && git checkout -q -B main origin/main && "
-            f"{casser or 'date +%N > essai.txt'} && git add -A && "
-            f"git commit -qm '{message}' && git push -q origin HEAD:main"
-        )
-
-    def version(self) -> str:
-        return self.serveur.reussir(f"git -C {RACINE}/depot rev-parse HEAD").strip()
-
-    def sql(self, requete: str) -> str:
-        return self.serveur.reussir(
-            "docker exec -i cadence-postgres-1 psql -v ON_ERROR_STOP=1 -U cadence "
-            "-d cadence_pilote -qtA",
-            entree=requete,
-        ).strip()
-
-    def lancer_passe(self, duree: int) -> str:
-        """Une vraie passe, lancée par le worker ; rend le nom de son conteneur."""
-        code = f"""
-import asyncio, uuid
-from cadence.bac_a_sable.configuration import ConfigurationBacASable
-from cadence.bac_a_sable.runner import Limites, OrdreExecution, Runner
-passe = uuid.uuid4()
-commande = ("python3", "-c", "import time; time.sleep({duree})")
-ordre = OrdreExecution(passe, "cadence-passe-python:test", commande,
-                       limites=Limites(memoire_mo=256, disque_mo=16))
-asyncio.run(Runner(ConfigurationBacASable()).demarrer(ordre))
-print(passe)
-"""
-        sortie = self.serveur.reussir("docker exec -i cadence-worker-1 python -", entree=code)
-        return f"cadence-passe-{sortie.split()[-1]}"
-
-    def etat_passe(self, nom: str) -> str:
-        return self.serveur.reussir(
-            f"{PASSES} inspect --format '{{{{.State.Status}}}}' {nom}"
-        ).strip()
-
-    def alertes(self) -> set[str]:
-        lu = self.serveur.reussir(
-            "docker exec cadence-prometheus-1 wget -qO- http://127.0.0.1:9090/api/v1/alerts"
-        )
-        return {a["labels"]["alertname"] for a in json.loads(lu)["data"]["alerts"]}
-
-
-def _empaqueter(cible: Path) -> None:
-    """Le dépôt tel qu'il est sur le disque, commits non faits compris, en un seul commit."""
-    fichiers = executer("git", "-C", str(DEPOT), "ls-files", "-co", "--exclude-standard")
-    presents = "\n".join(f for f in fichiers.splitlines() if (DEPOT / f).is_file())
-    executer("tar", "-C", str(DEPOT), "-czf", str(cible), "-T", "-", entree=presents)
-
-
-def _relever_les_arguments(serveur: Machine) -> None:
-    """Garde les arguments de toute commande qui dure : un secret n'y passe jamais."""
-    serveur.reussir(
-        "nohup bash -c 'while :; do ps -eww -o args=; sleep 0.3; done' "
-        ">> /root/arguments.log 2>&1 < /dev/null &"
-    )
-
-
-def _vider(serveur: Machine) -> None:
-    """Rend le serveur à l'état « préparé » : ni donnée, ni réglage, ni secret."""
-    serveur.reussir(
-        "cadence arreter; docker ps -aq | xargs -r docker rm -f; "
-        "docker volume ls -q | grep ^cadence | xargs docker volume rm; "
-        f"cd {RACINE} && rm -rf .env situation installation.env precedente migration.env secrets "
-        "reglages etat sauvegardes"
-    )
-
-
-@pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
-    dossier = tmp_path_factory.mktemp("serveur")
-    cle = dossier / "cle"
-    executer("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(cle))
-    serveur, stockage = Machine("cadence-essai-serveur"), Machine("cadence-essai-stockage")
-    serveur.creer()
-    stockage.creer()
-    stockage.reussir(
-        "useradd -m -s /bin/bash copies && install -d -m 700 -o copies -g copies "
-        "/home/copies/.ssh && systemctl start ssh"
-    )
-    _empaqueter(dossier / "depot.tgz")
-    serveur.deposer(dossier / "depot.tgz", "/root/depot.tgz")
-    serveur.reussir(
-        "git config --global user.email essai@example.org && git config --global user.name essai"
-        " && git init -q --bare -b main /srv/origine.git && git init -q -b main /srv/travail"
-        " && cd /srv/travail && tar -xzf /root/depot.tgz && git add -A && git commit -qm essai"
-        " && git remote add origin /srv/origine.git && git push -q -u origin main"
-        f" && mkdir -p {RACINE} && git clone -q /srv/origine.git {RACINE}/depot"
-        # La clé que l'hébergeur pose chez root, et la surveillance de tout argument de commande.
-        f" && install -d -m 700 /root/.ssh && echo '{cle.with_suffix('.pub').read_text().strip()}'"
-        " > /root/.ssh/authorized_keys"
-        " && mkdir -p /opt/cadence/sites && echo local_certs > /opt/cadence/sites/essai.global"
-    )
-    _relever_les_arguments(serveur)
-    poste = Poste(dossier)
-    try:
-        yield Site(serveur, stockage, poste, cle)
-    finally:
-        if not os.environ.get("CADENCE_ESSAI_GARDER"):
-            serveur.detruire()
-            stockage.detruire()
-            poste.compose("--profile", "passerelle", "down", "--volumes")
-
-
-def _sain(site: Site) -> bool:
-    etat = site.serveur.lancer("cadence etat")
-    return etat.code == 0 and "À VOIR" not in etat.texte and "en marche   worker" in etat.texte
+pytestmark = LONG
 
 
 def test_preparation_interrompue_puis_relancee(site: Site) -> None:
@@ -338,7 +104,7 @@ def test_migration_sans_perte_ni_doublon(site: Site) -> None:
     dit = serveur.reussir(f"cadence importer /home/cadence/{dossier.name}")
     assert "identiques à la copie" in dit
     serveur.reussir("cadence activer", entree="oui\n")
-    attendre(lambda: _sain(site), "tous les services en marche")
+    attendre(lambda: sain(site), "tous les services en marche")
     assert "déjà actif" in serveur.refuser(f"cadence importer /home/cadence/{dossier.name}")
     assert "a été activé" in serveur.refuser("cadence abandonner")
 
@@ -520,7 +286,7 @@ def test_mise_a_jour_pendant_une_passe_puis_retour_arriere(site: Site) -> None:
     dit = serveur.refuser("cadence mettre-a-jour")
     assert "Cadence tourne de nouveau dans sa version d'avant" in dit
     assert site.version() == suivante and site.etat_passe(passe) == "running"
-    attendre(lambda: _sain(site), "retour à la version d'avant")
+    attendre(lambda: sain(site), "retour à la version d'avant")
 
     # Retour demandé : code et données d'avant la mise à jour réussie. La passe d'alors continue ;
     # celle lancée depuis, inconnue de ces données, est arrêtée et rend sa place.
@@ -531,6 +297,8 @@ def test_mise_a_jour_pendant_une_passe_puis_retour_arriere(site: Site) -> None:
     serveur.refuser(f"{PASSES} inspect {recente}")
     assert site.version() == avant and site.sql("SELECT count(*) FROM essai") == "1"
     assert site.etat_passe(passe) == "running"
+    # Aucun projet ne pilote cette passe : l'essai rend sa place à la main.
+    serveur.reussir(f"{PASSES} rm -f {passe}")
 
 
 def test_arret_brutal_pendant_une_passe(site: Site) -> None:
@@ -540,8 +308,8 @@ def test_arret_brutal_pendant_une_passe(site: Site) -> None:
     executer("docker", "kill", serveur.nom)
     executer("docker", "start", serveur.nom)
     serveur.attendre_systeme()
-    _relever_les_arguments(serveur)
-    attendre(lambda: _sain(site), "Cadence repart sans aucune commande", 240)
+    relever_les_arguments(serveur)
+    attendre(lambda: sain(site), "Cadence repart sans aucune commande", 240)
     assert site.sql("SELECT sum(n) FROM essai") == "4"
     assert site.etat_passe(passe) == "exited"  # le pilotage la verra finie, et la relancera
     test_seuls_ssh_et_le_reverse_proxy_repondent(site)
@@ -564,40 +332,18 @@ def test_serveur_perdu_puis_repris_sur_une_machine_vide(site: Site) -> None:
     site.sql("INSERT INTO essai VALUES (5)")
     serveur.reussir("cadence sauvegarder")
     # Il ne reste que le code public et le fichier gardé par le porteur.
-    _vider(serveur)
+    serveur.reussir(
+        "cadence arreter; docker ps -aq | xargs -r docker rm -f; "
+        "docker volume ls -q | grep ^cadence | xargs docker volume rm; "
+        f"cd {RACINE} && rm -rf .env situation installation.env precedente migration.env secrets "
+        "reglages etat sauvegardes"
+    )
     fichier = "/home/cadence/cadence-recuperation.env"
     serveur.reussir(f"cat > {fichier}", entree=site.recuperation)
     dit = serveur.reussir(f"cadence recuperer {fichier}")
     assert "identiques à la copie" in dit and "l'ancien serveur doit être arrêté" in dit
     serveur.reussir("cadence activer", entree="oui\n")
-    attendre(lambda: _sain(site), "tous les services en marche")
+    attendre(lambda: sain(site), "tous les services en marche")
     assert site.sql("SELECT sum(n) FROM essai") == "9"
     assert "AVEC SUCCÈS" in serveur.reussir("cadence essayer-restauration")
     test_aucun_secret_dans_les_journaux_ni_les_arguments(site)
-
-
-def test_installation_depuis_zero_sans_poste(site: Site) -> None:
-    serveur, reglages = site.serveur, site.poste.reglages
-    _vider(serveur)
-    dit = serveur.refuser(f"cadence installer {ADRESSE}")
-    assert "CADENCE_GITHUB_ORCH_*" in dit and "sudo cadence regler" in dit
-    assert serveur.lancer("docker inspect cadence-api-1").code != 0, "rien ne doit démarrer"
-
-    # Le porteur remplit ce qui manque ; les clés propres au serveur sont déjà tirées.
-    saisis = [n for n in reglages if n.startswith("CADENCE_GITHUB_")]
-    serveur.reussir("cat > /root/saisie", entree="".join(f"{n}={reglages[n]}\n" for n in saisis))
-    serveur.reussir(
-        'printf \'#!/bin/sh\\nsed -i /^CADENCE_GITHUB_/d "$1"; cat /root/saisie >> "$1"\' '
-        "> /root/editeur && chmod +x /root/editeur && EDITOR=/root/editeur cadence regler"
-    )
-    assert "CADENCE EST INSTALLÉ" in serveur.reussir("cadence installer", delai=1500)
-    attendre(lambda: _sain(site), "tous les services en marche")
-    images = serveur.reussir(f"{PASSES} images --format '{{{{.Repository}}}}'").split()
-    assert {
-        "cadence-passe-vibe",
-        "cadence-passe-claude-code",
-        "cadence-passe-openhands",
-    } <= set(images)
-    serveur.reussir("cadence utilisateur ajouter compte-d-essai")
-    assert "compte-d-essai" in serveur.reussir("cadence utilisateur lister")
-    assert "déjà installé" in serveur.refuser(f"cadence installer {ADRESSE}")

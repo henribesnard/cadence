@@ -37,11 +37,16 @@ def test_chaque_fichier_d_essais_est_dans_une_seule_part() -> None:
 
 
 def test_les_suites_a_part_sont_jouees_en_entier() -> None:
-    for job, dossier in A_PART.items():
-        lancees = [
-            e["run"] for e in JOBS[job]["steps"] if f"pytest {dossier} " in str(e.get("run"))
-        ]
+    # `bout-en-bout` joue son dossier ; `serveur` a un job par fichier.
+    cibles = {
+        "bout-en-bout": "tests/bout_en_bout",
+        "serveur": "tests/serveur/${{ matrix.fichier }}.py",
+    }
+    for job, cible in cibles.items():
+        lancees = [e["run"] for e in JOBS[job]["steps"] if f"pytest {cible} " in str(e.get("run"))]
         assert len(lancees) == 1 and " -k" not in lancees[0] and "if" not in JOBS[job], job
+    joues = [p["fichier"] for p in JOBS["serveur"]["strategy"]["matrix"]["include"]]
+    assert sorted(joues) == sorted(f.stem for f in (TESTS / "serveur").rglob("test_*.py"))
 
 
 def test_un_nouveau_fichier_est_pris_d_office() -> None:
