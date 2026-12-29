@@ -375,7 +375,7 @@ async def reserver_a_l_assistant(
             raise _conflit(
                 f"« {min(partages)} » sert déjà aux agents par l'accès « {u.acces} » du projet "
                 f"« {u.projet} ». Pour le réserver à l'assistant, excluez-le d'abord dans "
-                "Réglages, section Agents et modèles."
+                "Réglages, section Modèles."
             )
     if (imposee := await session_imposant(bd, org, [a.id for a in agents])) is not None:
         raise _conflit(

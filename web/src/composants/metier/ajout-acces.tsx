@@ -622,7 +622,7 @@ function EtapeTarifs({
         valeur: valeur.trim(),
       });
       onAjoute(
-        `Accès « ${cree.nom} » ajouté. Cadence le met en service, sans rien faire de plus.${assistantSeul ? " Choisissez son modèle dans « Assistant » pour qu'il réponde." : ""}`,
+        `Accès « ${cree.nom} » ajouté. Cadence le met en service, sans rien faire de plus.${assistantSeul ? " Choisissez un de ses modèles dans « Assistant » pour qu'il réponde." : ""}`,
       );
     } catch (erreur) {
       setRefus(messageDErreur(erreur));

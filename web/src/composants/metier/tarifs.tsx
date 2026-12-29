@@ -167,9 +167,8 @@ export function ChampsTarifs({
               <p className="font-mono text-sm break-all">
                 {l.modele}
                 {principal(l.modele) === l.modele ? null : (
-                  <span className="font-sans text-xs text-muted-foreground">
-                    {" "}
-                    · autre nom de {principal(l.modele)}
+                  <span className="block font-sans text-xs text-muted-foreground">
+                    Autre nom de {principal(l.modele)}
                   </span>
                 )}
               </p>

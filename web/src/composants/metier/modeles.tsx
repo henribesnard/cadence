@@ -397,7 +397,7 @@ function messageDAjout(
     ? `${modeles[0] ?? ""} ajouté à « ${acces} »`
     : `${modeles.length} modèles ajoutés à « ${acces} »`;
   const quoi = assistantSeul
-    ? `${ajout}, pour l'assistant seulement. Choisissez-le dans Réglages, « Assistant », pour qu'il réponde.`
+    ? `${ajout}, pour l'assistant seulement. ${un ? "Choisissez-le" : "Choisissez-en un"} dans Réglages, « Assistant », pour qu'il réponde.`
     : `${ajout}, au niveau 1.`;
   return type === "CLE_API" && passerelle
     ? `${quoi} En attente de la passerelle des clés d'API : Cadence ${un ? "le" : "les"} choisira une fois sa clé enregistrée de nouveau, ou la passerelle mise à jour sur le serveur.`
