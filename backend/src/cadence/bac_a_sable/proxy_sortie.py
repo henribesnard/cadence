@@ -149,6 +149,9 @@ class ProxySortie:
         for fichier in sorted(DOSSIER_ADDON.glob("*.py")):
             empreinte.update(fichier.read_bytes())
         c = self.configuration
+        # Lu au démarrage du proxy : un fichier d'autorités changé demande un nouveau conteneur.
+        if c.ca_amont is not None and c.ca_amont.is_file():
+            empreinte.update(c.ca_amont.read_bytes())
         empreinte.update(repr((c.image_proxy, c.hotes_internes, self._commande())).encode())
         return empreinte.hexdigest()
 

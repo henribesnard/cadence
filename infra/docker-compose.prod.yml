@@ -24,6 +24,10 @@ x-commun: &commun
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
 
+# Calculée par `cadence` : un fichier monté change, le conteneur est recréé.
+x-fichiers: &fichiers
+  cadence.fichiers: ${CADENCE_EMPREINTE:-}
+
 x-service: &service
   <<: *commun
   image: cadence-service:${CADENCE_VERSION:?lancer par « cadence »}
@@ -38,12 +42,15 @@ services:
   caddy:
     <<: *commun
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    labels: *fichiers
     cap_add: [NET_BIND_SERVICE]
     environment:
       CADENCE_DOMAINE: ${CADENCE_DOMAINE:?lancer par « cadence »}
     ports:
-      - "${CADENCE_PORT_HTTP:-80}:80"
-      - "${CADENCE_PORT_HTTPS:-443}:443"
+      # Adresse écrite en toutes lettres : sans elle, Docker ne publie que sur la machine
+      # (infra/serveur/preparer.sh). IPv4 seulement : pas d'enregistrement DNS de type AAAA.
+      - "0.0.0.0:${CADENCE_PORT_HTTP:-80}:80"
+      - "0.0.0.0:${CADENCE_PORT_HTTPS:-443}:443"
     volumes:
       - ./serveur/caddy:/etc/caddy:ro
       - ${CADENCE_RACINE:-/opt/cadence}/sites:/etc/caddy-sites:ro
@@ -212,9 +219,7 @@ services:
         exec /app/docker-entrypoint.sh "$$@"
       - passerelle-llm
     command: ["--config", "/app/cadence.yaml", "--port", "4000"]
-    labels:
-      # Calculée par `cadence` : un fichier monté change, le conteneur est recréé.
-      cadence.extensions: ${CADENCE_PASSERELLE_EMPREINTE:-}
+    labels: *fichiers
     env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/passerelle.env", format: raw }]
     environment:
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
@@ -240,6 +245,7 @@ services:
   passerelle-tls:
     <<: *commun
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    labels: *fichiers
     profiles: [passerelle]
     cap_add: [NET_BIND_SERVICE]
     volumes:
@@ -261,6 +267,7 @@ services:
   prometheus:
     <<: *commun
     image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    labels: *fichiers
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -281,6 +288,7 @@ services:
   alertmanager:
     <<: *commun
     image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    labels: *fichiers
     command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
     volumes:
       - ${CADENCE_RACINE:-/opt/cadence}/secrets/alertes:/etc/alertmanager:ro
@@ -293,21 +301,19 @@ services:
       timeout: 5s
       retries: 6
 
-  # Disque et mémoire du serveur, et l'état relevé chaque minute par `cadence surveiller`.
+  # Mémoire du serveur, et place sur le disque qui porte `etat/` : inutile de lui montrer tout le
+  # système de fichiers. Relais de l'état relevé chaque minute par `cadence surveiller`.
   node-exporter:
     <<: *commun
     image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     command:
-      - --path.rootfs=/hote
       - --collector.disable-defaults
       - --collector.filesystem
       - --collector.meminfo
       - --collector.loadavg
       - --collector.textfile
       - --collector.textfile.directory=/etat
-    pid: host
     volumes:
-      - /:/hote:ro,rslave
       - ${CADENCE_RACINE:-/opt/cadence}/etat:/etat:ro
     networks: [surveillance]
     mem_limit: 64m
@@ -318,10 +324,8 @@ services:
       retries: 6
 
 networks:
-  # Caddy, l'interface et l'API. Le démon publie par défaut sur 127.0.0.1 seulement
-  # (infra/serveur/preparer.sh) : ce réseau est la seule exception.
-  facade:
-    driver_opts: { com.docker.network.bridge.host_binding_ipv4: "0.0.0.0" }
+  # Caddy, l'interface et l'API.
+  facade: {}
   # Autres applications du serveur, servies par le même Caddy, sans accès à Cadence.
   applications:
     name: ${CADENCE_RESEAU_APPLICATIONS:-applications}

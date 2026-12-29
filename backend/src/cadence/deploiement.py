@@ -401,7 +401,8 @@ def distribuer(racine: Path, etat: Path, groupe_passes: int, ip_passerelle: str)
         (dossier / nom).mkdir(exist_ok=True)
         (dossier / nom).chmod(mode)
 
-    communes = _sans(valeurs, cles)
+    # Adresse qui vaut mot de passe, pour `cadence surveiller` seul.
+    communes = _sans(valeurs, {*cles, "CADENCE_SURVEILLANCE_URL"})
     ecrire(dossier / "api.env", lignes(_sans(communes, RESERVEES_AU_WORKER)))
     worker = _sans(communes, RESERVEES_A_L_API) | {
         "CADENCE_METRIQUES_PORT": PORT_METRIQUES_WORKER,
@@ -461,8 +462,11 @@ def reprendre(dossier: Path, racine: Path) -> None:
         valeurs |= lire(dossier / CLES_PASSERELLE)
     actuel = racine / ".env"
     if actuel.exists():
+        anciennes = lire(actuel)
+        # Complété à la main depuis une première importation : gardé.
+        valeurs |= {n: v for n, v in anciennes.items() if v and not valeurs.get(n)}
         # PostgreSQL garde le mot de passe donné à son premier démarrage : c'est lui qui vaut ici.
-        ancienne = make_url(lire(actuel)["CADENCE_DATABASE_URL"])
+        ancienne = make_url(anciennes["CADENCE_DATABASE_URL"])
         base = make_url(valeurs["CADENCE_DATABASE_URL"]).database
         valeurs["CADENCE_DATABASE_URL"] = ancienne.set(database=base).render_as_string(
             hide_password=False

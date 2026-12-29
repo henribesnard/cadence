@@ -1,0 +1,9 @@
+[Unit]
+Description=Cadence : essai de restauration de la dernière copie
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cadence essayer-restauration
+TimeoutStartSec=4h

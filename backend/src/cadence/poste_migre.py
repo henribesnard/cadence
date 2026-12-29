@@ -35,8 +35,8 @@ async def refuser_si_migre(configuration: Configuration) -> None:
         await connexion.close()
     if ligne is not None:
         raise PosteMigre(
-            f"Ce poste a été transféré : {ligne['dit'] or 'un serveur pilote ses projets'}. "
-            "Rien n'est démarré ici, pour que deux Cadence ne pilotent pas les mêmes projets. "
-            "Ouvrez Cadence à l'adresse du serveur. Pour revenir au poste : docs/EXPLOITATION.md, "
+            f"Ce poste a été {ligne['dit'] or 'transféré vers un serveur'}, qui pilote ses "
+            "projets. Rien n'est démarré ici, pour que deux Cadence ne fassent pas le même travail."
+            " Ouvrez Cadence à l'adresse du serveur. Pour revenir au poste : docs/EXPLOITATION.md, "
             "« Revenir au poste »."
         )

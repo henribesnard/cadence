@@ -5,6 +5,8 @@
 	servers {
 		protocols h1 h2
 	}
+	# Réglages généraux ajoutés sur ce serveur, s'il y en a (docs/MIGRATION-SERVEUR.md).
+	import /etc/caddy-sites/*.global
 }
 
 {$CADENCE_DOMAINE} {
@@ -18,7 +20,9 @@
 	}
 	# Métriques et documentation de l'API : jamais d'Internet.
 	@interne path /api/metrics* /api/docs* /api/redoc* /api/openapi.json*
-	respond @interne 404
+	handle @interne {
+		respond 404
+	}
 	handle_path /api/* {
 		reverse_proxy api:8000
 	}
