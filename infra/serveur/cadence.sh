@@ -149,8 +149,7 @@ nettoyer_images() {
   local garder nom
   garder="$(reglage CADENCE_VERSION)|$(cut -d' ' -f1 "$racine/precedente" 2>/dev/null || echo aucune)"
   docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^cadence-(service|web):' |
-    grep -vE ":($garder)\$" | while read -r nom; do docker rmi "$nom" >/dev/null 2>&1 || true; done
-  docker volume prune --force >/dev/null 2>&1 || true # volumes sans nom seulement
+    { grep -vE ":($garder)\$" || true; } | while read -r nom; do docker rmi "$nom" >/dev/null 2>&1 || true; done
   for nom in docker docker_passes; do
     "$nom" image prune --force >/dev/null 2>&1 || true
     "$nom" builder prune --force --filter until=336h >/dev/null 2>&1 || true

@@ -1,4 +1,4 @@
-"""La suite d'intégration est coupée en trois parts : aucun essai ne peut s'y perdre."""
+"""La suite d'intégration est coupée en parts : aucun essai ne peut s'y perdre."""
 
 from fnmatch import fnmatch
 from pathlib import Path
@@ -51,6 +51,7 @@ def test_un_nouveau_fichier_est_pris_d_office() -> None:
         assert _parts_de(f"tests/integration/pilotage/sous/{nom}.py") == ["pilotage"]
     assert _parts_de("tests/integration/neuf/test_neuf.py") == ["reste"]
     assert _parts_de("tests/unitaires/test_neuf.py") == ["reste"]
+    assert _parts_de("tests/integration/poste/test_neuf.py") == ["poste"]
 
 
 def test_le_verdict_tient_compte_de_toutes_les_parts() -> None:

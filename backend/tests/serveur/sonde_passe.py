@@ -67,7 +67,8 @@ async def sonder(interdits: list[str]) -> str:
     )
     resultat = await runner.executer(ordre)
     refusees = sorted({r.hote for r in resultat.requetes_refusees})
-    return json.dumps({"code": resultat.code_sortie, "refusees": refusees}) + resultat.journaux
+    assert resultat.code_sortie == 0, resultat.journaux
+    return json.dumps({**json.loads(resultat.journaux), "refusees": refusees})
 
 
 if __name__ == "__main__":

@@ -80,6 +80,7 @@ class Poste:
             "CADENCE_PASSERELLE_URL": "http://127.0.0.1:14036",
             "CADENCE_PASSERELLE_CLE_MAITRE": f"sk-{_aleatoire()}",
             "CADENCE_PASSERELLE_SEL_CLES": _aleatoire(),
+            "CADENCE_MOTEUR_NEUTRE_IMAGE": "cadence-passe-openhands:test",
             "CADENCE_GITHUB_OAUTH_CLIENT_ID": "essai",
             "CADENCE_GITHUB_OAUTH_CLIENT_SECRET": _aleatoire(),
             "CADENCE_GITHUB_ORCH_APP_ID": "1",
@@ -326,6 +327,15 @@ def test_migration_sans_perte_ni_doublon(site: Site) -> None:
     assert "déjà actif" in serveur.refuser(f"cadence importer /home/cadence/{dossier.name}")
     assert "a été activé" in serveur.refuser("cadence abandonner")
 
+    # L'image d'agent du poste a été reconstruite dans le Docker des passes. Les essais y ajoutent
+    # l'image nue, dont ils se servent ensuite.
+    images = serveur.reussir(f"{PASSES} images --format '{{{{.Repository}}}}'")
+    assert "cadence-passe-openhands" in images.split()
+    serveur.reussir(
+        f"{PASSES} build -q $CADENCE_CONSTRUIRE_OPTIONS -t cadence-passe-python:test "
+        f"{RACINE}/depot/infra/images/passe-python"
+    )
+
     # Même exécution Temporal, même question, même coffre.
     jeu = json.dumps(poste.jeu)
     lu = serveur.reussir(
@@ -425,9 +435,9 @@ def test_une_passe_ne_voit_ni_secret_ni_reseau_de_production(site: Site) -> None
     assert vu["uid"] != 0
     # La passerelle répond, mais refuse sans clé ; ses pages d'administration n'existent pas.
     assert (vu["inference"], vu["administration"]) == (401, 404)
-    assert vu["autorise"] == 200 and vu["refuse"] != 200
+    assert vu["autorise"] == 200 and vu["refusees"] == ["example.org"]
     if serveur.lancer("test -e /sys/fs/cgroup/cgroup.controllers").code == 0:
-        assert vu["memoire"] == str(256 * 1024 * 1024)
+        assert vu["memoire"] == str(512 * 1024 * 1024)
     # Le Docker des passes ne tourne pas en root, et son compte ne peut lire aucun secret.
     assert "rootless" in serveur.reussir(f"{PASSES} info --format '{{{{.SecurityOptions}}}}'")
     for chemin in (f"{RACINE}/.env", f"{RACINE}/secrets/worker.env", "/var/run/docker.sock"):

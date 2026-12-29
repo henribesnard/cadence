@@ -197,6 +197,8 @@ services:
         export PGHOST=postgres PGDATABASE=postgres PGUSER="$$BASE_UTILISATEUR" PGPASSWORD="$$BASE_MOT_DE_PASSE";
         psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'litellm'" | grep -q 1
         || psql -c "CREATE DATABASE litellm"
+    # Sinon l'image réserve ici un volume sans nom, qui resterait à chaque mise à jour.
+    tmpfs: ["/var/lib/postgresql/data"]
     networks: [donnees]
     mem_limit: 128m
 

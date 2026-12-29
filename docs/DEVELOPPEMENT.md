@@ -329,8 +329,8 @@ Un conteneur Ubuntu avec systemd joue le serveur vierge ; un second garde les sa
 | `ruff` | `ruff check` et `ruff format --check` |
 | `mypy` | `mypy` en mode strict |
 | `pytest` | `lint-imports`, puis tests unitaires et test d'architecture (sans services) |
-| `integration, part pilotage-a-f`, `part pilotage` et `part reste` | `make infra-up`, `make migrer`, puis chacun sa part de la suite complète, en parallèle. Un nouveau fichier d'essais tombe d'office dans une part |
-| `integration` | Verdict des trois parts : échoue si l'une échoue, est annulée ou est sautée, ou si un essai manque ou compte double. Couverture de l'ensemble (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
+| `integration, part pilotage-a-f`, `part pilotage`, `part poste` et `part reste` | `make infra-up`, `make migrer`, puis chacun sa part de la suite complète, en parallèle. Un nouveau fichier d'essais tombe d'office dans une part |
+| `integration` | Verdict des quatre parts : échoue si l'une échoue, est annulée ou est sautée, ou si un essai manque ou compte double. Couverture de l'ensemble (seuil 90 % ; 95 % pour la machine à états, 90 % pour le pilotage), hors scénarios de bout en bout |
 | `bout-en-bout` | Scénarios de bout en bout sur la pile complète (pytest), puis parcours de l'interface pendant un scénario (Playwright) ; durée mesurée dans le résumé du job (objectif : moins de 15 minutes) |
 | `serveur` | `shellcheck` des scripts, puis la vie d'un serveur vierge : préparation, transfert d'un poste, ports, isolation des passes, sauvegarde chiffrée, mise à jour et arrêt brutal pendant une passe, serveur perdu |
 | `gitleaks` | Recherche de secrets dans tout l'historique du commit analysé (les autres branches ne sont pas analysées) |

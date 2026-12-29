@@ -104,3 +104,11 @@ def test_aucune_adresse_publique_dans_le_depot(fichier: Path) -> None:
     for adresse in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", fichier.read_text("utf-8")):
         lue = ipaddress.ip_address(adresse)
         assert lue.is_multicast or not lue.is_global, adresse
+
+
+def test_aucun_volume_sans_nom_ne_s_accumule() -> None:
+    """L'image de PostgreSQL déclare un volume : chaque service qui s'en sert doit le nommer."""
+    donnees = "/var/lib/postgresql/data"
+    for nom, service in SERVICES.items():
+        if str(service["image"]).startswith("postgres:"):
+            assert donnees in str([service.get("volumes"), service.get("tmpfs")]), nom

@@ -82,7 +82,7 @@ jobs:
       # qui exécute la suite complète.
       - run: uv run pytest tests/unitaires --no-cov -v
 
-  # La suite complète (hors `bout-en-bout`) en trois parts parallèles. Les filtres sont l'exact
+  # La suite complète (hors `bout-en-bout`) en quatre parts parallèles. Les filtres sont l'exact
   # complément les uns des autres : un nouveau fichier d'essais tombe d'office dans une part. Le job
   # `integration` le vérifie, essai par essai, et calcule la couverture sur l'ensemble.
   # Moins de 25 min chacune, pour une limite de 40 (2026-12-28) : une machine lente a déjà mis moitié
@@ -99,8 +99,10 @@ jobs:
             essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[!a-f]* --ignore-glob=*/integration/pilotage/*/*
           - part: pilotage
             essais: tests/integration/pilotage --ignore-glob=*/integration/pilotage/test_[a-f]*
+          - part: poste
+            essais: tests/integration/poste
           - part: reste
-            essais: tests --ignore=tests/bout_en_bout --ignore=tests/serveur --ignore=tests/integration/pilotage
+            essais: tests --ignore=tests/bout_en_bout --ignore=tests/serveur --ignore=tests/integration/pilotage --ignore=tests/integration/poste
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +138,7 @@ jobs:
       # ports liés à 127.0.0.1, attente des contrôles de santé.
       - run: make infra-up
       - run: make migrer
-      # Le seuil de couverture se juge sur les trois parts réunies, dans le job `integration`.
+      # Le seuil de couverture se juge sur les quatre parts réunies, dans le job `integration`.
       - name: Essais de la part
         shell: bash  # avec `pipefail` : une collecte en échec se voit
         env:
@@ -181,7 +183,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           working-directory: backend
       - run: uv sync --frozen
-      - name: Réunir les mesures des trois parts
+      - name: Réunir les mesures des quatre parts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -198,11 +200,11 @@ jobs:
           name: junit
           path: backend/junit/
           retention-days: 90
-      - name: Les trois parts ont réussi
+      - name: Les quatre parts ont réussi
         env:
           RESULTAT: ${{ needs.integration-part.result }}
         run: |
-          echo "Résultat des trois parts : $RESULTAT"
+          echo "Résultat des quatre parts : $RESULTAT"
           test "$RESULTAT" = success
       - name: Chaque essai est dans une part, et une seule
         shell: bash  # avec `pipefail` : une collecte en échec se voit
@@ -211,7 +213,7 @@ jobs:
             | grep '::' | sort > attendus.txt
           sort parts/*/essais-*.txt | diff attendus.txt -
           echo "$(wc -l < attendus.txt) essais, aucun perdu ni en double."
-      - run: uv run coverage combine parts/integration-pilotage-a-f/coverage.pilotage-a-f parts/integration-pilotage/coverage.pilotage parts/integration-reste/coverage.reste
+      - run: uv run coverage combine parts/integration-pilotage-a-f/coverage.pilotage-a-f parts/integration-pilotage/coverage.pilotage parts/integration-poste/coverage.poste parts/integration-reste/coverage.reste
       # Suite complète : seuil de `pyproject.toml` (90 %).
       - run: uv run coverage report
       # Session 04 : couverture de la machine à états d'au moins 95 % (données de pytest-cov).
