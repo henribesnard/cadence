@@ -298,13 +298,14 @@ class Runner:
             ),
         )  # Validation des domaines et injections avant toute création.
         with self._verrou, self._verrou_hote():
-            if self._passes_actives() >= self.configuration.passes_simultanees_max:
+            actives = self._passes_actives()
+            if actives >= self.configuration.passes_simultanees_max:
                 raise CapaciteAtteinte(
                     f"{self.configuration.passes_simultanees_max} passe(s) déjà en cours"
                 )
             jeton = secrets.token_urlsafe(32)
             environnement = self._environnement(ordre, jeton)
-            self.proxy.demarrer()
+            self.proxy.demarrer(remplacable=actives == 0)
             self.proxy.enregistrer(
                 regles.ConfigurationPasse(
                     passe_id=ordre.passe_id,

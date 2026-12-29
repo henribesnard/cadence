@@ -1,0 +1,9 @@
+*
+!infra/images/web/Caddyfile
+!web
+web/node_modules
+web/dist
+web/captures
+web/playwright-report
+web/test-results
+web/.env*

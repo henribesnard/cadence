@@ -7,7 +7,12 @@ Disposition du dossier d'état (`ConfigurationBacASable.dossier_etat`, 0700) :
   secrets (proxy, lecture seule) ;
 - `journal/` : requêtes refusées, un fichier JSON Lines par passe (proxy) ;
 - `ca-publique/` : certificat public de l'autorité, sans clé (conteneurs de passe, lecture
-  seule).
+  seule) ;
+- `addon/` : copie de l'extension de Cadence (proxy, lecture seule). Le démon Docker peut ainsi la
+  monter même quand le runner tourne lui-même dans un conteneur.
+
+Avec `groupe_partage` (Docker rootless sous un autre compte, ADR 0032), les dossiers du proxy sont
+ouverts à ce groupe, et à lui seul : 2770 là où le proxy écrit, 2750 et 0640 là où il lit.
 
 Les conteneurs de passe ne joignent le proxy que par le réseau interne de leur passe, sur
 lequel le proxy est branché sous l'alias `proxy-sortie` le temps de la passe.
@@ -16,6 +21,7 @@ lequel le proxy est branché sous l'alias `proxy-sortie` le temps de la passe.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import shutil
 import time
@@ -37,6 +43,7 @@ DOSSIER_ADDON = Path(__file__).parent / "proxy"
 CONFDIR_CONTENEUR = "/etc/cadence/mitmproxy"
 FICHIER_CA = "mitmproxy-ca-cert.pem"
 ETIQUETTE = "cadence.role"
+ETIQUETTE_VERSION = "cadence.proxy.version"
 DELAI_DEMARRAGE_S = 60.0
 
 
@@ -60,25 +67,32 @@ class ProxyIndisponible(RuntimeError):
     """Le proxy de sortie n'a pas pu démarrer ou n'est pas prêt."""
 
 
-def _dossier_prive(chemin: Path) -> Path:
-    chemin.mkdir(parents=True, exist_ok=True)
-    chemin.chmod(0o700)
-    return chemin
-
-
 class ProxySortie:
     """Démarre le proxy, enregistre et retire les passes, lit leur journal de refus."""
 
     def __init__(self, client: docker.DockerClient, configuration: ConfigurationBacASable):
         self.client = client
         self.configuration = configuration
-        etat = _dossier_prive(configuration.dossier_etat)
-        self.dossier_confdir = _dossier_prive(etat / "mitmproxy")
-        self.dossier_passes = _dossier_prive(etat / "passes")
-        self.dossier_journal = _dossier_prive(etat / "journal")
+        etat = self._dossier(configuration.dossier_etat)
+        self.dossier_confdir = self._dossier(etat / "mitmproxy", ecrit_par_le_proxy=True)
+        self.dossier_passes = self._dossier(etat / "passes")
+        self.dossier_journal = self._dossier(etat / "journal", ecrit_par_le_proxy=True)
+        self.dossier_addon = self._dossier(etat / "addon")
         self.dossier_ca_publique = etat / "ca-publique"
         self.dossier_ca_publique.mkdir(exist_ok=True)
         self.dossier_ca_publique.chmod(0o755)
+
+    def _dossier(self, chemin: Path, ecrit_par_le_proxy: bool = False) -> Path:
+        """Dossier fermé à tous, sauf au groupe partagé avec le proxy s'il y en a un."""
+        chemin.mkdir(parents=True, exist_ok=True)
+        groupe = self.configuration.groupe_partage
+        mode = 0o700
+        if groupe is not None:
+            mode = 0o2770 if ecrit_par_le_proxy else 0o2750
+            if chemin.stat().st_gid != groupe:
+                os.chown(chemin, -1, groupe)
+        chemin.chmod(mode)
+        return chemin
 
     # --- Conteneur du proxy ----------------------------------------------------------------
 
@@ -102,7 +116,7 @@ class ProxySortie:
 
     def _volumes(self) -> dict[str, dict[str, str]]:
         volumes = {
-            str(DOSSIER_ADDON): {"bind": "/opt/cadence-proxy", "mode": "ro"},
+            str(self.dossier_addon): {"bind": "/opt/cadence-proxy", "mode": "ro"},
             str(self.dossier_confdir): {"bind": CONFDIR_CONTENEUR, "mode": "rw"},
             str(self.dossier_passes): {"bind": "/etc/cadence/passes", "mode": "ro"},
             str(self.dossier_journal): {"bind": "/var/log/cadence-proxy", "mode": "rw"},
@@ -129,14 +143,37 @@ class ProxySortie:
         except docker.errors.NotFound:
             return None
 
-    def demarrer(self) -> Container:
-        """Démarre le proxy s'il ne tourne pas, attend qu'il écoute, publie le certificat."""
+    def version(self) -> str:
+        """Empreinte de ce que le proxy exécute : extension, image et réglages."""
+        empreinte = hashlib.sha256()
+        for fichier in sorted(DOSSIER_ADDON.glob("*.py")):
+            empreinte.update(fichier.read_bytes())
+        c = self.configuration
+        empreinte.update(repr((c.image_proxy, c.hotes_internes, self._commande())).encode())
+        return empreinte.hexdigest()
+
+    def _copier_addon(self) -> None:
+        for fichier in DOSSIER_ADDON.glob("*.py"):
+            cible = self.dossier_addon / fichier.name
+            shutil.copyfile(fichier, cible)
+            cible.chmod(0o600 if self.configuration.groupe_partage is None else 0o640)
+
+    def demarrer(self, remplacable: bool = False) -> Container:
+        """Démarre le proxy s'il ne tourne pas, attend qu'il écoute, publie le certificat.
+
+        `remplacable` : aucune passe ne s'en sert. Un proxy resté en marche pendant une mise à jour
+        de Cadence est alors remplacé, pour que ses règles soient celles de la version installée."""
         reseau = self._reseau_sortie()
         conteneur = self.conteneur()
-        if conteneur is not None and conteneur.status != "running":
+        version = self.version()
+        if conteneur is not None and (
+            conteneur.status != "running"
+            or (remplacable and conteneur.labels.get(ETIQUETTE_VERSION) != version)
+        ):
             conteneur.remove(force=True)
             conteneur = None
         if conteneur is None:
+            self._copier_addon()
             # Sans le point d'entrée de l'image : il appelle `usermod -g <gid>`, qui échoue
             # quand le groupe de l'hôte n'existe pas dans l'image. Le proxy tourne sous le
             # propriétaire du dossier d'état (lecture des configurations 0600), sans root.
@@ -149,7 +186,8 @@ class ProxySortie:
                 detach=True,
                 network=reseau.name,
                 volumes=self._volumes(),
-                labels={ETIQUETTE: "proxy-sortie"},
+                labels={ETIQUETTE: "proxy-sortie", ETIQUETTE_VERSION: version},
+                extra_hosts=self.configuration.adresses_internes,
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 healthcheck=SANTE,
@@ -191,12 +229,14 @@ class ProxySortie:
     # --- Passes ------------------------------------------------------------------------
 
     def enregistrer(self, configuration: regles.ConfigurationPasse) -> None:
-        """Écrit la configuration d'une passe (0600, écriture atomique)."""
+        """Écrit la configuration d'une passe (0600, ou 0640 avec un groupe partagé ; atomique)."""
         cible = self.dossier_passes / f"{configuration.passe_id}.json"
         temporaire = cible.with_suffix(".tmp")
         descripteur = os.open(temporaire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
             fichier.write(configuration.vers_json())
+            if self.configuration.groupe_partage is not None:
+                os.fchmod(fichier.fileno(), 0o640)  # le groupe vient du dossier (setgid)
         temporaire.replace(cible)
 
     def retirer(self, passe_id: uuid.UUID) -> None:

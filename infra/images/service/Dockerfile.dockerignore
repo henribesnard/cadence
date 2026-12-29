@@ -1,0 +1,11 @@
+# Rien n'entre dans l'image qui ne soit nommé ici : ni `.env`, ni historique Git, ni essais.
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/alembic.ini
+!backend/migrations
+!backend/src
+!config
+!prompts
+**/__pycache__
+**/*.pyc

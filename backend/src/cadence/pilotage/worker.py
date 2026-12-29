@@ -107,6 +107,7 @@ from cadence.pilotage.veille_modeles import (
     VeilleModelesWorkflow,
     planifier_veille,
 )
+from cadence.poste_migre import PosteMigre, refuser_si_migre
 
 WORKFLOWS: Sequence[type] = (
     BonjourWorkflow,
@@ -527,6 +528,7 @@ async def _prendre_la_place(
 async def executer(configuration: Configuration, arret: asyncio.Event) -> None:
     """Fait tourner le worker jusqu'à ce que `arret` soit levé, puis l'arrête proprement."""
     exiger_le_sel(configuration)
+    await refuser_si_migre(configuration)
     moteur = creer_moteur(configuration)
     try:
         async with worker_unique(moteur, configuration.temporal_task_queue, arret):
@@ -625,7 +627,13 @@ def main() -> int:
     """Point d'entrée du worker ; renvoie le code de sortie du processus."""
     try:
         asyncio.run(_principal())
-    except (ConfigurationInvalide, GrilleInvalide, AdresseRefusee, WorkerDejaLance) as erreur:
+    except (
+        ConfigurationInvalide,
+        GrilleInvalide,
+        AdresseRefusee,
+        WorkerDejaLance,
+        PosteMigre,
+    ) as erreur:
         print(erreur, file=sys.stderr)
         return CODE_CONFIGURATION_INVALIDE
     return 0

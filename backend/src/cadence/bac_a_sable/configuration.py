@@ -55,15 +55,36 @@ class ConfigurationBacASable(BaseSettings):
             )
         ),
     ] = None
+    groupe_partage: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            description=(
+                "Groupe (gid de l'hôte) commun au runner et au démon Docker rootless, quand ils "
+                "tournent sous deux comptes différents (ADR 0032). Par défaut : un seul compte."
+            ),
+        ),
+    ] = None
     ca_amont: Annotated[
         Path | None,
         Field(
             description=(
-                "Certificat d'autorité PEM de confiance pour les serveurs joints par le proxy "
-                "(tests uniquement ; par défaut, les autorités publiques de l'image)."
+                "Autorités de confiance PEM pour les serveurs joints par le proxy ; elles "
+                "remplacent celles de l'image, à y inclure donc. Serveur : "
+                "autorités publiques et celle de la passerelle interne ; sinon, tests seulement."
             )
         ),
     ] = None
+    hotes_internes: Annotated[
+        str,
+        Field(
+            pattern=r"^$|^[a-z0-9.-]+=[0-9.]+(,[a-z0-9.-]+=[0-9.]+)*$",
+            description=(
+                "Noms que le proxy joint à une adresse fixe, `nom=adresse` séparés par des "
+                "virgules : la passerelle LLM interne d'un serveur, absente du DNS."
+            ),
+        ),
+    ] = ""
     prefixe: Annotated[
         str,
         Field(
@@ -71,6 +92,11 @@ class ConfigurationBacASable(BaseSettings):
             description="Préfixe des noms de conteneurs et réseaux de passe.",
         ),
     ] = "cadence"
+
+    @property
+    def adresses_internes(self) -> dict[str, str]:
+        paires = (h.split("=", 1) for h in self.hotes_internes.split(",") if h)
+        return {nom: adresse for nom, adresse in paires}
 
 
 def charger_configuration_bac_a_sable(

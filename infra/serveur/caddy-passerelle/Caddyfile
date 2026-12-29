@@ -1,0 +1,17 @@
+# HTTPS interne de la passerelle LLM, pour les passes. Autorité propre à ce serveur : `cadence` en
+# donne le certificat public au proxy de sortie. Routes : celles des clés de passe (ADR 0030, 15).
+{
+	admin off
+	skip_install_trust
+}
+passerelle.cadence.internal {
+	tls internal
+	@inference path /v1/chat/completions /chat/completions /v1/model/info /responses
+	handle @inference {
+		reverse_proxy passerelle-llm:4000
+	}
+	respond 404
+}
+http://127.0.0.1:2020 {
+	respond 200
+}
