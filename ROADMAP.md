@@ -114,7 +114,7 @@ Détail et marche à suivre : [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md)
 | Jalon | Objet | Bloque | État |
 | --- | --- | --- | --- |
 | H01 | GitHub Apps « Orchestrateur » et « Agents » + dépôt bac à sable | 26 (essai réel de 14) | ✅ Levé le 2026-12-21 (variables `CADENCE_TEST_GH_*` et `CADENCE_TEST_DEPOT` de l'environnement CLOUD-SECRETS) |
-| H02 | Hébergement (au moins 16 Go de RAM, 100 Go de disque, SSH par clé, sous-domaine) | 27 | ⏳ À faire (décision reportée) |
+| H02 | Hébergement (12 Go de RAM pour une passe à la fois, 60 Go de disque libres, SSH par clé, sous-domaine) | 27 | ✅ Levé le 2026-12-29 : serveur de 6 cœurs et 12 Go pris par le porteur, SSH par clé et sous-domaine en place |
 | H03 | Identifiants de test des fournisseurs (variables `CADENCE_TEST_*`) | 26 (essais réels de 17 et 19 à 21) | ✅ Levé le 2026-12-21 (Mistral Studio et Claude par abonnement ; OpenRouter et Vibe absents) |
 | H04 | Réponse écrite du support Mistral sur l'usage automatisé de Vibe | aucune session (non bloquant) : activation de Vibe en production seulement | ⏳ À faire |
 | H05 | Validation des maquettes de la session 10 | 11, 12, 13 | ✅ Levé le 2026-12-07 : maquettes validées telles quelles, les 11 choix de la recette n° 1 de S-10 sont adoptés (voir [`docs/JALONS-HUMAINS.md`](docs/JALONS-HUMAINS.md#décisions-h05)) |
@@ -504,6 +504,8 @@ Demandes du porteur pendant S-31 : signaler et ajouter les nouveaux modèles des
 ### Modification du plan — S-36 (2026-12-29)
 
 Le porteur prend un serveur dédié à Cadence et demande l'installation et la migration de son poste. S-27 est partagée : S-36 prépare et essaie tout dans le cloud, sans attendre H02 ; S-27 l'exécute sur le serveur et dépend désormais de S-36.
+
+**Décision du porteur du même jour, H02 levé** : serveur de 6 cœurs et 12 Go, partagé avec ses autres applications. Dans l'ordre : migrer ces applications, installer Cadence (S-27), mesurer l'usage réel (`sudo cadence mesures`), puis décider d'agrandir ou non. L'ancien seuil de 16 Go cède la place aux mesures de S-36 (`docs/EXPLOITATION.md`, « Mémoire et disque »). **S-27 ne démarre qu'une fois la migration des autres applications validée par le porteur.**
 
 ### Modification du plan — S-35 (2026-12-29)
 
