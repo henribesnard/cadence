@@ -40,7 +40,7 @@ Changement utile à connaître : un jeton d'abonnement saisi dans l'interface se
 | Un projet sans l'accès ne peut pas s'en servir (écran, API, passe) | ✅ | `test_cloisonnement_entre_projets_et_organisations`, `test_seul_un_administrateur_choisit`, `test_un_projet_qui_n_a_pas_choisi_l_abonnement_ne_s_en_sert_pas` |
 | npm ouvert pour un projet reste fermé pour les autres | ✅ | `test_registres_de_chaque_projet`, `test_registres_de_paquets_du_projet` |
 | Projet créé, accès repris, spécification déclarée sans copier de clé ni d'empreinte | ✅ | `demarrer-projet.spec.ts` (maquettes), `6-pilote-reel.spec.ts` (vraie API) |
-| Une base de la version précédente se met à jour et fonctionne comme avant | ✅ | essais de la migration 0020 (aller, retour, données remplies), job CI « serveur » (mise à jour puis retour), `test_abonnement_d_avant_garde_le_jeton_du_serveur` |
+| Une base de la version précédente se met à jour et fonctionne comme avant | ✅ | essais de la migration 0020 (aller, retour, données remplies) ; base remplie par le code de `main`, montée puis redescendue : accès lus à l'identique par les deux versions, `test_abonnement_d_avant_garde_le_jeton_du_serveur` |
 
 Aucune valeur de clé rendue ni consignée : `test_aucune_valeur_rendue_ni_consignee`. Aucun test désactivé, ignoré, supprimé ni affaibli. Le parcours e2e de la spécification passe d'abord par « Saisir un commit à la main », puisque la saisie n'est plus le premier choix ; ses vérifications restent, une déclaration depuis `main` s'y ajoute.
 

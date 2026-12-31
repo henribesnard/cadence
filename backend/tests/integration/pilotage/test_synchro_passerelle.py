@@ -269,7 +269,9 @@ async def test_une_passe_oubliee_ne_retient_pas_la_cle(monde: Monde) -> None:
     acces_id = await monde.acces("oa")
     await monde.passer()
     await monde.passe("oa", AGE_MAX_CLE + timedelta(hours=1))
-    await monde.changer(acces_id, modeles=[])
+    async with monde.fabrique() as bd, bd.begin():
+        await bd.execute(update(Acces).where(Acces.id == acces_id).values(modeles=[]))
+    await monde.changer(acces_id)
     await monde.passer()
     assert monde.passerelle.poses == {}
 
