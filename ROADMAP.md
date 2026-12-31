@@ -684,6 +684,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-31 14:34 (UTC) | Développement | Claude Code / CLOUD | `d7eb81c` / #60 | terminé, CI verte | Clés et abonnements repris d'un projet à l'autre sans ressaisie, y compris d'un projet archivé ; remplacer ou révoquer vaut pour tous, retirer pour un seul (ADR 0033, migration 0020). Quotas additionnés entre projets, PyPI et npm par projet, spécification déclarée depuis `main`, avertissement si la CI manque. Rien de reporté. Non essayé : vraies clés, vrai serveur. | [rapport](https://github.com/henribesnard/cadence/blob/session/38-demarrer-un-projet/rapports/38-demarrer-un-projet.md) |
+| 1 | 2026-12-31 16:22 (UTC) | Recette n° 1 | Claude Code / CLOUD | #60 (`d7eb81c`) | en cours | | |
 
 ### S-39 — Corrections en attente (lot 6)
 
