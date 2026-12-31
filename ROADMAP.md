@@ -107,7 +107,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #56 |
 | 36 | [Préparer l'installation sur serveur et la migration du poste](sessions/36-preparation-deploiement.md) | 25, 26, 35, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #57 |
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
-| 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🔴 À corriger | #60 |
+| 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🔵 En cours | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🟡 En recette | #59 |
 
 ## Jalons humains
@@ -685,6 +685,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-31 14:34 (UTC) | Développement | Claude Code / CLOUD | `d7eb81c` / #60 | terminé, CI verte | Clés et abonnements repris d'un projet à l'autre sans ressaisie, y compris d'un projet archivé ; remplacer ou révoquer vaut pour tous, retirer pour un seul (ADR 0033, migration 0020). Quotas additionnés entre projets, PyPI et npm par projet, spécification déclarée depuis `main`, avertissement si la CI manque. Rien de reporté. Non essayé : vraies clés, vrai serveur. | [rapport](https://github.com/henribesnard/cadence/blob/session/38-demarrer-un-projet/rapports/38-demarrer-un-projet.md) |
 | 1 | 2026-12-31 16:22 → 17:08 (UTC) | Recette n° 1 | Claude Code / CLOUD | #60 (`d7eb81c`) | REFUSÉE | Deux défauts bloquants : sur une clé d'API partagée, limitée en euros et sans plafond par passe, la passe d'un projet réserve toute la marge et l'autre projet finit bloqué au lieu d'attendre ; l'autre défaut est transmis au porteur hors dépôt. Un texte faux sur le jeton d'abonnement utilisé. Le reste est conforme, suites et CI vertes. | [rapport](https://github.com/henribesnard/cadence/blob/session/38-demarrer-un-projet/rapports/38-demarrer-un-projet.recette.md) |
+| 2 | 2026-12-31 17:10 (UTC) | Correction n° 1 | Claude Code / CLOUD | #60 | en cours | | |
 
 ### S-39 — Corrections en attente (lot 6)
 
