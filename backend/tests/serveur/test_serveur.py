@@ -295,7 +295,19 @@ def test_mise_a_jour_pendant_une_passe_puis_retour_arriere(site: Site) -> None:
     passe, avant = site.lancer_passe(1200), site.version()
     site.sql("CREATE TABLE essai (n int); INSERT INTO essai VALUES (1)")
     site.poser_code("version suivante")
+    # Serveur transféré avant S-39 : aucune ligne de courriel, sauf une remplie par le porteur.
+    reglages = f"{RACINE}/.env"
+    serveur.reussir(
+        f"sed -i -e '/CADENCE_SMTP_/d' -e '/CADENCE_EMAIL_/d' {reglages} && "
+        f"echo CADENCE_SMTP_USERNAME=compte-du-porteur >> {reglages} && "
+        f"cp {reglages} /root/reglages-avant"
+    )
     assert "CADENCE EST À JOUR" in serveur.reussir("cadence mettre-a-jour")
+    # Elles y sont, une fois et vides ; aucun réglage présent n'a changé, sauf la version.
+    for nom in ("SMTP_HOST", "SMTP_PASSWORD", "EMAIL_TO"):
+        assert serveur.reussir(f"grep -c '^CADENCE_{nom}=$' {reglages}").strip() == "1"
+    perdues = serveur.lancer(f"grep -vxFf {reglages} /root/reglages-avant").sortie
+    assert [x.partition("=")[0] for x in perdues.splitlines()] in ([], ["CADENCE_VERSION"])
     suivante = site.version()
     assert suivante != avant and site.etat_passe(passe) == "running"
     assert "déjà" in serveur.reussir("cadence mettre-a-jour")

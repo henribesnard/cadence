@@ -87,7 +87,7 @@ claude -p --output-format json --permission-mode bypassPermissions
 
 ### 6. Images de passe
 
-L'image `vibe` a aussi `uv` 0.13.13, comme `passe-python` et `passe-claude-code` : l'agent lance les tests d'un projet Python géré par `uv` (réserve R4 de la recette de #39). Aucune image n'a le client `gh` : les prompts décrivent l'ouverture de la PR avec `curl` et `python3` (D-P5-5).
+L'image `vibe` a aussi Node.js 24.23.0 et npm depuis la session 39 (de 1,08 à 1,28 Go) et `uv` 0.13.13, comme `passe-python` et `passe-claude-code` : l'agent lance les tests d'un projet Python géré par `uv` (réserve R4 de la recette de #39). Aucune image n'a le client `gh` : les prompts décrivent l'ouverture de la PR avec `curl` et `python3` (D-P5-5).
 
 `infra/images/passe-vibe` (base Python 3.12 de `passe-python`, Vibe dans `/opt/vibe`, `requirements.txt` résolu pour `x86_64-manylinux_2_28` et installé par `pip --require-hashes --no-deps`) et `infra/images/passe-claude-code` (base Node.js 24 de `passe-node`, Claude Code dans `/opt/claude-code`). Le script commun `infra/images/commun/cadence-preparer-depot` (ordre, clone, branche) est partagé : contexte de construction `infra/images`. Sortie relue : `cadence:debut-agent`, `cadence:fin-agent <code>`, `cadence:sortie <base64>`, `cadence:export <base64>` (une ligne chacun, à la fin : la troncature des journaux du runner garde la fin).
 
