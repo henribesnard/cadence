@@ -123,6 +123,7 @@ describe("conversion des réponses de l'API", () => {
         parallelisme_max: 2,
         recettes_max: 3,
         heure_recapitulatif: "07:30:00",
+        registres_du_serveur: ["pypi"],
       },
     );
     expect(projet).toMatchObject({
@@ -719,6 +720,8 @@ describe("réglages (session 13)", () => {
       parallelisme_max: 2,
       recettes_max: 3,
       heure_recapitulatif: "18:30:00",
+      registres_paquets: ["npm"],
+      moteur_joignable: true,
     });
     expect(budget).toEqual({
       budget_total_eur: 600,
@@ -728,6 +731,7 @@ describe("réglages (session 13)", () => {
       parallelisme_max: 2,
       recettes_max: 3,
       heure_recapitulatif: "18:30",
+      registres_paquets: ["npm"],
     });
     expect(depuisBudget(budget)).toEqual({
       budget_total_eur: "600.00",
@@ -737,12 +741,17 @@ describe("réglages (session 13)", () => {
       parallelisme_max: 2,
       recettes_max: 3,
       heure_recapitulatif: "18:30",
+      registres_paquets: ["npm"],
     });
   });
 
   it("publie l'état d'une clé sans jamais de valeur", () => {
     const acces = versAcces({
       id: "a1",
+      cle_id: "c1",
+      jeton_serveur: false,
+      revoquee: false,
+      autres_projets: [{ id: "p2", nom: "Boutique", archive: true }],
       nom: "vibe",
       fournisseur: "mistral",
       fournisseur_nom: "Mistral",
@@ -757,6 +766,7 @@ describe("réglages (session 13)", () => {
     });
     expect(acces).toMatchObject({ type: "ABONNEMENT", cle_enregistree: true, arret_pct: 100 });
     expect(Object.keys(acces)).not.toContain("valeur");
+    expect(acces.autres_projets.map((p) => p.nom)).toEqual(["Boutique"]);
   });
 
   it("relit une limite d'avant la session 30 avec les valeurs du domaine", () => {
@@ -817,6 +827,8 @@ describe("réglages (session 13)", () => {
           unite_quantite: null,
           releve_le: null,
           unite_rapportee: null,
+          partagee: true,
+          quantite_projet: "3.5",
         },
       ],
       publies: [],

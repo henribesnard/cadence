@@ -14,6 +14,7 @@ from cadence.adaptateurs.cli_abonnement import AdaptateurCliAbonnement
 from cadence.adaptateurs.interface import AdaptateurAgent, IssueEssai, ResultatEssai
 from cadence.bac_a_sable.runner import OrdreInvalide
 from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Agent, Cout, Evenement, ListeModeles
 from cadence.pilotage.activites import DonneeIntrouvable, enregistrer_releves
 from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
@@ -49,6 +50,7 @@ class ActivitesEssai:
                 Acces.organisation_id == entree.organisation_id,
                 Acces.projet_id == entree.projet_id,
                 Acces.id == entree.acces_id,
+                ACTIF,
             )
         )
         if acces is None:

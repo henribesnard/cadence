@@ -13,7 +13,13 @@
  */
 import { apiReelle } from "./api-reelle";
 import { ErreurApi } from "./erreurs";
-import { creerJeu, retenirLesFusions, type JeuDeDonnees, type Scenario } from "./fictives";
+import {
+  CLE_ARCHIVEE,
+  creerJeu,
+  retenirLesFusions,
+  type JeuDeDonnees,
+  type Scenario,
+} from "./fictives";
 import { consommationFictive } from "./consommation-fictive";
 import { autresNoms, avecNomsPrincipaux, etatFictif } from "./equivalences-fictives";
 import { conversationFictive, type DonneesDialogue } from "./conversation-fictive";
@@ -61,6 +67,10 @@ import type {
   ModelePropose,
   ModelesDeLAcces,
   VeilleModeles,
+  AccesReutilise,
+  CleReutilisable,
+  Registre,
+  VersionMain,
   ConsommationAcces,
   EssaiAcces,
   ReglagesLimites,
@@ -148,6 +158,7 @@ let jeu: JeuDeDonnees = creerJeu(scenarioCourant());
 let planFictif: PlanCourant | null = creerPlanFictif(scenarioCourant());
 let annonces: AnnonceModele[] = [...ANNONCES_FICTIVES];
 const essais = new Map<string, ModelePropose["essai"]>();
+const registres = new Map<string, Registre[] | null>();
 let livraisonFictive: EtatLivraisonFictif = creerLivraisonFictive(scenarioCourant());
 
 function modeleEssaye(modele: string, essai: ModelePropose["essai"]): ModelePropose {
@@ -208,6 +219,8 @@ export function reinitialiserDonnees(scenario: Scenario = "nominal"): void {
   jeu = creerJeu(scenario);
   annonces = [...ANNONCES_FICTIVES];
   essais.clear();
+  accesCrees.clear();
+  registres.clear();
   planFictif = creerPlanFictif(scenario);
   livraisonFictive = creerLivraisonFictive(scenario);
   conversationFictive.oublier();
@@ -262,6 +275,8 @@ const apiFictive = {
         cloture_refusee: false,
       };
       jeu.projets.push(projet);
+      accesCrees.set(projet.id, []);
+      for (const choix of saisie.acces) reutiliser(projet.id, choix);
       return projet;
     }),
 
@@ -452,7 +467,9 @@ const apiFictive = {
           ),
     ),
 
-  lirePlan: () => repondre<PlanCourant | null>(() => planFictif),
+  // Un projet créé dans les maquettes n'a pas encore de plan.
+  lirePlan: (projetId: string) =>
+    repondre<PlanCourant | null>(() => (accesCrees.has(projetId) ? null : planFictif)),
 
   approuverPlan: () =>
     repondre<PlanCourant>(() => {
@@ -489,7 +506,8 @@ const apiFictive = {
       const projet = jeu.projets.find((p) => p.id === projetId) ?? introuvable("Projet");
       return {
         budget: budgetDuProjet(projet),
-        acces: accesLus(),
+        registres_du_serveur: ["pypi"],
+        acces: accesLus(projetId),
         notifications: jeu.reglages.notifications,
         pause: projet.marche !== "EN_COURS",
         arret_urgence: projet.marche === "ARRETE",
@@ -510,12 +528,13 @@ const apiFictive = {
         heure_recapitulatif: budget.heure_recapitulatif,
       });
       plafondsPasse.set(projetId, budget.plafond_passe_eur);
+      registres.set(projetId, budget.registres_paquets);
       return { ...budgetDuProjet(projet), moteur_joignable: true };
     }),
 
-  ajouterAcces: (_projetId: string, saisie: SaisieAcces) =>
+  ajouterAcces: (projetId: string, saisie: SaisieAcces) =>
     repondre<AccesModeles>(() => {
-      if (jeu.reglages.acces.some((a) => a.nom === saisie.nom)) {
+      if (accesDe(projetId).some((a) => a.nom === saisie.nom)) {
         throw new ErreurApi(`Un accès « ${saisie.nom} » existe déjà.`, 409);
       }
       const acces: AccesModeles = {
@@ -534,8 +553,11 @@ const apiFictive = {
         fournisseur_nom: saisie.fournisseur,
         service: saisie.type === "CLE_API" ? { etat: "SERVEUR" } : null,
         etat: null,
+        jeton_serveur: false,
+        revoquee: false,
+        autres_projets: [],
       };
-      jeu.reglages.acces.push(acces);
+      accesDe(projetId).push(acces);
       return acces;
     }),
 
@@ -551,9 +573,9 @@ const apiFictive = {
       ),
     ),
 
-  ajouterCle: (_projetId: string, saisie: SaisieCleApi) =>
+  ajouterCle: (projetId: string, saisie: SaisieCleApi) =>
     repondre<AccesModeles>(() => {
-      if (jeu.reglages.acces.some((a) => a.nom === saisie.nom)) {
+      if (accesDe(projetId).some((a) => a.nom === saisie.nom)) {
         throw new ErreurApi(`Un accès « ${saisie.nom} » existe déjà.`, 409);
       }
       const fournisseur = fournisseurFictif(saisie.choix);
@@ -573,8 +595,11 @@ const apiFictive = {
         verifie_le: maintenant().toISOString(),
         service: { etat: "EN_COURS", adresse: fournisseur.adresse },
         etat: null,
+        jeton_serveur: false,
+        revoquee: false,
+        autres_projets: [],
       };
-      jeu.reglages.acces.push(acces);
+      accesDe(projetId).push(acces);
       ajouterAgents(acces, acces.modeles, saisie.assistant_seulement);
       // Le serveur porte la clé dans la passerelle quelques instants plus tard.
       setTimeout(() => {
@@ -624,10 +649,36 @@ const apiFictive = {
     repondre<AccesModeles>(() =>
       Object.assign(accesFictif(accesId), {
         cle_enregistree: false,
+        jeton_serveur: false,
+        revoquee: true,
         verification: null,
         verifie_le: null,
       }),
     ),
+
+  listerCles: () => repondre<CleReutilisable[]>(clesFictives),
+
+  reutiliserAcces: (projetId: string, choix: AccesReutilise) =>
+    repondre<AccesModeles>(() => reutiliser(projetId, choix)),
+
+  retirerAcces: (projetId: string, accesId: string) =>
+    repondre<undefined>(() => {
+      const liste = accesDe(projetId);
+      const rang = liste.findIndex((a) => a.id === accesId);
+      if (rang < 0) introuvable("Accès");
+      liste.splice(rang, 1);
+      return undefined;
+    }),
+
+  lireVersionMain: () =>
+    repondre<VersionMain>(() => ({
+      etat: "LUE",
+      commit_sha: "e171eca0c9b34f1a8d2e5b6c7a9f0d1e2c3b4a59",
+      date: "2026-12-06T16:20:00Z",
+      message: "Spécification : première version",
+      controles: "SANS_RESULTATS",
+      artefact: "junit",
+    })),
 
   reglerLimites: (_projetId: string, accesId: string, reglages: ReglagesLimites) =>
     repondre<AccesModeles>(() => Object.assign(accesFictif(accesId), structuredClone(reglages))),
@@ -716,8 +767,8 @@ const apiFictive = {
       };
     }),
 
-  lireConsommation: () =>
-    repondre<ConsommationAcces[]>(() => consommationFictive(jeu.reglages.acces)),
+  lireConsommation: (projetId: string) =>
+    repondre<ConsommationAcces[]>(() => consommationFictive(accesDe(projetId))),
 
   exclureModele: (agentId: string, exclu: boolean) =>
     repondre<Agent>(() => {
@@ -852,9 +903,9 @@ const apiFictive = {
 };
 
 /** Les accès, chacun avec son état du moment. */
-function accesLus(): AccesModeles[] {
-  const consommations = consommationFictive(jeu.reglages.acces);
-  return jeu.reglages.acces.map((a) => ({
+function accesLus(projetId: string): AccesModeles[] {
+  const consommations = consommationFictive(accesDe(projetId));
+  return accesDe(projetId).map((a) => ({
     ...a,
     etat: etatFictif(a, consommations.find((c) => c.acces_id === a.id)?.arrets ?? []),
   }));
@@ -969,11 +1020,72 @@ function budgetDuProjet(projet: Projet): ReglagesBudget {
     parallelisme_max: projet.parallelisme_max,
     recettes_max: projet.recettes_max,
     heure_recapitulatif: projet.heure_recapitulatif,
+    registres_paquets: registres.get(projet.id) ?? null,
   };
 }
 
+/** Accès des projets créés dans les maquettes ; les autres se servent de ceux du jeu. */
+const accesCrees = new Map<string, AccesModeles[]>();
+
+function accesDe(projetId: string): AccesModeles[] {
+  return accesCrees.get(projetId) ?? jeu.reglages.acces;
+}
+
 function accesFictif(id: string): AccesModeles {
-  return jeu.reglages.acces.find((a) => a.id === id) ?? introuvable("Accès");
+  return (
+    [...jeu.reglages.acces, ...[...accesCrees.values()].flat()].find((a) => a.id === id) ??
+    introuvable("Accès")
+  );
+}
+
+/** Les projets des maquettes qui se servent d'une clé, le projet du jeu d'abord. */
+function clesFictives(): CleReutilisable[] {
+  const [principal] = jeu.projets;
+  const duJeu = jeu.reglages.acces
+    .filter((a) => !a.revoquee && a.cle_enregistree)
+    .map((a): CleReutilisable => ({
+      cle_id: a.id,
+      nom: a.nom,
+      fournisseur: a.fournisseur,
+      fournisseur_nom: a.fournisseur_nom,
+      type_acces: a.type === "ABONNEMENT" ? "abonnement" : "cle_api",
+      modeles: a.modeles,
+      etat: etatFictif(a, []),
+      verifie_le: a.verifie_le,
+      projets: [
+        ...(principal ? [{ id: principal.id, nom: principal.nom, archive: false }] : []),
+        ...a.autres_projets,
+      ],
+    }));
+  return duJeu.some((c) => c.cle_id === CLE_ARCHIVEE.cle_id) ? duJeu : [...duJeu, CLE_ARCHIVEE];
+}
+
+function reutiliser(projetId: string, choix: AccesReutilise): AccesModeles {
+  const cle = clesFictives().find((c) => c.cle_id === choix.cle_id) ?? introuvable("Clé");
+  const source = jeu.reglages.acces.find((a) => a.id === cle.cle_id);
+  const acces: AccesModeles = {
+    id: accesCrees.has(projetId) ? `${cle.cle_id}-${projetId}` : cle.cle_id,
+    nom: cle.nom,
+    fournisseur: cle.fournisseur,
+    fournisseur_nom: cle.fournisseur_nom,
+    type: cle.type_acces === "abonnement" ? "ABONNEMENT" : "CLE_API",
+    modeles: [...cle.modeles],
+    plafond_mensuel_eur: choix.plafond_mensuel_eur,
+    arret_pct: 100,
+    limites: structuredClone(source?.limites ?? []),
+    cle_enregistree: true,
+    verification: source?.verification ?? "VALIDE",
+    verification_detail: null,
+    verifie_le: cle.verifie_le,
+    service: source?.service ?? (cle.type_acces === "abonnement" ? null : { etat: "PRET" }),
+    etat: null,
+    jeton_serveur: source?.jeton_serveur ?? false,
+    revoquee: false,
+    autres_projets: cle.projets.filter((p) => p.id !== projetId),
+  };
+  accesDe(projetId).push(acces);
+  ajouterAgents(acces, acces.modeles, false);
+  return acces;
 }
 
 /** Source des écrans : l'API réelle si `VITE_API_URL` est défini, sinon les maquettes. */

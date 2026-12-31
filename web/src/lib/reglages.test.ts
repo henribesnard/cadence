@@ -17,6 +17,7 @@ const BUDGET: ReglagesBudget = {
   plafond_passe_eur: 15,
   seuils_alerte_pct: [80, 100],
   parallelisme_max: 3,
+  registres_paquets: null,
   recettes_max: 3,
   heure_recapitulatif: "08:00",
 };

@@ -13,6 +13,7 @@ import {
   libelleFenetre,
   LIBELLES_SOURCE,
   partConsommee,
+  partDuProjet,
   titreJauge,
 } from "@/lib/acces";
 import {
@@ -132,6 +133,9 @@ export function JaugeLimite({
           </p>
         ) : null}
       </div>
+      {jauge.partagee ? (
+        <p className="chiffres text-xs text-muted-foreground">{partDuProjet(jauge)}</p>
+      ) : null}
       {detail || jauge.source === "NON_MESURE" || jauge.unite_rapportee !== null ? (
         <p className="text-xs text-muted-foreground">
           {expliquerSource(jauge, note)}

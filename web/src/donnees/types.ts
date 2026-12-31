@@ -136,6 +136,7 @@ export interface SaisieProjet {
   parallelisme_max: number;
   recettes_max: number;
   langue: string;
+  acces: AccesReutilise[];
 }
 
 export interface Defaut {
@@ -547,6 +548,10 @@ export interface JaugeAcces {
   releve_le: string | null;
   /** Unité rapportée par la CLI, si elle diffère de celle de la limite. */
   unite_rapportee: string | null;
+  /** Clé partagée : `consomme` compte tous ses projets. */
+  partagee: boolean;
+  /** Clé partagée : part de ce projet, dans `unite_quantite` pour un forfait, sinon `unite`. */
+  quantite_projet: number | null;
 }
 
 export interface ForfaitPublie {
@@ -609,6 +614,11 @@ export interface AccesModeles {
   service: ServiceAcces | null;
   /** Peut-il servir maintenant ? `null` : pas dit par cette réponse, la liste le dira. */
   etat: EtatAcces | null;
+  /** Abonnement : ses passes se servent du jeton installé sur le serveur (session 38). */
+  jeton_serveur: boolean;
+  revoquee: boolean;
+  /** Autres projets qui se servent de la même clé : la remplacer ou la révoquer les touche. */
+  autres_projets: ProjetServi[];
 }
 
 type Schemas = components["schemas"];
@@ -616,6 +626,17 @@ type Schemas = components["schemas"];
 export interface ChoixFournisseur {
   fournisseur?: string;
   service?: Schemas["ServiceSaisi"];
+}
+/** Clé ou abonnement déjà enregistré : jamais sa valeur (session 38). */
+export type CleReutilisable = Schemas["CleReutilisable"];
+export type ProjetServi = Schemas["ProjetServiLu"];
+/** Dernier commit de `main`, montré avant de le déclarer. */
+export type VersionMain = Schemas["VersionMainLue"];
+export type Registre = "pypi" | "npm";
+/** Accès déjà enregistré, choisi pour un projet. */
+export interface AccesReutilise {
+  cle_id: string;
+  plafond_mensuel_eur: number | null;
 }
 export type ServiceAcces = Schemas["ServiceLu"];
 export type EtatAcces = Schemas["EtatAccesLu"];
@@ -781,6 +802,8 @@ export interface ReglagesBudget {
   recettes_max: number;
   /** « HH:MM », heure locale du récapitulatif quotidien. */
   heure_recapitulatif: string;
+  /** Registres de paquets ouverts aux sessions ; `null` : réglage du serveur. */
+  registres_paquets: Registre[] | null;
 }
 
 export type CanalNotification = "COURRIEL" | "MOBILE" | "WEBHOOK" | "ISSUE";
@@ -807,6 +830,7 @@ export interface Notifications {
 
 export interface Reglages {
   budget: ReglagesBudget;
+  registres_du_serveur: Registre[];
   acces: AccesModeles[];
   notifications: Notifications;
   pause: boolean;

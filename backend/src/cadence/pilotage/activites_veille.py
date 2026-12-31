@@ -153,7 +153,7 @@ class ActivitesVeille:
             if illisible:
                 journal.warning("Coffre illisible : clé de l'accès %s ignorée", u.acces)
         try:
-            cle = self.environ.get(variable_cle(u.acces)) or None
+            cle = self.environ.get(variable_cle(u.cle or u.acces)) or None
         except ConfigurationPasserelleInvalide:
             cle = None
         return cle, illisible and cle is None

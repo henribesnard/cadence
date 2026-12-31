@@ -51,6 +51,7 @@ Identifiants techniques en anglais (`repository`, `client`, `handler`). Les **te
 ## Règles transverses
 
 - Le module `domaine` n'importe rien de `persistance`, `pilotage`, `api` ni d'aucun SDK externe (test d'architecture automatique à partir de la session 04).
+- **Clé et accès** (ADR 0033) : `cle_acces` est la clé de l'organisation (coffre, quotas, test, passerelle) ; `acces` est ce qu'un projet en fait (nom, modèles, plafond). Toute lecture des accès d'un projet écarte les accès retirés (`persistance.cles.ACTIF`).
 - Toute table porte `organisation_id`, `cree_le`, `maj_le` (UTC) ; identifiants UUID v7 ; `evenement` en ajout seul (règle SQL et test).
 - Aucune clé d'API dans un conteneur de passe : la passerelle et le proxy les détiennent ; un conteneur ne reçoit qu'un jeton de passe.
 - La base fait foi pour ce que demande le porteur : l'API consigne, puis signale. Un signal perdu ne change rien au résultat, seulement au délai ([ADR 0025](adr/0025-pilotage-de-longue-duree.md)).

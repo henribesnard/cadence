@@ -32,6 +32,8 @@ export const cles = {
   agents: ["agents"] as const,
   veille: ["modeles", "veille"] as const,
   fournisseurs: ["fournisseurs"] as const,
+  cles: ["cles"] as const,
+  versionMain: (id: string, dossier: string) => ["projets", id, "version-main", dossier] as const,
   tarifsAcces: (id: string, accesId: string) =>
     ["projets", id, "acces", accesId, "tarifs"] as const,
   modelesAcces: (id: string, accesId: string) =>
@@ -350,6 +352,23 @@ export function useFournisseurs() {
   return useQuery({ queryKey: cles.fournisseurs, queryFn: api.lireFournisseurs });
 }
 
+/** Clés et abonnements déjà enregistrés, à réutiliser sans les ressaisir (session 38). */
+export function useCles() {
+  return useQuery({ queryKey: cles.cles, queryFn: api.listerCles, staleTime: 0 });
+}
+
+/** Dernier commit de `main`, lu sur GitHub à la demande. */
+export function useVersionMain(dossier: string | null) {
+  const { projetId } = useProjetCourant();
+  return useQuery({
+    queryKey: cles.versionMain(projetId, dossier ?? ""),
+    queryFn: () => api.lireVersionMain(projetId, dossier ?? ""),
+    enabled: projetId !== "" && dossier !== null,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 /** Test d'une clé et lecture de ses modèles : rien n'est enregistré, rien n'est gardé en cache. */
 export function usePreparationCle() {
   const { projetId } = useProjetCourant();
@@ -453,6 +472,7 @@ export function useActionReglages<A = void, R = unknown>(
         client.invalidateQueries({ queryKey: ["projets", projetId] }),
         client.invalidateQueries({ queryKey: cles.projets, exact: true }),
         client.invalidateQueries({ queryKey: cles.agents }),
+        client.invalidateQueries({ queryKey: cles.cles }),
       ]);
     },
   });

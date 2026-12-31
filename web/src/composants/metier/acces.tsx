@@ -10,21 +10,20 @@ import {
   Boxes,
   Gauge,
   Hourglass,
-  LoaderCircle,
-  Plug,
   Tag,
   Ellipsis,
   KeyRound,
   Plus,
   ShieldOff,
+  Unlink,
   Ticket,
   WifiOff,
-  type LucideIcon,
 } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { DialogueAjout } from "@/composants/metier/ajout-acces";
 import { ChampCle, ChampOrigine, LigneRetour, type Retour } from "@/composants/metier/champs-cle";
+import { EtatDeLAcces } from "@/composants/metier/etat-acces";
 import { DialogueLimites } from "@/composants/metier/limites";
 import { DialogueModeles } from "@/composants/metier/modeles";
 import { DialogueTarifs } from "@/composants/metier/tarifs";
@@ -58,54 +57,13 @@ import {
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
 import { useActionReglages, useAgents, useEssaiAcces, useFournisseurs } from "@/donnees/requetes";
-import type { AccesModeles, EtatAcces, OrigineCle, ResultatVerification } from "@/donnees/types";
+import type { AccesModeles, OrigineCle, ResultatVerification } from "@/donnees/types";
 import { useProjetCourant } from "@/lib/projet-courant";
 import { messagesAcces, resumerLimites } from "@/lib/acces";
+import { nommerProjets } from "@/lib/cles";
 import { resumerModeles } from "@/lib/modeles";
 import { LIBELLES_ABONNEMENT, LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
 import { cn } from "@/lib/utils";
-
-const PRESENTATIONS_ETAT: Record<
-  EtatAcces["etat"],
-  { libelle: string; icone: LucideIcon; classe: string }
-> = {
-  EN_SERVICE: { libelle: "En service", icone: Plug, classe: "text-etat-succes-texte" },
-  MISE_EN_SERVICE: {
-    libelle: "Mise en service…",
-    icone: LoaderCircle,
-    classe: "text-etat-info-texte",
-  },
-  LIMITE_ATTEINTE: {
-    libelle: "Limite atteinte",
-    icone: Hourglass,
-    classe: "text-etat-alerte-texte",
-  },
-  A_VERIFIER: { libelle: "À vérifier", icone: CircleHelp, classe: "text-muted-foreground" },
-  PAS_EN_SERVICE: {
-    libelle: "Pas en service",
-    icone: CircleAlert,
-    classe: "text-etat-critique-texte",
-  },
-};
-
-/** Peut-il servir maintenant ? Mêmes mots pour une clé d'API et un abonnement (session 35). */
-function EtatDeLAcces({ etat }: { etat: EtatAcces }) {
-  const { libelle, icone: Icone, classe } = PRESENTATIONS_ETAT[etat.etat];
-  return (
-    <span className={cn("inline-flex flex-wrap items-center gap-1 text-xs font-medium", classe)}>
-      <Icone
-        aria-hidden="true"
-        className={cn("size-3.5", etat.etat === "MISE_EN_SERVICE" && "motion-safe:animate-spin")}
-      />
-      {libelle}
-      {etat.etat === "LIMITE_ATTEINTE" && etat.reprise ? (
-        <span className="font-normal text-muted-foreground">
-          · reprise <DateRelative iso={etat.reprise} />
-        </span>
-      ) : null}
-    </span>
-  );
-}
 
 const ICONES_VERIFICATION: Record<ResultatVerification, ReactNode> = {
   VALIDE: <CircleCheck aria-hidden="true" className="size-3.5" />,
@@ -255,7 +213,12 @@ function DialogueRemplacer({
             <DialogDescription>
               {gere
                 ? "La nouvelle clé est testée d'abord : si elle est refusée, l'ancienne reste en place. Les passes en cours continuent."
-                : "L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle."}
+                : acces.jeton_serveur
+                  ? "Le jeton saisi ici remplace celui installé sur le serveur, dès la prochaine passe."
+                  : "L'ancienne clé est effacée du coffre dès l'enregistrement de la nouvelle."}
+              {acces.autres_projets.length > 0
+                ? ` La nouvelle clé servira aussi à ${nommerProjets(acces.autres_projets)}.`
+                : ""}
             </DialogDescription>
           </DialogHeader>
           {demandeOrigine ? (
@@ -286,7 +249,7 @@ function DialogueRemplacer({
 }
 
 type Dialogue = {
-  type: "remplacer" | "limites" | "modeles" | "tarifs" | "essayer" | "revoquer";
+  type: "remplacer" | "limites" | "modeles" | "tarifs" | "essayer" | "retirer" | "revoquer";
   acces: AccesModeles;
 } | null;
 
@@ -323,6 +286,19 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
         ton: fini.resultat === "VALIDE" ? "succes" : "erreur",
         texte: `« ${a.nom} » : ${fini.message ?? "test terminé."}`,
       });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
+
+  const retrait = useActionReglages((projetId, accesId: string) =>
+    api.retirerAcces(projetId, accesId),
+  );
+
+  const retirer = async (a: AccesModeles) => {
+    try {
+      await retrait.mutateAsync(a.id);
+      setRetour({ ton: "succes", texte: `« ${a.nom} » retiré de ce projet.` });
     } catch (err) {
       setRetour({ ton: "erreur", texte: messageDErreur(err) });
     }
@@ -367,6 +343,11 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                   {a.modeles.length > 0 ? ` · ${resumerModeles(a, agents)}` : ""}
                 </p>
                 <p className="chiffres text-xs text-muted-foreground">{resumerLimites(a)}</p>
+                {a.autres_projets.length > 0 ? (
+                  <p className="text-xs break-words text-muted-foreground">
+                    Clé partagée avec {nommerProjets(a.autres_projets)}.
+                  </p>
+                ) : null}
                 {messagesAcces(a).map((m) => (
                   <p
                     key={m.texte}
@@ -447,8 +428,16 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      onSelect={() => {
+                        setDialogue({ type: "retirer", acces: a });
+                      }}
+                    >
+                      <Unlink aria-hidden="true" />
+                      Retirer de ce projet
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                       variant="destructive"
-                      disabled={!a.cle_enregistree}
+                      disabled={a.revoquee || !(a.cle_enregistree || a.jeton_serveur)}
                       onSelect={() => {
                         setDialogue({ type: "revoquer", acces: a });
                       }}
@@ -538,8 +527,9 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="text-sm text-muted-foreground">
-            Le jeton testé est celui installé sur le serveur de Cadence, le seul que les passes
-            utilisent.
+            {dialogue?.acces.jeton_serveur
+              ? "Le jeton testé est celui installé sur le serveur de Cadence, que les passes utilisent."
+              : "Le jeton testé est celui enregistré dans Cadence, que les passes utilisent."}
           </p>
           <AlertDialogFooter>
             <AlertDialogCancel>Ne pas tester</AlertDialogCancel>
@@ -554,6 +544,37 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog
+        open={dialogue?.type === "retirer"}
+        onOpenChange={(o) => {
+          if (!o) setDialogue(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Retirer «&nbsp;{dialogue?.acces.nom}&nbsp;» de ce projet&nbsp;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Aucune nouvelle passe de ce projet ne s'en servira ; celles en cours finissent leur
+              travail.{" "}
+              {dialogue && dialogue.acces.autres_projets.length > 0
+                ? `Rien ne change pour ${nommerProjets(dialogue.acces.autres_projets)}.`
+                : "La clé reste enregistrée, pour la reprendre plus tard. Pour l'effacer, révoquez-la plutôt."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Garder l'accès</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (dialogue) void retirer(dialogue.acces);
+              }}
+            >
+              Retirer du projet
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
         open={dialogue?.type === "revoquer"}
         onOpenChange={(o) => {
           if (!o) setDialogue(null);
@@ -561,7 +582,9 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Révoquer la clé de « {dialogue?.acces.nom} » ?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Révoquer la clé de «&nbsp;{dialogue?.acces.nom}&nbsp;»&nbsp;?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               La clé est effacée définitivement du coffre de Cadence ; l'accès reste déclaré, « clé
               manquante », jusqu'à l'enregistrement d'une nouvelle clé. Révoquez-la aussi chez le
@@ -570,9 +593,15 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                 ? " Aucune nouvelle passe ne s'en sert ; celles en cours finissent leur travail avec elle, puis la passerelle l'oublie."
                 : dialogue?.acces.type === "CLE_API"
                   ? " Cet accès est réglé sur le serveur : retirez-y aussi la clé, sinon les passes s'en servent encore."
-                  : ""}
+                  : " Aucune nouvelle passe ne s'en sert ; celles en cours finissent leur travail."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {dialogue && dialogue.acces.autres_projets.length > 0 ? (
+            <p className="rounded-lg bg-etat-alerte-fond px-3 py-2 text-sm text-etat-alerte-texte">
+              Cette clé sert aussi à {nommerProjets(dialogue.acces.autres_projets)}. La révocation
+              vaut pour tous.
+            </p>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Garder la clé</AlertDialogCancel>
             <AlertDialogAction
