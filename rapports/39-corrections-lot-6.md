@@ -84,7 +84,7 @@ Dans chacune, sous le compte de la passe, système en lecture seule et sans aucu
 
 ## Problèmes rencontrés
 
-Aucun blocage.
+**CI de `main` rouge avant cette PR** (essai `test_preparation_interrompue_puis_relancee`, runs du 2026-12-31 sur `75ccc58` et `742a778`). Cause : `preparer.sh` ne demandait pas `apparmor`, que Docker ne fait que recommander. Une préparation coupée pendant l'installation de Docker le perdait, et la relance s'arrêtait sur « le paquet apparmor de ce serveur ne connaît pas rootlesskit ». Il est maintenant demandé explicitement. Hors tableau, mais nécessaire à une CI verte ; un serveur déjà préparé n'est pas concerné.
 
 ## Prochaine étape
 

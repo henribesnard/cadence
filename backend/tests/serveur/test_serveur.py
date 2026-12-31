@@ -306,7 +306,7 @@ def test_mise_a_jour_pendant_une_passe_puis_retour_arriere(site: Site) -> None:
     # Elles y sont, une fois et vides ; aucun réglage présent n'a changé, sauf la version.
     for nom in ("SMTP_HOST", "SMTP_PASSWORD", "EMAIL_TO"):
         assert serveur.reussir(f"grep -c '^CADENCE_{nom}=$' {reglages}").strip() == "1"
-    perdues = serveur.lancer(f"grep -vxFf {reglages} /root/reglages-avant").sortie
+    perdues = serveur.lancer(f"grep -vxFf {reglages} /root/reglages-avant").texte
     assert [x.partition("=")[0] for x in perdues.splitlines()] in ([], ["CADENCE_VERSION"])
     suivante = site.version()
     assert suivante != avant and site.etat_passe(passe) == "running"

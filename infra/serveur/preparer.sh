@@ -178,8 +178,10 @@ installer_paquets() {
   # Garder les fichiers de réglage déjà en place : jamais de question, jamais de réglage SSH perdu.
   local garder=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
   paquets apt-get "${attente[@]}" "${garder[@]}" upgrade
+  # apparmor est nommé : Docker ne fait que le recommander, et une installation de Docker coupée en
+  # route le perdait pour de bon.
   paquets apt-get "${attente[@]}" "${garder[@]}" install ca-certificates curl git jq openssh-server sudo \
-    nftables iptables iproute2 uidmap slirp4netns dbus-user-session unattended-upgrades
+    apparmor nftables iptables iproute2 uidmap slirp4netns dbus-user-session unattended-upgrades
   poser /etc/apt/apt.conf.d/52cadence-mises-a-jour <<'FIN' || true
 // Correctifs de sécurité chaque jour. Pas de redémarrage tout seul : l'alerte
 // « redémarrage attendu » prévient (docs/EXPLOITATION.md).
