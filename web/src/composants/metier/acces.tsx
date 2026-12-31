@@ -85,11 +85,12 @@ const COULEURS_VERIFICATION: Record<ResultatVerification, string> = {
 export function EtatCle({ acces }: { acces: AccesModeles }) {
   // Le test d'un abonnement porte sur le jeton du worker : il vaut même sans clé au coffre.
   if (!acces.cle_enregistree && acces.verification === null) {
-    if (acces.service?.etat === "SERVEUR" && acces.etat?.etat === "EN_SERVICE") {
+    const serveur = acces.jeton_serveur && !acces.revoquee;
+    if (serveur || (acces.service?.etat === "SERVEUR" && acces.etat?.etat === "EN_SERVICE")) {
       return (
         <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
           <KeyRound aria-hidden="true" className="size-3.5" />
-          Clé réglée sur le serveur
+          {serveur ? "Jeton installé sur le serveur" : "Clé réglée sur le serveur"}
         </span>
       );
     }

@@ -13,7 +13,7 @@ const THEMES = [
 ] as const;
 
 async function capturer(page: Page, nom: string, entiere = false): Promise<void> {
-  if (entiere) await page.evaluate(() => window.scrollTo(0, 0));
+  if (entiere) await page.evaluate("window.scrollTo(0, 0)");
   // Une fenêtre s'ouvre en fondu : la capture et l'analyse attendent sa fin.
   await page.waitForFunction(() =>
     document
