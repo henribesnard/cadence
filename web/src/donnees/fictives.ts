@@ -32,6 +32,7 @@ export type Scenario =
   | "jalon"
   | "attente"
   | "modeles"
+  | "modeles-panne"
   | "acces"
   | "executeur"
   | "vide"
@@ -1691,6 +1692,23 @@ function jeuModeles(): JeuDeDonnees {
   };
 }
 
+/** Le même poste, passerelle arrêtée ; un abonnement sans jeton au coffre a pourtant servi (S-39). */
+function jeuModelesPanne(): JeuDeDonnees {
+  const jeu = jeuModeles();
+  const acces = jeu.reglages.acces.map((a) =>
+    a.type === "CLE_API"
+      ? { ...a, service: { etat: "ERREUR" as const } }
+      : a.verification === null
+        ? {
+            ...a,
+            cle_enregistree: false,
+            etat: { etat: "EN_SERVICE" as const, message: null, reprise: null },
+          }
+        : a,
+  );
+  return { ...jeu, reglages: { ...jeu.reglages, acces } };
+}
+
 export function creerJeu(scenario: Scenario): JeuDeDonnees {
   if (estScenarioLivraison(scenario)) return jeuLivraison(scenario);
   switch (scenario) {
@@ -1707,6 +1725,8 @@ export function creerJeu(scenario: Scenario): JeuDeDonnees {
       return jeuAttente();
     case "modeles":
       return jeuModeles();
+    case "modeles-panne":
+      return jeuModelesPanne();
     case "executeur":
       return jeuExecuteurArrete();
     case "vide":

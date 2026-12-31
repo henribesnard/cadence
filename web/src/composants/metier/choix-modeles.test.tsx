@@ -53,6 +53,35 @@ describe("état des accès", () => {
   });
 });
 
+describe("jeton d'un abonnement jamais testé", () => {
+  const ligne = async (etat: EtatAcces["etat"], cle_enregistree: boolean) => {
+    const acces = {
+      ...ABONNEMENT,
+      cle_enregistree,
+      verification: null,
+      verifie_le: null,
+      etat: { etat, message: null, reprise: null },
+    };
+    await rendre(racine(<ListeAcces acces={[acces]} />));
+    return screen.getByRole("listitem");
+  };
+
+  it("une passe réussie suffit : « En service », sans « Clé manquante »", async () => {
+    const lue = await ligne("EN_SERVICE", false);
+    expect(lue).toHaveTextContent("En service");
+    expect(lue).not.toHaveTextContent(/Clé manquante|jeton/i);
+  });
+
+  it.each([
+    [true, "Jeton enregistré, non testé"],
+    [false, "Aucun jeton enregistré"],
+  ])("à vérifier, jeton au coffre : %s", async (enregistre, texte) => {
+    const lue = await ligne("A_VERIFIER", enregistre);
+    expect(lue).toHaveTextContent(texte);
+    expect(lue).not.toHaveTextContent(/Enregistrée|Clé manquante/);
+  });
+});
+
 describe("ajout d'un modèle", () => {
   const ouvrir = async (acces: AccesModeles) => {
     await rendre(
@@ -121,7 +150,11 @@ describe("tarifs", () => {
     await userEvent.type(prix.getByLabelText("Texte lu"), "1");
     expect(prix.getByLabelText("Texte lu")).toHaveAccessibleDescription(/≈ 0,80\s€/);
     await userEvent.type(prix.getByLabelText("Texte écrit"), "2");
-    expect(screen.getByText(/a et a-0 sont le même modèle/)).toBeInTheDocument();
+    // Dans la dernière des deux lignes, pas en bas du formulaire.
+    const [, seconde] = within(screen.getByRole("list", { name: "Tarifs" })).getAllByRole(
+      "listitem",
+    );
+    expect(within(seconde!).getByText(/a et a-0 sont le même modèle/)).toBeInTheDocument();
     // La devise qui n'est pas celle du fournisseur se remarque, sans rien bloquer.
     expect(screen.getByText(/Mistral publie ses prix en USD/)).toHaveTextContent("en EUR");
   });

@@ -17,6 +17,7 @@ import { formaterEuros } from "@/lib/format";
 
 export interface DonneesDialogue {
   agents: Agent[];
+  passerelleArretee?: boolean;
   projet: Projet | undefined;
   sessions: Session[];
   escalades: Escalade[];
@@ -198,7 +199,7 @@ const COUTS_MAX: Record<string, string> = {
 };
 
 /** Une ligne par modèle de la clé d'API : le nom principal répond pour tous ses noms. */
-function choixAssistant(agents: Agent[]): ChoixAssistant[] {
+function choixAssistant(agents: Agent[], arretee = false): ChoixAssistant[] {
   const siens = agents.filter(
     (a) => a.type_acces === "CLE_API" && a.acces.includes(ACCES_ASSISTANT),
   );
@@ -215,7 +216,7 @@ function choixAssistant(agents: Agent[]): ChoixAssistant[] {
         niveau_recette: a.mesure ? a.niveau_recette : null,
         cout_max_eur: COUTS_MAX[a.modele] ?? null,
         exclu: noms.every((b) => b.exclu),
-        raison: attend ? "Pas encore en service" : null,
+        raison: arretee ? "La passerelle ne répond pas" : attend ? "Pas encore en service" : null,
         selectionnable: true,
       };
     })
@@ -282,6 +283,13 @@ function commencer(etat: EtatDialogue | null, donnees: DonneesDialogue): void {
   }
 }
 
+const PASSERELLE_ARRETEE: Conversation["texte_libre"] = {
+  disponible: false,
+  titre: "Questions libres indisponibles",
+  motif:
+    "La passerelle des clés d'API ne répond pas : aucun modèle ne peut répondre pour l'instant. Les questions fréquentes restent disponibles.",
+};
+
 function texteLibre(choix: ChoixAssistant[]): Conversation["texte_libre"] {
   const permis = choix.filter((c) => !c.exclu && c.raison === null).map((c) => c.modele);
   switch (etatDialogue()) {
@@ -320,11 +328,11 @@ function texteLibre(choix: ChoixAssistant[]): Conversation["texte_libre"] {
 export const conversationFictive = {
   lire(donnees: DonneesDialogue): Conversation {
     if (echanges === null) commencer(etatDialogue(), donnees);
-    const choix = choixAssistant(donnees.agents);
+    const choix = choixAssistant(donnees.agents, donnees.passerelleArretee);
     const enPanne = ["plafond", "sans-acces"].includes(etatDialogue() ?? "");
     return {
       echanges: echanges ?? [],
-      texte_libre: texteLibre(choix),
+      texte_libre: donnees.passerelleArretee ? PASSERELLE_ARRETEE : texteLibre(choix),
       modele_choisi: modeleChoisi,
       modeles_possibles: choix.map((c) => c.modele),
       choix,

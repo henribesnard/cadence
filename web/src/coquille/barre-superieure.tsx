@@ -187,6 +187,7 @@ const LIBELLES_SCENARIO: Record<Scenario, string> = {
   executeur: "Exécuteur arrêté",
   attente: "Limite atteinte, rien n'avance",
   modeles: "Un modèle sous deux noms",
+  "modeles-panne": "Passerelle arrêtée",
   extreme: "Données extrêmes (200 sessions)",
   vide: "Projet vide",
   termine: "Livraison : plan exécuté",
