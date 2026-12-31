@@ -96,7 +96,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 24 | [Scénarios de bout en bout simulés en CI](sessions/24-bout-en-bout-simule.md) | 12, 16, 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #29 |
 | 25 | [Observabilité et notifications multi-canaux](sessions/25-observabilite.md) | 07, 09 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #28 |
 | 26 | [Pilote réel sur le projet jouet](sessions/26-pilote-reel.md) | 21, 22, 24, H01, H03 | CLOUD-SECRETS | `CADENCE_TEST_GH_*`, `CADENCE_TEST_DEPOT`, `CADENCE_TEST_MISTRAL_*`, `CADENCE_TEST_OPENROUTER_KEY`, `CADENCE_TEST_CLAUDE_OAUTH_TOKEN` (facultatif) | ✅ Fusionnée | #33 |
-| 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, 36, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | 🔵 En cours | |
+| 27 | [Déploiement sur l'hôte et exploitation](sessions/27-deploiement.md) | 25, 26, 36, H02 | HÔTE (session à lancer par le porteur, prompt fourni) | fichier `/opt/cadence/.env` sur l'hôte | 🟡 En recette | #58 |
 | 28 | [Premier vrai projet : Ma petite école](sessions/28-premier-projet.md) | 27 | HÔTE | accès de production du porteur | ⬜ À faire | |
 | 29 | [Clôture d'un projet : tag, guide de test, retours et itérations](sessions/29-cloture-projet.md) | 26, correction transverse passe 5 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #41 |
 | 30 | [Quotas et consommation par accès et par modèle](sessions/30-quotas-par-acces.md) | 08, 13, 20, 21, 29 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #43 |
@@ -674,4 +674,4 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-30 20:14 (UTC) | Développement | Claude Code / HÔTE | — | en cours | Serveur préparé (« SERVEUR PRÊT. », serveur partagé reconnu, rien de modifié ni redémarré). Suite : mise à jour du poste, transfert, sauvegardes, alertes, puis les 10 vérifications. | — |
+| 1 | 2026-12-30 20:14 (UTC) → 2026-12-31 | Développement | Claude Code / HÔTE | `28571e8` / #58 | terminée, deux points ouverts | Cadence en service sur le serveur : projets repris à l'identique, sauvegarde hors du serveur et restauration essayées, alertes reçues, redémarrage sans intervention, poste neutralisé. Procédure corrigée (application OAuth de connexion). Restent la reprise d'une passe interrompue et les mesures (à partir du 2027-01-07) : la recette attend le premier vrai projet. | [rapport](https://github.com/henribesnard/cadence/blob/session/27-deploiement/rapports/27-deploiement.md) |
