@@ -26,7 +26,7 @@ import base64
 import binascii
 import uuid
 from abc import abstractmethod
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -41,6 +41,7 @@ from cadence.adaptateurs.conteneur import (
     AccesDepot,
     AdaptateurConteneur,
     FournisseurAccesDepot,
+    PasseSuivie,
     domaine_de,
     fin_des_journaux,
     refus,
@@ -110,6 +111,10 @@ class JetonAbonnement:
         texte = self.valeur.get_secret_value()
         if not texte.strip() or any(c in texte for c in "\r\n"):
             raise ValueError("jeton d'abonnement vide ou invalide")
+
+
+JetonDePasse = Callable[[str, OrdreDePasse], Awaitable[JetonAbonnement | None]]
+"""Jeton de l'accès dont se sert une passe, pour cet adaptateur ; `None` : celui du serveur."""
 
 
 @dataclass(frozen=True)
@@ -374,7 +379,7 @@ def conclure_essai(
     if sortie.cle_refusee:
         return issue(
             IssueEssai.INVALIDE,
-            "Clé refusée par le fournisseur : remplacez-la dans la configuration du worker.",
+            "Jeton refusé par le fournisseur : remplacez-le, puis testez de nouveau.",
         )
     if sortie.quota is not None:
         if sortie.quota.forfait:
@@ -510,6 +515,25 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
         super().__init__(runner, acces_depot)
         self.parametres = parametres
         self._jeton = jeton
+        """Jeton installé sur le serveur."""
+        self.jeton_de_la_passe: JetonDePasse | None = None
+        """Jeton saisi dans l'interface pour l'accès de la passe ; `None` : celui du serveur
+        (session 38)."""
+        self._saisis: dict[uuid.UUID, JetonAbonnement] = {}
+
+    async def _lancer(self, passe: PasseSuivie, prompt: str) -> None:
+        assert passe.ordre is not None  # noqa: S101 (jamais relancée sans son ordre)
+        saisi = (
+            await self.jeton_de_la_passe(self.profil.nom, passe.ordre)
+            if self.jeton_de_la_passe is not None
+            else None
+        )
+        if saisi is not None:
+            self._saisis[passe.ordre.passe_id] = saisi
+        try:
+            await super()._lancer(passe, prompt)
+        finally:
+            self._saisis.pop(passe.ordre.passe_id, None)
 
     def variables_cli(self, ordre: OrdreDePasse | None) -> Mapping[str, str]:
         """Variables propres à la CLI (aucune valeur de secret) ; sans ordre : un essai."""
@@ -519,7 +543,9 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
     def lire(self, marqueurs: Marqueurs, execution: ResultatExecution) -> SortieCli:
         """Lit la sortie structurée de la CLI (code pur)."""
 
-    async def essayer(self, essai_id: uuid.UUID, modele: str | None) -> ResultatEssai:
+    async def essayer(
+        self, essai_id: uuid.UUID, modele: str | None, jeton: JetonAbonnement | None = None
+    ) -> ResultatEssai:
         """Essai volontaire de l'accès (DP-2) ; idempotent par `essai_id` tant que son
         conteneur existe."""
         execution = await self.runner.executer(
@@ -527,7 +553,7 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
                 self.profil,
                 essai_id,
                 self.parametres,
-                self._jeton,
+                jeton or self._jeton,
                 modele,
                 self.variables_cli(None),
             )
@@ -539,11 +565,17 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
     def lire_annonce(self, octets: bytes) -> tuple[ModeleDecouvert, ...]:
         """Modèles annoncés par la CLI (code pur) ; `ListeInvalide` si la forme a changé."""
 
-    async def modeles_annonces(self, annonce_id: uuid.UUID) -> tuple[ModeleDecouvert, ...]:
+    async def modeles_annonces(
+        self, annonce_id: uuid.UUID, jeton: JetonAbonnement | None = None
+    ) -> tuple[ModeleDecouvert, ...]:
         """Modèles que la CLI officielle propose à cet abonnement (session 32)."""
         execution = await self.runner.executer(
             construire_annonce(
-                self.profil, annonce_id, self.parametres, self._jeton, self.variables_cli(None)
+                self.profil,
+                annonce_id,
+                self.parametres,
+                jeton or self._jeton,
+                self.variables_cli(None),
             )
         )
         sortie = lire_marqueurs(execution.journaux).sortie
@@ -564,7 +596,7 @@ class AdaptateurCliAbonnement(AdaptateurConteneur):
             self.profil,
             ordre,
             self.parametres,
-            self._jeton,
+            self._saisis.get(ordre.passe_id, self._jeton),
             acces,
             prompt,
             tentative,

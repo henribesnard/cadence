@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import nom_servi
 from cadence.persistance.modeles import Acces, Agent, Projet
 
@@ -37,7 +38,7 @@ async def usages(
     requete = (
         select(Acces, Projet.nom)
         .join(Projet, Projet.id == Acces.projet_id)
-        .where(Acces.organisation_id == organisation_id, Projet.archive_le.is_(None))
+        .where(Acces.organisation_id == organisation_id, Projet.archive_le.is_(None), ACTIF)
         .order_by(Projet.nom, Projet.id, Acces.nom)
     )
     if fournisseur is not None:

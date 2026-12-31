@@ -106,6 +106,11 @@ def id_acces_depot(depot: str) -> str:
     return f"acces-depot-{depot.lower()}"
 
 
+def id_version_main(depot: str, chemin: str) -> str:
+    """Lecture de la dernière version de `main`, demandée par l'écran (session 38)."""
+    return f"version-main-{depot.lower()}-{chemin}"
+
+
 def id_cloture(projet_id: uuid.UUID) -> str:
     """Clôture du projet (session 29) : une seule à la fois par projet."""
     return f"cloture-{projet_id}"

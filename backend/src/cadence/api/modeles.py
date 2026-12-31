@@ -33,6 +33,7 @@ from cadence.catalogue.veille import (
     nom_ecarte,
     trouver,
 )
+from cadence.persistance.cles import ACTIF, modeles_de
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
@@ -237,10 +238,17 @@ def _verifier_ajout(
 async def _verifier_retrait(
     bd: AsyncSession, acces: Acces, retires: Collection[str], agents: Sequence[Agent]
 ) -> None:
-    if limites := {q.get("modele") for q in acces.quotas} & set(retires):
+    # Une limite de la clé reste utile tant qu'un autre projet se sert de ce modèle.
+    plus_servis = set(retires) - set(await modeles_de(bd, acces.cle_id, sauf=acces.id))
+    if limites := {q.get("modele") for q in acces.quotas} & plus_servis:
         raise _conflit(
             f"Une limite de cet accès porte sur « {min(limites)} » : retirez-la d'abord."
         )
+    await refuser_si_impose(bd, acces, agents)
+
+
+async def refuser_si_impose(bd: AsyncSession, acces: Acces, agents: Sequence[Agent]) -> None:
+    """Un modèle imposé à une session en cours ne se retire pas sous elle."""
     if not agents:
         return
     impose = (
@@ -278,6 +286,7 @@ async def _jamais_utilises(
             Acces.fournisseur == acces.fournisseur,
             Acces.type_acces == acces.type_acces,
             Projet.archive_le.is_(None),
+            ACTIF,
         )
     )
     passes = await bd.scalars(

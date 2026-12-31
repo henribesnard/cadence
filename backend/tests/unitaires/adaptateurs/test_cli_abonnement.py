@@ -654,6 +654,8 @@ def test_worker_remet_chaque_jeton_a_son_seul_adaptateur(
 SOURCES = Path(__file__).resolve().parents[3] / "src" / "cadence"
 LECTEURS_AUTORISES = {"config.py", "pilotage/worker.py"}
 CONSTRUCTEURS_AUTORISES = {
+    # Jeton saisi dans l'interface, lu du coffre par le worker (session 38, ADR 0033).
+    "pilotage/jetons.py",
     "pilotage/worker.py",
     "adaptateurs/cli_abonnement.py",
     "adaptateurs/vibe.py",

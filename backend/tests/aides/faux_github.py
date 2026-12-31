@@ -233,6 +233,8 @@ class FauxGitHub:
         """Runs de CI par commit (`head_sha`)."""
         self.artefacts: dict[int, list[Json]] = {}
         self.archives: dict[int, bytes] = {}
+        self.vide = False
+        """Dépôt créé sans aucun commit."""
         self.sans_patch: set[str] = set()
         """Fichiers dont GitHub ne rend pas le patch (diff trop gros)."""
         self.telechargements: list[httpx.Request] = []
@@ -518,6 +520,7 @@ class FauxGitHub:
             (r"/branches/([^/]+)/protection", "GET", self._protection_classique),
             (r"/actions/runs", "GET", self._list_runs),
             (r"/actions/runs/(\d+)/artifacts", "GET", self._list_artefacts),
+            (r"/actions/artifacts", "GET", self._tous_les_artefacts),
         ]
 
     # --- Authentification -------------------------------------------------------------
@@ -745,6 +748,8 @@ class FauxGitHub:
         return 200, self._page([self._commit_json(s) for s in shas], params)
 
     async def _get_commit(self, _c: str, _b: Any, _p: Any, sha: str) -> tuple[int, Any]:
+        if self.vide:
+            raise Refus(409, "Git Repository is empty.")
         sha = self.refs.get(sha, sha)
         if sha not in self.commits:
             raise Refus(404, "Not Found")
@@ -754,7 +759,10 @@ class FauxGitHub:
         commit = self.commits[sha]
         return {
             "sha": sha,
-            "commit": {"committer": {"date": commit.date.isoformat().replace("+00:00", "Z")}},
+            "commit": {
+                "committer": {"date": commit.date.isoformat().replace("+00:00", "Z")},
+                "message": commit.message,
+            },
             "parents": [{"sha": commit.parent}] if commit.parent else [],
         }
 
@@ -779,6 +787,10 @@ class FauxGitHub:
             if a["name"] == params.get("name", a["name"])
         ]
         return 200, {"total_count": len(artefacts), "artifacts": self._page(artefacts, params)}
+
+    async def _tous_les_artefacts(self, _c: str, _b: Any, params: Any) -> tuple[int, Any]:
+        tous = [a for lot in self.artefacts.values() for a in lot if a["name"] == params["name"]]
+        return 200, {"total_count": len(tous), "artifacts": self._page(tous, params)}
 
     async def _get_contents(self, _c: str, _b: Any, params: Any, chemin: str) -> tuple[int, Any]:
         ref = params.get("ref", "main")

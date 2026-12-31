@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from cadence.controles.modele import DonneesControles
-from cadence.github.faits import FaitsFusion, FaitsPasse, LectureCI, ProtectionDepot
+from cadence.github.faits import FaitsFusion, FaitsPasse, LectureCI, ProtectionDepot, VersionMain
 
 
 class Depot(Protocol):
@@ -60,6 +60,11 @@ class Depot(Protocol):
 
     async def tete_main(self) -> str:
         """Commit en tête de `main`."""
+        ...
+
+    async def version_main(self, chemin: str, artefact: str) -> VersionMain:
+        """Dernier commit de `main`, si `chemin` y est, et l'état des contrôles automatiques :
+        `artefact` est le nom des résultats de tests que Cadence attend (session 38)."""
         ...
 
     async def ci_commit(self, sha: str) -> LectureCI:

@@ -181,7 +181,7 @@ def fin_des_journaux(execution: ResultatExecution, ignorer: Callable[[str], bool
 
 
 @dataclass
-class _Passe:
+class PasseSuivie:
     ordre: OrdreDePasse | None
     """`None` pour une passe retrouvée après un redémarrage du worker : pas de relance."""
     tentative: int = 0
@@ -204,7 +204,7 @@ class AdaptateurConteneur(ABC):
     def __init__(self, runner: Runner, acces_depot: FournisseurAccesDepot) -> None:
         self.runner = runner
         self.acces_depot = acces_depot
-        self._passes: dict[uuid.UUID, _Passe] = {}
+        self._passes: dict[uuid.UUID, PasseSuivie] = {}
 
     @abstractmethod
     def construire(
@@ -225,7 +225,7 @@ class AdaptateurConteneur(ABC):
     def _id(poignee: PoigneePasse) -> uuid.UUID:
         return uuid.UUID(poignee.reference)
 
-    async def _lancer(self, passe: _Passe, prompt: str) -> None:
+    async def _lancer(self, passe: PasseSuivie, prompt: str) -> None:
         assert passe.ordre is not None  # noqa: S101 (jamais relancée sans son ordre)
         acces = await self.acces_depot(passe.ordre.depot)
         execution = self.construire(passe.ordre, acces, prompt, passe.tentative)
@@ -241,7 +241,7 @@ class AdaptateurConteneur(ABC):
         """
         passe = self._passes.get(ordre.passe_id)
         if passe is None:
-            passe = self._passes[ordre.passe_id] = _Passe(ordre)
+            passe = self._passes[ordre.passe_id] = PasseSuivie(ordre)
             try:
                 await self._lancer(passe, ordre.prompt)
             except (OrdreInvalide, AccesDepotRefuse) as erreur:
@@ -267,7 +267,7 @@ class AdaptateurConteneur(ABC):
         """Arrête et supprime le conteneur, son réseau et sa configuration de proxy."""
         passe_id = self._id(poignee)
         await self.runner.supprimer(passe_id)
-        passe = self._passes.setdefault(passe_id, _Passe(None))
+        passe = self._passes.setdefault(passe_id, PasseSuivie(None))
         passe.relance = None
         if passe.resultat is None:
             passe.resultat = ResultatPasse(None, motif_echec="passe annulée par l'Orchestrateur")
@@ -287,7 +287,7 @@ class AdaptateurConteneur(ABC):
         if etat is EtatExecution.EN_COURS:
             return None
         if passe is None:  # Worker redémarré : on ne sait plus relancer la passe.
-            passe = self._passes[passe_id] = _Passe(None, tentative=1)
+            passe = self._passes[passe_id] = PasseSuivie(None, tentative=1)
         if etat is EtatExecution.ABSENTE:
             passe.resultat = ResultatPasse(
                 None, motif_echec="conteneur de la passe introuvable (supprimé ou perdu)"

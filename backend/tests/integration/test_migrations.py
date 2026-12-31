@@ -75,7 +75,7 @@ def test_montee_descente_montee_sur_base_vide(base_vierge: dict[str, str]) -> No
         "cadence_ajout_seul",
         "cadence_evenement_notifier",
     }
-    assert revision == "0019"
+    assert revision == "0020"
     # Le schéma migré correspond exactement aux modèles SQLAlchemy.
     assert "No new upgrade operations detected" in _alembic(base_vierge, "check").stdout
 
@@ -262,14 +262,124 @@ def test_poste_de_0015_a_la_derniere_revision_avec_ses_donnees(
     avant = [asyncio.run(_executer(url, lire)) for lire in lectures]
     assert all(avant)
     _alembic(base_vierge, "upgrade", "head")
-    assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant
+    # Session 38 : limites et référence au coffre sont lues sur la clé de l'accès.
+    acces_38 = (
+        "SELECT a.nom, k.quotas::text, a.arret_pct, a.type_acces, a.modeles, "
+        "a.plafond_mensuel_eur, k.secret_ref_id FROM acces a JOIN cle_acces k ON k.id = a.cle_id "
+        "ORDER BY a.nom"
+    )
+    apres = [lectures[0], lectures[1], acces_38, *lectures[3:]]
+    assert [asyncio.run(_executer(url, lire)) for lire in apres] == avant
     neuves = "SELECT e.reponse_en_attente, r.modele FROM escalade e, reglage_assistant r"
     assert asyncio.run(_executer(url, neuves)) == [(None, None)]
     # Session 34 : rien n'est pris en charge d'office, tout reste réglé par fichier.
     reglage = (
-        "SELECT DISTINCT service_revision, service_faite, service_erreur, retrait_le FROM acces"
+        "SELECT DISTINCT service_revision, service_faite, service_erreur, retrait_le FROM cle_acces"
     )
     assert asyncio.run(_executer(url, reglage)) == [(None, None, None, None)]
     asyncio.run(_executer(url, "UPDATE reglage_assistant SET modele = 'petit'"))
     _alembic(base_vierge, "downgrade", "0015")
     assert [asyncio.run(_executer(url, lire)) for lire in lectures] == avant
+
+
+ORG_38 = "00000000-0000-7000-8000-000000000001"
+PROJETS_38 = tuple(f"00000000-0000-7000-8000-00000000000{n}" for n in (2, 3))
+CLE_38, CLAUDE_38 = (f"00000000-0000-7000-8000-0000000000a{n}" for n in (1, 2))
+REF_38, REF_CLAUDE_38 = (f"00000000-0000-7000-8000-0000000000b{n}" for n in (1, 2))
+AVANT_38 = (
+    "SELECT id, projet_id, nom, fournisseur, type_acces, modeles, plafond_mensuel_eur, arret_pct, "
+    "quotas::text, secret_ref_id, verification, verifie_le, verification_detail, service_revision, "
+    "service_faite, service_erreur, retrait_le FROM acces ORDER BY id"
+)
+
+
+def _base_0019(url: str) -> None:
+    """Deux projets et leurs accès, tels que la version précédente les écrit."""
+    asyncio.run(
+        _executer(
+            url,
+            *(
+                "INSERT INTO projet (id, organisation_id, nom, depot) "  # noqa: S608
+                f"VALUES ('{p}', '{ORG_38}', 'P{n}', 'exemple/p{n}')"
+                for n, p in enumerate(PROJETS_38, 1)
+            ),
+            *(
+                "INSERT INTO secret_ref (id, organisation_id, projet_id, nom, coffre_chemin) "  # noqa: S608
+                f"VALUES ('{ref}', '{ORG_38}', '{PROJETS_38[0]}', 'acces/{nom}', 'x')"
+                for ref, nom in ((REF_38, "studio"), (REF_CLAUDE_38, "claude"))
+            ),
+            *(
+                "INSERT INTO secret_valeur (id, organisation_id, secret_ref_id, valeur_chiffree) "  # noqa: S608
+                f"VALUES (gen_random_uuid(), '{ORG_38}', '{ref}', 'chiffre-{ref[-2:]}')"
+                for ref in (REF_38, REF_CLAUDE_38)
+            ),
+            "INSERT INTO acces (id, organisation_id, projet_id, nom, fournisseur, type_acces, "  # noqa: S608
+            "modeles, plafond_mensuel_eur, arret_pct, quotas, secret_ref_id, verification, "
+            "verifie_le, verification_detail, service_revision, service_faite) VALUES "
+            f"('{CLE_38}', '{ORG_38}', '{PROJETS_38[0]}', 'studio', 'mistral', 'cle_api', "
+            '\'{petit,grand}\', 15, 90, \'[{"unite": "EUR", "limite": "9"}]\', '
+            f"'{REF_38}', 'VALIDE', now(), 'Clé acceptée.', 3, 3), "
+            f"('{CLAUDE_38}', '{ORG_38}', '{PROJETS_38[0]}', 'claude', 'anthropic', 'abonnement', "
+            '\'{opus}\', NULL, 100, \'[{"unite": "usd_cli", "limite": "30"}]\', '
+            f"'{REF_CLAUDE_38}', NULL, NULL, NULL, NULL, NULL)",
+            "INSERT INTO cout (id, organisation_id, projet_id, acces_id, fournisseur, montant_eur, "  # noqa: S608
+            f"source) VALUES (gen_random_uuid(), '{ORG_38}', '{PROJETS_38[0]}', '{CLE_38}', "
+            "'mistral', 2, 'MESURE')",
+        )
+    )
+
+
+def test_0020_une_cle_par_acces_puis_retour_a_l_identique(base_vierge: dict[str, str]) -> None:
+    """Session 38, critère 7 : chaque accès garde son identifiant, sa clé et ses réglages ; rien
+    n'est partagé d'office ; un abonnement garde le jeton du serveur."""
+    url = base_vierge["CADENCE_DATABASE_URL"]
+    _alembic(base_vierge, "upgrade", "0019")
+    _base_0019(url)
+    avant = asyncio.run(_executer(url, AVANT_38))
+    _alembic(base_vierge, "upgrade", "0020")
+    liens = "SELECT a.id = a.cle_id, a.retire_le, k.nom, k.jeton_serveur FROM acces a "
+    assert asyncio.run(
+        _executer(url, f"{liens} JOIN cle_acces k ON k.id = a.cle_id ORDER BY k.nom")
+    ) == [(True, None, "claude", True), (True, None, "studio", False)]
+    assert asyncio.run(_executer(url, "SELECT DISTINCT registres_paquets FROM projet")) == [(None,)]
+    _alembic(base_vierge, "downgrade", "0019")
+    assert asyncio.run(_executer(url, AVANT_38)) == avant
+
+
+def test_0020_retour_arriere_d_une_cle_partagee(base_vierge: dict[str, str]) -> None:
+    """Chaque projet retrouve sa propre clé, avec la même valeur chiffrée ; un accès retiré garde
+    ses dépenses, sans plus servir."""
+    url = base_vierge["CADENCE_DATABASE_URL"]
+    _alembic(base_vierge, "upgrade", "0019")
+    _base_0019(url)
+    _alembic(base_vierge, "upgrade", "0020")
+    partage, retire = (f"00000000-0000-7000-8000-0000000000c{n}" for n in (1, 2))
+    asyncio.run(
+        _executer(
+            url,
+            "INSERT INTO acces (id, organisation_id, projet_id, nom, fournisseur, type_acces, "  # noqa: S608
+            "modeles, plafond_mensuel_eur, cle_id, retire_le) VALUES "
+            f"('{partage}', '{ORG_38}', '{PROJETS_38[1]}', 'studio', 'mistral', 'cle_api', "
+            f"'{{petit}}', 5, '{CLE_38}', NULL), "
+            f"('{retire}', '{ORG_38}', '{PROJETS_38[1]}', 'claude', 'anthropic', 'abonnement', "
+            f"'{{opus}}', NULL, '{CLAUDE_38}', now())",
+        )
+    )
+    _alembic(base_vierge, "downgrade", "0019")
+    lignes = asyncio.run(
+        _executer(
+            url,
+            "SELECT a.id::text, a.nom, a.modeles, a.plafond_mensuel_eur, a.service_revision, "
+            "v.valeur_chiffree, a.retrait_le IS NOT NULL FROM acces a "
+            "LEFT JOIN secret_valeur v ON v.secret_ref_id = a.secret_ref_id ORDER BY a.id",
+        )
+    )
+    assert lignes == [
+        (CLE_38, "studio", ["petit", "grand"], D(15), 3, "chiffre-b1", False),
+        (CLAUDE_38, "claude", ["opus"], None, None, "chiffre-b2", False),
+        (partage, "studio", ["petit"], D(5), 4, "chiffre-b1", False),
+        (retire, "claude.retire.00000000000000c2", [], None, None, None, True),
+    ]
+    assert asyncio.run(_executer(url, "SELECT montant_eur FROM cout")) == [(D(2),)]
+    _alembic(base_vierge, "upgrade", "head")
+    assert asyncio.run(_executer(url, "SELECT count(*) FROM cle_acces")) == [(4,)]

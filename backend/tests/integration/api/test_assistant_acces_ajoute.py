@@ -14,7 +14,7 @@ from aides.dialogue import Jeu
 from aides.modele import FauxModele, outil, texte
 from aides.passerelle import FaussePasserelle
 from cadence.passerelle.regles import ROUTES_CONVERSATION, nom_gere
-from cadence.persistance.modeles import Acces, Agent, ServiceCompatible, TarifModele
+from cadence.persistance.modeles import Acces, Agent, CleAcces, ServiceCompatible, TarifModele
 from integration.api.test_assistant import (
     application,
     config_api,
@@ -37,11 +37,9 @@ async def ajoute(fabrique: Fabrique, jeu: Jeu) -> uuid.UUID:
     """La clé du jeu devient un accès réglé par Cadence, avec un modèle hors de la grille."""
     async with fabrique() as bd, bd.begin():
         fournisseur = await bd.scalar(select(Acces.fournisseur).where(Acces.id == jeu.cle_api))
-        await bd.execute(
-            update(Acces)
-            .where(Acces.id == jeu.cle_api)
-            .values(modeles=[MODELE], service_revision=1, service_faite=1)
-        )
+        cle = await bd.get_one(Acces, jeu.cle_api)
+        cle.modeles, cle.service_revision, cle.service_faite = [MODELE], 1, 1
+        await bd.flush()
         commun = {
             "organisation_id": jeu.organisation,
             "fournisseur": fournisseur,
@@ -107,7 +105,8 @@ async def test_service_par_adresse_jamais_interroge_sans_la_garde(
 ) -> None:
     async with fabrique() as bd, bd.begin():
         acces = await bd.get_one(Acces, ajoute)
-        ancien, acces.fournisseur = acces.fournisseur, "service-essai"
+        # Le fournisseur appartient à la clé ; ses accès suivent.
+        ancien, acces.cle.fournisseur = acces.fournisseur, "service-essai"
         for table in (Agent, TarifModele):
             await bd.execute(
                 update(table)
@@ -148,11 +147,11 @@ async def test_pas_en_service_sans_tarif_ou_retire_l_assistant_ne_l_utilise_pas(
     assert (await admin.get(jeu.url)).json()["texte_libre"]["disponible"] is True
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces).where(Acces.id == ajoute).values(retrait_le=datetime.now(UTC))
+            update(CleAcces).where(CleAcces.id == ajoute).values(retrait_le=datetime.now(UTC))
         )
     assert (await admin.get(jeu.url)).json()["texte_libre"]["disponible"] is False
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == ajoute).values(retrait_le=None))
+        await bd.execute(update(CleAcces).where(CleAcces.id == ajoute).values(retrait_le=None))
         await bd.execute(delete(TarifModele))
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
     assert libre["disponible"] is False and "Il manque le prix" in libre["motif"]
@@ -182,7 +181,7 @@ async def test_exclu_un_modele_ajoute_ne_repond_que_choisi(
 
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces).where(Acces.id == ajoute).values(retrait_le=datetime.now(UTC))
+            update(CleAcces).where(CleAcces.id == ajoute).values(retrait_le=datetime.now(UTC))
         )
     lue = (await admin.get(jeu.url)).json()
     assert lue["texte_libre"]["disponible"] is False and lue["modeles_possibles"] == []

@@ -67,6 +67,7 @@ from cadence.domaine.budgets import (
 )
 from cadence.domaine.limites import Relevement, limite_a_relever
 from cadence.notifications.masquage import masquer
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Agent, Evenement, Passe, Projet, Session
 from cadence.persistance.repositories import AgentRepository, JournalRepository
 from cadence.pilotage.commandes import arrete
@@ -182,7 +183,7 @@ async def _limite_visee(
     if visee.acces is not None:
         acces = await bd.execute(
             select(Acces.id, Acces.nom).where(
-                Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id
+                Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id, ACTIF
             )
         )
         acces_id = next(i for i, nom in acces if masquer(nom, ctx.valeurs_secretes) == visee.acces)
@@ -582,7 +583,7 @@ async def _relever(
         },
     )
     await bd.commit()
-    joignable = await projets.annoncer_reglages(ctx, projet)
+    joignable = await projets.annoncer_aux_projets(bd, ctx, projet.id, r.relevement.acces)
     suite = await suite_du_relevement(bd, ctx, projet.id, r.relevement)
     dit, suivies = _constat(suite, fait, arretees)
     return dit + ("" if joignable else MOTEUR_ABSENT), suivies

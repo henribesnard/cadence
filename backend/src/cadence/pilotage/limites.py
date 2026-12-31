@@ -31,6 +31,7 @@ from cadence.domaine.limites import (
     lettre_relever,
     limite_a_relever,
 )
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Projet
 from cadence.pilotage.activites_budget import (
     acces_du_domaine,
@@ -116,8 +117,10 @@ async def relever(
     acces = list(
         await bd.scalars(
             select(Acces)
-            .where(Acces.projet_id == projet_id, Acces.organisation_id == organisation_id)
-            .order_by(Acces.nom)
+            .where(Acces.projet_id == projet_id, Acces.organisation_id == organisation_id, ACTIF)
+            # Le verrou prend aussi les clés, communes à plusieurs projets : toujours dans le même
+            # ordre, d'où qu'il vienne.
+            .order_by(Acces.cle_id)
             .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )

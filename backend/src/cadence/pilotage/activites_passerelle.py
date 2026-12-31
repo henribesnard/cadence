@@ -18,13 +18,15 @@ un identifiant fixé par le workflow. Choix : `docs/adr/0015-passerelle-llm.md`.
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from cadence.domaine.budgets import GrilleTarifaire
+from cadence.domaine.budgets import GrilleTarifaire, Perimetre, enveloppes
+from cadence.notifications.gabarits import FUSEAU_DEFAUT
 from cadence.passerelle.client import PASSERELLE_A_METTRE_A_JOUR, ErreurPasserelle, Passerelle
 from cadence.passerelle.regles import (
     ConfigurationPasserelleInvalide,
@@ -36,9 +38,11 @@ from cadence.passerelle.regles import (
     mesure_complete,
     routes_de_passe,
 )
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import fournisseur_de, grille_de, nom_servi
-from cadence.persistance.modeles import Acces
+from cadence.persistance.modeles import Acces, CleAcces, Evenement, Passe
 from cadence.pilotage.activites import ActivitesPersistance
+from cadence.pilotage.activites_budget import ActivitesBudget
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     ClePasse,
@@ -74,6 +78,10 @@ class MesureIncomplete(ApplicationError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, type="MesureIncomplete")
+
+
+def _le_moindre(*montants: Decimal | None) -> Decimal | None:
+    return min((m for m in montants if m is not None), default=None)
 
 
 class ActivitesPasserelle:
@@ -121,6 +129,7 @@ class ActivitesPasserelle:
                     Acces.projet_id == demande.projet_id,
                     Acces.type_acces == "cle_api",
                     Acces.modeles.any_() == demande.modele,
+                    ACTIF,
                 )
             )
             grille = await grille_de(bd, demande.organisation_id, self.grille)
@@ -132,6 +141,94 @@ class ActivitesPasserelle:
         libre = fournisseur is not None and fournisseur.libre
         if acces is None:
             return None
+        if acces.cle.quotas:
+            # Les autres projets dépensent sur la même clé : sa marge se juge à l'ouverture, une
+            # passe à la fois.
+            async with self.fabrique() as verrou, verrou.begin():
+                await verrou.execute(
+                    select(CleAcces.id).where(CleAcces.id == acces.cle_id).with_for_update()
+                )
+                partage = await self._part_disponible(verrou, acces, demande)
+                return await self._ouvrir(
+                    acces, demande, _le_moindre(demande.budget_eur, partage), libre, grille
+                )
+        return await self._ouvrir(acces, demande, demande.budget_eur, libre, grille)
+
+    async def _part_disponible(
+        self, bd: AsyncSession, acces: Acces, demande: DemandeClePasse
+    ) -> Decimal | None:
+        """Ce qui reste des limites en euros de la clé, une fois comptées les dépenses de tous ses
+        projets et ce que leurs passes en cours peuvent encore dépenser. `None` : cette clé n'a
+        qu'un projet, dont l'ordonnancement a déjà compté les passes.
+
+        Les passes en cours d'abord, les dépenses ensuite : une passe qui se termine entre les deux
+        lectures compte deux fois un instant, jamais zéro."""
+        ailleurs = await bd.scalar(
+            select(Acces.id)
+            .where(Acces.cle_id == acces.cle_id, Acces.projet_id != acces.projet_id)
+            .limit(1)
+        )
+        if ailleurs is None:
+            return None
+        deja = await bd.scalar(
+            select(Evenement.donnees["budget_eur"].astext).where(
+                Evenement.organisation_id == acces.organisation_id,
+                Evenement.id == demande.evenement_id,
+            )
+        )
+        if deja is not None:  # reprise de l'activité : la part de cette passe est déjà fixée
+            return Decimal(deja)
+        en_cours = list(
+            await bd.scalars(
+                select(Evenement.donnees["budget_eur"].astext)
+                .join(Passe, Passe.id == Evenement.passe_id)
+                .join(
+                    Acces,
+                    (Acces.projet_id == Evenement.projet_id)
+                    & (Acces.nom == Evenement.donnees["acces"].astext),
+                )
+                .where(
+                    Evenement.organisation_id == acces.organisation_id,
+                    Evenement.type == EVENEMENT_CLE_OUVERTE,
+                    Passe.etat == "EN_COURS",
+                    Acces.cle_id == acces.cle_id,
+                )
+            )
+        )
+        reserve = sum((Decimal(b) for b in en_cours if b is not None), Decimal(0))
+        donnees = await ActivitesBudget(self.fabrique, self.grille).lire(
+            demande.organisation_id, demande.projet_id, demande.instant
+        )
+        marges = [
+            e.plafond - e.consomme
+            for e in enveloppes(
+                donnees.plafonds,
+                donnees.depenses,
+                demande.instant,
+                ZoneInfo(FUSEAU_DEFAUT),
+            )
+            if e.perimetre is Perimetre.QUOTA and e.concerne(acces.nom, demande.modele)
+        ]
+        if not marges:
+            return None
+        reste = min(marges) - reserve
+        if reste <= 0:
+            raise ClePasseRefusee(
+                f"la limite de la clé « {acces.nom} » est atteinte, ou déjà réservée par les "
+                "passes en cours : la passe repartira quand elles seront finies, ou quand la "
+                "limite sera relevée"
+            )
+        return reste
+
+    async def _ouvrir(
+        self,
+        acces: Acces,
+        demande: DemandeClePasse,
+        budget_eur: Decimal | None,
+        libre: bool,
+        grille: GrilleTarifaire,
+    ) -> ClePasse:
+        assert self.passerelle is not None and self.sel is not None  # noqa: S101
         cle = cle_de_passe(self.sel, demande.passe_id)
         trace = empreinte(cle)
         alias = alias_cle(demande.passe_id)
@@ -155,7 +252,7 @@ class ActivitesPasserelle:
                     cle,
                     alias,
                     modele,
-                    demande.budget_eur,
+                    budget_eur,
                     duree_cle(demande.duree_max),
                     {
                         "organisation": str(demande.organisation_id),
@@ -177,7 +274,7 @@ class ActivitesPasserelle:
             acces=acces.nom,
             modele=demande.modele,
             modele_passerelle=modele,
-            budget_eur=demande.budget_eur,
+            budget_eur=budget_eur,
             ouverte_le=demande.instant,
             tarif=grille.confirmes.get((acces.fournisseur, demande.modele)),
         )
@@ -195,9 +292,7 @@ class ActivitesPasserelle:
                         "alias": alias,
                         "acces": acces.nom,
                         "modele": modele,
-                        "budget_eur": (
-                            f"{demande.budget_eur:f}" if demande.budget_eur is not None else None
-                        ),
+                        "budget_eur": f"{budget_eur:f}" if budget_eur is not None else None,
                     },
                     session_numero=demande.session_numero,
                     passe_id=demande.passe_id,

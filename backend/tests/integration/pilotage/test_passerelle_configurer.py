@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aides.pilotage import SessionJouet, creer_projet
 from cadence.passerelle import configurer
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces
+from cadence.persistance.modeles import Acces, CleAcces
 
 GRILLE = """\
 date: "2026-12-08"
@@ -54,7 +54,7 @@ async def sans_acces_anterieur(fabrique: async_sessionmaker[AsyncSession]) -> No
     des essais précédents ne doivent pas compter."""
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces).where(Acces.type_acces == "cle_api").values(type_acces="abonnement")
+            update(CleAcces).where(CleAcces.type_acces == "cle_api").values(type_acces="abonnement")
         )
 
 

@@ -24,9 +24,8 @@ from cadence.api.pilote import (
     PilotageInjoignable,
 )
 from cadence.api.routes.projets import (
-    annoncer_reglages,
+    annoncer_aux_projets,
     consigner_accepte,
-    projet_ou_404,
 )
 from cadence.api.schemas import (
     CategorieEscalade,
@@ -284,7 +283,7 @@ async def repondre(
     )
     if relevement is not None:
         try:
-            await annoncer_reglages(ctx, await projet_ou_404(bd, ctx, projet_id))
+            await annoncer_aux_projets(bd, ctx, projet_id, relevement.acces)
             suite = await suite_du_relevement(bd, ctx, projet_id, relevement)
         except (SQLAlchemyError, OSError):
             suite = (

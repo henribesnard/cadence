@@ -23,6 +23,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     MetaData,
@@ -36,7 +37,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql.base import ischema_names
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import UserDefinedType
 
 from cadence.persistance.identifiants import uuid7
@@ -180,6 +181,9 @@ class Projet(Base):
             "AND 100 >= ALL(seuils_alerte)",
             name="seuils_alerte",
         ),
+        CheckConstraint(
+            "registres_paquets <@ ARRAY['pypi', 'npm']::varchar[]", name="registres_paquets"
+        ),
     )
 
     nom: Mapped[str] = mapped_column(String(200))
@@ -222,6 +226,11 @@ class Projet(Base):
         "s'il ne l'est pas ou s'il a été restauré. ADR 0026.",
     )
     archive_par: Mapped[str | None] = mapped_column(String(200), comment="Auteur de l'archivage.")
+    registres_paquets: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String(10)),
+        comment="Registres de paquets ouverts aux sessions du projet ; nul : réglage du serveur. "
+        "Session 38.",
+    )
 
 
 class Specification(Base):
@@ -630,57 +639,52 @@ class Evenement(Base):
     )
 
 
-class Acces(Base):
-    """Accès aux modèles d'un projet et ses plafonds (§ 3.5, 3.9, 4.4 ; session 08).
+class CleAcces(Base):
+    """Une clé d'API ou un abonnement de l'organisation (session 38, ADR 0033).
 
-    `cle_api` : plafond mensuel et limites en euros ; `abonnement` : quotas (quantité ou
-    pourcentage du forfait, par fenêtre et par modèle ; session 30). Aucune clé ici :
-    seulement sa référence au coffre (`secret_ref_id`). Un accès retrouve ses agents par
-    `modeles`.
+    Ce qui appartient à la clé est ici, une seule fois : sa référence au coffre (jamais la
+    valeur), ses limites, son dernier test, son réglage dans la passerelle. Chaque projet qui s'en
+    sert le fait par un accès (`Acces`) : remplacer ou révoquer la clé vaut donc pour tous.
 
     `service_*` (session 34, ADR 0030) : clé d'API que Cadence règle elle-même dans la
-    passerelle. `service_revision` nul : accès réglé par fichier sur le serveur, comme avant.
+    passerelle. `service_revision` nul : clé réglée par fichier sur le serveur, comme avant.
     """
 
-    __tablename__ = "acces"
+    __tablename__ = "cle_acces"
     __table_args__ = (
-        UniqueConstraint("projet_id", "nom"),
+        # Cible de la clé étrangère de `acces` : une autre organisation, un autre fournisseur ou un
+        # autre type sont refusés par la base.
+        UniqueConstraint("id", "organisation_id", "fournisseur", "type_acces"),
         dans("type_acces", TYPES_ACCES),
-        CheckConstraint("plafond_mensuel_eur >= 0", name="plafond_mensuel_eur"),
-        CheckConstraint(
-            "type_acces = 'cle_api' OR plafond_mensuel_eur IS NULL", name="abonnement_sans_eur"
-        ),
         CheckConstraint(
             "type_acces = 'abonnement' OR NOT "
             "jsonb_path_exists(quotas, '$[*] ? (@.unite != \"EUR\")')",
             name="quotas_en_euros",
         ),
-        CheckConstraint("arret_pct > 0 AND arret_pct <= 100", name="arret_pct"),
         dans("verification", RESULTATS_VERIFICATION),
     )
 
-    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
-    nom: Mapped[str] = mapped_column(String(100))
+    nom: Mapped[str] = mapped_column(
+        String(100),
+        comment="Nom donné à l'enregistrement ; nomme aussi la clé d'un accès réglé par fichier.",
+    )
     fournisseur: Mapped[str] = mapped_column(String(50))
     type_acces: Mapped[str] = mapped_column(String(20))
-    modeles: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), server_default=text("'{}'"), comment="Modèles qui consomment cet accès."
-    )
-    plafond_mensuel_eur: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     quotas: Mapped[list[Any]] = mapped_column(
         server_default=text("'[]'::jsonb"),
         comment="Limites : [{unite, limite, fenetre (HEURE|SEMAINE|MOIS), nb, mode "
-        "(QUANTITE|FORFAIT), arret, ancre, modele, etalon}] ; session 30.",
-    )
-    arret_pct: Mapped[Decimal] = mapped_column(
-        Numeric(5, 2),
-        server_default=text("100"),
-        comment="Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.",
+        "(QUANTITE|FORFAIT), arret, ancre, modele, etalon}] ; session 30. Elles comptent la "
+        "consommation de tous les projets.",
     )
     secret_ref_id: Mapped[uuid.UUID | None] = mapped_column(
         _fk("secret_ref.id"),
         unique=True,
-        comment="Clé ou jeton de l'accès (référence, jamais la valeur) ; session 13.",
+        comment="Clé ou jeton (référence, jamais la valeur) ; session 13.",
+    )
+    jeton_serveur: Mapped[bool] = mapped_column(
+        server_default=text("false"),
+        comment="Abonnement enregistré avant la session 38 : ses passes gardent le jeton installé "
+        "sur le serveur, jusqu'au prochain remplacement.",
     )
     verification: Mapped[str | None] = mapped_column(
         String(20), comment="Résultat du dernier test de validité ; session 13."
@@ -691,18 +695,183 @@ class Acces(Base):
     )
     service_revision: Mapped[int | None] = mapped_column(
         comment="Réglage voulu dans la passerelle, augmenté à chaque changement de clé, de "
-        "modèles ou de tarif ; nul : accès réglé par fichier (session 34)."
+        "modèles ou de tarif ; nul : clé réglée par fichier (session 34)."
     )
     service_faite: Mapped[int | None] = mapped_column(
-        comment="Dernier réglage constaté dans la passerelle ; nul : jamais servi par Cadence."
+        comment="Dernier réglage constaté dans la passerelle ; nul : jamais servie par Cadence."
     )
     service_erreur: Mapped[str | None] = mapped_column(
         Text, comment="Pourquoi le réglage n'a pas abouti ; jamais de clé."
     )
     retrait_le: Mapped[datetime | None] = mapped_column(
-        comment="Clé retirée par le porteur : plus aucun choix ; la passerelle l'oublie quand "
+        comment="Clé révoquée par le porteur : plus aucun choix ; la passerelle l'oublie quand "
         "les passes en cours ont fini (session 34)."
     )
+
+
+class Acces(Base):
+    """Accès d'un projet à une clé de l'organisation (§ 3.5, 3.9, 4.4 ; sessions 08 et 38).
+
+    L'accès porte ce qui est propre au projet : son nom, ses modèles, son plafond mensuel en euros.
+    Le reste est lu et écrit sur la clé (`cle`), commune aux projets qui l'ont choisie. Un accès
+    retrouve ses agents par `modeles`. `retire_le` : retiré de ce projet, gardé pour ses dépenses.
+
+    Dans une requête SQL, ces champs communs se lisent sur `CleAcces`.
+    """
+
+    __tablename__ = "acces"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cle_id", "organisation_id", "fournisseur", "type_acces"],
+            [
+                "cle_acces.id",
+                "cle_acces.organisation_id",
+                "cle_acces.fournisseur",
+                "cle_acces.type_acces",
+            ],
+            ondelete="RESTRICT",
+            onupdate="CASCADE",
+        ),
+        Index(
+            "uq_acces_projet_id_nom",
+            "projet_id",
+            "nom",
+            unique=True,
+            postgresql_where=text("retire_le IS NULL"),
+        ),
+        Index(
+            "uq_acces_projet_id_cle_id",
+            "projet_id",
+            "cle_id",
+            unique=True,
+        ),
+        dans("type_acces", TYPES_ACCES),
+        CheckConstraint("plafond_mensuel_eur >= 0", name="plafond_mensuel_eur"),
+        CheckConstraint(
+            "type_acces = 'cle_api' OR plafond_mensuel_eur IS NULL", name="abonnement_sans_eur"
+        ),
+        CheckConstraint("arret_pct > 0 AND arret_pct <= 100", name="arret_pct"),
+    )
+
+    projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"), index=True)
+    cle_id: Mapped[uuid.UUID] = mapped_column(
+        index=True, comment="Clé de l'organisation dont ce projet se sert ; session 38."
+    )
+    nom: Mapped[str] = mapped_column(String(100))
+    fournisseur: Mapped[str] = mapped_column(String(50))
+    type_acces: Mapped[str] = mapped_column(String(20))
+    modeles: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'"), comment="Modèles qui consomment cet accès."
+    )
+    plafond_mensuel_eur: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), comment="Ce que ce projet, et lui seul, peut dépenser par mois."
+    )
+    arret_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        server_default=text("100"),
+        comment="Clé d'API : seuil d'arrêt, en pourcentage du plafond mensuel.",
+    )
+    retire_le: Mapped[datetime | None] = mapped_column(
+        comment="Accès retiré de ce projet ; la clé reste aux autres (session 38)."
+    )
+
+    cle: Mapped[CleAcces] = relationship(
+        primaryjoin=lambda: Acces.cle_id == CleAcces.id,
+        foreign_keys=lambda: [Acces.cle_id],
+        lazy="joined",
+        innerjoin=True,
+    )
+
+    def __init__(self, **valeurs: Any) -> None:
+        """Sans `cle` ni `cle_id`, l'accès apporte sa propre clé, de même identifiant."""
+        valeurs.setdefault("id", uuid7())
+        if "cle" not in valeurs and "cle_id" not in valeurs:
+            valeurs["cle"] = CleAcces(
+                id=valeurs["id"],
+                quotas=[],
+                **{c: valeurs[c] for c in COMMUNS_CREATION if c in valeurs},
+            )
+        cle = valeurs.pop("cle", None)
+        if cle is not None:
+            self.cle = cle
+        super().__init__(**valeurs)
+
+    # --- Lus et écrits sur la clé ---
+
+    @property
+    def quotas(self) -> list[Any]:
+        return self.cle.quotas
+
+    @quotas.setter
+    def quotas(self, valeur: list[Any]) -> None:
+        self.cle.quotas = valeur
+
+    @property
+    def secret_ref_id(self) -> uuid.UUID | None:
+        return self.cle.secret_ref_id
+
+    @secret_ref_id.setter
+    def secret_ref_id(self, valeur: uuid.UUID | None) -> None:
+        self.cle.secret_ref_id = valeur
+
+    @property
+    def verification(self) -> str | None:
+        return self.cle.verification
+
+    @verification.setter
+    def verification(self, valeur: str | None) -> None:
+        self.cle.verification = valeur
+
+    @property
+    def verifie_le(self) -> datetime | None:
+        return self.cle.verifie_le
+
+    @verifie_le.setter
+    def verifie_le(self, valeur: datetime | None) -> None:
+        self.cle.verifie_le = valeur
+
+    @property
+    def verification_detail(self) -> str | None:
+        return self.cle.verification_detail
+
+    @verification_detail.setter
+    def verification_detail(self, valeur: str | None) -> None:
+        self.cle.verification_detail = valeur
+
+    @property
+    def service_revision(self) -> int | None:
+        return self.cle.service_revision
+
+    @service_revision.setter
+    def service_revision(self, valeur: int | None) -> None:
+        self.cle.service_revision = valeur
+
+    @property
+    def service_faite(self) -> int | None:
+        return self.cle.service_faite
+
+    @service_faite.setter
+    def service_faite(self, valeur: int | None) -> None:
+        self.cle.service_faite = valeur
+
+    @property
+    def service_erreur(self) -> str | None:
+        return self.cle.service_erreur
+
+    @service_erreur.setter
+    def service_erreur(self, valeur: str | None) -> None:
+        self.cle.service_erreur = valeur
+
+    @property
+    def retrait_le(self) -> datetime | None:
+        return self.cle.retrait_le
+
+    @retrait_le.setter
+    def retrait_le(self, valeur: datetime | None) -> None:
+        self.cle.retrait_le = valeur
+
+
+COMMUNS_CREATION = ("organisation_id", "nom", "fournisseur", "type_acces")
 
 
 class ServiceCompatible(Base):

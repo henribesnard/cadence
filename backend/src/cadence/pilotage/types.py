@@ -1645,3 +1645,11 @@ EVENEMENT_NON_PROTEGE = "depot.protection_incomplete"
 
 def evenement_de_protection(etat: EtatProtection) -> str:
     return EVENEMENT_PROTEGE if etat is EtatProtection.PROTEGEE else EVENEMENT_NON_PROTEGE
+
+
+@dataclass(frozen=True)
+class DemandeVersionMain:
+    """Dernier commit de `main` d'un dépôt, et présence de ce dossier (session 38)."""
+
+    depot: str
+    chemin: str

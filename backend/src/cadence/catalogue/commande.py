@@ -56,6 +56,7 @@ from cadence.catalogue.sources import ListeInvalide, ModeleDecouvert, ReponseRef
 from cadence.config import ConfigurationInvalide, charger_configuration
 from cadence.passerelle.regles import variable_cle
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Agent, Passe
 from cadence.prompts.references import charger
 
@@ -64,9 +65,13 @@ DELAI_S = 30.0
 
 async def lire_acces(bd: AsyncSession) -> dict[uuid.UUID, list[AccesDeclare]]:
     par_org: dict[uuid.UUID, list[AccesDeclare]] = defaultdict(list)
-    for a in await bd.scalars(select(Acces).order_by(Acces.organisation_id, Acces.nom)):
+    acces = await bd.scalars(
+        select(Acces).where(ACTIF).order_by(Acces.organisation_id, Acces.nom, Acces.id)
+    )
+    for a in acces:
+        # Le nom de la clé, pas celui du projet : il désigne sa variable.
         par_org[a.organisation_id].append(
-            AccesDeclare(a.nom, a.fournisseur, a.type_acces, tuple(a.modeles))
+            AccesDeclare(a.cle.nom, a.fournisseur, a.type_acces, tuple(a.modeles))
         )
     return dict(par_org)
 

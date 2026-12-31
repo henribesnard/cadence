@@ -27,6 +27,7 @@ from cadence.persistance.modeles import (
     AnnonceModele,
     Audit,
     Base,
+    CleAcces,
     Cout,
     Evenement,
     ListeModeles,
@@ -507,7 +508,9 @@ async def test_un_modele_qui_ne_repond_pas_dit_pourquoi(
     assert lue["automatique"] is None
     assert "Limite de la clé atteinte" in {c["raison"] for c in lue["choix"]}
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == poste.cle).values(verification="INVALIDE"))
+        await bd.execute(
+            update(CleAcces).where(CleAcces.id == poste.cle).values(verification="INVALIDE")
+        )
     assert {r for r, _ in (await raisons()).values()} == {"Clé refusée par le fournisseur"}
     passerelle.injoignable = True
     assert {r for r, _ in (await raisons()).values()} == {"La passerelle ne répond pas"}
@@ -610,7 +613,8 @@ async def test_etat_des_deux_types_d_acces(
 
     async def regler(acces: uuid.UUID, **valeurs: Any) -> None:
         async with fabrique() as bd, bd.begin():
-            await bd.execute(update(Acces).where(Acces.id == acces).values(**valeurs))
+            for champ, valeur in valeurs.items():
+                setattr(await bd.get_one(Acces, acces), champ, valeur)
 
     lus = await etats()
     assert lus["mistral-api"] == lus["claude-abonnement"] == ("EN_SERVICE", None)
@@ -650,8 +654,8 @@ async def test_une_passe_reussie_prouve_un_abonnement(
     # Un test plus récent que cette passe l'emporte.
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces)
-            .where(Acces.id == poste.vibe)
+            update(CleAcces)
+            .where(CleAcces.id == poste.vibe)
             .values(verification="INJOIGNABLE", verifie_le=datetime.now(UTC) - timedelta(hours=1))
         )
     lus = (await admin.get(f"/projets/{poste.projet}/acces")).json()

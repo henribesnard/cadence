@@ -76,6 +76,7 @@ from cadence.catalogue.fournisseurs import (
 from cadence.catalogue.sources import ModeleDecouvert, Prix
 from cadence.catalogue.veille import etat_du_json
 from cadence.passerelle.sortie_sure import AdresseInvalide, verifier_adresse
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import fournisseur_de
 from cadence.persistance.modeles import Acces, ServiceCompatible
 
@@ -195,6 +196,7 @@ async def _pris(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet_id,
             Acces.type_acces == "cle_api",
+            ACTIF,
         )
     )
     occupes: set[str] = set()

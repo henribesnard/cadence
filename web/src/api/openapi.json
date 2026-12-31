@@ -295,10 +295,24 @@
             "title": "Arret Pct",
             "type": "string"
           },
+          "autres_projets": {
+            "default": [],
+            "description": "Autres projets qui se servent de la même clé.",
+            "items": {
+              "$ref": "#/components/schemas/ProjetServiLu"
+            },
+            "title": "Autres Projets",
+            "type": "array"
+          },
           "cle_enregistree": {
             "default": false,
             "title": "Cle Enregistree",
             "type": "boolean"
+          },
+          "cle_id": {
+            "format": "uuid",
+            "title": "Cle Id",
+            "type": "string"
           },
           "etat": {
             "anyOf": [
@@ -324,6 +338,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "jeton_serveur": {
+            "default": false,
+            "description": "Abonnement : ses passes se servent du jeton installé sur le serveur.",
+            "title": "Jeton Serveur",
+            "type": "boolean"
           },
           "modeles": {
             "items": {
@@ -358,6 +378,12 @@
             "title": "Quotas",
             "type": "array"
           },
+          "revoquee": {
+            "default": false,
+            "description": "Clé révoquée : plus aucune passe.",
+            "title": "Revoquee",
+            "type": "boolean"
+          },
           "service": {
             "anyOf": [
               {
@@ -417,6 +443,7 @@
         },
         "required": [
           "id",
+          "cle_id",
           "nom",
           "fournisseur",
           "type_acces",
@@ -436,10 +463,24 @@
             "title": "Arret Pct",
             "type": "string"
           },
+          "autres_projets": {
+            "default": [],
+            "description": "Autres projets qui se servent de la même clé.",
+            "items": {
+              "$ref": "#/components/schemas/ProjetServiLu"
+            },
+            "title": "Autres Projets",
+            "type": "array"
+          },
           "cle_enregistree": {
             "default": false,
             "title": "Cle Enregistree",
             "type": "boolean"
+          },
+          "cle_id": {
+            "format": "uuid",
+            "title": "Cle Id",
+            "type": "string"
           },
           "etat": {
             "anyOf": [
@@ -465,6 +506,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "jeton_serveur": {
+            "default": false,
+            "description": "Abonnement : ses passes se servent du jeton installé sur le serveur.",
+            "title": "Jeton Serveur",
+            "type": "boolean"
           },
           "modeles": {
             "items": {
@@ -493,6 +540,12 @@
             "title": "Quotas",
             "type": "array"
           },
+          "revoquee": {
+            "default": false,
+            "description": "Clé révoquée : plus aucune passe.",
+            "title": "Revoquee",
+            "type": "boolean"
+          },
           "service": {
             "anyOf": [
               {
@@ -552,6 +605,7 @@
         },
         "required": [
           "id",
+          "cle_id",
           "nom",
           "fournisseur",
           "type_acces",
@@ -639,6 +693,37 @@
           }
         },
         "title": "AccesModification",
+        "type": "object"
+      },
+      "AccesReutilise": {
+        "description": "Clé ou abonnement de l'organisation, choisi pour un projet : jamais ressaisi (session 38).",
+        "properties": {
+          "cle_id": {
+            "format": "uuid",
+            "title": "Cle Id",
+            "type": "string"
+          },
+          "plafond_mensuel_eur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clé d'API : limite mensuelle de ce projet, en euros.",
+            "title": "Plafond Mensuel Eur"
+          }
+        },
+        "required": [
+          "cle_id"
+        ],
+        "title": "AccesReutilise",
         "type": "object"
       },
       "ActionAttente": {
@@ -1612,6 +1697,75 @@
           "en_attente_budget"
         ],
         "title": "ChoixModeleLu",
+        "type": "object"
+      },
+      "CleReutilisable": {
+        "description": "Une clé ou un abonnement enregistré dans l'organisation ; sa valeur n'est jamais rendue.",
+        "properties": {
+          "cle_id": {
+            "format": "uuid",
+            "title": "Cle Id",
+            "type": "string"
+          },
+          "etat": {
+            "$ref": "#/components/schemas/EtatAccesLu"
+          },
+          "fournisseur": {
+            "title": "Fournisseur",
+            "type": "string"
+          },
+          "fournisseur_nom": {
+            "title": "Fournisseur Nom",
+            "type": "string"
+          },
+          "modeles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modeles",
+            "type": "array"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "projets": {
+            "description": "Projets qui s'en servent, archivés compris ; vide : plus aucun.",
+            "items": {
+              "$ref": "#/components/schemas/ProjetServiLu"
+            },
+            "title": "Projets",
+            "type": "array"
+          },
+          "type_acces": {
+            "title": "Type Acces",
+            "type": "string"
+          },
+          "verifie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifie Le"
+          }
+        },
+        "required": [
+          "cle_id",
+          "nom",
+          "fournisseur",
+          "fournisseur_nom",
+          "type_acces",
+          "modeles",
+          "etat",
+          "verifie_le",
+          "projets"
+        ],
+        "title": "CleReutilisable",
         "type": "object"
       },
       "CleSaisie": {
@@ -3496,6 +3650,12 @@
             "title": "Non Mesurees",
             "type": "integer"
           },
+          "partagee": {
+            "default": false,
+            "description": "La clé sert à d'autres projets : `consomme` est leur somme.",
+            "title": "Partagee",
+            "type": "boolean"
+          },
           "quantite": {
             "anyOf": [
               {
@@ -3507,6 +3667,18 @@
             ],
             "description": "Forfait : quantité mesurée sur la période.",
             "title": "Quantite"
+          },
+          "quantite_projet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clé partagée : part de ce projet, dans `unite_quantite` pour un forfait, sinon dans `unite`.",
+            "title": "Quantite Projet"
           },
           "reinitialisation": {
             "anyOf": [
@@ -5642,6 +5814,16 @@
       },
       "ProjetCreation": {
         "properties": {
+          "acces": {
+            "default": [],
+            "description": "Accès déjà enregistrés dont ce projet se servira ; aucun d'office.",
+            "items": {
+              "$ref": "#/components/schemas/AccesReutilise"
+            },
+            "maxItems": 20,
+            "title": "Acces",
+            "type": "array"
+          },
           "budget_mensuel_eur": {
             "anyOf": [
               {
@@ -5719,6 +5901,26 @@
             "minimum": 1.0,
             "title": "Recettes Max",
             "type": "integer"
+          },
+          "registres_paquets": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "pypi",
+                    "npm"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).",
+            "title": "Registres Paquets"
           }
         },
         "required": [
@@ -6057,6 +6259,31 @@
           "cree_le"
         ],
         "title": "ProjetLu",
+        "type": "object"
+      },
+      "ProjetServiLu": {
+        "description": "Un projet qui se sert d'une clé.",
+        "properties": {
+          "archive": {
+            "title": "Archive",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "archive"
+        ],
+        "title": "ProjetServiLu",
         "type": "object"
       },
       "ProtectionLue": {
@@ -6457,7 +6684,7 @@
         "title": "RecetteFinaleLue",
         "type": "object"
       },
-      "Reglages-Input": {
+      "Reglages": {
         "description": "Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant\nde l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.",
         "properties": {
           "budget_mensuel_eur": {
@@ -6522,6 +6749,26 @@
             "minimum": 1.0,
             "title": "Recettes Max",
             "type": "integer"
+          },
+          "registres_paquets": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "pypi",
+                    "npm"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).",
+            "title": "Registres Paquets"
           },
           "seuils_alerte": {
             "items": {
@@ -6535,82 +6782,6 @@
                   "type": "string"
                 }
               ]
-            },
-            "maxItems": 5,
-            "minItems": 1,
-            "title": "Seuils Alerte",
-            "type": "array"
-          }
-        },
-        "required": [
-          "budget_total_eur",
-          "budget_mensuel_eur",
-          "plafond_passe_eur",
-          "seuils_alerte",
-          "parallelisme_max",
-          "recettes_max",
-          "heure_recapitulatif"
-        ],
-        "title": "Reglages",
-        "type": "object"
-      },
-      "Reglages-Output": {
-        "description": "Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant\nde l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.",
-        "properties": {
-          "budget_mensuel_eur": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget Mensuel Eur"
-          },
-          "budget_total_eur": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget Total Eur"
-          },
-          "heure_recapitulatif": {
-            "description": "Heure locale (fuseau du porteur) du récapitulatif quotidien.",
-            "format": "time",
-            "title": "Heure Recapitulatif",
-            "type": "string"
-          },
-          "parallelisme_max": {
-            "maximum": 10.0,
-            "minimum": 1.0,
-            "title": "Parallelisme Max",
-            "type": "integer"
-          },
-          "plafond_passe_eur": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plafond Passe Eur"
-          },
-          "recettes_max": {
-            "maximum": 10.0,
-            "minimum": 1.0,
-            "title": "Recettes Max",
-            "type": "integer"
-          },
-          "seuils_alerte": {
-            "items": {
-              "type": "string"
             },
             "maxItems": 5,
             "minItems": 1,
@@ -6689,6 +6860,26 @@
             "title": "Recettes Max",
             "type": "integer"
           },
+          "registres_paquets": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "pypi",
+                    "npm"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).",
+            "title": "Registres Paquets"
+          },
           "seuils_alerte": {
             "items": {
               "type": "string"
@@ -6709,6 +6900,114 @@
           "heure_recapitulatif"
         ],
         "title": "ReglagesEnregistres",
+        "type": "object"
+      },
+      "ReglagesLus": {
+        "properties": {
+          "budget_mensuel_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Mensuel Eur"
+          },
+          "budget_total_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Total Eur"
+          },
+          "heure_recapitulatif": {
+            "description": "Heure locale (fuseau du porteur) du récapitulatif quotidien.",
+            "format": "time",
+            "title": "Heure Recapitulatif",
+            "type": "string"
+          },
+          "parallelisme_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallelisme Max",
+            "type": "integer"
+          },
+          "plafond_passe_eur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plafond Passe Eur"
+          },
+          "recettes_max": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Recettes Max",
+            "type": "integer"
+          },
+          "registres_du_serveur": {
+            "default": [],
+            "description": "Ce que vaut `registres_paquets` à `null` sur ce serveur.",
+            "items": {
+              "enum": [
+                "pypi",
+                "npm"
+              ],
+              "type": "string"
+            },
+            "title": "Registres Du Serveur",
+            "type": "array"
+          },
+          "registres_paquets": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "pypi",
+                    "npm"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).",
+            "title": "Registres Paquets"
+          },
+          "seuils_alerte": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Seuils Alerte",
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget_total_eur",
+          "budget_mensuel_eur",
+          "plafond_passe_eur",
+          "seuils_alerte",
+          "parallelisme_max",
+          "recettes_max",
+          "heure_recapitulatif"
+        ],
+        "title": "ReglagesLus",
         "type": "object"
       },
       "ReintegrerModele": {
@@ -8764,6 +9063,76 @@
         ],
         "title": "VersionDeclareeLue",
         "type": "object"
+      },
+      "VersionMainLue": {
+        "description": "Dernier commit de `main`, à montrer avant de le déclarer (session 38).",
+        "properties": {
+          "artefact": {
+            "description": "Nom attendu pour ces résultats de tests.",
+            "title": "Artefact",
+            "type": "string"
+          },
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "controles": {
+            "description": "Contrôles automatiques du dépôt (GitHub Actions) : `PRETS` s'ils ont déjà publié les résultats de tests que Cadence lit. Pour information, jamais bloquant.",
+            "enum": [
+              "PRETS",
+              "EN_COURS",
+              "SANS_RESULTATS",
+              "ABSENTS",
+              "INCONNUS"
+            ],
+            "title": "Controles",
+            "type": "string"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "etat": {
+            "enum": [
+              "LUE",
+              "DEPOT_VIDE",
+              "DOSSIER_ABSENT",
+              "REFUSE",
+              "PANNE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "etat",
+          "commit_sha",
+          "date",
+          "message",
+          "controles",
+          "artefact"
+        ],
+        "title": "VersionMainLue",
+        "type": "object"
       }
     }
   },
@@ -8774,6 +9143,32 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/acces": {
+      "get": {
+        "description": "Ceux des projets archivés compris, et ceux que plus aucun projet n'utilise. Une clé révoquée\nn'y est pas. La valeur n'est jamais lue.",
+        "operationId": "lister_cles_acces_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CleReutilisable"
+                  },
+                  "title": "Response Lister Cles Acces Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Clés et abonnements déjà enregistrés dans l'organisation",
+        "tags": [
+          "accès"
+        ]
+      }
+    },
     "/agents": {
       "get": {
         "operationId": "lister_agents_agents_get",
@@ -9944,7 +10339,105 @@
         ]
       }
     },
+    "/projets/{projet_id}/acces/reutilisation": {
+      "post": {
+        "description": "Modèles et tarifs déjà confirmés sont repris ; seule la limite mensuelle se règle ici.\nAucune valeur de clé n'est demandée, lue ni rendue.",
+        "operationId": "reutiliser_acces_projets__projet_id__acces_reutilisation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccesReutilise"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesEnregistre"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Se servir d'une clé ou d'un abonnement déjà enregistré dans l'organisation",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
     "/projets/{projet_id}/acces/{acces_id}": {
+      "delete": {
+        "operationId": "retirer_acces_projets__projet_id__acces__acces_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retirer un accès de ce projet, sans toucher aux autres ni à la clé",
+        "tags": [
+          "réglages"
+        ]
+      },
       "patch": {
         "operationId": "modifier_acces_projets__projet_id__acces__acces_id__patch",
         "parameters": [
@@ -10009,7 +10502,7 @@
     },
     "/projets/{projet_id}/acces/{acces_id}/cle": {
       "delete": {
-        "description": "La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé\nréglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes\nen cours ont fini avec elle.\nRévoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).",
+        "description": "La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». La clé\nest révoquée pour **tous** les projets qui s'en servent (l'écran les nomme avant). Elle n'est\nplus choisie dès maintenant ; les passes en cours finissent avec elle.\nRévoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).",
         "operationId": "revoquer_cle_projets__projet_id__acces__acces_id__cle_delete",
         "parameters": [
           {
@@ -12217,7 +12710,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Reglages-Output"
+                  "$ref": "#/components/schemas/ReglagesLus"
                 }
               }
             },
@@ -12258,7 +12751,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Reglages-Input"
+                "$ref": "#/components/schemas/Reglages"
               }
             }
           },
@@ -12538,6 +13031,63 @@
           }
         },
         "summary": "Déclarer une nouvelle version de la spécification",
+        "tags": [
+          "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/specification/main": {
+      "get": {
+        "description": "Lecture seule : rien n'est déclaré. GitHub est interrogé par le worker, seul détenteur des\nclés des GitHub Apps.",
+        "operationId": "lire_version_main_projets__projet_id__specification_main_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chemin",
+            "required": false,
+            "schema": {
+              "default": "spec/",
+              "maxLength": 500,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\\\?#%]+$",
+              "title": "Chemin",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionMainLue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dernière version de main : le commit à déclarer, et l'état de la CI",
         "tags": [
           "projets"
         ]

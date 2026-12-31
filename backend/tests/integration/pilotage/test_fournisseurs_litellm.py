@@ -45,7 +45,7 @@ from cadence.passerelle.regles import (
 from cadence.passerelle.sortie_sure import sceller
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Passe, Session, Utilisateur
+from cadence.persistance.modeles import Acces, CleAcces, Passe, Session, Utilisateur
 from cadence.pilotage.activites_passerelle import (
     ActivitesPasserelle,
     ClePasseRefusee,
@@ -255,7 +255,7 @@ async def monde(
         )
     # Un essai ne laisse ni accès à régler ni modèle dans la passerelle partagée.
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).values(service_revision=None))
+        await bd.execute(update(CleAcces).values(service_revision=None))
     for pose in await tls.client().modeles_poses():
         await tls.client().oter_modele(pose.id)
 
@@ -560,8 +560,8 @@ async def test_un_acces_defectueux_n_arrete_pas_les_autres(monde: Monde) -> None
     sans_tarif = await monde.ajouter("kimi", {"fournisseur": "moonshot"}, ["kimi-k3"], tarifs=[])
     async with monde.fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces)
-            .where(Acces.id == uuid.UUID(casse["id"]))
+            update(CleAcces)
+            .where(CleAcces.id == uuid.UUID(casse["id"]))
             .values(fournisseur="fournisseur-disparu")
         )
     await monde.synchro.synchroniser_passerelle()

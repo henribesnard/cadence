@@ -110,6 +110,8 @@ class Acces:
     abonnement, en euros pour une clé d'API (en plus du plafond mensuel)."""
     arret_pct: Decimal = CENT
     """Seuil d'arrêt du plafond mensuel d'une clé d'API, en pourcentage."""
+    partagee: bool = False
+    """D'autres projets se servent de la même clé : ses quotas comptent la somme (session 38)."""
 
 
 @dataclass(frozen=True)
@@ -285,6 +287,8 @@ class Depense:
     modele: str | None = None
     mesuree: bool = True
     """Montant en euros mesuré (sinon estimé)."""
+    autre_projet: bool = False
+    """Faite par un autre projet avec la même clé : ne compte que dans les limites de la clé."""
 
 
 @dataclass(frozen=True)
@@ -457,6 +461,10 @@ class Enveloppe:
     unite_rapportee: str | None = None
     """Unité que la CLI rapporte, quand elle diffère de celle de la limite : la limite ne
     mesure alors rien."""
+    partagee: bool = False
+    """Limite d'une clé partagée : `consomme` est la somme de tous ses projets."""
+    quantite_projet: Decimal | None = None
+    """Clé partagée : ce que ce projet a mesuré, dans l'unité de la quantité."""
 
     @property
     def cle(self) -> str:
@@ -562,6 +570,9 @@ def enveloppes(
     est levée (une par signalement) et la sélection écarte l'accès (`quota_epuise`).
     """
     resultat: list[Enveloppe] = []
+    # Une clé partagée apporte les dépenses des autres projets : elles ne comptent que dans ses
+    # quotas, jamais dans les budgets de celui-ci.
+    toutes, depenses = depenses, [d for d in depenses if not d.autre_projet]
     mois = bornes(Fenetre.MOIS, 1, maintenant, fuseau)
     id_mois = periode(Fenetre.MOIS, maintenant, fuseau)
     if plafonds.total_eur is not None:
@@ -587,7 +598,8 @@ def enveloppes(
             )
         )
     for acces in plafonds.acces:
-        siennes = [d for d in depenses if d.acces == acces.nom]
+        de_la_cle = [d for d in toutes if d.acces == acces.nom]
+        siennes = [d for d in de_la_cle if not d.autre_projet]
         if acces.plafond_mensuel_eur is not None:
             resultat.append(
                 Enveloppe(
@@ -604,15 +616,34 @@ def enveloppes(
             )
         siens = [r for r in releves if r.acces == acces.nom]
         for quota in acces.quotas:
-            du_modele = [d for d in siennes if quota.modele in (None, d.modele)]
+            du_modele = [d for d in de_la_cle if quota.modele in (None, d.modele)]
             if quota.mode is ModeQuota.FORFAIT:
-                resultat.append(
-                    _enveloppe_forfait(acces, quota, du_modele, siens, maintenant, fuseau)
-                )
+                env = _enveloppe_forfait(acces, quota, du_modele, siens, maintenant, fuseau)
             else:
-                resultat.append(_enveloppe_quantite(acces, quota, du_modele, maintenant, fuseau))
+                env = _enveloppe_quantite(acces, quota, du_modele, maintenant, fuseau)
+            if acces.partagee:
+                env = _avec_part_du_projet(env, acces, quota, du_modele, maintenant, fuseau)
+            resultat.append(env)
         resultat.extend(_enveloppes_epuisees(acces, signalements, maintenant, fuseau))
     return tuple(resultat)
+
+
+def _avec_part_du_projet(
+    env: Enveloppe,
+    acces: Acces,
+    quota: LimiteQuota,
+    depenses: Iterable[Depense],
+    maintenant: datetime,
+    fuseau: tzinfo,
+) -> Enveloppe:
+    """Ce que ce projet a consommé de la limite commune. Un pourcentage publié par le fournisseur ne
+    dit pas à qui il revient : seule la quantité mesurée se répartit."""
+    debut = bornes(quota.fenetre, quota.nb, maintenant, fuseau, quota.ancre).debut
+    en_euros = acces.type_acces is TypeAcces.CLE_API
+    unite = env.unite_quantite if quota.mode is ModeQuota.FORFAIT else quota.unite
+    propres = [d for d in depenses if not d.autre_projet]
+    mesures, _ = _mesures(propres, unite or "", debut, en_euros)
+    return replace(env, partagee=True, quantite_projet=_total(mesures))
 
 
 def _base_quota(
@@ -972,7 +1003,8 @@ def suivi_par_modele(
     groupes: dict[tuple[str | None, str | None], list[Depense]] = {}
     unites: dict[str | None, str | None] = {}
     siennes = sorted(
-        (d for d in depenses if d.acces == acces and d.instant >= depuis), key=lambda d: d.instant
+        (d for d in depenses if d.acces == acces and d.instant >= depuis and not d.autre_projet),
+        key=lambda d: d.instant,
     )
     for d in siennes:
         if d.quantite is not None and d.unite:

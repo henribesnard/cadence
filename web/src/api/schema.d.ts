@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+  "/acces": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Clés et abonnements déjà enregistrés dans l'organisation
+     * @description Ceux des projets archivés compris, et ceux que plus aucun projet n'utilise. Une clé révoquée
+     *     n'y est pas. La valeur n'est jamais lue.
+     */
+    get: operations["lister_cles_acces_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/agents": {
     parameters: {
       query?: never;
@@ -488,6 +509,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/acces/reutilisation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Se servir d'une clé ou d'un abonnement déjà enregistré dans l'organisation
+     * @description Modèles et tarifs déjà confirmés sont repris ; seule la limite mensuelle se règle ici.
+     *     Aucune valeur de clé n'est demandée, lue ni rendue.
+     */
+    post: operations["reutiliser_acces_projets__projet_id__acces_reutilisation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/acces/{acces_id}": {
     parameters: {
       query?: never;
@@ -498,7 +540,8 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete?: never;
+    /** Retirer un accès de ce projet, sans toucher aux autres ni à la clé */
+    delete: operations["retirer_acces_projets__projet_id__acces__acces_id__delete"];
     options?: never;
     head?: never;
     /** Limites, seuil d'arrêt et modèles d'un accès */
@@ -518,9 +561,9 @@ export interface paths {
     post?: never;
     /**
      * Révoquer la clé d'un accès (valeur effacée du coffre)
-     * @description La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé
-     *     réglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes
-     *     en cours ont fini avec elle.
+     * @description La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». La clé
+     *     est révoquée pour **tous** les projets qui s'en servent (l'écran les nomme avant). Elle n'est
+     *     plus choisie dès maintenant ; les passes en cours finissent avec elle.
      *     Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle).
      */
     delete: operations["revoquer_cle_projets__projet_id__acces__acces_id__cle_delete"];
@@ -1262,6 +1305,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/specification/main": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Dernière version de main : le commit à déclarer, et l'état de la CI
+     * @description Lecture seule : rien n'est déclaré. GitHub est interrogé par le worker, seul détenteur des
+     *     clés des GitHub Apps.
+     */
+    get: operations["lire_version_main_projets__projet_id__specification_main_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/sante": {
     parameters: {
       query?: never;
@@ -1545,10 +1609,21 @@ export interface components {
        */
       arret_pct: string;
       /**
+       * Autres Projets
+       * @description Autres projets qui se servent de la même clé.
+       * @default []
+       */
+      autres_projets: components["schemas"]["ProjetServiLu"][];
+      /**
        * Cle Enregistree
        * @default false
        */
       cle_enregistree: boolean;
+      /**
+       * Cle Id
+       * Format: uuid
+       */
+      cle_id: string;
       /** @description Calculé pour la liste des accès ; `null` en réponse à une modification. */
       etat?: components["schemas"]["EtatAccesLu"] | null;
       /** Fournisseur */
@@ -1563,6 +1638,12 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /**
+       * Jeton Serveur
+       * @description Abonnement : ses passes se servent du jeton installé sur le serveur.
+       * @default false
+       */
+      jeton_serveur: boolean;
       /** Modeles */
       modeles: string[];
       /**
@@ -1577,6 +1658,12 @@ export interface components {
       plafond_mensuel_eur: string | null;
       /** Quotas */
       quotas: unknown[];
+      /**
+       * Revoquee
+       * @description Clé révoquée : plus aucune passe.
+       * @default false
+       */
+      revoquee: boolean;
       /** @description `null` : abonnement. */
       service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
@@ -1601,10 +1688,21 @@ export interface components {
        */
       arret_pct: string;
       /**
+       * Autres Projets
+       * @description Autres projets qui se servent de la même clé.
+       * @default []
+       */
+      autres_projets: components["schemas"]["ProjetServiLu"][];
+      /**
        * Cle Enregistree
        * @default false
        */
       cle_enregistree: boolean;
+      /**
+       * Cle Id
+       * Format: uuid
+       */
+      cle_id: string;
       /** @description Calculé pour la liste des accès ; `null` en réponse à une modification. */
       etat?: components["schemas"]["EtatAccesLu"] | null;
       /** Fournisseur */
@@ -1619,6 +1717,12 @@ export interface components {
        * Format: uuid
        */
       id: string;
+      /**
+       * Jeton Serveur
+       * @description Abonnement : ses passes se servent du jeton installé sur le serveur.
+       * @default false
+       */
+      jeton_serveur: boolean;
       /** Modeles */
       modeles: string[];
       /** Nom */
@@ -1627,6 +1731,12 @@ export interface components {
       plafond_mensuel_eur: string | null;
       /** Quotas */
       quotas: unknown[];
+      /**
+       * Revoquee
+       * @description Clé révoquée : plus aucune passe.
+       * @default false
+       */
+      revoquee: boolean;
       /** @description `null` : abonnement. */
       service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
@@ -1673,6 +1783,22 @@ export interface components {
        * @default []
        */
       quotas: components["schemas"]["QuotaSaisi"][];
+    };
+    /**
+     * AccesReutilise
+     * @description Clé ou abonnement de l'organisation, choisi pour un projet : jamais ressaisi (session 38).
+     */
+    AccesReutilise: {
+      /**
+       * Cle Id
+       * Format: uuid
+       */
+      cle_id: string;
+      /**
+       * Plafond Mensuel Eur
+       * @description Clé d'API : limite mensuelle de ce projet, en euros.
+       */
+      plafond_mensuel_eur?: number | string | null;
     };
     /**
      * ActionAttente
@@ -2110,6 +2236,35 @@ export interface components {
       numero_passe: number | null;
       /** Type Passe */
       type_passe: string | null;
+    };
+    /**
+     * CleReutilisable
+     * @description Une clé ou un abonnement enregistré dans l'organisation ; sa valeur n'est jamais rendue.
+     */
+    CleReutilisable: {
+      /**
+       * Cle Id
+       * Format: uuid
+       */
+      cle_id: string;
+      etat: components["schemas"]["EtatAccesLu"];
+      /** Fournisseur */
+      fournisseur: string;
+      /** Fournisseur Nom */
+      fournisseur_nom: string;
+      /** Modeles */
+      modeles: string[];
+      /** Nom */
+      nom: string;
+      /**
+       * Projets
+       * @description Projets qui s'en servent, archivés compris ; vide : plus aucun.
+       */
+      projets: components["schemas"]["ProjetServiLu"][];
+      /** Type Acces */
+      type_acces: string;
+      /** Verifie Le */
+      verifie_le: string | null;
     };
     /** CleSaisie */
     CleSaisie: {
@@ -2889,10 +3044,21 @@ export interface components {
        */
       non_mesurees: number;
       /**
+       * Partagee
+       * @description La clé sert à d'autres projets : `consomme` est leur somme.
+       * @default false
+       */
+      partagee: boolean;
+      /**
        * Quantite
        * @description Forfait : quantité mesurée sur la période.
        */
       quantite: string | null;
+      /**
+       * Quantite Projet
+       * @description Clé partagée : part de ce projet, dans `unite_quantite` pour un forfait, sinon dans `unite`.
+       */
+      quantite_projet?: string | null;
       /** Reinitialisation */
       reinitialisation: string | null;
       /**
@@ -3700,6 +3866,12 @@ export interface components {
     };
     /** ProjetCreation */
     ProjetCreation: {
+      /**
+       * Acces
+       * @description Accès déjà enregistrés dont ce projet se servira ; aucun d'office.
+       * @default []
+       */
+      acces: components["schemas"]["AccesReutilise"][];
       /** Budget Mensuel Eur */
       budget_mensuel_eur?: number | string | null;
       /** Budget Total Eur */
@@ -3725,6 +3897,11 @@ export interface components {
        * @default 3
        */
       recettes_max: number;
+      /**
+       * Registres Paquets
+       * @description Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).
+       */
+      registres_paquets?: ("pypi" | "npm")[] | null;
     };
     /** ProjetDetail */
     ProjetDetail: {
@@ -3907,6 +4084,21 @@ export interface components {
       plan_execute: boolean;
     };
     /**
+     * ProjetServiLu
+     * @description Un projet qui se sert d'une clé.
+     */
+    ProjetServiLu: {
+      /** Archive */
+      archive: boolean;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Nom */
+      nom: string;
+    };
+    /**
      * ProtectionLue
      * @description Dernière vérification de la protection du dépôt, relue sur GitHub (RP-3).
      */
@@ -4061,7 +4253,7 @@ export interface components {
      * @description Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant
      *     de l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.
      */
-    "Reglages-Input": {
+    Reglages: {
       /** Budget Mensuel Eur */
       budget_mensuel_eur: number | string | null;
       /** Budget Total Eur */
@@ -4078,33 +4270,13 @@ export interface components {
       plafond_passe_eur: number | string | null;
       /** Recettes Max */
       recettes_max: number;
+      /**
+       * Registres Paquets
+       * @description Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).
+       */
+      registres_paquets?: ("pypi" | "npm")[] | null;
       /** Seuils Alerte */
       seuils_alerte: (number | string)[];
-    };
-    /**
-     * Reglages
-     * @description Réglages d'un projet (`spec` § 2.7, 4.4). Les budgets s'appliquent dès le tour suivant
-     *     de l'ordonnancement ; parallélisme et recettes au prochain démarrage du pilotage.
-     */
-    "Reglages-Output": {
-      /** Budget Mensuel Eur */
-      budget_mensuel_eur: string | null;
-      /** Budget Total Eur */
-      budget_total_eur: string | null;
-      /**
-       * Heure Recapitulatif
-       * Format: time
-       * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
-       */
-      heure_recapitulatif: string;
-      /** Parallelisme Max */
-      parallelisme_max: number;
-      /** Plafond Passe Eur */
-      plafond_passe_eur: string | null;
-      /** Recettes Max */
-      recettes_max: number;
-      /** Seuils Alerte */
-      seuils_alerte: string[];
     };
     /** ReglagesEnregistres */
     ReglagesEnregistres: {
@@ -4130,6 +4302,43 @@ export interface components {
       plafond_passe_eur: string | null;
       /** Recettes Max */
       recettes_max: number;
+      /**
+       * Registres Paquets
+       * @description Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).
+       */
+      registres_paquets?: ("pypi" | "npm")[] | null;
+      /** Seuils Alerte */
+      seuils_alerte: string[];
+    };
+    /** ReglagesLus */
+    ReglagesLus: {
+      /** Budget Mensuel Eur */
+      budget_mensuel_eur: string | null;
+      /** Budget Total Eur */
+      budget_total_eur: string | null;
+      /**
+       * Heure Recapitulatif
+       * Format: time
+       * @description Heure locale (fuseau du porteur) du récapitulatif quotidien.
+       */
+      heure_recapitulatif: string;
+      /** Parallelisme Max */
+      parallelisme_max: number;
+      /** Plafond Passe Eur */
+      plafond_passe_eur: string | null;
+      /** Recettes Max */
+      recettes_max: number;
+      /**
+       * Registres Du Serveur
+       * @description Ce que vaut `registres_paquets` à `null` sur ce serveur.
+       * @default []
+       */
+      registres_du_serveur: ("pypi" | "npm")[];
+      /**
+       * Registres Paquets
+       * @description Registres de paquets ouverts aux sessions du projet ; `null` : réglage du serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).
+       */
+      registres_paquets?: ("pypi" | "npm")[] | null;
       /** Seuils Alerte */
       seuils_alerte: string[];
     };
@@ -4891,6 +5100,34 @@ export interface components {
       /** Version */
       version: string;
     };
+    /**
+     * VersionMainLue
+     * @description Dernier commit de `main`, à montrer avant de le déclarer (session 38).
+     */
+    VersionMainLue: {
+      /**
+       * Artefact
+       * @description Nom attendu pour ces résultats de tests.
+       */
+      artefact: string;
+      /** Commit Sha */
+      commit_sha: string | null;
+      /**
+       * Controles
+       * @description Contrôles automatiques du dépôt (GitHub Actions) : `PRETS` s'ils ont déjà publié les résultats de tests que Cadence lit. Pour information, jamais bloquant.
+       * @enum {string}
+       */
+      controles: "PRETS" | "EN_COURS" | "SANS_RESULTATS" | "ABSENTS" | "INCONNUS";
+      /** Date */
+      date: string | null;
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "LUE" | "DEPOT_VIDE" | "DOSSIER_ABSENT" | "REFUSE" | "PANNE";
+      /** Message */
+      message: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -4900,6 +5137,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  lister_cles_acces_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CleReutilisable"][];
+        };
+      };
+    };
+  };
   lister_agents_agents_get: {
     parameters: {
       query?: never;
@@ -5705,6 +5962,71 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["PreparationLue"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reutiliser_acces_projets__projet_id__acces_reutilisation_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccesReutilise"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesEnregistre"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  retirer_acces_projets__projet_id__acces__acces_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {
@@ -7022,7 +7344,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Reglages-Output"];
+          "application/json": components["schemas"]["ReglagesLus"];
         };
       };
       /** @description Validation Error */
@@ -7047,7 +7369,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Reglages-Input"];
+        "application/json": components["schemas"]["Reglages"];
       };
     };
     responses: {
@@ -7219,6 +7541,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SpecificationLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_version_main_projets__projet_id__specification_main_get: {
+    parameters: {
+      query?: {
+        chemin?: string;
+      };
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VersionMainLue"];
         };
       };
       /** @description Validation Error */

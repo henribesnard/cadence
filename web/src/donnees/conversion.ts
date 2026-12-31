@@ -910,6 +910,12 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Tarifs de l'accès ${nomAcces(donnees)}confirmés.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
+    case "acces.reutilise":
+      return `Accès ${nomAcces(donnees)}ajouté avec une clé déjà enregistrée.`;
+    case "acces.retire":
+      return `Accès ${nomAcces(donnees)}retiré du projet.`;
+    case "acces.limites_de_la_cle":
+      return `Limites de l'accès ${nomAcces(donnees)}changées depuis un autre projet qui partage sa clé.`;
     case "modele.nouveau":
     case "modele.obsolete":
     case "modele.retire":

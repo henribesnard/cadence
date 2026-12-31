@@ -52,6 +52,7 @@ from cadence.domaine.selection import (
     texte_aucun_candidat,
 )
 from cadence.passerelle.client import Passerelle, lire_servis
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import Acces, Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
@@ -217,6 +218,7 @@ class ActivitesSelection:
                 Acces.organisation_id == demande.organisation_id,
                 Acces.projet_id == demande.projet_id,
                 Acces.type_acces == "cle_api",
+                ACTIF,
             )
         )
         return frozenset(

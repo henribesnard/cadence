@@ -5,6 +5,7 @@ pas s'ils viennent du faux dépôt en mémoire (simulation) ou de GitHub (`Depot
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 
@@ -70,6 +71,41 @@ class EtatAcces(StrEnum):
     REFUSE = "REFUSE"
     PANNE = "PANNE"
     """GitHub ne répond pas : on ne sait pas, ce n'est pas un accès manquant."""
+
+
+class EtatVersion(StrEnum):
+    """Ce que Cadence a trouvé sur `main` (session 38)."""
+
+    LUE = "LUE"
+    DEPOT_VIDE = "DEPOT_VIDE"
+    """Aucun commit sur `main`."""
+    DOSSIER_ABSENT = "DOSSIER_ABSENT"
+    REFUSE = "REFUSE"
+    """GitHub répond, mais n'autorise pas la lecture."""
+    PANNE = "PANNE"
+
+
+class EtatControles(StrEnum):
+    """Les contrôles automatiques du dépôt sont-ils prêts pour Cadence ?"""
+
+    PRETS = "PRETS"
+    EN_COURS = "EN_COURS"
+    SANS_RESULTATS = "SANS_RESULTATS"
+    """Ils existent, mais n'ont jamais publié les résultats de tests attendus."""
+    ABSENTS = "ABSENTS"
+    INCONNUS = "INCONNUS"
+
+
+@dataclass(frozen=True)
+class VersionMain:
+    """Dernier commit de `main`, montré au porteur avant qu'il le déclare."""
+
+    etat: EtatVersion
+    commit_sha: str | None = None
+    date: datetime | None = None
+    message: str = ""
+    """Première ligne du message de commit."""
+    controles: EtatControles = EtatControles.INCONNUS
 
 
 @dataclass(frozen=True)

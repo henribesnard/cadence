@@ -12,10 +12,12 @@ from temporalio import activity
 
 from cadence.adaptateurs.cli_abonnement import AdaptateurCliAbonnement
 from cadence.adaptateurs.interface import AdaptateurAgent, IssueEssai, ResultatEssai
+from cadence.bac_a_sable.runner import OrdreInvalide
 from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
 from cadence.persistance.modeles import Acces, Agent, Cout, Evenement, ListeModeles
 from cadence.pilotage.activites import DonneeIntrouvable, enregistrer_releves
 from cadence.pilotage.activites_budget import EVENEMENT_QUOTA_EPUISE
+from cadence.pilotage.jetons import JetonsDuCoffre
 from cadence.pilotage.types import ACTEUR_ORCHESTRATEUR, ClotureEssai, EntreeEssaiAcces, OrdreEssai
 
 EVENEMENT_ACCES_TESTE = "acces.teste"
@@ -32,8 +34,10 @@ class ActivitesEssai:
         self,
         fabrique: async_sessionmaker[AsyncSession],
         adaptateurs: Mapping[str, AdaptateurAgent],
+        jetons: JetonsDuCoffre | None = None,
     ) -> None:
         self.fabrique = fabrique
+        self.jetons = jetons
         self.clis = {
             nom: a for nom, a in adaptateurs.items() if isinstance(a, AdaptateurCliAbonnement)
         }
@@ -115,13 +119,19 @@ class ActivitesEssai:
             if acces.type_acces != "abonnement":
                 raise DonneeIntrouvable("seul un accès par abonnement s'essaie par sa CLI")
             adaptateur, modele = await self._choix(bd, acces, ordre.entree)
+            jeton = None
+            if adaptateur is not None and self.jetons is not None:
+                try:
+                    jeton = await self.jetons.de_la_cle(bd, adaptateur.nom, acces.cle)
+                except OrdreInvalide as erreur:
+                    return ResultatEssai(IssueEssai.INVALIDE, f"Test impossible : {erreur}.")
         if adaptateur is None:
             return ResultatEssai(
                 IssueEssai.NON_TESTABLE,
                 "La CLI officielle de cet abonnement n'est pas configurée sur le worker, ou "
                 "aucun modèle du catalogue ne lui est rattaché.",
             )
-        return await adaptateur.essayer(ordre.essai_id, modele)
+        return await adaptateur.essayer(ordre.essai_id, modele, jeton)
 
     @activity.defn(name="clore_essai_acces")
     async def clore_essai_acces(self, cloture: ClotureEssai) -> None:
