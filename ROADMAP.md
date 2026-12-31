@@ -108,7 +108,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 36 | [Préparer l'installation sur serveur et la migration du poste](sessions/36-preparation-deploiement.md) | 25, 26, 35, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #57 |
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
-| 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🟡 En recette | #59 |
 
 ## Jalons humains
 
@@ -689,4 +689,4 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-31 14:35 (UTC) | Développement | Claude Code / CLOUD | `session/39-corrections-lot-6` | en cours | Treize points, L6-1 et L6-2 d'abord. | |
+| 1 | 2026-12-31 14:35 → 15:34 (UTC) | Développement | Claude Code / CLOUD | #59 (9f952a6) | Terminé, CI verte | L6-1 à L6-9, L6-11 et L6-13 corrigés ; L6-10 justifié (ADR 0032) ; L6-12 : aucune réserve ne subsiste. Aucune migration. En plus, `preparer.sh` demande `apparmor` : la CI de `main` était rouge sans lui. Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/39-corrections-lot-6/rapports/39-corrections-lot-6.md) |
