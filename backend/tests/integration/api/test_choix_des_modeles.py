@@ -451,9 +451,12 @@ async def test_choix_de_l_assistant_niveau_prix_et_acces(
         )
     lue = await conversation(admin, poste)
     par_nom = {c["modele"]: c for c in lue["choix"]}
-    # « Automatique » : le moins cher non exclu ; deux noms au même prix, l'ordre des noms tranche.
-    assert lue["automatique"] in ("mistral-5-nano", "mistral-5-0-nano")
-    assert set(par_nom) == {PETIT, "mistral-large-4", "mistral-5-flash", lue["automatique"]}
+    # « Automatique » : le moins cher non exclu, sous le nom que donnent les autres écrans (L6-5).
+    assert lue["automatique"] == "mistral-5-nano"
+    assert set(par_nom) == {PETIT, "mistral-large-4", "mistral-5-flash", "mistral-5-nano"}
+    assert set(par_nom) == {
+        a["nom_principal"] for (t, _), a in (await agents(admin)).items() if t == "cle_api"
+    }
     petit = par_nom[PETIT]
     assert (petit["niveau_developpement"], petit["niveau_recette"]) == (2, 1)
     assert (petit["exclu"], petit["raison"], petit["acces"]) == (True, None, "mistral-api")
@@ -466,6 +469,33 @@ async def test_choix_de_l_assistant_niveau_prix_et_acces(
     assert [c["cout_max_eur"] for c in lue["choix"]] == sorted(
         (c["cout_max_eur"] for c in lue["choix"]), key=D
     )
+
+
+async def test_un_autre_nom_moins_cher_ne_change_pas_le_nom_affiche(
+    admin: httpx.AsyncClient, poste: Poste, fabrique: Fabrique
+) -> None:
+    """L6-5 : un prix mal saisi sur l'autre nom ne le fait pas passer devant."""
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(TarifModele)
+            .where(
+                TarifModele.modele == "mistral-5-0-nano",
+                TarifModele.organisation_id == poste.organisation,
+            )
+            .values(entree_eur=D("0.01"), sortie_eur=D("0.01"))
+        )
+    url = f"/projets/{poste.projet}/assistant/modele"
+    assert (await admin.put(url, json={"modele": None})).status_code == 200
+    lue = await conversation(admin, poste)
+    assert lue["automatique"] == lue["texte_libre"]["modele"] == "mistral-5-nano"
+    # Le nom principal exclu seul : l'autre, permis, répond, et c'est lui qui est nommé.
+    async with fabrique() as bd, bd.begin():
+        await bd.execute(
+            update(Agent)
+            .where(Agent.id == poste.agents[("cle_api", "mistral-5-nano")])
+            .values(exclu=True)
+        )
+    assert (await conversation(admin, poste))["texte_libre"]["modele"] == "mistral-5-0-nano"
 
 
 async def test_un_modele_qui_ne_repond_pas_dit_pourquoi(

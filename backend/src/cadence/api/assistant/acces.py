@@ -77,6 +77,10 @@ def _indisponible(titre: str, motif: str) -> TexteLibre:
 
 
 SANS_PASSERELLE = "La passerelle vers les modèles n'est pas configurée sur ce poste."
+PASSERELLE_MUETTE = (
+    "La passerelle des clés d'API ne répond pas : aucun modèle ne peut répondre pour l'instant. "
+    "Les questions fréquentes restent disponibles."
+)
 SANS_ACCES = "Questions libres indisponibles"
 CLE_REFUSEE = "Clé refusée par le fournisseur"
 
@@ -296,8 +300,16 @@ def _designer(
     candidats = _retenir(s.cles, s.agents, s.servis, s.grille, choisi, ecartes)
     if isinstance(candidats, Refus):
         return candidats
+    # Un modèle répond sous son nom principal, celui des autres écrans, au prix de ce nom (L6-5).
+    couts = {(c.fournisseur, c.modele): c.cout_max for c in candidats}
+
+    def rang(c: AccesRetenu) -> tuple[Decimal, bool, str, str]:
+        noms = s.noms(c.fournisseur, c.modele)
+        principal = nom_principal([m for f, m in couts if f == c.fournisseur and m in noms])
+        return couts[(c.fournisseur, principal)], c.modele != principal, c.nom, c.modele
+
     blocages = []
-    for c in sorted(candidats, key=lambda c: (c.cout_max, c.nom, c.modele)):
+    for c in sorted(candidats, key=rang):
         nom = masquer(c.nom, ctx.valeurs_secretes)
         if (arret := blocage(s.limites, nom, c.cout_max, c.modele)) is None:
             return c
@@ -319,7 +331,10 @@ async def choisir(
     if ctx.passerelle is None or ctx.inference is None:
         return _indisponible(SANS_ACCES, SANS_PASSERELLE)
     situation = situation or await lire_situation(bd, ctx, projet)
+    # Un modèle impossible a sa propre explication ; sinon, rien ne répond sans elle (L6-3).
     retenu = _designer(ctx, situation, choisi, ecartes)
+    if situation.servis is None and isinstance(retenu, AccesRetenu):
+        return _indisponible(SANS_ACCES, PASSERELLE_MUETTE)
     if isinstance(retenu, Refus):
         return _indisponible(SANS_ACCES, masquer(retenu.motif, ctx.valeurs_secretes))
     return retenu
