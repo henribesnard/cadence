@@ -114,8 +114,8 @@ class VerificateurHttp:
         if point is None:
             return Verification(
                 ResultatVerification.NON_TESTABLE,
-                "Jeton enregistré, sans appel au fournisseur. « Tester l'abonnement » éprouve "
-                "celui du serveur de Cadence, le seul que les passes utilisent."
+                "Jeton enregistré, sans appel au fournisseur : les prochaines passes s'en "
+                "serviront. « Tester l'abonnement » l'éprouve par un appel minimal."
                 if type_acces == "abonnement"
                 else "Ce fournisseur n'a pas de test documenté : la clé est enregistrée sans "
                 "test. Elle sera éprouvée à la première passe.",

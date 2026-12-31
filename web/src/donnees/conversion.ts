@@ -356,6 +356,7 @@ export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
         }
       : null,
     motif_echec: passe.motif_echec ?? null,
+    attente: passe.attente ?? null,
     motifs_rejet: passe.motifs_rejet ?? [],
   };
 }
@@ -691,6 +692,10 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       const refusee = donnees.valeur === "REFUSEE";
       return `${refusee ? "Recette refusée" : "Recette validée"}${dans}.`;
     }
+    case "passe.en_attente":
+      return `Passe en attente${dans} : ${phrase([texte(donnees.raison) || "elle partira seule"])}`;
+    case "passe.attente_finie":
+      return `Fin de l'attente : la passe démarre${dans}.`;
     case "passe.controles":
       return `Contrôles après passe enregistrés${dans}.`;
     case "passe.resultat_ignore":
@@ -911,6 +916,8 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Tarifs de l'accès ${nomAcces(donnees)}confirmés.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
+    case "acces.jeton_serveur":
+      return `Accès ${nomAcces(donnees)}revenu au jeton installé sur le serveur.`;
     case "acces.reutilise":
       return `Accès ${nomAcces(donnees)}ajouté avec une clé déjà enregistrée.`;
     case "acces.retire":

@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
+from cadence.catalogue.construction import modele_d_un_autre_editeur
 from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.niveaux import actualiser_niveaux
 from cadence.domaine.budgets import Acces as AccesBudget
@@ -282,6 +283,8 @@ class ActivitesSelection:
                     ),
                 )
                 for a in agents
+                # Rattaché par erreur à un autre éditeur que le sien : jamais proposé.
+                if not modele_d_un_autre_editeur(a.fournisseur, a.modele)
             )
             return catalogue, complexite, impose, niveau_projet
 

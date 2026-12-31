@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   Code,
   GitPullRequestArrow,
+  Hourglass,
   LoaderCircle,
   Network,
   PackageCheck,
@@ -31,6 +32,14 @@ const ICONES_TYPE: Record<TypePasse, typeof Code> = {
 };
 
 function ResultatPasse({ passe }: { passe: Passe }) {
+  if (passe.etat === "EN_COURS" && passe.attente) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-etat-alerte-texte">
+        <Hourglass aria-hidden="true" className="size-3.5" />
+        En attente
+      </span>
+    );
+  }
   if (passe.etat === "EN_COURS") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-etat-actif-texte">
@@ -109,7 +118,7 @@ export function CartePasse({
       aria-label={`${LIBELLES_TYPE_PASSE[passe.type]}, passe ${passe.numero}`}
       className={cn(
         "rounded-xl border bg-card p-3.5 shadow-1 transition-colors",
-        passe.etat === "EN_COURS" && "border-etat-actif/50",
+        passe.etat === "EN_COURS" && !passe.attente && "border-etat-actif/50",
         className,
       )}
     >
@@ -166,6 +175,9 @@ export function CartePasse({
           </dd>
         </div>
       </dl>
+      {passe.attente ? (
+        <p className="mt-2 text-xs break-words text-muted-foreground">{passe.attente}</p>
+      ) : null}
       {passe.motif_echec ? (
         <p className="mt-2 text-xs break-words text-etat-critique-texte">
           <TexteAgent>{passe.motif_echec}</TexteAgent>
@@ -222,9 +234,10 @@ export function FrisePasses({
             aria-hidden="true"
             className={cn(
               "absolute top-4 left-1.5 size-2.5 -translate-x-1/2 rounded-full ring-4 ring-background",
-              p.etat === "EN_COURS"
+              p.etat === "EN_COURS" && !p.attente
                 ? "animate-pulsation-lente bg-etat-actif"
-                : p.verdict?.valeur === "REFUSEE" ||
+                : p.attente ||
+                    p.verdict?.valeur === "REFUSEE" ||
                     p.etat === "ECHEC" ||
                     (p.motifs_rejet ?? []).length > 0
                   ? "bg-etat-alerte"

@@ -202,6 +202,8 @@ export interface Passe {
   jetons_sortie: number | null;
   verdict: Verdict | null;
   motif_echec: string | null;
+  /** Pourquoi la passe ouverte n'est pas encore partie ; elle partira seule. */
+  attente?: string | null;
   /** Pourquoi l'Orchestrateur a rejeté une passe terminée ; vide ou absent si conforme. */
   motifs_rejet?: string[];
 }

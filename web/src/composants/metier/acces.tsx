@@ -14,6 +14,7 @@ import {
   Ellipsis,
   KeyRound,
   Plus,
+  Server,
   ShieldOff,
   Unlink,
   Ticket,
@@ -62,7 +63,12 @@ import { useProjetCourant } from "@/lib/projet-courant";
 import { messagesAcces, resumerLimites } from "@/lib/acces";
 import { nommerProjets } from "@/lib/cles";
 import { resumerModeles } from "@/lib/modeles";
-import { LIBELLES_ABONNEMENT, LIBELLES_VERIFICATION, erreurOrigine } from "@/lib/reglages";
+import {
+  LIBELLES_ABONNEMENT,
+  LIBELLES_VERIFICATION,
+  erreurCle,
+  erreurOrigine,
+} from "@/lib/reglages";
 import { cn } from "@/lib/utils";
 
 const ICONES_VERIFICATION: Record<ResultatVerification, ReactNode> = {
@@ -150,8 +156,8 @@ function DialogueRemplacer({
     api.remplacerCle(projetId, acces.id, v, origine),
   );
   const test = useActionReglages((projetId: string) => api.testerCle(projetId, acces.id));
-  const erreur =
-    tente && valeur.trim().length < 8 ? "Collez la clé ou le jeton complet." : undefined;
+  const refusCle = erreurCle(valeur);
+  const erreur = tente && refusCle !== null ? refusCle : undefined;
 
   // Seuls les fournisseurs qui vendent aussi un abonnement demandent d'où vient la clé.
   const fournisseurs = useFournisseurs();
@@ -165,7 +171,7 @@ function DialogueRemplacer({
     // Dialogue en portail : sans cela, React remonte l'envoi au formulaire de l'écran.
     e.stopPropagation();
     setTente(true);
-    if (refusOrigine !== null || valeur.trim().length < 8) return;
+    if (refusOrigine !== null || refusCle !== null) return;
     let remplace: AccesModeles;
     try {
       remplace = await remplacement.mutateAsync(valeur);
@@ -250,7 +256,8 @@ function DialogueRemplacer({
 }
 
 type Dialogue = {
-  type: "remplacer" | "limites" | "modeles" | "tarifs" | "essayer" | "retirer" | "revoquer";
+  type:
+    "remplacer" | "limites" | "modeles" | "tarifs" | "essayer" | "retirer" | "revoquer" | "serveur";
   acces: AccesModeles;
 } | null;
 
@@ -265,6 +272,22 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
   const revocation = useActionReglages((projetId, accesId: string) =>
     api.revoquerCle(projetId, accesId),
   );
+
+  const reprise = useActionReglages((projetId, accesId: string) =>
+    api.reprendreJetonServeur(projetId, accesId),
+  );
+
+  const reprendreServeur = async (a: AccesModeles) => {
+    try {
+      await reprise.mutateAsync(a.id);
+      setRetour({
+        ton: "succes",
+        texte: `« ${a.nom} » se sert de nouveau du jeton installé sur le serveur. Testez-le pour vérifier qu'il est encore valable.`,
+      });
+    } catch (err) {
+      setRetour({ ton: "erreur", texte: messageDErreur(err) });
+    }
+  };
 
   const tester = async (a: AccesModeles) => {
     setRetour(null);
@@ -427,6 +450,16 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
                       <KeyRound aria-hidden="true" />
                       {a.cle_enregistree ? "Remplacer la clé" : "Ajouter la clé"}
                     </DropdownMenuItem>
+                    {a.type === "ABONNEMENT" && (!a.jeton_serveur || a.revoquee) ? (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setDialogue({ type: "serveur", acces: a });
+                        }}
+                      >
+                        <Server aria-hidden="true" />
+                        Revenir au jeton du serveur
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onSelect={() => {
@@ -540,6 +573,41 @@ export function ListeAcces({ acces }: { acces: AccesModeles[] }) {
               }}
             >
               Lancer le test
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={dialogue?.type === "serveur"}
+        onOpenChange={(o) => {
+          if (!o) setDialogue(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Revenir au jeton du serveur pour «&nbsp;{dialogue?.acces.nom}&nbsp;»&nbsp;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Les prochaines passes se serviront du jeton installé sur le serveur de Cadence, s'il y
+              en a un.
+              {dialogue?.acces.cle_enregistree
+                ? " Le jeton saisi ici est effacé définitivement."
+                : ""}{" "}
+              Les passes en cours finissent leur travail.
+              {dialogue && dialogue.acces.autres_projets.length > 0
+                ? ` Le changement vaut aussi pour ${nommerProjets(dialogue.acces.autres_projets)}.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Ne rien changer</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (dialogue) void reprendreServeur(dialogue.acces);
+              }}
+            >
+              Revenir au jeton du serveur
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

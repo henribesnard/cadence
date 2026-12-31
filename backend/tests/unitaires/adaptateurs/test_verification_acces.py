@@ -80,6 +80,13 @@ async def test_sans_test_documente(fournisseur: str, type_acces: str) -> None:
     assert vus == []  # aucune requête : jamais de réponse devinée
 
 
+async def test_le_jeton_saisi_est_celui_des_passes() -> None:
+    verificateur, _ = _verificateur(httpx.Response(200))
+    resultat = await verificateur.verifier("anthropic", "abonnement", CLE)
+    assert "les prochaines passes s'en serviront" in resultat.message
+    assert "celui du serveur" not in resultat.message
+
+
 def test_points_de_test_en_https() -> None:
     assert all(p.url.startswith("https://") for p in POINTS_DE_TEST.values())
 

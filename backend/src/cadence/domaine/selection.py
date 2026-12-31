@@ -529,8 +529,15 @@ def choisir_modele(
         if outils and not modele.appel_outils:
             ecartes.append(ecart(MotifEcart.OUTILS, "pas d'appel d'outils"))
             continue
-        acces = acces_du_modele(nom, budget.acces, modele.type_acces_retenu)
-        if acces is None and modele.adaptateur not in ADAPTATEURS_SANS_ACCES:
+        sans_acces = modele.adaptateur in ADAPTATEURS_SANS_ACCES
+        acces = acces_du_modele(
+            nom,
+            budget.acces,
+            modele.type_acces_retenu,
+            # Le même nom déclaré chez un autre fournisseur n'est pas ce modèle.
+            "" if sans_acces else modele.fournisseur,
+        )
+        if acces is None and not sans_acces:
             ecartes.append(
                 ecart(
                     MotifEcart.SANS_ACCES,

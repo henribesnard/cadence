@@ -67,6 +67,26 @@ Deux projets qui avaient déjà chacun leur saisie de la même clé restent sép
 
 - Deux passes du même projet, lancées au même instant sur une clé limitée en euros, pouvaient se promettre la même marge. Corrigé : toutes les passes en cours comptent.
 
+## Correction n° 1
+
+Reprise du 2026-12-31, après la recette n° 1 (`REFUSÉE`, commit `d7eb81c`).
+
+| # | Correction | Essais qui échouaient avant et passent après |
+| --- | --- | --- |
+| D1 | Corrigé. Détail transmis hors dépôt. | oui, dans les deux sens, passe, essai et saisie |
+| D2 | Manquer de marge parce qu'une autre passe l'a réservée est une **attente**. Temporal relance l'activité ; l'écran dit « En attente » et pourquoi ; la passe part seule ensuite. Aucun échec compté, aucune escalade. Une limite vraiment consommée arrête la session et prévient (escalade « Budget »). | deux projets sans plafond par passe, deux passes d'un même projet, arrêt du worker pendant l'attente, abandon et archivage pendant l'attente, limite consommée pendant l'attente (`test_cles_partagees.py`) |
+| D3 | Le texte dit que les prochaines passes se serviront du jeton saisi. | `test_le_jeton_saisi_est_celui_des_passes` |
+| Mineur | « Gérer », « Revenir au jeton du serveur » : le jeton saisi est effacé, pour tous les projets, nommés avant. | `test_revenir_au_jeton_du_serveur` |
+| Mineur | Une clé ou un jeton coupé par un espace ou un retour à la ligne est refusé, avec un message clair. Les blancs autour sont retirés. | `test_jeton_coupe_en_deux_refuse` |
+| Mineur | Formulaire d'abonnement : aucun outil choisi d'office ; les modèles connus de l'éditeur se cochent. La saisie libre ne reste que si le catalogue n'en connaît aucun. | `reglages.test.tsx`, `demarrer-projet.spec.ts` |
+
+À savoir :
+
+- Sans plafond par passe, les passes d'une clé partagée et limitée en euros avancent **une à la fois**. Pour les mener ensemble, régler un plafond par passe. Le message de l'écran le dit.
+- Un modèle dont le nom ne dit pas l'éditeur, et qu'aucune liste publiée ne connaît, reste accepté à la saisie.
+- Aucune migration de plus : la mise à jour du serveur reste celle décrite plus haut.
+- Choix et solutions écartées : ADR 0033.
+
 ## Prochaine étape
 
 Recette dans une nouvelle session, même environnement :

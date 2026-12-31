@@ -124,7 +124,7 @@ class ActivitesEssai:
             jeton = None
             if adaptateur is not None and self.jetons is not None:
                 try:
-                    jeton = await self.jetons.de_la_cle(bd, adaptateur.nom, acces.cle)
+                    jeton = await self.jetons.de_la_cle(bd, adaptateur.nom, acces.cle, modele)
                 except OrdreInvalide as erreur:
                     return ResultatEssai(IssueEssai.INVALIDE, f"Test impossible : {erreur}.")
         if adaptateur is None:

@@ -133,6 +133,42 @@ for (const [largeur, hauteur] of [
         await expect(ligne(page, "claude-code")).toHaveCount(0);
       });
 
+      test("un abonnement s'ajoute sans outil ni modèle d'office", async ({ page }) => {
+        await page.goto(url("/reglages"));
+        await attendreEcran(page, "Réglages");
+        await page.getByRole("button", { name: "Ajouter un accès" }).click();
+        const dialogue = page.getByRole("dialog", { name: "Ajouter un accès" });
+        await dialogue.getByRole("radio", { name: /^Abonnement/ }).click();
+        await dialogue.getByRole("button", { name: "Continuer" }).click();
+        await expect(dialogue.getByRole("radio", { checked: true })).toHaveCount(0);
+        await dialogue.getByRole("radio", { name: /Claude Code/ }).click();
+        await dialogue.getByLabel("Nom de l'accès").fill("claude-equipe");
+        await dialogue.getByRole("checkbox", { name: "claude-sonnet" }).check();
+        await dialogue.getByLabel("Clé ou jeton").fill("jeton fictif coupé");
+        await dialogue.getByRole("button", { name: "Enregistrer et tester" }).click();
+        await expect(dialogue).toContainText("contient un espace ou un retour à la ligne");
+        await capturer(page, `abonnement--${suffixe}`);
+      });
+
+      test("un abonnement revient au jeton du serveur", async ({ page }) => {
+        await page.goto(url("/reglages"));
+        await attendreEcran(page, "Réglages");
+        await gerer(page, "claude-code", "Revenir au jeton du serveur");
+        const demande = page.getByRole("alertdialog", { name: /Revenir au jeton du serveur/ });
+        await expect(demande).toContainText("vaut aussi pour « Portail Adhérents »");
+        await capturer(page, `jeton-serveur--${suffixe}`);
+        await demande.getByRole("button", { name: "Revenir au jeton du serveur" }).click();
+        await expect(ligne(page, "claude-code")).toContainText("Jeton installé sur le serveur");
+      });
+
+      test("une passe qui attend la marge d'une clé partagée le dit", async ({ page }) => {
+        await page.goto(url("/sessions/07?scenario=modeles"));
+        await expect(page.getByText("En attente", { exact: true })).toBeVisible();
+        await expect(page.getByText(/Celle-ci partira seule/)).toBeVisible();
+        await page.getByText(/Celle-ci partira seule/).scrollIntoViewIfNeeded();
+        await capturer(page, `passe-en-attente--${suffixe}`);
+      });
+
       test("npm s'ouvre pour ce projet, puis revient au réglage du serveur", async ({ page }) => {
         await page.goto(url("/reglages"));
         await attendreEcran(page, "Réglages");

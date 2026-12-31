@@ -904,6 +904,15 @@ describe("réglages (session 13)", () => {
     expect(ev("humain.acces.cle_revoquee", { acces: "vibe" })).toBe(
       "Clé de l'accès « vibe » révoquée.",
     );
+    expect(ev("humain.acces.jeton_serveur", { acces: "vibe" })).toBe(
+      "Accès « vibe » revenu au jeton installé sur le serveur.",
+    );
+    expect(ev("passe.en_attente", { acces: "openai", raison: "Une autre passe a réservé." })).toBe(
+      "Passe en attente : Une autre passe a réservé.",
+    );
+    expect(ev("passe.attente_finie", { acces: "openai" })).toBe(
+      "Fin de l'attente : la passe démarre.",
+    );
   });
 });
 

@@ -621,6 +621,8 @@ const apiFictive = {
     repondre<AccesModeles>(() =>
       Object.assign(accesFictif(accesId), {
         cle_enregistree: true,
+        jeton_serveur: false,
+        revoquee: false,
         verification: null,
         verifie_le: null,
       }),
@@ -651,6 +653,17 @@ const apiFictive = {
         cle_enregistree: false,
         jeton_serveur: false,
         revoquee: true,
+        verification: null,
+        verifie_le: null,
+      }),
+    ),
+
+  reprendreJetonServeur: (_projetId: string, accesId: string) =>
+    repondre<AccesModeles>(() =>
+      Object.assign(accesFictif(accesId), {
+        cle_enregistree: false,
+        jeton_serveur: true,
+        revoquee: false,
         verification: null,
         verifie_le: null,
       }),

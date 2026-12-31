@@ -28,7 +28,13 @@ import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useActionReglages, useCles, useFournisseurs, usePreparationCle } from "@/donnees/requetes";
+import {
+  useActionReglages,
+  useAgents,
+  useCles,
+  useFournisseurs,
+  usePreparationCle,
+} from "@/donnees/requetes";
 import type {
   AccesReutilise,
   ChoixFournisseur,
@@ -59,6 +65,7 @@ import {
   erreursAcces,
   lireModeles,
   lireMontant,
+  modelesDeLAbonnement,
 } from "@/lib/reglages";
 import { clesPourProjet } from "@/lib/cles";
 import { erreurLimite } from "@/lib/projet";
@@ -782,7 +789,10 @@ function FormulaireAbonnement({
 }) {
   const id = useId();
   const [nom, setNom] = useState("");
-  const [fournisseur, setFournisseur] = useState<string>("mistral");
+  const [fournisseur, setFournisseur] = useState("");
+  const { data: agents = [] } = useAgents();
+  const connus = modelesDeLAbonnement(agents, fournisseur);
+  const [choisis, setChoisis] = useState<ReadonlySet<string>>(new Set());
   const [modeles, setModeles] = useState("");
   const [valeur, setValeur] = useState("");
   const [tente, setTente] = useState(false);
@@ -793,7 +803,7 @@ function FormulaireAbonnement({
     nom,
     fournisseur,
     type: "ABONNEMENT",
-    modeles: lireModeles(modeles),
+    modeles: connus.length > 0 ? connus.filter((m) => choisis.has(m)) : lireModeles(modeles),
     plafond_mensuel_eur: null,
     origine_cle: null,
     valeur,
@@ -825,13 +835,26 @@ function FormulaireAbonnement({
         <legend className="text-sm font-medium">Outil officiel</legend>
         <RadioGroup
           value={fournisseur}
-          onValueChange={setFournisseur}
+          onValueChange={(f) => {
+            // Rien ne passe d'un éditeur à l'autre : ni les modèles, ni le jeton.
+            setFournisseur(f);
+            setChoisis(new Set());
+            setModeles("");
+            setValeur("");
+          }}
+          aria-invalid={erreurs.fournisseur ? true : undefined}
+          aria-describedby={erreurs.fournisseur ? `${id}-outil-aide` : undefined}
           className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {OUTILS.map(([v, titre]) => (
             <OptionChoix key={v} valeur={v} titre={titre} />
           ))}
         </RadioGroup>
+        {erreurs.fournisseur ? (
+          <p id={`${id}-outil-aide`} className="text-xs text-etat-critique-texte">
+            Choisissez l'outil de votre abonnement.
+          </p>
+        ) : null}
       </fieldset>
       <Champ id={`${id}-nom`} libelle="Nom de l'accès" erreur={erreurs.nom}>
         <Input
@@ -846,21 +869,48 @@ function FormulaireAbonnement({
           className="bg-card font-mono"
         />
       </Champ>
-      <Champ
-        id={`${id}-modeles`}
-        libelle="Modèles servis par cet accès"
-        aide="Séparés par des virgules ; un modèle n'appartient qu'à un seul accès."
-      >
-        <Input
+      {connus.length > 0 ? (
+        <fieldset className="space-y-2" aria-describedby={`${id}-modeles-aide`}>
+          <legend className="text-sm font-medium">Modèles servis par cet accès</legend>
+          <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border bg-card">
+            {connus.map((m) => (
+              <li key={m}>
+                <Label className="flex min-h-10 items-center gap-3 px-3 py-2 font-mono font-normal break-all">
+                  <Checkbox
+                    checked={choisis.has(m)}
+                    onCheckedChange={(coche) => {
+                      const suite = new Set(choisis);
+                      if (coche === true) suite.add(m);
+                      else suite.delete(m);
+                      setChoisis(suite);
+                    }}
+                  />
+                  {m}
+                </Label>
+              </li>
+            ))}
+          </ul>
+          <p id={`${id}-modeles-aide`} className="text-xs text-muted-foreground">
+            Vous pourrez en ajouter d'autres ensuite, avec « Modifier les modèles ».
+          </p>
+        </fieldset>
+      ) : fournisseur ? (
+        <Champ
           id={`${id}-modeles`}
-          value={modeles}
-          onChange={(e) => {
-            setModeles(e.target.value);
-          }}
-          aria-describedby={`${id}-modeles-aide`}
-          className="bg-card font-mono"
-        />
-      </Champ>
+          libelle="Modèles servis par cet accès"
+          aide="Cadence n'en connaît pas encore : saisissez leurs noms, séparés par des virgules ; un modèle n'appartient qu'à un seul accès."
+        >
+          <Input
+            id={`${id}-modeles`}
+            value={modeles}
+            onChange={(e) => {
+              setModeles(e.target.value);
+            }}
+            aria-describedby={`${id}-modeles-aide`}
+            className="bg-card font-mono"
+          />
+        </Champ>
+      ) : null}
       <ChampCle id={`${id}-cle`} valeur={valeur} onChange={setValeur} erreur={erreurs.valeur} />
       <Refus texte={refus} />
       <DialogFooter>

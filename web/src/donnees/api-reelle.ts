@@ -596,6 +596,17 @@ async function revoquerCle(projetId: string, accesId: string): Promise<AccesMode
   );
 }
 
+async function reprendreJetonServeur(projetId: string, accesId: string): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.POST(
+        "/projets/{projet_id}/acces/{acces_id}/jeton-serveur",
+        cheminAcces(projetId, accesId),
+      ),
+    ),
+  );
+}
+
 async function reglerLimites(
   projetId: string,
   accesId: string,
@@ -851,6 +862,7 @@ export const apiReelle: SourceDonnees = {
   remplacerCle,
   testerCle,
   revoquerCle,
+  reprendreJetonServeur,
   listerCles,
   reutiliserAcces,
   retirerAcces,

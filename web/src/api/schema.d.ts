@@ -605,11 +605,33 @@ export interface paths {
     /**
      * Tester un abonnement par un appel minimal de sa CLI officielle
      * @description Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
-     *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-     *     seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+     *     l'écran, compté dans les limites de l'accès). Le jeton essayé est celui dont ses passes se
+     *     servent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
      *     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.
      */
     post: operations["essayer_acces_projets__projet_id__acces__acces_id__essai_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/acces/{acces_id}/jeton-serveur": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Revenir au jeton d'abonnement installé sur le serveur
+     * @description Le jeton saisi est effacé du coffre et celui du serveur sert dès la prochaine passe, pour
+     *     tous les projets qui partagent cet abonnement. L'API ne sait pas s'il y en a un : « Tester
+     *     l'abonnement » le dit.
+     */
+    post: operations["reprendre_jeton_serveur_projets__projet_id__acces__acces_id__jeton_serveur_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3563,6 +3585,11 @@ export interface components {
        * @description Entrée du catalogue des modèles qui a mené la passe.
        */
       agent_id?: string | null;
+      /**
+       * Attente
+       * @description Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.
+       */
+      attente?: string | null;
       /** Commit Debut */
       commit_debut: string | null;
       /** Commit Fin */
@@ -3652,6 +3679,11 @@ export interface components {
        * @description Entrée du catalogue des modèles qui a mené la passe.
        */
       agent_id?: string | null;
+      /**
+       * Attente
+       * @description Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.
+       */
+      attente?: string | null;
       /**
        * Consommation
        * @description Consommation d'un accès par abonnement, dans `unite_consommation` (une passe d'abonnement ne coûte rien en euros), y compris pour une passe en échec ; `null` sur une passe d'abonnement close : la CLI ne l'a pas publiée (non mesurée).
@@ -6232,6 +6264,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EssaiAccesLu"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reprendre_jeton_serveur_projets__projet_id__acces__acces_id__jeton_serveur_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        acces_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccesLu"];
         };
       };
       /** @description Validation Error */

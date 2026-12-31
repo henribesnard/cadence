@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import Contexte
-from cadence.api.modeles import equivalences_de
+from cadence.api.modeles import equivalences_de, refuser_autre_editeur
 from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.persistance.cles import ACTIF, ProjetDeLaCle, modeles_de, projets_de
 from cadence.persistance.fournisseurs import demander_reglage
@@ -151,6 +151,7 @@ async def rattacher(
     if not set(modeles) <= set(await modeles_de(bd, cle.id)):
         # Plus aucun projet ne s'en servait : la passerelle l'avait oubliée.
         demander_reglage(connue.reference)
+    await refuser_autre_editeur(bd, ctx.organisation_id, cle.fournisseur, cle.type_acces, modeles)
     nom = await _nom_libre(bd, projet, cle.nom)
     acces = await bd.scalar(
         select(Acces).where(Acces.projet_id == projet.id, Acces.cle_id == cle.id)

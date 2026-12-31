@@ -10,7 +10,11 @@ import httpx
 import pytest
 
 from cadence.catalogue.commande import lire_fichier, listes, telecharger
-from cadence.catalogue.construction import AccesDeclare, construire
+from cadence.catalogue.construction import (
+    AccesDeclare,
+    construire,
+    modele_d_un_autre_editeur,
+)
 from cadence.catalogue.evaluation import (
     EvaluateurSimule,
     PasseVue,
@@ -336,3 +340,22 @@ def test_adaptateur_inconnu_sans_aucun_role() -> None:
         appel_outils=True,
     )
     assert entree_catalogue(agent).roles == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("fournisseur", "modele", "autre"),
+    [
+        ("mistral", "claude-x", True),
+        ("mistral", "Opus", True),
+        ("mistral", "devstral-x", False),
+        ("anthropic", "devstral-x", True),
+        ("anthropic", "mistral-large-x", True),
+        ("anthropic", "claude-x", False),
+        # Un nom inconnu n'est pas une preuve, et un revendeur sert les modèles de tous.
+        ("mistral", "nom-libre", False),
+        ("openrouter", "anthropic/claude-x", False),
+        ("openai", "claude-x", False),
+    ],
+)
+def test_modele_d_un_autre_editeur(fournisseur: str, modele: str, autre: bool) -> None:
+    assert modele_d_un_autre_editeur(fournisseur, modele) is autre

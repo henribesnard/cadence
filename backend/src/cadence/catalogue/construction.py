@@ -15,6 +15,7 @@ un avertissement et aucune entrée. Les niveaux, taux de validation et exclusion
 mesurés ou décidés ne sont jamais touchés ici (évaluation et porteur).
 """
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -23,6 +24,35 @@ from cadence.catalogue.sources import ModeleDecouvert
 ADAPTATEUR_CLE_API = "moteur_neutre"
 ADAPTATEURS_ABONNEMENT: Mapping[str, str] = {"mistral": "vibe", "anthropic": "claude_code"}
 """CLI officielle de chaque éditeur dont l'abonnement est pris en charge (session 20)."""
+
+FAMILLES: Mapping[str, frozenset[str]] = {
+    "mistral": frozenset(
+        {
+            "mistral",
+            "ministral",
+            "magistral",
+            "devstral",
+            "codestral",
+            "pixtral",
+            "voxtral",
+        }
+    ),
+    "anthropic": frozenset({"claude", "opus", "sonnet", "haiku"}),
+}
+"""Mots qui, dans le nom d'un modèle, désignent son éditeur (listes publiées par chacun)."""
+
+
+def editeur_du_modele(modele: str) -> str | None:
+    """Éditeur que le nom désigne sans ambiguïté ; `None` : le nom n'en dit rien."""
+    mots = set(re.split(r"[^a-z]+", modele.lower()))
+    editeurs = [e for e, famille in FAMILLES.items() if mots & famille]
+    return editeurs[0] if len(editeurs) == 1 else None
+
+
+def modele_d_un_autre_editeur(fournisseur: str, modele: str) -> bool:
+    """Un accès direct chez un éditeur ne sert jamais le modèle d'un autre. Les fournisseurs qui
+    revendent les modèles de plusieurs éditeurs ne sont pas concernés."""
+    return fournisseur in FAMILLES and editeur_du_modele(modele) not in (None, fournisseur)
 
 
 @dataclass(frozen=True)

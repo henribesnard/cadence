@@ -22,7 +22,13 @@ from cadence.adaptateurs.verification_acces import ResultatVerification, Verific
 from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
-from cadence.api.modeles import agents_de, essai_lu, liste_de, refuser_si_impose
+from cadence.api.modeles import (
+    agents_de,
+    essai_lu,
+    liste_de,
+    refuser_autre_editeur,
+    refuser_si_impose,
+)
 from cadence.api.partage import projets_partageant, retirer
 from cadence.api.pilote import EtatEssai, prevenir
 from cadence.api.routes.projets import (
@@ -187,6 +193,9 @@ async def creer_acces(
             f"Cadence ne connaît pas le fournisseur « {corps.fournisseur} » : choisissez-le dans "
             "la liste.",
         )
+    await refuser_autre_editeur(
+        bd, ctx.organisation_id, corps.fournisseur, corps.type_acces, corps.modeles
+    )
     acces = Acces(
         organisation_id=ctx.organisation_id,
         projet_id=projet_id,
@@ -501,12 +510,15 @@ async def essayer_acces(
     corps: EssaiDemande | None = None,
 ) -> EssaiAccesLu:
     """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
-    l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+    l'écran, compté dans les limites de l'accès). Le jeton essayé est celui dont ses passes se
+    servent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
     modele = corps.modele if corps is not None else None
     if modele is not None:
+        await refuser_autre_editeur(
+            bd, ctx.organisation_id, acces.fournisseur, acces.type_acces, [modele]
+        )
         exclus_ = await exclus(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
         if modele in exclus_:
             raise HTTPException(
@@ -605,6 +617,39 @@ async def revoquer_cle(
     await bd.commit()
     if gere:
         await prevenir(ctx.pilote.synchroniser_passerelle())
+    for projet in projets:
+        await annoncer_reglages(ctx, projet)
+    return lu
+
+
+@routeur.post(
+    "/projets/{projet_id}/acces/{acces_id}/jeton-serveur",
+    summary="Revenir au jeton d'abonnement installé sur le serveur",
+)
+async def reprendre_jeton_serveur(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> AccesLu:
+    """Le jeton saisi est effacé du coffre et celui du serveur sert dès la prochaine passe, pour
+    tous les projets qui partagent cet abonnement. L'API ne sait pas s'il y en a un : « Tester
+    l'abonnement » le dit."""
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
+    if acces.type_acces != "abonnement":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Seul un abonnement se sert du jeton du serveur."
+        )
+    if acces.cle.jeton_serveur and acces.retrait_le is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Cet abonnement se sert déjà du jeton du serveur."
+        )
+    if acces.secret_ref_id is not None:
+        await Coffre.detruire(bd, ctx.organisation_id, acces.secret_ref_id)
+    acces.retrait_le, acces.cle.jeton_serveur = None, True
+    acces.verification = acces.verification_detail = acces.verifie_le = None
+    await bd.flush()
+    projets = await _dire_a_tous(bd, ctx, admin, "acces.jeton_serveur", acces)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
     for projet in projets:
         await annoncer_reglages(ctx, projet)
     return lu

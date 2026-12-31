@@ -166,6 +166,8 @@ export interface SourceDonnees {
   ) => Promise<AccesModeles>;
   testerCle: (projetId: string, accesId: string) => Promise<VerificationCle>;
   revoquerCle: (projetId: string, accesId: string) => Promise<AccesModeles>;
+  /** Efface le jeton saisi d'un abonnement : celui du serveur sert de nouveau, pour tous. */
+  reprendreJetonServeur: (projetId: string, accesId: string) => Promise<AccesModeles>;
   /** Clés et abonnements déjà enregistrés dans l'organisation, sans leur valeur (session 38). */
   listerCles: () => Promise<CleReutilisable[]>;
   reutiliserAcces: (projetId: string, choix: AccesReutilise) => Promise<AccesModeles>;

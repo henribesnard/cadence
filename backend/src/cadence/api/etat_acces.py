@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.contexte import Contexte
 from cadence.api.limites import limites_du_projet
 from cadence.api.schemas import AccesLu, EtatAccesLu
+from cadence.catalogue.construction import modele_d_un_autre_editeur
 from cadence.domaine.budgets import Blocage, Perimetre, blocage, premier_libere
 from cadence.notifications.masquage import masquer
 from cadence.persistance.fournisseurs import nom_servi
@@ -43,6 +44,10 @@ class Constat:
     derniere_reussite: datetime | None = None
     """Fin de la dernière passe terminée avec cet accès."""
     revoquee: bool = False
+    etranger: str | None = None
+    """Modèle déclaré qui est celui d'un autre éditeur : jamais employé."""
+    aucun_des_siens: bool = False
+    """Tous ses modèles sont dans ce cas."""
     arrete: bool = False
     reprise: datetime | None = None
 
@@ -74,6 +79,12 @@ def _dans_la_passerelle(c: Constat) -> EtatAccesLu | None:
 def juger(c: Constat) -> EtatAccesLu:
     if c.abonnement and c.revoquee:
         return _hors_service("L'abonnement a été révoqué : enregistrez un nouveau jeton.")
+    etranger = (
+        f"« {c.etranger} » n'est pas un modèle de cet éditeur : Cadence ne s'en sert pas. "
+        "Retirez-le de cet accès."
+    )
+    if c.aucun_des_siens:
+        return _hors_service(etranger)
     if c.verification == "INVALIDE":
         return _hors_service(
             "L'abonnement a été refusé au dernier test."
@@ -84,6 +95,8 @@ def juger(c: Constat) -> EtatAccesLu:
         return empeche
     if c.arrete:
         return EtatAccesLu(etat="LIMITE_ATTEINTE", reprise=c.reprise)
+    if c.etranger is not None:
+        return EtatAccesLu(etat="A_VERIFIER", message=etranger)
     reussite = c.derniere_reussite is not None and (
         c.verifie_le is None or c.derniere_reussite > c.verifie_le
     )
@@ -156,6 +169,7 @@ async def avec_etats(
     etats = []
     for a, lu in zip(lignes, lus, strict=True):
         arrete = arret(a)
+        etrangers = [m for m in a.modeles if modele_d_un_autre_editeur(a.fournisseur, m)]
         etats.append(
             juger(
                 Constat(
@@ -170,6 +184,8 @@ async def avec_etats(
                     verification=a.verification,
                     verifie_le=a.verifie_le,
                     derniere_reussite=reussites.get(a.cle_id),
+                    etranger=etrangers[0] if etrangers else None,
+                    aucun_des_siens=bool(etrangers) and len(etrangers) == len(a.modeles),
                     revoquee=a.retrait_le is not None,
                     arrete=arrete is not None,
                     reprise=arrete.reprise if arrete is not None else None,

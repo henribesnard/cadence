@@ -4906,6 +4906,18 @@
             "description": "Entrée du catalogue des modèles qui a mené la passe.",
             "title": "Agent Id"
           },
+          "attente": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.",
+            "title": "Attente"
+          },
           "commit_debut": {
             "anyOf": [
               {
@@ -5205,6 +5217,18 @@
             ],
             "description": "Entrée du catalogue des modèles qui a mené la passe.",
             "title": "Agent Id"
+          },
+          "attente": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.",
+            "title": "Attente"
           },
           "consommation": {
             "anyOf": [
@@ -10739,7 +10763,7 @@
         ]
       },
       "post": {
-        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le\nseul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle\narrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.",
+        "description": "Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par\nl'écran, compté dans les limites de l'accès). Le jeton essayé est celui dont ses passes se\nservent. Le résultat se lit ensuite par `GET …/essai`. Un modèle\narrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé.",
         "operationId": "essayer_acces_projets__projet_id__acces__acces_id__essai_post",
         "parameters": [
           {
@@ -10803,6 +10827,60 @@
           }
         },
         "summary": "Tester un abonnement par un appel minimal de sa CLI officielle",
+        "tags": [
+          "réglages"
+        ]
+      }
+    },
+    "/projets/{projet_id}/acces/{acces_id}/jeton-serveur": {
+      "post": {
+        "description": "Le jeton saisi est effacé du coffre et celui du serveur sert dès la prochaine passe, pour\ntous les projets qui partagent cet abonnement. L'API ne sait pas s'il y en a un : « Tester\nl'abonnement » le dit.",
+        "operationId": "reprendre_jeton_serveur_projets__projet_id__acces__acces_id__jeton_serveur_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Acces Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revenir au jeton d'abonnement installé sur le serveur",
         "tags": [
           "réglages"
         ]

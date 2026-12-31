@@ -5,7 +5,11 @@ Un abonnement enregistré avant la session 38 garde le jeton installé sur le se
 qui sert, pour tous les projets qui se servent de cet abonnement.
 
 La valeur va du coffre au proxy de la passe sans quitter le worker : ni l'historique de Temporal, ni
-les journaux ne la voient."""
+les journaux ne la voient.
+
+Un abonnement ne sert que dans l'outil de son éditeur : l'éditeur de l'abonnement est comparé à
+l'adaptateur demandeur avant toute lecture du coffre, et le jeton porte l'adaptateur de son éditeur,
+jamais celui de qui le demande."""
 
 import uuid
 
@@ -16,10 +20,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from cadence.adaptateurs.cli_abonnement import JetonAbonnement
 from cadence.adaptateurs.interface import OrdreDePasse
 from cadence.bac_a_sable.runner import OrdreInvalide
-from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
+from cadence.catalogue.construction import (
+    ADAPTATEURS_ABONNEMENT,
+    modele_d_un_autre_editeur,
+)
 from cadence.persistance.cles import ACTIF
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.modeles import Acces, CleAcces, Passe, Plan, Session
+
+
+def _outil(cle: CleAcces) -> str | None:
+    """Adaptateur de l'outil officiel de l'éditeur de cet abonnement."""
+    return ADAPTATEURS_ABONNEMENT.get(cle.fournisseur)
 
 
 class JetonsDuCoffre:
@@ -40,30 +52,42 @@ class JetonsDuCoffre:
                 if passe.session_id is not None
                 else select(Plan.projet_id).where(Plan.id == passe.plan_id)
             ).scalar_subquery()
-            cle = await bd.scalar(
+            modele = ordre.modele or ordre.agent
+            cles = await bd.scalars(
                 select(CleAcces)
                 .join(Acces, Acces.cle_id == CleAcces.id)
                 .where(
                     Acces.organisation_id == passe.organisation_id,
                     Acces.projet_id == projet,
                     Acces.type_acces == "abonnement",
-                    Acces.modeles.any_() == (ordre.modele or ordre.agent),
+                    Acces.modeles.any_() == modele,
                     # Retiré du projet pendant la passe : elle finit avec lui, relance comprise.
                     ACTIF if passe.debut is None else ACTIF | (Acces.retire_le >= passe.debut),
                 )
-                .order_by(Acces.retire_le.desc().nulls_last())
-                .limit(1)
+                .order_by(Acces.retire_le.desc().nulls_last(), CleAcces.id)
             )
-            if cle is None:
+            trouvees = list(cles)
+            if not trouvees:
                 raise OrdreInvalide(
                     "ce projet n'a plus d'abonnement pour ce modèle : choisissez un accès dans "
                     "Réglages"
                 )
-            return await self.de_la_cle(bd, adaptateur, cle)
+            cle = next((c for c in trouvees if _outil(c) == adaptateur), trouvees[0])
+            return await self.de_la_cle(bd, adaptateur, cle, modele)
 
     async def de_la_cle(
-        self, bd: AsyncSession, adaptateur: str, cle: CleAcces
+        self, bd: AsyncSession, adaptateur: str, cle: CleAcces, modele: str | None = None
     ) -> JetonAbonnement | None:
+        outil = _outil(cle)
+        if outil is None or outil != adaptateur:
+            raise OrdreInvalide(
+                f"l'abonnement « {cle.nom} » ne s'utilise que dans l'outil officiel de son éditeur"
+            )
+        if modele is not None and modele_d_un_autre_editeur(cle.fournisseur, modele):
+            raise OrdreInvalide(
+                f"« {modele} » n'est pas un modèle de l'éditeur de l'abonnement « {cle.nom} » : "
+                "retirez-le de cet accès dans Réglages"
+            )
         if cle.retrait_le is not None:
             raise OrdreInvalide(f"l'abonnement « {cle.nom} » a été révoqué dans Réglages")
         if cle.jeton_serveur or cle.secret_ref_id is None or self.coffre is None:
@@ -77,7 +101,12 @@ class JetonsDuCoffre:
             ) from None
         if valeur is None:
             raise OrdreInvalide(f"l'abonnement « {cle.nom} » n'a plus de jeton : ajoutez-en un")
-        return JetonAbonnement(adaptateur, SecretStr(valeur.strip()))
+        if len(valeur.split()) != 1:
+            raise OrdreInvalide(
+                f"le jeton de l'abonnement « {cle.nom} » contient un espace ou un retour à la "
+                "ligne : enregistrez-le de nouveau dans Réglages"
+            )
+        return JetonAbonnement(outil, SecretStr(valeur.strip()))
 
     async def du_fournisseur(
         self, bd: AsyncSession, organisation_id: uuid.UUID, fournisseur: str

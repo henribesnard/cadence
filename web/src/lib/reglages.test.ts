@@ -5,10 +5,12 @@ import type { ReglagesBudget, SaisieAcces } from "@/donnees/types";
 import {
   basculerAbonnement,
   confirmationArret,
+  erreurCle,
   erreursAcces,
   incoherenceBudget,
   lireModeles,
   lireMontant,
+  modelesDeLAbonnement,
 } from "./reglages";
 
 const BUDGET: ReglagesBudget = {
@@ -93,6 +95,32 @@ describe("accès", () => {
       "valeur",
     ]);
     expect(erreurs.valeur).not.toContain("court");
+  });
+
+  it("refuse une clé coupée en deux, sans la répéter ; les blancs autour ne comptent pas", () => {
+    expect(erreurCle("  sk-fictive-123456\n")).toBeNull();
+    for (const blanc of [" ", "\n", "\t"]) {
+      const erreur = erreurCle(`sk-fictive${blanc}123456`);
+      expect(erreur).toMatch(/espace ou un retour à la ligne/);
+      expect(erreur).not.toContain("fictive");
+    }
+  });
+
+  it("ne propose à un abonnement que les modèles connus de son éditeur", () => {
+    const agent = (fournisseur: string, type_acces: "ABONNEMENT" | "CLE_API", modele: string) => ({
+      fournisseur,
+      type_acces,
+      modele,
+    });
+    const agents = [
+      agent("mistral", "ABONNEMENT", "vibe-b"),
+      agent("mistral", "ABONNEMENT", "vibe-a"),
+      agent("mistral", "ABONNEMENT", "vibe-a"),
+      agent("mistral", "CLE_API", "cle"),
+      agent("anthropic", "ABONNEMENT", "autre"),
+    ];
+    expect(modelesDeLAbonnement(agents, "mistral")).toEqual(["vibe-a", "vibe-b"]);
+    expect(modelesDeLAbonnement(agents, "")).toEqual([]);
   });
 
   it("lit la liste des modèles sans doublon", () => {

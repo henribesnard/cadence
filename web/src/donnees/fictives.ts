@@ -1718,6 +1718,16 @@ function jeuModeles(): JeuDeDonnees {
   const jeu = jeuNominal();
   return {
     ...jeu,
+    // Session 38 : la recette de la 07 attend la marge d'une clé partagée.
+    passes: jeu.passes.map((p) =>
+      p.etat === "EN_COURS"
+        ? {
+            ...p,
+            attente:
+              "D'autres passes ont réservé ce qui reste de la limite de la clé « mistral ». Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, réglez un plafond par passe.",
+          }
+        : p,
+    ),
     agents: agentsDuPoste(),
     reglages: { ...jeu.reglages, acces: accesDuPoste() },
   };

@@ -21,6 +21,7 @@ from pydantic import (
     SecretStr,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from cadence.domaine.assistant import QuestionFrequente
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
@@ -499,14 +500,26 @@ class AccesEnregistre(AccesLu, DemandeEnregistree):
     pass
 
 
+def _secret_net(valeur: SecretStr) -> SecretStr:
+    """Sans les blancs du copier-coller autour ; refusé s'il en reste au milieu."""
+    texte = valeur.get_secret_value().strip()
+    if len(texte) < SECRET_MIN:
+        raise PydanticCustomError("secret_vide", "clé vide")
+    if any(c.isspace() or not c.isprintable() for c in texte):
+        raise PydanticCustomError("secret_avec_blanc", "clé avec un blanc")
+    return SecretStr(texte)
+
+
+SECRET_MIN = 8
 ValeurSecrete = Annotated[
     SecretStr,
     Field(
-        min_length=8,
+        min_length=SECRET_MIN,
         max_length=4096,
         description="Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais "
         "rendu par l'API.",
     ),
+    AfterValidator(_secret_net),
 ]
 NomAcces = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,99}$")]
 
@@ -1189,6 +1202,11 @@ class PasseLue(Lecture):
         default_factory=list,
         description="Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et "
         "règles de fin de passe) ; vide si la passe est conforme.",
+    )
+    attente: str | None = Field(
+        default=None,
+        description="Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à "
+        "afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.",
     )
     verdict: VerdictLu | None = None
     agent_id: uuid.UUID | None = Field(

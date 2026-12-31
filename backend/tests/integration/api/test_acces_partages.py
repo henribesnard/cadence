@@ -10,6 +10,8 @@ import pytest
 from sqlalchemy import select, text, update
 
 from aides.api import FauxPilote
+from cadence.catalogue.sources import ModeleDecouvert
+from cadence.catalogue.veille import comparer, etat_en_json
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
@@ -17,6 +19,7 @@ from cadence.persistance.modeles import (
     CleAcces,
     Cout,
     Evenement,
+    ListeModeles,
     Projet,
     SecretRef,
     SecretValeur,
@@ -501,3 +504,157 @@ async def test_derniere_version_de_main(
     muet = await admin.get(adresse)
     assert muet.status_code == 503 and "réessayez" in muet.json()["detail"]
     assert (await (await connexion("relecteur", "RELECTEUR")).get(adresse)).status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("fournisseur_", "type_acces", "modele"),
+    [
+        ("mistral", "abonnement", "claude-x"),
+        ("anthropic", "abonnement", "devstral-x"),
+        ("mistral", "cle_api", "claude-x"),
+    ],
+)
+async def test_modele_d_un_autre_editeur_refuse_partout(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,  # noqa: F811
+    second: uuid.UUID,
+    fabrique: Fabrique,
+    pilote: FauxPilote,
+    fournisseur_: str,
+    type_acces: str,
+    modele: str,
+) -> None:
+    """À la saisie, à l'ajout d'un modèle, au test et à la reprise ; un accès déjà enregistré ainsi
+    se voit dans les réglages et se corrige."""
+    saisie = {
+        "nom": "melange",
+        "fournisseur": fournisseur_,
+        "type_acces": type_acces,
+        "modeles": [modele],
+        "valeur": JETON,
+        **({"origine_cle": "CONSOLE"} if type_acces == "cle_api" else {}),
+    }
+    refus = await admin.post(f"/projets/{projet}/acces", json=saisie)
+    assert refus.status_code == 422 and "n'est pas un modèle de" in refus.json()["detail"]
+    assert await acces_de(admin, projet) == {}
+
+    ok = await admin.post(f"/projets/{projet}/acces", json={**saisie, "modeles": ["nom-libre"]})
+    assert ok.status_code == 201, ok.text
+    chemin = f"/projets/{projet}/acces/{ok.json()['id']}"
+    ajout = await admin.patch(chemin, json={"modeles_ajoutes": [modele]})
+    assert ajout.status_code == 422 and "n'est pas un modèle de" in ajout.json()["detail"]
+    if type_acces == "abonnement":
+        essai = await admin.post(f"{chemin}/essai", json={"modele": modele})
+        assert essai.status_code == 422
+        assert not any(a[0] == "essai" for a in pilote.appels)
+
+    # Enregistré avant ce contrôle.
+    async def declarer(modeles: list[str]) -> dict[str, Any]:
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(update(Acces).values(modeles=modeles))
+        return dict((await acces_de(admin, projet))["melange"]["etat"])
+
+    etat = await declarer([modele])
+    assert etat["etat"] == "PAS_EN_SERVICE" and f"« {modele} »" in etat["message"]
+    repris = await reutiliser(admin, second, ok.json()["cle_id"])
+    assert repris.status_code == 422 and "n'est pas un modèle de" in repris.json()["detail"]
+    assert await acces_de(admin, second) == {}
+    if type_acces == "abonnement":
+        etat = await declarer(["nom-libre", modele])
+        assert etat["etat"] == "A_VERIFIER" and f"« {modele} »" in etat["message"]
+    else:
+        await declarer(["nom-libre", modele])
+    retire = await admin.patch(chemin, json={"modeles_retires": [modele]})
+    assert retire.status_code == 200 and retire.json()["modeles"] == ["nom-libre"]
+
+
+async def test_modele_annonce_par_l_outil_d_un_autre_editeur(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,  # noqa: F811
+    organisation: uuid.UUID,
+    fabrique: Fabrique,
+) -> None:
+    """Un nom qui ne dit pas son éditeur, mais que seule la liste de l'autre connaît."""
+    instant = datetime.now(UTC)
+    lus = [ModeleDecouvert("anthropic", "nom-neutre", None, True, False)]
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            ListeModeles(
+                organisation_id=organisation,
+                fournisseur="anthropic",
+                type_acces="abonnement",
+                etat="LUE",
+                verifiee_le=instant,
+                lue_le=instant,
+                modeles=etat_en_json(comparer(None, lus, instant).etat),
+            )
+        )
+    saisie = {"nom": "vibe", "type_acces": "abonnement", "modeles": ["nom-neutre"], "valeur": JETON}
+    chemin = f"/projets/{projet}/acces"
+    refus = await admin.post(chemin, json={**saisie, "fournisseur": "mistral"})
+    assert refus.status_code == 422 and "« nom-neutre »" in refus.json()["detail"]
+    bon = await admin.post(chemin, json={**saisie, "fournisseur": "anthropic"})
+    assert bon.status_code == 201, bon.text
+
+
+async def test_revenir_au_jeton_du_serveur(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,  # noqa: F811
+    second: uuid.UUID,
+    fabrique: Fabrique,
+) -> None:
+    """Le jeton saisi est effacé ; celui du serveur sert de nouveau, dans tous les projets."""
+    cle, abo = await cle_api(admin, projet), await abonnement(admin, projet)
+    await reutiliser(admin, second, abo["cle_id"])
+    chemin = f"/projets/{projet}/acces/{abo['id']}"
+    assert (await admin.post(f"{chemin}/cle/tester")).status_code == 200
+    revenu = await admin.post(f"{chemin}/jeton-serveur")
+    assert revenu.status_code == 200, revenu.text
+    for p in (projet, second):
+        lu = (await acces_de(admin, p))["claude"]
+        assert lu["jeton_serveur"] and not lu["cle_enregistree"] and not lu["revoquee"]
+        assert lu["verification"] is None
+        assert "humain.acces.jeton_serveur" in await journal(fabrique, p)
+    async with fabrique() as bd:
+        ref = (await bd.get_one(CleAcces, uuid.UUID(abo["cle_id"]))).secret_ref_id
+        assert (
+            await bd.scalar(select(SecretValeur.id).where(SecretValeur.secret_ref_id == ref))
+            is None
+        )
+    assert (await admin.post(f"{chemin}/jeton-serveur")).status_code == 409  # déjà fait
+    # Révoqué, puis remis en service avec celui du serveur ; ou avec un nouveau jeton.
+    assert (await admin.delete(f"{chemin}/cle")).status_code == 200
+    assert not (await admin.post(f"{chemin}/jeton-serveur")).json()["revoquee"]
+    neuf = await admin.put(f"{chemin}/cle", json={"valeur": JETON})
+    assert not neuf.json()["jeton_serveur"]
+    # Une clé d'API n'est pas concernée.
+    autre = await admin.post(f"/projets/{projet}/acces/{cle['id']}/jeton-serveur")
+    assert autre.status_code == 409
+
+
+@pytest.mark.parametrize("blanc", [" ", "\n", "\r\n", "\t"])
+async def test_jeton_coupe_en_deux_refuse(
+    admin: httpx.AsyncClient,
+    projet: uuid.UUID,  # noqa: F811
+    fabrique: Fabrique,
+    blanc: str,
+) -> None:
+    abo = await abonnement(admin, projet, valeur=f"  {JETON}\n")  # autour : retiré
+    casse = f"{JETON[:9]}{blanc}{JETON[9:]}"
+    chemin = f"/projets/{projet}/acces"
+    for refus in (
+        await admin.put(f"{chemin}/{abo['id']}/cle", json={"valeur": casse}),
+        await admin.post(
+            chemin,
+            json={
+                "nom": "autre",
+                "fournisseur": "mistral",
+                "type_acces": "abonnement",
+                "valeur": casse,
+            },
+        ),
+    ):
+        assert refus.status_code == 422 and JETON[:9] not in refus.text
+        assert "contient un espace ou un retour à la ligne" in refus.json()["detail"][0]["msg"]
+    vide = await admin.put(f"{chemin}/{abo['id']}/cle", json={"valeur": " " * 12})
+    assert vide.status_code == 422 and "trop courte" in vide.json()["detail"][0]["msg"]

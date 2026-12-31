@@ -12,9 +12,16 @@ Idempotence (reprises de Temporal) : la valeur de la clé est dérivée de l'ide
 la passe, donc une seconde ouverture retrouve la clé déjà créée ; une clé déjà révoquée
 n'est jamais recréée ; révoquer ou supprimer une clé absente n'est pas une erreur ; les
 événements ont
-un identifiant fixé par le workflow. Choix : `docs/adr/0015-passerelle-llm.md`.
+un identifiant fixé par le workflow.
+
+Clé partagée dont toute la marge est déjà promise à d'autres passes : l'activité échoue avec
+`MargeReservee`, que Temporal relance jusqu'à ce que la marge se libère. Rien n'est compté comme
+un échec de la passe. Seule une limite vraiment consommée la refuse.
+
+Choix : `docs/adr/0015-passerelle-llm.md` et `docs/adr/0033-cles-partagees-entre-projets.md`.
 """
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -55,6 +62,12 @@ from cadence.pilotage.types import (
 
 EVENEMENT_CLE_OUVERTE = "passerelle.cle_ouverte"
 EVENEMENT_CLE_REVOQUEE = "passerelle.cle_revoquee"
+EVENEMENT_ATTENTE = "passe.en_attente"
+"""La passe attend la marge d'une clé partagée."""
+EVENEMENT_ATTENTE_FINIE = "passe.attente_finie"
+
+RELANCE_MARGE = timedelta(seconds=30)
+"""Délai entre deux lectures de la marge d'une clé partagée."""
 
 DUREE_MAX_MESURE = timedelta(minutes=5)
 """Durée réelle, depuis la révocation, au-delà de laquelle la mesure est rendue telle
@@ -71,6 +84,18 @@ class ClePasseRefusee(ApplicationError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, type="ClePasseRefusee", non_retryable=True)
+
+
+def _id_attente(demande: DemandeClePasse) -> uuid.UUID:
+    """Le même à chaque relance : l'attente ne s'écrit qu'une fois au journal."""
+    return uuid.uuid5(demande.evenement_id, EVENEMENT_ATTENTE)
+
+
+class MargeReservee(ApplicationError):
+    """Toute la marge de la clé est promise à des passes en cours : Temporal relance, sans fin."""
+
+    def __init__(self, message: str, relance: timedelta) -> None:
+        super().__init__(message, type="MargeReservee", next_retry_delay=relance)
 
 
 class MesureIncomplete(ApplicationError):
@@ -91,11 +116,13 @@ class ActivitesPasserelle:
         grille: GrilleTarifaire,
         passerelle: Passerelle | None = None,
         sel: str | None = None,
+        relance_marge: timedelta = RELANCE_MARGE,
     ) -> None:
         self.fabrique = fabrique
         self.grille = grille
         self.passerelle = passerelle
         self.sel = sel
+        self.relance_marge = relance_marge
 
     async def _journaliser(
         self,
@@ -144,15 +171,37 @@ class ActivitesPasserelle:
         if acces.cle.quotas:
             # Les autres projets dépensent sur la même clé : sa marge se juge à l'ouverture, une
             # passe à la fois.
-            async with self.fabrique() as verrou, verrou.begin():
-                await verrou.execute(
-                    select(CleAcces.id).where(CleAcces.id == acces.cle_id).with_for_update()
-                )
-                partage = await self._part_disponible(verrou, acces, demande)
-                return await self._ouvrir(
-                    acces, demande, _le_moindre(demande.budget_eur, partage), libre, grille
-                )
+            try:
+                async with self.fabrique() as verrou, verrou.begin():
+                    await verrou.execute(
+                        select(CleAcces.id).where(CleAcces.id == acces.cle_id).with_for_update()
+                    )
+                    partage = await self._part_disponible(verrou, acces, demande)
+                    return await self._ouvrir(
+                        acces, demande, _le_moindre(demande.budget_eur, partage), libre, grille
+                    )
+            except MargeReservee as attente:
+                await self._dire_l_attente(acces, demande, attente.message)
+                raise
         return await self._ouvrir(acces, demande, demande.budget_eur, libre, grille)
+
+    async def _dire_l_attente(self, acces: Acces, demande: DemandeClePasse, raison: str) -> None:
+        """Une seule fois par passe, quel que soit le nombre de relances : l'écran le montre."""
+        async with self.fabrique() as bd, bd.begin():
+            await self._journaliser(
+                bd,
+                EcritureEvenement(
+                    id=_id_attente(demande),
+                    projet_id=demande.projet_id,
+                    organisation_id=demande.organisation_id,
+                    type=EVENEMENT_ATTENTE,
+                    acteur=ACTEUR_ORCHESTRATEUR,
+                    horodatage=datetime.now(UTC),
+                    donnees={"acces": acces.nom, "raison": raison},
+                    session_numero=demande.session_numero,
+                    passe_id=demande.passe_id,
+                ),
+            )
 
     async def _part_disponible(
         self, bd: AsyncSession, acces: Acces, demande: DemandeClePasse
@@ -196,29 +245,34 @@ class ActivitesPasserelle:
             )
         )
         reserve = sum((Decimal(b) for b in en_cours if b is not None), Decimal(0))
+        # La passe a pu attendre des heures : les fenêtres se jugent maintenant.
+        maintenant = max(demande.instant, datetime.now(UTC))
         donnees = await ActivitesBudget(self.fabrique, self.grille).lire(
-            demande.organisation_id, demande.projet_id, demande.instant
+            demande.organisation_id, demande.projet_id, maintenant
         )
         marges = [
             e.plafond - e.consomme
             for e in enveloppes(
                 donnees.plafonds,
                 donnees.depenses,
-                demande.instant,
+                maintenant,
                 ZoneInfo(FUSEAU_DEFAUT),
             )
             if e.perimetre is Perimetre.QUOTA and e.concerne(acces.nom, demande.modele)
         ]
         if not marges:
             return None
-        reste = min(marges) - reserve
-        if reste <= 0:
-            raise ClePasseRefusee(
-                f"la limite de la clé « {acces.nom} » est atteinte, ou déjà réservée par les "
-                "passes en cours : la passe repartira quand elles seront finies, ou quand la "
-                "limite sera relevée"
+        marge = min(marges)
+        if marge <= 0:
+            raise ClePasseRefusee(f"la limite de la clé « {acces.nom} » est atteinte")
+        if marge <= reserve:
+            raise MargeReservee(
+                f"D'autres passes ont réservé ce qui reste de la limite de la clé « {acces.nom} ». "
+                "Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, "
+                "réglez un plafond par passe.",
+                self.relance_marge,
             )
-        return reste
+        return marge - reserve
 
     async def _ouvrir(
         self,
@@ -298,6 +352,22 @@ class ActivitesPasserelle:
                     passe_id=demande.passe_id,
                 ),
             )
+            attente = _id_attente(demande)
+            if await bd.scalar(select(Evenement.id).where(Evenement.id == attente)) is not None:
+                await self._journaliser(
+                    bd,
+                    EcritureEvenement(
+                        id=uuid.uuid5(attente, EVENEMENT_ATTENTE_FINIE),
+                        projet_id=demande.projet_id,
+                        organisation_id=demande.organisation_id,
+                        type=EVENEMENT_ATTENTE_FINIE,
+                        acteur=ACTEUR_ORCHESTRATEUR,
+                        horodatage=datetime.now(UTC),
+                        donnees={"acces": acces.nom},
+                        session_numero=demande.session_numero,
+                        passe_id=demande.passe_id,
+                    ),
+                )
         return ouverte
 
     @activity.defn(name="depense_cle_passe")

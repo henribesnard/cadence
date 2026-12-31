@@ -2,6 +2,7 @@
 quotas communs, passes simultanées, passerelle."""
 
 import asyncio
+import contextlib
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
@@ -15,27 +16,34 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
+from temporalio.client import Client
+from temporalio.service import RPCError
 from temporalio.testing import WorkflowEnvironment
 
 from aides.faux_runner import FauxRunner
-from aides.passerelle import SEL_ESSAI, FaussePasserelle
+from aides.passerelle import SEL_ESSAI, AgentConsommateur, FaussePasserelle
 from aides.pilotage import REGLAGES_ESSAI, Banc, evenements, passes
 from cadence.adaptateurs.claude_code import AdaptateurClaudeCode
 from cadence.adaptateurs.cli_abonnement import JetonAbonnement, ParametresCli
 from cadence.adaptateurs.conteneur import AccesDepot
+from cadence.adaptateurs.interface import IssueEssai, OrdreDePasse
 from cadence.adaptateurs.simule import AdaptateurSimule, Scenario
+from cadence.api.passes import passes_lues
 from cadence.api.pilote import PiloteTemporal
+from cadence.api.schemas import PasseLue
 from cadence.bac_a_sable.runner import OrdreInvalide, Runner
 from cadence.domaine.budgets import enveloppes
-from cadence.domaine.etats import TypePasse
+from cadence.domaine.etats import Etat, TypePasse
 from cadence.github.faits import EtatVersion, VersionMain
 from cadence.github.faux_depot import FauxDepot
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.identifiants import uuid7
 from cadence.persistance.modeles import (
     Acces,
+    Agent,
     CleAcces,
     Cout,
+    Escalade,
     Passe,
     Plan,
     Projet,
@@ -44,10 +52,23 @@ from cadence.persistance.modeles import (
 )
 from cadence.pilotage.activites import ActivitesAgent
 from cadence.pilotage.activites_budget import ActivitesBudget
-from cadence.pilotage.activites_passerelle import ActivitesPasserelle, ClePasseRefusee
+from cadence.pilotage.activites_essai import ActivitesEssai
+from cadence.pilotage.activites_passerelle import (
+    ActivitesPasserelle,
+    ClePasseRefusee,
+    MargeReservee,
+)
 from cadence.pilotage.jetons import JetonsDuCoffre
-from cadence.pilotage.types import DemandeClePasse, DemandeVersionMain
+from cadence.pilotage.regles import id_passe, id_session
+from cadence.pilotage.types import (
+    DemandeClePasse,
+    DemandeVersionMain,
+    EntreeEssaiAcces,
+    OrdreEssai,
+)
 from integration.pilotage.test_budgets import GRILLE_GRATUITE, attendre
+from integration.pilotage.test_passerelle import GRILLE as GRILLE_JOUET
+from integration.pilotage.test_passerelle import MODELES, banc_passerelle
 from integration.pilotage.test_synchro_passerelle import GRILLE
 from unitaires.adaptateurs.test_cli_abonnement import ordre
 
@@ -67,10 +88,15 @@ class Monde:
     projets: tuple[uuid.UUID, uuid.UUID]
 
     async def cle(
-        self, type_acces: str, modeles: list[str], valeur: str | None = None, **valeurs: Any
+        self,
+        type_acces: str,
+        modeles: list[str],
+        valeur: str | None = None,
+        fournisseur: str | None = None,
+        **valeurs: Any,
     ) -> tuple[uuid.UUID, uuid.UUID]:
         """Accès des deux projets à une même clé."""
-        fournisseur = "openai" if type_acces == "cle_api" else "anthropic"
+        fournisseur = fournisseur or ("openai" if type_acces == "cle_api" else "anthropic")
         async with self.fabrique() as bd, bd.begin():
             if valeur is not None:
                 ref = SecretRef(
@@ -243,6 +269,109 @@ async def test_un_projet_qui_n_a_pas_choisi_l_abonnement_ne_s_en_sert_pas(monde:
     assert await _jeton_pose(monde, monde.projets[1]) == SAISI
 
 
+@pytest.mark.parametrize(
+    ("fournisseur", "modele", "outil"),
+    [
+        ("mistral", "claude-x", "claude_code"),
+        ("mistral", "claude-x", "vibe"),
+        ("mistral", "nom-sans-editeur", "claude_code"),
+        ("anthropic", "devstral-x", "vibe"),
+        ("anthropic", "devstral-x", "claude_code"),
+        ("anthropic", "nom-sans-editeur", "vibe"),
+        ("autre", "nom-sans-editeur", "vibe"),
+    ],
+)
+@pytest.mark.parametrize("serveur", [False, True])
+async def test_un_abonnement_ne_sert_que_dans_l_outil_de_son_editeur(
+    monde: Monde, fournisseur: str, modele: str, outil: str, serveur: bool
+) -> None:
+    """Accès enregistré avant ce contrôle : rien n'est lu ni envoyé, jeton du serveur compris."""
+    premier, _ = await monde.cle(
+        "abonnement", [modele], SAISI, fournisseur=fournisseur, jeton_serveur=serveur
+    )
+    jetons = JetonsDuCoffre(monde.fabrique, monde.coffre)
+    demande = ordre(passe_id=await monde.passe(monde.projets[0], modele), modele=modele)
+    with pytest.raises(OrdreInvalide) as refus:
+        await jetons.de_la_passe(outil, demande)
+    assert SAISI not in str(refus.value)
+    async with monde.fabrique() as bd:
+        cle = (await bd.get_one(Acces, premier)).cle
+        with pytest.raises(OrdreInvalide):
+            await jetons.de_la_cle(bd, outil, cle, modele)
+
+
+async def test_le_jeton_porte_l_outil_de_son_editeur(monde: Monde) -> None:
+    """Deux abonnements déclarent le même nom : chaque outil ne reçoit que le jeton du sien."""
+    await monde.cle("abonnement", ["commun"], SAISI)
+    async with monde.fabrique() as bd, bd.begin():
+        ref = SecretRef(
+            organisation_id=monde.organisation,
+            projet_id=monde.projets[0],
+            nom="acces/autre",
+            coffre_chemin="y",
+        )
+        bd.add(ref)
+        await bd.flush()
+        await monde.coffre.ranger(bd, monde.organisation, ref.id, "jeton-de-l-autre-editeur")
+        bd.add(
+            Acces(
+                organisation_id=monde.organisation,
+                projet_id=monde.projets[0],
+                nom="autre",
+                fournisseur="mistral",
+                type_acces="abonnement",
+                modeles=["commun"],
+                cle=CleAcces(
+                    organisation_id=monde.organisation,
+                    nom="autre",
+                    fournisseur="mistral",
+                    type_acces="abonnement",
+                    secret_ref_id=ref.id,
+                ),
+            )
+        )
+    jetons = JetonsDuCoffre(monde.fabrique, monde.coffre)
+    demande = ordre(passe_id=await monde.passe(monde.projets[0], "commun"), modele="commun")
+    attendus = {"claude_code": SAISI, "vibe": "jeton-de-l-autre-editeur"}
+    async with monde.fabrique() as bd:
+        for outil, editeur in (("claude_code", "anthropic"), ("vibe", "mistral")):
+            de_la_veille = await jetons.du_fournisseur(bd, monde.organisation, editeur)
+            for jeton in (await jetons.de_la_passe(outil, demande), de_la_veille):
+                assert jeton is not None and jeton.adaptateur == outil
+                assert jeton.valeur.get_secret_value() == attendus[outil]
+
+
+async def test_essai_d_un_acces_incoherent_n_envoie_rien(monde: Monde) -> None:
+    premier, _ = await monde.cle("abonnement", ["claude-x"], SAISI, fournisseur="mistral")
+    async with monde.fabrique() as bd, bd.begin():
+        bd.add(
+            Agent(
+                organisation_id=monde.organisation,
+                adaptateur="claude_code",
+                fournisseur="mistral",
+                modele="claude-x",
+                type_acces="abonnement",
+                appel_outils=True,
+            )
+        )
+    cli, runner = _cli(monde)
+    activites = ActivitesEssai(
+        monde.fabrique, {cli.nom: cli}, JetonsDuCoffre(monde.fabrique, monde.coffre)
+    )
+    resultat = await activites.essayer_acces(
+        OrdreEssai(EntreeEssaiAcces(monde.projets[0], monde.organisation, premier), uuid7())
+    )
+    assert resultat.issue is IssueEssai.INVALIDE and "de son éditeur" in resultat.message
+    assert runner.lances == []
+
+
+async def test_jeton_deja_enregistre_avec_un_blanc(monde: Monde) -> None:
+    """Enregistré avant ce contrôle : la passe le dit au lieu d'être relancée sans fin."""
+    await monde.cle("abonnement", ["opus-x"], "jeton-coupe\nen-deux")
+    with pytest.raises(OrdreInvalide, match="contient un espace ou un retour"):
+        await _jeton_pose(monde, monde.projets[0])
+
+
 async def test_jeton_illisible_ou_absent(monde: Monde) -> None:
     await monde.cle("abonnement", ["opus-x"], SAISI)
     autre = replace(monde, coffre=Coffre(Fernet.generate_key().decode()))
@@ -322,15 +451,34 @@ async def test_passes_simultanees_sur_une_cle_limitee_en_euros(monde: Monde) -> 
     ouvertes = await asyncio.gather(*(activites.ouvrir_cle_passe(d) for d in demandes))
     budgets = [c.budget_eur for c in ouvertes if c is not None]
     assert sorted(b for b in budgets if b is not None) == [D(2), D(5)]
-    # Tout est réservé : la suivante attend, avec la raison.
+    # Tout est réservé : la suivante attend, avec la raison, écrite une seule fois.
     troisieme = _demande(
         monde, monde.projets[1], await monde.passe(monde.projets[1], "du-fichier"), "5"
     )
-    with pytest.raises(ClePasseRefusee, match="déjà réservée par les passes en cours"):
-        await activites.ouvrir_cle_passe(troisieme)
+    for _ in range(3):
+        with pytest.raises(MargeReservee, match="partira seule") as attente:
+            await activites.ouvrir_cle_passe(troisieme)
+        assert not attente.value.non_retryable
+    assert await _attentes_affichees(monde) == {
+        troisieme.passe_id: "D'autres passes ont réservé ce qui reste de la limite de la clé "
+        "« commune-2 ». Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener "
+        "ensemble, réglez un plafond par passe."
+    }
     # Une activité rejouée retrouve la même part.
     rejouee = await activites.ouvrir_cle_passe(demandes[1])
     assert rejouee is not None and rejouee.budget_eur == budgets[1]
+    # Une passe finit sans rien dépenser : sa part revient à celle qui attend.
+    await _finir(monde, demandes[0].passe_id)
+    partie = await activites.ouvrir_cle_passe(troisieme)
+    assert partie is not None and partie.budget_eur == budgets[0]
+    assert await _attentes_affichees(monde) == {}
+    # Limite vraiment consommée : la suivante est refusée, relancer n'y changerait rien.
+    await monde.depenser(premier, montant_eur=D(7))
+    derniere = _demande(
+        monde, monde.projets[0], await monde.passe(monde.projets[0], "du-fichier"), "5"
+    )
+    with pytest.raises(ClePasseRefusee, match="est atteinte"):
+        await activites.ouvrir_cle_passe(derniere)
 
 
 async def test_registres_de_chaque_projet(monde: Monde) -> None:
@@ -385,3 +533,187 @@ async def test_derniere_version_de_main(env: WorkflowEnvironment, fabrique: Fabr
         lue = await PiloteTemporal(env.client, en_panne.file, None).version_main("exemple/y", "s")
     assert lue == VersionMain(EtatVersion.PANNE)
     assert await PiloteTemporal(env.client, "sans-worker", None).version_main("e/z", "s") is None
+
+
+async def _finir(monde: Monde, passe_id: uuid.UUID) -> None:
+    async with monde.fabrique() as bd, bd.begin():
+        (await bd.get_one(Passe, passe_id)).etat = "TERMINEE"
+
+
+async def _attentes_affichees(monde: Monde) -> dict[uuid.UUID, str]:
+    """Ce que l'écran montre des passes en cours."""
+    async with monde.fabrique() as bd:
+        lignes = list(await bd.scalars(select(Passe)))
+        return {
+            p.id: p.attente
+            for p in await passes_lues(bd, monde.organisation, lignes, PasseLue)
+            if p.attente is not None
+        }
+
+
+# --- Attente d'une marge réservée, dans les workflows ---------------------------------------
+
+LIMITE_EUROS = {"unite": "EUR", "limite": "5", "fenetre": "MOIS", "nb": 1}
+
+
+def _banc_limite(env: WorkflowEnvironment, monde: Monde) -> Banc:
+    banc, passerelle, _ = banc_passerelle(env, monde.fabrique)
+    banc.passerelle = ActivitesPasserelle(
+        monde.fabrique, GRILLE_JOUET, passerelle, SEL_ESSAI, timedelta(milliseconds=200)
+    )
+    return banc
+
+
+async def _reserver_tout(monde: Monde, banc: Banc) -> tuple[uuid.UUID, uuid.UUID]:
+    """Une passe du second projet a ouvert sa clé et réservé toute la marge."""
+    premier, _ = await monde.cle("cle_api", list(MODELES), quotas=[LIMITE_EUROS])
+    assert banc.passerelle is not None
+    tenante = await monde.passe(monde.projets[1], MODELES[0])
+    demande = replace(_demande(monde, monde.projets[1], tenante, "99"), modele=MODELES[0])
+    ouverte = await banc.passerelle.ouvrir_cle_passe(demande)
+    assert ouverte is not None and ouverte.budget_eur == D(5)
+    return premier, tenante
+
+
+async def _attend(monde: Monde, nombre: int = 1) -> None:
+    async def attente() -> bool:
+        return len(await _attentes_affichees(monde)) == nombre
+
+    await attendre(attente)
+
+
+async def _bilan(monde: Monde, projet: uuid.UUID) -> tuple[list[str], int]:
+    """États des passes du projet, et nombre d'escalades."""
+    async with monde.fabrique() as bd:
+        escalades = await bd.scalars(select(Escalade).where(Escalade.projet_id == projet))
+        return [p.etat for _, p in await passes(monde.fabrique, projet)], len(list(escalades))
+
+
+async def test_deux_projets_sans_plafond_de_passe_avancent_tour_a_tour(
+    env: WorkflowEnvironment, monde: Monde
+) -> None:
+    """Réglage par défaut : la première passe réserve toute la marge ; l'autre projet attend, sans
+    échec compté ni question posée, puis avance seul."""
+    await monde.cle("cle_api", list(MODELES), quotas=[LIMITE_EUROS])
+    banc = _banc_limite(env, monde)
+    liberer = asyncio.Event()
+
+    async def appeler(cle: str, _: OrdreDePasse) -> None:
+        await liberer.wait()
+
+    banc.agent = AgentConsommateur(banc.adaptateur, appeler)
+    async with banc.worker():
+        suivis = [await banc.demarrer(p, monde.organisation, REGLAGES_ESSAI) for p in monde.projets]
+        await _attend(monde)
+        await asyncio.sleep(1)  # plusieurs relances
+        for p in monde.projets:
+            assert await _bilan(monde, p) == (["EN_COURS"], 0)
+        liberer.set()
+        bilans = [await asyncio.wait_for(s.result(), 90) for s in suivis]
+    assert [b.etats for b in bilans] == [{"01": Etat.FUSIONNEE}] * 2
+    types = [e.type for p in monde.projets for _, e in await evenements(monde.fabrique, p)]
+    assert types.count("passe.en_attente") == types.count("passe.attente_finie") >= 1
+    for p in monde.projets:
+        assert await _bilan(monde, p) == (["TERMINEE", "TERMINEE"], 0)
+
+
+async def test_deux_passes_d_un_meme_projet_attendent_leur_tour(
+    env: WorkflowEnvironment, monde: Monde
+) -> None:
+    projet = monde.projets[0]
+    await monde.cle("cle_api", list(MODELES), quotas=[LIMITE_EUROS])
+    async with monde.fabrique() as bd, bd.begin():
+        bd.add(
+            Session(
+                organisation_id=monde.organisation,
+                projet_id=projet,
+                numero="02",
+                nom="Voisine",
+                fichiers_declares=["src/b/**"],
+            )
+        )
+    banc = _banc_limite(env, monde)
+    liberer = asyncio.Event()
+
+    async def appeler(cle: str, _: OrdreDePasse) -> None:
+        await liberer.wait()
+
+    banc.agent = AgentConsommateur(banc.adaptateur, appeler)
+    async with banc.worker():
+        suivi = await banc.demarrer(projet, monde.organisation, REGLAGES_ESSAI)
+        await _attend(monde)
+        assert await _bilan(monde, projet) == (["EN_COURS", "EN_COURS"], 0)
+        liberer.set()
+        bilan = await asyncio.wait_for(suivi.result(), 90)
+    assert bilan.etats == {"01": Etat.FUSIONNEE, "02": Etat.FUSIONNEE}
+    etats, escalades = await _bilan(monde, projet)
+    assert set(etats) == {"TERMINEE"} and escalades == 0
+
+
+async def test_l_attente_survit_a_l_arret_du_worker(
+    env: WorkflowEnvironment, client: Client, monde: Monde
+) -> None:
+    """Sur le vrai serveur Temporal : celui des essais ne rend pas les tâches d'un worker arrêté."""
+    banc = _banc_limite(env, monde)
+    banc.client = client
+    _, tenante = await _reserver_tout(monde, banc)
+    async with banc.worker():
+        suivi = await banc.demarrer(monde.projets[0], monde.organisation, REGLAGES_ESSAI)
+        await _attend(monde)
+    await _finir(monde, tenante)  # la marge se libère pendant l'arrêt
+    async with banc.worker():
+        bilan = await asyncio.wait_for(suivi.result(), 90)
+    assert bilan.etats == {"01": Etat.FUSIONNEE}
+    assert await _bilan(monde, monde.projets[0]) == (["TERMINEE", "TERMINEE"], 0)
+
+
+@pytest.mark.parametrize("signal", ["abandon", "arreter"])
+async def test_l_attente_s_interrompt(env: WorkflowEnvironment, monde: Monde, signal: str) -> None:
+    """Session abandonnée ou projet archivé pendant l'attente : la passe se ferme sans attendre la
+    marge, et aucune clé n'est ouverte."""
+    projet = monde.projets[0]
+    banc = _banc_limite(env, monde)
+    await _reserver_tout(monde, banc)
+    async with banc.worker():
+        suivi = await banc.demarrer(projet, monde.organisation, REGLAGES_ESSAI)
+        await _attend(monde)
+        if signal == "abandon":
+            session = env.client.get_workflow_handle(id_session(projet, "01"))
+            await session.signal("abandon", "porteur")
+        else:
+            await env.client.get_workflow_handle(id_passe(projet, "01", 1)).signal("arreter")
+
+        async def fermee() -> bool:
+            return (await _bilan(monde, projet))[0][:1] == ["ANNULEE"]
+
+        await attendre(fermee)
+        types = [e.type for _, e in await evenements(monde.fabrique, projet)]
+        assert "passerelle.cle_ouverte" not in types
+        with contextlib.suppress(RPCError):  # le projet d'une session abandonnée est fini
+            await suivi.terminate()
+
+
+async def test_limite_consommee_pendant_l_attente(env: WorkflowEnvironment, monde: Monde) -> None:
+    """L'autre passe a tout dépensé : celle-ci s'arrête, une fois, et le porteur est prévenu de la
+    limite, pas d'une panne."""
+    projet = monde.projets[0]
+    banc = _banc_limite(env, monde)
+    premier, tenante = await _reserver_tout(monde, banc)
+    async with banc.worker():
+        suivi = await banc.demarrer(projet, monde.organisation, REGLAGES_ESSAI)
+        await _attend(monde)
+        await monde.depenser(premier, montant_eur=D(5))
+        await _finir(monde, tenante)
+
+        async def prevenu() -> bool:
+            return (await _bilan(monde, projet))[1] > 0
+
+        await attendre(prevenu)
+        await asyncio.sleep(1)
+        await suivi.terminate()
+    assert (await _bilan(monde, projet))[0] == ["ECHEC"]  # une seule passe, jamais relancée
+    async with monde.fabrique() as bd:
+        categories = await bd.scalars(
+            select(Escalade.categorie).where(Escalade.projet_id == projet)
+        )
+        assert set(categories) == {"BUDGET"}

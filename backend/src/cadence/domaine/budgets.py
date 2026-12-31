@@ -251,13 +251,17 @@ def verifier_acces_saisi(acces: Acces, maintenant: datetime) -> None:
 
 
 def acces_du_modele(
-    modele: str | None, acces: Iterable[Acces], type_acces: TypeAcces | None = None
+    modele: str | None,
+    acces: Iterable[Acces],
+    type_acces: TypeAcces | None = None,
+    fournisseur: str = "",
 ) -> Acces | None:
     """Accès consommé par les passes d'un modèle, ou `None` s'il n'est rattaché à aucun.
 
     Avec `type_acces`, seul un accès de ce type convient : c'est le cas dès que le modèle
     est servi par un adaptateur connu (clé d'API pour le moteur neutre, abonnement pour une
     CLI officielle) ; le couple (modèle, type) désigne un accès unique (`verifier_plafonds`).
+    Avec `fournisseur`, l'accès d'un autre fournisseur ne convient pas, même s'il déclare ce nom.
     """
     if modele is None:
         return None
@@ -265,7 +269,9 @@ def acces_du_modele(
         (
             a
             for a in acces
-            if modele in a.modeles and (type_acces is None or a.type_acces is type_acces)
+            if modele in a.modeles
+            and (type_acces is None or a.type_acces is type_acces)
+            and (not fournisseur or a.fournisseur in ("", fournisseur))
         ),
         None,
     )
