@@ -472,6 +472,11 @@ async def test_passes_simultanees_sur_une_cle_limitee_en_euros(monde: Monde) -> 
     partie = await activites.ouvrir_cle_passe(troisieme)
     assert partie is not None and partie.budget_eur == budgets[0]
     assert await _attentes_affichees(monde) == {}
+    # Une passe déjà partie ne s'annonce plus en attente, même par une tentative en retard.
+    async with monde.fabrique() as bd:
+        acces = await bd.get_one(Acces, premier)
+    await activites._dire_l_attente(acces, demandes[1], "en retard")
+    assert await _attentes_affichees(monde) == {}
     # Limite vraiment consommée : la suivante est refusée, relancer n'y changerait rien.
     await monde.depenser(premier, montant_eur=D(7))
     derniere = _demande(
@@ -611,7 +616,10 @@ async def test_deux_projets_sans_plafond_de_passe_avancent_tour_a_tour(
         liberer.set()
         bilans = [await asyncio.wait_for(s.result(), 90) for s in suivis]
     assert [b.etats for b in bilans] == [{"01": Etat.FUSIONNEE}] * 2
-    types = [e.type for p in monde.projets for _, e in await evenements(monde.fabrique, p)]
+    # La vérification finale, hors session, peut encore attendre son tour à cet instant.
+    types = [
+        e.type for p in monde.projets for numero, e in await evenements(monde.fabrique, p) if numero
+    ]
     assert types.count("passe.en_attente") == types.count("passe.attente_finie") >= 1
     for p in monde.projets:
         assert await _bilan(monde, p) == (["TERMINEE", "TERMINEE"], 0)

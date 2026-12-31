@@ -86,6 +86,11 @@ class ClePasseRefusee(ApplicationError):
         super().__init__(message, type="ClePasseRefusee", non_retryable=True)
 
 
+async def _verrouiller(bd: AsyncSession, acces: Acces) -> None:
+    """Une passe à la fois juge et réserve la marge d'une clé."""
+    await bd.execute(select(CleAcces.id).where(CleAcces.id == acces.cle_id).with_for_update())
+
+
 def _id_attente(demande: DemandeClePasse) -> uuid.UUID:
     """Le même à chaque relance : l'attente ne s'écrit qu'une fois au journal."""
     return uuid.uuid5(demande.evenement_id, EVENEMENT_ATTENTE)
@@ -173,9 +178,7 @@ class ActivitesPasserelle:
             # passe à la fois.
             try:
                 async with self.fabrique() as verrou, verrou.begin():
-                    await verrou.execute(
-                        select(CleAcces.id).where(CleAcces.id == acces.cle_id).with_for_update()
-                    )
+                    await _verrouiller(verrou, acces)
                     partage = await self._part_disponible(verrou, acces, demande)
                     return await self._ouvrir(
                         acces, demande, _le_moindre(demande.budget_eur, partage), libre, grille
@@ -186,8 +189,14 @@ class ActivitesPasserelle:
         return await self._ouvrir(acces, demande, demande.budget_eur, libre, grille)
 
     async def _dire_l_attente(self, acces: Acces, demande: DemandeClePasse, raison: str) -> None:
-        """Une seule fois par passe, quel que soit le nombre de relances : l'écran le montre."""
+        """Une seule fois par passe, quel que soit le nombre de relances : l'écran le montre.
+
+        Sous le même verrou que l'ouverture : une tentative abandonnée par Temporal, qui finirait
+        après celle qui a ouvert la clé, n'annonce pas une attente déjà terminée."""
         async with self.fabrique() as bd, bd.begin():
+            await _verrouiller(bd, acces)
+            if await bd.scalar(select(Evenement.id).where(Evenement.id == demande.evenement_id)):
+                return
             await self._journaliser(
                 bd,
                 EcritureEvenement(
