@@ -110,8 +110,8 @@ class MesureIncomplete(ApplicationError):
         super().__init__(message, type="MesureIncomplete")
 
 
-def _le_moindre(*montants: Decimal | None) -> Decimal | None:
-    return min((m for m in montants if m is not None), default=None)
+def _le_moindre(plafond: Decimal | None, marge: Decimal) -> Decimal:
+    return marge if plafond is None else min(plafond, marge)
 
 
 class ActivitesPasserelle:
@@ -180,9 +180,12 @@ class ActivitesPasserelle:
                 async with self.fabrique() as verrou, verrou.begin():
                     await _verrouiller(verrou, acces)
                     partage = await self._part_disponible(verrou, acces, demande)
-                    return await self._ouvrir(
-                        acces, demande, _le_moindre(demande.budget_eur, partage), libre, grille
+                    budget = (
+                        demande.budget_eur
+                        if partage is None
+                        else _le_moindre(demande.budget_eur, partage)
                     )
+                    return await self._ouvrir(acces, demande, budget, libre, grille)
             except MargeReservee as attente:
                 await self._dire_l_attente(acces, demande, attente.message)
                 raise
@@ -274,14 +277,16 @@ class ActivitesPasserelle:
         marge = min(marges)
         if marge <= 0:
             raise ClePasseRefusee(f"la limite de la clé « {acces.nom} » est atteinte")
-        if marge <= reserve:
+        libre = marge - reserve
+        # Une part rognée par les autres couperait la passe en plein travail : elle attend.
+        if libre <= 0 or libre < _le_moindre(demande.budget_eur, marge):
             raise MargeReservee(
-                f"D'autres passes ont réservé ce qui reste de la limite de la clé « {acces.nom} ». "
-                "Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, "
-                "réglez un plafond par passe.",
+                f"D'autres passes ont réservé la limite de la clé « {acces.nom} » : il n'en reste "
+                "pas assez. Celle-ci partira seule dès que l'une d'elles sera finie. "
+                "Pour les mener ensemble, réglez un plafond par passe.",
                 self.relance_marge,
             )
-        return marge - reserve
+        return libre
 
     async def _ouvrir(
         self,

@@ -1724,7 +1724,7 @@ function jeuModeles(): JeuDeDonnees {
         ? {
             ...p,
             attente:
-              "D'autres passes ont réservé ce qui reste de la limite de la clé « mistral ». Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, réglez un plafond par passe.",
+              "D'autres passes ont réservé la limite de la clé « mistral » : il n'en reste pas assez. Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, réglez un plafond par passe.",
           }
         : p,
     ),

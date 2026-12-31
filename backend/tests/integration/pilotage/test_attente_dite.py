@@ -7,6 +7,7 @@ l'action possible ; le porteur est prévenu une seule fois quand l'attente dure.
 import asyncio
 from datetime import datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,10 +32,15 @@ from integration.pilotage.test_limite_depuis_escalade import (
     relevement,
 )
 
+PARIS = ZoneInfo("Europe/Paris")
 Fabrique = async_sessionmaker[AsyncSession]
 
 
 async def test_recette_en_attente_d_un_acces(env: WorkflowEnvironment, fabrique: Fabrique) -> None:
+    # L'essai avance de 5 heures une limite mensuelle : il commence après une fin de mois proche.
+    depart = await env.get_current_time()
+    if (depart + timedelta(hours=6)).astimezone(PARIS).month != depart.astimezone(PARIS).month:
+        await env.sleep(timedelta(hours=6))
     projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
     await regler_budget(fabrique, projet_id, organisation, acces=LES_DEUX_ACCES)
     await consommer(env, fabrique, projet_id, claude_abonnement="26.04", mistral_vibe="33518765")

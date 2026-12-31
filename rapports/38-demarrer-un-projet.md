@@ -80,6 +80,12 @@ Reprise du 2026-12-31, après la recette n° 1 (`REFUSÉE`, commit `d7eb81c`).
 | Mineur | Une clé ou un jeton coupé par un espace ou un retour à la ligne est refusé, avec un message clair. Les blancs autour sont retirés. | `test_jeton_coupe_en_deux_refuse` |
 | Mineur | Formulaire d'abonnement : aucun outil choisi d'office ; les modèles connus de l'éditeur se cochent. La saisie libre ne reste que si le catalogue n'en connaît aucun. | `reglages.test.tsx`, `demarrer-projet.spec.ts` |
 
+Trouvé par la CI pendant cette correction, et corrigé :
+
+- Deux passes lancées au même instant pouvaient se partager la marge très inégalement (4,90 € et 0,10 €) : la seconde aurait été coupée en plein travail. Une passe attend maintenant dès que les réservations rognent la part demandée.
+- Une tentative en retard pouvait annoncer une attente déjà finie.
+- `test_recette_en_attente_d_un_acces` avance l'horloge de cinq heures sur une limite mensuelle : il échouait aussi sur `main` le dernier soir du mois. Il commence maintenant après la fin de mois ; ses vérifications n'ont pas changé.
+
 À savoir :
 
 - Sans plafond par passe, les passes d'une clé partagée et limitée en euros avancent **une à la fois**. Pour les mener ensemble, régler un plafond par passe. Le message de l'écran le dit.

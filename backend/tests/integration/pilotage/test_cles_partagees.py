@@ -61,6 +61,7 @@ from cadence.pilotage.activites_passerelle import (
 from cadence.pilotage.jetons import JetonsDuCoffre
 from cadence.pilotage.regles import id_passe, id_session
 from cadence.pilotage.types import (
+    ClePasse,
     DemandeClePasse,
     DemandeVersionMain,
     EntreeEssaiAcces,
@@ -448,34 +449,42 @@ async def test_passes_simultanees_sur_une_cle_limitee_en_euros(monde: Monde) -> 
     passerelle = FaussePasserelle(GRILLE)
     activites = ActivitesPasserelle(monde.fabrique, GRILLE, passerelle, SEL_ESSAI)
     demandes = [_demande(monde, p, await monde.passe(p, "du-fichier"), "5") for p in monde.projets]
-    ouvertes = await asyncio.gather(*(activites.ouvrir_cle_passe(d) for d in demandes))
-    budgets = [c.budget_eur for c in ouvertes if c is not None]
-    assert sorted(b for b in budgets if b is not None) == [D(2), D(5)]
-    # Tout est réservé : la suivante attend, avec la raison, écrite une seule fois.
-    troisieme = _demande(
-        monde, monde.projets[1], await monde.passe(monde.projets[1], "du-fichier"), "5"
+    issues = await asyncio.gather(
+        *(activites.ouvrir_cle_passe(d) for d in demandes), return_exceptions=True
     )
+    [rang] = [i for i, c in enumerate(issues) if isinstance(c, ClePasse)]
+    ouverte, premiere, troisieme = issues[rang], demandes[rang], demandes[1 - rang]
+    assert isinstance(ouverte, ClePasse) and ouverte.budget_eur == D(5)
+    # Il reste 2 € : pas de part rognée, la suivante attend, avec la raison écrite une seule fois.
     for _ in range(3):
         with pytest.raises(MargeReservee, match="partira seule") as attente:
             await activites.ouvrir_cle_passe(troisieme)
         assert not attente.value.non_retryable
     assert await _attentes_affichees(monde) == {
-        troisieme.passe_id: "D'autres passes ont réservé ce qui reste de la limite de la clé "
-        "« commune-2 ». Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener "
-        "ensemble, réglez un plafond par passe."
+        troisieme.passe_id: "D'autres passes ont réservé la limite de la clé "
+        f"« {'commune-2' if rang == 0 else 'commune'} » : il n'en reste pas assez. Celle-ci "
+        "partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, réglez un "
+        "plafond par passe."
     }
     # Une activité rejouée retrouve la même part.
-    rejouee = await activites.ouvrir_cle_passe(demandes[1])
-    assert rejouee is not None and rejouee.budget_eur == budgets[1]
+    rejouee = await activites.ouvrir_cle_passe(premiere)
+    assert rejouee is not None and rejouee.budget_eur == D(5)
+    # Un plafond qui tient dans le reste : les deux avancent ensemble.
+    petite = _demande(
+        monde, monde.projets[0], await monde.passe(monde.projets[0], "du-fichier"), "2"
+    )
+    ensemble = await activites.ouvrir_cle_passe(petite)
+    assert ensemble is not None and ensemble.budget_eur == D(2)
+    await _finir(monde, petite.passe_id)
     # Une passe finit sans rien dépenser : sa part revient à celle qui attend.
-    await _finir(monde, demandes[0].passe_id)
+    await _finir(monde, premiere.passe_id)
     partie = await activites.ouvrir_cle_passe(troisieme)
-    assert partie is not None and partie.budget_eur == budgets[0]
+    assert partie is not None and partie.budget_eur == D(5)
     assert await _attentes_affichees(monde) == {}
     # Une passe déjà partie ne s'annonce plus en attente, même par une tentative en retard.
     async with monde.fabrique() as bd:
         acces = await bd.get_one(Acces, premier)
-    await activites._dire_l_attente(acces, demandes[1], "en retard")
+    await activites._dire_l_attente(acces, troisieme, "en retard")
     assert await _attentes_affichees(monde) == {}
     # Limite vraiment consommée : la suivante est refusée, relancer n'y changerait rien.
     await monde.depenser(premier, montant_eur=D(7))
