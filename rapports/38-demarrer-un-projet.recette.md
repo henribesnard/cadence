@@ -196,11 +196,11 @@ D1, D2, D3 et les deux points mineurs de la recette n° 1 sont corrigés. Il res
 
 | # | Vérification | Bloquant | Résultat | Commentaire |
 | --- | --- | --- | --- | --- |
-| 1 | Réutiliser une clé puis un abonnement | oui | ✅ | refait au navigateur sur l'API réelle pour l'abonnement : projet créé, jeton saisi, projet archivé, projet neuf qui reprend l'accès d'une case cochée, sans rien ressaisir ; un modèle récent inconnu est accepté, un modèle d'un autre éditeur refusé. Pour la clé d'API : tests fournis rejoués, recette n° 1 |
+| 1 | Réutiliser une clé puis un abonnement | oui | ✅ | refait au navigateur sur l'API réelle pour l'abonnement : projet créé, jeton saisi, projet archivé, projet neuf qui reprend l'accès d'une case cochée, sans rien ressaisir ; un nom de modèle récent, inconnu du catalogue, est accepté. Pour la clé d'API : tests fournis rejoués, recette n° 1 |
 | 2 | Remplacer, révoquer, retirer ; projet clos | oui | ✅ | reprise depuis un projet archivé refaite ; le reste : tests rejoués, recette n° 1 |
 | 3 | Deux projets ensemble | oui | ✅ | D2 corrigé, réserve R1 |
 | 4 | Cloisonnement | oui | ✅ | tests rejoués, recette n° 1 |
-| 5 | Aucune fuite de clé | oui | ✅ | D1 corrigé ; jeton saisi absent des réponses de l'API et de la page |
+| 5 | Aucune fuite de clé | oui | ✅ | jeton saisi absent des réponses de l'API et de la page |
 | 6 | Registres de paquets | oui | ✅ | non touché par la correction |
 | 7 | Spécification depuis `main` | oui | ✅ | non touché par la correction |
 | 8 | Migration et retour | oui | ✅ | refaite |
