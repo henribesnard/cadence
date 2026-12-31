@@ -107,7 +107,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #56 |
 | 36 | [Préparer l'installation sur serveur et la migration du poste](sessions/36-preparation-deploiement.md) | 25, 26, 35, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #57 |
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
-| 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
@@ -678,3 +678,9 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-30 20:14 (UTC) → 2026-12-31 | Développement | Claude Code / HÔTE | `28571e8` / #58 | terminée, deux points ouverts | Cadence en service sur le serveur : projets repris à l'identique, sauvegarde hors du serveur et restauration essayées, alertes reçues, redémarrage sans intervention, poste neutralisé. Procédure corrigée (application OAuth de connexion). Restent la reprise d'une passe interrompue et les mesures (à partir du 2027-01-07) : la recette attend le premier vrai projet. | [rapport](https://github.com/henribesnard/cadence/blob/session/27-deploiement/rapports/27-deploiement.md) |
+
+### S-38 — Démarrer un projet sans tout ressaisir
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-31 14:34 (UTC) | Développement | Claude Code / CLOUD | | en cours | | |
