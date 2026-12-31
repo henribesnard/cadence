@@ -20,11 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.assistant.reponses import FUSEAU
 from cadence.api.contexte import Contexte
 from cadence.api.limites import limites_du_projet
-from cadence.api.modeles import equivalences_de
 from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import ChoixAssistant, TexteLibre
 from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.evaluation import evaluation_du_json
+from cadence.catalogue.listes import equivalences_de
 from cadence.domaine.assistant import jour_fr, quantite_fr
 from cadence.domaine.budgets import (
     EUR,

@@ -5,6 +5,7 @@ différente du développement, aucun candidat ; un modèle jamais évalué n'obt
 sessions de complexité 1.
 """
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -393,6 +394,43 @@ def test_un_seul_modele_disponible_pour_la_recette_escalade() -> None:
     texte = texte_aucun_candidat(resultat, "07")
     assert texte.categorie is CategorieEscalade.TECHNIQUE
     assert any("Ajouter une clé" in o for o in texte.options)
+
+
+def test_la_recette_ecarte_le_meme_modele_sous_un_autre_nom() -> None:
+    """L6-1 : « moyen » et « fort » désignent le même modèle réel ; « autre » reste permis."""
+    memes = (
+        modele("moyen", autres_noms=frozenset({"fort", "moyen-latest"})),
+        modele("fort", autres_noms=frozenset({"moyen", "moyen-latest"})),
+    )
+    choix = choisir(recette("moyen"), (*memes, CATALOGUE[2]))
+    assert isinstance(choix, Choix) and choix.retenu.modele == "autre"
+    detail = next(e.detail for e in choix.ecartes if e.modele == "fort")
+    assert ecart(choix, "fort") is MotifEcart.A_DEVELOPPE
+    assert detail == "même modèle que « moyen », qui a développé ou corrigé la session (RG-02)"
+
+    seuls = choisir(recette("moyen"), memes)
+    assert isinstance(seuls, AucunCandidat) and "RG-02" in seuls.raison
+    # Le nom qui a développé n'est plus au catalogue : son modèle reste reconnu.
+    assert isinstance(choisir(recette("moyen-latest"), memes), AucunCandidat)
+
+
+def test_autre_nom_impose_ne_vaut_pas_pour_la_recette() -> None:
+    catalogue = (
+        modele("moyen"),
+        modele("fort", autres_noms=frozenset({"moyen"})),
+        CATALOGUE[2],
+    )
+    demande = replace(recette("moyen"), impose="fort")
+    choix = choisir(demande, catalogue)
+    assert isinstance(choix, Choix) and choix.retenu.modele == "autre"
+
+
+def test_nom_passe_a_une_autre_version_depuis_le_developpement() -> None:
+    """« moyen » désignait « fort » au développement ; il ne le déclare plus aujourd'hui."""
+    demande = replace(recette("moyen"), memes_modeles=frozenset({"fort"}))
+    choix = choisir(demande)
+    assert isinstance(choix, Choix) and choix.retenu.modele == "autre"
+    assert ecart(choix, "fort") is MotifEcart.A_DEVELOPPE
 
 
 # --- Aucun candidat, planification, déterminisme --------------------------------------

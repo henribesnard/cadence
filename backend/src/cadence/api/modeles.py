@@ -84,19 +84,6 @@ async def agents_de(
     return {a.modele: a for a in lignes}
 
 
-async def equivalences_de(
-    bd: AsyncSession, organisation_id: uuid.UUID
-) -> dict[tuple[str, str], Equivalences]:
-    """Noms déclarés équivalents, par fournisseur et type d'accès : jamais de l'un à l'autre."""
-    listes = await bd.scalars(
-        select(ListeModeles).where(ListeModeles.organisation_id == organisation_id)
-    )
-    return {
-        (li.fournisseur, li.type_acces): Equivalences.de_l_etat(etat_du_json(li.modeles))
-        for li in listes
-    }
-
-
 async def session_imposant(
     bd: AsyncSession, organisation_id: uuid.UUID, agents: Collection[uuid.UUID]
 ) -> int | None:

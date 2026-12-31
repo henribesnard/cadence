@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from cadence.catalogue.equivalences import Equivalences, nom_principal
+from cadence.catalogue.equivalences import Equivalences, nom_principal, noms_du_modele
 from cadence.catalogue.sources import ModeleDecouvert
 from cadence.catalogue.veille import ModeleSuivi
 
@@ -63,3 +63,13 @@ def test_nom_principal() -> None:
     assert nom_principal({"m-latest", "m-5-0", "m-5"}) == "m-5"
     assert nom_principal({"m-5", "m-5-0"}, servis={"m-5-0"}) == "m-5-0"
     assert nom_principal({"m-latest"}) == "m-latest"
+
+
+def test_noms_reunis_entre_abonnement_et_cle_d_un_fournisseur() -> None:
+    """RG-02 (L6-1) : le même travailleur, que l'on passe par l'abonnement ou par la clé."""
+    abonnement = Equivalences.des_noms([("m-5", "court")])
+    cle = Equivalences.des_noms([("m-5-20260101", "m-5"), ("m-4",)])
+    assert noms_du_modele("court", [abonnement, cle]) == {"court", "m-5", "m-5-20260101"}
+    assert noms_du_modele("m-5-20260101", [abonnement, cle]) == {"court", "m-5", "m-5-20260101"}
+    assert noms_du_modele("m-4", [abonnement, cle]) == {"m-4"}
+    assert noms_du_modele("jamais-vu", []) == {"jamais-vu"}

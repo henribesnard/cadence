@@ -25,7 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
+from cadence.catalogue.equivalences import noms_du_modele
 from cadence.catalogue.evaluation import evaluation_du_json
+from cadence.catalogue.listes import equivalences_de
 from cadence.catalogue.niveaux import actualiser_niveaux
 from cadence.domaine.budgets import Acces as AccesBudget
 from cadence.domaine.budgets import (
@@ -173,6 +175,7 @@ def resultat(
         ecartes=ecartes,
         en_attente_budget=attente is not None,
         attente=attente,
+        autres_noms=tuple(sorted(choix.retenu.autres_noms)),
     )
 
 
@@ -267,11 +270,16 @@ class ActivitesSelection:
             )
             grille = await grille_de(bd, org, self.grille) if self.passerelle else None
             attendus = await self._en_attente_de_la_passerelle(bd, demande, servis)
+            listes = await equivalences_de(bd, org)
             catalogue = tuple(
                 replace(
                     entree_catalogue(a, grille),
                     hors_passerelle=a.type_acces == "cle_api" and a.modele in attendus,
                     a_l_essai=a_l_essai(a),
+                    autres_noms=noms_du_modele(
+                        a.modele, (li for (f, _), li in listes.items() if f == a.fournisseur)
+                    )
+                    - {a.modele},
                     apres_accord_projet=(
                         a_l_essai(a)
                         and a.ajoute_le is not None
@@ -335,6 +343,7 @@ class ActivitesSelection:
             echecs_consecutifs=contexte_session.echecs_consecutifs,
             impose=impose,
             developpeurs=frozenset(contexte_session.developpeurs),
+            memes_modeles=frozenset(contexte_session.memes_modeles),
             precedent=contexte_session.precedent,
             changer=contexte_session.changer,
             niveau_inferieur_accepte=contexte_session.niveau_inferieur_accepte,

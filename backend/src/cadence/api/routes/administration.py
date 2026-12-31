@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.depenses import ActiviteAgent, activite_par_agent, depense_lue
-from cadence.api.modeles import agents_de, equivalences_de, session_imposant
+from cadence.api.modeles import agents_de, session_imposant
 from cadence.api.schemas import (
     AgentLu,
     AgentModification,
@@ -20,6 +20,7 @@ from cadence.api.schemas import (
 )
 from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.evaluation import evaluation_du_json
+from cadence.catalogue.listes import equivalences_de
 from cadence.catalogue.usages import usages, utilisateurs
 from cadence.catalogue.veille import etat_du_json, trouver
 from cadence.domaine.selection import Role

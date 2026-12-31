@@ -145,6 +145,8 @@ class ContexteChoix:
 
     developpeurs: tuple[str, ...] = ()
     """Modèles qui ont développé ou corrigé la session, triés (RG-02)."""
+    memes_modeles: tuple[str, ...] = ()
+    """Autres noms de ces mêmes modèles, relevés à leur choix (ADR 0031)."""
     precedent: str | None = None
     changer: bool = False
     """RG-06 : deux échecs techniques consécutifs, changer de modèle."""
@@ -565,6 +567,7 @@ class EtatSession:
     pr_numero: int | None = None
     sha_verifie: str | None = None
     agents_ayant_touche: tuple[str, ...] = ()
+    memes_modeles: tuple[str, ...] = ()
     agent_precedent: str | None = None
     historique: tuple[TransitionAppliquee, ...] = ()
     decisions: tuple[DecisionConsignee, ...] = ()
@@ -1511,6 +1514,8 @@ class ChoixModele:
     remedes: tuple[str, ...] = ()
     """Sans candidat hors session : options à ajouter à la question (session 32 ; absentes des
     historiques d'avant, qui gardent donc leur question)."""
+    autres_noms: tuple[str, ...] = ()
+    """Autres noms déclarés du modèle retenu (absents des historiques d'avant)."""
 
     def journal(self) -> dict[str, Any]:
         return {

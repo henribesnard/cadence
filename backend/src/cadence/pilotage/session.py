@@ -196,6 +196,7 @@ class _PasseLancee:
     passe_id: Any
     handle: Any
     essais_exiges: bool = False
+    autres_noms: tuple[str, ...] = ()
 
 
 @workflow.defn(name="SessionWorkflow")
@@ -217,6 +218,8 @@ class SessionWorkflow(Detachable, Parent):
         self._sha_fusion: str | None = None
         self._historique: list[TransitionAppliquee] = []
         self._agents_ayant_touche: set[str] = set()
+        self._memes_modeles: set[str] = set()
+        """Autres noms des modèles qui ont touché à la session (RG-02)."""
         self._nb_passes = 0
         self._passe: _PasseLancee | None = None
         self._derniere_issue: IssuePasse | None = None
@@ -289,6 +292,7 @@ class SessionWorkflow(Detachable, Parent):
         self._pr_numero = etat.pr_numero
         self._sha_verifie = etat.sha_verifie
         self._agents_ayant_touche = set(etat.agents_ayant_touche)
+        self._memes_modeles = set(etat.memes_modeles)
         self._passe_precedente_agent = etat.agent_precedent
         self._historique = list(etat.historique)
         self._decisions = list(etat.decisions)
@@ -332,6 +336,7 @@ class SessionWorkflow(Detachable, Parent):
             pr_numero=self._pr_numero,
             sha_verifie=self._sha_verifie,
             agents_ayant_touche=tuple(sorted(self._agents_ayant_touche)),
+            memes_modeles=tuple(sorted(self._memes_modeles)),
             agent_precedent=self._passe_precedente_agent,
             # Une attente de fusion répète la même transition à chaque relecture : une seule suffit.
             historique=tuple(
@@ -499,6 +504,7 @@ class SessionWorkflow(Detachable, Parent):
         echecs = self._session.echecs_consecutifs
         return ContexteChoix(
             developpeurs=tuple(sorted(self._agents_ayant_touche)),
+            memes_modeles=tuple(sorted(self._memes_modeles)),
             precedent=self._passe_precedente_agent,
             changer=echecs >= ECHECS_TECHNIQUES_AVANT_CHANGEMENT_AGENT,
             echecs_consecutifs=echecs,
@@ -879,6 +885,7 @@ class SessionWorkflow(Detachable, Parent):
         )
         if type_passe is not TypePasse.RECETTE:
             self._agents_ayant_touche.add(agent)
+            self._memes_modeles.update(choix.autres_noms)
         if self._commit_depart is None:
             self._commit_depart = await self._activite(
                 "preparer_branche", RefBranche(self._entree.depot, self._branche), result_type=str
@@ -928,7 +935,15 @@ class SessionWorkflow(Detachable, Parent):
             # close, clé révoquée). Réserve R1 de la recette S-19.
             parent_close_policy=ParentClosePolicy.REQUEST_CANCEL,
         )
-        passe = _PasseLancee(self._nb_passes, type_passe, agent, passe_id, handle, essais_exiges)
+        passe = _PasseLancee(
+            self._nb_passes,
+            type_passe,
+            agent,
+            passe_id,
+            handle,
+            essais_exiges,
+            choix.autres_noms,
+        )
         self._passe = passe
         self._passe_precedente_agent = agent
         self._taches.append(asyncio.create_task(self._attendre(passe)))
@@ -970,7 +985,7 @@ class SessionWorkflow(Detachable, Parent):
             self._entree.numero,
             passe.type_passe,
             passe.agent,
-            self._agents_ayant_touche,
+            self._agents_ayant_touche | self._memes_modeles,
         )
         evenement = evenement_de_fin(*fin, essais_exiges=passe.essais_exiges)
         ancien = evenement_de_fin(*fin, recette_verifiee=False, essais_exiges=passe.essais_exiges)
@@ -995,6 +1010,7 @@ class SessionWorkflow(Detachable, Parent):
         ):
             # La recette a touché au code (RG-03) : son agent ne peut plus recetter (RG-02).
             self._agents_ayant_touche.add(passe.agent)
+            self._memes_modeles.update(passe.autres_noms)
         self._file.append(
             _Arrivee(
                 evenement,

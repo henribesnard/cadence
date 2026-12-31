@@ -57,7 +57,7 @@ from cadence.domaine.budgets import (
 from cadence.domaine.escalades import EtatEscalade
 from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.domaine.planification import OPTIONS_SANS_ACCES
-from cadence.domaine.selection import MotifEcart
+from cadence.domaine.selection import MEME_MODELE, MotifEcart
 from cadence.notifications.masquage import masquer
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Escalade, Evenement, Passe, Projet, Session
@@ -242,9 +242,12 @@ def _autres_ecarts(choix: ChoixModele) -> str:
 
     phrases = []
     if developpeurs := noms(MotifEcart.A_DEVELOPPE):
+        accord = "ont" if "," in developpeurs else "a"
+        meme = any(e.detail.startswith(MEME_MODELE) for e in choix.ecartes)
+        suite = ", sous ce nom ou un autre nom du même modèle" if meme else ""
         phrases.append(
-            f"Un modèle ne peut pas vérifier son propre travail : {developpeurs} a développé "
-            "cette session."
+            f"Un modèle ne peut pas vérifier son propre travail : {developpeurs} {accord} "
+            f"développé cette session{suite}."
         )
     if exclus := noms(MotifEcart.EXCLU):
         phrases.append(f"Exclu par vous dans Réglages : {exclus}.")
