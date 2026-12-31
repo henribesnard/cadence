@@ -5,7 +5,7 @@
 | Session | `sessions/27-deploiement.md` |
 | Type | Développement |
 | Date | 2026-12-30 et 2026-12-31 |
-| Agent | Claude Code (Claude Opus 5.6) |
+| Agent | Claude Code / HÔTE ; publication et correction finale : Claude Code / CLOUD (pilotage) |
 | Environnement | `HÔTE`, sans `sudo` ni écriture sur GitHub |
 | Secrets utilisés | aucun lu par l'agent ; tous saisis par le porteur |
 | Branche | `session/27-deploiement` |
@@ -26,7 +26,7 @@ Cadence est en service sur le serveur, en HTTPS, avec les projets du poste. Part
 - Sauvegardes chiffrées vers un stockage compatible S3, clé confirmée hors du serveur, restauration essayée.
 - Courriels et alertes réglés, reçus.
 - Vibe exclu des modèles pour tous les projets (H04 non levé).
-- Aucun code ni document modifié : cette PR ne contient que ce rapport.
+- Correction ajoutée à la publication, par le pilotage : `docs/EXPLOITATION.md` et deux messages de `cadence` désignaient l'App « Orchestrateur » pour l'adresse de retour de la connexion, au lieu de l'application OAuth. Rien d'autre n'est modifié.
 
 ## Vérifications sur place
 
@@ -74,8 +74,9 @@ Cadence est en service sur le serveur, en HTTPS, avec les projets du poste. Part
 ## Problèmes rencontrés
 
 - **Chrome affiche « Site dangereux »** sur l'adresse de Cadence, pas dans Edge. Le porteur pense à une fausse alerte et l'a signalée à Google. Cause `non vérifié`, à suivre.
-- **« Vérifier de nouveau » (Protection de main) cliqué par erreur** avant l'activation, sur le projet jamais planifié. La demande part à l'activation ; elle ne lance aucun agent, mais peut ajouter les règles de protection au dépôt. Résultat non relevé.
+- **« Vérifier de nouveau » (Protection de main) cliqué par erreur** avant l'activation, sur le projet jamais planifié. La demande part à l'activation ; elle ne lance aucun agent, mais peut ajouter les règles de protection au dépôt. Relevé ensuite par le porteur : GitHub a refusé, le dépôt n'est pas dans l'installation de l'App. Rien n'a été ajouté.
 - **Réglages de courriel absents après un transfert** : ceux du poste (Mailpit) sont écartés, et les lignes vides à remplir ne sont posées que sur une installation neuve. Le porteur les a ajoutées à la main.
+- **Connexion GitHub refusée au premier essai** (« redirect_uri is not associated ») : la procédure désignait la mauvaise application. Corrigé dans cette PR.
 - Confirmation de la clé des sauvegardes : premier essai refusé sur une réponse vide, second réussi.
 
 ## Suites proposées
