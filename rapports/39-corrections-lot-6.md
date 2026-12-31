@@ -1,0 +1,98 @@
+# Rapport de fin de session — [S-39] Corrections en attente (lot 6)
+
+| Champ | Valeur |
+| --- | --- |
+| Session | `sessions/39-corrections-lot-6.md` |
+| Type | Développement |
+| Date | 2026-12-31 |
+| Agent | Claude Code |
+| Environnement | `CLOUD`, Docker démarré dans la session |
+| Secrets utilisés | aucun |
+| Branche | `session/39-corrections-lot-6` |
+| Commit de départ | `742a778` |
+| Dernier commit | dernier commit de la PR |
+| PR | #59 |
+| Durée approximative | 1 h |
+
+## État à la fin de la session
+
+Terminé et prêt pour la recette : douze points corrigés ou sans objet, un justifié (L6-10). Aucune migration, aucune variable nouvelle.
+
+## Ce qui a été fait
+
+| Point | Avant | Maintenant |
+| --- | --- | --- |
+| L6-1 | Deux noms du même modèle pouvaient développer puis recetter la même session | Cadence écarte tout nom que le fournisseur déclare équivalent, abonnement et clé réunis. Le contrôle a lieu au choix du modèle : rien à ressaisir. Un alias déplacé pendant le travail ne rouvre pas la porte |
+| L6-2 | Moteur neutre sans `uv` ni Node.js, Vibe sans Node.js | `uv` 0.13.13, Node.js 24.23.0 et npm dans les trois images, repris des images déjà épinglées |
+| L6-3 | Passerelle arrêtée, l'assistant nommait encore un modèle | « La passerelle des clés d'API ne répond pas : aucun modèle ne peut répondre pour l'instant » |
+| L6-4 | « En service » et « Clé manquante » ensemble | Pour un abonnement jamais testé mais qui a servi, le seul état « En service » |
+| L6-5 | `mistral-5-0-nano` ici, `mistral-5-nano` ailleurs | Le nom principal partout, même si l'autre nom a un prix plus bas |
+| L6-6 | Répétitions, « Enregistrée », avertissement loin de ses lignes, liste au bord de l'écran | Modèle et accès nommés une fois ; « Jeton enregistré, non testé » ; avertissement sous les deux lignes comparées ; liste à la largeur de son champ |
+| L6-7 | Lignes de courriel absentes après un transfert | Posées vides avec leur explication, à l'importation et à chaque mise à jour, une seule fois, sans toucher à une valeur |
+| L6-8 | Réponse vide : échec | Question reposée ; commandes pour macOS, Linux, WSL et PowerShell affichées avant |
+| L6-9 | SC2337, SC2336, SC2329 | Corrigés à la source. SC2329 venait d'un `exit` final inutile : les commandes qui remplacent le script finissent par `exec` ou `exit` |
+| L6-10 | Mot de passe commun sur le poste | Gardé et justifié (ADR 0032 § 19) |
+| L6-11 | `--port` non nommé ; essai incomplet | Ligne ajoutée ; l'essai suit la connexion jusqu'à l'écran demandé |
+| L6-12 | R1 à R3, V1 à V4 de S-32 | **Aucune ne subsiste.** Détail ci-dessous |
+| L6-13 | Deux cas non décrits | Décrits dans « Migrer le poste » |
+
+### L6-12, réserve par réserve
+
+| Réserve | Corrigée par | Vérifié ici |
+| --- | --- | --- |
+| R1, remède « Ajouter un autre modèle à un accès » | S-32, correction n° 1 | présent dans `domaine/selection.py` |
+| R2, `openrouter/free` proposé | S-32, correction n° 1 | `catalogue/test_veille.py` |
+| R3, textes « La clé » et « Réglages » | S-32, correction n° 1 | relu dans `modeles.tsx` |
+| V1, essai d'un modèle ajouté par la commande | lot 4 | `test_catalogue_construire.py` |
+| V2, « première session validée » | lot 4 | documentation et commande relues |
+| V3, écran lent, passerelle gelée | lot 4 | `passerelle/test_servis.py` |
+| V4, modèle renommé puis retiré annoncé deux fois | lot 4 | `catalogue/test_veille.py` |
+
+## Images
+
+Construites dans le cloud, trois à la fois.
+
+| Image | Avant | Après | Construction |
+| --- | --- | --- | --- |
+| `passe-openhands` | 1,06 Go | 1,32 Go | 1 min 46 s |
+| `passe-vibe` | 1,08 Go | 1,28 Go | 1 min 18 s |
+| `passe-claude-code` | 1,52 Go | inchangée | |
+
+Dans chacune, sous le compte de la passe, système en lecture seule et sans aucun droit : `uv sync` puis `pytest`, `npm install` puis un essai `vitest`, réussis. Avec l'ancienne image du moteur neutre, le même essai échoue (« uv: not found »).
+
+## Critères d'acceptation
+
+| Critère | Atteint | Comment c'est vérifié |
+| --- | --- | --- |
+| Chaque ligne corrigée et prouvée, ou reportée | ✅ | Tableaux ci-dessus |
+| `uv`, `node`, `npm` dans chaque image | ✅ | `test_cli_abonnement.py`, `test_moteur_neutre.py`, et un essai réel en ligne |
+| Deux noms ne développent et ne recettent plus la même session | ✅ | `tests/integration/pilotage/test_selection.py`, dont un projet complet et des accès déjà en base |
+| Mise à jour d'un serveur en service | ✅ en CI | `tests/serveur/test_serveur.py` : réglages d'un ancien transfert, mise à jour pendant une passe, puis retour arrière |
+
+## Écarts par rapport au prompt de session
+
+- L6-10 : justifié plutôt que séparé, comme le tableau le permet.
+- Un essai existant change de sens : passerelle injoignable, il attendait l'assistant disponible ; L6-3 demande l'inverse.
+
+## Non vérifié / hypothèses
+
+- Que les fournisseurs déclarent équivalents les noms constatés chez le porteur. Sinon, ils restent deux modèles, pour la recette aussi. De même pour un modèle servi par son éditeur et par un revendeur.
+- La copie de la clé SSH de Windows vers WSL n'a pas été essayée sous un vrai WSL.
+- La mise à jour part d'un serveur installé avec cette branche, ramené aux réglages d'un ancien transfert, et non de la version exacte du serveur du porteur.
+- `tests/serveur` a tourné en CI, pas dans la session.
+- shellcheck 0.12.0 (paquet `shellcheck-py`) : non confirmé que ce soit la dernière version publiée.
+
+## Problèmes rencontrés
+
+Aucun blocage.
+
+## Prochaine étape
+
+1. **Recette**, par un autre agent, dans une nouvelle session :
+
+   > Récupère la branche de la PR #59 (`git fetch origin && git checkout session/39-corrections-lot-6 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/39-corrections-lot-6.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/39-corrections-lot-6.recette.md`, et fusionne la PR si tu la valides.
+
+2. **Porteur, après la fusion**, sur le serveur : `sudo cadence mettre-a-jour`. Elle reconstruit les images d'agent, donc plus longue que d'habitude ; Cadence travaille pendant ce temps, sauf environ une minute.
+3. **Porteur, pour un projet avec npm** : `sudo cadence regler`, puis ajouter la ligne `CADENCE_PASSES_DOMAINES_PAQUETS=pypi.org,files.pythonhosted.org,registry.npmjs.org`. Sans elle, les agents ont npm mais ne peuvent rien télécharger.
+
+Suites proposées : choisir les sites de paquets par projet, dans l'interface ; faire comparer les modèles et non les noms par RG-06 ; dire « jeton » et non « clé » dans le menu d'un abonnement.
