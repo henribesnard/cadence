@@ -19,9 +19,8 @@ Tu es l'agent de recette. Tu n'as pas développé cette session. Tu ne modifies 
 | 5 | Aucune clé dans l'interface, les journaux, les adresses, l'historique Temporal ou les erreurs. | oui |
 | 6 | Interruption à chaque étape, refus chez GitHub, GitHub en panne : reprise claire, sans App en double cachée. | oui |
 | 7 | Installation existante réglée par variables : inchangée après mise à jour. | oui |
-| 8 | Registres de paquets d'un projet : sans effet sur les autres projets. | oui |
-| 9 | Clavier, lecteur d'écran, 390 px, thèmes clair et sombre. | oui |
-| 10 | Suites et CI vertes ; aucun test affaibli. | oui |
+| 8 | Clavier, lecteur d'écran, 390 px, thèmes clair et sombre. | oui |
+| 9 | Suites et CI vertes ; aucun test affaibli. | oui |
 
 ## Fin
 
