@@ -87,7 +87,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #30 |
 
-## Phase F — Mise en service (sessions 24 à 31)
+## Phase F — Mise en service (sessions 24 à 37)
 
 Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et le premier vrai projet (Ma petite école, depuis sa seule spécification).
 
@@ -106,6 +106,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 34 | [Autres fournisseurs par clé d'API](sessions/34-fournisseurs-cle-api.md) | 17, 21, 22, 32 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #52 |
 | 35 | [Choix des modèles : clair et sans doublon](sessions/35-choix-des-modeles.md) | 32, 33, 34, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #56 |
 | 36 | [Préparer l'installation sur serveur et la migration du poste](sessions/36-preparation-deploiement.md) | 25, 26, 35, lot 5 des corrections | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #57 |
+| 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
