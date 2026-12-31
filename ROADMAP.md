@@ -690,3 +690,4 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-31 14:35 → 15:34 (UTC) | Développement | Claude Code / CLOUD | #59 (9f952a6) | Terminé, CI verte | L6-1 à L6-9, L6-11 et L6-13 corrigés ; L6-10 justifié (ADR 0032) ; L6-12 : aucune réserve ne subsiste. Aucune migration. En plus, `preparer.sh` demande `apparmor` : la CI de `main` était rouge sans lui. Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/39-corrections-lot-6/rapports/39-corrections-lot-6.md) |
+| 1 | 2026-12-31 15:35 (UTC) | Recette n° 1 | Claude Code / CLOUD | #59 (9f952a6) | en cours | | |
