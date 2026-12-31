@@ -222,7 +222,7 @@ relier_caddy() {
 
   essai=$(mktemp "$(dirname "$fichier")/.cadence.XXXXXX")
   sed '/^# >>> cadence /,/^# <<< cadence$/d' "$fichier" >"$essai"
-  if grep -v '^[[:space:]]*#' "$essai" | grep -qwF "$domaine"; then
+  if grep -qwF "$domaine" <<<"$(grep -v '^[[:space:]]*#' "$essai")"; then
     rm -f "$essai"
     echec "$domaine est déjà dans $fichier, hors du bloc de Cadence. Rien n'a changé : le retirer, ou y mettre « reverse_proxy 127.0.0.1:$(port_local) »."
   fi
@@ -323,6 +323,7 @@ preparer_services() {
   regler_installation CADENCE_UID_WORKER "$(stat -c %u "$etat/bac-a-sable")"
   regler_installation CADENCE_GID_PASSES "$gid"
   regler_installation CADENCE_IP_PASSERELLE "$ip_passerelle"
+  module completer "$racine"
   module distribuer "$racine" "$etat" "$gid" "$ip_passerelle" "$(passes_conseillees)"
   # Compose ne voit pas qu'un fichier monté a changé : leur empreinte entre dans la définition.
   regler_installation CADENCE_EMPREINTE "$(cat "$racine"/reglages/* "$racine"/secrets/alertes/* \
@@ -470,7 +471,7 @@ importer() {
   nom=$(basename "$(cd "$source" && pwd)")
   copie=$racine/sauvegardes/$nom
   if [ "$(cd "$source" && pwd -P)" != "$copie" ]; then
-    rm -rf "$copie.partiel" && cp -r "$source" "$copie.partiel"
+    rm -rf "$copie.partiel" && cp -R "$source" "$copie.partiel"
     chown -R root:root "$copie.partiel" && chmod -R go= "$copie.partiel"
     rm -rf "$copie" && mv "$copie.partiel" "$copie"
   fi
@@ -820,8 +821,19 @@ FIN
 confirmer_cle() {
   local fin attendue maison
   sauvegarde_reglee || echec "sauvegarde pas encore réglée : sudo cadence configurer-sauvegarde"
-  read -rp "Lire la copie gardée sur votre poste, ligne CLE= : ses 6 derniers caractères ? " fin || true
   attendue=$(tail -c 6 "$reglages_restic/cle")
+  cat <<'FIN'
+Sur votre poste, dans le dossier de cadence-recuperation.env, une de ces lignes affiche les 6 caractères à taper :
+  macOS, Linux, WSL :     grep '^CLE=' cadence-recuperation.env | tr -d '\r' | tail -c 7
+  Windows (PowerShell) :  (Select-String '^CLE=.*(.{6})$' cadence-recuperation.env).Matches.Groups[1].Value
+FIN
+  # Une réponse vide ou incomplète n'est pas une mauvaise clé : la question est reposée.
+  while true; do
+    read -rp "Les 6 derniers caractères de la ligne CLE= : " fin || echec "pas de réponse. Rien n'a changé. Reprendre : sudo cadence confirmer-cle"
+    fin=${fin//[[:space:]]/}
+    [ "${#fin}" -ne 6 ] || break
+    echo "Il en faut 6, vous en avez tapé ${#fin}. Utiliser la commande ci-dessus, puis réessayer."
+  done
   [ "$fin" = "$attendue" ] || echec "ce n'est pas la fin de la clé. La copier de nouveau : sudo cadence donner-cle"
   touch "$reglages_restic/cle-gardee"
   maison=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
@@ -1169,6 +1181,6 @@ principal() {
   esac
 }
 
-# Lu en entier avant d'être exécuté : une mise à jour remplace ce fichier pendant qu'il tourne.
+# Rien ne doit suivre cet appel : une commande qui change de version remplace ce fichier pendant
+# qu'il tourne, puis finit par `exec` ou `exit`, sans rien en relire.
 principal "$@"
-exit

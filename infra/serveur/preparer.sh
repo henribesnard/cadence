@@ -49,6 +49,7 @@ poser() {
 # --- Contrôles ------------------------------------------------------------------------------------
 
 actif() { systemctl is-active --quiet "$1" 2>/dev/null; }
+ufw_actif() { command -v ufw >/dev/null && [[ $'\n'$(LC_ALL=C ufw status) = *$'\nStatus: active'* ]]; }
 memoire_go() { echo $(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 + 1)); }
 
 # Vierge ou partagé : décidé une fois, avant tout changement, et relu ensuite. Sans cela, une
@@ -62,7 +63,7 @@ constater() {
       docker_present=oui
       traces+=("Docker")
     fi
-    ! command -v ufw >/dev/null || ! LC_ALL=C ufw status | grep -q '^Status: active' || traces+=("ufw")
+    ! ufw_actif || traces+=("ufw")
     [ -z "$(ss -Hltn 'sport = :80 or sport = :443')" ] || traces+=("un serveur web")
     for nom in caddy nginx apache2 postgresql redis-server mysql mariadb; do
       ! actif "$nom" || traces+=("$nom")
@@ -424,7 +425,7 @@ FIN
     systemctl restart "user@$uid.service"
   elif [ "$change" = oui ]; then
     # Des passes tournent peut-être : ne pas les couper pour un réglage.
-    if docker_passes ps --quiet | grep -q .; then
+    if [ -n "$(docker_passes ps --quiet)" ]; then
       reste+=("des passes tournent : relancer ce script quand elles seront finies, pour appliquer leurs réglages")
     else
       systemctl restart "user@$uid.service"
@@ -437,7 +438,7 @@ FIN
       echec "le Docker des passes ne démarre pas. Voir : sudo journalctl _UID=$uid -n 50"
     sleep 1
   done
-  docker_passes info --format '{{.SecurityOptions}}' | grep -q rootless ||
+  [[ $(docker_passes info --format '{{.SecurityOptions}}') = *rootless* ]] ||
     echec "le Docker des passes a des droits qu'il ne devrait pas avoir. Ne pas continuer."
   [ "$(docker_passes info --format '{{.CgroupDriver}}')" = systemd ] ||
     echo "  attention : la mémoire de chaque passe n'est pas limitée sur ce serveur (cgroup v2 absent)."
@@ -529,7 +530,7 @@ FIN
     return 0
   fi
   fait "les passes n'atteignent ni ce serveur ni ses autres applications"
-  if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active'; then
+  if ufw_actif; then
     fait "ufw gardé tel quel pour le reste ; Cadence n'ouvre aucun port"
   else
     reste+=("aucun pare-feu ufw actif sur ce serveur partagé : vérifier ce qui est ouvert avec « sudo ss -tlnp », puis le régler vous-même")

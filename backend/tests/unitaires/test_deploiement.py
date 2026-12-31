@@ -309,6 +309,38 @@ def test_reprendre_garde_le_mot_de_passe_de_postgres_et_les_complements(
     assert apres["CADENCE_COFFRE_CLE"] == poste["CADENCE_COFFRE_CLE"]
 
 
+def test_courriel_a_remplir_apres_un_transfert(poste: dict[str, str], racine: Path) -> None:
+    _importer(poste, racine)
+    contenu = (racine / ".env").read_text(encoding="utf-8")
+    lignes = contenu.splitlines()
+    for nom in deploiement.COURRIEL:
+        assert lignes.count(f"{nom}=") == 1, nom
+        assert lignes[lignes.index(f"{nom}=") - 1].startswith("# "), nom
+
+
+def test_completer_un_serveur_en_service_n_ecrase_rien(racine: Path) -> None:
+    """Serveur transféré avant la correction, à moitié rempli à la main par le porteur."""
+    avant = (
+        "# mes notes\nCADENCE_COFFRE_CLE=secret\nCADENCE_SMTP_HOST=smtp.example.org\n"
+        "#CADENCE_SMTP_PORT=2525\nCADENCE_EMAIL_TO=\nCADENCE_SMTP_PASSWORD='a b=c'"
+    )
+    chemin = racine / ".env"
+    deploiement.ecrire(chemin, avant)
+    assert deploiement.main(["completer", str(racine)]) == 0
+    apres = chemin.read_text(encoding="utf-8")
+    assert apres.startswith(avant + "\n")
+    ajoutees = [x for x in apres[len(avant) :].splitlines() if x and not x.startswith("#")]
+    assert ajoutees == [
+        "CADENCE_SMTP_SECURITY=",
+        "CADENCE_SMTP_USERNAME=",
+        "CADENCE_EMAIL_FROM=",
+    ]
+    assert stat.S_IMODE(chemin.stat().st_mode) == 0o600
+    # Chaque mise à jour repasse par là.
+    assert deploiement.main(["completer", str(racine)]) == 0
+    assert chemin.read_text(encoding="utf-8") == apres
+
+
 def test_reprendre_refuse_une_copie_sans_configuration(
     racine: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

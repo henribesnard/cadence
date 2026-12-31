@@ -260,7 +260,10 @@ def test_sauvegarde_chiffree_et_restauration_essayee(site: Site) -> None:
     cle = re.search(r"^CLE=(\w+)$", site.recuperation, re.M)
     assert cle and cle[1] not in dit
     serveur.refuser("cadence confirmer-cle", entree="faux\n")
-    serveur.reussir("cadence confirmer-cle", entree=f"{cle[1][-6:]}\n")
+    serveur.refuser("cadence confirmer-cle", entree="autre6\n")
+    # Réponse vide, puis trop courte : la question est reposée, et la bonne réponse acceptée.
+    dit = serveur.reussir("cadence confirmer-cle", entree=f"\nfaux\n{cle[1][-6:]}\n")
+    assert dit.count("Il en faut 6") == 2 and "PowerShell" in dit
     serveur.refuser("test -e /home/cadence/cadence-recuperation.env")
 
     assert "SAUVEGARDE FAITE" in serveur.reussir("cadence sauvegarder")
