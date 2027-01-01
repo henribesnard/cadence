@@ -26,7 +26,7 @@ La pile de `infra/docker-compose.prod.yml` a été lancée en entier, avec les i
 | `tests/unitaires` | 2 479 réussis |
 | `test_cloture.py` et `test_essai_livraison.py` (bout en bout, de la spécification à la clôture) | 2 réussis |
 | `ruff`, `ruff format`, `mypy` ; `pnpm lint`, `pnpm typecheck` | propres |
-| Interface : `vitest` | réussis |
+| Interface : `vitest` | 395 réussis |
 | `gitleaks` sur les commits de la PR | aucune fuite |
 | CI de `6855e18` | verte, 16 jobs sur 16 |
 
@@ -54,7 +54,7 @@ Tous les points sont bloquants.
 | # | Vérification | Résultat | Preuve |
 | --- | --- | --- | --- |
 | 1 | Interface sur la pile réelle | ✅ | Navigateur réel, deux façades : liste, historique, workflow en cours, page profonde rechargée, planifications. Aucune réponse en erreur |
-| 2 | Accès refusé partout | ✅ | 4 440 requêtes brutes écrites pour cette recette : 54 chemins, 9 situations (anonyme, relecteur, second facteur à faire, session expirée, révoquée, compte retiré, sessions mal formées…), deux façades. S'y ajoutent changements de protocole, HTTP/2 brut, adresses absolues, noms d'hôte, requêtes accolées, en-têtes de réécriture ou de saut. Rien de Temporal n'est sorti |
+| 2 | Accès refusé partout | ✅ | 4 440 requêtes brutes écrites pour cette recette : 60 chemins, 9 situations (anonyme, relecteur, second facteur à faire, session expirée, révoquée, compte retiré, sessions mal formées…), deux façades. S'y ajoutent changements de protocole, HTTP/2 brut, adresses absolues, noms d'hôte, requêtes accolées, en-têtes de réécriture ou de saut. Rien de Temporal n'est sorti |
 | 2 | Pannes | ✅ | API arrêtée ou figée, base arrêtée ou figée : rien ne passe, même avec une session d'administrateur, et la page le dit en français. Interface ou Temporal arrêté : même page |
 | 2 | Révocation en direct | ✅ | Compte rétrogradé : 403 dès la requête suivante. Déconnexion : 401 |
 | 3 | Écriture refusée | ✅ | Session d'administrateur : 4 524 requêtes par les façades, 2 552 directement à l'interface (58 adresses, 13 méthodes, route des « queries » comprise). Aucune acceptée ; workflows, planification et espaces de noms inchangés |
