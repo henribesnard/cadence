@@ -60,6 +60,7 @@ import type {
   Agent,
   Notifications,
   Projet,
+  Registre,
   Reglages,
   ReglagesBudget,
   Session,
@@ -79,6 +80,7 @@ import { ARRET_MOTEUR_INJOIGNABLE, MOTEUR_INJOIGNABLE } from "@/lib/moteur";
 import { useProjetCourant } from "@/lib/projet-courant";
 import { cn } from "@/lib/utils";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
+import { ChoixRegistres } from "@/composants/metier/registres";
 
 const ETATS_TERMINES = new Set(["FUSIONNEE", "ABANDONNEE"]);
 const AUTOMATIQUE = "automatique";
@@ -94,6 +96,7 @@ interface Formulaire {
   seuils: number[];
   parallelisme: number;
   heure: string;
+  registres: Registre[] | null;
   courriel: string;
   abonnements: AbonnementNotification[];
 }
@@ -106,6 +109,7 @@ function formulaireDe(r: Reglages): Formulaire {
     seuils: [...r.budget.seuils_alerte_pct],
     parallelisme: r.budget.parallelisme_max,
     heure: r.budget.heure_recapitulatif,
+    registres: r.budget.registres_paquets,
     courriel: r.notifications.courriel ?? "",
     abonnements: r.notifications.abonnements,
   };
@@ -120,6 +124,7 @@ function budgetDe(f: Formulaire, r: Reglages): ReglagesBudget {
     parallelisme_max: f.parallelisme,
     recettes_max: r.budget.recettes_max,
     heure_recapitulatif: f.heure,
+    registres_paquets: f.registres,
   };
 }
 
@@ -1057,6 +1062,20 @@ function FormulaireReglages({
             description="Clés d'API et abonnements, chacun avec ses limites. Une clé est saisie une seule fois, chiffrée par le serveur, puis jamais réaffichée : seuls son nom et son état apparaissent ici."
           >
             <ListeAcces acces={reglages.acces} />
+          </Bloc>
+
+          <Bloc
+            id="registres"
+            titre="Bibliothèques externes"
+            description="D'où les sessions de ce projet peuvent installer des bibliothèques. Un site fermé reste hors d'atteinte des agents. Le choix vaut dès la prochaine passe."
+          >
+            <ChoixRegistres
+              choisis={f.registres}
+              duServeur={reglages.registres_du_serveur}
+              onChange={(registres) => {
+                setF({ ...f, registres });
+              }}
+            />
           </Bloc>
 
           <Bloc

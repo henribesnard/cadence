@@ -61,6 +61,9 @@ import type {
 import { debutPeriode, nomExportJournal, typesApi } from "@/lib/journal";
 import type {
   AccesModeles,
+  AccesReutilise,
+  CleReutilisable,
+  VersionMain,
   Agent,
   ConsommationAcces,
   CoutJournalier,
@@ -431,6 +434,7 @@ async function lireReglages(projetId: string): Promise<Reglages> {
   ]);
   return {
     budget: versBudget(reglages),
+    registres_du_serveur: reglages.registres_du_serveur,
     acces: acces.map(versAcces),
     notifications: versNotifications(notifications),
     pause: projet.pause,
@@ -555,6 +559,29 @@ async function remplacerCle(
   );
 }
 
+const listerCles = (): Promise<CleReutilisable[]> => lire(client.GET("/acces"));
+
+async function reutiliserAcces(projetId: string, choix: AccesReutilise): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.POST("/projets/{projet_id}/acces/reutilisation", {
+        ...chemin(projetId),
+        body: { ...choix, plafond_mensuel_eur: versMontant(choix.plafond_mensuel_eur) },
+      }),
+    ),
+  );
+}
+
+const retirerAcces = (projetId: string, accesId: string): Promise<void> =>
+  executer(client.DELETE("/projets/{projet_id}/acces/{acces_id}", cheminAcces(projetId, accesId)));
+
+const lireVersionMain = (projetId: string, dossier: string): Promise<VersionMain> =>
+  lire(
+    client.GET("/projets/{projet_id}/specification/main", {
+      params: { path: { projet_id: projetId }, query: { chemin: dossier } },
+    }),
+  );
+
 async function testerCle(projetId: string, accesId: string): Promise<VerificationCle> {
   return lire(
     client.POST("/projets/{projet_id}/acces/{acces_id}/cle/tester", cheminAcces(projetId, accesId)),
@@ -565,6 +592,17 @@ async function revoquerCle(projetId: string, accesId: string): Promise<AccesMode
   return versAcces(
     await lire(
       client.DELETE("/projets/{projet_id}/acces/{acces_id}/cle", cheminAcces(projetId, accesId)),
+    ),
+  );
+}
+
+async function reprendreJetonServeur(projetId: string, accesId: string): Promise<AccesModeles> {
+  return versAcces(
+    await lire(
+      client.POST(
+        "/projets/{projet_id}/acces/{acces_id}/jeton-serveur",
+        cheminAcces(projetId, accesId),
+      ),
     ),
   );
 }
@@ -824,6 +862,11 @@ export const apiReelle: SourceDonnees = {
   remplacerCle,
   testerCle,
   revoquerCle,
+  reprendreJetonServeur,
+  listerCles,
+  reutiliserAcces,
+  retirerAcces,
+  lireVersionMain,
   reglerLimites,
   essayerAcces,
   essayerModele,

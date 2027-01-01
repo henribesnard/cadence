@@ -43,10 +43,12 @@ from cadence.notifications.masquage import masquer
 from cadence.passerelle.client import lire_servis
 from cadence.passerelle.regles import PRECISION_COUT
 from cadence.persistance.assistant import espace_assistant
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
     Agent,
+    CleAcces,
     Cout,
     EchangeAssistant,
     Projet,
@@ -225,11 +227,13 @@ async def _cles_et_modeles(
 ) -> tuple[list[Acces], list[Agent]]:
     cles = await bd.scalars(
         select(Acces)
+        .join(CleAcces, CleAcces.id == Acces.cle_id)
         .where(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet.id,
             Acces.type_acces == "cle_api",
-            Acces.retrait_le.is_(None),
+            CleAcces.retrait_le.is_(None),
+            ACTIF,
         )
         .order_by(Acces.nom)
     )

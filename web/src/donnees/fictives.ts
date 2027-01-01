@@ -9,6 +9,7 @@ import { accesDuPoste, agentsDuPoste } from "./equivalences-fictives";
 import { estScenarioLivraison, type ScenarioLivraison } from "./livraison-fictive";
 import type {
   Agent,
+  CleReutilisable,
   AttenteSession,
   LimiteAcces,
   CoutJournalier,
@@ -1084,6 +1085,22 @@ const limiteForfait = (fenetre: LimiteAcces["fenetre"], nb: number): LimiteAcces
   etalon: null,
 });
 
+/** Projet des maquettes qui se sert des mêmes clés que l'Atelier. */
+const PORTAIL = { id: "pr-adherents", nom: "Portail Adhérents", archive: false };
+
+/** Clé d'un projet archivé : elle se réutilise aussi. */
+export const CLE_ARCHIVEE: CleReutilisable = {
+  cle_id: "ac-boutique",
+  nom: "openai-boutique",
+  fournisseur: "openai",
+  fournisseur_nom: "OpenAI",
+  type_acces: "cle_api",
+  modeles: ["gpt-boutique"],
+  etat: { etat: "EN_SERVICE" },
+  verifie_le: "2026-11-20T08:00:00Z",
+  projets: [{ id: "pr-boutique", nom: "Boutique 2025", archive: true }],
+};
+
 const REGLAGES: ReglagesFictifs = {
   acces: [
     {
@@ -1093,6 +1110,9 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur_nom: "Mistral",
       service: { etat: "SERVEUR" },
       etat: null,
+      jeton_serveur: false,
+      revoquee: false,
+      autres_projets: [PORTAIL],
       type: "CLE_API",
       modeles: ["devstral-medium", "mistral-large"],
       plafond_mensuel_eur: 120,
@@ -1110,6 +1130,9 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur_nom: "OpenRouter",
       service: { etat: "SERVEUR" },
       etat: null,
+      jeton_serveur: false,
+      revoquee: false,
+      autres_projets: [],
       type: "CLE_API",
       modeles: ["qwen3-coder", "deepseek-v3"],
       plafond_mensuel_eur: 60,
@@ -1127,6 +1150,9 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur_nom: "Anthropic",
       service: null,
       etat: null,
+      jeton_serveur: false,
+      revoquee: false,
+      autres_projets: [PORTAIL],
       type: "ABONNEMENT",
       modeles: ["claude-sonnet"],
       plafond_mensuel_eur: null,
@@ -1144,6 +1170,9 @@ const REGLAGES: ReglagesFictifs = {
       fournisseur_nom: "Mistral",
       service: null,
       etat: null,
+      jeton_serveur: true,
+      revoquee: false,
+      autres_projets: [],
       type: "ABONNEMENT",
       modeles: ["devstral-vibe"],
       plafond_mensuel_eur: null,
@@ -1342,6 +1371,9 @@ function jeuAcces(): JeuDeDonnees {
     verification: "VALIDE" as const,
     verification_detail: null,
     verifie_le: ilYA(60 * 24 * 3),
+    jeton_serveur: false,
+    revoquee: false,
+    autres_projets: [],
   });
   const evenement = (id: string, min: number, resume: string, acteur: string): Evenement => ({
     id,
@@ -1687,6 +1719,16 @@ function jeuModeles(): JeuDeDonnees {
   const jeu = jeuNominal();
   return {
     ...jeu,
+    // Session 38 : la recette de la 07 attend la marge d'une clé partagée.
+    passes: jeu.passes.map((p) =>
+      p.etat === "EN_COURS"
+        ? {
+            ...p,
+            attente:
+              "D'autres passes ont réservé la limite de la clé « mistral » : il n'en reste pas assez. Celle-ci partira seule dès que l'une d'elles sera finie. Pour les mener ensemble, réglez un plafond par passe.",
+          }
+        : p,
+    ),
     agents: agentsDuPoste(),
     reglages: { ...jeu.reglages, acces: accesDuPoste() },
   };

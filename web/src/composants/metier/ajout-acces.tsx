@@ -1,7 +1,8 @@
 /**
  * Ajout d'un accès aux modèles (sessions 13 et 34).
  *
- * Une clé d'API s'ajoute en quatre étapes : fournisseur, clé testée, modèles, tarifs et limite.
+ * Une clé déjà enregistrée pour un autre projet se choisit dans la première étape : rien n'est
+ * ressaisi (session 38). Une nouvelle clé d'API s'ajoute en quatre étapes : fournisseur, clé testée, modèles, tarifs et limite.
  * Rien n'est enregistré avant la dernière. La clé reste dans la mémoire du dialogue le temps du
  * parcours, dans un champ masqué, et disparaît à sa fermeture. Un abonnement garde son formulaire.
  */
@@ -9,6 +10,7 @@ import { ArrowLeft, Database, Globe, GraduationCap, Plus, Search, Ticket } from 
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { ChampCle, ChampOrigine, type Retour } from "@/composants/metier/champs-cle";
+import { ChampLimiteDuProjet, DescriptionCle } from "@/composants/metier/cles";
 import { ChoixUsage } from "@/composants/metier/usage-modeles";
 import { ChampsTarifs, LienExterne } from "@/composants/metier/tarifs";
 import { Button } from "@/composants/ui/button";
@@ -26,8 +28,15 @@ import { Label } from "@/composants/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/composants/ui/radio-group";
 import { api } from "@/donnees/api";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useActionReglages, useFournisseurs, usePreparationCle } from "@/donnees/requetes";
+import {
+  useActionReglages,
+  useAgents,
+  useCles,
+  useFournisseurs,
+  usePreparationCle,
+} from "@/donnees/requetes";
 import type {
+  AccesReutilise,
   ChoixFournisseur,
   FournisseurCle,
   ModeleDeLaCle,
@@ -56,11 +65,17 @@ import {
   erreursAcces,
   lireModeles,
   lireMontant,
+  modelesDeLAbonnement,
 } from "@/lib/reglages";
+import { clesPourProjet } from "@/lib/cles";
+import { erreurLimite } from "@/lib/projet";
+import { useProjetCourant } from "@/lib/projet-courant";
 import { cn } from "@/lib/utils";
 
 const ABONNEMENT = "abonnement";
 const AUTRE = "autre";
+/** Préfixe d'un choix de clé déjà enregistrée : un fournisseur n'en porte jamais. */
+const CONNUE = "cle:";
 
 function Refus({ texte }: { texte: string | null }) {
   return texte === null ? null : (
@@ -129,13 +144,36 @@ function EtapeFournisseur({
   onChoix,
   onSuite,
   onAnnuler,
+  onAjoute,
 }: {
   choix: string;
   onChoix: (c: string) => void;
   onSuite: () => void;
   onAnnuler: () => void;
+  onAjoute: (r: Retour) => void;
 }) {
   const fournisseurs = useFournisseurs();
+  const { projetId } = useProjetCourant();
+  const cles = useCles();
+  const connues = clesPourProjet(cles.data ?? [], projetId);
+  const connue = connues.find((c) => `${CONNUE}${c.cle_id}` === choix) ?? null;
+  const [limite, setLimite] = useState("");
+  const [refus, setRefus] = useState<string | null>(null);
+  const reutilisation = useActionReglages((id, c: AccesReutilise) => api.reutiliserAcces(id, c));
+  const reutiliser = async (cle_id: string) => {
+    const montant = connue?.type_acces === "cle_api" ? lireMontant(limite) : null;
+    if (erreurLimite(montant) !== null) return;
+    setRefus(null);
+    try {
+      const cree = await reutilisation.mutateAsync({ cle_id, plafond_mensuel_eur: montant });
+      onAjoute({
+        ton: "succes",
+        texte: `Accès « ${cree.nom} » ajouté à ce projet, avec ses modèles et ses tarifs.`,
+      });
+    } catch (erreur) {
+      setRefus(messageDErreur(erreur));
+    }
+  };
   const icone = "size-4 shrink-0 text-muted-foreground";
   return (
     <form
@@ -144,10 +182,49 @@ function EtapeFournisseur({
       onSubmit={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (choix !== "") onSuite();
+        if (connue) void reutiliser(connue.cle_id);
+        else if (choix !== "") onSuite();
       }}
     >
-      <RadioGroup value={choix} onValueChange={onChoix} className="space-y-4" aria-label="Accès">
+      <RadioGroup
+        value={choix}
+        onValueChange={(c) => {
+          setLimite("");
+          setRefus(null);
+          onChoix(c);
+        }}
+        className="space-y-4"
+        aria-label="Accès"
+      >
+        {cles.error ? <Refus texte={messageDErreur(cles.error)} /> : null}
+        {connues.length > 0 ? (
+          <div
+            role="group"
+            aria-label="Déjà enregistrés, sans rien ressaisir"
+            className="space-y-2"
+          >
+            <p className="text-sm font-medium">
+              Déjà enregistrés{" "}
+              <span className="font-normal text-muted-foreground">· sans rien ressaisir</span>
+            </p>
+            {connues.map((c) => (
+              <Label
+                key={c.cle_id}
+                className="flex min-h-12 cursor-pointer items-start gap-2.5 rounded-lg border bg-card px-3 py-2 leading-normal font-normal has-data-[state=checked]:border-primary has-data-[state=checked]:bg-accent"
+              >
+                <RadioGroupItem value={`${CONNUE}${c.cle_id}`} className="mt-0.5" />
+                <DescriptionCle cle={c} />
+              </Label>
+            ))}
+            {connue?.type_acces === "cle_api" ? (
+              <ChampLimiteDuProjet cle={connue} valeur={limite} onChange={setLimite} />
+            ) : connue ? (
+              <p className="text-xs text-muted-foreground">
+                Les limites de ce forfait sont communes à tous les projets qui s'en servent.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div role="group" aria-label="Clé d'API, facturée à l'usage" className="space-y-2">
           <p className="text-sm font-medium">
             Clé d'API{" "}
@@ -188,12 +265,13 @@ function EtapeFournisseur({
           />
         </div>
       </RadioGroup>
+      <Refus texte={refus} />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onAnnuler}>
           Annuler
         </Button>
-        <Button type="submit" disabled={choix === ""}>
-          Continuer
+        <Button type="submit" disabled={choix === "" || reutilisation.isPending}>
+          {reutilisation.isPending ? "Ajout…" : connue ? "Ajouter à ce projet" : "Continuer"}
         </Button>
       </DialogFooter>
     </form>
@@ -711,7 +789,10 @@ function FormulaireAbonnement({
 }) {
   const id = useId();
   const [nom, setNom] = useState("");
-  const [fournisseur, setFournisseur] = useState<string>("mistral");
+  const [fournisseur, setFournisseur] = useState("");
+  const { data: agents = [] } = useAgents();
+  const connus = modelesDeLAbonnement(agents, fournisseur);
+  const [choisis, setChoisis] = useState<ReadonlySet<string>>(new Set());
   const [modeles, setModeles] = useState("");
   const [valeur, setValeur] = useState("");
   const [tente, setTente] = useState(false);
@@ -722,7 +803,7 @@ function FormulaireAbonnement({
     nom,
     fournisseur,
     type: "ABONNEMENT",
-    modeles: lireModeles(modeles),
+    modeles: connus.length > 0 ? connus.filter((m) => choisis.has(m)) : lireModeles(modeles),
     plafond_mensuel_eur: null,
     origine_cle: null,
     valeur,
@@ -754,13 +835,26 @@ function FormulaireAbonnement({
         <legend className="text-sm font-medium">Outil officiel</legend>
         <RadioGroup
           value={fournisseur}
-          onValueChange={setFournisseur}
+          onValueChange={(f) => {
+            // Rien ne passe d'un éditeur à l'autre : ni les modèles, ni le jeton.
+            setFournisseur(f);
+            setChoisis(new Set());
+            setModeles("");
+            setValeur("");
+          }}
+          aria-invalid={erreurs.fournisseur ? true : undefined}
+          aria-describedby={erreurs.fournisseur ? `${id}-outil-aide` : undefined}
           className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {OUTILS.map(([v, titre]) => (
             <OptionChoix key={v} valeur={v} titre={titre} />
           ))}
         </RadioGroup>
+        {erreurs.fournisseur ? (
+          <p id={`${id}-outil-aide`} className="text-xs text-etat-critique-texte">
+            Choisissez l'outil de votre abonnement.
+          </p>
+        ) : null}
       </fieldset>
       <Champ id={`${id}-nom`} libelle="Nom de l'accès" erreur={erreurs.nom}>
         <Input
@@ -775,21 +869,48 @@ function FormulaireAbonnement({
           className="bg-card font-mono"
         />
       </Champ>
-      <Champ
-        id={`${id}-modeles`}
-        libelle="Modèles servis par cet accès"
-        aide="Séparés par des virgules ; un modèle n'appartient qu'à un seul accès."
-      >
-        <Input
+      {connus.length > 0 ? (
+        <fieldset className="space-y-2" aria-describedby={`${id}-modeles-aide`}>
+          <legend className="text-sm font-medium">Modèles servis par cet accès</legend>
+          <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border bg-card">
+            {connus.map((m) => (
+              <li key={m}>
+                <Label className="flex min-h-10 items-center gap-3 px-3 py-2 font-mono font-normal break-all">
+                  <Checkbox
+                    checked={choisis.has(m)}
+                    onCheckedChange={(coche) => {
+                      const suite = new Set(choisis);
+                      if (coche === true) suite.add(m);
+                      else suite.delete(m);
+                      setChoisis(suite);
+                    }}
+                  />
+                  {m}
+                </Label>
+              </li>
+            ))}
+          </ul>
+          <p id={`${id}-modeles-aide`} className="text-xs text-muted-foreground">
+            Vous pourrez en ajouter d'autres ensuite, avec « Modifier les modèles ».
+          </p>
+        </fieldset>
+      ) : fournisseur ? (
+        <Champ
           id={`${id}-modeles`}
-          value={modeles}
-          onChange={(e) => {
-            setModeles(e.target.value);
-          }}
-          aria-describedby={`${id}-modeles-aide`}
-          className="bg-card font-mono"
-        />
-      </Champ>
+          libelle="Modèles servis par cet accès"
+          aide="Cadence n'en connaît pas encore : saisissez leurs noms, séparés par des virgules ; un modèle n'appartient qu'à un seul accès."
+        >
+          <Input
+            id={`${id}-modeles`}
+            value={modeles}
+            onChange={(e) => {
+              setModeles(e.target.value);
+            }}
+            aria-describedby={`${id}-modeles-aide`}
+            className="bg-card font-mono"
+          />
+        </Champ>
+      ) : null}
       <ChampCle id={`${id}-cle`} valeur={valeur} onChange={setValeur} erreur={erreurs.valeur} />
       <Refus texte={refus} />
       <DialogFooter>
@@ -808,7 +929,7 @@ type Etape = "choix" | "cle" | "modeles" | "tarifs" | "abonnement";
 const ETAPES: Etape[] = ["choix", "cle", "modeles", "tarifs"];
 
 const TITRES: Record<Etape, string> = {
-  choix: "Choisissez d'où viennent vos modèles.",
+  choix: "Reprenez un accès déjà enregistré, ou ajoutez-en un nouveau.",
   cle: "Collez votre clé : Cadence la teste sans rien dépenser.",
   modeles: "Choisissez les modèles que Cadence pourra utiliser.",
   tarifs: "Confirmez les prix et votre limite.",
@@ -873,6 +994,7 @@ function Parcours({ onFermer, onRetour }: { onFermer: () => void; onRetour: (r: 
             setEtape(choix === ABONNEMENT ? "abonnement" : "cle");
           }}
           onAnnuler={onFermer}
+          onAjoute={ajoute}
         />
       ) : null}
       {etape === "cle" ? (

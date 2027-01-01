@@ -10,7 +10,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
@@ -190,4 +190,6 @@ async def test_livraison_en_pause_puis_en_attente_d_acces_sans_signal(
 
 async def regler_acces(fabrique: Fabrique, projet_id: uuid.UUID, **valeurs: Any) -> None:
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.projet_id == projet_id).values(**valeurs))
+        for acces in await bd.scalars(select(Acces).where(Acces.projet_id == projet_id)):
+            for champ, valeur in valeurs.items():
+                setattr(acces, champ, valeur)

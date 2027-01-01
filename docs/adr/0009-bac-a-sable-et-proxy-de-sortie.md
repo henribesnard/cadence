@@ -114,3 +114,4 @@ Constat : aucune passe ne recevait de registre de paquets. La spécification (§
 - Les secrets sont écrits en clair dans `passes/` le temps de la passe (dossier 0700, fichiers 0600, retirés en fin de passe). En production, le dossier d'état doit être sur un disque local non sauvegardé (de préférence un tmpfs) ; à décider en session 27.
 - Un outil qui épingle ses certificats (sans tenir compte des variables d'autorité) ne pourra pas passer par le proxy : il faudra le signaler par adaptateur.
 - Suites : interdire au proxy les adresses privées résolues par un domaine autorisé (protection contre un DNS qui pointerait vers l'hôte) ; essai rootless (27).
+- Complément (session 38, ADR 0033) : les registres de paquets ouverts aux passes de session se choisissent par projet (PyPI, npm) ; le réglage du serveur reste la valeur par défaut.

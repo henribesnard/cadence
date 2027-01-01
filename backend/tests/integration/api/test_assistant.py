@@ -40,6 +40,7 @@ from cadence.persistance.modeles import (
     ActionAssistant,
     Agent,
     Base,
+    CleAcces,
     Cloture,
     Cout,
     EchangeAssistant,
@@ -527,7 +528,7 @@ async def test_acces_arretes_reponses_calculees_et_raison_dite(
 ) -> None:
     quota = {"unite": "EUR", "limite": "1", "fenetre": "MOIS", "nb": 1}
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == jeu.cle_api).values(quotas=[quota]))
+        await bd.execute(update(CleAcces).where(CleAcces.id == jeu.cle_api).values(quotas=[quota]))
         bd.add(
             Cout(
                 organisation_id=jeu.organisation,
@@ -786,7 +787,7 @@ async def test_action_perimee_refusee(
     r = await demander(admin, jeu, "Double", action=action)
     quota = {"unite": "usd_cli", "limite": "30", "fenetre": "SEMAINE", "nb": 1}
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == jeu.claude).values(quotas=[quota]))
+        await bd.execute(update(CleAcces).where(CleAcces.id == jeu.claude).values(quotas=[quota]))
     refusee = await confirmer(admin, jeu, r)
     assert refusee["etat"] == "REFUSEE" and "a changé" in refusee["resultat"]
     assert await limite_de(fabrique, jeu.claude) == 30
@@ -845,7 +846,7 @@ def relevement(cle: str, montant: int | str) -> dict[str, Any]:
 async def poser_limite(fabrique: Fabrique, jeu: Jeu, limite: str) -> None:
     quota = {"unite": "usd_cli", "limite": limite, "fenetre": "SEMAINE", "nb": 1}
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == jeu.claude).values(quotas=[quota]))
+        await bd.execute(update(CleAcces).where(CleAcces.id == jeu.claude).values(quotas=[quota]))
 
 
 async def deux_questions_sur_la_limite(
@@ -1007,7 +1008,7 @@ async def test_limite_relevee_mais_insuffisante(
         {"unite": "usd_cli", "limite": "20", "fenetre": "MOIS", "nb": 1},
     ]
     async with fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == jeu.claude).values(quotas=quotas))
+        await bd.execute(update(CleAcces).where(CleAcces.id == jeu.claude).values(quotas=quotas))
     faite = await relever(admin, jeu, LIMITE_CLAUDE, 50)
     assert "reste arrêté par une autre" in faite["resultat"]
     assert "usd_cli" not in json.dumps(faite)
@@ -1337,7 +1338,7 @@ async def limite_en_euros(fabrique: Fabrique, jeu: Jeu, estimee: str | None) -> 
     cle = "QUOTA/essai-api/EUR/"
     async with fabrique() as bd, bd.begin():
         quota = {"unite": "EUR", "limite": "10", "fenetre": "MOIS", "nb": 1}
-        await bd.execute(update(Acces).where(Acces.id == jeu.cle_api).values(quotas=[quota]))
+        await bd.execute(update(CleAcces).where(CleAcces.id == jeu.cle_api).values(quotas=[quota]))
         bd.add(
             Cout(
                 organisation_id=jeu.organisation,
@@ -1443,7 +1444,7 @@ async def test_condition_manquante_nommee(
             await bd.execute(delete(Acces).where(Acces.id == jeu.cle_api))
         elif cas == "refusee":
             await bd.execute(
-                update(Acces).where(Acces.id == jeu.cle_api).values(verification="INVALIDE")
+                update(CleAcces).where(CleAcces.id == jeu.cle_api).values(verification="INVALIDE")
             )
         elif cas == "hors_catalogue":
             await bd.execute(

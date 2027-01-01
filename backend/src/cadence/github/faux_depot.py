@@ -16,12 +16,15 @@ import hashlib
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from cadence.controles.diff import lignes_du_contenu
 from cadence.controles.modele import ComptageTests, DonneesControles, FichierModifie
 from cadence.github.faits import (
     EtatCI,
+    EtatControles,
     EtatProtection,
+    EtatVersion,
     FaitsFusion,
     FaitsPasse,
     FichierExistant,
@@ -30,6 +33,7 @@ from cadence.github.faits import (
     ProtectionDepot,
     PrRefusee,
     TagRefuse,
+    VersionMain,
 )
 
 SUFFIXE_RAPPORT_RECETTE = ".recette.md"
@@ -431,6 +435,17 @@ class DepotSimule:
 
     async def tete_main(self) -> str:
         return self.depot.sha_main
+
+    async def version_main(self, chemin: str, artefact: str) -> VersionMain:
+        prefixe = chemin.rstrip("/")
+        present = any(c == prefixe or c.startswith(f"{prefixe}/") for c in self.depot.fichiers_main)
+        return VersionMain(
+            EtatVersion.LUE if present else EtatVersion.DOSSIER_ABSENT,
+            self.depot.sha_main,
+            datetime.now(UTC),
+            "Version simulée",
+            EtatControles.PRETS,
+        )
 
     async def ci_commit(self, sha: str) -> LectureCI:
         return await self.ci_main()

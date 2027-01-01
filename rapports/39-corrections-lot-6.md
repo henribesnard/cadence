@@ -93,6 +93,27 @@ Dans chacune, sous le compte de la passe, système en lecture seule et sans aucu
    > Récupère la branche de la PR #59 (`git fetch origin && git checkout session/39-corrections-lot-6 && git pull`), lis `CLAUDE.md`, puis exécute la recette décrite dans `sessions/39-corrections-lot-6.recette.md` en suivant `docs/PROCESSUS.md`. Consigne ta passe dans le journal de `ROADMAP.md` sur `main`, pousse ton rapport `rapports/39-corrections-lot-6.recette.md`, et fusionne la PR si tu la valides.
 
 2. **Porteur, après la fusion**, sur le serveur : `sudo cadence mettre-a-jour`. Elle reconstruit les images d'agent, donc plus longue que d'habitude ; Cadence travaille pendant ce temps, sauf environ une minute.
-3. **Porteur, pour un projet avec npm** : `sudo cadence regler`, puis ajouter la ligne `CADENCE_PASSES_DOMAINES_PAQUETS=pypi.org,files.pythonhosted.org,registry.npmjs.org`. Sans elle, les agents ont npm mais ne peuvent rien télécharger.
+3. **Porteur, pour un projet avec npm** : dans Cadence, Réglages du projet, « Bibliothèques externes », cocher npm en laissant PyPI coché, puis enregistrer. Rien à ajouter sur le serveur.
 
-Suites proposées : choisir les sites de paquets par projet, dans l'interface ; faire comparer les modèles et non les noms par RG-06 ; dire « jeton » et non « clé » dans le menu d'un abonnement.
+Suites proposées : faire comparer les modèles et non les noms par RG-06 ; dire « jeton » et non « clé » dans le menu d'un abonnement.
+
+## Passe 2 — intégration de `main` (2027-01-01)
+
+`main` (`04986de`, session 38) intégrée par une fusion, sans réécrire l'historique.
+
+| Point | Ce qui a été fait |
+| --- | --- |
+| Conflits de texte | `activites_selection.py` (imports) et `docs/EXPLOITATION.md` : les deux côtés gardés |
+| `api/partage.py` | `equivalences_de` vient de `cadence.catalogue.listes` ; sans cela, l'API ne démarrait pas |
+| **État d'un abonnement** | Croisement silencieux : un abonnement jamais testé, dont le jeton est sur le serveur, se serait affiché « Aucun jeton enregistré ». Il dit « Jeton installé sur le serveur ». Essais ajoutés, révocation comprise |
+| RG-02 et clé reprise d'un autre projet | Le code était juste ; un essai le prouve maintenant (`test_cles_partagees.py`), et échoue si l'on retire la comparaison des noms |
+| npm | Documentation corrigée : le choix se fait par projet, dans l'interface |
+| `docs/DEVELOPPEMENT.md` | La mise à jour de la base va jusqu'à la révision 0020, qui déplace des réglages |
+
+Regardés sans rien trouver à changer : autres écrans d'accès, assistant (clés retirées ou révoquées), réglages du serveur, numéros d'ADR (0033 pour S-38 ; aucun nouveau ici).
+
+**npm : la ligne `CADENCE_PASSES_DOMAINES_PAQUETS` n'est plus nécessaire.** Le choix du projet passe avant le réglage du serveur (`domaine/registres.py`), relu à chaque passe. Cette ligne ne sert plus qu'à changer le choix par défaut, ou à ajouter un site propre au serveur.
+
+Un essai d'écran suit le nouveau texte : dans les données d'exemple, l'abonnement « vibe » a maintenant son jeton sur le serveur.
+
+**Non vérifié** : la mise à jour d'un serveur réel qui passe la révision 0020. Elle est essayée sur une base avec des données (`test_migrations.py`), et l'essai de serveur de la CI part de cette même version.

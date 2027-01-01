@@ -73,6 +73,10 @@ function jauge(acces: AccesModeles, l: LimiteAcces): JaugeAcces {
     unite_quantite: forfait ? (UNITES[acces.nom] ?? null) : null,
     releve_le: m?.source === "PUBLIE" ? ilYA(12) : null,
     unite_rapportee: null,
+    // Le plafond mensuel est celui du projet : il ne se partage pas.
+    partagee: acces.autres_projets.length > 0 && acces.limites.includes(l),
+    quantite_projet:
+      acces.autres_projets.length > 0 && m?.quantite != null ? m.quantite * 0.75 : null,
   };
 }
 

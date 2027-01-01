@@ -20,7 +20,7 @@ export type PasseLue = Schemas["PasseLue"];
 export type JalonLu = Schemas["JalonLu"];
 export type AgentLu = Schemas["AgentLu"];
 export type ProjetLu = Schemas["ProjetLu"];
-export type ReglagesLus = Schemas["Reglages-Output"];
+export type ReglagesLus = Schemas["ReglagesLus"];
 export type EtatConnexion = Schemas["EtatConnexion"];
 
 export type ClientApi = Client<paths>;

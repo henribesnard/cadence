@@ -24,7 +24,11 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from cadence.adaptateurs.claude_code import AdaptateurClaudeCode
-from cadence.adaptateurs.cli_abonnement import JetonAbonnement, ParametresCli
+from cadence.adaptateurs.cli_abonnement import (
+    AdaptateurCliAbonnement,
+    JetonAbonnement,
+    ParametresCli,
+)
 from cadence.adaptateurs.conteneur import FournisseurAccesDepot
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.moteur_neutre import (
@@ -88,6 +92,7 @@ from cadence.pilotage.github import (
     ReconciliationWorkflow,
 )
 from cadence.pilotage.intercepteurs import IntercepteurCorrelation
+from cadence.pilotage.jetons import JetonsDuCoffre
 from cadence.pilotage.passe import PasseWorkflow
 from cadence.pilotage.planification import PlanificationWorkflow
 from cadence.pilotage.projet import ProjetWorkflow
@@ -107,6 +112,7 @@ from cadence.pilotage.veille_modeles import (
     VeilleModelesWorkflow,
     planifier_veille,
 )
+from cadence.pilotage.version_main import ActivitesVersionMain, VersionMainWorkflow
 from cadence.poste_migre import PosteMigre, refuser_si_migre
 
 WORKFLOWS: Sequence[type] = (
@@ -123,6 +129,7 @@ WORKFLOWS: Sequence[type] = (
     EssaiAccesWorkflow,
     ProtectionWorkflow,
     AccesDepotWorkflow,
+    VersionMainWorkflow,
     ArchivageWorkflow,
     PurgeDialogueWorkflow,
     VeilleModelesWorkflow,
@@ -193,6 +200,7 @@ def activites_du_pilotage(
         *ActivitesDepot(depots, verrou, parametres.secrets, fabrique).toutes(),
         *ActivitesPlanification(fabrique, depots).toutes(),
         *ActivitesProtection(fabrique, depots, verification_apps).toutes(),
+        *ActivitesVersionMain(depots, (controles or ParametresControles()).artefact_junit).toutes(),
         *ActivitesCommandes(fabrique).toutes(),
         *(archivage or ActivitesArchivage(fabrique)).toutes(),
         *ActivitesCloture(fabrique, depots, verrou, parametres.secrets).toutes(),
@@ -203,7 +211,7 @@ def activites_du_pilotage(
             domaines_paquets,
             fabrique,
         ).toutes(),
-        *ActivitesEssai(fabrique, adaptateurs).toutes(),
+        *ActivitesEssai(fabrique, adaptateurs, JetonsDuCoffre(fabrique, coffre)).toutes(),
         *ActivitesDialogue(fabrique).toutes(),
         *(veille or ActivitesVeille(fabrique, adaptateurs)).toutes(),
         *ActivitesControles(fabrique, depots, controles).toutes(),
@@ -565,6 +573,10 @@ async def _executer(
     passerelle = passerelle_du_worker(configuration, fabrique, grille)
     adaptateurs = adaptateurs_du_worker(configuration, depot)
     coffre = coffre_du_worker(configuration)
+    jetons = JetonsDuCoffre(fabrique, coffre)
+    for adaptateur in adaptateurs.values():
+        if isinstance(adaptateur, AdaptateurCliAbonnement):
+            adaptateur.jeton_de_la_passe = jetons.de_la_passe
     activites = activites_du_pilotage(
         fabrique,
         depots,
@@ -578,7 +590,7 @@ async def _executer(
         canaux_notification(configuration),
         configuration.domaines_paquets_autorises,
         verification_apps(configuration),
-        veille=ActivitesVeille(fabrique, adaptateurs, coffre),
+        veille=ActivitesVeille(fabrique, adaptateurs, coffre, jetons=jetons),
         coffre=coffre,
     )
     worker = creer_worker(client, configuration.temporal_task_queue, activites)

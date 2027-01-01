@@ -33,6 +33,9 @@ _MESSAGES: dict[str, str] = {
     "time_type": "Heure attendue (HH:MM).",
     "string_type": "Texte attendu.",
     "list_type": "Liste attendue.",
+    "secret_avec_blanc": "Cette clé contient un espace ou un retour à la ligne : copiez-la de "
+    "nouveau, en une seule fois.",
+    "secret_vide": "La clé est vide ou trop courte : copiez-la de nouveau.",
     "json_invalid": "Corps de requête illisible (JSON invalide).",
 }
 GENERIQUE = "Valeur refusée."

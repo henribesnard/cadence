@@ -16,13 +16,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.schemas import PasseLue, VerdictLu
 from cadence.domaine.budgets import TypeAcces
 from cadence.domaine.selection import type_acces_de
-from cadence.persistance.modeles import Acces, Agent, Cout, Passe, Verdict
+from cadence.persistance.modeles import Acces, Agent, Cout, Evenement, Passe, Verdict
+from cadence.pilotage.activites_passerelle import EVENEMENT_ATTENTE, EVENEMENT_ATTENTE_FINIE
 
 
 def resume_defaut(brut: Any) -> str:
     """Une ligne pour un défaut enregistré, quelle que soit la version qui l'a écrit."""
     d = brut if isinstance(brut, dict) else {}
     return str(d.get("titre") or d.get("critere") or d.get("etapes") or "Défaut sans description")
+
+
+async def _attentes(
+    bd: AsyncSession, organisation_id: uuid.UUID, passes: Sequence[Passe]
+) -> dict[Any, str]:
+    """Ce qu'attend chaque passe ouverte dont la clé ne l'est pas encore (session 38)."""
+    ouvertes = [p.id for p in passes if p.etat == "EN_COURS"]
+    if not ouvertes:
+        return {}
+    lignes = await bd.execute(
+        select(Evenement.passe_id, Evenement.type, Evenement.donnees["raison"].astext).where(
+            Evenement.organisation_id == organisation_id,
+            Evenement.passe_id.in_(ouvertes),
+            Evenement.type.in_((EVENEMENT_ATTENTE, EVENEMENT_ATTENTE_FINIE)),
+        )
+    )
+    raisons: dict[Any, str] = {}
+    parties = set()
+    for passe_id, type_, raison in lignes.tuples():
+        if type_ == EVENEMENT_ATTENTE_FINIE:
+            parties.add(passe_id)
+        else:
+            raisons[passe_id] = raison
+    return {p: raison for p, raison in raisons.items() if p not in parties}
 
 
 async def passes_lues[P: PasseLue](
@@ -58,6 +83,7 @@ async def passes_lues[P: PasseLue](
         )
         # Pas de `dict(resultat)` : un `Result` a une méthode `keys` (noms de colonnes).
         adaptateurs = {agent_id: adaptateur for agent_id, adaptateur in resultat.tuples()}
+    attentes = await _attentes(bd, organisation_id, passes)
     types: dict[Any, str | None] = {}
     lues: list[P] = []
     for passe in sorted(passes, key=lambda p: p.numero):
@@ -67,6 +93,7 @@ async def passes_lues[P: PasseLue](
         motifs = (passe.compte_rendu or {}).get("motifs_rejet")
         if isinstance(motifs, list):
             lue.motifs_rejet = [str(m) for m in motifs]
+        lue.attente = attentes.get(passe.id)
         lue.adaptateur = adaptateurs.get(passe.agent_id)
         if passe.id in couts:
             cout, acces, genre = couts[passe.id]

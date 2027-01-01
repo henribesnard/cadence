@@ -308,7 +308,8 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
     await expect(etapes.getByRole("button", { name: "Lancer la planification" })).toBeDisabled();
     await capturer(page, "65-demarrage-projet");
 
-    // I9 : déclaration de la spécification (empreinte contrôlée avant l'envoi).
+    // I9 : un commit précis se saisit encore à la main (empreinte contrôlée avant l'envoi).
+    await etapes.getByRole("button", { name: "Saisir un commit à la main" }).click();
     await page.getByLabel("Commit de la spécification").fill("e171eca");
     await page.getByRole("button", { name: "Déclarer la spécification" }).click();
     await expect(page.getByText(/40 caractères hexadécimaux/)).toBeVisible();
@@ -318,10 +319,18 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
     await expect(etapes).toContainText("Version 1 déclarée");
     await expect(etapes).toContainText("e171eca");
 
+    // Session 38 : ou Cadence trouve le dernier commit de `main`, montré avant d'être déclaré.
+    await etapes.getByRole("button", { name: "Déclarer une nouvelle version" }).click();
+    await etapes.getByRole("button", { name: "Utiliser la dernière version de main" }).click();
+    await expect(etapes.getByRole("status").filter({ hasText: "Commit aaaaaaa" })).toBeVisible();
+    await expect(etapes).toContainText("Version 1 déclarée");
+    await etapes.getByRole("button", { name: "Déclarer cette version" }).click();
+    await expect(etapes).toContainText("Version 2 déclarée");
+
     // Relu par l'API après rechargement.
     await page.reload();
     await attendreEcran(page, "Critique et approbation du plan");
-    await expect(etapes).toContainText("Version 1 déclarée");
+    await expect(etapes).toContainText("Version 2 déclarée");
 
     // La planification, qui exige la spécification, se lance depuis le même écran.
     await etapes.getByRole("button", { name: "Lancer la planification" }).click();
@@ -334,7 +343,9 @@ test.describe("I7 et I9 : créer un projet, déclarer la spécification, planifi
     await page.goto("/journal");
     await attendreEcran(page, "Journal");
     const tableau = page.getByRole("table");
-    await expect(tableau.getByText("Nouvelle version de la spécification déclarée.")).toBeVisible();
+    await expect(tableau.getByText("Nouvelle version de la spécification déclarée.")).toHaveCount(
+      2,
+    );
     await expect(tableau.getByText("Projet créé.")).toBeVisible();
   });
 });

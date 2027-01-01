@@ -28,6 +28,7 @@ from cadence.catalogue.veille import (
     prix_du_json,
     trouver,
 )
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Agent, AnnonceModele, ListeModeles
 from cadence.pilotage.activites_veille import AGE_MAX_ANNONCE
 
@@ -196,6 +197,7 @@ async def lister_modeles_de_l_acces(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet_id,
             Acces.id == acces_id,
+            ACTIF,
         )
     )
     if acces is None:

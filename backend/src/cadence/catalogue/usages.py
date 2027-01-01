@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import nom_servi
-from cadence.persistance.modeles import Acces, Agent, Projet
+from cadence.persistance.modeles import Acces, Agent, CleAcces, Projet
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,8 @@ class Usage:
     secret_ref_id: uuid.UUID | None = None
     noms: Mapping[str, str | None] = field(default_factory=dict)
     """Nom de chaque modèle dans la passerelle ; `None` : clé retirée."""
+    cle: str = ""
+    """Nom de la clé : il reste le même dans tous les projets qui s'en servent."""
 
 
 async def usages(
@@ -35,9 +38,10 @@ async def usages(
 ) -> list[Usage]:
     """Accès des projets non archivés, dans un ordre fixe."""
     requete = (
-        select(Acces, Projet.nom)
+        select(Acces, Projet.nom, CleAcces.nom)
         .join(Projet, Projet.id == Acces.projet_id)
-        .where(Acces.organisation_id == organisation_id, Projet.archive_le.is_(None))
+        .join(CleAcces, CleAcces.id == Acces.cle_id)
+        .where(Acces.organisation_id == organisation_id, Projet.archive_le.is_(None), ACTIF)
         .order_by(Projet.nom, Projet.id, Acces.nom)
     )
     if fournisseur is not None:
@@ -53,8 +57,9 @@ async def usages(
             tuple(a.modeles),
             a.secret_ref_id,
             {m: nom_servi(a, m) for m in a.modeles},
+            cle,
         )
-        for a, projet in await bd.execute(requete)
+        for a, projet, cle in await bd.execute(requete)
     ]
 
 

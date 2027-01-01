@@ -20,7 +20,7 @@ from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.passerelle.client import ClientPasserelle, ErreurPasserelle, PasserelleIndisponible
 from cadence.passerelle.regles import nom_gere
 from cadence.persistance.coffre import Coffre
-from cadence.persistance.modeles import Acces, Projet, SecretRef
+from cadence.persistance.modeles import Acces, CleAcces, Projet, SecretRef
 from cadence.pilotage.activites_synchro import ActivitesSynchro
 from integration.poste.test_sauvegarde import COMPOSE, SCRIPT, Poste, _ports_libres
 
@@ -107,8 +107,8 @@ async def _ajouter(fabrique: async_sessionmaker[AsyncSession], coffre: Coffre) -
 async def _retirer(fabrique: async_sessionmaker[AsyncSession], _: Coffre) -> None:
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces).values(
-                retrait_le=datetime.now(UTC), service_revision=Acces.service_revision + 1
+            update(CleAcces).values(
+                retrait_le=datetime.now(UTC), service_revision=CleAcces.service_revision + 1
             )
         )
 

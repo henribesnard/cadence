@@ -21,6 +21,7 @@ from cadence.persistance.modeles import (
     Acces,
     Agent,
     AnnonceModele,
+    CleAcces,
     ListeModeles,
     Projet,
     SecretRef,
@@ -242,7 +243,7 @@ async def test_retrait_et_ses_refus(
         await bd.flush()
         session_id = session.id
         limite = {**QUOTAS[0], "modele": "ed/a"}
-        await bd.execute(update(Acces).where(Acces.id == monde.acces).values(quotas=[limite]))
+        await bd.execute(update(CleAcces).where(CleAcces.id == monde.acces).values(quotas=[limite]))
     impose = await _changer(admin, monde.url, modeles_retires=["ed/neuf"])
     assert impose.status_code == 409 and "session 03" in impose.json()["detail"]
     limite_dessus = await _changer(admin, monde.url, modeles_retires=["ed/a"])

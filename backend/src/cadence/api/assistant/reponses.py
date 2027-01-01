@@ -494,8 +494,9 @@ async def _depenses(bd: AsyncSession, ctx: Contexte, projet: Projet) -> ReponseA
     instant = maintenant()
     donnees, liste = await limites_du_projet(ctx, projet.id, instant)
     debut = bornes(Fenetre.MOIS, 1, instant, FUSEAU).debut
-    mois = sum((d.montant_eur for d in donnees.depenses if d.instant >= debut), Decimal(0))
-    total = sum((d.montant_eur for d in donnees.depenses), Decimal(0))
+    siennes = [d for d in donnees.depenses if not d.autre_projet]
+    mois = sum((d.montant_eur for d in siennes if d.instant >= debut), Decimal(0))
+    total = sum((d.montant_eur for d in siennes), Decimal(0))
     plafonds = donnees.plafonds
     budget = (
         f", sur un budget de {quantite_fr(plafonds.mensuel_eur, EUR)}"

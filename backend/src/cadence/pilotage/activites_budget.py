@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -59,6 +60,7 @@ from cadence.domaine.etats.modele import CategorieEscalade, TypePasse
 from cadence.domaine.planification import OPTIONS_SANS_ACCES
 from cadence.domaine.selection import MEME_MODELE, MotifEcart
 from cadence.notifications.masquage import masquer
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces as AccesBd
 from cadence.persistance.modeles import Cout, Escalade, Evenement, Passe, Projet, Session
 from cadence.persistance.modeles import ReleveForfait as ReleveBd
@@ -122,6 +124,61 @@ def acces_du_domaine(ligne: AccesBd) -> Acces:
     )
 
 
+def _acces_utilisable(ligne: AccesBd) -> Acces:
+    """Un abonnement révoqué ne sert plus aucun modèle : la sélection l'écarte (session 38).
+    Pour une clé d'API, c'est la passerelle qui répond (`ActivitesSelection.lire_servis`)."""
+    acces = acces_du_domaine(ligne)
+    if ligne.retrait_le is not None and acces.type_acces is TypeAcces.ABONNEMENT:
+        return replace(acces, modeles=frozenset())
+    return acces
+
+
+@dataclass(frozen=True)
+class _Liens:
+    """Accès de tous les projets aux clés dont celui-ci se sert (session 38)."""
+
+    noms: Mapping[uuid.UUID, str]
+    """Chaque accès, sous le nom que lui donne ce projet."""
+    anciens: Mapping[tuple[uuid.UUID, str], str]
+    """Le même, par projet et nom : les signalements d'avant la session 38 n'ont que cela."""
+    autres: frozenset[uuid.UUID]
+    """Accès des autres projets."""
+    partages: frozenset[str]
+
+    @property
+    def projets(self) -> set[uuid.UUID]:
+        return {projet for projet, _ in self.anciens}
+
+    def nom_du_signalement(self, projet_id: uuid.UUID, donnees: Mapping[str, Any]) -> str | None:
+        if donnees.get("acces_id"):
+            return self.noms.get(uuid.UUID(str(donnees["acces_id"])))
+        return self.anciens.get((projet_id, str(donnees.get("acces"))))
+
+
+async def _lire_liens(bd: AsyncSession, organisation_id: Any, projet_id: Any) -> _Liens:
+    """Un accès retiré d'un autre projet compte encore : ce qu'il a consommé l'a été sur la clé."""
+    siens = aliased(AccesBd)
+    lignes = list(
+        await bd.scalars(
+            select(AccesBd)
+            .join(siens, siens.cle_id == AccesBd.cle_id)
+            .where(
+                siens.organisation_id == organisation_id,
+                siens.projet_id == projet_id,
+                siens.retire_le.is_(None),
+            )
+        )
+    )
+    par_cle = {a.cle_id: a.nom for a in lignes if a.projet_id == projet_id}
+    autres = [a for a in lignes if a.projet_id != projet_id]
+    return _Liens(
+        noms={a.id: par_cle[a.cle_id] for a in lignes},
+        anciens={(a.projet_id, a.nom): par_cle[a.cle_id] for a in lignes},
+        autres=frozenset(a.id for a in autres),
+        partages=frozenset(par_cle[a.cle_id] for a in autres),
+    )
+
+
 def quota_du_json(q: Mapping[str, Any]) -> LimiteQuota:
     """Une limite de `acces.quotas`. Les champs de la session 30 sont facultatifs : une limite
     enregistrée avant garde exactement son effet."""
@@ -149,7 +206,7 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
         raise BudgetIncoherent(f"projet {projet_id} introuvable")
     lignes = await bd.scalars(
         select(AccesBd)
-        .where(AccesBd.organisation_id == organisation_id, AccesBd.projet_id == projet_id)
+        .where(AccesBd.organisation_id == organisation_id, AccesBd.projet_id == projet_id, ACTIF)
         .order_by(AccesBd.nom)
     )
     plafonds = PlafondsProjet(
@@ -157,7 +214,7 @@ async def lire_plafonds(bd: AsyncSession, organisation_id: Any, projet_id: Any) 
         mensuel_eur=projet.budget_mensuel_eur,
         passe_eur=projet.plafond_passe_eur,
         seuils=tuple(Decimal(s) for s in projet.seuils_alerte),
-        acces=tuple(acces_du_domaine(a) for a in lignes),
+        acces=tuple(_acces_utilisable(a) for a in lignes),
     )
     try:
         verifier_plafonds(plafonds)
@@ -280,25 +337,33 @@ class ActivitesBudget:
         org = organisation_id
         async with self.fabrique() as bd:
             plafonds = await lire_plafonds(bd, org, projet_id)
+            liens = await _lire_liens(bd, org, projet_id)
             # Noms d'accès masqués dès l'entrée (défense en profondeur, comme les escalades) :
             # clés des seuils, textes et journal en dérivent, le dédoublonnage reste cohérent.
             plafonds = replace(
-                plafonds, acces=tuple(replace(a, nom=self._masquer(a.nom)) for a in plafonds.acces)
+                plafonds,
+                acces=tuple(
+                    replace(a, nom=self._masquer(a.nom), partagee=a.nom in liens.partages)
+                    for a in plafonds.acces
+                ),
             )
             depenses = [
                 Depense(
                     instant,
                     montant,
-                    self._masquer(nom_acces) if nom_acces is not None else None,
+                    self._masquer(liens.noms[acces_id])
+                    if acces_id is not None and acces_id in liens.noms
+                    else None,
                     quantite,
                     unite,
                     modele,
                     source == "MESURE",
+                    acces_id in liens.autres,
                 )
                 for (
                     instant,
                     montant,
-                    nom_acces,
+                    acces_id,
                     quantite,
                     unite,
                     modele,
@@ -307,14 +372,15 @@ class ActivitesBudget:
                     select(
                         Cout.cree_le,
                         Cout.montant_eur,
-                        AccesBd.nom,
+                        Cout.acces_id,
                         Cout.quantite,
                         Cout.unite,
                         Cout.modele,
                         Cout.source,
+                    ).where(
+                        Cout.organisation_id == org,
+                        (Cout.projet_id == projet_id) | Cout.acces_id.in_(liens.autres),
                     )
-                    .outerjoin(AccesBd, AccesBd.id == Cout.acces_id)
-                    .where(Cout.organisation_id == org, Cout.projet_id == projet_id)
                 )
             ]
             historique = [
@@ -332,7 +398,7 @@ class ActivitesBudget:
             ]
             signalements = [
                 SignalementQuota(
-                    acces=self._masquer(str(donnees["acces"])),
+                    acces=self._masquer(nom),
                     instant=_instant(donnees.get("horodatage")) or cree_le,
                     reprise=_instant(donnees.get("reprise")),
                     message=str(donnees.get("message") or ""),
@@ -342,17 +408,17 @@ class ActivitesBudget:
                     nb=int(donnees.get("nb") or 1),
                     forfait=bool(donnees.get("forfait")),
                 )
-                for cree_le, donnees in await bd.execute(
-                    select(Evenement.cree_le, Evenement.donnees)
+                for cree_le, projet, donnees in await bd.execute(
+                    select(Evenement.cree_le, Evenement.projet_id, Evenement.donnees)
                     .where(
                         Evenement.organisation_id == org,
-                        Evenement.projet_id == projet_id,
+                        Evenement.projet_id.in_(liens.projets),
                         Evenement.type == EVENEMENT_QUOTA_EPUISE,
                         Evenement.cree_le > maintenant - FENETRE_SIGNALEMENTS,
                     )
                     .order_by(Evenement.id)
                 )
-                if donnees.get("acces")
+                if (nom := liens.nom_du_signalement(projet, donnees)) is not None
             ]
             signales: set[str] = set()
             for type_, donnees in await bd.execute(
@@ -372,7 +438,7 @@ class ActivitesBudget:
 
             releves = [
                 ReleveForfait(
-                    acces=self._masquer(nom),
+                    acces=self._masquer(liens.noms[r.acces_id]),
                     fenetre=Fenetre(r.fenetre),
                     nb=r.nb,
                     taux=r.taux,
@@ -380,12 +446,10 @@ class ActivitesBudget:
                     reinitialisation=r.reinitialisation,
                     famille=r.famille,
                 )
-                for r, nom in await bd.execute(
-                    select(ReleveBd, AccesBd.nom)
-                    .join(AccesBd, AccesBd.id == ReleveBd.acces_id)
-                    .where(
+                for r in await bd.scalars(
+                    select(ReleveBd).where(
                         ReleveBd.organisation_id == org,
-                        ReleveBd.projet_id == projet_id,
+                        ReleveBd.acces_id.in_(liens.noms),
                         ReleveBd.releve_le > maintenant - FENETRE_SIGNALEMENTS,
                     )
                 )

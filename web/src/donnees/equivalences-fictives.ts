@@ -139,6 +139,9 @@ export function accesDuPoste(): AccesModeles[] {
     verification: "VALIDE",
     verification_detail: null,
     verifie_le: teste,
+    jeton_serveur: false,
+    revoquee: false,
+    autres_projets: [],
     ...autres,
   });
   return [

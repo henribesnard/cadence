@@ -25,7 +25,16 @@ from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
 
 from cadence.domaine.etats.modele import ETATS_FINAUX, Etat
 from cadence.domaine.etats.table import TRANSITION_LAISSEE_BLOQUEE
-from cadence.persistance.modeles import Acces, Evenement, Jalon, Projet, Session, SessionJalon
+from cadence.persistance.cles import ACTIF
+from cadence.persistance.modeles import (
+    Acces,
+    CleAcces,
+    Evenement,
+    Jalon,
+    Projet,
+    Session,
+    SessionJalon,
+)
 from cadence.pilotage.types import CommandesPorteur, DemandeSession, RefProjet, VeilleReglages
 
 DEMANDES = {
@@ -150,10 +159,12 @@ async def empreinte_reglages(bd: AsyncSession, projet_id: uuid.UUID) -> str:
             Acces.modeles,
             Acces.plafond_mensuel_eur,
             Acces.arret_pct,
-            Acces.quotas,
-            Acces.secret_ref_id,
+            CleAcces.quotas,
+            CleAcces.secret_ref_id,
+            CleAcces.retrait_le,
         )
-        .where(Acces.projet_id == projet_id)
+        .join(CleAcces, CleAcces.id == Acces.cle_id)
+        .where(Acces.projet_id == projet_id, ACTIF)
         .order_by(Acces.id)
     )
     lu = (tuple(projet) if projet is not None else (), [tuple(a) for a in acces])

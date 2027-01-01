@@ -108,7 +108,7 @@ Vérifié le 2026-12-23 dans les documentations et avec les versions épinglées
 
 #### Tester un abonnement (DP-2)
 
-`EssaiAccesWorkflow` : un appel minimal de la CLI officielle dans son image, derrière le proxy, seulement à la demande du porteur ; la consommation est annoncée avant et enregistrée après (`cout`, sans passe). Verdict : valide, clé refusée, quota épuisé, service injoignable, ou non testable (CLI absente du worker). Le jeton testé est celui du worker, le seul que les passes utilisent. Un seul test à la fois par accès (identifiant du workflow).
+`EssaiAccesWorkflow` : un appel minimal de la CLI officielle dans son image, derrière le proxy, seulement à la demande du porteur ; la consommation est annoncée avant et enregistrée après (`cout`, sans passe). Verdict : valide, clé refusée, quota épuisé, service injoignable, ou non testable (CLI absente du worker). Le jeton testé est celui que les passes utilisent : saisi dans l'interface ou, à défaut, installé sur le serveur (ADR 0033). Un seul test à la fois par accès (identifiant du workflow).
 
 #### Passes hors session (correction n° 1)
 

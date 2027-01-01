@@ -60,13 +60,15 @@ async def grille_de(
 def nom_servi(acces: Acces, modele: str) -> str | None:
     """Nom de ce modèle dans la passerelle ; `None` : sa clé a été retirée, il ne sert plus.
 
+    C'est celui de la clé : le même pour tous les projets qui s'en servent.
+
     Un accès réglé par fichier garde son nom tant que Cadence n'a pas posé le sien : rien n'est
     interrompu pendant qu'elle le prend en charge."""
     if acces.retrait_le is not None:
         return None
     if acces.service_faite is not None:
-        return nom_gere(acces.id, modele)
-    return modele_passerelle(acces.nom, modele)
+        return nom_gere(acces.cle.id, modele)
+    return modele_passerelle(acces.cle.nom, modele)
 
 
 def demander_reglage(acces: Acces) -> None:

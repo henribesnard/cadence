@@ -8,6 +8,7 @@ renvoient pas (`application.saisie_invalide`).
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -18,25 +19,35 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.adaptateurs.verification_acces import ResultatVerification, Verification
-from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
+from cadence.api.contexte import AdminDep, BdDep, Connecte, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.limites import limites_du_projet
 from cadence.api.metriques import FUSEAU_BUDGET
-from cadence.api.modeles import essai_lu, liste_de
+from cadence.api.modeles import (
+    agents_de,
+    essai_lu,
+    liste_de,
+    refuser_autre_editeur,
+    refuser_si_impose,
+)
+from cadence.api.partage import projets_partageant, retirer
 from cadence.api.pilote import EtatEssai, prevenir
 from cadence.api.routes.projets import (
     acces_lu,
+    annoncer_reglages,
     consigner,
     consigner_accepte,
     controler_acces,
     plafonds_du_projet,
     projet_ou_404,
     quotas_en_base,
+    reutiliser,
 )
 from cadence.api.schemas import (
     AbonnementLu,
     AccesCreation,
     AccesEnregistre,
     AccesLu,
+    AccesReutilise,
     CategorieNotification,
     CleSaisie,
     EssaiAccesLu,
@@ -54,10 +65,18 @@ from cadence.catalogue.usages import exclus
 from cadence.catalogue.veille import etat_du_json, nom_ecarte, trouver
 from cadence.domaine.budgets import EUR, blocage, premier_libere, texte_blocage
 from cadence.domaine.escalades import REGLES, ModeEnvoi
+from cadence.persistance.cles import ACTIF, modeles_de
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.fournisseurs import demander_reglage, fournisseur_de
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import AbonnementNotif, Acces, Agent, SecretRef, Session
+from cadence.persistance.modeles import (
+    AbonnementNotif,
+    Acces,
+    Agent,
+    Projet,
+    SecretRef,
+    Session,
+)
 from cadence.pilotage.types import EntreeEssaiAcces, ReglagesModifies
 
 routeur = APIRouter(tags=["réglages"])
@@ -88,6 +107,7 @@ async def acces_ou_404(
         Acces.organisation_id == ctx.organisation_id,
         Acces.projet_id == projet_id,
         Acces.id == acces_id,
+        ACTIF,
     )
     if verrou:
         requete = requete.with_for_update().execution_options(populate_existing=True)
@@ -109,11 +129,17 @@ async def reference_de(bd: AsyncSession, ctx: Contexte, acces: Acces) -> SecretR
         if ref is not None:
             return ref
     identifiant = uuid7()
+    nom = f"acces/{acces.nom}"
+    if await bd.scalar(
+        select(SecretRef.id).where(SecretRef.projet_id == acces.projet_id, SecretRef.nom == nom)
+    ):
+        # Nom d'un accès retiré depuis, dont la clé sert peut-être encore ailleurs.
+        nom = f"{nom}/{acces.cle_id}"
     ref = SecretRef(
         id=identifiant,
         organisation_id=ctx.organisation_id,
         projet_id=acces.projet_id,
-        nom=f"acces/{acces.nom}",
+        nom=nom,
         coffre_chemin=f"secret_valeur/{identifiant}",
     )
     bd.add(ref)
@@ -167,6 +193,9 @@ async def creer_acces(
             f"Cadence ne connaît pas le fournisseur « {corps.fournisseur} » : choisissez-le dans "
             "la liste.",
         )
+    await refuser_autre_editeur(
+        bd, ctx.organisation_id, corps.fournisseur, corps.type_acces, corps.modeles
+    )
     acces = Acces(
         organisation_id=ctx.organisation_id,
         projet_id=projet_id,
@@ -215,6 +244,69 @@ async def creer_acces(
     return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
 
 
+@routeur.post(
+    "/projets/{projet_id}/acces/reutilisation",
+    status_code=201,
+    summary="Se servir d'une clé ou d'un abonnement déjà enregistré dans l'organisation",
+)
+async def reutiliser_acces(
+    projet_id: uuid.UUID, corps: AccesReutilise, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> AccesEnregistre:
+    """Modèles et tarifs déjà confirmés sont repris ; seule la limite mensuelle se règle ici.
+    Aucune valeur de clé n'est demandée, lue ni rendue."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    acces = await reutiliser(bd, ctx, admin, projet, corps)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
+    joignable = await annoncer_reglages(ctx, projet)
+    await prevenir(ctx.pilote.synchroniser_passerelle())
+    return AccesEnregistre(**lu.model_dump(), moteur_joignable=joignable)
+
+
+@routeur.delete(
+    "/projets/{projet_id}/acces/{acces_id}",
+    status_code=204,
+    summary="Retirer un accès de ce projet, sans toucher aux autres ni à la clé",
+)
+async def retirer_acces(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> None:
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
+    agents = await agents_de(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
+    await refuser_si_impose(bd, acces, [agents[m] for m in acces.modeles if m in agents])
+    await retirer(bd, acces)
+    await consigner(
+        bd, ctx, admin, "acces.retire", projet_id, {"acces": acces.nom}, cible=str(acces.id)
+    )
+    await bd.commit()
+    await annoncer_reglages(ctx, projet)
+    await prevenir(ctx.pilote.synchroniser_passerelle())
+
+
+async def _dire_a_tous(
+    bd: AsyncSession,
+    ctx: Contexte,
+    admin: Connecte,
+    action: str,
+    acces: Acces,
+    donnees: Mapping[str, object] | None = None,
+) -> list[Projet]:
+    """Une clé change pour tous les projets qui s'en servent : chacun le lit dans son journal."""
+    projets = await projets_partageant(bd, ctx.organisation_id, acces)
+    for p in projets:
+        await consigner(
+            bd,
+            ctx,
+            admin,
+            action,
+            p.projet.id,
+            {"acces": p.acces.nom, **(donnees or {})},
+            cible=str(p.acces.id),
+        )
+    return [p.projet for p in projets]
+
+
 @routeur.put(
     "/projets/{projet_id}/acces/{acces_id}/cle",
     summary="Enregistrer ou remplacer la clé d'un accès (jamais rendue ensuite)",
@@ -246,20 +338,21 @@ async def enregistrer_cle(
         acces.service_revision = (acces.service_revision or 0) + 1
         acces.service_erreur = None
         acces.retrait_le = None
+    if acces.type_acces == "abonnement":
+        # Le jeton saisi sert désormais, à la place de celui installé sur le serveur.
+        acces.retrait_le, acces.cle.jeton_serveur = None, False
     await bd.flush()
-    await consigner(
-        bd,
-        ctx,
-        admin,
-        "acces.cle_enregistree",
-        projet_id,
-        {"acces": acces.nom, "origine_cle": corps.origine_cle},
-        cible=str(acces.id),
+    projets = await _dire_a_tous(
+        bd, ctx, admin, "acces.cle_enregistree", acces, {"origine_cle": corps.origine_cle}
     )
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
     if verification is not None:
-        await bd.commit()
         await prevenir(ctx.pilote.synchroniser_passerelle())
-    return await acces_lu(bd, ctx, acces)
+    elif acces.type_acces == "abonnement":
+        for projet in projets:
+            await annoncer_reglages(ctx, projet)
+    return lu
 
 
 async def _essai_avant_service(
@@ -279,7 +372,8 @@ async def _essai_avant_service(
         return None
     if not gere:
         grille = await grille_de_l_organisation(bd, ctx)
-        if not acces.modeles or not all(grille.facturable(f.identifiant, m) for m in acces.modeles):
+        servis = await modeles_de(bd, acces.cle_id)
+        if not servis or not all(grille.facturable(f.identifiant, m) for m in servis):
             return None
     verification = await ctx.verificateur.verifier(f, "cle_api", valeur)
     if verification.resultat is ResultatVerification.VALIDE:
@@ -416,12 +510,15 @@ async def essayer_acces(
     corps: EssaiDemande | None = None,
 ) -> EssaiAccesLu:
     """Seulement à la demande du porteur : l'appel consomme un peu de forfait (annoncé par
-    l'écran, compté dans les limites de l'accès). Le jeton essayé est celui du worker, le
-    seul que les passes utilisent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
+    l'écran, compté dans les limites de l'accès). Le jeton essayé est celui dont ses passes se
+    servent. Le résultat se lit ensuite par `GET …/essai`. Un modèle
     arrêté n'est pas essayé ; refusé s'ils le sont tous : l'appel dépasserait le seuil réglé."""
     acces = await _abonnement_ou_409(bd, ctx, projet_id, acces_id)
     modele = corps.modele if corps is not None else None
     if modele is not None:
+        await refuser_autre_editeur(
+            bd, ctx.organisation_id, acces.fournisseur, acces.type_acces, [modele]
+        )
         exclus_ = await exclus(bd, ctx.organisation_id, acces.fournisseur, acces.type_acces)
         if modele in exclus_:
             raise HTTPException(
@@ -493,15 +590,18 @@ async def lire_essai(
 async def revoquer_cle(
     projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> AccesLu:
-    """La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». Une clé
-    réglée par Cadence n'est plus choisie dès maintenant, et la passerelle l'oublie quand les passes
-    en cours ont fini avec elle.
+    """La valeur chiffrée est effacée du coffre ; l'accès reste déclaré, « clé manquante ». La clé
+    est révoquée pour **tous** les projets qui s'en servent (l'écran les nomme avant). Elle n'est
+    plus choisie dès maintenant ; les passes en cours finissent avec elle.
     Révoquer la clé chez le fournisseur reste à faire par le porteur (l'écran le rappelle)."""
     await projet_ou_404(bd, ctx, projet_id)
     acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
-    if acces.secret_ref_id is None or not await Coffre.detruire(
+    abonnement = acces.type_acces == "abonnement"
+    effacee = acces.secret_ref_id is not None and await Coffre.detruire(
         bd, ctx.organisation_id, acces.secret_ref_id
-    ):
+    )
+    # Un abonnement qui se sert du jeton du serveur s'arrête aussi, même sans valeur au coffre.
+    if not effacee and not (abonnement and acces.cle.jeton_serveur and acces.retrait_le is None):
         raise HTTPException(status.HTTP_409_CONFLICT, "Aucune clé enregistrée pour cet accès.")
     acces.verification = None
     acces.verification_detail = None
@@ -509,15 +609,50 @@ async def revoquer_cle(
     gere = acces.service_revision is not None
     if gere:
         demander_reglage(acces)
+    if gere or abonnement:
         acces.retrait_le = datetime.now(UTC)
     await bd.flush()
-    await consigner(
-        bd, ctx, admin, "acces.cle_revoquee", projet_id, {"acces": acces.nom}, cible=str(acces.id)
-    )
+    projets = await _dire_a_tous(bd, ctx, admin, "acces.cle_revoquee", acces)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
     if gere:
-        await bd.commit()
         await prevenir(ctx.pilote.synchroniser_passerelle())
-    return await acces_lu(bd, ctx, acces)
+    for projet in projets:
+        await annoncer_reglages(ctx, projet)
+    return lu
+
+
+@routeur.post(
+    "/projets/{projet_id}/acces/{acces_id}/jeton-serveur",
+    summary="Revenir au jeton d'abonnement installé sur le serveur",
+)
+async def reprendre_jeton_serveur(
+    projet_id: uuid.UUID, acces_id: uuid.UUID, bd: BdDep, ctx: CtxDep, admin: AdminDep
+) -> AccesLu:
+    """Le jeton saisi est effacé du coffre et celui du serveur sert dès la prochaine passe, pour
+    tous les projets qui partagent cet abonnement. L'API ne sait pas s'il y en a un : « Tester
+    l'abonnement » le dit."""
+    await projet_ou_404(bd, ctx, projet_id)
+    acces = await acces_ou_404(bd, ctx, projet_id, acces_id, verrou=True)
+    if acces.type_acces != "abonnement":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Seul un abonnement se sert du jeton du serveur."
+        )
+    if acces.cle.jeton_serveur and acces.retrait_le is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Cet abonnement se sert déjà du jeton du serveur."
+        )
+    if acces.secret_ref_id is not None:
+        await Coffre.detruire(bd, ctx.organisation_id, acces.secret_ref_id)
+    acces.retrait_le, acces.cle.jeton_serveur = None, True
+    acces.verification = acces.verification_detail = acces.verifie_le = None
+    await bd.flush()
+    projets = await _dire_a_tous(bd, ctx, admin, "acces.jeton_serveur", acces)
+    lu = await acces_lu(bd, ctx, acces)
+    await bd.commit()
+    for projet in projets:
+        await annoncer_reglages(ctx, projet)
+    return lu
 
 
 # --- Modèle imposé ---------------------------------------------------------------------------

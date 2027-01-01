@@ -24,7 +24,7 @@ from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ActivityError, WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
-from cadence.github.faits import AccesApp, EtatAcces
+from cadence.github.faits import AccesApp, EtatAcces, EtatVersion, VersionMain
 from cadence.pilotage.archivage import ArchivageWorkflow
 from cadence.pilotage.cloture import ClotureWorkflow
 from cadence.pilotage.escalade import repondre_escalade
@@ -53,11 +53,13 @@ from cadence.pilotage.regles import (
     id_protection,
     id_session,
     id_veille,
+    id_version_main,
 )
 from cadence.pilotage.synchro_passerelle import demander_synchro
 from cadence.pilotage.types import (
     DecisionConsignee,
     DemandeApprobation,
+    DemandeVersionMain,
     EntreeCloture,
     EntreeEssaiAcces,
     EntreePlanification,
@@ -69,6 +71,7 @@ from cadence.pilotage.types import (
     ReponseEscalade,
 )
 from cadence.pilotage.veille_modeles import DUREE_MAX_VEILLE, VeilleModelesWorkflow
+from cadence.pilotage.version_main import VersionMainWorkflow
 
 SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 """Signaux du projet qui concernent aussi sa livraison en cours (session 29)."""
@@ -232,6 +235,10 @@ class Pilote(Protocol):
     async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
         """Accès des deux Apps à ce dépôt, constaté par le worker (RP-1) ; vide en
         démonstration sans GitHub, `None` si le worker ne répond pas."""
+        ...
+
+    async def version_main(self, depot: str, chemin: str) -> VersionMain | None:
+        """Dernier commit de `main` ; `None` : le worker ne répond pas."""
         ...
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
@@ -439,6 +446,22 @@ class PiloteTemporal:
                 return (AccesApp("Orchestrateur", EtatAcces.PANNE, "délai dépassé"),)
             return None
         return tuple(lus)
+
+    async def version_main(self, depot: str, chemin: str) -> VersionMain | None:
+        try:
+            with joindre_temporal():
+                return await self.client.execute_workflow(
+                    VersionMainWorkflow.run,
+                    DemandeVersionMain(depot, chemin),
+                    id=id_version_main(depot, chemin),
+                    task_queue=self.file_de_taches,
+                    id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                    execution_timeout=DUREE_MAX_CONTROLE,
+                )
+        except WorkflowFailureError as echec:
+            return (
+                VersionMain(EtatVersion.PANNE) if isinstance(echec.cause, ActivityError) else None
+            )
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
         try:

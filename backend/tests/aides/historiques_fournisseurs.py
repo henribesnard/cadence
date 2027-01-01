@@ -40,7 +40,7 @@ from cadence.adaptateurs.simule import Comportement, Scenario
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import TypePasse
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces
+from cadence.persistance.modeles import Acces, CleAcces
 from cadence.pilotage.activites_passerelle import ActivitesPasserelle
 from cadence.pilotage.regles import id_projet, id_session
 
@@ -157,7 +157,7 @@ async def reprendre(client: Client, fabrique: Fabrique, dossier: Path) -> None:
             bd.add(ref)
             await bd.flush()
             await coffre.ranger(bd, acces.organisation_id, ref.id, "valeur-d-essai")
-            await bd.execute(update(Acces).values(secret_ref_id=ref.id, service_revision=1))
+            await bd.execute(update(CleAcces).values(secret_ref_id=ref.id, service_revision=1))
             acces_id = acces.id
         assert len((await synchro.synchroniser_passerelle()).servis) == 1
         assert {m.nom for m in passerelle.poses.values()} == {

@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -20,6 +21,7 @@ from pydantic import (
     SecretStr,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from cadence.domaine.assistant import QuestionFrequente
 from cadence.domaine.notifications import EtatAnnonce, EtatCanal, ResultatEnvoi
@@ -83,11 +85,36 @@ Montant = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 Depot = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=200)]
 
 
+def _dans_le_depot(chemin: str) -> str:
+    if ".." in chemin.split("/") or not chemin.strip("/. "):
+        raise ValueError("indiquez un dossier du dépôt")
+    return chemin
+
+
 class Lecture(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
 # --- Projets -------------------------------------------------------------------------------
+
+
+class AccesReutilise(BaseModel):
+    """Clé ou abonnement de l'organisation, choisi pour un projet : jamais ressaisi (session 38)."""
+
+    cle_id: uuid.UUID
+    plafond_mensuel_eur: Montant | None = Field(
+        default=None, description="Clé d'API : limite mensuelle de ce projet, en euros."
+    )
+
+
+Registres = Annotated[
+    list[Literal["pypi", "npm"]] | None,
+    Field(
+        max_length=2,
+        description="Registres de paquets ouverts aux sessions du projet ; `null` : réglage du "
+        "serveur (`CADENCE_PASSES_DOMAINES_PAQUETS`).",
+    ),
+]
 
 
 class ProjetCreation(BaseModel):
@@ -99,6 +126,10 @@ class ProjetCreation(BaseModel):
     parallelisme_max: Annotated[int, Field(ge=1, le=10)] = 3
     recettes_max: Annotated[int, Field(ge=1, le=10)] = 3
     langue: Annotated[str, Field(min_length=2, max_length=10)] = "fr"
+    registres_paquets: Registres = None
+    acces: Annotated[list[AccesReutilise], Field(max_length=20)] = Field(
+        default=[], description="Accès déjà enregistrés dont ce projet se servira ; aucun d'office."
+    )
 
 
 class ProjetLu(Lecture):
@@ -226,9 +257,30 @@ class ProjetDetail(ProjetLu):
     )
 
 
+CheminDepot = Annotated[
+    str,
+    Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f\\?#%]+$"),
+    AfterValidator(_dans_le_depot),
+]
+
+
 class SpecificationDeclaration(BaseModel):
     commit_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
     chemin: Annotated[str, Field(min_length=1, max_length=500)] = "spec/"
+
+
+class VersionMainLue(Lecture):
+    """Dernier commit de `main`, à montrer avant de le déclarer (session 38)."""
+
+    etat: Literal["LUE", "DEPOT_VIDE", "DOSSIER_ABSENT", "REFUSE", "PANNE"]
+    commit_sha: str | None
+    date: datetime | None
+    message: str
+    controles: Literal["PRETS", "EN_COURS", "SANS_RESULTATS", "ABSENTS", "INCONNUS"] = Field(
+        description="Contrôles automatiques du dépôt (GitHub Actions) : `PRETS` s'ils ont déjà "
+        "publié les résultats de tests que Cadence lit. Pour information, jamais bloquant."
+    )
+    artefact: str = Field(description="Nom attendu pour ces résultats de tests.")
 
 
 class PlanLu(Lecture):
@@ -342,6 +394,13 @@ class Reglages(BaseModel):
     heure_recapitulatif: time = Field(
         description="Heure locale (fuseau du porteur) du récapitulatif quotidien."
     )
+    registres_paquets: Registres = None
+
+
+class ReglagesLus(Reglages):
+    registres_du_serveur: list[Literal["pypi", "npm"]] = Field(
+        default=[], description="Ce que vaut `registres_paquets` à `null` sur ce serveur."
+    )
 
 
 class ReglagesEnregistres(Reglages, DemandeEnregistree):
@@ -378,11 +437,36 @@ class EtatAccesLu(BaseModel):
     )
 
 
+class ProjetServiLu(BaseModel):
+    """Un projet qui se sert d'une clé."""
+
+    id: uuid.UUID
+    nom: str
+    archive: bool
+
+
+class CleReutilisable(BaseModel):
+    """Une clé ou un abonnement enregistré dans l'organisation ; sa valeur n'est jamais rendue."""
+
+    cle_id: uuid.UUID
+    nom: str
+    fournisseur: str
+    fournisseur_nom: str
+    type_acces: str
+    modeles: list[str]
+    etat: EtatAccesLu
+    verifie_le: datetime | None
+    projets: list[ProjetServiLu] = Field(
+        description="Projets qui s'en servent, archivés compris ; vide : plus aucun."
+    )
+
+
 class AccesLu(Lecture):
     """Un accès aux modèles. La clé n'est jamais rendue : seulement si elle est enregistrée
     et le résultat de son dernier test."""
 
     id: uuid.UUID
+    cle_id: uuid.UUID
     nom: str
     fournisseur: str
     type_acces: str
@@ -398,6 +482,14 @@ class AccesLu(Lecture):
     verifie_le: datetime | None = None
     fournisseur_nom: str = ""
     service: ServiceLu | None = Field(default=None, description="`null` : abonnement.")
+    jeton_serveur: bool = Field(
+        default=False,
+        description="Abonnement : ses passes se servent du jeton installé sur le serveur.",
+    )
+    revoquee: bool = Field(default=False, description="Clé révoquée : plus aucune passe.")
+    autres_projets: list[ProjetServiLu] = Field(
+        default=[], description="Autres projets qui se servent de la même clé."
+    )
     etat: EtatAccesLu | None = Field(
         default=None,
         description="Calculé pour la liste des accès ; `null` en réponse à une modification.",
@@ -408,14 +500,26 @@ class AccesEnregistre(AccesLu, DemandeEnregistree):
     pass
 
 
+def _secret_net(valeur: SecretStr) -> SecretStr:
+    """Sans les blancs du copier-coller autour ; refusé s'il en reste au milieu."""
+    texte = valeur.get_secret_value().strip()
+    if len(texte) < SECRET_MIN:
+        raise PydanticCustomError("secret_vide", "clé vide")
+    if any(c.isspace() or not c.isprintable() for c in texte):
+        raise PydanticCustomError("secret_avec_blanc", "clé avec un blanc")
+    return SecretStr(texte)
+
+
+SECRET_MIN = 8
 ValeurSecrete = Annotated[
     SecretStr,
     Field(
-        min_length=8,
+        min_length=SECRET_MIN,
         max_length=4096,
         description="Clé d'API ou jeton : transmis une seule fois, chiffré au repos, jamais "
         "rendu par l'API.",
     ),
+    AfterValidator(_secret_net),
 ]
 NomAcces = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,99}$")]
 
@@ -843,6 +947,14 @@ class JaugeLue(BaseModel):
     ancree: bool
     modele: str | None
     atteinte: bool
+    partagee: bool = Field(
+        default=False, description="La clé sert à d'autres projets : `consomme` est leur somme."
+    )
+    quantite_projet: Decimal | None = Field(
+        default=None,
+        description="Clé partagée : part de ce projet, dans `unite_quantite` pour un forfait, "
+        "sinon dans `unite`.",
+    )
     reinitialisation: datetime | None
     quantite: Decimal | None = Field(description="Forfait : quantité mesurée sur la période.")
     allocation: Decimal | None = Field(description="Forfait : allocation servant à l'estimation.")
@@ -1090,6 +1202,11 @@ class PasseLue(Lecture):
         default_factory=list,
         description="Pourquoi l'Orchestrateur a rejeté une passe pourtant terminée (contrôles et "
         "règles de fin de passe) ; vide si la passe est conforme.",
+    )
+    attente: str | None = Field(
+        default=None,
+        description="Passe ouverte qui n'a pas encore démarré : ce qu'elle attend, prêt à "
+        "afficher. Elle part seule ; `null` : elle travaille, ou elle est finie.",
     )
     verdict: VerdictLu | None = None
     agent_id: uuid.UUID | None = Field(

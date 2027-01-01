@@ -14,6 +14,7 @@ LECTURES = {
     "ci_branche",
     "ci_main",
     "tete_main",
+    "version_main",
     "ci_commit",
     "tags",
     "lister_dossier_main",

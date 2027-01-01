@@ -55,6 +55,13 @@ ABO: dict[str, Any] = {"abonnement": True, "service": None, "sert": None, "cle_e
         ({**ABO, "verification": "INVALIDE"}, "PAS_EN_SERVICE", "abonnement a été refusé"),
         ({**ABO, "verification": "QUOTA_EPUISE", "arrete": True}, "LIMITE_ATTEINTE", None),
         ({**ABO, "verification": "QUOTA_EPUISE"}, "A_VERIFIER", "testez-le de nouveau"),
+        # Modèle d'un autre éditeur, déclaré avant ce contrôle : le constat passe avant un succès.
+        ({**ABO, "verification": "VALIDE", "etranger": "m"}, "A_VERIFIER", "« m » n'est pas"),
+        (
+            {**ABO, "verification": "VALIDE", "etranger": "m", "aucun_des_siens": True},
+            "PAS_EN_SERVICE",
+            "Retirez-le de cet accès",
+        ),
     ],
 )
 def test_etat_constate(constat: dict[str, Any], etat: str, message: str | None) -> None:

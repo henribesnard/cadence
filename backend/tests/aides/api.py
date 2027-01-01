@@ -11,6 +11,7 @@
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -25,7 +26,7 @@ from cadence.api.application import creer_application
 from cadence.api.identite import Identite, IdentiteRefusee
 from cadence.api.pilote import ApprobationRefusee, EtatEssai, PilotageInjoignable
 from cadence.config import Configuration, charger_configuration
-from cadence.github.faits import AccesApp
+from cadence.github.faits import AccesApp, EtatControles, EtatVersion, VersionMain
 from cadence.pilotage.escalade import ReponseRefusee
 from cadence.pilotage.github import Accuse
 from cadence.pilotage.mises_a_jour import SansConfirmation
@@ -183,6 +184,21 @@ class FauxPilote:
     async def acces_apps(self, depot: str) -> tuple[AccesApp, ...] | None:
         self._appeler("acces_apps", depot)
         return self.acces
+
+    version: VersionMain | None = field(
+        default_factory=lambda: VersionMain(
+            EtatVersion.LUE,
+            "a" * 40,
+            datetime(2026, 12, 30, 9, tzinfo=UTC),
+            "Spécification",
+            EtatControles.PRETS,
+        )
+    )
+    """`None` : le worker ne répond pas."""
+
+    async def version_main(self, depot: str, chemin: str) -> VersionMain | None:
+        self._appeler("version_main", depot, chemin)
+        return self.version
 
     async def verifier_protection(self, entree: EntreeProtection) -> bool:
         self._appeler("protection", entree)

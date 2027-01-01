@@ -42,6 +42,7 @@ from cadence.domaine.etats.modele import ETATS_FINAUX, TYPES_PASSE_SESSION, Etat
 from cadence.domaine.ordonnancement import est_reparation
 from cadence.domaine.plan.roadmap import LigneJournal
 from cadence.domaine.planification import PlanNonApprouve, titre_pr_plan, verifier_lancement
+from cadence.domaine.registres import domaines_ouverts
 from cadence.domaine.selection import type_acces_de
 from cadence.github.depot import Depot
 from cadence.github.faits import (
@@ -57,6 +58,7 @@ from cadence.github.non_verifies import texte_publiable
 from cadence.notifications.masquage import masquer, masquer_donnees
 from cadence.observabilite import metriques
 from cadence.observabilite.traces import span_agent
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import (
     Acces,
     Agent,
@@ -521,6 +523,7 @@ class ActivitesPersistance:
                         horodatage=cloture.fin,
                         donnees={
                             "acces": acces.nom if acces is not None else None,
+                            "acces_id": str(acces.id) if acces is not None else None,
                             "adaptateur": cloture.adaptateur,
                             "message": quota.message,
                             "reprise": quota.reprise.isoformat() if quota.reprise else None,
@@ -552,7 +555,12 @@ class ActivitesPersistance:
         type_acces = type_acces_de(cloture.adaptateur)
         if type_acces is not None:
             requete = requete.where(Acces.type_acces == type_acces.value)
-        return await bd.scalar(requete.order_by(Acces.nom).limit(1))
+        # Retiré du projet pendant la passe : sa dépense lui revient quand même.
+        servi = ACTIF if passe.debut is None else ACTIF | (Acces.retire_le >= passe.debut)
+        requete = requete.where(servi)
+        return await bd.scalar(
+            requete.order_by(Acces.retire_le.desc().nulls_last(), Acces.nom).limit(1)
+        )
 
     @staticmethod
     async def _enregistrer_cout(
@@ -889,9 +897,9 @@ class ActivitesAgent:
                 replace(s, fichier=fichier_de_session(chemins, s.numero))
                 for s in await self._sessions_suivantes(demande)
             )
-        demande = replace(
-            demande, domaines_reseau=self._domaines(demande.type_passe, demande.domaines_reseau)
-        )
+        registres = await self._registres(projet_id=demande.projet_id)
+        domaines = self._domaines(demande.type_passe, demande.domaines_reseau, registres)
+        demande = replace(demande, domaines_reseau=domaines)
         return rendre_ordre(demande, self.artefact_junit, fichier, suivantes)
 
     async def _sessions_suivantes(self, demande: DemandePrompt) -> tuple[SessionSuivante, ...]:
@@ -914,16 +922,44 @@ class ActivitesAgent:
                 if not est_reparation(s.numero)
             )
 
-    def _domaines(self, type_passe: TypePasse, domaines: tuple[str, ...]) -> tuple[str, ...]:
+    def _domaines(
+        self, type_passe: TypePasse, domaines: tuple[str, ...], registres: list[str] | None
+    ) -> tuple[str, ...]:
         if type_passe is TypePasse.PLANIFICATION:
             return domaines
-        return tuple(dict.fromkeys((*domaines, *self.domaines_paquets)))
+        return tuple(
+            dict.fromkeys((*domaines, *domaines_ouverts(registres, self.domaines_paquets)))
+        )
+
+    async def _registres(
+        self, projet_id: uuid.UUID | None = None, passe_id: uuid.UUID | None = None
+    ) -> list[str] | None:
+        """Registres choisis pour le projet, relus à chaque passe ; `None` : réglage du serveur."""
+        if self.fabrique is None:
+            return None
+        requete = select(Projet.registres_paquets)
+        if projet_id is not None:
+            requete = requete.where(Projet.id == projet_id)
+        elif passe_id is not None:
+            # Une passe de planification n'a pas de session, et n'atteint aucun registre.
+            requete = (
+                requete.join(Session, Session.projet_id == Projet.id)
+                .join(Passe, Passe.session_id == Session.id)
+                .where(Passe.id == passe_id)
+            )
+        else:
+            return None
+        async with self.fabrique() as bd:
+            choisis: list[str] | None = await bd.scalar(requete)
+        return choisis
 
     @activity.defn(name="demarrer_passe")
     async def demarrer_passe(self, adaptateur: str, ordre: OrdreDePasse) -> PoigneePasse:
         """Lance la passe ; un rappel (reprise) rend la même poignée (idempotence)."""
+        registres = await self._registres(passe_id=ordre.passe_id)
         ordre = replace(
-            ordre, domaines_reseau=self._domaines(ordre.type_passe, ordre.domaines_reseau)
+            ordre,
+            domaines_reseau=self._domaines(ordre.type_passe, ordre.domaines_reseau, registres),
         )
         with span_agent("demarrer", adaptateur):
             poignee = await self._adaptateur(adaptateur).demarrer(ordre)

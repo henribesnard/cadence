@@ -80,6 +80,14 @@ export function avertirNonMesurees(j: JaugeAcces): string | null {
   return `${pluriel(j.non_mesurees, "appel non mesuré", "appels non mesurés")} en plus.`;
 }
 
+/** Clé partagée entre projets : ce que compte la jauge, et la part de celui-ci. */
+export function partDuProjet(j: JaugeAcces): string {
+  const unite = j.unite === "%" ? j.unite_quantite : j.unite;
+  return j.quantite_projet === null || unite === null
+    ? "Tous vos projets qui s'en servent sont comptés."
+    : `Tous vos projets sont comptés, dont ${formaterQuantite(j.quantite_projet, unite)} pour celui-ci.`;
+}
+
 /** Part de la limite consommée, de 0 à 100 ; `null` si elle n'est pas mesurée. */
 export function partConsommee(j: JaugeAcces): number | null {
   if (j.consomme === null) return null;

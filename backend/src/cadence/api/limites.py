@@ -39,6 +39,7 @@ from cadence.domaine.limites import (
     lettre_relever,
 )
 from cadence.notifications.masquage import masquer
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Escalade, Projet
 from cadence.pilotage.activites_budget import (
     ActivitesBudget,
@@ -99,7 +100,7 @@ async def limites_des_escalades(
         plafonds, liste = await _enveloppes(ctx, projet_id)
         acces = await bd.execute(
             select(Acces.nom, Acces.id).where(
-                Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id
+                Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id, ACTIF
             )
         )
         identifiants = {masquer(a.nom, ctx.valeurs_secretes): a.id for a in acces}

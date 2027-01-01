@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
+from urllib.parse import quote
 
 import httpx
 from githubkit import GitHub
@@ -43,6 +44,8 @@ from cadence.github.faits import (
     AccesApp,
     EtatAcces,
     EtatCI,
+    EtatControles,
+    EtatVersion,
     FaitsFusion,
     FaitsPasse,
     FichierExistant,
@@ -51,6 +54,7 @@ from cadence.github.faits import (
     ProtectionDepot,
     PrRefusee,
     TagRefuse,
+    VersionMain,
 )
 from cadence.github.faux_depot import SUFFIXE_RAPPORT_RECETTE, _est_rapport
 from cadence.github.non_verifies import (
@@ -484,6 +488,61 @@ class DepotGitHub:
     async def tete_main(self) -> str:
         ref = await self._requete("GET", f"/git/ref/heads/{self.principale}")
         return str(ref["object"]["sha"])
+
+    async def version_main(self, chemin: str, artefact: str) -> VersionMain:
+        lecture = f"/commits/{self.principale}"
+        try:
+            commit = cast(Json, await self._requete("GET", lecture))
+        except RequestFailed as erreur:
+            code = erreur.response.status_code
+            # Dépôt sans commit : 409 ; sans branche `main` : 422 (codes documentés par GitHub).
+            if code in (404, 409, 422) and erreur.response.url.path.endswith(lecture):
+                return VersionMain(EtatVersion.DEPOT_VIDE)
+            if _refus_d_acces(erreur) is None:
+                raise
+            return VersionMain(EtatVersion.REFUSE)
+        except RequestError as erreur:
+            # Jeton de l'App refusé : githubkit enveloppe le refus de sa propre demande.
+            if not isinstance(erreur.exc, RequestFailed) or _refus_d_acces(erreur.exc) is None:
+                raise
+            return VersionMain(EtatVersion.REFUSE)
+        sha = str(commit["sha"])
+        try:
+            await self._requete("GET", f"/contents/{quote(chemin.strip('/'))}", params={"ref": sha})
+            etat = EtatVersion.LUE
+        except RequestFailed as erreur:
+            if not self._absent(erreur):
+                raise
+            etat = EtatVersion.DOSSIER_ABSENT
+        return VersionMain(
+            etat,
+            sha,
+            datetime.fromisoformat(commit["commit"]["committer"]["date"]),
+            str(commit["commit"]["message"]).partition("\n")[0][:200],
+            await self._controles_prets(sha, artefact),
+        )
+
+    async def _controles_prets(self, sha: str, artefact: str) -> EtatControles:
+        """Rien d'ici n'empêche de lancer : ce qui ne se lit pas est dit « inconnu »."""
+        try:
+            fichiers = await self._requete(
+                "GET", "/contents/.github/workflows", params={"ref": sha}
+            )
+        except RequestFailed as erreur:
+            return EtatControles.ABSENTS if self._absent(erreur) else EtatControles.INCONNUS
+        if not any(str(f.get("name", "")).endswith((".yml", ".yaml")) for f in fichiers):
+            return EtatControles.ABSENTS
+        try:
+            publies = await self._requete(
+                "GET", "/actions/artifacts", params={"name": artefact, "per_page": 1}
+            )
+            if int(publies["total_count"]) > 0:
+                return EtatControles.PRETS
+            runs = await self._pages("/actions/runs", {"head_sha": sha})
+        except RequestFailed:
+            return EtatControles.INCONNUS
+        en_cours = any(r.get("status") != "completed" for r in runs)
+        return EtatControles.EN_COURS if en_cours else EtatControles.SANS_RESULTATS
 
     async def preparer_branche(self, branche: str) -> str:
         if await self.tete(branche) is not None:

@@ -54,10 +54,17 @@ describe("état des accès", () => {
 });
 
 describe("jeton d'un abonnement jamais testé", () => {
-  const ligne = async (etat: EtatAcces["etat"], cle_enregistree: boolean) => {
+  const ligne = async (
+    etat: EtatAcces["etat"],
+    cle_enregistree: boolean,
+    jeton_serveur = false,
+    revoquee = false,
+  ) => {
     const acces = {
       ...ABONNEMENT,
       cle_enregistree,
+      jeton_serveur,
+      revoquee,
       verification: null,
       verifie_le: null,
       etat: { etat, message: null, reprise: null },
@@ -79,6 +86,21 @@ describe("jeton d'un abonnement jamais testé", () => {
     const lue = await ligne("A_VERIFIER", enregistre);
     expect(lue).toHaveTextContent(texte);
     expect(lue).not.toHaveTextContent(/Enregistrée|Clé manquante/);
+  });
+
+  it.each(["A_VERIFIER", "EN_SERVICE"] as const)(
+    "jeton du serveur, sans rien au coffre (session 38) : %s",
+    async (etat) => {
+      const lue = await ligne(etat, false, true);
+      expect(lue).toHaveTextContent("Jeton installé sur le serveur");
+      expect(lue).not.toHaveTextContent(/Aucun jeton|Clé manquante/);
+    },
+  );
+
+  it("révoqué : le jeton du serveur n'est plus annoncé", async () => {
+    const lue = await ligne("PAS_EN_SERVICE", false, true, true);
+    expect(lue).toHaveTextContent("Pas en service");
+    expect(lue).not.toHaveTextContent(/Jeton installé|Clé manquante/);
   });
 });
 
