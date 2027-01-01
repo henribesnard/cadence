@@ -7,14 +7,13 @@ Trois façons de couper, toutes réelles : la connexion SSH du porteur, le progr
 est affiché est vrai. Les essais se suivent.
 """
 
-import subprocess
 from collections.abc import Iterator
 
 import pytest
 
 from serveur.banc import LONG, RACINE, Site, sain
 from serveur.machine import attendre, executer
-from serveur.navigateur import Navigateur, demander, installer
+from serveur.navigateur import Navigateur, connexion_ssh, demander, installer
 
 pytestmark = LONG
 
@@ -57,21 +56,6 @@ def _derniere(site: Site) -> dict[str, str]:
     return dict(zip(noms, ligne, strict=True))
 
 
-def _ssh(site: Site, commande: str) -> subprocess.Popen[str]:
-    """La connexion du porteur, avec son terminal."""
-    return subprocess.Popen(
-        [
-            *("ssh", "-tt", "-i", str(site.cle_ssh), "-o", "StrictHostKeyChecking=no"),
-            *("-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"),
-            *(f"cadence@{site.serveur.adresse()}", commande),
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-
-
 def _lancer_sans_attendre(site: Site, commande: str) -> None:
     site.serveur.reussir(f"nohup cadence {commande} > /root/lancee.log 2>&1 < /dev/null &")
 
@@ -112,7 +96,7 @@ def test_connexion_ssh_coupee(site: Site, porteur: Navigateur, etape: str) -> No
     """La mise à jour continue seule, et se suit de nouveau."""
     avant = site.version()
     site.poser_code(f"ssh, {etape}")
-    connexion = _ssh(site, "sudo cadence mettre-a-jour")
+    connexion = connexion_ssh(site, "sudo cadence mettre-a-jour")
     _guetter(site, etape)
     connexion.kill()
     connexion.wait(30)

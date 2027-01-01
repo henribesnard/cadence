@@ -39,7 +39,7 @@ Mettre à jour, sauvegarder ou revenir demandait une connexion SSH, et une conne
 - Une API compromise peut demander ces actions, à ce rythme, et rien d'autre. Elle peut aussi occuper le socket : l'écran refuse alors quelques instants, la commande SSH marche toujours.
 - Le code à 6 chiffres est vérifié par l'API : il protège d'une session volée, pas d'une API compromise.
 - Un serveur déjà en service reçoit tout par `sudo cadence mettre-a-jour`. Cette première mise à jour est lancée par l'ancienne commande, puis protégée dès que la nouvelle prend la main.
-- Revenir à une version sans cet écran le fait disparaître ; la commande `sudo cadence` de la nouvelle version reste.
+- Revenir à une version sans cet écran remet aussi sa commande `sudo cadence` : `suivre`, `reprendre` et `annuler` reviennent avec la mise à jour suivante.
 - Le masquage reconnaît des valeurs connues et des formes connues. Un secret étranger à Cadence, sans forme reconnaissable, ne le serait pas.
 
 ## Vérification

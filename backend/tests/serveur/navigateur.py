@@ -5,6 +5,7 @@ compris. Tout le reste est vrai : Caddy, l'API, son socket, systemd et `sudo cad
 """
 
 import json
+import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -159,3 +160,18 @@ class Navigateur:
 
         attendre(finie, f"fin de l'action {identifiant}", delai)
         return trouvee[0]
+
+
+def connexion_ssh(site: Site, commande: str) -> subprocess.Popen[str]:
+    """La connexion du porteur, avec son terminal."""
+    return subprocess.Popen(
+        [
+            *("ssh", "-tt", "-i", str(site.cle_ssh), "-o", "StrictHostKeyChecking=no"),
+            *("-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"),
+            *(f"cadence@{site.serveur.adresse()}", commande),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from serveur.banc import ADRESSE, LONG, PREPARER, RACINE, Site, empaqueter, sain
 from serveur.machine import DEPOT, attendre, executer
-from serveur.navigateur import demander, session
+from serveur.navigateur import connexion_ssh, demander, session
 
 pytestmark = LONG
 
@@ -104,3 +104,23 @@ def test_mise_a_jour_en_service_puis_retour(site: Site, tmp_path: Path) -> None:
     attendre(lambda: sain(site), "version d'avant en marche")
     assert site.version() == avant
     assert projets() == ["Essai"] and _workflow_intact(site)
+
+    # De nouveau la première mise à jour, lancée par l'ancienne commande : cette fois la connexion
+    # tombe pendant la construction. L'action finit seule, et le projet est toujours là.
+    connexion = connexion_ssh(site, "sudo cadence mettre-a-jour")
+    serveur.reussir(
+        f"for _ in $(seq 6000); do grep -qs '^resultat=en-cours' {RACINE}/gestion/public/action && "
+        f"grep -qs '^etape=Construction' {RACINE}/gestion/public/action && exit 0; sleep 0.05; "
+        "done; exit 1"
+    )
+    connexion.kill()
+    connexion.wait(30)
+    attendre(
+        lambda: serveur.lancer("cadence suivre").code == 0 and site.version() != avant,
+        "la mise à jour finit seule",
+        900,
+    )
+    attendre(lambda: sain(site), "nouvelle version en marche")
+    assert serveur.reussir(f"grep -v ^CADENCE_VERSION= {RACINE}/.env") == reglages_avant
+    assert projets() == ["Essai"] and _workflow_intact(site)
+    assert json.loads(demander(site, "/api/serveur", cookie)[1])["action"]["resultat"] == "reussie"
