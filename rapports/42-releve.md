@@ -8,6 +8,7 @@ Heures de Paris.
 | RS-2 | 2027-01-01 20:01 | bloquant | Critique et approbation du plan ; Escalades | Déclaration de la spécification au commit `bf1fc57`, puis lancement de la planification du projet d'essai. | La critique aboutit ou pose ses questions pour permettre la proposition d'un plan. | Première passe en échec ; aucun plan proposé. L'escalade indique que la planification est arrêtée jusqu'à une décision et propose de relancer. La cause de la disparition du conteneur n'est pas établie. | Passe de planification 1, moteur neutre, modèle `mistral-large-4`, durée 46 s, coût inférieur à 0,01 € : « conteneur de la passe introuvable (supprimé ou perdu) ». Escalade : « La passe critique du planificateur a échoué. » | Ouvert ; aucune relance effectuée, en attente du porteur et de la session pilote. |
 | RS-3 | 2027-01-01 20:01 | mineur | Vue d'ensemble, activité récente ; Journal | Lecture de l'activité autour d'une passe. | Des phrases en français compréhensibles. | Des identifiants internes d'événements sont affichés. | « Événement « passerelle.cle_ouverte ». » et « Événement « passerelle.cle_revoquee ». » | Ouvert. |
 | RS-4 | 2027-01-01 20:07 | mineur | Journal de Sentinelle des mairies | Lecture seule de la passe de recette en échec. | Un titre annonçant l'échec. | L'entrée est titrée « Passe terminée · Session 01 » alors que son texte dit « Passe en échec ». | Entrée de la passe de 19:35. | Ouvert. |
+| RS-5 | 2027-01-01 20:08 | mineur | Escalades, page de réponse | Ouverture, par son lien, d'une escalade du projet d'essai alors qu'un autre projet était sélectionné. | La page dit de quel projet vient la question. | La page ne nomme pas le projet ; l'interrupteur « Lancements actifs » en haut montre l'état de l'autre projet. Le menu doit être ouvert pour voir le projet sélectionné. | Escalade « La passe critique du planificateur a échoué. », affichée avec Sentinelle des mairies sélectionnée (interrupteur éteint). | Ouvert. |
 
 ## Constats complémentaires (lecture seule, avant toute relance)
 
@@ -26,6 +27,20 @@ Workflow de passe : de 19:58:37.414 à 19:59:24.470, statut « Completed ». Le 
 - Aucun échec « heartbeat » ni « timeout ». Délais de `suivre_passe` : 90 s au plus, battement 30 s.
 - L'écran n'affiche que « conteneur de la passe introuvable » ; le `KeyError` n'apparaît que dans Temporal.
 - Hypothèse non vérifiée : la première tentative de `suivre_passe` échoue sur ce `KeyError` après la fin de l'agent, et la seconde ne retrouve plus le conteneur.
+
+### RS-2 — relance par l'option A (une seule) : nouvel échec
+
+Réponse envoyée depuis l'écran vers 20:08 ; décision consignée dans le dépôt d'essai. Passe 2 : moteur neutre (OpenHands), accès « mistral-studio », `mistral-large-4`, durée 51 s, coût inférieur à 0,01 €, « conteneur de la passe introuvable (supprimé ou perdu) ». Une nouvelle escalade est ouverte à 20:09, laissée sans réponse. Aucun plan.
+
+Workflow de passe : de 20:08:41.600 à 20:09:33.246, statut « Completed ».
+
+| Activité | Début | Fin | Attempt | Last Failure |
+| --- | --- | --- | --- | --- |
+| `demarrer_passe` | 20:08:44.013 | 20:08:45.941 | 1 | aucun |
+| `suivre_passe` | planifiée à 20:08:46.035 ; dernière tentative à 20:09:11.424 | 20:09:11.548 | **2** | `KeyError` : `<TypePasse.PLANIFICATION: 'PLANIFICATION'>` |
+| `resultat_passe` | 20:09:11.658 | 20:09:11.724 | 1 | aucun |
+
+Échec reproduit 2 fois sur 2, avec la même signature. Aucun « heartbeat » ni « timeout ».
 
 ### RS-1 — passe de recette de la session 01 de Sentinelle
 
