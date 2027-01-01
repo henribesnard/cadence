@@ -71,6 +71,15 @@ def test_mise_a_jour_tuee(site: Site, porteur: Navigateur, etape: str) -> None:
         else:
             assert "MISE À JOUR ANNULÉE" in site.serveur.reussir("cadence annuler")
             assert site.version() == avant
+    elif etape == ETAPES[-1]:
+        # La nouvelle version tournait déjà : la mise à jour se finit seule, rien n'est oublié.
+        attendre(
+            lambda: derniere(site)["action"] == "reprendre" and derniere(site)["id"] != precedente,
+            "mise à jour finie seule",
+            400,
+        )
+        assert derniere(site)["demandeur"] == "automatique"
+        assert derniere(site)["resultat"] == "reussie" and site.version() != avant
     else:
         # Cadence était arrêté : l'écran aussi. Le serveur se remet seul dans la version d'avant.
         attendre(

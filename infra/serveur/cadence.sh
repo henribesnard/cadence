@@ -714,7 +714,8 @@ defaire_mise_a_jour() {
     if [ "$base_changee" = oui ]; then
       arreter_cadence
       base_prete
-      copies restaurer "$copie_faite" >/dev/null 2>&1
+      # Remises une seule fois : une annulation coupée ensuite n'oublie rien de plus en reprenant.
+      copies restaurer "$copie_faite" >/dev/null 2>&1 && noter_operation base_changee non
       ecarter_passes_inconnues "$copie_faite" >&2
     fi
     pile down >/dev/null 2>&1
@@ -754,25 +755,28 @@ finir_mise_a_jour() {
     exit 1
   }
   trap annuler_sur_echec EXIT
-  # Tout ce qui est long se fait pendant que Cadence tourne.
-  construire "$version"
-  regler_installation CADENCE_VERSION "$version"
-  module verifier "$racine" "$(reglage ADRESSE)" || exit 1
-  construire_passes
-  etape "Arrêt court : les passes en cours continuent, la nouvelle version les reprendra"
-  preparer_services
-  arreter_cadence
-  # Reprise d'une mise à jour coupée : la copie d'avant la migration est la seule bonne.
-  if [ ! -d "$(operation copie)" ]; then
-    faire_copie
-    noter_operation copie "$copie"
+  # Coupée alors que tout était fait, ou presque : ni reconstruction, ni second arrêt.
+  if ! nouvelle_version_en_marche; then
+    # Tout ce qui est long se fait pendant que Cadence tourne.
+    construire "$version"
+    regler_installation CADENCE_VERSION "$version"
+    module verifier "$racine" "$(reglage ADRESSE)" || exit 1
+    construire_passes
+    etape "Arrêt court : les passes en cours continuent, la nouvelle version les reprendra"
+    preparer_services
+    arreter_cadence
+    # Reprise d'une mise à jour coupée : la copie d'avant la migration est la seule bonne.
+    if [ ! -d "$(operation copie)" ]; then
+      faire_copie
+      noter_operation copie "$copie"
+    fi
+    noter_operation base_changee oui
+    etape "Mise à jour des données"
+    mettre_base_a_jour || exit 1
+    # Conteneurs et réseaux refaits à neuf : Compose rebranche mal un conteneur gardé sur un réseau
+    # dont la définition a changé.
+    pile down >/dev/null 2>&1
   fi
-  noter_operation base_changee oui
-  etape "Mise à jour des données"
-  mettre_base_a_jour || exit 1
-  # Conteneurs et réseaux refaits à neuf : Compose rebranche mal un conteneur gardé sur un réseau
-  # dont la définition a changé.
-  pile down >/dev/null 2>&1
   demarrer_services || exit 1
   etape "Dernier contrôle"
   worker_tient || exit 1
@@ -806,8 +810,17 @@ reprendre() {
   esac
 }
 
+# Mise à jour coupée alors que la nouvelle version tournait déjà : il s'y fait du travail, que
+# remettre la copie d'avant oublierait.
+nouvelle_version_en_marche() {
+  [ "$(operation type)" = mise-a-jour ] && [ "$(operation base_changee)" = oui ] &&
+    [ "$(operation sens)" != annulation ] && cadence_tourne
+}
+
 annuler() {
   [ "$(operation type)" = mise-a-jour ] || echec "aucune mise à jour coupée à annuler."
+  ! nouvelle_version_en_marche ||
+    echec "la nouvelle version tourne déjà : annuler oublierait ce qui s'y est fait. Finir la mise à jour (sudo cadence reprendre), puis, au besoin, revenir à la version d'avant (sudo cadence revenir)."
   etape "Retour à la version d'avant"
   if ! defaire_mise_a_jour; then exit 1; fi
   echo "MISE À JOUR ANNULÉE."
@@ -1060,7 +1073,8 @@ dire_coupee() {
 }
 
 # Après la fin d'une unité, ou au démarrage du serveur. Cadence arrêté par une opération coupée :
-# personne ne verrait l'écran, il se remet donc en marche seul, dans sa version d'avant.
+# personne ne verrait l'écran, il se remet donc en marche seul, dans sa version d'avant. Si la nouvelle
+# tourne déjà, la mise à jour se finit aussitôt, avant que du travail ne dépende d'un choix en attente.
 reparer() {
   local essais essai sens=reprendre
   [ -f "$prive/operation" ] || return 0
@@ -1071,11 +1085,17 @@ reparer() {
   while systemctl is-active --quiet "$unite_action"; do sleep 1; done
   sleep 2
   solder
-  libre && ! cadence_tourne || return 0
+  libre || return 0
+  if nouvelle_version_en_marche; then
+    sens=reprendre
+  elif cadence_tourne; then
+    return 0
+  elif [ "$(operation type)" = mise-a-jour ]; then
+    sens=annuler
+  fi
   essais=$(operation essais)
   [ "${essais:-0}" -lt 2 ] || return 0
   noter_operation essais "$((${essais:-0} + 1))"
-  [ "$(operation type)" != mise-a-jour ] || sens=annuler
   detacher _executer "$sens" "$(nouvel_identifiant)" automatique
 }
 
