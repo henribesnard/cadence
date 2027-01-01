@@ -87,7 +87,7 @@ Objectif : la génération du plan à partir d'une spécification et la gestion 
 | 22 | [Agent planificateur et PR [PLAN]](sessions/22-planificateur.md) | 05, 14, 21 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #27 |
 | 23 | [Changement de spécification en cours de projet](sessions/23-changement-specification.md) | 22 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #30 |
 
-## Phase F — Mise en service (sessions 24 à 39)
+## Phase F — Mise en service (sessions 24 à 41)
 
 Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet jouet, le déploiement et le premier vrai projet (Ma petite école, depuis sa seule spécification).
 
@@ -109,6 +109,8 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
+| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
 
@@ -702,7 +704,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
-Relevé au 2027-01-01, dans l'ordre. Rien n'est lancé.
+Relevé au 2027-01-01, dans l'ordre. Le point 7 est cadré par les sessions 40 et 41, lancées à la demande du porteur ; le point 1 est repris par la 41. Le reste n'est pas lancé.
 
 1. **Mise à jour coupée avec la connexion du porteur** (constaté en service, 2027-01-01) : la session SSH est tombée pendant `cadence mettre-a-jour`. Le script s'est arrêté après la migration de la base, pendant le remplacement des conteneurs ; le retour automatique n'est pas allé au bout et Cadence est resté arrêté une cinquantaine de minutes, sans que le porteur le voie. Aucune donnée perdue ; repris par `sudo cadence arreter`, puis `sudo cadence demarrer`. Attendu : les commandes longues survivent à une déconnexion, l'avancement de la construction se voit, une mise à jour coupée est signalée par `cadence etat` et se reprend en une commande, `cadence revenir` reste possible. Essai avec une vraie coupure à chaque étape.
 2. S-38, R1 : réserve d'une clé partagée jamais rendue quand une exécution est terminée à la main ou que la passerelle refuse la fermeture de la clé.
