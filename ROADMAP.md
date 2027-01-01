@@ -691,6 +691,14 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | 2 | 2026-12-31 19:03 → 23:27 (UTC) | Recette n° 2 | Claude Code / CLOUD | #60 (`043b83a`) | VALIDÉE AVEC RÉSERVES | Les trois défauts et les points mineurs de la recette n° 1 sont corrigés ; D1 : détail transmis hors dépôt. R1, à corriger en premier au prochain lot : si l'exécution Temporal d'une passe est terminée à la main, ou si la passerelle refuse la fermeture de sa clé, sa réserve n'est jamais rendue et les projets qui partagent la clé attendent sans fin (sortie : relever la limite de la clé). R2 : trois essais déjà sur `main` échouent le dernier soir du mois, leur temps simulé franchit minuit (`test_relever_depuis_le_dialogue_relance_le_projet`, `test_planification_repart_des_que_la_limite_est_relevee`, `test_planification_repart_sans_signal`) ; CI rejouée après minuit : verte, 15 sur 15 (`9c1d4b7`). R3 et R4 : confort. **Fusion à faire** : refusée à l'agent de recette par le contrôle des permissions de sa session. | [rapport](rapports/38-demarrer-un-projet.recette.md) |
 | — | 2027-01-01 09:20 (UTC) | Fusion | compte du porteur ; journal tenu par Claude Code / CLOUD (agent de recette) | #60 → 04986de (squash) | fusionnée | Aucune session débloquée : S-37 attend encore S-27. #59 (S-39) est compatible, mais doit intégrer `main` : deux conflits de texte et l'import de `equivalences_de` dans `api/partage.py`, que git ne signale pas. **Au porteur** : `sudo cadence mettre-a-jour`, puis `sudo cadence etat` ; rien à ressaisir. Suites : R1 à R4 | [rapport](rapports/38-demarrer-un-projet.recette.md) |
 
+### Correction transverse — intitulés longs du plan
+
+Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [recette](sessions/correction-intitules-longs.recette.md). Défaut bloquant RL-41 : plan approuvé, aucune session créée.
+
+| Passe | Début → fin | Type | Agent | PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 16:27 → 16:55 (UTC) | Développement | Claude Code / CLOUD | voir la PR de `session/correction-intitules-longs` | terminée | Objet d'un jalon et titre d'une session sans limite de longueur (migration 0021) ; cause reproduite avec le plan réel, qui s'importe désormais en entier. | rapports/correction-intitules-longs.md |
+
 ### S-39 — Corrections en attente (lot 6)
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
@@ -721,3 +729,4 @@ Relevé au 2027-01-01, dans l'ordre. Le point 7 est cadré par les sessions 40 e
 7. **Tout suivre et gérer depuis le navigateur** (demande du porteur, 2027-01-01 : « Cadence doit être autonome sur le VPS »). Deux parties, à cadrer séparément :
    - **Suivi technique** : l'interface officielle de Temporal à une adresse de Cadence, derrière sa connexion (GitHub et second facteur), administrateurs seulement, **lecture seule imposée par le serveur**. Jamais accessible sans connexion : elle n'a pas de mot de passe et permet d'arrêter un workflow. On réutilise l'image officielle et le reverse proxy, sans réécrire d'écran ; options à vérifier dans la documentation de Temporal.
    - **Gestion du serveur** : état, mise à jour, sauvegarde, essai de restauration, mesures, journaux, comptes et alertes depuis un écran d'administration. Le processus web ne reçoit aucun droit administrateur : il dépose une demande prise dans une liste fermée, qu'un service du serveur exécute et consigne. Une mise à jour lancée ainsi ne dépend plus d'une connexion SSH (point 1). Restent en SSH : installation, serveur perdu, clé des sauvegardes.
+8. **Étape du pilotage qui échoue en boucle, sans que le porteur le sache** (constaté en service, 2027-01-01, RL-41) : un plan approuvé est resté plus d'une heure « vide » à l'écran pendant que Temporal relançait l'import. Attendu : au bout de quelques essais, un avertissement à l'écran et par courriel, avec la raison en clair.
