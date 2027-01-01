@@ -42,7 +42,7 @@ from cadence.persistance.modeles import (
 from cadence.persistance.repositories import JournalRepository, SessionRepository
 from cadence.pilotage.mises_a_jour import SansConfirmation
 from cadence.pilotage.types import CATALOGUE_ORGANISATION, PlanApprouveResultat, ReponseEscalade
-from integration.api.conftest import Connexion, attendre_le_journal
+from integration.api.conftest import CodeNeuf, Connexion, attendre_le_journal
 
 VALEUR_SECRETE = "chemin-factice-du-coffre"  # noqa: S105 (factice, aucun secret)
 
@@ -1129,19 +1129,23 @@ async def test_audit_des_actions_humaines(admin: httpx.AsyncClient, jeu: Jeu) ->
 # --- Administration et système ----------------------------------------------------------
 
 
-async def test_agents_et_comptes(admin: httpx.AsyncClient, jeu: Jeu) -> None:
+async def test_agents_et_comptes(admin: httpx.AsyncClient, jeu: Jeu, code_neuf: CodeNeuf) -> None:
     [agent] = (await admin.get("/agents")).json()
     assert agent["exclu"] is False
     assert (await admin.patch(f"/agents/{jeu.agent}", json={"exclu": True})).json()["exclu"]
     cree = await admin.post(
         "/utilisateurs",
-        json={"login": "relectrice", "role": "RELECTEUR", "categories": ["SECURITE"]},
+        json={
+            "login": "relectrice",
+            "role": "RELECTEUR",
+            "categories": ["SECURITE"],
+            "code": await code_neuf(admin),
+        },
     )
     assert cree.status_code == 201
     assert cree.json()["second_facteur_configure"] is False
-    assert (
-        await admin.post("/utilisateurs", json={"login": "relectrice", "role": "ADMIN"})
-    ).status_code == 409
+    encore = {"login": "relectrice", "role": "ADMIN", "code": await code_neuf(admin)}
+    assert (await admin.post("/utilisateurs", json=encore)).status_code == 409
     assert (
         await admin.post("/utilisateurs", json={"login": "a b", "role": "ADMIN"})
     ).status_code == 422

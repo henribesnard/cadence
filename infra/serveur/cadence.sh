@@ -1083,7 +1083,8 @@ recevoir() {
     printf 'NON\n%s\n' "$1"
     exit 0
   }
-  [ "$verdict" = ACCEPTEE ] || refuser_demande "${action:-le serveur n\'a pas pu lire la demande}"
+  [ -n "$verdict" ] || refuser_demande "le serveur n'a pas pu lire la demande"
+  [ "$verdict" = ACCEPTEE ] || refuser_demande "$action"
   echo "demande acceptée : $action, par $acteur ($id)" >&2
   case $action in
   journaux-*)
