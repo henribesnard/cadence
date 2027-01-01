@@ -708,3 +708,5 @@ Relevé au 2027-01-01, dans l'ordre. Rien n'est lancé.
 2. S-38, R1 : réserve d'une clé partagée jamais rendue quand une exécution est terminée à la main ou que la passerelle refuse la fermeture de la clé.
 3. S-38, R2 à R4 : essais dépendant du dernier soir du mois, puis confort.
 4. S-39, R1 et R3 : noms « …-latest » pour RG-02, noms équivalents pour RG-06.
+5. **Nouvelle spécification sans webhooks** (relevé en écrivant `docs/MODE-EMPLOI.md`) : une fois un plan proposé, l'écran ne propose plus de déclarer une version, et seul le webhook `push` lance la planification différentielle. Attendu : le faire depuis « Critique et approbation du plan ».
+6. Clés propres à l'application produite (paiement, courriel…) : rien ne permet de les transmettre aux agents. À trancher par le porteur : besoin réel, ou services simulés seulement.

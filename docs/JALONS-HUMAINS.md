@@ -14,6 +14,10 @@ Ces tâches reviennent au porteur de projet. **Aucun agent ne les exécute** ni 
 
 Le porteur a remplacé la reprise de Preuve NIS2 par un nouveau premier projet, `ma-petite-ecole`, planifié par Cadence depuis sa seule spécification (session 28). H04 ne bloque plus la session 28 : il conditionne seulement l'activation de l'adaptateur Vibe en production.
 
+## Décision du 2027-01-01 : Vibe utilisé avant la réponse de Mistral
+
+Le porteur utilise Cadence pour ses besoins personnels et garde Vibe actif sur son serveur, en connaissance du risque : les conditions relues n'interdisent pas l'usage automatisé, mais réservent le forfait à un usage individuel et « raisonnable », sans chiffre. H04 reste ouvert ; la réponse écrite de Mistral est toujours souhaitable, et nécessaire avant d'ouvrir Cadence à d'autres personnes.
+
 ## Décisions H05
 
 Le 2026-12-07, le porteur de projet a validé les maquettes de la session 10 (PR #5, captures en commentaire et sur la branche `captures/10-design-maquettes`) **sans correction**. Les 11 choix listés dans `rapports/10-design-maquettes.recette.md` (recette n° 1) sont donc adoptés tels que proposés par les maquettes :

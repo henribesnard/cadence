@@ -22,6 +22,7 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 
 | Document | Contenu |
 | --- | --- |
+| [`docs/MODE-EMPLOI.md`](docs/MODE-EMPLOI.md) | **Commencer ici** : à quoi sert Cadence et comment développer un projet avec |
 | [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md) | Spécification fonctionnelle et technique validée |
 | [`ROADMAP.md`](ROADMAP.md) | Sessions, dépendances, états, jalons humains et journal des passes |
 | [`docs/PROCESSUS.md`](docs/PROCESSUS.md) | Cycle d'une session : développement, recette, correction, fusion |
