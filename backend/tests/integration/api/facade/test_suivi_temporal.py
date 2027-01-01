@@ -354,7 +354,7 @@ async def test_arrets_dits_clairement(
         assert reponse.statut in (502, 504) and titre in reponse.corps
         assert reponse.entetes["Cache-Control"] == "no-store"
     finally:
-        await asyncio.to_thread(pile.compose, "start", "--wait", "temporal-ui")
+        await asyncio.to_thread(_relancer, pile, "temporal-ui")
     assert (await page(entetes=PAGE)).statut == 200
     # API arrêtée : rien ne passe, même avec une session valable.
     await asyncio.to_thread(pile.compose, "stop", "-t", "1", "api")
@@ -371,7 +371,12 @@ async def test_arrets_dits_clairement(
         absente = await page("/api/projets")
         assert absente.statut == 502 and absente.corps == ""
     finally:
-        await asyncio.to_thread(pile.compose, "start", "--wait", "api")
+        await asyncio.to_thread(_relancer, pile, "api")
+
+
+def _relancer(pile: Pile, service: str) -> None:
+    """`compose start --wait` n'existe pas dans les versions plus anciennes de Compose."""
+    pile.compose("up", "-d", "--no-recreate", "--wait", service)
 
 
 async def test_le_reste_de_la_facade_ne_change_pas(pile: Pile, cookie: str) -> None:

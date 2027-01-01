@@ -36,7 +36,7 @@ Terminé et prêt pour la recette. Aucune migration, aucun port de plus, aucun r
 | 2. Rien sans administrateur connecté | ✅ | `test_rien_sans_un_administrateur_connecte` : 4 situations, 25 chemins (encodés, `..`, doubles barres, casse), 10 méthodes, en-têtes de réécriture, deux façades. Session expirée, révoquée, compte retiré : `test_suivi_technique.py` |
 | 3. Écritures refusées par le serveur | ✅ | `test_aucune_ecriture_meme_avec_une_session_valide` : 18 écritures, par les façades puis directement à l'interface. Témoin : sans le réglage, la même requête arrête un workflow |
 | 4. Liens vers le bon workflow | ✅ | `test_workflow_a_suivre`, vrai Temporal, deux renouvellements ; dernière exécution ouverte vérifiée dans le navigateur |
-| 5. Mise à jour en service et retour arrière | Par la CI (voir l'état de la PR) | `tests/serveur/test_mise_a_jour.py` (nouveau job de CI) : version publiée, puis ce code, puis `cadence revenir` ; projet et workflow intacts |
+| 5. Mise à jour en service et retour arrière | ✅ | `tests/serveur/test_mise_a_jour.py` (nouveau job de CI, réussi en 11 min) : version publiée, puis ce code, puis `cadence revenir` ; projet et workflow intacts |
 | 6. CI, captures, rapport | Par la CI (voir l'état de la PR) | `rapports/40-suivi-temporal/captures/` |
 
 ## Mémoire
@@ -59,6 +59,7 @@ Interface : 39 Mo après 300 lectures simultanées d'une liste de 300 workflows,
 - `gitleaks` et `osv-scanner` absents du cloud : installés comme en CI, sinon les essais de pilotage attendent sans fin.
 - L'essai de succès de bout en bout construit une image, ce que le mandataire du cloud refuse : joué en CI.
 - `test_redemarrage_du_worker_pendant_une_passe` a échoué une fois en local (13 passes terminées pour 12 lancées au journal), machine chargée par d'autres essais, puis a réussi seul. Le code du pilotage n'est pas touché par cette session.
+- Premier passage complet de la CI : deux essais en échec, parce que `docker compose start --wait` n'existe pas dans la version de Compose de la CI. Essai corrigé, sans changer ce qu'il contrôle.
 
 ## Prochaine étape
 
