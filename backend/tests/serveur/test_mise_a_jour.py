@@ -107,7 +107,7 @@ def test_mise_a_jour_en_service_puis_retour(site: Site, tmp_path: Path) -> None:
 
     # De nouveau la première mise à jour, lancée par l'ancienne commande : cette fois la connexion
     # tombe pendant la construction. L'action finit seule, et le projet est toujours là.
-    connexion = connexion_ssh(site, "sudo cadence mettre-a-jour")
+    connexion = connexion_ssh(site, "mettre-a-jour")
     serveur.reussir(
         f"for _ in $(seq 6000); do grep -qs '^resultat=en-cours' {RACINE}/gestion/public/action && "
         f"grep -qs '^etape=Construction' {RACINE}/gestion/public/action && exit 0; sleep 0.05; "

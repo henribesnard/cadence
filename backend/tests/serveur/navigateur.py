@@ -162,16 +162,28 @@ class Navigateur:
         return trouvee[0]
 
 
-def connexion_ssh(site: Site, commande: str) -> subprocess.Popen[str]:
-    """La connexion du porteur, avec son terminal."""
-    return subprocess.Popen(
+def connexion_ssh(site: Site, action: str) -> subprocess.Popen[str]:
+    """`sudo cadence <action>` tapé par le porteur dans sa connexion, avec son terminal et son mot
+    de passe ; rend la main dès que la commande est partie."""
+    site.serveur.reussir("chpasswd", entree="cadence:mot-de-passe-d-essai\n")
+    connexion = subprocess.Popen(
         [
             *("ssh", "-tt", "-i", str(site.cle_ssh), "-o", "StrictHostKeyChecking=no"),
             *("-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"),
-            *(f"cadence@{site.serveur.adresse()}", commande),
+            *("-o", "BatchMode=yes", "-o", "ConnectTimeout=20"),
+            *(f"cadence@{site.serveur.adresse()}", f"sudo -p INVITE: cadence {action}"),
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
+    assert connexion.stdin is not None and connexion.stdout is not None
+    dit = ""
+    while "INVITE:" not in dit:  # sudo jette ce qui est tapé avant son invite
+        lu = connexion.stdout.read(1)
+        assert lu, f"connexion refusée : {dit}"
+        dit += lu
+    connexion.stdin.write("mot-de-passe-d-essai\n")
+    connexion.stdin.flush()
+    return connexion

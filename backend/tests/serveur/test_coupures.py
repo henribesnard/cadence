@@ -96,12 +96,12 @@ def test_connexion_ssh_coupee(site: Site, porteur: Navigateur, etape: str) -> No
     """La mise à jour continue seule, et se suit de nouveau."""
     avant = site.version()
     site.poser_code(f"ssh, {etape}")
-    connexion = connexion_ssh(site, "sudo cadence mettre-a-jour")
+    connexion = connexion_ssh(site, "mettre-a-jour")
     _guetter(site, etape)
     connexion.kill()
     connexion.wait(30)
     attendre(
-        lambda: site.serveur.lancer("pgrep -f 'sudo cadence mettre-a-jour'").code != 0,
+        lambda: site.serveur.lancer("pgrep -f '[c]adence mettre-a-jour'").code != 0,
         "la session SSH a vraiment disparu",
     )
     assert "CADENCE EST À JOUR" in site.serveur.reussir("cadence suivre")
