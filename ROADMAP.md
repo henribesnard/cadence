@@ -694,12 +694,13 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 
 ### Correction transverse — intitulés longs du plan
 
-Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [recette](sessions/correction-intitules-longs.recette.md). Défaut bloquant RL-41 : plan approuvé, aucune session créée.
+✅ Fusionnée (#62). Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [recette](sessions/correction-intitules-longs.recette.md). Défaut bloquant RL-41 : plan approuvé, aucune session créée.
 
 | Passe | Début → fin | Type | Agent | PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2027-01-01 16:27 → 16:55 (UTC) | Développement | Claude Code / CLOUD | voir la PR de `session/correction-intitules-longs` | terminée | Objet d'un jalon et titre d'une session sans limite de longueur (migration 0021) ; cause reproduite avec le plan réel, qui s'importe désormais en entier. | rapports/correction-intitules-longs.md |
+| 1 | 2027-01-01 16:27 → 16:31 (UTC) | Développement | Claude Code / CLOUD | 5e15960, #62 | terminée | Objet d'un jalon et titre d'une session sans limite de longueur (migration 0021) ; cause reproduite avec le plan réel, qui s'importe désormais en entier. | rapports/correction-intitules-longs.md |
 | 1 | 2027-01-01 16:32 → 17:13 (UTC) | Recette n° 1 | Claude Code / CLOUD | 5e15960, e7bf68e, #62 | VALIDÉE AVEC RÉSERVES | Temporal réel : l'approbation bloquée aboutit seule après la mise à jour, une seule fois ; CI verte. Suites : R1, octet nul du plan à refuser au contrôle ; R2, replier un intitulé de jalon très long. Fusion par la session pilote. | rapports/correction-intitules-longs.recette.md |
+| — | 2027-01-01 17:13 (UTC) | Fusion | Claude Code / CLOUD (session pilote) | #62 → 7c80017 (squash) | fusionnée | Avec l'accord du porteur. Serveur à mettre à jour ; l'approbation en attente doit aboutir seule. | |
 
 ### S-39 — Corrections en attente (lot 6)
 
@@ -734,3 +735,4 @@ Relevé au 2027-01-01, dans l'ordre. Le point 7 est cadré par les sessions 40 e
    - **Gestion du serveur** : état, mise à jour, sauvegarde, essai de restauration, mesures, journaux, comptes et alertes depuis un écran d'administration. Le processus web ne reçoit aucun droit administrateur : il dépose une demande prise dans une liste fermée, qu'un service du serveur exécute et consigne. Une mise à jour lancée ainsi ne dépend plus d'une connexion SSH (point 1). Restent en SSH : installation, serveur perdu, clé des sauvegardes.
 8. **Étape du pilotage qui échoue en boucle, sans que le porteur le sache** (constaté en service, 2027-01-01, RL-41) : un plan approuvé est resté plus d'une heure « vide » à l'écran pendant que Temporal relançait l'import. Attendu : au bout de quelques essais, un avertissement à l'écran et par courriel, avec la raison en clair.
 9. **Durcissement du traitement des textes libres**, accepté par le porteur le 2027-01-01 : correction à part, après la fusion de S-40. Détail transmis en privé par la session pilote à l'agent qui en sera chargé.
+10. Correction RL-41, R1 et R2 : refuser un octet nul dès le contrôle du plan ; replier à l'écran l'intitulé très long d'un jalon.
