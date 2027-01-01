@@ -67,8 +67,9 @@ cp -p {PUBLIC}/action /root/action-finie
   {PRIVE}/cadence.sh _solder 9>&- &
   sleep 0.{centiemes:02d}
   cp -p /root/action-finie {PUBLIC}/action
+  exec 9>&-
+  wait
 ) 9>>{RACINE}/.verrou
-while pgrep -f '[c]adence.sh _solder' > /dev/null; do sleep 0.02; done
 """
         )
     assert site.serveur.reussir(f"cat {PUBLIC}/historique") == avant
