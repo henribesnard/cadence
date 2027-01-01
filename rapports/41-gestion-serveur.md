@@ -30,7 +30,13 @@ En cours : code, écran et documentation écrits ; essais sur la vraie pile pas 
 
 | Critère | Atteint | Comment c'est vérifié |
 | --- | --- | --- |
-| 1 à 7 | en cours | À remplir à la fin des essais |
+| 1. Voir, agir, lire, sans SSH | ✅ | `test_gestion.py` ; écran : `web/e2e/serveur.spec.ts` et `web/e2e-api/1c-serveur.spec.ts` |
+| 2. Mise à jour du navigateur : réussie, échouée, page fermée | ✅ | `test_mise_a_jour_depuis_le_navigateur`, `test_mise_a_jour_ratee_navigateur_ferme` |
+| 3. SSH coupé à chaque étape longue | en cours | `test_coupures.py`, `test_mise_a_jour.py` |
+| 4. Demandes hors liste, malformées, rejouées, trop fréquentes, d'un autre conteneur | ✅ | `test_un_pirate_dans_l_api_n_obtient_rien_de_plus`, `test_rejeu_et_rafale`, `test_tout_est_consigne` |
+| 5. Relecteur, session expirée, code absent ou faux | ✅ | `test_sans_droit_ou_sans_code_rien_ne_part`, `backend/tests/integration/api/test_serveur.py` |
+| 6. Redémarrage pendant une action | en cours | `test_coupures.py` |
+| 7. CI, captures, rapport | en cours | CI de la PR ; `rapports/41-gestion-serveur/captures/` |
 
 Essais du serveur : `backend/tests/serveur`, chacun sur une vraie pile de production, sous systemd, dans la CI de la PR.
 
@@ -48,10 +54,11 @@ Essais du serveur : `backend/tests/serveur`, chacun sur une vraie pile de produc
 
 ## Problèmes rencontrés
 
-Les essais sur la vraie pile ont trouvé deux défauts, corrigés avant la recette :
+Les essais sur la vraie pile ont trouvé trois défauts, corrigés avant la recette :
 
 - une rafale de connexions au socket occupait l'écran plusieurs minutes : la file est maintenant de 4 ;
-- une ligne de journal démesurée rendait le masquage trop lent : les journaux de ce service ne se lisaient plus. Il prend maintenant moins de deux secondes.
+- une ligne de journal démesurée rendait le masquage trop lent : les journaux de ce service ne se lisaient plus. Il prend maintenant moins de deux secondes ;
+- à la première mise à jour d'un serveur déjà en service, le suivi s'arrêtait en erreur, sans un mot, faute d'historique. L'absence du fichier est maintenant acceptée.
 
 ## Suites proposées
 
