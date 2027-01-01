@@ -196,7 +196,7 @@ Sans aucune ligne sur le serveur, PyPI et npm choisis pour le projet : l'activit
 | `ruff`, `ruff format`, `lint-imports`, `mypy` | propres |
 | Intégration : clés partagées 32, sélection 11, accès partagés 22, migrations 8 | réussis |
 | `vitest` ; Playwright (`acces`, `choix-modeles`, `demarrer-projet`, `captures-lot6`) | 385 et 76 réussis |
-| CI de `e18716d` | 15 sur 15 |
+| CI de `e18716d` | 15 sur 15 ; celle du commit de ce rapport a échoué une fois sur un essai instable de `main` (R4) |
 
 Un essai unitaire (`test_makefile.py`) a d'abord échoué parce que la suite était lancée depuis `make` ; il passe lancé directement.
 
@@ -204,6 +204,9 @@ Un essai unitaire (`test_makefile.py`) a d'abord échoué parce que la suite ét
 
 - R1 (RG-02 trop prudente avec certains noms « …-latest ») et R3 (RG-06 compare encore les noms) restent, mineures, pour un prochain lot.
 - R2 (npm fermé par défaut) est levée : il s'ouvre dans les réglages du projet.
+- R4, nouvelle, présente sur `main` avant cette PR : `test_deux_projets_sans_plafond_de_passe_avancent_tour_a_tour` (S-38) est instable. Il a échoué une fois dans la CI de `a917293`, qui n'ajoutait que ce rapport.
+  - **Cause** : l'ordre dans lequel les deux projets obtiennent la clé partagée varie. Si la recette finale du premier passe avant la recette du second, sa question normale, « Quel nom donner à la livraison 1 du projet ? », est déjà ouverte à la dernière assertion, qui attend zéro question.
+  - **Vérifié** : en laissant le worker tourner un peu plus longtemps, cette question s'ouvre dans les deux projets, à l'identique sur `04986de` et sur `e18716d`. Cadence se comporte comme prévu ; c'est l'essai qui est à corriger, en ne comptant pas les questions de livraison.
 
 ## Pour le porteur, après la fusion
 
