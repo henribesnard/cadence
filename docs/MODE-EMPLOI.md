@@ -512,11 +512,38 @@ Le menu du compte, en haut à droite, donne le thème clair ou sombre et la déc
 
 Le détail est dans [EXPLOITATION.md](EXPLOITATION.md). L'essentiel :
 
+### Depuis Cadence
+
+L'entrée **Serveur**, en bas du menu, est réservée aux administrateurs.
+
+| Vous voulez | Où |
+| --- | --- |
+| Savoir si tout va bien | **État du serveur**, **Sauvegardes**, **Alertes et mesures** |
+| Installer la dernière version | **Mettre à jour**, puis votre code à 6 chiffres |
+| Remettre la version d'avant | **Revenir à la version d'avant**, puis votre code. La fenêtre dit ce que Cadence oubliera |
+| Copier les données maintenant | **Sauvegarder maintenant** |
+| Vérifier qu'une copie se restaure | **Essayer une restauration** |
+| Vérifier que les alertes arrivent | **M'envoyer un courriel d'essai** |
+| Lire ce qu'écrit un service | **Journaux d'un service**. Mots de passe et clés y sont masqués |
+| Autoriser, promouvoir ou désactiver quelqu'un | **Comptes**. Le vôtre ne s'y change pas |
+| Savoir qui a fait quoi | **Dernières actions** |
+
+**Pendant une mise à jour**, Cadence s'arrête environ une minute. L'écran le dit, se rétablit seul et donne le résultat. Vous pouvez fermer la page : l'action continue sur le serveur. Une version qui ne démarre pas est remplacée par celle d'avant, sans rien perdre.
+
+**Une action a été coupée** (serveur redémarré, par exemple) ? L'écran propose **La finir** ou **L'annuler**. Il n'accepte rien d'autre avant.
+
+Sur un poste (`make poste`), l'écran dit qu'il n'y a pas de serveur à gérer.
+
+### Depuis le serveur
+
+Restent sur le serveur : l'installation, les réglages, la clé des sauvegardes, la remise d'une ancienne copie et la reprise d'un serveur perdu. Le reste marche aussi, même quand Cadence ne répond plus :
+
 | Besoin | Commande |
 | --- | --- |
 | Tout va bien ? | `sudo cadence etat` |
 | Mettre à jour | `sudo cadence mettre-a-jour` |
 | Revenir à la version d'avant, juste après | `sudo cadence revenir` |
+| Finir une action coupée, ou annuler la mise à jour | `sudo cadence reprendre` ou `sudo cadence annuler` |
 | Redémarrer | `sudo cadence arreter` puis `sudo cadence demarrer` |
 | Changer un réglage du serveur | `sudo cadence regler` |
 | Sauvegarder maintenant | `sudo cadence sauvegarder` |
@@ -527,13 +554,7 @@ Le détail est dans [EXPLOITATION.md](EXPLOITATION.md). L'essentiel :
 
 `sudo cadence` seul affiche toutes les commandes.
 
-**Avant une mise à jour**, ouvrir une session qui survit à une coupure de connexion, puis y lancer la commande :
-
-```bash
-tmux new -A -s cadence
-```
-
-Si la connexion tombe, se reconnecter et retaper la même ligne. Sans cela, une coupure peut laisser Cadence arrêté à mi-chemin ; dans ce cas, `sudo cadence arreter` puis `sudo cadence demarrer`.
+**Votre connexion tombe pendant une mise à jour ?** Elle continue seule. Se reconnecter, puis `sudo cadence suivre` pour la voir, ou `sudo cadence etat` pour son résultat.
 
 Les sauvegardes se font seules chaque nuit, **une fois configurées**.
 
@@ -602,7 +623,8 @@ Redémarrer Cadence ne perd rien : chaque projet reprend où il en était.
 | **Suivi technique** | Workflows et historiques de Temporal, en lecture seule (serveur, administrateurs) |
 | **Demander à Cadence** | Questions et réglages préparés, sur les écrans d'un projet |
 | **GitHub** | PR du plan et des sessions, réponse aux escalades par `/choix` |
-| **Serveur** | Installation, mise à jour, sauvegarde, restauration, mesures, alertes, comptes |
+| **Serveur** | État, mise à jour, retour, sauvegarde, essai de restauration, journaux, mesures, alertes, comptes (administrateurs) |
+| **Commande `sudo cadence`** | La même chose, plus l'installation, les réglages et la remise d'une ancienne copie |
 
 ## Mémo : un projet en dix gestes
 

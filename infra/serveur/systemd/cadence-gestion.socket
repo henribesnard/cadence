@@ -11,6 +11,8 @@ Accept=yes
 MaxConnections=2
 PollLimitIntervalSec=30s
 PollLimitBurst=15
+# File courte : une rafale se refuse aussitôt, au lieu d'occuper l'écran plusieurs minutes.
+Backlog=4
 
 [Install]
 WantedBy=sockets.target

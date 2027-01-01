@@ -1080,7 +1080,7 @@ recevoir() {
   IFS=$'\t' read -r verdict action id acteur <<<"$dit"
   refuser_demande() {
     echo "demande refusée : $1" >&2 # journal de systemd
-    printf 'NON\n%s\n' "$1"
+    printf 'NON\n%s\n' "$1" 2>/dev/null || true # le demandeur a pu raccrocher
     exit 0
   }
   [ -n "$verdict" ] || refuser_demande "le serveur n'a pas pu lire la demande"

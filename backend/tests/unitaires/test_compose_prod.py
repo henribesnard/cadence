@@ -167,3 +167,14 @@ def test_rien_de_temporal_ne_passe_avant_l_accord_de_l_api() -> None:
     ordre = ["\troute {", "forward_auth api:8000", "error @ecriture 405", "reverse_proxy temporal"]
     assert [bloc.index(x) for x in ordre] == sorted(bloc.index(x) for x in ordre)
     assert "@ecriture not method GET\n" in bloc
+
+
+def test_seule_l_api_voit_la_gestion_du_serveur_et_sans_ecrire() -> None:
+    """ADR 0035 : le dossier public seulement, en lecture, et jamais la partie privée."""
+    montes = {
+        nom: [str(v) for v in service.get("volumes", []) if "gestion" in str(v)]
+        for nom, service in SERVICES.items()
+    }
+    assert {nom for nom, volumes in montes.items() if volumes} == {"api"}
+    [volume] = montes["api"]
+    assert volume.endswith("/gestion/public:/run/cadence-gestion:ro")

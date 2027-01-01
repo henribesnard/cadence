@@ -69,12 +69,12 @@ MUET = (
 INDISPONIBLE = "Les mesures du serveur ne répondent pas."
 
 
-class ServiceLu(BaseModel):
+class ServiceServeur(BaseModel):
     nom: str
     en_marche: bool
 
 
-class ActionLue(BaseModel):
+class ActionServeur(BaseModel):
     id: str
     action: str
     demandeur: str
@@ -107,7 +107,7 @@ class ServeurLu(BaseModel):
     precedente_le: datetime | None = Field(
         default=None, description="Date de ses données : ce qui a été fait depuis serait oublié."
     )
-    services: list[ServiceLu] = []
+    services: list[ServiceServeur] = []
     disque_total: int | None = None
     disque_libre: int | None = None
     memoire_totale: int | None = None
@@ -117,8 +117,8 @@ class ServeurLu(BaseModel):
     operation_coupee: Literal["mise-a-jour", "retour", "sauvegarde"] | None = Field(
         default=None, description="Opération arrêtée en route, à reprendre ou à annuler."
     )
-    action: ActionLue | None = Field(default=None, description="Dernière action, finie ou non.")
-    historique: list[ActionLue] = []
+    action: ActionServeur | None = Field(default=None, description="Dernière action, finie ou non.")
+    historique: list[ActionServeur] = []
 
 
 class UsageLu(BaseModel):
@@ -181,11 +181,11 @@ def _resultat(lu: str | None) -> Resultat:
     return "interrompue"
 
 
-def _action(lu: Releve) -> ActionLue | None:
+def _action(lu: Releve) -> ActionServeur | None:
     identifiant, action = lu.texte("id"), lu.texte("action")
     if identifiant is None or action is None:
         return None
-    return ActionLue(
+    return ActionServeur(
         id=identifiant,
         action=action,
         demandeur=lu.texte("acteur") or "inconnu",
@@ -198,9 +198,9 @@ def _action(lu: Releve) -> ActionLue | None:
     )
 
 
-def _passees(lignes: Iterable[list[str]]) -> list[ActionLue]:
+def _passees(lignes: Iterable[list[str]]) -> list[ActionServeur]:
     return [
-        ActionLue(
+        ActionServeur(
             id=identifiant,
             action=action,
             demandeur=demandeur,
@@ -240,7 +240,7 @@ async def lire_serveur(ctx: CtxDep, _: AdminDep) -> ServeurLu:
         disponible_le=etat.date("disponible_le"),
         precedente=etat.texte("precedente"),
         precedente_le=etat.date("precedente_copie"),
-        services=[ServiceLu(nom=nom, en_marche=marche == "1") for nom, _, marche in services],
+        services=[ServiceServeur(nom=nom, en_marche=marche == "1") for nom, _, marche in services],
         disque_total=etat.entier("disque_total"),
         disque_libre=etat.entier("disque_libre"),
         memoire_totale=etat.entier("memoire_totale"),
