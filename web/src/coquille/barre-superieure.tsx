@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 
 import {
   LienCatalogue,
+  LienServeur,
   LiensNavigation,
   LienSuiviTechnique,
   Logo,
@@ -344,6 +345,11 @@ export function BarreSuperieure() {
             />
           </div>
           <div className="space-y-1 border-t p-3">
+            <LienServeur
+              onNaviguer={() => {
+                setTiroir(false);
+              }}
+            />
             <LienSuiviTechnique
               onNaviguer={() => {
                 setTiroir(false);

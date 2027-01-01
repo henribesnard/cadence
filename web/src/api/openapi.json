@@ -387,7 +387,7 @@
           "service": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/cadence__api__schemas__ServiceLu"
+                "$ref": "#/components/schemas/ServiceLu"
               },
               {
                 "type": "null"
@@ -549,7 +549,7 @@
           "service": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/cadence__api__schemas__ServiceLu"
+                "$ref": "#/components/schemas/ServiceLu"
               },
               {
                 "type": "null"
@@ -736,6 +736,155 @@
         ],
         "title": "ActionAttente",
         "type": "string"
+      },
+      "ActionLue": {
+        "properties": {
+          "carte": {
+            "$ref": "#/components/schemas/CarteAction"
+          },
+          "etat": {
+            "enum": [
+              "PROPOSEE",
+              "EN_COURS",
+              "FAITE",
+              "REFUSEE",
+              "ANNULEE"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "resultat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultat"
+          },
+          "suivi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuiviAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "etat",
+          "carte"
+        ],
+        "title": "ActionLue",
+        "type": "object"
+      },
+      "ActionServeur": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "debut": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debut"
+          },
+          "demandeur": {
+            "title": "Demandeur",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "etape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que le serveur fait en ce moment.",
+            "title": "Etape"
+          },
+          "fin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "resultat": {
+            "enum": [
+              "en-cours",
+              "reussie",
+              "echouee",
+              "interrompue"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "demandeur",
+          "debut",
+          "resultat"
+        ],
+        "title": "ActionServeur",
+        "type": "object"
       },
       "ActionTransmise": {
         "properties": {
@@ -2377,7 +2526,7 @@
           "action": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/cadence__api__schemas__ActionLue"
+                "$ref": "#/components/schemas/ActionLue"
               },
               {
                 "type": "null"
@@ -7802,7 +7951,7 @@
           "action": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/cadence__api__routes__serveur__ActionLue"
+                "$ref": "#/components/schemas/ActionServeur"
               },
               {
                 "type": "null"
@@ -7865,7 +8014,7 @@
           "historique": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/cadence__api__routes__serveur__ActionLue"
+              "$ref": "#/components/schemas/ActionServeur"
             },
             "title": "Historique",
             "type": "array"
@@ -7970,7 +8119,7 @@
           "services": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/cadence__api__routes__serveur__ServiceLu"
+              "$ref": "#/components/schemas/ServiceServeur"
             },
             "title": "Services",
             "type": "array"
@@ -8006,6 +8155,52 @@
         "title": "ServeurLu",
         "type": "object"
       },
+      "ServiceLu": {
+        "description": "Où en est une clé d'API dans la passerelle (session 34).",
+        "properties": {
+          "adresse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Service ajouté par son adresse.",
+            "title": "Adresse"
+          },
+          "etat": {
+            "description": "`SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.",
+            "enum": [
+              "SERVEUR",
+              "EN_COURS",
+              "PRET",
+              "ERREUR",
+              "RETIRE",
+              "INCONNU"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "required": [
+          "etat"
+        ],
+        "title": "ServiceLu",
+        "type": "object"
+      },
       "ServiceSaisi": {
         "description": "Service compatible OpenAI, joint par son adresse publique en HTTPS.",
         "properties": {
@@ -8028,6 +8223,24 @@
           "adresse"
         ],
         "title": "ServiceSaisi",
+        "type": "object"
+      },
+      "ServiceServeur": {
+        "properties": {
+          "en_marche": {
+            "title": "En Marche",
+            "type": "boolean"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nom",
+          "en_marche"
+        ],
+        "title": "ServiceServeur",
         "type": "object"
       },
       "SessionDetail": {
@@ -9572,219 +9785,6 @@
           "artefact"
         ],
         "title": "VersionMainLue",
-        "type": "object"
-      },
-      "cadence__api__routes__serveur__ActionLue": {
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "debut": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Debut"
-          },
-          "demandeur": {
-            "title": "Demandeur",
-            "type": "string"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "etape": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Ce que le serveur fait en ce moment.",
-            "title": "Etape"
-          },
-          "fin": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fin"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "resultat": {
-            "enum": [
-              "en-cours",
-              "reussie",
-              "echouee",
-              "interrompue"
-            ],
-            "title": "Resultat",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "action",
-          "demandeur",
-          "debut",
-          "resultat"
-        ],
-        "title": "ActionLue",
-        "type": "object"
-      },
-      "cadence__api__routes__serveur__ServiceLu": {
-        "properties": {
-          "en_marche": {
-            "title": "En Marche",
-            "type": "boolean"
-          },
-          "nom": {
-            "title": "Nom",
-            "type": "string"
-          }
-        },
-        "required": [
-          "nom",
-          "en_marche"
-        ],
-        "title": "ServiceLu",
-        "type": "object"
-      },
-      "cadence__api__schemas__ActionLue": {
-        "properties": {
-          "carte": {
-            "$ref": "#/components/schemas/CarteAction"
-          },
-          "etat": {
-            "enum": [
-              "PROPOSEE",
-              "EN_COURS",
-              "FAITE",
-              "REFUSEE",
-              "ANNULEE"
-            ],
-            "title": "Etat",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "resultat": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resultat"
-          },
-          "suivi": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SuiviAction"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "etat",
-          "carte"
-        ],
-        "title": "ActionLue",
-        "type": "object"
-      },
-      "cadence__api__schemas__ServiceLu": {
-        "description": "Où en est une clé d'API dans la passerelle (session 34).",
-        "properties": {
-          "adresse": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Service ajouté par son adresse.",
-            "title": "Adresse"
-          },
-          "etat": {
-            "description": "`SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.",
-            "enum": [
-              "SERVEUR",
-              "EN_COURS",
-              "PRET",
-              "ERREUR",
-              "RETIRE",
-              "INCONNU"
-            ],
-            "title": "Etat",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          }
-        },
-        "required": [
-          "etat"
-        ],
-        "title": "ServiceLu",
         "type": "object"
       }
     }
@@ -11904,7 +11904,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/cadence__api__schemas__ActionLue"
+                  "$ref": "#/components/schemas/ActionLue"
                 }
               }
             },
@@ -11958,7 +11958,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/cadence__api__schemas__ActionLue"
+                  "$ref": "#/components/schemas/ActionLue"
                 }
               }
             },

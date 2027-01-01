@@ -23,6 +23,7 @@ import { EcranNouveauProjet } from "@/ecrans/nouveau-projet";
 import { EcranNonTrouve } from "@/ecrans/non-trouve";
 import { EcranPlan } from "@/ecrans/plan";
 import { EcranReglages } from "@/ecrans/reglages";
+import { EcranServeur } from "@/ecrans/serveur";
 import { EcranSessions } from "@/ecrans/sessions";
 import { EcranVueEnsemble } from "@/ecrans/vue-ensemble";
 import { EcranConnexion, EcranSecondFacteur } from "@/ecrans/connexion";
@@ -221,6 +222,14 @@ const reglages = createRoute({
   staticData: { titre: "Réglages" },
 });
 
+const serveur = createRoute({
+  getParentRoute: () => application,
+  path: "/serveur",
+  // État de la machine, pas d'un projet : consultable sans projet.
+  component: EcranServeur,
+  staticData: { titre: "Serveur" },
+});
+
 const nouveauProjet = createRoute({
   getParentRoute: () => application,
   path: "/projets/nouveau",
@@ -249,6 +258,7 @@ const arbre = racine.addChildren([
     couts,
     journal,
     reglages,
+    serveur,
     nouveauProjet,
     catalogue,
   ]),

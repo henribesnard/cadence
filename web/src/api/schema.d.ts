@@ -1806,7 +1806,7 @@ export interface components {
        */
       revoquee: boolean;
       /** @description `null` : abonnement. */
-      service?: components["schemas"]["cadence__api__schemas__ServiceLu"] | null;
+      service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
       type_acces: string;
       /** Verification */
@@ -1879,7 +1879,7 @@ export interface components {
        */
       revoquee: boolean;
       /** @description `null` : abonnement. */
-      service?: components["schemas"]["cadence__api__schemas__ServiceLu"] | null;
+      service?: components["schemas"]["ServiceLu"] | null;
       /** Type Acces */
       type_acces: string;
       /** Verification */
@@ -1947,6 +1947,52 @@ export interface components {
      * @enum {string}
      */
     ActionAttente: "RELEVER_LIMITE" | "REPONDRE" | "LEVER_JALON" | "REPRENDRE_SESSION";
+    /** ActionLue */
+    ActionLue: {
+      carte: components["schemas"]["CarteAction"];
+      /**
+       * Etat
+       * @enum {string}
+       */
+      etat: "PROPOSEE" | "EN_COURS" | "FAITE" | "REFUSEE" | "ANNULEE";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Resultat */
+      resultat?: string | null;
+      suivi?: components["schemas"]["SuiviAction"] | null;
+      /** Type */
+      type: string;
+    };
+    /** ActionServeur */
+    ActionServeur: {
+      /** Action */
+      action: string;
+      /** Debut */
+      debut: string | null;
+      /** Demandeur */
+      demandeur: string;
+      /** Detail */
+      detail?: string | null;
+      /**
+       * Etape
+       * @description Ce que le serveur fait en ce moment.
+       */
+      etape?: string | null;
+      /** Fin */
+      fin?: string | null;
+      /** Id */
+      id: string;
+      /** Message */
+      message?: string | null;
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "en-cours" | "reussie" | "echouee" | "interrompue";
+    };
     /** ActionTransmise */
     ActionTransmise: {
       /**
@@ -2688,7 +2734,7 @@ export interface components {
     };
     /** EchangeLu */
     EchangeLu: {
-      action: components["schemas"]["cadence__api__schemas__ActionLue"] | null;
+      action: components["schemas"]["ActionLue"] | null;
       /**
        * Cree Le
        * Format: date-time
@@ -4794,7 +4840,7 @@ export interface components {
     /** ServeurLu */
     ServeurLu: {
       /** @description Dernière action, finie ou non. */
-      action?: components["schemas"]["cadence__api__routes__serveur__ActionLue"] | null;
+      action?: components["schemas"]["ActionServeur"] | null;
       /**
        * Disponible
        * @description Dernière version publiée.
@@ -4818,7 +4864,7 @@ export interface components {
        * Historique
        * @default []
        */
-      historique: components["schemas"]["cadence__api__routes__serveur__ActionLue"][];
+      historique: components["schemas"]["ActionServeur"][];
       /**
        * Horloge
        * Format: date-time
@@ -4858,11 +4904,30 @@ export interface components {
        * Services
        * @default []
        */
-      services: components["schemas"]["cadence__api__routes__serveur__ServiceLu"][];
+      services: components["schemas"]["ServiceServeur"][];
       /** Version */
       version?: string | null;
       /** Version Du */
       version_du?: string | null;
+    };
+    /**
+     * ServiceLu
+     * @description Où en est une clé d'API dans la passerelle (session 34).
+     */
+    ServiceLu: {
+      /**
+       * Adresse
+       * @description Service ajouté par son adresse.
+       */
+      adresse?: string | null;
+      /**
+       * Etat
+       * @description `SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.
+       * @enum {string}
+       */
+      etat: "SERVEUR" | "EN_COURS" | "PRET" | "ERREUR" | "RETIRE" | "INCONNU";
+      /** Message */
+      message?: string | null;
     };
     /**
      * ServiceSaisi
@@ -4871,6 +4936,13 @@ export interface components {
     ServiceSaisi: {
       /** Adresse */
       adresse: string;
+      /** Nom */
+      nom: string;
+    };
+    /** ServiceServeur */
+    ServiceServeur: {
+      /** En Marche */
+      en_marche: boolean;
       /** Nom */
       nom: string;
     };
@@ -5444,78 +5516,6 @@ export interface components {
       etat: "LUE" | "DEPOT_VIDE" | "DOSSIER_ABSENT" | "REFUSE" | "PANNE";
       /** Message */
       message: string;
-    };
-    /** ActionLue */
-    cadence__api__routes__serveur__ActionLue: {
-      /** Action */
-      action: string;
-      /** Debut */
-      debut: string | null;
-      /** Demandeur */
-      demandeur: string;
-      /** Detail */
-      detail?: string | null;
-      /**
-       * Etape
-       * @description Ce que le serveur fait en ce moment.
-       */
-      etape?: string | null;
-      /** Fin */
-      fin?: string | null;
-      /** Id */
-      id: string;
-      /** Message */
-      message?: string | null;
-      /**
-       * Resultat
-       * @enum {string}
-       */
-      resultat: "en-cours" | "reussie" | "echouee" | "interrompue";
-    };
-    /** ServiceLu */
-    cadence__api__routes__serveur__ServiceLu: {
-      /** En Marche */
-      en_marche: boolean;
-      /** Nom */
-      nom: string;
-    };
-    /** ActionLue */
-    cadence__api__schemas__ActionLue: {
-      carte: components["schemas"]["CarteAction"];
-      /**
-       * Etat
-       * @enum {string}
-       */
-      etat: "PROPOSEE" | "EN_COURS" | "FAITE" | "REFUSEE" | "ANNULEE";
-      /**
-       * Id
-       * Format: uuid
-       */
-      id: string;
-      /** Resultat */
-      resultat?: string | null;
-      suivi?: components["schemas"]["SuiviAction"] | null;
-      /** Type */
-      type: string;
-    };
-    /**
-     * ServiceLu
-     * @description Où en est une clé d'API dans la passerelle (session 34).
-     */
-    cadence__api__schemas__ServiceLu: {
-      /**
-       * Adresse
-       * @description Service ajouté par son adresse.
-       */
-      adresse?: string | null;
-      /**
-       * Etat
-       * @description `SERVEUR` : réglé par fichier, comme avant ; `EN_COURS` : mise en service ; `PRET` : utilisable ; `ERREUR` : voir `message` ; `RETIRE` : clé retirée ; `INCONNU` : fournisseur que Cadence ne connaît pas.
-       * @enum {string}
-       */
-      etat: "SERVEUR" | "EN_COURS" | "PRET" | "ERREUR" | "RETIRE" | "INCONNU";
-      /** Message */
-      message?: string | null;
     };
   };
   responses: never;
@@ -6952,7 +6952,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["cadence__api__schemas__ActionLue"];
+          "application/json": components["schemas"]["ActionLue"];
         };
       };
       /** @description Validation Error */
@@ -6984,7 +6984,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["cadence__api__schemas__ActionLue"];
+          "application/json": components["schemas"]["ActionLue"];
         };
       };
       /** @description Validation Error */

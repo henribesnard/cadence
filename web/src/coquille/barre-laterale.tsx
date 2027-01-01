@@ -9,6 +9,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Server,
 } from "lucide-react";
 
 import { PastilleSituation } from "@/composants/metier/situation";
@@ -23,6 +24,7 @@ import {
 } from "@/composants/ui/dropdown-menu";
 import { Skeleton } from "@/composants/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
+import { useMoi } from "@/donnees/gestion-serveur";
 import { useEscalades, useProjet, useProjets } from "@/donnees/requetes";
 import { useSuiviTechnique } from "@/donnees/suivi-technique";
 import { useProjetCourant } from "@/lib/projet-courant";
@@ -253,6 +255,30 @@ export function LienSuiviTechnique({
   );
 }
 
+/** État et entretien du serveur (session 41) : pour les administrateurs. */
+export function LienServeur({
+  replie = false,
+  onNaviguer,
+}: {
+  replie?: boolean;
+  onNaviguer?: () => void;
+}) {
+  if (useMoi()?.role !== "ADMIN") return null;
+  return (
+    <Link
+      to="/serveur"
+      onClick={onNaviguer}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[status=active]:text-foreground",
+        replie && "justify-center px-0",
+      )}
+    >
+      <Server aria-hidden="true" className="size-[18px] shrink-0" />
+      {replie ? <span className="sr-only">Serveur</span> : "Serveur"}
+    </Link>
+  );
+}
+
 export function LienCatalogue({
   replie = false,
   onNaviguer,
@@ -302,6 +328,7 @@ export function BarreLaterale({ replie, onBasculer }: { replie: boolean; onBascu
           <LiensNavigation replie={replie} />
         </div>
         <div className={cn("space-y-1 border-t p-3", replie && "px-2")}>
+          <LienServeur replie={replie} />
           <LienSuiviTechnique replie={replie} />
           <LienCatalogue replie={replie} />
           <Button
