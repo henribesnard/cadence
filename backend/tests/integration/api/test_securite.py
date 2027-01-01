@@ -385,6 +385,7 @@ async def test_connexion_par_un_autre_nom_du_poste(
     config_api: Configuration,
     fabrique: async_sessionmaker[AsyncSession],
     pilote: FauxPilote,
+    organisation: uuid.UUID,
     depart: str,
     regle: str,
     arrivee: str | None,
@@ -407,3 +408,12 @@ async def test_connexion_par_un_autre_nom_du_poste(
             etranger = await client.get("/auth/connexion?suite=//autre.exemple.test")
         assert reponse.headers["location"] == f"{arrivee}?suite=%2Fplan"
         assert etranger.headers["location"] == arrivee
+        # L6-11 : l'écran demandé s'ouvre bien à la fin, à l'adresse d'arrivée.
+        await autoriser(fabrique, organisation, "x")
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=application), base_url=regle
+        ) as client:
+            github = await client.get(f"{reponse.headers['location']}&login=x")
+            assert github.status_code == 302
+            retour = await client.get(github.headers["location"])
+        assert retour.headers["location"] == f"{regle}/connexion/second-facteur?suite=%2Fplan"

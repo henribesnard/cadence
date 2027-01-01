@@ -21,6 +21,10 @@ Un fournisseur sert souvent le même modèle sous plusieurs noms. Cadence montra
 7. **L'état d'un accès se lit dans un constat** (`api/etat_acces.py`) : clé enregistrée, dernier test, passerelle, limites, dernière passe réussie. Une clé et un abonnement ont les mêmes cinq états. Ce que rien ne prouve est « À vérifier », jamais « En service ».
 8. **Tarifs : signaler, ne pas corriger.** La devise proposée est celle de la source du fournisseur. Deux noms du même modèle à des prix différents en euros donnent un avertissement ; le porteur peut enregistrer quand même.
 
+9. **La recette compare le modèle, pas son nom** (RG-02 ; session 39). Est écarté tout modèle dont un nom déclaré équivalent a déjà développé ou corrigé la session. Ici seulement, les listes d'un même fournisseur sont réunies, abonnement et clé d'API (exception à la décision 2) : les coûts se séparent, l'auteur du travail non. Le contrôle se fait au choix du modèle, donc les accès et les passes déjà enregistrés comptent sans rien ressaisir. Les noms connus au lancement de la passe sont gardés avec elle : un alias déplacé pendant le travail ne rouvre pas la porte.
+    **Limites** : deux noms que le fournisseur ne déclare pas équivalents, ou le même modèle chez deux fournisseurs (l'éditeur et un revendeur), restent deux modèles pour Cadence (décision 1). Le changement d'agent après échecs (RG-06) compare toujours les noms.
+10. **L'assistant répond sous le nom principal du modèle**, celui des autres écrans, quand ce nom peut répondre ; sinon, sous le nom qui répond vraiment (session 39). Passerelle arrêtée, il dit que rien ne répond.
+
 ## Écarté
 
 - **Fusionner les lignes du catalogue** : les dépenses et mesures passées y sont rattachées, et un alias peut changer de modèle.

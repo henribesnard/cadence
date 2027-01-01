@@ -17,10 +17,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import docker
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio.testing import WorkflowEnvironment
 
 from aides.moteur_neutre import BancMoteur
+from aides.outils_d_image import essayer_projets
 from aides.passerelle import SEL_ESSAI, FaussePasserelle
 from aides.pilotage import Banc, SessionJouet, creer_projet, passes
 from cadence.adaptateurs.compte_rendu import en_bloc, valider
@@ -147,6 +149,13 @@ async def test_session_de_reference_r01_de_bout_en_bout(
     clone = banc_moteur.cloner(depot, o.branche, tmp_path / "clone")
     evaluation = evaluer(R01, clone, BLOC_R01)
     assert evaluation.reussie, evaluation.echecs
+
+
+def test_image_du_moteur_neutre_lance_un_projet_python_et_un_projet_web(
+    client_docker: docker.DockerClient, image_openhands: str
+) -> None:
+    """L6-2 : mêmes outils, mêmes versions que l'image de Claude Code."""
+    essayer_projets(client_docker, image_openhands)
 
 
 async def test_relance_unique_avec_le_rappel_du_format(banc_moteur: BancMoteur) -> None:

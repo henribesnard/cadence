@@ -498,10 +498,15 @@ function ModeleAssistant({
           });
         }}
       >
-        <SelectTrigger id={id} aria-describedby={`${id}-detail`} className="w-full bg-card">
+        <SelectTrigger
+          id={id}
+          aria-describedby={`${id}-choix ${id}-detail`}
+          className="w-full bg-card"
+        >
           <SelectValue />
         </SelectTrigger>
-        <SelectContent className="max-w-[calc(100vw-2rem)]">
+        {/* Sous le champ et à sa largeur : la liste ne touche plus le bord de l'écran (L6-6). */}
+        <SelectContent position="popper" className="w-(--radix-select-trigger-width)">
           <SelectItem
             value={AUTOMATIQUE}
             description={
@@ -541,20 +546,10 @@ function ModeleAssistant({
           ))}
         </SelectContent>
       </Select>
-      <div id={`${id}-detail`} className="space-y-1 text-xs text-muted-foreground">
-        {enCours ? (
-          <p>
-            {choisi === null ? (
-              <span className="font-mono break-all">{enCours.modele} · </span>
-            ) : null}
-            {detailsChoix(enCours)}
-          </p>
-        ) : null}
-        <p>
-          « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle
-          répond même s'il est exclu pour les agents.
-        </p>
-      </div>
+      <p id={`${id}-detail`} className="text-xs text-muted-foreground">
+        « Automatique » n'utilise jamais un modèle que vous avez exclu. Choisi ici, un modèle répond
+        même s'il est exclu pour les agents.
+      </p>
       <p
         role={erreur ? "alert" : "status"}
         className={cn("text-sm", erreur && "font-medium text-etat-critique-texte")}
@@ -564,6 +559,12 @@ function ModeleAssistant({
             ? `Répond en ce moment : ${libre.modele}, par l'accès « ${libre.acces ?? ""} ».`
             : libre.motif)}
       </p>
+      {/* Le modèle et l'accès viennent d'être nommés : reste ce que cette phrase ne dit pas. */}
+      {enCours ? (
+        <p id={`${id}-choix`} className="text-xs text-muted-foreground">
+          {detailsChoix(enCours, libre.modele === null)}
+        </p>
+      ) : null}
       {choix.length <= 1 && !archive ? <AjouterPourAssistant acces={acces} choix={choix} /> : null}
     </div>
   );

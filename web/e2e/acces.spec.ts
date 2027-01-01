@@ -113,7 +113,7 @@ for (const [largeur, hauteur] of [
         .getByRole("list", { name: "Accès aux modèles" })
         .getByRole("listitem")
         .filter({ hasText: "vibe" });
-      await expect(ligne).toContainText("non testée");
+      await expect(ligne).toContainText("Jeton installé sur le serveur");
       const ouvrir = async () => {
         await page.getByRole("button", { name: "Gérer l'accès vibe" }).click();
         await page.getByRole("menuitem", { name: "Tester l'abonnement" }).click();
@@ -123,7 +123,7 @@ for (const [largeur, hauteur] of [
       await expect(confirmation).toContainText("consomme un peu de votre forfait");
       expect(await analyserAccessibilite(page)).toEqual([]);
       await confirmation.getByRole("button", { name: "Ne pas tester" }).click();
-      await expect(ligne).toContainText("non testée");
+      await expect(ligne).toContainText("Jeton installé sur le serveur");
       await ouvrir();
       await confirmation.getByRole("button", { name: "Lancer le test" }).click();
       await expect(ligne).toContainText("Abonnement valide");

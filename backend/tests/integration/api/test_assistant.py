@@ -1590,9 +1590,16 @@ async def test_modele_que_la_passerelle_ne_sert_pas_encore_jamais_interroge(
     admin: httpx.AsyncClient, jeu: Jeu, passerelle: FaussePasserelle
 ) -> None:
     """S-32, D1 : ajouté sans mise à jour de la passerelle, il ne prend pas la réponse."""
-    passerelle.servis = set()
+    tous, passerelle.servis = passerelle.servis, set()
     libre = (await admin.get(jeu.url)).json()["texte_libre"]
     assert not libre["disponible"] and "La passerelle" in libre["motif"]
-    # Injoignable : on n'en conclut rien.
+    # Arrêtée (L6-3) : rien ne répond, et l'écran ne nomme plus aucun modèle.
     passerelle.injoignable = True
-    assert (await admin.get(jeu.url)).json()["texte_libre"]["disponible"]
+    lue = (await admin.get(jeu.url)).json()
+    libre = lue["texte_libre"]
+    assert not libre["disponible"] and "ne répond pas" in libre["motif"]
+    assert (libre["modele"], libre["acces"], lue["automatique"]) == (None, None, None)
+    assert {c["raison"] for c in lue["choix"]} == {"La passerelle ne répond pas"}
+    # Revenue : la réponse reprend sans rien régler.
+    passerelle.injoignable, passerelle.servis = False, tous
+    assert (await admin.get(jeu.url)).json()["texte_libre"]["modele"]

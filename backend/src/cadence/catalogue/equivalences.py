@@ -60,6 +60,17 @@ class Equivalences:
         return frozenset(n for nom in noms for n in self.noms(nom))
 
 
+def noms_du_modele(nom: str, listes: Iterable[Equivalences]) -> frozenset[str]:
+    """Noms du modèle réel, toutes listes d'un même fournisseur réunies (RG-02) : le modèle d'un
+    abonnement et celui d'une clé d'API sont le même travailleur, même si leurs coûts se comptent à
+    part."""
+    listes = tuple(listes)
+    noms = frozenset({nom})
+    while (etendus := noms.union(*(li.etendre(noms) for li in listes))) != noms:
+        noms = etendus
+    return noms
+
+
 def nom_principal(noms: Collection[str], servis: Collection[str] = ()) -> str:
     """Nom affiché pour un modèle : un nom déjà servi, puis un nom de version, le plus court."""
     return min(noms, key=lambda n: (n not in servis, n.endswith(FLOTTANT), len(n), n))

@@ -8,6 +8,7 @@ en argument : les messages ne citent que des noms.
 - `exporter <dossier> <adresse>` : écrit la configuration réellement utilisée par ce poste, adaptée
   au serveur, avec les fichiers qu'elle désigne ;
 - `initialiser <racine> <adresse>` : crée ou complète `.env`, secrets internes tirés au hasard ;
+- `completer <racine>` : ajoute à `.env` les lignes de courriel qui manquent, vides ;
 - `verifier <racine>` : dit en clair ce qui manque ou ne convient pas ;
 - `distribuer <racine>` : écrit un fichier par service, avec les seuls secrets qui le concernent.
 """
@@ -287,15 +288,38 @@ A_REMPLIR = (
     "CADENCE_GITHUB_AGENTS_PRIVATE_KEY",
     "CADENCE_GITHUB_AGENTS_INSTALLATION_ID",
     "CADENCE_GITHUB_AGENTS_LOGIN",
-    "CADENCE_SMTP_HOST",
-    "CADENCE_SMTP_PORT",
-    "CADENCE_SMTP_SECURITY",
-    "CADENCE_SMTP_USERNAME",
-    "CADENCE_SMTP_PASSWORD",
-    "CADENCE_EMAIL_FROM",
-    "CADENCE_EMAIL_TO",
     *VARIABLES_D_ABONNEMENT,
 )
+
+COURRIEL = {
+    "CADENCE_SMTP_HOST": "serveur d'envoi de votre messagerie",
+    "CADENCE_SMTP_PORT": "son port ; vide : 587",
+    "CADENCE_SMTP_SECURITY": "starttls ou tls ; vide : starttls",
+    "CADENCE_SMTP_USERNAME": "compte d'envoi",
+    "CADENCE_SMTP_PASSWORD": "son mot de passe, ou un mot de passe d'application",
+    "CADENCE_EMAIL_FROM": "adresse d'expédition, souvent celle du compte",
+    "CADENCE_EMAIL_TO": "votre adresse, celle qui reçoit les alertes",
+}
+"""Lignes à remplir pour recevoir les alertes, et ce que chacune attend."""
+
+
+def completer_courriel(chemin: Path) -> None:
+    """Ajoute à la fin les lignes de courriel absentes, vides et expliquées (L6-7). Rien d'autre ne
+    change : ni une valeur, ni une ligne que le porteur a mise en commentaire."""
+    contenu = chemin.read_text(encoding="utf-8")
+    connues = {
+        ligne.lstrip("# \t").partition("=")[0].rstrip()
+        for ligne in contenu.splitlines()
+        if "=" in ligne
+    }
+    absentes = {nom: aide for nom, aide in COURRIEL.items() if nom not in connues}
+    if not absentes:
+        return
+    if contenu and not contenu.endswith("\n"):
+        contenu += "\n"
+    contenu += "\n# Courriel : à remplir pour recevoir les alertes de Cadence.\n"
+    contenu += "".join(f"# {aide}\n{nom}=\n" for nom, aide in absentes.items())
+    ecrire(chemin, contenu)
 
 
 def initialiser(racine: Path, adresse: str) -> None:
@@ -319,7 +343,8 @@ def initialiser(racine: Path, adresse: str) -> None:
             valeurs[nom] = tirage
     valeurs["CADENCE_TEMPORAL_ADDRESS"] = "temporal:7233"
     valeurs["CADENCE_DASHBOARD_URL"] = adresse
-    ecrire(chemin, lignes(valeurs))
+    ecrire(chemin, lignes({n: v for n, v in valeurs.items() if v or n not in COURRIEL}))
+    completer_courriel(chemin)
 
 
 def verifier(valeurs: Mapping[str, str], adresse: str) -> tuple[list[str], list[str]]:
@@ -516,6 +541,8 @@ def main(arguments: list[str] | None = None) -> int:
             print(adresse_du_serveur(reste[0]))
         elif commande == "initialiser":
             initialiser(Path(reste[0]), reste[1])
+        elif commande == "completer":
+            completer_courriel(Path(reste[0]) / ".env")
         elif commande == "reprendre":
             reprendre(Path(reste[0]), Path(reste[1]))
         elif commande == "distribuer":

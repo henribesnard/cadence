@@ -162,6 +162,8 @@ export function ChampsTarifs({
         {lignes.map((l, i) => {
           const erreur = tente ? erreurTarif(l) : null;
           const base = `${id}-${String(i)}`;
+          // Sous la dernière de ses lignes, qui se suivent : là où les prix se comparent (L6-6).
+          const ecart = ecarts.find((noms) => noms.at(-1) === l.modele);
           return (
             <li key={l.modele} className="space-y-2 p-3">
               <p className="font-mono text-sm break-all">
@@ -235,23 +237,22 @@ export function ChampsTarifs({
                 </p>
               ) : null}
               {erreur ? <p className="text-xs text-etat-critique-texte">{erreur}</p> : null}
+              {ecart ? (
+                <p
+                  role="status"
+                  className="flex items-start gap-2 rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte"
+                >
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    {ecart.join(" et ")} sont le même modèle, mais leurs prix en euros diffèrent.
+                    Vérifiez la devise de chacun ; vous pouvez enregistrer quand même.
+                  </span>
+                </p>
+              ) : null}
             </li>
           );
         })}
       </ul>
-      {ecarts.map((noms) => (
-        <p
-          key={noms.join()}
-          role="status"
-          className="flex items-start gap-2 rounded-lg bg-etat-alerte-fond p-2.5 text-sm text-etat-alerte-texte"
-        >
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>
-            {noms.join(" et ")} sont le même modèle, mais leurs prix en euros diffèrent. Vérifiez la
-            devise de chacun ; vous pouvez enregistrer quand même.
-          </span>
-        </p>
-      ))}
       {devisesAConvertir(lignes).map((devise) => {
         const ligne = taux[devise] ?? { valeur: "", le: "" };
         const erreur = tente ? erreurTaux(ligne) : null;

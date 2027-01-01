@@ -12,6 +12,7 @@
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -31,11 +32,14 @@ from aides.pilotage import (
     passes,
     repondre_a_la_session,
 )
+from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse
+from cadence.adaptateurs.simule import AdaptateurSimule
 from cadence.api.routes.sessions import choix_lu
+from cadence.catalogue.veille import ModeleSuivi, etat_en_json
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Agent, Evenement, Passe, Session
+from cadence.persistance.modeles import Acces, Agent, Evenement, ListeModeles, Passe, Session
 from cadence.persistance.repositories import AgentRepository
 from cadence.pilotage.activites import ActivitesPersistance
 from cadence.pilotage.activites_budget import ActivitesBudget
@@ -43,6 +47,7 @@ from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.types import (
     ChoixModele,
     CloturePasse,
+    ContexteChoix,
     DemandeSelection,
     LectureBudget,
     Prevision,
@@ -251,6 +256,100 @@ async def test_activite_choisir_modele_catalogue_et_budget(
     bascule = await activites.choisir_modele(demande(projet_id, organisation))
     assert bascule.modele == "modele-b"
     assert any(e.motif == "QUOTA_EPUISE" for e in bascule.ecartes)
+
+
+async def declarer_noms(
+    fabrique: async_sessionmaker[AsyncSession],
+    organisation: uuid.UUID,
+    fournisseur: str,
+    type_acces: str,
+    *entrees: ModeleSuivi,
+) -> None:
+    async with fabrique() as bd, bd.begin():
+        bd.add(
+            ListeModeles(
+                id=uuid7(),
+                organisation_id=organisation,
+                fournisseur=fournisseur,
+                type_acces=type_acces,
+                etat="LUE",
+                verifiee_le=datetime(2026, 12, 14, 12, tzinfo=UTC),
+                modeles=etat_en_json({m.modele: m for m in entrees}),
+            )
+        )
+
+
+async def test_recette_ecartee_pour_un_autre_nom_du_meme_modele(
+    fabrique: async_sessionmaker[AsyncSession],
+) -> None:
+    """L6-1 : l'accès existe déjà ; l'abonnement déclare « court », la clé déclare la version
+    datée. Trois noms, un seul modèle, donc un seul travailleur."""
+    projet_id, organisation, activites = await preparer(fabrique, plafond_a=None)
+    recette = replace(
+        demande(projet_id, organisation),
+        type_passe=TypePasse.RECETTE,
+        contexte=ContexteChoix(developpeurs=("court",)),
+    )
+    avant = await activites.choisir_modele(recette)
+    assert avant.modele == "modele-a"  # rien n'est déclaré : Cadence ne devine pas
+
+    suivi = ModeleSuivi
+    await declarer_noms(
+        fabrique, organisation, "mistral", "abonnement", suivi("modele-5", alias=("court",))
+    )
+    await declarer_noms(
+        fabrique, organisation, "mistral", "cle_api", suivi("modele-a", alias=("modele-5",))
+    )
+    # Le même nom chez un autre fournisseur ne relie rien.
+    await declarer_noms(
+        fabrique, organisation, "autre", "cle_api", suivi("modele-b", alias=("court",))
+    )
+    choix = await activites.choisir_modele(recette)
+    assert choix.modele == "modele-b"
+    assert next(e.detail for e in choix.ecartes if e.modele == "modele-a").startswith(
+        "même modèle que « court »"
+    )
+    # Le développement n'est pas concerné, et retient les autres noms de son modèle.
+    dev = await activites.choisir_modele(demande(projet_id, organisation))
+    assert (dev.modele, dev.autres_noms) == ("modele-a", ("court", "modele-5"))
+
+
+async def test_deux_noms_d_un_modele_ne_se_relisent_pas_dans_une_session(
+    env: WorkflowEnvironment, fabrique: async_sessionmaker[AsyncSession]
+) -> None:
+    """L6-1, de bout en bout : la recette attend le porteur au lieu d'être confiée au même modèle,
+    même quand le fournisseur déplace le nom entre le développement et la recette."""
+    projet_id, organisation = await creer_projet(fabrique, UNE_SESSION)
+    for nom in ("grand-1", "grand-latest"):
+        await ajouter_agent(fabrique, organisation, nom, "mistral", "moteur_neutre")
+        await declarer_acces(fabrique, organisation, projet_id, nom, "mistral")
+    await declarer_noms(
+        fabrique,
+        organisation,
+        "mistral",
+        "cle_api",
+        ModeleSuivi("grand-1", alias=("grand-latest",)),
+    )
+    banc = Banc(env.client, fabrique)
+
+    class NomDeplace(AdaptateurSimule):
+        async def demarrer(self, ordre: OrdreDePasse) -> PoigneePasse:
+            async with fabrique() as bd, bd.begin():
+                await bd.execute(update(ListeModeles).values(modeles={}))
+            return await super().demarrer(ordre)
+
+    banc.adaptateur = NomDeplace(banc.depot, banc.scenario)
+    banc.adaptateurs = {"moteur_neutre": banc.adaptateur}
+
+    async def bloquee() -> bool:
+        return bool(await escalades_ouvertes(fabrique, projet_id, "01"))
+
+    async with banc.worker():
+        await banc.demarrer(projet_id, organisation, adaptateur="catalogue")
+        await attendre(bloquee)
+        escalade = (await escalades_ouvertes(fabrique, projet_id, "01"))[0]
+        assert escalade.contexte is not None and "RG-02" in escalade.contexte
+        assert [p.type for _, p in await passes(fabrique, projet_id)] == ["DEVELOPPEMENT"]
 
 
 async def test_activite_ecarte_un_modele_retire_ou_sans_tarif_a_la_passerelle(

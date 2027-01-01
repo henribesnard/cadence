@@ -324,6 +324,10 @@ describe("choix de l'assistant (session 35)", () => {
     expect(net(detailsChoix(choix({})))).toBe(
       "Niveau 2 sur 3 · au plus 0,0123 € par question · accès « cle »",
     );
+    // L'accès est déjà nommé juste au-dessus : il ne l'est pas deux fois.
+    expect(net(detailsChoix(choix({}), false))).toBe(
+      "Niveau 2 sur 3 · au plus 0,0123 € par question",
+    );
     expect(detailsChoix(choix({ niveau_recette: 1, exclu: true }))).toMatch(
       /^Niveau 2 sur 3 en développement, 1 en recette .* · exclu des agents$/,
     );

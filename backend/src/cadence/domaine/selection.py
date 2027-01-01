@@ -148,6 +148,14 @@ class ModeleCatalogue:
     type_acces: TypeAcces | None = None
     """Type de l'accès qui sert cette entrée (table `agent`) ; à défaut, celui que consomme
     son adaptateur (`type_acces_de`). Avec le nom du modèle, il désigne un accès unique."""
+    autres_noms: frozenset[str] = frozenset()
+    """Autres noms que son fournisseur déclare pour ce même modèle (ADR 0031)."""
+
+    def a_travaille(self, developpeurs: Collection[str]) -> str | None:
+        """Nom sous lequel ce modèle, et non ce seul nom, a développé (RG-02)."""
+        if self.nom in developpeurs:
+            return self.nom
+        return min(self.autres_noms.intersection(developpeurs), default=None)
 
     @property
     def type_acces_retenu(self) -> TypeAcces | None:
@@ -302,6 +310,8 @@ class MotifEcart(StrEnum):
     modèle, puis de l'adaptateur (règle déterministe, D-P3-2), et non « plus cher »."""
 
 
+MEME_MODELE = "même modèle que"
+"""Début du détail d'un écart RG-02 constaté sous un autre nom."""
 MOTIFS_BUDGET = frozenset({MotifEcart.QUOTA_EPUISE, MotifEcart.BUDGET})
 
 
@@ -332,6 +342,9 @@ class DemandeChoix:
     """Modèle imposé par le porteur pour la session."""
     developpeurs: frozenset[str] = frozenset()
     """Modèles qui ont développé ou corrigé la session (RG-02)."""
+    memes_modeles: frozenset[str] = frozenset()
+    """Autres noms de ces modèles, relevés quand chacun a travaillé : un nom « …-latest » a pu
+    passer depuis à une autre version."""
     precedent: str | None = None
     """Modèle de la passe précédente de même type."""
     changer: bool = False
@@ -350,6 +363,10 @@ class DemandeChoix:
     """Vérification finale du produit entier : une recette, mais jamais un travail simple."""
     essai_accepte: bool = False
     """Le porteur confie ce travail à un modèle pas encore éprouvé, faute d'un autre."""
+
+    @property
+    def ont_developpe(self) -> frozenset[str]:
+        return self.developpeurs | self.memes_modeles
 
     @property
     def niveau_libre(self) -> bool:
@@ -377,6 +394,7 @@ class Candidat:
     taux_validation: Decimal
     """Taux retenu pour le calcul (mesuré, sinon `TAUX_VALIDATION_DEFAUT`)."""
     taux_mesure: bool
+    autres_noms: frozenset[str] = frozenset()
 
     @property
     def cout_attendu_eur(self) -> Decimal:
@@ -487,7 +505,8 @@ def choisir_modele(
     )
     # Le modèle imposé ne vaut pas pour la recette s'il a touché à la session (RG-02 prime).
     impose = demande.impose
-    if recette and impose is not None and impose in demande.developpeurs:
+    # Même sous un autre nom : on compare le modèle, pas le nom.
+    if recette and any(m.nom == impose and m.a_travaille(demande.ont_developpe) for m in catalogue):
         impose = None
     for modele in sorted(catalogue, key=lambda m: (m.nom, m.adaptateur)):
         nom = modele.nom
@@ -504,10 +523,11 @@ def choisir_modele(
         if demande.role not in modele.roles:
             ecartes.append(ecart(MotifEcart.ROLE, f"adaptateur {modele.adaptateur} sans ce rôle"))
             continue
-        if recette and nom in demande.developpeurs:
-            ecartes.append(
-                ecart(MotifEcart.A_DEVELOPPE, "a développé ou corrigé la session (RG-02)")
-            )
+        if recette and (connu := modele.a_travaille(demande.ont_developpe)) is not None:
+            detail = "a développé ou corrigé la session (RG-02)"
+            if connu != nom:
+                detail = f"{MEME_MODELE} « {connu} », qui {detail}"
+            ecartes.append(ecart(MotifEcart.A_DEVELOPPE, detail))
             continue
         if demande.changer and nom == demande.precedent:
             ecartes.append(
@@ -610,6 +630,7 @@ def choisir_modele(
                 estimation=estimation,
                 taux_validation=modele.taux_retenu,
                 taux_mesure=modele.taux_validation is not None,
+                autres_noms=modele.autres_noms,
             )
         )
     exige = max(complexite, niveau_dev) if recette else complexite

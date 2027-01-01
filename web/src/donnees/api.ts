@@ -137,6 +137,7 @@ export function scenarioCourant(): Scenario {
     valeur === "executeur" ||
     valeur === "attente" ||
     valeur === "modeles" ||
+    valeur === "modeles-panne" ||
     valeur === "vide" ||
     estScenarioLivraison(valeur)
     ? valeur
@@ -920,7 +921,7 @@ function accesLus(projetId: string): AccesModeles[] {
   const consommations = consommationFictive(accesDe(projetId));
   return accesDe(projetId).map((a) => ({
     ...a,
-    etat: etatFictif(a, consommations.find((c) => c.acces_id === a.id)?.arrets ?? []),
+    etat: a.etat ?? etatFictif(a, consommations.find((c) => c.acces_id === a.id)?.arrets ?? []),
   }));
 }
 
@@ -941,6 +942,7 @@ function donneesDialogue(projetId: string): DonneesDialogue {
   return {
     projet: jeu.projets.find((p) => p.id === projetId),
     agents: jeu.agents,
+    passerelleArretee: scenarioCourant() === "modeles-panne",
     sessions: jeu.sessions.filter((s) => s.projet_id === projetId),
     escalades: jeu.escalades.filter((e) => e.projet_id === projetId),
   };

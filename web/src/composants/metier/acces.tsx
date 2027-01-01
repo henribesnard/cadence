@@ -89,14 +89,28 @@ const COULEURS_VERIFICATION: Record<ResultatVerification, string> = {
 
 /** État de la clé d'un accès : manquante, enregistrée, puis résultat du dernier test. */
 export function EtatCle({ acces }: { acces: AccesModeles }) {
-  // Le test d'un abonnement porte sur le jeton du worker : il vaut même sans clé au coffre.
-  if (!acces.cle_enregistree && acces.verification === null) {
+  // Un abonnement jamais testé dit d'où vient son jeton s'il est sur le serveur (S-38). Sinon, l'état
+  // de l'accès se lit déjà à côté, une passe réussie comprise : un seul des deux (L6-4).
+  if (acces.type === "ABONNEMENT" && acces.verification === null) {
     const serveur = acces.jeton_serveur && !acces.revoquee;
-    if (serveur || (acces.service?.etat === "SERVEUR" && acces.etat?.etat === "EN_SERVICE")) {
+    if (!serveur && acces.etat !== null && acces.etat.etat !== "A_VERIFIER") return null;
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        <Ticket aria-hidden="true" className="size-3.5" />
+        {serveur
+          ? "Jeton installé sur le serveur"
+          : acces.cle_enregistree
+            ? "Jeton enregistré, non testé"
+            : "Aucun jeton enregistré"}
+      </span>
+    );
+  }
+  if (!acces.cle_enregistree && acces.verification === null) {
+    if (acces.service?.etat === "SERVEUR" && acces.etat?.etat === "EN_SERVICE") {
       return (
         <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
           <KeyRound aria-hidden="true" className="size-3.5" />
-          {serveur ? "Jeton installé sur le serveur" : "Clé réglée sur le serveur"}
+          Clé réglée sur le serveur
         </span>
       );
     }

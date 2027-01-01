@@ -6,7 +6,7 @@ import contextlib
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
@@ -32,8 +32,10 @@ from cadence.api.passes import passes_lues
 from cadence.api.pilote import PiloteTemporal
 from cadence.api.schemas import PasseLue
 from cadence.bac_a_sable.runner import OrdreInvalide, Runner
-from cadence.domaine.budgets import enveloppes
+from cadence.catalogue.veille import ModeleSuivi, etat_en_json
+from cadence.domaine.budgets import GrilleTarifaire, TarifModele, enveloppes
 from cadence.domaine.etats import Etat, TypePasse
+from cadence.domaine.etats.modele import CategorieEscalade
 from cadence.github.faits import EtatVersion, VersionMain
 from cadence.github.faux_depot import FauxDepot
 from cadence.persistance.coffre import Coffre
@@ -44,6 +46,7 @@ from cadence.persistance.modeles import (
     CleAcces,
     Cout,
     Escalade,
+    ListeModeles,
     Passe,
     Plan,
     Projet,
@@ -58,11 +61,14 @@ from cadence.pilotage.activites_passerelle import (
     ClePasseRefusee,
     MargeReservee,
 )
+from cadence.pilotage.activites_selection import ActivitesSelection
 from cadence.pilotage.jetons import JetonsDuCoffre
 from cadence.pilotage.regles import id_passe, id_session
 from cadence.pilotage.types import (
     ClePasse,
+    ContexteChoix,
     DemandeClePasse,
+    DemandeSelection,
     DemandeVersionMain,
     EntreeEssaiAcces,
     OrdreEssai,
@@ -597,9 +603,15 @@ async def _attend(monde: Monde, nombre: int = 1) -> None:
 
 
 async def _bilan(monde: Monde, projet: uuid.UUID) -> tuple[list[str], int]:
-    """États des passes du projet, et nombre d'escalades."""
+    """États des passes du projet, et nombre d'escalades. Le nom de la livraison, demandé à tout
+    projet dont le plan est terminé, n'en est pas une : il arrive selon l'ordre des passes."""
     async with monde.fabrique() as bd:
-        escalades = await bd.scalars(select(Escalade).where(Escalade.projet_id == projet))
+        escalades = await bd.scalars(
+            select(Escalade).where(
+                Escalade.projet_id == projet,
+                Escalade.categorie != CategorieEscalade.LIVRAISON.value,
+            )
+        )
         return [p.etat for _, p in await passes(monde.fabrique, projet)], len(list(escalades))
 
 
@@ -734,3 +746,81 @@ async def test_limite_consommee_pendant_l_attente(env: WorkflowEnvironment, mond
             select(Escalade.categorie).where(Escalade.projet_id == projet)
         )
         assert set(categories) == {"BUDGET"}
+
+
+async def test_cle_reprise_d_un_projet_ne_fait_pas_relire_un_modele_par_lui_meme(
+    monde: Monde,
+) -> None:
+    """RG-02 (session 39) : « grand-latest » vient d'une clé reprise de l'autre projet. C'est le
+    modèle qui a développé ici sous le nom « grand-1 », avec la clé propre à ce projet."""
+    projet = monde.projets[1]
+    async with monde.fabrique() as bd, bd.begin():
+        for modele, fournisseur in (
+            ("grand-1", "mistral"),
+            ("grand-latest", "mistral"),
+            ("autre", "openrouter"),
+        ):
+            bd.add(
+                Agent(
+                    organisation_id=monde.organisation,
+                    adaptateur="moteur_neutre",
+                    fournisseur=fournisseur,
+                    modele=modele,
+                    type_acces="cle_api",
+                    appel_outils=True,
+                    niveau_par_role={"developpement": 3, "recette": 3},
+                )
+            )
+        for modele, fournisseur in (("grand-1", "mistral"), ("autre", "openrouter")):
+            bd.add(
+                Acces(
+                    organisation_id=monde.organisation,
+                    projet_id=projet,
+                    nom=f"propre-{modele}",
+                    fournisseur=fournisseur,
+                    type_acces="cle_api",
+                    modeles=[modele],
+                )
+            )
+        bd.add(
+            ListeModeles(
+                organisation_id=monde.organisation,
+                fournisseur="mistral",
+                type_acces="cle_api",
+                etat="LUE",
+                verifiee_le=datetime.now(UTC),
+                modeles=etat_en_json(
+                    {"grand-1": ModeleSuivi("grand-1", alias=("grand-latest",))},
+                ),
+            )
+        )
+    await monde.cle("cle_api", ["grand-latest"], fournisseur="mistral")
+    grille = GrilleTarifaire(
+        date(2026, 12, 14),
+        D(1),
+        {
+            m: TarifModele(f, cout_defaut_passe_eur=D(1))
+            for m, f in (
+                ("grand-1", "mistral"),
+                ("grand-latest", "mistral"),
+                ("autre", "openrouter"),
+            )
+        },
+    )
+    activites = ActivitesSelection(monde.fabrique, grille, ActivitesBudget(monde.fabrique, grille))
+    choix = await activites.choisir_modele(
+        DemandeSelection(
+            projet_id=projet,
+            organisation_id=monde.organisation,
+            session_numero="01",
+            type_passe=TypePasse.RECETTE,
+            instant=datetime.now(UTC),
+            adaptateur_projet="catalogue",
+            contexte=ContexteChoix(developpeurs=("grand-1",)),
+        )
+    )
+    assert choix.modele == "autre"
+    assert {e.modele: e.motif for e in choix.ecartes} == {
+        "grand-1": "A_DEVELOPPE",
+        "grand-latest": "A_DEVELOPPE",
+    }

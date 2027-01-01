@@ -21,6 +21,7 @@ import pytest
 from pydantic import SecretStr
 
 from aides.cli_abonnement import IMAGE_CLAUDE, IMAGE_VIBE, JETONS, BancCli
+from aides.outils_d_image import essayer_projets
 from cadence.adaptateurs.cli_abonnement import (
     UNITE_COUT_CLI,
     AdaptateurCliAbonnement,
@@ -217,27 +218,10 @@ async def test_delai_et_conteneur_sans_le_vrai_jeton(banc_cli: BancCli, agent: s
 
 
 @pytest.mark.parametrize("image", [IMAGE_CLAUDE, IMAGE_VIBE])
-def test_image_d_agent_lance_un_projet_python(
+def test_image_d_agent_lance_un_projet_python_et_un_projet_web(
     client_docker: docker.DockerClient,  # noqa: F811
     images_simulees: None,
     image: str,
 ) -> None:
-    """D-P4-6, R4 de #39 : Python 3.12, uv et un environnement virtuel, avec les limites d'une passe
-    (racine en lecture seule, utilisateur sans privilège, tmpfs)."""
-    options = "rw,exec,nosuid,nodev,uid=1000,gid=1000"
-    sortie = client_docker.containers.run(
-        image,
-        [
-            "sh",
-            "-ec",
-            "python --version; uv --version; uv venv -q --python python3.12 /espace/.venv; "
-            "/espace/.venv/bin/python -c 'import ssl, sqlite3; print(ssl.OPENSSL_VERSION)'",
-        ],
-        remove=True,
-        read_only=True,
-        network_disabled=True,
-        user="1000:1000",
-        cap_drop=["ALL"],
-        tmpfs={"/espace": options, "/home/agent": options, "/tmp": options},  # noqa: S108
-    ).decode()
-    assert "Python 3.12" in sortie and "uv 0.13.13" in sortie and "OpenSSL" in sortie
+    """D-P4-6, R4 de #39, L6-2 : uv, Node.js et npm, avec les limites d'une passe."""
+    essayer_projets(client_docker, image)

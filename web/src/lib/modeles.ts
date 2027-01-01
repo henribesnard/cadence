@@ -225,11 +225,11 @@ export function phraseCout(c: ChoixAssistant): string {
 }
 
 /** Ce qu'il faut savoir d'un modèle avant de le choisir pour l'assistant, en une ligne. */
-export function detailsChoix(c: ChoixAssistant): string {
+export function detailsChoix(c: ChoixAssistant, avecAcces = true): string {
   const details = [
     phraseNiveau(c),
     phraseCout(c),
-    `accès « ${c.acces} »`,
+    ...(avecAcces ? [`accès « ${c.acces} »`] : []),
     ...(c.exclu ? ["exclu des agents"] : []),
   ].join(" · ");
   return details.charAt(0).toLocaleUpperCase("fr-FR") + details.slice(1);
