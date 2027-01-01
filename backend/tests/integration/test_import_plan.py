@@ -66,6 +66,29 @@ async def _compter(bd: AsyncSession, organisation: uuid.UUID) -> dict[str, int]:
     return comptes
 
 
+async def test_import_d_un_plan_aux_intitules_longs(
+    bd: AsyncSession, organisation: uuid.UUID, projet: Projet, plan: Plan
+) -> None:
+    """Rien ne borne ces textes dans le plan : l'import les garde entiers au lieu d'échouer."""
+    objet, titre = "Essai manuel par le porteur. " * 40, "Un titre de session très long. " * 20
+    long = dataclasses.replace(
+        plan,
+        jalons=(dataclasses.replace(plan.jalons[0], objet=objet), *plan.jalons[1:]),
+        sessions=(dataclasses.replace(plan.sessions[0], titre=titre), *plan.sessions[1:]),
+    )
+    rapport = await importer_plan(bd, organisation, projet.id, long, EtatRoadmap())
+    assert rapport.sessions_creees == len(plan.sessions)
+    jalon = await bd.scalar(
+        select(Jalon.libelle).where(Jalon.projet_id == projet.id, Jalon.code == plan.jalons[0].code)
+    )
+    session = await bd.scalar(
+        select(Session.nom).where(
+            Session.projet_id == projet.id, Session.numero == plan.sessions[0].numero
+        )
+    )
+    assert (jalon, session) == (objet, titre)
+
+
 async def test_import_du_plan_de_cadence(
     bd: AsyncSession, organisation: uuid.UUID, projet: Projet, plan: Plan, etat: EtatRoadmap
 ) -> None:
