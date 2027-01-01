@@ -391,7 +391,7 @@ class Session(Base):
 
     projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
     numero: Mapped[str] = mapped_column(String(10), comment="ex. 03, 15b")
-    nom: Mapped[str] = mapped_column(String(300))
+    nom: Mapped[str] = mapped_column(Text)
     etat: Mapped[str] = mapped_column(String(20), server_default="PLANIFIEE")
     priorite: Mapped[int] = mapped_column(server_default="0")
     fichiers_declares: Mapped[list[str]] = mapped_column(
@@ -422,7 +422,7 @@ class Jalon(Base):
 
     projet_id: Mapped[uuid.UUID] = mapped_column(_fk("projet.id"))
     code: Mapped[str] = mapped_column(String(20))
-    libelle: Mapped[str] = mapped_column(String(300))
+    libelle: Mapped[str] = mapped_column(Text)
     etat: Mapped[str] = mapped_column(String(20), server_default="A_FAIRE")
     leve_par: Mapped[str | None] = mapped_column(String(200))
     leve_le: Mapped[datetime | None]
