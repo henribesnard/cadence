@@ -46,4 +46,4 @@ Mettre à jour, sauvegarder ou revenir demandait une connexion SSH, et une conne
 
 - `backend/tests/unitaires/test_gestion_serveur.py` : lecture des demandes, signature, rejeu, rythme, masquage.
 - `backend/tests/integration/api/test_serveur.py` : rôles, session, code, demandes forgées.
-- `backend/tests/serveur/test_gestion.py` et `test_coupures.py` : vraie pile sous systemd, attaquant dans le conteneur de l'API, connexion coupée, action tuée et serveur redémarré à chaque étape longue.
+- `backend/tests/serveur/test_gestion.py` et `test_coupures.py`, `test_arrets.py` : vraie pile sous systemd, attaquant dans le conteneur de l'API, connexion coupée, action tuée et serveur redémarré à chaque étape longue.

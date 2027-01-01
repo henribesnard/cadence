@@ -1041,9 +1041,17 @@ executer_action() {
   [ "$code" = reussie ]
 }
 
-# Une action dite « en cours » que plus personne ne fait : coupée. L'écrire, une fois.
+# Une action dite « en cours » que plus personne ne fait : coupée. L'écrire, une fois. L'état se lit
+# verrou tenu : lu avant, une action qui finit à cet instant serait dite coupée alors qu'elle a réussi.
 solder() {
-  [ "$(champ "$public/action" resultat)" = en-cours ] && libre || return 0
+  (
+    flock --timeout 0.3 8 || exit 0
+    [ "$(champ "$public/action" resultat)" = en-cours ] || exit 0
+    dire_coupee
+  ) 8>>"$racine/.verrou"
+}
+
+dire_coupee() {
   case $(operation type) in
   "") terminer_action interrompue "Coupée avant la fin. Cadence n'a pas été changé : vous pouvez la relancer." ;;
   sauvegarde) terminer_action interrompue "Coupée pendant la copie, Cadence arrêté : il va être relancé." ;;
@@ -1505,7 +1513,7 @@ surveiller() {
       systemctl reload-or-restart cadence-pare-feu.service >/dev/null 2>&1 || { actif=0 && tout=0; }
     echo "cadence_service_actif{service=\"pare-feu\"} $actif"
     [ ! -e /var/run/reboot-required ] || redemarrer=1
-    [ ! -f "$prive/operation" ] || ! libre || coupee=1
+    [ ! -f "$prive/operation" ] || ! libre || [ ! -f "$prive/operation" ] || coupee=1
     echo "# TYPE cadence_operation_coupee gauge"
     echo "cadence_operation_coupee $coupee"
     echo "# TYPE cadence_redemarrage_attendu gauge"
