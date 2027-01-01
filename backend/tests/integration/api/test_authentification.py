@@ -67,6 +67,7 @@ async def test_parcours_complet_puis_moi_et_deconnexion(
             "login": "porteur",
             "role": "ADMIN",
             "categories": [],
+            "suivi_technique": None,
         }
         assert (await client.get("/projets")).status_code == 200
         assert (await client.post("/auth/deconnexion")).status_code == 204

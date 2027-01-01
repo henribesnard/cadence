@@ -245,8 +245,7 @@ async def repondre(
     relevement = await relevement_demande(bd, ctx, connecte, escalade, corps)
     reponse = ReponseEscalade(
         choix=corps.choix,
-        # Gardée par Temporal et écrite dans le dépôt : jamais avec une valeur secrète connue.
-        commentaire=corps.commentaire and masquer(corps.commentaire, ctx.valeurs_secretes),
+        commentaire=corps.commentaire,
         auteur=connecte.acteur,
         relevement=relevement,
     )
