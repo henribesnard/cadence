@@ -117,3 +117,5 @@ Regardés sans rien trouver à changer : autres écrans d'accès, assistant (cl�
 Un essai d'écran suit le nouveau texte : dans les données d'exemple, l'abonnement « vibe » a maintenant son jeton sur le serveur.
 
 **Non vérifié** : la mise à jour d'un serveur réel qui passe la révision 0020. Elle est essayée sur une base avec des données (`test_migrations.py`), et l'essai de serveur de la CI part de cette même version.
+
+**Essai instable, après la recette n° 2.** `test_deux_projets_sans_plafond_de_passe_avancent_tour_a_tour` (S-38, déjà sur `main`) a échoué en CI sur `a917293`, qui n'ajoute que le rapport de recette. Selon l'ordre des passes, un projet terminé a déjà posé sa question normale sur le nom de la livraison ; l'essai la comptait comme une alerte. Échec reproduit en laissant la livraison finir. L'essai écarte cette seule catégorie et compte toujours toutes les autres. Aucun code du produit modifié.
