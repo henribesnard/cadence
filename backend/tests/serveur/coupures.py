@@ -23,9 +23,12 @@ def guetter(site: Site, etape: str) -> None:
 
 
 def derniere(site: Site) -> dict[str, str]:
+    """Dernière action terminée ; des champs vides tant qu'il n'y en a aucune."""
     noms = ("id", "action", "demandeur", "debut", "fin", "resultat", "message")
-    ligne = site.serveur.reussir(f"tail -n 1 {PUBLIC}/historique").rstrip("\n").split("\t")
-    return dict(zip(noms, ligne, strict=True))
+    ligne = site.serveur.lancer(f"tail -n 1 {PUBLIC}/historique 2>/dev/null").texte.rstrip("\n")
+    if not ligne:
+        return dict.fromkeys(noms, "")
+    return dict(zip(noms, ligne.split("\t"), strict=True))
 
 
 def lancer_sans_attendre(site: Site, commande: str) -> None:
