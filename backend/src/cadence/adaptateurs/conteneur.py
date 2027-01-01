@@ -62,6 +62,7 @@ LIGNES_JOURNAL_MAX = 40
 LONGUEUR_LIGNE_MAX = 300
 
 TYPES_COMPTE_RENDU: dict[TypePasse, TypePasseCompteRendu] = {
+    TypePasse.PLANIFICATION: "planification",
     TypePasse.DEVELOPPEMENT: "developpement",
     TypePasse.RECETTE: "recette",
     TypePasse.CORRECTION: "correction",
@@ -296,18 +297,21 @@ class AdaptateurConteneur(ABC):
         execution = await self.runner.resultat(passe_id)
         type_attendu = passe.ordre.type_passe if passe.ordre is not None else None
         issue = self.conclure(type_attendu, execution, passe.tentative)
-        await self.runner.supprimer(passe_id)
         if isinstance(issue, Relancer) and passe.ordre is not None:
+            # Écrite avant la suppression : une erreur ici laisse la passe observable.
+            relance = prompt_de_relance(passe.ordre, issue.erreurs)
+            await self.runner.supprimer(passe_id)
             passe.tentative += 1
+            passe.relance = relance
             try:
-                passe.relance = prompt_de_relance(passe.ordre, issue.erreurs)
-                await self._lancer(passe, passe.relance)
+                await self._lancer(passe, relance)
             except (OrdreInvalide, AccesDepotRefuse) as erreur:
                 passe.relance = None
                 passe.resultat = ResultatPasse(None, motif_echec=str(erreur))
                 return passe.resultat
             passe.relance = None
             return None
+        await self.runner.supprimer(passe_id)
         if isinstance(issue, Relancer):
             issue = ResultatPasse(None, motif_echec="compte rendu absent ou invalide")
         passe.resultat = issue

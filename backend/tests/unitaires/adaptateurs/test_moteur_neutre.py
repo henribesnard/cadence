@@ -255,6 +255,21 @@ def test_conclure_agent_en_echec_motif_explicite() -> None:
     assert echec.motif_echec is not None and echec.motif_echec.startswith("OpenHands en échec")
 
 
+def test_conclure_agent_arrete_par_une_erreur_dit_laquelle() -> None:
+    """RS-1 : OpenHands finit sans message, code 0 ; le motif ne disait que « aucune sortie »."""
+    erreur = evenement(
+        kind="ConversationErrorEvent",
+        source="environment",
+        code="LLMBadRequestError",
+        detail="Demande refusée\npar le service",
+    )
+    echec = conclure(TypePasse.RECETTE, execution(journaux(erreur)), 1)
+    assert not isinstance(echec, Relancer)
+    attendu = "LLMBadRequestError : Demande refusée par le service"
+    assert echec.motif_echec is not None and echec.motif_echec.endswith(attendu)
+    assert f"OpenHands : {attendu}" in echec.journaux
+
+
 def test_conclure_type_de_passe_inattendu() -> None:
     resultat = conclure(TypePasse.RECETTE, execution(journaux(fin(BLOC))), 0)
     assert not isinstance(resultat, Relancer)
@@ -284,6 +299,14 @@ def test_prompt_de_relance_rappel_puis_ordre_initial() -> None:
     assert "compte rendu absent" in texte
     assert '"type_passe": "recette"' in texte
     assert texte.endswith(o.prompt)
+
+
+@pytest.mark.parametrize("type_passe", list(TypePasse))
+def test_prompt_de_relance_pour_chaque_type_de_passe(type_passe: TypePasse) -> None:
+    """RS-2 : la planification manquait, sa relance échouait et le conteneur était perdu."""
+    o = ordre(type_passe=type_passe)
+    texte = prompt_de_relance(o, (ChampFautif("", "aucune sortie à lire"),))
+    assert f'"type_passe": "{type_passe.value.lower()}"' in texte
 
 
 # --- Cycle de vie sur un faux runner --------------------------------------------------------
@@ -327,6 +350,24 @@ async def test_relance_unique_dans_un_nouveau_conteneur() -> None:
     assert relance.variables["CADENCE_PROMPT"].startswith("# Compte rendu à reprendre")
     runner.finir(o.passe_id)
     assert await a.etat(poignee) is EtatPasse.TERMINEE
+
+
+async def test_erreur_en_preparant_la_relance_la_passe_reste_observable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RS-2 : l'observation suivante disait « conteneur introuvable » et cachait la cause."""
+    runner = FauxRunner([journaux(fin("Fini.")), journaux(fin(BLOC))])
+    a = adaptateur(runner)
+    o = ordre(type_passe=TypePasse.PLANIFICATION)
+    poignee = await a.demarrer(o)
+    runner.finir(o.passe_id)
+    with monkeypatch.context() as m:
+        m.setattr("cadence.adaptateurs.conteneur.TYPES_COMPTE_RENDU", {})
+        with pytest.raises(KeyError):
+            await a.etat(poignee)
+    assert runner.supprimes == []
+    assert await a.etat(poignee) is EtatPasse.EN_COURS  # relance lancée
+    assert len(runner.lances) == 2
 
 
 async def test_relance_retardee_par_le_plafond_de_passes() -> None:
