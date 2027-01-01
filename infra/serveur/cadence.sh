@@ -52,7 +52,8 @@ publier() {
   mv -f "$nouveau" "$public/$1"
 }
 
-champ() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1; } # champ <fichier> <nom>
+# champ <fichier> <nom> : vide si le fichier manque (sed sortirait en erreur, et la commande avec lui)
+champ() { { sed -n "s/^$2=//p" "$1" 2>/dev/null || true; } | tail -1; }
 
 une_ligne() { tr -s '\t\r\n' ' ' | cut -c1-600; }
 
@@ -876,7 +877,8 @@ detacher() { # detacher [option de systemd-run] <commande interne> <identifiant>
 }
 
 # Ligne de l'action terminée : identifiant, action, demandeur, début, fin, résultat, message.
-terminee() { awk -F'\t' -v id="$1" '$1 == id' "$public/historique" 2>/dev/null | tail -1; }
+# Rien tant qu'aucune action n'est finie : le fichier n'existe pas encore sur un serveur neuf.
+terminee() { { awk -F'\t' -v id="$1" '$1 == id' "$public/historique" 2>/dev/null || true; } | tail -1; }
 
 # Affiche ce que fait l'action, puis rend son résultat. La fermer ne l'arrête pas.
 suivre() {

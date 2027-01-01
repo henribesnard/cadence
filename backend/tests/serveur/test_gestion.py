@@ -64,6 +64,8 @@ def _faites(site: Site) -> str:
 def test_l_ecran_dit_l_etat_du_serveur(site: Site, porteur: Navigateur) -> None:
     installer(site)
     porteur.ouvrir(projet="Essai")
+    # Aucune action encore : la commande le dit, au lieu de s'arrêter sans un mot.
+    assert "aucune action à suivre" in site.serveur.refuser("cadence suivre")
     site.serveur.reussir("cadence surveiller")
     lu = porteur.lire()
     assert lu is not None and lu["gere"]
