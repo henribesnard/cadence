@@ -8,10 +8,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
+import pyotp
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from aides.api import FauxPilote, application_de_test, client_http, configuration_api, connecter
@@ -20,6 +21,7 @@ from cadence.persistance.base_de_donnees import fabrique_de_sessions
 from cadence.persistance.modeles import Utilisateur
 
 Connexion = Callable[..., Awaitable[httpx.AsyncClient]]
+CodeNeuf = Callable[[httpx.AsyncClient], Awaitable[str]]
 
 
 @pytest.fixture
@@ -92,7 +94,7 @@ async def connexion(
         await autoriser(fabrique, organisation, login, role, categories)
         client = client_http(application)
         clients.append(client)
-        await connecter(client, login)
+        client.headers["x-essai-totp"] = await connecter(client, login)  # lu par `code_neuf`
         return client
 
     yield _connexion
@@ -103,6 +105,22 @@ async def connexion(
 @pytest.fixture
 async def admin(connexion: Connexion) -> httpx.AsyncClient:
     return await connexion("porteur")
+
+
+@pytest.fixture
+def code_neuf(fabrique: async_sessionmaker[AsyncSession], organisation: uuid.UUID) -> CodeNeuf:
+    """Le code suivant du second facteur, comme si trente secondes avaient passé."""
+
+    async def _code(client: httpx.AsyncClient) -> str:
+        async with fabrique() as bd, bd.begin():
+            await bd.execute(
+                update(Utilisateur)
+                .where(Utilisateur.organisation_id == organisation)
+                .values(totp_dernier_pas=None)
+            )
+        return pyotp.TOTP(client.headers["x-essai-totp"]).now()
+
+    return _code
 
 
 @dataclass

@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   ScrollText,
+  Server,
   Sun,
 } from "lucide-react";
 import { defaultFilter } from "cmdk";
@@ -35,6 +36,7 @@ import {
   useProjet,
   useSessions,
 } from "@/donnees/requetes";
+import { useMoi } from "@/donnees/gestion-serveur";
 import { useSuiviTechnique } from "@/donnees/suivi-technique";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { sansAccent } from "@/lib/recherche";
@@ -60,6 +62,7 @@ export function PaletteCommandes() {
   const { sombre, choisir } = useTheme();
   const exporter = useExporterJournal();
   const suiviTechnique = useSuiviTechnique();
+  const moi = useMoi();
   const [saisie, setSaisie] = useState("");
   // Les actions par session ne sont proposées qu'à la recherche (« abandonner 06 ») :
   // la liste reste courte à l'ouverture.
@@ -124,6 +127,17 @@ export function PaletteCommandes() {
               </CommandShortcut>
             </CommandItem>
           ))}
+          {moi?.role === "ADMIN" ? (
+            <CommandItem
+              value="aller serveur mise à jour sauvegarde journaux comptes"
+              onSelect={() => {
+                executer(() => void navigate({ to: "/serveur" }));
+              }}
+            >
+              <Server aria-hidden="true" />
+              Serveur
+            </CommandItem>
+          ) : null}
           {suiviTechnique !== null ? (
             <CommandItem
               value="aller suivi technique temporal workflows"

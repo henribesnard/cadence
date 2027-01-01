@@ -22,8 +22,8 @@ import { RetourMarche } from "./retour-marche";
 
 const CLE_REPLI = "cadence-barre-repliee";
 
-/** Écrans utilisables sans projet : création, catalogue des agents, catalogue des composants. */
-const SANS_PROJET_ACCESSIBLES = ["/projets/nouveau", "/agents", "/catalogue"];
+/** Écrans utilisables sans projet : création, agents, serveur, catalogue des composants. */
+const SANS_PROJET_ACCESSIBLES = ["/projets/nouveau", "/agents", "/serveur", "/catalogue"];
 
 function lireRepli(): boolean {
   try {

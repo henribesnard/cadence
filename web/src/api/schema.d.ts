@@ -1416,6 +1416,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/serveur": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** État du serveur, tel que relevé chaque minute */
+    get: operations["lire_serveur_serveur_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/serveur/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Demander une action au serveur */
+    post: operations["demander_action_serveur_actions_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/serveur/journaux/{service}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Dernières lignes d'un service, secrets masqués */
+    get: operations["lire_journaux_serveur_journaux__service__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/serveur/mesures": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Mémoire, processeur et alertes des sept derniers jours */
+    get: operations["lire_mesures_serveur_mesures_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/sessions/{session_id}": {
     parameters: {
       query?: never;
@@ -1898,6 +1966,33 @@ export interface components {
       /** Type */
       type: string;
     };
+    /** ActionServeur */
+    ActionServeur: {
+      /** Action */
+      action: string;
+      /** Debut */
+      debut: string | null;
+      /** Demandeur */
+      demandeur: string;
+      /** Detail */
+      detail?: string | null;
+      /**
+       * Etape
+       * @description Ce que le serveur fait en ce moment.
+       */
+      etape?: string | null;
+      /** Fin */
+      fin?: string | null;
+      /** Id */
+      id: string;
+      /** Message */
+      message?: string | null;
+      /**
+       * Resultat
+       * @enum {string}
+       */
+      resultat: "en-cours" | "reussie" | "echouee" | "interrompue";
+    };
     /** ActionTransmise */
     ActionTransmise: {
       /**
@@ -1995,6 +2090,24 @@ export interface components {
     AgentModification: {
       /** Exclu */
       exclu: boolean;
+    };
+    /** AlerteLue */
+    AlerteLue: {
+      /** Active */
+      active: boolean;
+      /** Critique */
+      critique: boolean;
+      /**
+       * Derniere Fois
+       * Format: date-time
+       */
+      derniere_fois: string;
+      /** Description */
+      description: string | null;
+      /** Nom */
+      nom: string;
+      /** Resume */
+      resume: string;
     };
     /** AnnonceModeleLue */
     AnnonceModeleLue: {
@@ -2386,7 +2499,7 @@ export interface components {
     Code2FA: {
       /**
        * Code
-       * @description Code à 6 chiffres.
+       * @description Code à 6 chiffres de l'application.
        */
       code: string;
     };
@@ -2535,6 +2648,31 @@ export interface components {
        * @description Ce qui se passe ensuite, quand la réponse ne suffit pas à débloquer.
        */
       suite?: string | null;
+    };
+    /** DemandeAcceptee */
+    DemandeAcceptee: {
+      /** Id */
+      id: string;
+    };
+    /** DemandeServeur */
+    DemandeServeur: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action:
+        | "mettre-a-jour"
+        | "revenir"
+        | "reprendre"
+        | "annuler"
+        | "sauvegarder"
+        | "essayer-restauration"
+        | "essayer-courriel";
+      /**
+       * Code
+       * @description Code à 6 chiffres, exigé quand l'action change la version.
+       */
+      code?: string | null;
     };
     /**
      * DepenseLue
@@ -3162,6 +3300,28 @@ export interface components {
        */
       unite_rapportee: string | null;
     };
+    /** JournauxService */
+    JournauxService: {
+      /**
+       * Service
+       * @enum {string}
+       */
+      service:
+        | "api"
+        | "worker"
+        | "web"
+        | "caddy"
+        | "postgres"
+        | "temporal"
+        | "temporal-ui"
+        | "passerelle-llm"
+        | "passerelle-tls"
+        | "prometheus"
+        | "alertmanager"
+        | "node-exporter";
+      /** Texte */
+      texte: string;
+    };
     /** LienEcran */
     LienEcran: {
       /**
@@ -3335,6 +3495,25 @@ export interface components {
       tag: string | null;
       /** Terminee Le */
       terminee_le: string | null;
+    };
+    /** MesuresServeur */
+    MesuresServeur: {
+      /** Alertes */
+      alertes: components["schemas"]["AlerteLue"][];
+      /**
+       * Avis
+       * @description Ce que les mesures permettent de dire.
+       */
+      avis: string | null;
+      /** Jours */
+      jours: number;
+      /**
+       * Passe Maximum
+       * @description Mémoire de la plus grosse passe relevée.
+       */
+      passe_maximum: number | null;
+      /** Services */
+      services: components["schemas"]["UsageLu"][];
     };
     /** MettreEnPause */
     MettreEnPause: {
@@ -4623,6 +4802,24 @@ export interface components {
        */
       statut: "ok";
     };
+    /** SauvegardeLue */
+    SauvegardeLue: {
+      /**
+       * Cle Gardee
+       * @description Le porteur a prouvé avoir la clé hors du serveur.
+       */
+      cle_gardee: boolean;
+      /** Echec */
+      echec: boolean;
+      /** Reglee */
+      reglee: boolean;
+      /** Restauration Echec */
+      restauration_echec: boolean;
+      /** Restauration Reussie Le */
+      restauration_reussie_le: string | null;
+      /** Reussie Le */
+      reussie_le: string | null;
+    };
     /**
      * SecretLu
      * @description Référence à un secret : son nom et où il est injecté, **jamais** sa valeur.
@@ -4639,6 +4836,79 @@ export interface components {
       id: string;
       /** Nom */
       nom: string;
+    };
+    /** ServeurLu */
+    ServeurLu: {
+      /** @description Dernière action, finie ou non. */
+      action?: components["schemas"]["ActionServeur"] | null;
+      /**
+       * Disponible
+       * @description Dernière version publiée.
+       */
+      disponible?: string | null;
+      /**
+       * Disponible Le
+       * @description Dernière vérification.
+       */
+      disponible_le?: string | null;
+      /** Disque Libre */
+      disque_libre?: number | null;
+      /** Disque Total */
+      disque_total?: number | null;
+      /**
+       * Gere
+       * @description Faux sur un poste : aucun serveur à gérer.
+       */
+      gere: boolean;
+      /**
+       * Historique
+       * @default []
+       */
+      historique: components["schemas"]["ActionServeur"][];
+      /**
+       * Horloge
+       * Format: date-time
+       */
+      horloge: string;
+      /** Memoire Disponible */
+      memoire_disponible?: number | null;
+      /** Memoire Totale */
+      memoire_totale?: number | null;
+      /**
+       * Operation Coupee
+       * @description Opération arrêtée en route, à reprendre ou à annuler.
+       */
+      operation_coupee?: ("mise-a-jour" | "retour" | "sauvegarde") | null;
+      /**
+       * Precedente
+       * @description Version où « revenir » mène.
+       */
+      precedente?: string | null;
+      /**
+       * Precedente Le
+       * @description Date de ses données : ce qui a été fait depuis serait oublié.
+       */
+      precedente_le?: string | null;
+      /**
+       * Redemarrage Attendu
+       * @default false
+       */
+      redemarrage_attendu: boolean;
+      /**
+       * Releve Le
+       * @description Dernier relevé du serveur.
+       */
+      releve_le?: string | null;
+      sauvegarde?: components["schemas"]["SauvegardeLue"] | null;
+      /**
+       * Services
+       * @default []
+       */
+      services: components["schemas"]["ServiceServeur"][];
+      /** Version */
+      version?: string | null;
+      /** Version Du */
+      version_du?: string | null;
     };
     /**
      * ServiceLu
@@ -4666,6 +4936,13 @@ export interface components {
     ServiceSaisi: {
       /** Adresse */
       adresse: string;
+      /** Nom */
+      nom: string;
+    };
+    /** ServiceServeur */
+    ServiceServeur: {
+      /** En Marche */
+      en_marche: boolean;
       /** Nom */
       nom: string;
     };
@@ -5040,6 +5317,20 @@ export interface components {
        */
       titre?: string | null;
     };
+    /** UsageLu */
+    UsageLu: {
+      /** Memoire Maximum */
+      memoire_maximum: number;
+      /** Memoire Moyenne */
+      memoire_moyenne: number;
+      /**
+       * Processeur
+       * @description Cœurs occupés, en moyenne.
+       */
+      processeur: number;
+      /** Service */
+      service: string;
+    };
     /** UtilisateurCreation */
     UtilisateurCreation: {
       /**
@@ -5058,6 +5349,11 @@ export interface components {
         | "LIVRAISON"
         | "TECHNIQUE"
       )[];
+      /**
+       * Code
+       * @description Code à 6 chiffres, exigé.
+       */
+      code?: string | null;
       /** Login */
       login: string;
       /**
@@ -5108,6 +5404,11 @@ export interface components {
             | "TECHNIQUE"
           )[]
         | null;
+      /**
+       * Code
+       * @description Code à 6 chiffres, exigé pour donner un droit : administrateur, accès rouvert, second facteur à refaire.
+       */
+      code?: string | null;
       /**
        * Reinitialiser Second Facteur
        * @default false
@@ -7832,6 +8133,122 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Sante"];
+        };
+      };
+    };
+  };
+  lire_serveur_serveur_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ServeurLu"];
+        };
+      };
+    };
+  };
+  demander_action_serveur_actions_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DemandeServeur"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DemandeAcceptee"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_journaux_serveur_journaux__service__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        service:
+          | "api"
+          | "worker"
+          | "web"
+          | "caddy"
+          | "postgres"
+          | "temporal"
+          | "temporal-ui"
+          | "passerelle-llm"
+          | "passerelle-tls"
+          | "prometheus"
+          | "alertmanager"
+          | "node-exporter";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournauxService"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lire_mesures_serveur_mesures_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MesuresServeur"];
         };
       };
     };

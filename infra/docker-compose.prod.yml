@@ -92,8 +92,12 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       # Chemin de l'interface de Temporal (serveur/caddy/cadence.routes) : ouvre « Suivi technique ».
       CADENCE_SUIVI_TECHNIQUE: /temporal
-    volumes: &reglages
+      # Écran « Serveur » (ADR 0035) : état écrit par le serveur, et socket où déposer une demande
+      # prise dans une liste fermée. Ni Docker, ni sudo, ni écriture sur le disque du serveur.
+      CADENCE_GESTION_SERVEUR: /run/cadence-gestion
+    volumes:
       - ${CADENCE_RACINE:-/opt/cadence}/reglages:/etc/cadence:ro
+      - ${CADENCE_RACINE:-/opt/cadence}/gestion/public:/run/cadence-gestion:ro
     depends_on:
       postgres: { condition: service_healthy }
       temporal: { condition: service_healthy }
@@ -144,7 +148,8 @@ services:
     profiles: [outils]
     restart: "no"
     env_file: [{ path: "${CADENCE_RACINE:-/opt/cadence}/secrets/worker.env", format: raw }]
-    volumes: *reglages
+    volumes:
+      - ${CADENCE_RACINE:-/opt/cadence}/reglages:/etc/cadence:ro
     networks: [donnees]
     mem_limit: 1g
 

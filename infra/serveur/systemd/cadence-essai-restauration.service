@@ -6,4 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/cadence essayer-restauration
+Environment=CADENCE_SUR_PLACE=oui
+# Coupée par un redémarrage ou un arrêt brutal : elle le dit, et Cadence repart.
+ExecStopPost=-/opt/cadence/gestion/prive/cadence.sh _solder
 TimeoutStartSec=4h

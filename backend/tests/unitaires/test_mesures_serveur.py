@@ -5,7 +5,7 @@ import re
 import httpx
 import pytest
 
-from cadence.mesures_serveur import interroger, resumer
+from cadence.mesures_serveur import analyser, interroger, resumer
 
 GO = 1024**3
 MO = 1024**2
@@ -92,3 +92,65 @@ def test_interroge_prometheus_et_nomme_les_series() -> None:
 
     with httpx.Client(base_url="http://p", transport=httpx.MockTransport(repondre)) as client:
         assert interroger(client, "x") == {"api": 12, "aaaaaaaa": 3.5, "": 1}
+
+
+def _prometheus(demande: httpx.Request) -> httpx.Response:
+    """Faux Prometheus complet : les mesures de `_releve`, une alerte active, une passée."""
+    chemin, params = demande.url.path, demande.url.params
+    if chemin.endswith("/rules"):
+        regles = [
+            {
+                "name": "ServiceArrete",
+                "annotations": {
+                    "resume": "Le service {{ $labels.service }} est arrêté",
+                    "description": "Le relancer. Depuis {{ $value }} s.",
+                },
+            },
+            {"name": "DisquePlein", "annotations": {"resume": "Disque presque plein"}},
+        ]
+        return httpx.Response(200, json={"data": {"groups": [{"rules": regles}]}})
+    if chemin.endswith("/alerts"):
+        alertes = [
+            {
+                "state": etat,
+                "labels": {"alertname": nom, "severite": "critique"},
+                "annotations": {"resume": "Disque presque plein"},
+            }
+            for nom, etat in (("DisquePlein", "firing"), ("EnAttente", "pending"))
+        ]
+        return httpx.Response(200, json={"data": {"alerts": alertes}})
+    if "ALERTS" in params["query"]:
+        vues = [
+            ({"alertname": "ServiceArrete", "service": "worker"}, "1000"),
+            ({"alertname": "DisquePlein", "severite": "critique"}, "900"),
+        ]
+        resultat = [{"metric": m, "value": [0, v]} for m, v in vues]
+    else:
+        lus = _lire(_releve(libre_avec_une_passe=5 * GO))(params["query"])
+        resultat = [{"metric": {"service": n}, "value": [0, str(v)]} for n, v in lus.items()]
+    return httpx.Response(200, json={"data": {"result": resultat}})
+
+
+def test_mesures_et_alertes_de_l_ecran() -> None:
+    with httpx.Client(base_url="http://p", transport=httpx.MockTransport(_prometheus)) as client:
+        mesures = analyser(client, 7)
+    assert [s.service for s in mesures.services] == ["passerelle-llm", "api"]
+    assert mesures.services[1].processeur == 0.05
+    assert mesures.passe_maximum == 2 * GO and mesures.avis
+    active, passee = mesures.alertes
+    assert (active.nom, active.active, active.critique) == ("DisquePlein", True, True)
+    # Alerte passée : ses étiquettes sont remises, la valeur d'alors n'est pas inventée.
+    assert passee.resume == "Le service worker est arrêté"
+    assert passee.description == "Le relancer."
+    assert not passee.active and passee.derniere_fois.timestamp() == 1000
+
+
+def test_mesures_illisibles_ne_passent_pas_pour_vides() -> None:
+    def panne(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    with (
+        httpx.Client(base_url="http://p", transport=httpx.MockTransport(panne)) as client,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        analyser(client, 7)

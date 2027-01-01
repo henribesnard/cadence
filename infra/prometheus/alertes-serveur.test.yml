@@ -106,7 +106,17 @@ tests:
         values: "0x1439 1x200 0x2900"
       - series: "cadence_redemarrage_attendu"
         values: "1x4500"
+      - series: "cadence_operation_coupee"
+        values: "0x59 1x4400"
     alert_rule_test:
+      - { eval_time: 69m, alertname: ServeurOperationCoupee, exp_alerts: [] }
+      - eval_time: 71m
+        alertname: ServeurOperationCoupee
+        exp_alerts:
+          - exp_labels: { severite: critique }
+            exp_annotations:
+              resume: "Une mise à jour a été coupée avant la fin"
+              description: "La reprendre ou l'annuler depuis l'écran « Serveur », ou par : sudo cadence reprendre."
       - { eval_time: 23h, alertname: ServeurSauvegardeEnEchec, exp_alerts: [] }
       - eval_time: 24h
         alertname: ServeurSauvegardeEnEchec

@@ -1123,7 +1123,13 @@ class NotificationsSaisie(BaseModel):
     abonnements: Annotated[list[AbonnementLu], Field(max_length=100)]
 
 
+CodeSaisi = Annotated[
+    str, Field(min_length=6, max_length=8, description="Code à 6 chiffres de l'application.")
+]
+
+
 class UtilisateurCreation(BaseModel):
+    code: CodeSaisi | None = Field(default=None, description="Code à 6 chiffres, exigé.")
     login: Annotated[str, Field(pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")]
     role: Role
     categories: list[CategorieEscalade] = []
@@ -1134,6 +1140,11 @@ class UtilisateurModification(BaseModel):
     actif: bool | None = None
     categories: list[CategorieEscalade] | None = None
     reinitialiser_second_facteur: bool = False
+    code: CodeSaisi | None = Field(
+        default=None,
+        description="Code à 6 chiffres, exigé pour donner un droit : administrateur, accès "
+        "rouvert, second facteur à refaire.",
+    )
 
 
 class UtilisateurLu(Lecture):

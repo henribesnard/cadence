@@ -258,6 +258,13 @@ class Configuration(BaseSettings):
             "administrateurs (ADR 0034) ; réglé par la pile du serveur, absent ailleurs.",
         ),
     ] = None
+    gestion_serveur: Annotated[
+        Path | None,
+        Field(
+            description="Dossier où le serveur écrit son état et reçoit les demandes de l'écran "
+            "« Serveur » (ADR 0035) ; réglé par la pile du serveur, absent sur un poste.",
+        ),
+    ] = None
     github_oauth_client_id: Annotated[
         str | None, Field(description="Application OAuth GitHub de connexion : identifiant.")
     ] = None

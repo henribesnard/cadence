@@ -14,6 +14,7 @@ from sqlalchemy import make_url
 from cadence import deploiement
 from cadence.config import charger_configuration, cle_pem
 from cadence.deploiement import DeploiementImpossible, lire
+from cadence.gestion_serveur import cle_des_demandes
 
 ADRESSE = "https://cadence.example.org"
 
@@ -269,6 +270,20 @@ def test_worker_regle_pour_le_docker_des_passes(poste: dict[str, str], racine: P
         "MEMOIRE_RESERVE_MO": "512",
         "PASSES_SIMULTANEES_MAX": "1",
     }
+
+
+def test_la_cle_des_demandes_suit_celle_des_sessions_et_reste_privee(
+    poste: dict[str, str], racine: Path
+) -> None:
+    """ADR 0035 : déduite de la clé que seule l'API reçoit, jamais égale à elle."""
+    _importer(poste, racine)
+    services = _distribuer(racine)
+    cle = racine / "gestion" / "prive" / "cle"
+    session = services["api"]["CADENCE_API_CLE_SESSION"]
+    assert cle.read_text("utf-8").strip() == cle_des_demandes(session).hex()
+    assert session not in cle.read_text("utf-8")
+    assert cle.stat().st_mode & 0o077 == 0 and cle.parent.stat().st_mode & 0o077 == 0
+    assert all("CADENCE_API_CLE_SESSION" not in s for n, s in services.items() if n != "api")
 
 
 def test_le_porteur_peut_depasser_les_passes_conseillees(

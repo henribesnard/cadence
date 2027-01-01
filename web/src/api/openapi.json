@@ -793,6 +793,99 @@
         "title": "ActionLue",
         "type": "object"
       },
+      "ActionServeur": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "debut": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debut"
+          },
+          "demandeur": {
+            "title": "Demandeur",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "etape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que le serveur fait en ce moment.",
+            "title": "Etape"
+          },
+          "fin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "resultat": {
+            "enum": [
+              "en-cours",
+              "reussie",
+              "echouee",
+              "interrompue"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "demandeur",
+          "debut",
+          "resultat"
+        ],
+        "title": "ActionServeur",
+        "type": "object"
+      },
       "ActionTransmise": {
         "properties": {
           "moteur_joignable": {
@@ -972,6 +1065,52 @@
           "exclu"
         ],
         "title": "AgentModification",
+        "type": "object"
+      },
+      "AlerteLue": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "critique": {
+            "title": "Critique",
+            "type": "boolean"
+          },
+          "derniere_fois": {
+            "format": "date-time",
+            "title": "Derniere Fois",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "resume": {
+            "title": "Resume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nom",
+          "resume",
+          "description",
+          "critique",
+          "active",
+          "derniere_fois"
+        ],
+        "title": "AlerteLue",
         "type": "object"
       },
       "AnnonceModeleLue": {
@@ -1874,7 +2013,7 @@
       "Code2FA": {
         "properties": {
           "code": {
-            "description": "Code à 6 chiffres.",
+            "description": "Code à 6 chiffres de l'application.",
             "maxLength": 8,
             "minLength": 6,
             "title": "Code",
@@ -2225,6 +2364,56 @@
           "auteur"
         ],
         "title": "DecisionLue",
+        "type": "object"
+      },
+      "DemandeAcceptee": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DemandeAcceptee",
+        "type": "object"
+      },
+      "DemandeServeur": {
+        "properties": {
+          "action": {
+            "enum": [
+              "mettre-a-jour",
+              "revenir",
+              "reprendre",
+              "annuler",
+              "sauvegarder",
+              "essayer-restauration",
+              "essayer-courriel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "description": "Code à 6 chiffres de l'application.",
+                "maxLength": 8,
+                "minLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code à 6 chiffres, exigé quand l'action change la version.",
+            "title": "Code"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "DemandeServeur",
         "type": "object"
       },
       "DepenseLue": {
@@ -3773,6 +3962,38 @@
         "title": "JaugeLue",
         "type": "object"
       },
+      "JournauxService": {
+        "properties": {
+          "service": {
+            "enum": [
+              "api",
+              "worker",
+              "web",
+              "caddy",
+              "postgres",
+              "temporal",
+              "temporal-ui",
+              "passerelle-llm",
+              "passerelle-tls",
+              "prometheus",
+              "alertmanager",
+              "node-exporter"
+            ],
+            "title": "Service",
+            "type": "string"
+          },
+          "texte": {
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "texte"
+        ],
+        "title": "JournauxService",
+        "type": "object"
+      },
       "LienEcran": {
         "properties": {
           "cle": {
@@ -4188,6 +4409,61 @@
           "terminee_le"
         ],
         "title": "LivraisonResumee",
+        "type": "object"
+      },
+      "MesuresServeur": {
+        "properties": {
+          "alertes": {
+            "items": {
+              "$ref": "#/components/schemas/AlerteLue"
+            },
+            "title": "Alertes",
+            "type": "array"
+          },
+          "avis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que les mesures permettent de dire.",
+            "title": "Avis"
+          },
+          "jours": {
+            "title": "Jours",
+            "type": "integer"
+          },
+          "passe_maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mémoire de la plus grosse passe relevée.",
+            "title": "Passe Maximum"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLu"
+            },
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jours",
+          "services",
+          "passe_maximum",
+          "avis",
+          "alertes"
+        ],
+        "title": "MesuresServeur",
         "type": "object"
       },
       "MettreEnPause": {
@@ -7571,6 +7847,61 @@
         "title": "Sante",
         "type": "object"
       },
+      "SauvegardeLue": {
+        "properties": {
+          "cle_gardee": {
+            "description": "Le porteur a prouvé avoir la clé hors du serveur.",
+            "title": "Cle Gardee",
+            "type": "boolean"
+          },
+          "echec": {
+            "title": "Echec",
+            "type": "boolean"
+          },
+          "reglee": {
+            "title": "Reglee",
+            "type": "boolean"
+          },
+          "restauration_echec": {
+            "title": "Restauration Echec",
+            "type": "boolean"
+          },
+          "restauration_reussie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restauration Reussie Le"
+          },
+          "reussie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reussie Le"
+          }
+        },
+        "required": [
+          "reglee",
+          "cle_gardee",
+          "reussie_le",
+          "echec",
+          "restauration_reussie_le",
+          "restauration_echec"
+        ],
+        "title": "SauvegardeLue",
+        "type": "object"
+      },
       "SecretLu": {
         "description": "Référence à un secret : son nom et où il est injecté, **jamais** sa valeur.",
         "properties": {
@@ -7613,6 +7944,215 @@
           "en_tete"
         ],
         "title": "SecretLu",
+        "type": "object"
+      },
+      "ServeurLu": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionServeur"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernière action, finie ou non."
+          },
+          "disponible": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernière version publiée.",
+            "title": "Disponible"
+          },
+          "disponible_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernière vérification.",
+            "title": "Disponible Le"
+          },
+          "disque_libre": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disque Libre"
+          },
+          "disque_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disque Total"
+          },
+          "gere": {
+            "description": "Faux sur un poste : aucun serveur à gérer.",
+            "title": "Gere",
+            "type": "boolean"
+          },
+          "historique": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ActionServeur"
+            },
+            "title": "Historique",
+            "type": "array"
+          },
+          "horloge": {
+            "format": "date-time",
+            "title": "Horloge",
+            "type": "string"
+          },
+          "memoire_disponible": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memoire Disponible"
+          },
+          "memoire_totale": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memoire Totale"
+          },
+          "operation_coupee": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mise-a-jour",
+                  "retour",
+                  "sauvegarde"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opération arrêtée en route, à reprendre ou à annuler.",
+            "title": "Operation Coupee"
+          },
+          "precedente": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version où « revenir » mène.",
+            "title": "Precedente"
+          },
+          "precedente_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date de ses données : ce qui a été fait depuis serait oublié.",
+            "title": "Precedente Le"
+          },
+          "redemarrage_attendu": {
+            "default": false,
+            "title": "Redemarrage Attendu",
+            "type": "boolean"
+          },
+          "releve_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernier relevé du serveur.",
+            "title": "Releve Le"
+          },
+          "sauvegarde": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SauvegardeLue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "services": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ServiceServeur"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "version_du": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Du"
+          }
+        },
+        "required": [
+          "gere",
+          "horloge"
+        ],
+        "title": "ServeurLu",
         "type": "object"
       },
       "ServiceLu": {
@@ -7683,6 +8223,24 @@
           "adresse"
         ],
         "title": "ServiceSaisi",
+        "type": "object"
+      },
+      "ServiceServeur": {
+        "properties": {
+          "en_marche": {
+            "title": "En Marche",
+            "type": "boolean"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nom",
+          "en_marche"
+        ],
+        "title": "ServiceServeur",
         "type": "object"
       },
       "SessionDetail": {
@@ -8740,6 +9298,35 @@
         "title": "TexteLibre",
         "type": "object"
       },
+      "UsageLu": {
+        "properties": {
+          "memoire_maximum": {
+            "title": "Memoire Maximum",
+            "type": "number"
+          },
+          "memoire_moyenne": {
+            "title": "Memoire Moyenne",
+            "type": "number"
+          },
+          "processeur": {
+            "description": "Cœurs occupés, en moyenne.",
+            "title": "Processeur",
+            "type": "number"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "memoire_moyenne",
+          "memoire_maximum",
+          "processeur"
+        ],
+        "title": "UsageLu",
+        "type": "object"
+      },
       "UtilisateurCreation": {
         "properties": {
           "categories": {
@@ -8761,6 +9348,21 @@
             },
             "title": "Categories",
             "type": "array"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "description": "Code à 6 chiffres de l'application.",
+                "maxLength": 8,
+                "minLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code à 6 chiffres, exigé.",
+            "title": "Code"
           },
           "login": {
             "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$",
@@ -8880,6 +9482,21 @@
               }
             ],
             "title": "Categories"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "description": "Code à 6 chiffres de l'application.",
+                "maxLength": 8,
+                "minLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code à 6 chiffres, exigé pour donner un droit : administrateur, accès rouvert, second facteur à refaire.",
+            "title": "Code"
           },
           "reinitialiser_second_facteur": {
             "default": false,
@@ -13319,6 +13936,145 @@
         "summary": "Le service répond",
         "tags": [
           "système"
+        ]
+      }
+    },
+    "/serveur": {
+      "get": {
+        "operationId": "lire_serveur_serveur_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServeurLu"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "État du serveur, tel que relevé chaque minute",
+        "tags": [
+          "serveur"
+        ]
+      }
+    },
+    "/serveur/actions": {
+      "post": {
+        "operationId": "demander_action_serveur_actions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemandeServeur"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandeAcceptee"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Demander une action au serveur",
+        "tags": [
+          "serveur"
+        ]
+      }
+    },
+    "/serveur/journaux/{service}": {
+      "get": {
+        "operationId": "lire_journaux_serveur_journaux__service__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "enum": [
+                "api",
+                "worker",
+                "web",
+                "caddy",
+                "postgres",
+                "temporal",
+                "temporal-ui",
+                "passerelle-llm",
+                "passerelle-tls",
+                "prometheus",
+                "alertmanager",
+                "node-exporter"
+              ],
+              "title": "Service",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournauxService"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dernières lignes d'un service, secrets masqués",
+        "tags": [
+          "serveur"
+        ]
+      }
+    },
+    "/serveur/mesures": {
+      "get": {
+        "operationId": "lire_mesures_serveur_mesures_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MesuresServeur"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mémoire, processeur et alertes des sept derniers jours",
+        "tags": [
+          "serveur"
         ]
       }
     },

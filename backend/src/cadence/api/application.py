@@ -51,6 +51,7 @@ from cadence.api.routes import (
     journal,
     projets,
     reglages,
+    serveur,
     sessions,
     suivi_technique,
     systeme,
@@ -237,6 +238,7 @@ def creer_application(
         administration,
         veille,
         suivi_technique,
+        serveur,
     ):
         application.include_router(
             module.routeur,

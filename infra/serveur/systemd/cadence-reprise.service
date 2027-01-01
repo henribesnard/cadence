@@ -1,0 +1,13 @@
+[Unit]
+Description=Cadence : suite d'une action coupée par un arrêt
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/cadence/gestion/prive/operation
+
+[Service]
+Type=oneshot
+ExecStart=/opt/cadence/gestion/prive/cadence.sh _reparer
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

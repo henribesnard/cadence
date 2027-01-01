@@ -334,6 +334,12 @@ jobs:
             fichier: test_partage
           - part: mise à jour depuis la version publiée
             fichier: test_mise_a_jour
+          - part: écran « Serveur », demandes et journaux
+            fichier: test_gestion
+          - part: connexion SSH coupée
+            fichier: test_coupures
+          - part: arrêt forcé et redémarrage
+            fichier: test_arrets
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

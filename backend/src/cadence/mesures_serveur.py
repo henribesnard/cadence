@@ -8,9 +8,12 @@ en cours. Rien n'est mesuré ni gardé ici.
 """
 
 import argparse
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -80,6 +83,26 @@ def _avis(libre: Mapping[int, float], passe: float | None, heures: float) -> str
     return dit
 
 
+@dataclass(frozen=True)
+class SelonPasses:
+    """Cadence, puis le serveur entier, pendant que tant de passes tournaient."""
+
+    nombre: int
+    cadence: Usage
+    serveur: Usage
+
+
+def _selon_les_passes(lire: Interroger, pas: str) -> list[SelonPasses]:
+    lus = []
+    for nombre in range(int(lire(f"max_over_time({PASSES}[{pas}])").get("", 0)) + 1):
+        condition = f"and on() ({PASSES} == {nombre})"
+        cadence = _usages(lire, f"({CADENCE} {condition})", pas).get("")
+        occupee = _usages(lire, f"({OCCUPEE} {condition})", pas).get("")
+        if cadence is not None and occupee is not None:
+            lus.append(SelonPasses(nombre, cadence, occupee))
+    return lus
+
+
 def resumer(lire: Interroger, jours: int) -> str:
     fenetre, pas = f"{jours}d", f"{jours}d:1m"
     services = _usages(lire, "cadence_memoire_octets", fenetre)
@@ -113,16 +136,11 @@ def resumer(lire: Interroger, jours: int) -> str:
 
     lignes += ["", f"  {'SELON LES PASSES EN COURS':<34}{'moyenne':>10}{'maximum':>10}"]
     libre: dict[int, float] = {}
-    for nombre in range(int(lire(f"max_over_time({PASSES}[{pas}])").get("", 0)) + 1):
-        condition = f"and on() ({PASSES} == {nombre})"
-        cadence = _usages(lire, f"({CADENCE} {condition})", pas).get("")
-        occupee = _usages(lire, f"({OCCUPEE} {condition})", pas).get("")
-        if cadence is None or occupee is None:
-            continue
-        libre[nombre] = total - occupee.maximum
-        etiquette = "au repos" if nombre == 0 else f"{nombre} passe(s)"
-        lignes.append(_ligne(f"Cadence, {etiquette}", cadence))
-        lignes.append(_ligne(f"serveur entier, {etiquette}", occupee))
+    for lu in _selon_les_passes(lire, pas):
+        libre[lu.nombre] = total - lu.serveur.maximum
+        etiquette = "au repos" if lu.nombre == 0 else f"{lu.nombre} passe(s)"
+        lignes.append(_ligne(f"Cadence, {etiquette}", lu.cadence))
+        lignes.append(_ligne(f"serveur entier, {etiquette}", lu.serveur))
 
     disque = lire(f'min_over_time(node_filesystem_avail_bytes{{mountpoint="/etat"}}[{fenetre}])')
     lignes += [
@@ -133,6 +151,118 @@ def resumer(lire: Interroger, jours: int) -> str:
     if libre:
         lignes.append(_avis(libre, plus_grosse, heures))
     return "\n".join(lignes)
+
+
+# --- Écran « Serveur » (ADR 0035) ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class UsageService:
+    service: str
+    memoire_moyenne: float
+    memoire_maximum: float
+    processeur: float
+
+
+@dataclass(frozen=True)
+class Alerte:
+    nom: str
+    resume: str
+    description: str | None
+    critique: bool
+    active: bool
+    derniere_fois: datetime
+
+
+@dataclass(frozen=True)
+class Mesures:
+    jours: int
+    services: list[UsageService]
+    passe_maximum: float | None
+    avis: str | None
+    alertes: list[Alerte]
+
+
+def _lire(client: httpx.Client, chemin: str, **parametres: str) -> Any:
+    reponse = client.get(f"/api/v1/{chemin}", params=parametres)
+    reponse.raise_for_status()
+    return reponse.json()["data"]
+
+
+def alertes(client: httpx.Client, jours: int) -> list[Alerte]:
+    """Alertes en cours, puis celles des derniers jours, la plus récente d'abord."""
+    lues: dict[tuple[tuple[str, str], ...], Alerte] = {}
+    textes = {
+        regle["name"]: regle["annotations"]
+        for groupe in _lire(client, "rules", type="alert")["groups"]
+        for regle in groupe["rules"]
+    }
+
+    def ajouter(
+        etiquettes: dict[str, str], dits: dict[str, str], quand: datetime, active: bool
+    ) -> None:
+        propres = {n: v for n, v in etiquettes.items() if n not in {"__name__", "alertstate"}}
+        cle = tuple(sorted(propres.items()))
+        description = dits.get("description")
+        lues.setdefault(
+            cle,
+            Alerte(
+                nom=propres.get("alertname", ""),
+                resume=_sans_gabarit(dits.get("resume", ""), propres)
+                or propres.get("alertname", ""),
+                description=_sans_gabarit(description, propres) if description else None,
+                critique=propres.get("severite") == "critique",
+                active=active,
+                derniere_fois=quand,
+            ),
+        )
+
+    for active in _lire(client, "alerts")["alerts"]:
+        if active["state"] == "firing":
+            ajouter(active["labels"], active["annotations"], datetime.now(UTC), True)
+    vues = _lire(
+        client,
+        "query",
+        query=f'max_over_time(timestamp(ALERTS{{alertstate="firing"}})[{jours}d:5m])',
+    )
+    for serie in vues["result"]:
+        dits = textes.get(serie["metric"].get("alertname", ""), {})
+        quand = datetime.fromtimestamp(float(serie["value"][1]), UTC)
+        ajouter(serie["metric"], dits, quand, False)
+    return sorted(lues.values(), key=lambda a: (not a.active, -a.derniere_fois.timestamp()))
+
+
+def _sans_gabarit(texte: str, etiquettes: dict[str, str]) -> str:
+    """Le texte d'une alerte passée : Prometheus ne garde que sa règle. Les étiquettes se
+    remplacent ; une phrase qui cite une valeur d'alors ne se dit plus."""
+    texte = re.sub(
+        r"\{\{\s*\$labels\.(\w+)\s*\}\}", lambda m: etiquettes.get(m[1], "").strip(), texte
+    )
+    return " ".join(p for p in re.split(r"(?<=\.) ", texte) if "{{" not in p)
+
+
+def analyser(client: httpx.Client, jours: int) -> Mesures:
+    def lire(expression: str) -> dict[str, float]:
+        return interroger(client, expression)
+
+    fenetre, pas = f"{jours}d", f"{jours}d:1m"
+    services = _usages(lire, "cadence_memoire_octets", fenetre)
+    processeur = lire(f"rate(cadence_processeur_secondes_total[{fenetre}])")
+    passes = _usages(lire, "cadence_passe_memoire_octets", fenetre)
+    total = lire("sum(node_memory_MemTotal_bytes)").get("", 0)
+    plus_grosse = max((p.maximum for p in passes.values()), default=None)
+    libre = {lu.nombre: total - lu.serveur.maximum for lu in _selon_les_passes(lire, pas)}
+    heures = lire(f"count_over_time({PASSES}[{pas}])").get("", 0) / 60
+    return Mesures(
+        jours=jours,
+        services=[
+            UsageService(nom, usage.moyenne, usage.maximum, processeur.get(nom, 0))
+            for nom, usage in sorted(services.items(), key=lambda s: -s[1].maximum)
+        ],
+        passe_maximum=plus_grosse,
+        avis=_avis(libre, plus_grosse, heures) if libre and plus_grosse is not None else None,
+        alertes=alertes(client, jours),
+    )
 
 
 def main() -> int:
