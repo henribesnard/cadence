@@ -125,3 +125,89 @@ Fusion par la recette, puis, par le porteur, sur son serveur :
 
 1. `sudo cadence mettre-a-jour`
 2. `sudo cadence regler` : ajouter `CADENCE_PASSES_DOMAINES_PAQUETS=pypi.org,files.pythonhosted.org,registry.npmjs.org` pour son projet avec npm, et remplir les lignes de courriel s'il veut les alertes.
+
+---
+
+# Recette n° 2 : complément, après intégration de `main` (S-38)
+
+| Champ | Valeur |
+| --- | --- |
+| Type | Recette n° 2, limitée à ce que l'intégration a changé |
+| PR | #59 |
+| Commit recetté | `e18716d` (intègre `04986de`) |
+| Date | 2027-01-01 |
+| Environnement | `CLOUD`, Docker démarré dans la session |
+| Secrets utilisés | aucun |
+| **Verdict** | **VALIDÉE AVEC RÉSERVES** |
+
+Aucun défaut nouveau. La mise à jour réelle depuis `8a96786` passe, retour arrière compris. **Arrêt constaté : environ 45 secondes.**
+
+## Mise à jour réelle d'un serveur en service (`8a96786`, révision 0019 → `e18716d`, révision 0020)
+
+Machine d'essai du dépôt : serveur installé avec `8a96786`, poste transféré, Cadence activé. En base avant la mise à jour : un projet en cours, une question ouverte, une clé d'API avec plafond, limite et test, et deux abonnements, dont un avec un jeton au coffre. Un conteneur de passe, lancé par le worker, tournait pendant tout l'essai.
+
+| Étape | Durée totale | API sans réponse | Worker arrêté |
+| --- | --- | --- | --- |
+| `cadence mettre-a-jour`, images reconstruites | 201 s | 41 s | 39 s |
+| `cadence revenir` | 72 s | 45 s | 43 s |
+| `cadence mettre-a-jour`, images déjà construites | 99 s | 43 s | 40 s |
+
+Mesure : environ trois sondages par seconde, à travers la façade HTTPS. Les pages sont restées servies, à une seconde près. Sur le serveur du porteur, la construction sera plus longue, Cadence en marche ; l'arrêt dépend du disque et de la taille des données.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Accès après la mise à jour | les trois, champ par champ et de même identifiant ; clés au coffre inchangées |
+| Jeton du serveur | gardé pour les deux abonnements, pas pour la clé d'API |
+| Registres de paquets | aucun choix écrit : le réglage du serveur continue de s'appliquer |
+| Réglages | 7 lignes de courriel, une fois chacune ; valeur déjà remplie gardée ; aucun réglage perdu |
+| Images des agents | `uv`, Node.js et npm présents dans celle du moteur neutre |
+| Passe en cours | toujours en marche après les deux mises à jour et le retour |
+| Après `cadence revenir` | révision 0019, version d'avant, accès et coffre identiques, question toujours ouverte |
+| Après la seconde mise à jour | question et historique Temporal commencés sous `8a96786` repris par le nouveau code, dépôt et agent simulés : une décision, passes 2 et 3 terminées, aucune étape en double, aucune erreur de rejeu |
+
+**Non essayé** : une passe d'un vrai agent sur un vrai dépôt GitHub pendant la mise à jour. Le conteneur en cours exécutait une attente, et le banc n'a pas d'application GitHub.
+
+## Résolution des conflits
+
+- `git show --remerge-diff e18716d` relu en entier : les deux imports de `activites_selection.py` et les deux apports de `docs/EXPLOITATION.md` sont gardés ; rien d'étranger.
+- `equivalences_de` est importée dans `api/partage.py` depuis son nouvel emplacement ; les 22 essais d'API des accès partagés passent.
+
+## État affiché d'un abonnement jamais testé
+
+- Les 48 combinaisons (état, jeton au coffre, jeton du serveur, révoqué) donnent un seul libellé, ou aucun, et jamais « Clé manquante ».
+- Si les deux jetons existent, l'écran annonce celui du serveur : c'est bien celui dont la passe se sert.
+- Essai modifié dans `e2e/acces.spec.ts` : justifié. L'accès fictif « vibe » a son jeton sur le serveur depuis S-38, et l'ancien libellé aurait été faux. Les trois contrôles restent : avant le test, après un refus, puis « Abonnement valide ».
+
+## RG-02 avec une clé reprise d'un autre projet
+
+L'essai ajouté est juste : le modèle qui a développé sous un nom n'est pas choisi pour la recette sous l'autre nom, apporté par la clé partagée.
+
+## npm : le réglage du projet suffit
+
+Sans aucune ligne sur le serveur, PyPI et npm choisis pour le projet : l'activité du worker ouvre `registry.npmjs.org`, et une passe dans le vrai bac à sable installe, teste et construit une interface React, puis installe et teste un projet `uv` (655 Mo au plus). Sans choix, npm répond 403 et `uv` continue de marcher.
+
+**Ceci remplace le conseil de la recette n° 1** : la ligne `CADENCE_PASSES_DOMAINES_PAQUETS` n'est plus nécessaire. Il faut garder PyPI coché : le choix du projet remplace la liste du serveur, il ne s'y ajoute pas.
+
+## Suites rejouées sur `e18716d`
+
+| Suite | Résultat |
+| --- | --- |
+| `tests/unitaires` | 2 471 réussis |
+| `ruff`, `ruff format`, `lint-imports`, `mypy` | propres |
+| Intégration : clés partagées 32, sélection 11, accès partagés 22, migrations 8 | réussis |
+| `vitest` ; Playwright (`acces`, `choix-modeles`, `demarrer-projet`, `captures-lot6`) | 385 et 76 réussis |
+| CI de `e18716d` | 15 sur 15 |
+
+Un essai unitaire (`test_makefile.py`) a d'abord échoué parce que la suite était lancée depuis `make` ; il passe lancé directement.
+
+## Réserves
+
+- R1 (RG-02 trop prudente avec certains noms « …-latest ») et R3 (RG-06 compare encore les noms) restent, mineures, pour un prochain lot.
+- R2 (npm fermé par défaut) est levée : il s'ouvre dans les réglages du projet.
+
+## Pour le porteur, après la fusion
+
+1. `sudo cadence mettre-a-jour`, puis `sudo cadence etat`. Prévoir environ une minute d'arrêt.
+2. Dans l'interface, réglages du projet, « Bibliothèques externes » : cocher npm et laisser PyPI coché.
+3. Facultatif, pour recevoir les alertes : `sudo cadence regler` et remplir les lignes de courriel.
+4. En cas de problème juste après : `sudo cadence revenir`. Ce qui a été fait depuis la mise à jour est alors oublié.
