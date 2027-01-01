@@ -1,7 +1,7 @@
 /**
  * Données de l'écran « Serveur » (session 41, ADR 0035).
  *
- * L'état est relu toutes les 3 s pendant une action ou une panne, toutes les 30 s sinon, et même
+ * L'état est relu toutes les 3 s pendant une action ou une panne, toutes les 10 s sinon, et même
  * quand l'application se croit hors ligne : cet écran est celui qu'on regarde pendant l'arrêt court.
  * La dernière lecture réussie reste affichée.
  */
@@ -92,7 +92,7 @@ export function useMoi(): { login: string; role: string } | null {
 }
 
 export const INTERVALLE_ACTION_MS = 3_000;
-export const INTERVALLE_CALME_MS = 30_000;
+export const INTERVALLE_CALME_MS = 10_000;
 
 export function useServeur() {
   return useQuery({

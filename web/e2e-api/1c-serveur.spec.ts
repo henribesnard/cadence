@@ -124,7 +124,7 @@ test("panne hors de toute action, puis version d'avant sans cet écran", async (
   await expect(page.getByText("Une plus récente existe")).toBeVisible();
   serveur.arreter();
   await expect(page.getByText("Le serveur ne répond pas", { exact: true })).toBeVisible({
-    timeout: 40_000,
+    timeout: 15_000,
   });
 });
 
