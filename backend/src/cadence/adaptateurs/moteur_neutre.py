@@ -67,6 +67,7 @@ from cadence.bac_a_sable.runner import (
     SecretInjecte,
 )
 from cadence.domaine.etats.modele import TypePasse
+from cadence.domaine.masquage import couper
 from cadence.passerelle.regles import cle_de_passe
 
 __all__ = [
@@ -202,6 +203,8 @@ class SortieAgent:
     """Textes où chercher le compte rendu, du plus fiable au moins fiable : messages de
     fin (outil `finish`), puis messages de l'agent, du plus récent au plus ancien."""
     nb_evenements: int = 0
+    erreur: str | None = None
+    """Dernière erreur annoncée par OpenHands. Il peut alors finir sans message, code 0."""
 
 
 def _texte(contenu: Any) -> str:
@@ -221,13 +224,15 @@ def lire_sortie(journaux: str) -> SortieAgent:
 
     Formats constatés avec OpenHands CLI 1.16.0 (SDK 1.21.0) : `ActionEvent` dont
     `action.kind` vaut `FinishAction` (message dans `action.message`), `MessageEvent` de
-    source `agent` (texte dans `llm_message.content`). Les autres lignes (journaux, bannière)
-    sont ignorées.
+    source `agent` (texte dans `llm_message.content`). D'après le code de
+    cette version, `ConversationErrorEvent` (`code`, `detail`) dit l'erreur qui a arrêté
+    l'agent. Les autres lignes (journaux, bannière) sont ignorées.
     """
     fins: list[str] = []
     messages: list[str] = []
     code: int | None = None
     nb = 0
+    erreur: str | None = None
     for ligne in journaux.splitlines():
         ligne = ligne.strip()
         if ligne.startswith(FIN_AGENT):
@@ -255,8 +260,11 @@ def lire_sortie(journaux: str) -> SortieAgent:
         elif evenement.get("kind") == "MessageEvent" and evenement.get("source") == "agent":
             message = evenement.get("llm_message") or {}
             messages.append(_texte(message.get("content")))
+        elif evenement.get("kind") == "ConversationErrorEvent":
+            brut = f"{evenement.get('code', '')} : {evenement.get('detail', '')}"
+            erreur = couper(" ".join(brut.split()), LONGUEUR_LIGNE_MAX)
     sorties = tuple(t for t in (*reversed(fins), *reversed(messages)) if t)
-    return SortieAgent(code, sorties, nb)
+    return SortieAgent(code, sorties, nb, erreur)
 
 
 def resume_journaux(
@@ -272,6 +280,7 @@ def resume_journaux(
         f"code agent {sortie.code_agent}, {sortie.nb_evenements} événements"
         + (", délai dépassé" if execution.delai_depasse else "")
         + (", mémoire dépassée" if execution.memoire_depassee else ""),
+        *([f"OpenHands : {sortie.erreur}"] if sortie.erreur else []),
         *(refus(r) for r in execution.requetes_refusees),
     ]
     fin = fin_des_journaux(execution, lambda ligne: ligne.startswith("{"))
@@ -307,6 +316,8 @@ def conclure(
             f"OpenHands en échec (code {sortie.code_agent}, conteneur "
             f"{execution.code_sortie}) ; {motif}"
         )
+    if sortie.erreur:
+        motif = f"{motif} ; erreur de l'agent : {sortie.erreur}"
     return ResultatPasse(None, journaux=journaux, motif_echec=motif)
 
 
