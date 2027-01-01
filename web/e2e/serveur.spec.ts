@@ -116,7 +116,7 @@ for (const [theme, colorScheme] of [
     test.describe(`${theme} ${largeur} px`, () => {
       test.use({
         viewport: { width: largeur, height: largeur === 390 ? 844 : 900 },
-        deviceScaleFactor: largeur === 390 ? 2 : 1,
+        deviceScaleFactor: 2,
         colorScheme,
       });
       const capturer = async (page: Page, nom: string, fullPage = true) => {
