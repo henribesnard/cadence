@@ -130,3 +130,40 @@ def test_aucun_volume_sans_nom_ne_s_accumule() -> None:
     for nom, service in SERVICES.items():
         if str(service["image"]).startswith("postgres:"):
             assert donnees in str([service.get("volumes"), service.get("tmpfs")]), nom
+
+
+# --- Suivi technique : l'interface de Temporal (session 40, ADR 0034) -------------------------
+
+
+def test_l_interface_de_temporal_est_seule_entre_le_reverse_proxy_et_temporal() -> None:
+    interface = SERVICES["temporal-ui"]
+    assert "ports" not in interface and "volumes" not in interface and "profiles" not in interface
+    assert interface["networks"] == ["suivi", "moteur"]
+    membres = {
+        reseau: {n for n, s in SERVICES.items() if reseau in s.get("networks", [])}
+        for reseau in ("suivi", "moteur")
+    }
+    assert membres == {"suivi": {"caddy", "temporal-ui"}, "moteur": {"temporal", "temporal-ui"}}
+    assert all(PROD["networks"][r] == {"internal": True} for r in membres)
+    # Caddy, exposé à Internet, ne joint ni Temporal, qui accepte les écritures, ni les bases.
+    assert not {"donnees", "moteur"} & set(SERVICES["caddy"]["networks"])
+
+
+def test_l_interface_de_temporal_ne_laisse_que_lire() -> None:
+    reglages = SERVICES["temporal-ui"]["environment"]
+    assert reglages["TEMPORAL_DISABLE_WRITE_ACTIONS"] == "true"
+    # L'interface intégrée au serveur de développement, elle, permet d'écrire : éteinte.
+    assert "--headless" in SERVICES["temporal"]["command"]
+    assert not [o for o in SERVICES["temporal"]["command"] if "ui" in str(o)]
+
+
+def test_rien_de_temporal_ne_passe_avant_l_accord_de_l_api() -> None:
+    chemin = SERVICES["api"]["environment"]["CADENCE_SUIVI_TECHNIQUE"]
+    assert SERVICES["temporal-ui"]["environment"]["TEMPORAL_UI_PUBLIC_PATH"] == chemin
+    assert f"@suivi path {chemin} {chemin}/*\n" in FACADE
+    [bloc] = re.findall(r"^handle @suivi \{\n(.+?)^\}", FACADE, re.S | re.M)
+    assert FACADE.count("temporal-ui:") == bloc.count("temporal-ui:") == 1
+    # `route` garde l'ordre écrit : l'accord, puis le refus des écritures, puis l'interface.
+    ordre = ["\troute {", "forward_auth api:8000", "error @ecriture 405", "reverse_proxy temporal"]
+    assert [bloc.index(x) for x in ordre] == sorted(bloc.index(x) for x in ordre)
+    assert "@ecriture not method GET\n" in bloc

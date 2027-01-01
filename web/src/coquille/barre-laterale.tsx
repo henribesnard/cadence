@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import {
+  Activity,
   Check,
   ChevronsUpDown,
+  ExternalLink,
   FolderGit2,
   FolderPlus,
   Palette,
@@ -22,6 +24,7 @@ import {
 import { Skeleton } from "@/composants/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/composants/ui/tooltip";
 import { useEscalades, useProjet, useProjets } from "@/donnees/requetes";
+import { useSuiviTechnique } from "@/donnees/suivi-technique";
 import { useProjetCourant } from "@/lib/projet-courant";
 import type { Projet } from "@/donnees/types";
 import { cn } from "@/lib/utils";
@@ -210,6 +213,46 @@ export function LiensNavigation({
   );
 }
 
+/** Interface de Temporal, dans un nouvel onglet : pour les administrateurs d'un serveur équipé. */
+export function LienSuiviTechnique({
+  replie = false,
+  onNaviguer,
+}: {
+  replie?: boolean;
+  onNaviguer?: () => void;
+}) {
+  const chemin = useSuiviTechnique();
+  if (chemin === null) return null;
+  const lien = (
+    <a
+      href={chemin}
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Suivi technique (nouvel onglet)"
+      onClick={onNaviguer}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+        replie && "justify-center px-0",
+      )}
+    >
+      <Activity aria-hidden="true" className="size-[18px] shrink-0" />
+      {replie ? null : (
+        <>
+          Suivi technique
+          <ExternalLink aria-hidden="true" className="ml-auto size-3.5" />
+        </>
+      )}
+    </a>
+  );
+  if (!replie) return lien;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{lien}</TooltipTrigger>
+      <TooltipContent side="right">Suivi technique (nouvel onglet)</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function LienCatalogue({
   replie = false,
   onNaviguer,
@@ -259,6 +302,7 @@ export function BarreLaterale({ replie, onBasculer }: { replie: boolean; onBascu
           <LiensNavigation replie={replie} />
         </div>
         <div className={cn("space-y-1 border-t p-3", replie && "px-2")}>
+          <LienSuiviTechnique replie={replie} />
           <LienCatalogue replie={replie} />
           <Button
             variant="ghost"

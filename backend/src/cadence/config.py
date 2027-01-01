@@ -250,6 +250,14 @@ class Configuration(BaseSettings):
             "défaut ; commence par `/`, sans `/` final.",
         ),
     ] = ""
+    suivi_technique: Annotated[
+        str | None,
+        Field(
+            pattern=r"^/[a-z-]+$",
+            description="Chemin où le reverse proxy sert l'interface de Temporal, réservée aux "
+            "administrateurs (ADR 0034) ; réglé par la pile du serveur, absent ailleurs.",
+        ),
+    ] = None
     github_oauth_client_id: Annotated[
         str | None, Field(description="Application OAuth GitHub de connexion : identifiant.")
     ] = None

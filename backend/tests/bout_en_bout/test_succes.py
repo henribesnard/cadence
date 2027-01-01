@@ -13,6 +13,7 @@ from bout_en_bout.verifications import (
     passes_lancees,
     types,
     verifier_fusions,
+    verifier_historiques,
     verifier_journal,
     verifier_plan_attendu,
 )
@@ -32,6 +33,7 @@ async def test_succes_de_la_specification_aux_cinq_fusions(url_base: str) -> Non
             assert etats == dict.fromkeys(numeros, "FUSIONNEE")
             await verifier_fusions(pile, journal)
             await verifier_journal(pile, journal)
+            await verifier_historiques(pile)
             # Une passe par étape : développement puis recette, rien de plus.
             assert passes_lancees(journal, sessions) == {
                 n: ["DEVELOPPEMENT", "RECETTE"] for n in numeros

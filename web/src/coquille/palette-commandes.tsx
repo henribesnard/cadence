@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Activity,
   Ban,
   Download,
   FileText,
@@ -34,6 +35,7 @@ import {
   useProjet,
   useSessions,
 } from "@/donnees/requetes";
+import { useSuiviTechnique } from "@/donnees/suivi-technique";
 import { ETATS_TERMINES } from "@/lib/etats";
 import { sansAccent } from "@/lib/recherche";
 import { telecharger } from "@/lib/telechargement";
@@ -57,6 +59,7 @@ export function PaletteCommandes() {
   const marche = useChangerMarche();
   const { sombre, choisir } = useTheme();
   const exporter = useExporterJournal();
+  const suiviTechnique = useSuiviTechnique();
   const [saisie, setSaisie] = useState("");
   // Les actions par session ne sont proposées qu'à la recherche (« abandonner 06 ») :
   // la liste reste courte à l'ouverture.
@@ -121,6 +124,17 @@ export function PaletteCommandes() {
               </CommandShortcut>
             </CommandItem>
           ))}
+          {suiviTechnique !== null ? (
+            <CommandItem
+              value="aller suivi technique temporal workflows"
+              onSelect={() => {
+                executer(() => window.open(suiviTechnique, "_blank", "noreferrer"));
+              }}
+            >
+              <Activity aria-hidden="true" />
+              Suivi technique (nouvel onglet)
+            </CommandItem>
+          ) : null}
         </CommandGroup>
         <CommandSeparator />
         <CommandGroup heading="Actions">

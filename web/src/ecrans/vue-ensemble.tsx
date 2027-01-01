@@ -7,6 +7,7 @@ import { BadgeEtat } from "@/composants/metier/badge-etat";
 import { ResumeAcces } from "@/composants/metier/consommation";
 import { CarteJalon, MessageLevee } from "@/composants/metier/jalons";
 import { EnTeteEcran, Section } from "@/composants/metier/ecran";
+import { LienSuivi } from "@/composants/metier/lien-suivi";
 import { CarteEscalade } from "@/composants/metier/escalades";
 import { BlocIndicateurs } from "@/composants/metier/indicateurs";
 import { CarteLivraison } from "@/composants/metier/livraison";
@@ -226,21 +227,24 @@ export function EcranVueEnsemble() {
           </>
         }
         action={
-          plusUrgente ? (
-            <Button asChild>
-              <Link {...lienEscalade(plusUrgente)}>
-                <Inbox aria-hidden="true" />
-                Répondre à la plus urgente
-              </Link>
-            </Button>
-          ) : (
-            <Button asChild variant={p.plan_execute ? "outline" : "default"}>
-              <Link to="/plan">
-                <Network aria-hidden="true" />
-                Ouvrir le plan
-              </Link>
-            </Button>
-          )
+          <>
+            <LienSuivi projetId={p.id} />
+            {plusUrgente ? (
+              <Button asChild>
+                <Link {...lienEscalade(plusUrgente)}>
+                  <Inbox aria-hidden="true" />
+                  Répondre à la plus urgente
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild variant={p.plan_execute ? "outline" : "default"}>
+                <Link to="/plan">
+                  <Network aria-hidden="true" />
+                  Ouvrir le plan
+                </Link>
+              </Button>
+            )}
+          </>
         }
       />
 

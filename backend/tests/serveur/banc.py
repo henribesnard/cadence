@@ -190,7 +190,7 @@ print(passe)
         return {a["labels"]["alertname"] for a in json.loads(lu)["data"]["alerts"]}
 
 
-def _empaqueter(cible: Path) -> None:
+def empaqueter(cible: Path) -> None:
     """Le dépôt tel qu'il est sur le disque, commits non faits compris, en un seul commit."""
     fichiers = executer("git", "-C", str(DEPOT), "ls-files", "-co", "--exclude-standard")
     presents = "\n".join(f for f in fichiers.splitlines() if (DEPOT / f).is_file())
@@ -221,7 +221,7 @@ def ouvrir_site(dossier: Path) -> Iterator[Site]:
         "useradd -m -s /bin/bash copies && install -d -m 700 -o copies -g copies "
         "/home/copies/.ssh && systemctl start ssh"
     )
-    _empaqueter(dossier / "depot.tgz")
+    empaqueter(dossier / "depot.tgz")
     serveur.deposer(dossier / "depot.tgz", "/root/depot.tgz")
     serveur.reussir(
         "git config --global user.email essai@example.org && git config --global user.name essai"

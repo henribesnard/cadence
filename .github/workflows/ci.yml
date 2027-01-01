@@ -332,6 +332,8 @@ jobs:
             fichier: test_installation
           - part: serveur partagé avec d'autres applications
             fichier: test_partage
+          - part: mise à jour depuis la version publiée
+            fichier: test_mise_a_jour
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -344,6 +346,9 @@ jobs:
       - name: Relire les scripts (shellcheck)
         working-directory: .
         run: shellcheck infra/sauvegarde.sh infra/serveur/*.sh backend/tests/serveur/*.sh
+      - name: Lire la version publiée
+        if: matrix.fichier == 'test_mise_a_jour'
+        run: git fetch --depth 1 origin main:refs/remotes/origin/main
       - name: Vie d'un serveur (pytest)
         run: uv run pytest tests/serveur/${{ matrix.fichier }}.py --no-cov -v -x --durations=0 --junitxml=junit/serveur.xml
       - name: Publier le rapport JUnit

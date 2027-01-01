@@ -60,7 +60,7 @@ services:
       - ${CADENCE_RACINE:-/opt/cadence}/sites:/etc/caddy-sites:ro
       - caddy:/data
     tmpfs: ["/config", "/run/caddy"]
-    networks: [facade, applications]
+    networks: [facade, applications, suivi]
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
@@ -90,6 +90,8 @@ services:
     environment:
       # Adresse et schéma d'origine transmis par Caddy, seul à joindre l'API par la façade.
       FORWARDED_ALLOW_IPS: "*"
+      # Chemin de l'interface de Temporal (serveur/caddy/cadence.routes) : ouvre « Suivi technique ».
+      CADENCE_SUIVI_TECHNIQUE: /temporal
     volumes: &reglages
       - ${CADENCE_RACINE:-/opt/cadence}/reglages:/etc/cadence:ro
     depends_on:
@@ -179,9 +181,10 @@ services:
       - start-dev
       - --ip=0.0.0.0
       - --db-filename=/home/temporal/temporal.db
-      - --ui-disable-news-fetch
+      # Sans l'interface intégrée, qui permet d'écrire : `temporal-ui` la remplace (ADR 0034).
+      - --headless
     volumes: ["temporal:/home/temporal"]
-    networks: [donnees]
+    networks: [donnees, moteur]
     mem_limit: 2g
     stop_grace_period: 60s
     healthcheck:
@@ -189,6 +192,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+
+  # Interface officielle de Temporal, en lecture seule (ADR 0034). Sans mot de passe : Caddy, seul à
+  # la joindre, demande l'accord de l'API avant chaque requête. Elle ne voit que Temporal.
+  temporal-ui:
+    <<: *commun
+    image: temporalio/ui:2.61.0@sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_UI_PUBLIC_PATH: /temporal
+      TEMPORAL_DISABLE_WRITE_ACTIONS: "true"
+      TEMPORAL_DISABLE_NEWS_FETCH: "true"
+      TEMPORAL_HIDE_WORKFLOW_QUERY_ERRORS: "true"
+    networks: [suivi, moteur]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   # --- Passerelle LLM (docs/adr/0015 et 0030) ---------------------------------------------------
   # Profil « passerelle » : lancée si CADENCE_PASSERELLE_CLE_MAITRE est réglée.
@@ -347,6 +369,10 @@ networks:
   applications:
     name: ${CADENCE_RESEAU_APPLICATIONS:-applications}
   donnees: { internal: true }
+  # Caddy et l'interface de Temporal ; puis cette interface et Temporal. Caddy n'atteint donc ni
+  # Temporal, qui accepte les écritures, ni les bases.
+  suivi: { internal: true }
+  moteur: { internal: true }
   surveillance: { internal: true }
   passerelle: { internal: true }
   sortie: {}

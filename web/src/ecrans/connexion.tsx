@@ -13,7 +13,7 @@ import {
   Timer,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useId, useState, type ReactNode, type SubmitEvent } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { Logo } from "@/coquille/barre-laterale";
 import { Button } from "@/composants/ui/button";
@@ -29,6 +29,7 @@ import {
   validerSecondFacteur,
 } from "@/donnees/connexion";
 import { ErreurApi } from "@/donnees/erreurs";
+import { horsInterface } from "@/donnees/suivi-technique";
 import {
   formaterCompteARebours,
   groupesSecret,
@@ -334,6 +335,10 @@ function EtapeExpiree({ revoquee, suite }: { revoquee: boolean; suite: string | 
 export function EcranSecondFacteur() {
   const { suite } = useSearch({ from: "/connexion/second-facteur" });
   const navigate = useNavigate();
+  const ouvrirSuite = useCallback(() => {
+    if (suite !== undefined && horsInterface(suite)) window.location.replace(suite);
+    else void navigate({ to: suite ?? "/", replace: true });
+  }, [navigate, suite]);
   const [etat, setEtat] = useState<EtatConnexion | null>(null);
   const [inscription, setInscription] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState("");
@@ -350,7 +355,7 @@ export function EcranSecondFacteur() {
     etatConnexion({ frais: true })
       .then((lu) => {
         if (!actif) return;
-        if (lu.etape === "connecte") void navigate({ to: suite ?? "/", replace: true });
+        if (lu.etape === "connecte") ouvrirSuite();
         else setEtat(lu);
       })
       .catch(() => {
@@ -359,7 +364,7 @@ export function EcranSecondFacteur() {
     return () => {
       actif = false;
     };
-  }, [navigate, suite]);
+  }, [ouvrirSuite]);
 
   if (etat === null) {
     return (
@@ -398,7 +403,7 @@ export function EcranSecondFacteur() {
     setEnCours(true);
     setMessage(null);
     validerSecondFacteur(code.replace(/\s/g, ""))
-      .then(() => navigate({ to: suite ?? "/", replace: true }))
+      .then(ouvrirSuite)
       .catch((erreur: unknown) => {
         traiterErreur(erreur);
         setCode("");

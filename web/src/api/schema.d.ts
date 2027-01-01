@@ -205,6 +205,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/auth/suivi-technique": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Accord donné au reverse proxy pour l'interface de Temporal */
+    get: operations["accord_auth_suivi_technique_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/escalades": {
     parameters: {
       query?: never;
@@ -1310,6 +1327,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projets/{projet_id}/sessions/{session_id}/suivi-technique": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ouvrir le workflow d'une session dans l'interface de Temporal */
+    get: operations["ouvrir_session_projets__projet_id__sessions__session_id__suivi_technique_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projets/{projet_id}/specification": {
     parameters: {
       query?: never;
@@ -1340,6 +1374,23 @@ export interface paths {
      *     clés des GitHub Apps.
      */
     get: operations["lire_version_main_projets__projet_id__specification_main_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projets/{projet_id}/suivi-technique": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ouvrir le workflow du projet dans l'interface de Temporal */
+    get: operations["ouvrir_projet_projets__projet_id__suivi_technique_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3458,6 +3509,11 @@ export interface components {
       login: string;
       /** Role */
       role: string;
+      /**
+       * Suivi Technique
+       * @description Chemin de l'interface de Temporal sur ce serveur ; `null` si elle n'est pas servie, ou si le compte n'est pas administrateur.
+       */
+      suivi_technique?: string | null;
     };
     /**
      * NiveauInferieurAccepte
@@ -5439,6 +5495,52 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["Inscription2FA"];
         };
+      };
+    };
+  };
+  accord_auth_suivi_technique_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Page demandée sans session : vers la connexion */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Lecture demandée sans session valide */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Compte sans le rôle administrateur */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Page demandée alors que Temporal ne répond pas */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -7583,6 +7685,38 @@ export interface operations {
       };
     };
   };
+  ouvrir_session_projets__projet_id__sessions__session_id__suivi_technique_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   declarer_specification_projets__projet_id__specification_post: {
     parameters: {
       query?: never;
@@ -7638,6 +7772,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["VersionMainLue"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ouvrir_projet_projets__projet_id__suivi_technique_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projet_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */

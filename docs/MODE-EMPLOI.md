@@ -489,6 +489,21 @@ Un message contient un lien vers la question, jamais de secret. Chaque escalade 
 - **Dans le dépôt** : `ROADMAP.md` (avancement), `sessions/` (plan), `rapports/` (compte rendu de chaque passe), `decisions/` (vos réponses), `AGENTS.md` (règles données aux agents).
 - **Recherche** : `Ctrl K` (`⌘ K` sur Mac) pour aller à un écran, une session, une escalade ou une action.
 
+### Suivi technique
+
+Sur un serveur, **Suivi technique** ouvre dans un nouvel onglet l'interface de Temporal, le moteur qui fait avancer les projets. Elle est en anglais, **en lecture seule**, et réservée aux **administrateurs**. Rien à installer : votre connexion à Cadence suffit.
+
+| Depuis | Ce qui s'ouvre |
+| --- | --- |
+| Le bas de la barre latérale, ou `Ctrl K` puis « suivi » | La liste des workflows |
+| **Vue d'ensemble**, bouton **Suivi technique** | Le workflow du projet |
+| **Fiche de session**, bouton **Suivi technique** | Le workflow de la session ; celui du projet si elle n'a pas encore démarré |
+
+- « Running » : en cours. « Completed » : terminé. « Continued as New » : l'historique devenait long, la suite est dans l'exécution la plus récente. C'est normal.
+- Les boutons d'action sont inactifs. Pour agir, passer par Cadence : pause, abandon, arrêt d'urgence.
+- « Internal Error » sur une page restée ouverte : votre session a expiré. Recharger la page, se reconnecter.
+- Les onglets « Queries » et « Call Stack » restent vides.
+
 **Raccourcis** : `?` affiche la liste. `g` puis une lettre change d'écran : `o` vue d'ensemble, `p` plan, `s` sessions, `l` livraison, `e` escalades, `a` agents et modèles, `c` coûts, `j` journal, `r` réglages.
 
 Le menu du compte, en haut à droite, donne le thème clair ou sombre et la déconnexion. Cadence s'utilise aussi sur téléphone.
@@ -584,6 +599,7 @@ Redémarrer Cadence ne perd rien : chaque projet reprend où il en était.
 | **Coûts** | Consommation par accès, dépenses par jour et par usage, sessions les plus coûteuses |
 | **Journal** | Historique complet, filtres, export CSV |
 | **Réglages** | Budgets et seuils, parallélisme, accès et limites, bibliothèques externes, assistant, modèles, protection de `main`, notifications, arrêt d'urgence, archivage |
+| **Suivi technique** | Workflows et historiques de Temporal, en lecture seule (serveur, administrateurs) |
 | **Demander à Cadence** | Questions et réglages préparés, sur les écrans d'un projet |
 | **GitHub** | PR du plan et des sessions, réponse aux escalades par `/choix` |
 | **Serveur** | Installation, mise à jour, sauvegarde, restauration, mesures, alertes, comptes |

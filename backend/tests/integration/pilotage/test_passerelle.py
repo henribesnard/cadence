@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
+from aides.historiques_secrets import secrets_dans_l_historique
 from aides.passerelle import SEL_ESSAI, AgentConsommateur, FaussePasserelle
 from aides.pilotage import Banc, SessionJouet, creer_projet, evenements, passes
 from cadence.adaptateurs.interface import OrdreDePasse, PoigneePasse
@@ -33,7 +34,7 @@ from cadence.pilotage.activites_passerelle import (
     ActivitesPasserelle,
     MesureIncomplete,
 )
-from cadence.pilotage.regles import id_passe, id_session
+from cadence.pilotage.regles import id_passe, id_projet, id_session
 from cadence.pilotage.types import ClePasse, LectureMesure
 
 D = Decimal
@@ -160,6 +161,11 @@ async def test_cle_par_passe_revoquee_et_cout_mesure(
         ]
         * 2
     )
+    # Les clés ouvertes ne sont dans aucun historique de Temporal (ADR 0034).
+    for identifiant in (id_projet(projet_id), id_session(projet_id, "01")):
+        suivi = env.client.get_workflow_handle(identifiant)
+        cles = [cle_de_passe(SEL_ESSAI, p.id) for p in lignes]
+        assert await secrets_dans_l_historique(suivi, [SEL_ESSAI, *cles]) == []
 
 
 async def test_cle_revoquee_apres_un_echec_technique(

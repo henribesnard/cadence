@@ -4604,6 +4604,18 @@
           "role": {
             "title": "Role",
             "type": "string"
+          },
+          "suivi_technique": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chemin de l'interface de Temporal sur ce serveur ; `null` si elle n'est pas servie, ou si le compte n'est pas administrateur.",
+            "title": "Suivi Technique"
           }
         },
         "required": [
@@ -9575,6 +9587,32 @@
         ]
       }
     },
+    "/auth/suivi-technique": {
+      "get": {
+        "operationId": "accord_auth_suivi_technique_get",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "303": {
+            "description": "Page demandée sans session : vers la connexion"
+          },
+          "401": {
+            "description": "Lecture demandée sans session valide"
+          },
+          "403": {
+            "description": "Compte sans le rôle administrateur"
+          },
+          "503": {
+            "description": "Page demandée alors que Temporal ne répond pas"
+          }
+        },
+        "summary": "Accord donné au reverse proxy pour l'interface de Temporal",
+        "tags": [
+          "suivi technique"
+        ]
+      }
+    },
     "/escalades": {
       "get": {
         "operationId": "lister_escalades_get",
@@ -13061,6 +13099,57 @@
         ]
       }
     },
+    "/projets/{projet_id}/sessions/{session_id}/suivi-technique": {
+      "get": {
+        "operationId": "ouvrir_session_projets__projet_id__sessions__session_id__suivi_technique_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ouvrir le workflow d'une session dans l'interface de Temporal",
+        "tags": [
+          "suivi technique"
+        ]
+      }
+    },
     "/projets/{projet_id}/specification": {
       "post": {
         "operationId": "declarer_specification_projets__projet_id__specification_post",
@@ -13168,6 +13257,47 @@
         "summary": "Dernière version de main : le commit à déclarer, et l'état de la CI",
         "tags": [
           "projets"
+        ]
+      }
+    },
+    "/projets/{projet_id}/suivi-technique": {
+      "get": {
+        "operationId": "ouvrir_projet_projets__projet_id__suivi_technique_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Projet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ouvrir le workflow du projet dans l'interface de Temporal",
+        "tags": [
+          "suivi technique"
         ]
       }
     },

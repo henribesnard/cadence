@@ -15,6 +15,72 @@ handle @interne {
 handle_path /api/* {
 	reverse_proxy api:8000
 }
+# Suivi technique : l'interface officielle de Temporal (ADR 0034). Elle n'a pas de mot de passe :
+# chaque requête, page, ressource ou donnée, attend d'abord l'accord de l'API. Sans réponse de
+# l'API, rien ne passe. Tout ce bloc ne laisse que lire : le service refuse déjà les écritures, et
+# ce qui n'est pas une lecture n'arrive même pas jusqu'à lui.
+@suivi path /temporal /temporal/*
+handle @suivi {
+	route {
+		forward_auth api:8000 {
+			uri /auth/suivi-technique
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 10s
+			}
+			@refuse status 403
+			handle_response @refuse {
+				error 403
+			}
+			@indisponible status 5xx
+			handle_response @indisponible {
+				error 503
+			}
+		}
+		@ecriture not method GET
+		error @ecriture 405
+		reverse_proxy temporal-ui:8080 {
+			# La session de Cadence reste à Cadence.
+			header_up -Cookie
+			header_up -Authorization
+			header_up -Authorization-Extras
+			header_up -Caller-Type
+			header_down -Set-Cookie
+			header_down -X-Frame-Options
+			header_down -X-Content-Type-Options
+			header_down -X-Xss-Protection
+			header_down -Access-Control-*
+			# Après une déconnexion, « Page précédente » ne doit rien remontrer.
+			header_down Cache-Control "no-store"
+			# Cette page ne peut appeler que ses propres adresses, jamais l'API de Cadence.
+			# L'empreinte est celle de son script de démarrage (contrôlée par un essai).
+			header_down Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-WtqNJv1DU65eBX7NVkB8uBZAjNoj27VfZDp9S0nB2Fc='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src {http.request.hostport}/temporal/; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+}
 handle {
 	reverse_proxy web:8080
+}
+handle_errors {
+	@suivi_en_erreur path /temporal /temporal/*
+	handle @suivi_en_erreur {
+		root * /etc/caddy
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			-Server
+		}
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control no-store
+		@refuse expression {err.status_code} == 403
+		rewrite @refuse /suivi-refuse.html
+		@indisponible expression {err.status_code} >= 500
+		rewrite @indisponible /suivi-indisponible.html
+		@page expression {err.status_code} == 403 || {err.status_code} >= 500
+		file_server @page
+	}
 }

@@ -10,6 +10,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
+from aides.historiques_secrets import secrets_de_la_file
 from bout_en_bout.pile import Pile, plan_attendu
 from cadence.persistance.fichiers_plan import verifier_plan_propose
 
@@ -74,6 +75,12 @@ def passes_lancees(
 
 def types(journal: list[Evenement]) -> list[str]:
     return [e["type"] for e in journal]
+
+
+async def verifier_historiques(pile: Pile) -> None:
+    """Aucun historique de Temporal, lisible dans « Suivi technique », n'a de valeur secrète."""
+    valeurs = pile.configuration.valeurs_secretes()
+    assert await secrets_de_la_file(pile.client, pile.file, valeurs) == []
 
 
 async def verifier_journal(pile: Pile, journal: list[Evenement]) -> None:
@@ -142,6 +149,7 @@ __all__ = [
     "transitions",
     "types",
     "verifier_fusions",
+    "verifier_historiques",
     "verifier_journal",
     "verifier_plan_attendu",
 ]
