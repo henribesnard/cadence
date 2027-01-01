@@ -42,6 +42,7 @@ from cadence.passerelle.sortie_sure import sceller
 from cadence.persistance.coffre import Coffre
 from cadence.persistance.modeles import (
     Acces,
+    CleAcces,
     Cout,
     Evenement,
     Passe,
@@ -119,9 +120,9 @@ class Monde:
     async def changer(self, acces_id: uuid.UUID, **valeurs: Any) -> None:
         async with self.fabrique() as bd, bd.begin():
             await bd.execute(
-                update(Acces)
-                .where(Acces.id == acces_id)
-                .values(service_revision=Acces.service_revision + 1, **valeurs)
+                update(CleAcces)
+                .where(CleAcces.id == acces_id)
+                .values(service_revision=CleAcces.service_revision + 1, **valeurs)
             )
 
     async def lire(self, acces_id: uuid.UUID) -> Acces:
@@ -207,7 +208,7 @@ async def monde(fabrique: Fabrique) -> AsyncIterator[Monde]:
         projet,
     )
     async with fabrique() as bd, bd.begin():  # l'activité lit toutes les organisations
-        await bd.execute(update(Acces).values(service_revision=None))
+        await bd.execute(update(CleAcces).values(service_revision=None))
 
 
 async def test_pose_puis_plus_rien_a_faire(monde: Monde) -> None:
@@ -255,7 +256,7 @@ async def test_retrait_attend_la_fin_des_passes(monde: Monde) -> None:
     await monde.passe("autre")
     passe = await monde.passe("oa")
     async with monde.fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).where(Acces.id == acces_id).values(secret_ref_id=None))
+        await bd.execute(update(CleAcces).where(CleAcces.id == acces_id).values(secret_ref_id=None))
     await monde.changer(acces_id, retrait_le=datetime.now(UTC))
     await monde.passer()
     assert len(monde.passerelle.poses) == 1
@@ -268,7 +269,9 @@ async def test_une_passe_oubliee_ne_retient_pas_la_cle(monde: Monde) -> None:
     acces_id = await monde.acces("oa")
     await monde.passer()
     await monde.passe("oa", AGE_MAX_CLE + timedelta(hours=1))
-    await monde.changer(acces_id, modeles=[])
+    async with monde.fabrique() as bd, bd.begin():
+        await bd.execute(update(Acces).where(Acces.id == acces_id).values(modeles=[]))
+    await monde.changer(acces_id)
     await monde.passer()
     assert monde.passerelle.poses == {}
 
@@ -419,7 +422,7 @@ async def test_configurer_laisse_les_acces_geres_et_signale_les_inconnus(
     """Un accès inconnu n'empêche plus la commande ; un accès pris en charge y reste jusqu'à son
     premier réglage réussi, puis en sort."""
     async with monde.fabrique() as bd, bd.begin():
-        await bd.execute(update(Acces).values(type_acces="abonnement"))
+        await bd.execute(update(CleAcces).values(type_acces="abonnement"))
     grille = tmp_path / "grille.yaml"
     grille.write_text(
         'date: "2026-12-08"\ncout_defaut_passe_eur: "1.00"\nmodeles:\n  du-fichier: '

@@ -328,6 +328,7 @@ test("390 px : réglages lisibles et ajout d'un accès au téléphone", async ({
   await dialogue.getByRole("radio", { name: /^Abonnement/ }).click();
   await dialogue.getByRole("button", { name: "Continuer" }).click();
   await expect(dialogue.getByLabel("Limite mensuelle")).toHaveCount(0);
+  await dialogue.getByRole("radio", { name: /^Vibe/ }).click();
   await dialogue.getByLabel("Nom de l'accès").fill("vibe-e2e");
   await dialogue.getByLabel("Modèles servis par cet accès").fill("modele-e2e-vibe");
   await dialogue.getByLabel("Clé ou jeton").fill("jeton-e2e-abonnement-123456");

@@ -40,6 +40,7 @@ import {
   versSaisie,
   type SaisieLimite,
 } from "@/lib/acces";
+import { nommerProjets } from "@/lib/cles";
 import { formaterDateCourte, formaterTaux } from "@/lib/format";
 import { relireMontant } from "@/lib/limite";
 import { cn } from "@/lib/utils";
@@ -458,9 +459,11 @@ export function DialogueLimites({
               Les autres accès continuent.
             </DialogDescription>
             <p className="text-xs text-muted-foreground">
-              Seules les passes de ce projet sont comptées. Ce que vous consommez ailleurs, ou dans
-              un autre projet, n'apparaît que dans un pourcentage publié par le fournisseur ou
-              relevé par vous.
+              {acces.autres_projets.length > 0
+                ? `Ces limites appartiennent à la clé : la consommation de ${nommerProjets(acces.autres_projets)} compte aussi, et les changer ici les change pour tous.${cle ? " Le plafond mensuel, lui, est propre à ce projet." : ""} `
+                : "Toutes les passes de Cadence qui se servent de cette clé sont comptées. "}
+              Ce que vous consommez hors de Cadence n'apparaît que dans un pourcentage publié par le
+              fournisseur ou relevé par vous.
             </p>
           </DialogHeader>
           {cle ? (

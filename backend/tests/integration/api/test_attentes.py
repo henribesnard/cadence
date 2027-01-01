@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cadence.persistance.modeles import (
     Acces,
+    CleAcces,
     Cout,
     Dependance,
     Escalade,
@@ -340,8 +341,8 @@ async def test_limite_relevee_pendant_l_arret_de_l_executeur(
     assert avant["action"] == "RELEVER_LIMITE"
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces)
-            .where(Acces.id == acces_id)
+            update(CleAcces)
+            .where(CleAcces.id == acces_id)
             .values(quotas=[{"unite": "EUR", "limite": limite, "fenetre": "MOIS", "nb": 1}])
         )
         bd.add(

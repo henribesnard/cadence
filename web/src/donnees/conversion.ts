@@ -74,10 +74,7 @@ export function versNombre(valeur: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function versProjet(
-  detail: S["ProjetDetail"],
-  reglages: S["Reglages-Output"] | null,
-): Projet {
+export function versProjet(detail: S["ProjetDetail"], reglages: S["ReglagesLus"] | null): Projet {
   return {
     id: detail.id,
     nom: detail.nom,
@@ -154,6 +151,10 @@ export function depuisSaisieProjet(saisie: SaisieProjet): S["ProjetCreation"] {
     parallelisme_max: saisie.parallelisme_max,
     recettes_max: saisie.recettes_max,
     langue: saisie.langue,
+    acces: saisie.acces.map((a) => ({
+      cle_id: a.cle_id,
+      plafond_mensuel_eur: versMontant(a.plafond_mensuel_eur),
+    })),
   };
 }
 
@@ -355,6 +356,7 @@ export function versPasse(passe: S["PasseLue"], sessionNumero: string): Passe {
         }
       : null,
     motif_echec: passe.motif_echec ?? null,
+    attente: passe.attente ?? null,
     motifs_rejet: passe.motifs_rejet ?? [],
   };
 }
@@ -690,6 +692,10 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       const refusee = donnees.valeur === "REFUSEE";
       return `${refusee ? "Recette refusée" : "Recette validée"}${dans}.`;
     }
+    case "passe.en_attente":
+      return `Passe en attente${dans} : ${phrase([texte(donnees.raison) || "elle partira seule"])}`;
+    case "passe.attente_finie":
+      return `Fin de l'attente : la passe démarre${dans}.`;
     case "passe.controles":
       return `Contrôles après passe enregistrés${dans}.`;
     case "passe.resultat_ignore":
@@ -910,6 +916,14 @@ function resumer(type: string, donnees: Record<string, unknown>, session: string
       return `Tarifs de l'accès ${nomAcces(donnees)}confirmés.`;
     case "acces.cle_revoquee":
       return `Clé de l'accès ${nomAcces(donnees)}révoquée.`;
+    case "acces.jeton_serveur":
+      return `Accès ${nomAcces(donnees)}revenu au jeton installé sur le serveur.`;
+    case "acces.reutilise":
+      return `Accès ${nomAcces(donnees)}ajouté avec une clé déjà enregistrée.`;
+    case "acces.retire":
+      return `Accès ${nomAcces(donnees)}retiré du projet.`;
+    case "acces.limites_de_la_cle":
+      return `Limites de l'accès ${nomAcces(donnees)}changées depuis un autre projet qui partage sa clé.`;
     case "modele.nouveau":
     case "modele.obsolete":
     case "modele.retire":
@@ -1236,7 +1250,7 @@ export function versMontant(valeur: number | null): string | null {
   return valeur === null ? null : valeur.toFixed(2);
 }
 
-export function versBudget(r: S["Reglages-Output"]): ReglagesBudget {
+export function versBudget(r: S["ReglagesEnregistres"] | S["ReglagesLus"]): ReglagesBudget {
   return {
     budget_total_eur: versNombre(r.budget_total_eur),
     budget_mensuel_eur: versNombre(r.budget_mensuel_eur),
@@ -1248,10 +1262,11 @@ export function versBudget(r: S["Reglages-Output"]): ReglagesBudget {
     parallelisme_max: r.parallelisme_max,
     recettes_max: r.recettes_max,
     heure_recapitulatif: versHeure(r.heure_recapitulatif),
+    registres_paquets: r.registres_paquets ?? null,
   };
 }
 
-export function depuisBudget(b: ReglagesBudget): S["Reglages-Input"] {
+export function depuisBudget(b: ReglagesBudget): S["Reglages"] {
   return {
     budget_total_eur: versMontant(b.budget_total_eur),
     budget_mensuel_eur: versMontant(b.budget_mensuel_eur),
@@ -1260,6 +1275,7 @@ export function depuisBudget(b: ReglagesBudget): S["Reglages-Input"] {
     parallelisme_max: b.parallelisme_max,
     recettes_max: b.recettes_max,
     heure_recapitulatif: b.heure_recapitulatif,
+    registres_paquets: b.registres_paquets,
   };
 }
 
@@ -1280,6 +1296,9 @@ export function versAcces(a: S["AccesLu"]): AccesModeles {
     fournisseur_nom: a.fournisseur_nom || a.fournisseur,
     service: a.service ?? null,
     etat: a.etat ?? null,
+    jeton_serveur: a.jeton_serveur,
+    revoquee: a.revoquee,
+    autres_projets: a.autres_projets,
   };
 }
 
@@ -1334,6 +1353,7 @@ export function versConsommationAcces(c: S["ConsommationAcces"]): ConsommationAc
       arret: Number(j.arret),
       seuil: Number(j.seuil),
       quantite: versNombre(j.quantite),
+      quantite_projet: versNombre(j.quantite_projet),
       allocation: versNombre(j.allocation),
     })),
     publies: c.publies.map((p) => ({ ...p, taux: Number(p.taux) })),

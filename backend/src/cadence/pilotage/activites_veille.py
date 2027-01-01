@@ -28,7 +28,7 @@ from temporalio.exceptions import ApplicationError
 from cadence.adaptateurs.cli_abonnement import AdaptateurCliAbonnement, AnnonceImpossible
 from cadence.adaptateurs.interface import AdaptateurAgent
 from cadence.adaptateurs.verification_acces import client_vers
-from cadence.bac_a_sable.runner import ErreurRunner
+from cadence.bac_a_sable.runner import ErreurRunner, OrdreInvalide
 from cadence.catalogue.commande import DELAI_S, telecharger
 from cadence.catalogue.construction import ADAPTATEURS_ABONNEMENT
 from cadence.catalogue.fournisseurs import FournisseurCle
@@ -45,9 +45,11 @@ from cadence.catalogue.veille import (
     trouver,
 )
 from cadence.passerelle.regles import ConfigurationPasserelleInvalide, variable_cle
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.fournisseurs import fournisseur_de
 from cadence.persistance.modeles import Acces, Agent, AnnonceModele, Evenement, ListeModeles, Projet
+from cadence.pilotage.jetons import JetonsDuCoffre
 from cadence.pilotage.types import (
     ACTEUR_ORCHESTRATEUR,
     BilanVeille,
@@ -106,8 +108,10 @@ class ActivitesVeille:
         coffre: Coffre | None = None,
         environ: Mapping[str, str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        jetons: JetonsDuCoffre | None = None,
     ) -> None:
         self.fabrique = fabrique
+        self.jetons = jetons
         self.clis = {
             nom: a for nom, a in adaptateurs.items() if isinstance(a, AdaptateurCliAbonnement)
         }
@@ -121,7 +125,7 @@ class ActivitesVeille:
         requete = (
             select(Acces.organisation_id, Acces.fournisseur, Acces.type_acces)
             .join(Projet, Projet.id == Acces.projet_id)
-            .where(Projet.archive_le.is_(None))
+            .where(Projet.archive_le.is_(None), ACTIF)
             .distinct()
             .order_by(Acces.organisation_id, Acces.fournisseur, Acces.type_acces)
         )
@@ -149,7 +153,7 @@ class ActivitesVeille:
             if illisible:
                 journal.warning("Coffre illisible : clé de l'accès %s ignorée", u.acces)
         try:
-            cle = self.environ.get(variable_cle(u.acces)) or None
+            cle = self.environ.get(variable_cle(u.cle or u.acces)) or None
         except ConfigurationPasserelleInvalide:
             cle = None
         return cle, illisible and cle is None
@@ -183,7 +187,8 @@ class ActivitesVeille:
         etat = "INCOMPLETE" if echecs else "LUE"
         return Lecture(etat, tuple(lus.values()), MESSAGES.get(etat))
 
-    async def _lire_cli(self, fournisseur: str, lecture_id: uuid.UUID) -> Lecture:
+    async def _lire_cli(self, source: SourceVeille, lecture_id: uuid.UUID) -> Lecture:
+        fournisseur = source.fournisseur
         nom = ADAPTATEURS_ABONNEMENT.get(fournisseur)
         if nom is None:
             return echec("NON_PRISE_EN_CHARGE")
@@ -191,7 +196,15 @@ class ActivitesVeille:
         if cli is None:
             return echec("NON_PRISE_EN_CHARGE", CLI_ABSENTE)
         try:
-            return Lecture("LUE", await cli.modeles_annonces(lecture_id))
+            jeton = None
+            if self.jetons is not None:
+                async with self.fabrique() as bd:
+                    jeton = await self.jetons.du_fournisseur(
+                        bd, source.organisation_id, fournisseur
+                    )
+            return Lecture("LUE", await cli.modeles_annonces(lecture_id, jeton))
+        except OrdreInvalide as erreur:
+            return echec("INJOIGNABLE", f"Liste non lue : {erreur}.")
         except ListeInvalide:
             return echec("ILLISIBLE")
         except AnnonceImpossible as erreur:
@@ -207,7 +220,7 @@ class ActivitesVeille:
     async def _lire(self, ordre: OrdreVeille) -> Lecture:
         source = ordre.source
         if source.type_acces == "abonnement":
-            return await self._lire_cli(source.fournisseur, ordre.lecture_id)
+            return await self._lire_cli(source, ordre.lecture_id)
         async with self.fabrique() as bd:
             fournisseur = await fournisseur_de(bd, source.organisation_id, source.fournisseur)
             if fournisseur is None:
@@ -344,7 +357,7 @@ class ActivitesVeille:
                 & (AnnonceModele.fournisseur == Acces.fournisseur)
                 & (AnnonceModele.type_acces == Acces.type_acces),
             )
-            .where(Projet.archive_le.is_(None), *a_recapituler(datetime.now().astimezone()))
+            .where(Projet.archive_le.is_(None), ACTIF, *a_recapituler(datetime.now().astimezone()))
             .distinct()
             .order_by(Acces.projet_id)
         )
@@ -387,7 +400,7 @@ async def annonces_du_recapitulatif(
     fournisseur ne la répètent pas, et un envoi rejoué retrouve les siennes."""
     sources = await bd.execute(
         select(Acces.fournisseur, Acces.type_acces)
-        .where(Acces.organisation_id == organisation_id, Acces.projet_id == projet_id)
+        .where(Acces.organisation_id == organisation_id, Acces.projet_id == projet_id, ACTIF)
         .distinct()
     )
     for fournisseur, type_acces in sources.tuples().all():

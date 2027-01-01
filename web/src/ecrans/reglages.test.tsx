@@ -157,3 +157,50 @@ describe("Le même modèle sous deux noms (session 35)", ECRAN_ENTIER, () => {
     expect(await screen.findByLabelText("Pour l'assistant seulement")).toBeChecked();
   });
 });
+
+describe("Abonnement saisi (session 38)", () => {
+  afterEach(() => {
+    reinitialiserDonnees("nominal");
+  });
+
+  it("aucun outil d'office ; les modèles proposés sont ceux de l'éditeur choisi", async () => {
+    const clavier = userEvent.setup();
+    await ouvrir(false);
+    await clavier.click(await screen.findByRole("button", { name: "Ajouter un accès" }));
+    const dialogue = await screen.findByRole("dialog", { name: "Ajouter un accès" });
+    await clavier.click(await within(dialogue).findByRole("radio", { name: /^Abonnement/ }));
+    await clavier.click(within(dialogue).getByRole("button", { name: "Continuer" }));
+    const outils = await within(dialogue).findByRole("radiogroup");
+    expect(within(outils).queryByRole("radio", { checked: true })).toBeNull();
+    expect(within(dialogue).queryByText("Modèles servis par cet accès")).toBeNull();
+    await clavier.click(within(dialogue).getByRole("button", { name: "Enregistrer et tester" }));
+    expect(within(dialogue).getByText("Choisissez l'outil de votre abonnement.")).toBeVisible();
+
+    await clavier.click(within(outils).getByRole("radio", { name: /Claude Code/ }));
+    await clavier.click(within(dialogue).getByRole("checkbox", { name: "claude-sonnet" }));
+    await clavier.type(within(dialogue).getByLabelText("Clé ou jeton"), "jeton-fictif-1");
+    // Changer d'outil n'emporte ni les modèles ni le jeton.
+    await clavier.click(within(outils).getByRole("radio", { name: /Vibe/ }));
+    expect(within(dialogue).queryByRole("checkbox", { name: "claude-sonnet" })).toBeNull();
+    expect(within(dialogue).getByRole("checkbox", { name: "vibe" })).not.toBeChecked();
+    expect(within(dialogue).getByLabelText("Clé ou jeton")).toHaveValue("");
+  });
+
+  it("revient au jeton du serveur après confirmation", async () => {
+    const clavier = userEvent.setup();
+    await ouvrir(false);
+    await clavier.click(
+      await screen.findByRole("button", { name: /^Gérer\s*l'accès claude-code$/ }),
+    );
+    await clavier.click(
+      await screen.findByRole("menuitem", { name: "Revenir au jeton du serveur" }),
+    );
+    const demande = await screen.findByRole("alertdialog");
+    expect(demande).toHaveTextContent("Le jeton saisi ici est effacé définitivement.");
+    expect(demande).toHaveTextContent("vaut aussi pour « Portail Adhérents »");
+    await clavier.click(
+      within(demande).getByRole("button", { name: "Revenir au jeton du serveur" }),
+    );
+    expect(await screen.findByText("Jeton installé sur le serveur")).toBeInTheDocument();
+  });
+});

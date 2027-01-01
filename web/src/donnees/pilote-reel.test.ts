@@ -215,6 +215,10 @@ describe("I7 et I9 : projet et spécification", () => {
         parallelisme_max: 2,
         recettes_max: 3,
         langue: "fr",
+        acces: [
+          { cle_id: "c1", plafond_mensuel_eur: 20 },
+          { cle_id: "c2", plafond_mensuel_eur: null },
+        ],
       }),
     ).toEqual({
       nom: "Carnet",
@@ -225,6 +229,10 @@ describe("I7 et I9 : projet et spécification", () => {
       parallelisme_max: 2,
       recettes_max: 3,
       langue: "fr",
+      acces: [
+        { cle_id: "c1", plafond_mensuel_eur: "20.00" },
+        { cle_id: "c2", plafond_mensuel_eur: null },
+      ],
     });
   });
 });

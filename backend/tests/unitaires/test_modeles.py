@@ -47,6 +47,7 @@ def test_tables_de_la_specification() -> None:
         "annonce_modele",
         "service_compatible",
         "tarif_modele",
+        "cle_acces",
         "utilisateur",
         "audit",
     }

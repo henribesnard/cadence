@@ -7,6 +7,7 @@
  */
 import type {
   AbonnementNotification,
+  Agent,
   CanalNotification,
   CategorieEscalade,
   OrigineCle,
@@ -82,6 +83,31 @@ export function erreurOrigine(type: TypeAcces, origine: OrigineCle | null): stri
     : "Cette clé ne s'utilise que dans l'outil officiel de l'abonnement : déclarez un accès de type « Abonnement ».";
 }
 
+/** Ce qui rend une clé ou un jeton collé inutilisable ; `null` : saisie acceptable. */
+export function erreurCle(valeur: string): string | null {
+  const nette = valeur.trim();
+  if (nette.length < LONGUEUR_MIN_CLE) {
+    return `Collez la clé ou le jeton complet (${LONGUEUR_MIN_CLE} caractères au moins).`;
+  }
+  return /\s/.test(nette)
+    ? "La valeur contient un espace ou un retour à la ligne : recopiez-la en entier, d'un seul tenant."
+    : null;
+}
+
+/** Modèles que le catalogue connaît pour l'abonnement de cet éditeur, sans doublon. */
+export function modelesDeLAbonnement(
+  agents: Pick<Agent, "fournisseur" | "type_acces" | "modele">[],
+  fournisseur: string,
+): string[] {
+  return [
+    ...new Set(
+      agents
+        .filter((a) => a.type_acces === "ABONNEMENT" && a.fournisseur.toLowerCase() === fournisseur)
+        .map((a) => a.modele),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
 /** Erreurs de saisie d'un nouvel accès, par champ (vide : saisie acceptable). */
 export function erreursAcces(saisie: SaisieAcces): Partial<Record<keyof SaisieAcces, string>> {
   const erreurs: Partial<Record<keyof SaisieAcces, string>> = {};
@@ -93,9 +119,8 @@ export function erreursAcces(saisie: SaisieAcces): Partial<Record<keyof SaisieAc
   }
   const origine = erreurOrigine(saisie.type, saisie.origine_cle);
   if (origine !== null) erreurs.origine_cle = origine;
-  if (saisie.valeur.trim().length < LONGUEUR_MIN_CLE) {
-    erreurs.valeur = `Collez la clé ou le jeton complet (${LONGUEUR_MIN_CLE} caractères au moins).`;
-  }
+  const cle = erreurCle(saisie.valeur);
+  if (cle !== null) erreurs.valeur = cle;
   if (
     saisie.plafond_mensuel_eur !== null &&
     (!Number.isFinite(saisie.plafond_mensuel_eur) || saisie.plafond_mensuel_eur < 0)

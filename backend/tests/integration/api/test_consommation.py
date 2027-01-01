@@ -14,7 +14,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aides.api import FauxPilote
 from cadence.api.pilote import EtatEssai
 from cadence.persistance.identifiants import uuid7
-from cadence.persistance.modeles import Acces, Cout, Evenement, Plan, Projet, ReleveForfait
+from cadence.persistance.modeles import (
+    Acces,
+    CleAcces,
+    Cout,
+    Evenement,
+    Plan,
+    Projet,
+    ReleveForfait,
+)
 from integration.api.conftest import Connexion
 
 D = Decimal
@@ -274,8 +282,8 @@ async def test_essai_demande_suivi_et_reserve_a_l_administrateur(
     assert "worker" in (await admin.get(url)).json()["message"]
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces)
-            .where(Acces.id == acces_id)
+            update(CleAcces)
+            .where(CleAcces.id == acces_id)
             .values(
                 verification="QUOTA_EPUISE",
                 verification_detail="Quota épuisé.",
@@ -381,8 +389,8 @@ async def test_essai_refuse_sur_un_acces_arrete(
     assert "Reprise automatique le " in refus.json()["detail"]
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces)
-            .where(Acces.id == acces_id)
+            update(CleAcces)
+            .where(CleAcces.id == acces_id)
             .values(quotas=[{**quota, "modele": m} for m in ("opus-x", "sonnet-x")])
         )
     await depenser(fabrique, organisation, projet, acces_id, "8", modele="sonnet-x")
@@ -390,7 +398,9 @@ async def test_essai_refuse_sur_un_acces_arrete(
     assert [a for a in pilote.appels if a[0] == "essai"] == []
     async with fabrique() as bd, bd.begin():
         await bd.execute(
-            update(Acces).where(Acces.id == acces_id).values(quotas=[{**quota, "modele": "opus-x"}])
+            update(CleAcces)
+            .where(CleAcces.id == acces_id)
+            .values(quotas=[{**quota, "modele": "opus-x"}])
         )
     assert (await admin.post(url)).status_code == 202
     [(_, entree)] = [a for a in pilote.appels if a[0] == "essai"]

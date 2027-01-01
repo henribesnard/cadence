@@ -451,6 +451,19 @@ describe("BarreAvancement", () => {
 });
 
 describe("CartePasse", () => {
+  it("dit pourquoi une passe ouverte n'est pas encore partie", async () => {
+    const passe = { ...jeu.passes[0]!, etat: "EN_COURS" as const, fin: null, verdict: null };
+    const attente = "Celle-ci partira seule.";
+    await rendre(
+      <div data-testid="racine-test">
+        <CartePasse passe={{ ...passe, attente }} agent={undefined} />
+      </div>,
+    );
+    expect(screen.getByText("En attente")).toBeInTheDocument();
+    expect(screen.getByText(attente)).toBeInTheDocument();
+    expect(screen.queryByText("En cours")).not.toBeInTheDocument();
+  });
+
   it("affiche agent, durée, coût et verdict", async () => {
     const passe = jeu.passes.find((p) => p.session_numero === "08" && p.type === "RECETTE")!;
     await rendre(

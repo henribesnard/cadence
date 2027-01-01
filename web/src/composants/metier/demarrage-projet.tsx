@@ -13,16 +13,13 @@ import {
   RotateCcw,
   type LucideIcon,
 } from "lucide-react";
-import { useId, useState, type ReactNode, type SubmitEvent } from "react";
+import { useState, type ReactNode } from "react";
 
+import { AvertissementCi, DeclarerSpecification } from "@/composants/metier/specification";
 import { Button } from "@/composants/ui/button";
-import { Input } from "@/composants/ui/input";
-import { Label } from "@/composants/ui/label";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useDeclarerSpecification, useLancerPlanification, useProjet } from "@/donnees/requetes";
-import type { SpecificationDeclaree } from "@/donnees/types";
+import { useLancerPlanification, useProjet, useReglages } from "@/donnees/requetes";
 import { formaterDateExacte } from "@/lib/format";
-import { erreurChemin, erreurCommit, normaliserCommit } from "@/lib/projet";
 import { cn } from "@/lib/utils";
 
 function Etape({
@@ -75,116 +72,11 @@ function Etape({
   );
 }
 
-function FormulaireSpecification({
-  precedente,
-  onAnnuler,
-}: {
-  precedente: SpecificationDeclaree | null;
-  onAnnuler?: () => void;
-}) {
-  const declaration = useDeclarerSpecification();
-  const [commit, setCommit] = useState("");
-  const [chemin, setChemin] = useState(precedente?.chemin ?? "spec/");
-  const [tente, setTente] = useState(false);
-  const idCommit = useId();
-  const idChemin = useId();
-  const erreurC = tente ? erreurCommit(commit) : null;
-  const erreurD = tente ? erreurChemin(chemin) : null;
-
-  const envoyer = async (e: SubmitEvent) => {
-    e.preventDefault();
-    setTente(true);
-    if (erreurCommit(commit) !== null || erreurChemin(chemin) !== null) return;
-    try {
-      await declaration.mutateAsync({
-        commit_sha: normaliserCommit(commit),
-        chemin: chemin.trim(),
-      });
-      onAnnuler?.();
-    } catch {
-      // Refus affiché sous le formulaire.
-    }
-  };
-
-  return (
-    <form onSubmit={(e) => void envoyer(e)} noValidate className="mt-3 space-y-3 text-foreground">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
-        <div className="space-y-1.5">
-          <Label htmlFor={idCommit}>Commit de la spécification</Label>
-          <Input
-            id={idCommit}
-            value={commit}
-            onChange={(e) => {
-              setCommit(e.target.value);
-            }}
-            placeholder="40 caractères, ex. e171eca…"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={erreurC ? true : undefined}
-            aria-describedby={`${idCommit}-aide`}
-            className="bg-card font-mono text-xs"
-          />
-          <p id={`${idCommit}-aide`} className="text-xs text-muted-foreground">
-            Empreinte complète du commit de <code>main</code> qui contient la spécification (
-            <code>git rev-parse HEAD</code>, ou « Copy full SHA » sur GitHub).
-          </p>
-          {erreurC ? (
-            <p role="alert" className="text-xs font-medium text-etat-critique-texte">
-              {erreurC}
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={idChemin}>Emplacement dans le dépôt</Label>
-          <Input
-            id={idChemin}
-            value={chemin}
-            onChange={(e) => {
-              setChemin(e.target.value);
-            }}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={erreurD ? true : undefined}
-            aria-describedby={`${idChemin}-aide`}
-            className="bg-card font-mono text-xs"
-          />
-          <p id={`${idChemin}-aide`} className="text-xs text-muted-foreground">
-            Dossier ou fichier (par défaut <code>spec/</code>).
-          </p>
-          {erreurD ? (
-            <p role="alert" className="text-xs font-medium text-etat-critique-texte">
-              {erreurD}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      {declaration.isError ? (
-        <p role="alert" className="text-sm font-medium text-etat-critique-texte">
-          Déclaration refusée : {messageDErreur(declaration.error)}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={declaration.isPending}>
-          {declaration.isPending ? (
-            <LoaderCircle aria-hidden="true" className="animate-spin" />
-          ) : (
-            <FileText aria-hidden="true" />
-          )}
-          {declaration.isPending ? "Déclaration…" : "Déclarer la spécification"}
-        </Button>
-        {onAnnuler ? (
-          <Button type="button" variant="ghost" onClick={onAnnuler}>
-            Annuler
-          </Button>
-        ) : null}
-      </div>
-    </form>
-  );
-}
-
 /** Les trois étapes avant le premier plan : accès, spécification, planification. */
 export function DemarrageProjet() {
   const { data: projet } = useProjet();
+  const { data: reglages } = useReglages();
+  const acces = reglages?.acces ?? [];
   const lancer = useLancerPlanification();
   const [nouvelleVersion, setNouvelleVersion] = useState(false);
   const specification = projet?.specification ?? null;
@@ -192,8 +84,24 @@ export function DemarrageProjet() {
 
   return (
     <ol aria-label="Démarrer le projet" className="space-y-3">
-      <Etape numero={1} titre="Accès aux modèles" faite={false} active={false} icone={KeyRound}>
-        Les agents utilisent vos clés d'API et abonnements.{" "}
+      <Etape
+        numero={1}
+        titre="Accès aux modèles"
+        faite={acces.length > 0}
+        active={false}
+        icone={KeyRound}
+      >
+        {acces.length > 0 ? (
+          <>
+            Ce projet se sert de{" "}
+            <span className="font-medium break-words text-foreground">
+              {acces.map((a) => a.nom).join(", ")}
+            </span>
+            .
+          </>
+        ) : (
+          "Ce projet n'a encore aucun accès : reprenez-en un déjà enregistré, ou ajoutez-en un."
+        )}{" "}
         <Link
           to="/reglages"
           hash="acces"
@@ -228,7 +136,7 @@ export function DemarrageProjet() {
               , <code className="font-mono text-xs text-foreground">{specification.chemin}</code>.
             </p>
             {nouvelleVersion ? (
-              <FormulaireSpecification
+              <DeclarerSpecification
                 precedente={specification}
                 onAnnuler={() => {
                   setNouvelleVersion(false);
@@ -252,10 +160,10 @@ export function DemarrageProjet() {
           <>
             <p>
               Poussez la spécification sur <code>main</code> du dépôt{" "}
-              <span className="font-medium text-foreground">{projet?.depot}</span>, puis indiquez
-              son commit : le planificateur part de cette version précise.
+              <span className="font-medium text-foreground">{projet?.depot}</span>, puis déclarez-la
+              : le planificateur part de cette version précise.
             </p>
-            <FormulaireSpecification precedente={null} />
+            <DeclarerSpecification precedente={null} />
           </>
         )}
       </Etape>
@@ -274,6 +182,9 @@ export function DemarrageProjet() {
           Dès le lancement, Cadence protège la branche main : vous ne pourrez plus y pousser
           directement, vos changements (CI, spécification) passeront par une pull request.
         </p>
+        {specification && !lancer.isSuccess ? (
+          <AvertissementCi dossier={specification.chemin} />
+        ) : null}
         <div className="mt-3 flex flex-col items-start gap-2">
           <Button
             onClick={() => {

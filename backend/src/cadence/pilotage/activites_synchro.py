@@ -38,9 +38,10 @@ from cadence.passerelle.client import (
 )
 from cadence.passerelle.regles import id_modele, nom_gere, tarif_litellm
 from cadence.passerelle.sortie_sure import AdresseInvalide, sceller, verifier_adresse
+from cadence.persistance.cles import modeles_de, projets_de
 from cadence.persistance.coffre import Coffre, CoffreIndisponible
 from cadence.persistance.fournisseurs import fournisseur_de, grille_de
-from cadence.persistance.modeles import Acces, Evenement, Projet, SecretValeur
+from cadence.persistance.modeles import Acces, CleAcces, Evenement, SecretValeur
 from cadence.pilotage.activites_passerelle import EVENEMENT_CLE_OUVERTE, EVENEMENT_CLE_REVOQUEE
 from cadence.pilotage.types import BilanSynchro, ProjetServi, ReglagesModifies
 
@@ -64,7 +65,6 @@ INJOIGNABLE = "La passerelle du serveur ne répond pas. Cadence réessaie d'elle
 @dataclass(frozen=True)
 class _Voulu:
     revision: int
-    projet_id: uuid.UUID
     modeles: tuple[ModeleRegle, ...]
     libre: bool
     en_cours: bool
@@ -75,16 +75,21 @@ class ReglageImpossible(Exception):
     """Cet accès ne peut pas être servi ; le message, en français, dit pourquoi."""
 
 
-async def passe_en_cours(bd: AsyncSession, acces: Acces) -> bool:
-    """Une clé de passe de cet accès est ouverte et pas encore révoquée."""
+async def passe_en_cours(bd: AsyncSession, cle: CleAcces) -> bool:
+    """Une clé de passe est ouverte avec cette clé, dans l'un de ses projets, et pas encore
+    révoquée. Un accès retiré d'un projet compte : sa dernière passe peut tourner encore."""
     fin = aliased(Evenement)
+    acces = exists().where(
+        Acces.cle_id == cle.id,
+        Acces.projet_id == Evenement.projet_id,
+        Acces.nom == Evenement.donnees["acces"].astext,
+    )
     ouverte = await bd.scalar(
         select(Evenement.id)
         .where(
-            Evenement.organisation_id == acces.organisation_id,
-            Evenement.projet_id == acces.projet_id,
+            Evenement.organisation_id == cle.organisation_id,
             Evenement.type == EVENEMENT_CLE_OUVERTE,
-            Evenement.donnees["acces"].astext == acces.nom,
+            acces,
             Evenement.cree_le > datetime.now(UTC) - AGE_MAX_CLE,
             ~exists().where(
                 fin.projet_id == Evenement.projet_id,
@@ -132,9 +137,9 @@ class ActivitesSynchro:
         async with self.fabrique() as bd:
             ids = list(
                 await bd.scalars(
-                    select(Acces.id)
-                    .where(Acces.service_revision.is_not(None), Acces.type_acces == "cle_api")
-                    .order_by(Acces.id)
+                    select(CleAcces.id)
+                    .where(CleAcces.service_revision.is_not(None), CleAcces.type_acces == "cle_api")
+                    .order_by(CleAcces.id)
                 )
             )
         if self.passerelle is None:
@@ -159,33 +164,32 @@ class ActivitesSynchro:
             poses = await passerelle.modeles_poses()
         except (PasserelleIndisponible, ErreurPasserelle) as erreur:
             journal.warning("Passerelle non réglée : %s", erreur)
-            for acces_id in ids:
-                await self._noter_attente(acces_id, INJOIGNABLE)
+            for cle_id in ids:
+                await self._noter_attente(cle_id, INJOIGNABLE)
             return BilanSynchro(a_reprendre=True)
         servis: dict[uuid.UUID, ProjetServi] = {}
         a_reprendre = False
-        for acces_id in ids:
-            siens = [p for p in poses if p.acces_id == str(acces_id)]
-            revision, message = await self._un(passerelle, acces_id, siens)
+        for cle_id in ids:
+            siens = [p for p in poses if p.acces_id == str(cle_id)]
+            revision, message = await self._un(passerelle, cle_id, siens)
             if message is not None:
                 a_reprendre |= message == INJOIGNABLE
-            projet = await self._noter(acces_id, revision, message)
-            if projet is not None:
+            for projet in await self._noter(cle_id, revision, message):
                 servis[projet.projet_id] = projet
         return BilanSynchro(tuple(servis.values()), a_reprendre)
 
     async def _un(
-        self, passerelle: Passerelle, acces_id: uuid.UUID, poses: Sequence[ModelePose]
+        self, passerelle: Passerelle, cle_id: uuid.UUID, poses: Sequence[ModelePose]
     ) -> tuple[int | None, str | None]:
-        """Règle un accès ; rend la révision portée et, en cas d'échec, sa raison."""
+        """Règle une clé ; rend la révision portée et, en cas d'échec, sa raison."""
         revision: int | None = None
         try:
             async with self.fabrique() as bd:
-                acces = await bd.scalar(select(Acces).where(Acces.id == acces_id))
-                if acces is None or acces.service_revision is None:
+                cle = await bd.get(CleAcces, cle_id)
+                if cle is None or cle.service_revision is None:
                     return None, None
-                revision = acces.service_revision
-                voulu = await self._voulu(bd, acces, revision)
+                revision = cle.service_revision
+                voulu = await self._voulu(bd, cle, revision)
             if voulu.libre and voulu.modeles and not await passerelle.garde_active():
                 # Même déjà en service, même si une passe s'en sert : sans garde, il ne sert plus.
                 for p in poses:
@@ -208,11 +212,13 @@ class ActivitesSynchro:
             return revision, str(erreur)
         return revision, None
 
-    async def _voulu(self, bd: AsyncSession, acces: Acces, revision: int) -> _Voulu:
-        en_cours = await passe_en_cours(bd, acces)
-        if acces.retrait_le is not None:
-            return _Voulu(revision, acces.projet_id, (), False, en_cours)
-        f = await fournisseur_de(bd, acces.organisation_id, acces.fournisseur)
+    async def _voulu(self, bd: AsyncSession, cle: CleAcces, revision: int) -> _Voulu:
+        en_cours = await passe_en_cours(bd, cle)
+        servis = await modeles_de(bd, cle.id)
+        # Révoquée, ou retirée de tous ses projets : la passerelle n'a plus à la connaître.
+        if cle.retrait_le is not None or not servis:
+            return _Voulu(revision, (), False, en_cours)
+        f = await fournisseur_de(bd, cle.organisation_id, cle.fournisseur)
         if f is None:
             raise ReglageImpossible(INCONNU)
         if f.libre:
@@ -220,12 +226,12 @@ class ActivitesSynchro:
                 verifier_adresse(f.api_base or "")
             except AdresseInvalide as erreur:
                 raise ReglageImpossible(str(erreur)) from None
-        chiffre, cle = await self._cle(bd, acces)
-        grille = await grille_de(bd, acces.organisation_id, self.grille, [acces.fournisseur])
+        chiffre, valeur = await self._cle(bd, cle)
+        grille = await grille_de(bd, cle.organisation_id, self.grille, [cle.fournisseur])
         modeles = []
-        for modele in sorted(set(acces.modeles)):
-            tarif = grille.tarif(acces.fournisseur, modele)
-            if tarif is None or not grille.facturable(acces.fournisseur, modele):
+        for modele in servis:
+            tarif = grille.tarif(cle.fournisseur, modele)
+            if tarif is None or not grille.facturable(cle.fournisseur, modele):
                 continue  # l'écran le dit : sans tarif, un modèle ne sert pas
             valeurs = parametres(f, modele, tarif_litellm(tarif))
             version = f"{hashlib.sha256(chiffre.encode()).hexdigest()}" + json.dumps(
@@ -233,20 +239,20 @@ class ActivitesSynchro:
             )
             modeles.append(
                 ModeleRegle(
-                    id=id_modele(acces.id, modele, version),
-                    nom=nom_gere(acces.id, modele),
-                    acces_id=str(acces.id),
-                    parametres={**valeurs, "api_key": cle},
+                    id=id_modele(cle.id, modele, version),
+                    nom=nom_gere(cle.id, modele),
+                    acces_id=str(cle.id),
+                    parametres={**valeurs, "api_key": valeur},
                     adresse_libre=f.libre,
                 )
             )
-        return _Voulu(revision, acces.projet_id, tuple(modeles), f.libre, en_cours)
+        return _Voulu(revision, tuple(modeles), f.libre, en_cours)
 
-    async def _cle(self, bd: AsyncSession, acces: Acces) -> tuple[str, str]:
+    async def _cle(self, bd: AsyncSession, cle: CleAcces) -> tuple[str, str]:
         chiffre = await bd.scalar(
             select(SecretValeur.valeur_chiffree).where(
-                SecretValeur.organisation_id == acces.organisation_id,
-                SecretValeur.secret_ref_id == acces.secret_ref_id,
+                SecretValeur.organisation_id == cle.organisation_id,
+                SecretValeur.secret_ref_id == cle.secret_ref_id,
             )
         )
         if chiffre is None:
@@ -258,42 +264,45 @@ class ActivitesSynchro:
         except CoffreIndisponible:
             raise ReglageImpossible(COFFRE_ILLISIBLE) from None
 
-    async def _noter_attente(self, acces_id: uuid.UUID, message: str) -> None:
+    async def _noter_attente(self, cle_id: uuid.UUID, message: str) -> None:
         async with self.fabrique() as bd, bd.begin():
             await bd.execute(
-                update(Acces)
+                update(CleAcces)
                 .where(
-                    Acces.id == acces_id,
-                    Acces.service_faite.is_distinct_from(Acces.service_revision),
+                    CleAcces.id == cle_id,
+                    CleAcces.service_faite.is_distinct_from(CleAcces.service_revision),
                 )
                 .values(service_erreur=message)
             )
 
     async def _noter(
-        self, acces_id: uuid.UUID, revision: int | None, message: str | None
-    ) -> ProjetServi | None:
-        """Écrit l'état de l'accès, sauf s'il a changé entre-temps : le passage suivant, déjà
-        demandé, s'en charge. Rend son projet quand cet accès vient d'être servi."""
+        self, cle_id: uuid.UUID, revision: int | None, message: str | None
+    ) -> list[ProjetServi]:
+        """Écrit l'état de la clé, sauf s'il a changé entre-temps : le passage suivant, déjà
+        demandé, s'en charge. Rend ses projets quand elle vient d'être servie."""
         if revision is None:
-            return None
+            return []
         async with self.fabrique() as bd, bd.begin():
-            acces = await bd.scalar(
-                select(Acces)
-                .where(Acces.id == acces_id, Acces.service_revision == revision)
+            cle = await bd.scalar(
+                select(CleAcces)
+                .where(CleAcces.id == cle_id, CleAcces.service_revision == revision)
                 .with_for_update()
             )
-            if acces is None:
-                return None
-            if acces.service_erreur != message:
-                acces.service_erreur = message
-            if message is not None or acces.service_faite == revision:
-                return None
-            acces.service_faite = revision
-            projet = await bd.get_one(Projet, acces.projet_id)
-            return ProjetServi(
-                acces.projet_id,
-                ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
-            )
+            if cle is None:
+                return []
+            if cle.service_erreur != message:
+                cle.service_erreur = message
+            if message is not None or cle.service_faite == revision:
+                return []
+            cle.service_faite = revision
+            siens = (await projets_de(bd, cle.organisation_id, [cle.id])).get(cle.id, [])
+            return [
+                ProjetServi(
+                    p.projet.id,
+                    ReglagesModifies(p.projet.parallelisme_max, p.projet.heure_recapitulatif),
+                )
+                for p in siens
+            ]
 
     def toutes(self) -> list[Callable[..., Any]]:
         return [self.synchroniser_passerelle]

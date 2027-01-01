@@ -42,8 +42,9 @@ from cadence.passerelle.regles import (
     variables_requises,
 )
 from cadence.persistance.base_de_donnees import creer_moteur, fabrique_de_sessions
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.grille_tarifaire import GrilleInvalide, charger_grille
-from cadence.persistance.modeles import Acces
+from cadence.persistance.modeles import Acces, CleAcces
 
 ENTETE = (
     "# Configuration de la passerelle LiteLLM, générée par `cadence-passerelle configurer`.\n"
@@ -66,9 +67,11 @@ async def lire_acces(bd: AsyncSession) -> list[AccesCleApi]:
     projets ne donne qu'une entrée par modèle dans la configuration. Un accès pris en charge
     par Cadence y reste tant que son premier réglage n'a pas réussi."""
     lignes = await bd.scalars(
-        select(Acces).where(Acces.type_acces == "cle_api", Acces.service_faite.is_(None))
+        select(Acces)
+        .join(CleAcces, CleAcces.id == Acces.cle_id)
+        .where(Acces.type_acces == "cle_api", CleAcces.service_faite.is_(None), ACTIF)
     )
-    return [AccesCleApi(a.nom, a.fournisseur, tuple(a.modeles)) for a in lignes]
+    return [AccesCleApi(a.cle.nom, a.fournisseur, tuple(a.modeles)) for a in lignes]
 
 
 def ecrire_configuration(

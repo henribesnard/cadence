@@ -8,6 +8,7 @@ import { ArrowLeft, FolderPlus, LoaderCircle } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
 import { EnTeteEcran } from "@/composants/metier/ecran";
+import { ChoixDesCles } from "@/composants/metier/cles";
 import { Bloc, ChampEuros } from "@/composants/metier/formulaire";
 import { Button } from "@/composants/ui/button";
 import { Input } from "@/composants/ui/input";
@@ -20,7 +21,7 @@ import {
   SelectValue,
 } from "@/composants/ui/select";
 import { messageDErreur } from "@/donnees/erreurs";
-import { useCreerProjet, useProjets } from "@/donnees/requetes";
+import { useCles, useCreerProjet, useProjets } from "@/donnees/requetes";
 import {
   erreursProjet,
   FORMULAIRE_PROJET_VIDE,
@@ -122,6 +123,7 @@ export function EcranNouveauProjet() {
   const creation = useCreerProjet();
   const { data: projets = [] } = useProjets();
   const [f, setF] = useState<FormulaireProjet>(FORMULAIRE_PROJET_VIDE);
+  const cles = useCles();
   const [tente, setTente] = useState(false);
   const idLangue = useId();
   const erreurs = tente ? erreursProjet(f) : {};
@@ -215,6 +217,37 @@ export function EcranNouveauProjet() {
             </div>
           </div>
         </Bloc>
+
+        {cles.data?.length === 0 ? null : (
+          <Bloc
+            id="acces"
+            titre="Accès aux modèles"
+            description="Reprenez vos clés et abonnements déjà enregistrés, sans rien ressaisir. Le projet ne se servira que de ceux que vous cochez ; vous pourrez en ajouter d'autres ensuite."
+          >
+            {cles.isPending ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Lecture de vos accès…
+              </p>
+            ) : cles.isError ? (
+              <p role="alert" className="text-sm text-etat-critique-texte">
+                {messageDErreur(cles.error)} Vous pourrez choisir vos accès après la création.
+              </p>
+            ) : (
+              <ChoixDesCles
+                cles={cles.data}
+                choix={f.acces}
+                onChange={(acces) => {
+                  changer({ acces });
+                }}
+              />
+            )}
+            {erreurs.acces ? (
+              <p role="alert" className="mt-3 text-sm font-medium text-etat-critique-texte">
+                {erreurs.acces}
+              </p>
+            ) : null}
+          </Bloc>
+        )}
 
         <Bloc
           id="budgets"

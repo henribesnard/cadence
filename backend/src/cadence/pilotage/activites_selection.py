@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
+from cadence.catalogue.construction import modele_d_un_autre_editeur
 from cadence.catalogue.evaluation import evaluation_du_json
 from cadence.catalogue.niveaux import actualiser_niveaux
 from cadence.domaine.budgets import Acces as AccesBudget
@@ -52,6 +53,7 @@ from cadence.domaine.selection import (
     texte_aucun_candidat,
 )
 from cadence.passerelle.client import Passerelle, lire_servis
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import Acces, Agent, Projet, Session
 from cadence.pilotage.activites_budget import ActivitesBudget, DonneesBudget
@@ -217,6 +219,7 @@ class ActivitesSelection:
                 Acces.organisation_id == demande.organisation_id,
                 Acces.projet_id == demande.projet_id,
                 Acces.type_acces == "cle_api",
+                ACTIF,
             )
         )
         return frozenset(
@@ -280,6 +283,8 @@ class ActivitesSelection:
                     ),
                 )
                 for a in agents
+                # Rattaché par erreur à un autre éditeur que le sien : jamais proposé.
+                if not modele_d_un_autre_editeur(a.fournisseur, a.modele)
             )
             return catalogue, complexite, impose, niveau_projet
 

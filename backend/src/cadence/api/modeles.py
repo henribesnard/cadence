@@ -19,8 +19,9 @@ from cadence.adaptateurs.interface import IssueEssai
 from cadence.api.contexte import Contexte
 from cadence.api.routes.systeme import grille_tarifaire
 from cadence.api.schemas import EssaiModeleLu, ModeleProposeLu, PrixLu
+from cadence.catalogue.annonces import nom_source
 from cadence.catalogue.commande import enregistrer
-from cadence.catalogue.construction import AccesDeclare, construire
+from cadence.catalogue.construction import AccesDeclare, construire, modele_d_un_autre_editeur
 from cadence.catalogue.equivalences import Equivalences, nom_principal
 from cadence.catalogue.sources import ModeleDecouvert, Prix
 from cadence.catalogue.usages import usages
@@ -33,6 +34,7 @@ from cadence.catalogue.veille import (
     nom_ecarte,
     trouver,
 )
+from cadence.persistance.cles import ACTIF, modeles_de
 from cadence.persistance.fournisseurs import grille_de, nom_servi
 from cadence.persistance.modeles import (
     Acces,
@@ -198,6 +200,37 @@ def _retire(m: ModeleSuivi | None, agent: Agent | None) -> bool:
     )
 
 
+async def refuser_autre_editeur(
+    bd: AsyncSession,
+    organisation_id: uuid.UUID,
+    fournisseur: str,
+    type_acces: str,
+    modeles: Collection[str],
+) -> None:
+    """422 si un de ces modèles est celui d'un autre éditeur : d'après son nom ou, pour un
+    abonnement, parce que seul l'outil d'un autre éditeur l'annonce."""
+    etrangers = [m for m in sorted(modeles) if modele_d_un_autre_editeur(fournisseur, m)]
+    if not etrangers and type_acces == "abonnement" and modeles:
+        annonces: dict[str, set[str]] = {}
+        for liste in await bd.scalars(
+            select(ListeModeles).where(
+                ListeModeles.organisation_id == organisation_id,
+                ListeModeles.type_acces == type_acces,
+            )
+        ):
+            etat = etat_du_json(liste.modeles)
+            for m in modeles:
+                if (suivi := trouver(etat, m)) is not None and suivi.present:
+                    annonces.setdefault(m, set()).add(liste.fournisseur)
+        etrangers = sorted(m for m, noms in annonces.items() if fournisseur not in noms)
+    if etrangers:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"« {etrangers[0]} » n'est pas un modèle de {nom_source(fournisseur, '')} : choisissez "
+            "un modèle de cet éditeur, ou ajoutez un accès chez le sien.",
+        )
+
+
 def _verifier_ajout(
     acces: Acces,
     modele: str,
@@ -237,10 +270,17 @@ def _verifier_ajout(
 async def _verifier_retrait(
     bd: AsyncSession, acces: Acces, retires: Collection[str], agents: Sequence[Agent]
 ) -> None:
-    if limites := {q.get("modele") for q in acces.quotas} & set(retires):
+    # Une limite de la clé reste utile tant qu'un autre projet se sert de ce modèle.
+    plus_servis = set(retires) - set(await modeles_de(bd, acces.cle_id, sauf=acces.id))
+    if limites := {q.get("modele") for q in acces.quotas} & plus_servis:
         raise _conflit(
             f"Une limite de cet accès porte sur « {min(limites)} » : retirez-la d'abord."
         )
+    await refuser_si_impose(bd, acces, agents)
+
+
+async def refuser_si_impose(bd: AsyncSession, acces: Acces, agents: Sequence[Agent]) -> None:
+    """Un modèle imposé à une session en cours ne se retire pas sous elle."""
     if not agents:
         return
     impose = (
@@ -278,6 +318,7 @@ async def _jamais_utilises(
             Acces.fournisseur == acces.fournisseur,
             Acces.type_acces == acces.type_acces,
             Projet.archive_le.is_(None),
+            ACTIF,
         )
     )
     passes = await bd.scalars(
@@ -310,6 +351,7 @@ async def changer_modeles(
         )
     org = ctx.organisation_id
     nouveaux = sorted(set(ajoutes) - set(acces.modeles))
+    await refuser_autre_editeur(bd, org, acces.fournisseur, acces.type_acces, nouveaux)
     agents = await agents_de(bd, org, acces.fournisseur, acces.type_acces)
     liste = await liste_de(bd, org, acces.fournisseur, acces.type_acces)
     await _verifier_retrait(bd, acces, retires, [agents[m] for m in retires if m in agents])

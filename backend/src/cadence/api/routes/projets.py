@@ -3,7 +3,8 @@
 import contextlib
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cadence.api.attente import attente_du_projet, attentes_des_sessions
@@ -21,6 +22,7 @@ from cadence.api.etat_acces import avec_etats
 from cadence.api.journal import masquer_modele
 from cadence.api.modeles import changer_modeles
 from cadence.api.notifications import notifications_du_projet
+from cadence.api.partage import projets_partageant, rattacher
 from cadence.api.passes import passes_lues
 from cadence.api.pilote import (
     MESSAGE_APPROBATION_ENREGISTREE,
@@ -34,8 +36,10 @@ from cadence.api.schemas import (
     AccesEnregistre,
     AccesLu,
     AccesModification,
+    AccesReutilise,
     ApprobationEnAttente,
     AttentePlan,
+    CheminDepot,
     EtatPilotage,
     IndicateursLus,
     JalonLu,
@@ -50,10 +54,12 @@ from cadence.api.schemas import (
     ProjetCreation,
     ProjetDetail,
     ProjetLu,
+    ProjetServiLu,
     ProtectionLue,
     QuotaSaisi,
     Reglages,
     ReglagesEnregistres,
+    ReglagesLus,
     SecretLu,
     ServiceLu,
     SessionLue,
@@ -61,6 +67,7 @@ from cadence.api.schemas import (
     SpecificationLue,
     TauxModeleLu,
     VerificationProtection,
+    VersionMainLue,
 )
 from cadence.catalogue.annonces import nom_source
 from cadence.catalogue.fournisseurs import FournisseurCle
@@ -76,11 +83,14 @@ from cadence.domaine.depenses import Depense, Famille, depense, par_famille
 from cadence.domaine.etats.modele import Etat, TypePasse
 from cadence.domaine.indicateurs import PasseVue, calculer
 from cadence.domaine.plan import trouver_cycles
+from cadence.domaine.registres import registres_du_serveur
 from cadence.github.faits import AccesApp, EtatAcces
+from cadence.persistance.cles import ACTIF, ProjetDeLaCle, modeles_de
 from cadence.persistance.depenses import lire_lignes
 from cadence.persistance.fournisseurs import demander_reglage, fournisseur_de
 from cadence.persistance.modeles import (
     Acces,
+    CleAcces,
     Cloture,
     Cout,
     Dependance,
@@ -389,11 +399,19 @@ async def creer(corps: ProjetCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep) 
     refus = _refus_des_apps(corps.depot, await ctx.pilote.acces_apps(corps.depot))
     if refus is not None:
         raise refus
-    projet = await ProjetRepository(bd, ctx.organisation_id).ajouter(Projet(**corps.model_dump()))
+    projet = await ProjetRepository(bd, ctx.organisation_id).ajouter(
+        Projet(**corps.model_dump(exclude={"acces"}))
+    )
     await consigner(
         bd, ctx, admin, "projet.cree", projet.id, {"nom": projet.nom, "depot": projet.depot}
     )
-    return await _detail(bd, ctx, projet)
+    # Tout ou rien : une clé refusée ne laisse pas un projet à moitié préparé.
+    choisis = [await reutiliser(bd, ctx, admin, projet, choix) for choix in corps.acces]
+    detail = await _detail(bd, ctx, projet)
+    if choisis:
+        await bd.commit()
+        await prevenir(ctx.pilote.synchroniser_passerelle())
+    return detail
 
 
 @routeur.get("/projets/{projet_id}", summary="Accueil d'un projet")
@@ -462,6 +480,35 @@ async def declarer_specification(
         {"version": specification.version, "commit": specification.commit_sha},
     )
     return SpecificationLue.model_validate(specification)
+
+
+@routeur.get(
+    "/projets/{projet_id}/specification/main",
+    summary="Dernière version de main : le commit à déclarer, et l'état de la CI",
+)
+async def lire_version_main(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: AdminDep, chemin: CheminDepot = "spec/"
+) -> VersionMainLue:
+    """Lecture seule : rien n'est déclaré. GitHub est interrogé par le worker, seul détenteur des
+    clés des GitHub Apps."""
+    projet = await projet_ou_404(bd, ctx, projet_id)
+    depot = projet.depot
+    await bd.commit()  # la lecture de GitHub peut durer : aucune transaction ouverte d'ici là
+    lue = await ctx.pilote.version_main(depot, chemin)
+    if lue is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Cadence n'a pas pu lire votre dépôt : le worker ne répond pas. Vérifiez qu'il tourne, "
+            "puis réessayez.",
+        )
+    return VersionMainLue(
+        etat=lue.etat.value,
+        commit_sha=lue.commit_sha,
+        date=lue.date,
+        message=lue.message,
+        controles=lue.controles.value,
+        artefact=ctx.configuration.controles_artefact_junit,
+    )
 
 
 async def _dernier_plan(bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID) -> Plan | None:
@@ -914,7 +961,7 @@ async def plafonds_du_projet(
     r = reglages or Reglages.model_validate(projet, from_attributes=True)
     lignes = await bd.scalars(
         select(Acces)
-        .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id)
+        .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet.id, ACTIF)
         .order_by(Acces.nom)
     )
     return PlafondsProjet(
@@ -936,6 +983,30 @@ async def annoncer_reglages(ctx: Contexte, projet: Projet) -> bool:
             ReglagesModifies(projet.parallelisme_max, projet.heure_recapitulatif),
         )
     )
+    return joignable
+
+
+async def annoncer_aux_projets(
+    bd: AsyncSession, ctx: Contexte, projet_id: uuid.UUID, nom_acces: str | None
+) -> bool:
+    """Annonce une limite qui vient de changer : au projet, et à ceux qui partagent la clé."""
+    joignable = await annoncer_reglages(ctx, await projet_ou_404(bd, ctx, projet_id))
+    acces = (
+        await bd.scalar(
+            select(Acces).where(
+                Acces.organisation_id == ctx.organisation_id,
+                Acces.projet_id == projet_id,
+                Acces.nom == nom_acces,
+                ACTIF,
+            )
+        )
+        if nom_acces is not None
+        else None
+    )
+    if acces is not None:
+        for p in await projets_partageant(bd, ctx.organisation_id, acces):
+            if p.projet.id != projet_id:
+                await annoncer_reglages(ctx, p.projet)
     return joignable
 
 
@@ -983,8 +1054,12 @@ async def revoquer_niveau_inferieur(
 
 
 @routeur.get("/projets/{projet_id}/reglages", summary="Réglages du projet")
-async def lire_reglages(projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep) -> Reglages:
-    return Reglages.model_validate(await projet_ou_404(bd, ctx, projet_id), from_attributes=True)
+async def lire_reglages(
+    projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
+) -> ReglagesLus:
+    lus = ReglagesLus.model_validate(await projet_ou_404(bd, ctx, projet_id), from_attributes=True)
+    du_serveur = registres_du_serveur(ctx.configuration.domaines_paquets_autorises)
+    return lus.model_copy(update={"registres_du_serveur": du_serveur})
 
 
 @routeur.put("/projets/{projet_id}/reglages", summary="Modifier les réglages du projet")
@@ -997,6 +1072,9 @@ async def modifier_reglages(
     projet = await projet_ou_404(bd, ctx, projet_id)
     controler_saisie(await plafonds_du_projet(bd, ctx, projet, corps))
     avant = Reglages.model_validate(projet, from_attributes=True)
+    if "registres_paquets" not in corps.model_fields_set:
+        # Écran d'avant la mise à jour, encore ouvert : il ne connaît pas ce réglage.
+        corps = corps.model_copy(update={"registres_paquets": projet.registres_paquets})
     for champ, valeur in corps.model_dump().items():
         setattr(projet, champ, valeur)
     await bd.flush()
@@ -1021,14 +1099,56 @@ def quotas_en_base(quotas: list[QuotaSaisi]) -> list[dict[str, Any]]:
     ]
 
 
-def controler_acces(plafonds: PlafondsProjet, acces: Acces) -> None:
+def controler_acces(
+    plafonds: PlafondsProjet, acces: Acces, modeles_de_la_cle: Collection[str] = ()
+) -> None:
     """Refuse (422) un accès incohérent, seul ou avec les autres plafonds du projet."""
     domaine = acces_du_domaine(acces)
     try:
-        verifier_acces_saisi(domaine, datetime.now(UTC))
+        verifier_acces_saisi(
+            replace(domaine, modeles=domaine.modeles | set(modeles_de_la_cle)), datetime.now(UTC)
+        )
     except BudgetInvalide as erreur:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erreur)) from None
     controler_saisie(avec_acces(plafonds, domaine))
+
+
+async def reutiliser(
+    bd: AsyncSession, ctx: Contexte, admin: Connecte, projet: Projet, choix: AccesReutilise
+) -> Acces:
+    """Le projet se sert d'une clé déjà enregistrée ; sa limite mensuelle lui est propre."""
+    try:
+        acces = await rattacher(bd, ctx, projet, choix.cle_id, choix.plafond_mensuel_eur)
+    except IntegrityError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Les accès de ce projet viennent de changer : réessayez."
+        ) from None
+    controler_acces(await plafonds_du_projet(bd, ctx, projet), acces)
+    await consigner(
+        bd,
+        ctx,
+        admin,
+        "acces.reutilise",
+        projet.id,
+        {
+            "acces": acces.nom,
+            "cle": acces.cle.nom,
+            "modeles": acces.modeles,
+            "plafond_mensuel_eur": str(acces.plafond_mensuel_eur)
+            if acces.plafond_mensuel_eur is not None
+            else None,
+        },
+        cible=str(acces.id),
+    )
+    return acces
+
+
+def projets_servis(projets: Sequence[ProjetDeLaCle], sauf: uuid.UUID | None) -> list[ProjetServiLu]:
+    return [
+        ProjetServiLu(id=p.projet.id, nom=p.projet.nom, archive=p.projet.archive_le is not None)
+        for p in projets
+        if p.projet.id != sauf
+    ]
 
 
 async def acces_lu(bd: AsyncSession, ctx: Contexte, acces: Acces) -> AccesLu:
@@ -1052,6 +1172,11 @@ async def acces_lu(bd: AsyncSession, ctx: Contexte, acces: Acces) -> AccesLu:
             "cle_enregistree": enregistree,
             "fournisseur_nom": f.nom if f is not None else nom_source(acces.fournisseur, ""),
             "service": _service_lu(acces, f) if acces.type_acces == "cle_api" else None,
+            "jeton_serveur": acces.cle.jeton_serveur,
+            "revoquee": acces.retrait_le is not None,
+            "autres_projets": projets_servis(
+                await projets_partageant(bd, ctx.organisation_id, acces), acces.projet_id
+            ),
         }
     )
 
@@ -1078,7 +1203,7 @@ async def lister_acces(
     await projet_ou_404(bd, ctx, projet_id)
     lignes = await bd.scalars(
         select(Acces)
-        .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id)
+        .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id, ACTIF)
         .order_by(Acces.nom)
     )
     trouves = list(lignes)
@@ -1104,6 +1229,7 @@ async def modifier_acces(
             Acces.organisation_id == ctx.organisation_id,
             Acces.projet_id == projet_id,
             Acces.id == acces_id,
+            ACTIF,
         )
         # Deux ajouts de modèles simultanés ne s'effacent pas l'un l'autre.
         .with_for_update()
@@ -1134,7 +1260,10 @@ async def modifier_acces(
             corps.modeles_assistant_seulement,
         )
         demander_reglage(acces)
-    controler_acces(plafonds, acces)
+    # Les limites sont celles de la clé : un modèle que seul un autre projet sert peut en avoir une.
+    with bd.no_autoflush:
+        ailleurs = await modeles_de(bd, acces.cle_id, sauf=acces.id)
+    controler_acces(plafonds, acces, ailleurs)
     await bd.flush()
     await bd.refresh(acces)
     await consigner(
@@ -1146,8 +1275,29 @@ async def modifier_acces(
         {"acces": acces.nom, **corps.model_dump(mode="json", exclude_unset=True)},
         cible=str(acces.id),
     )
+    autres = (
+        [
+            p
+            for p in await projets_partageant(bd, ctx.organisation_id, acces)
+            if p.projet.id != projet_id
+        ]
+        if "quotas" in corps.model_fields_set
+        else []
+    )
+    for p in autres:
+        await consigner(
+            bd,
+            ctx,
+            admin,
+            "acces.limites_de_la_cle",
+            p.projet.id,
+            {"acces": p.acces.nom, "quotas": corps.model_dump(mode="json")["quotas"]},
+            cible=str(p.acces.id),
+        )
     await bd.commit()
     joignable = await annoncer_reglages(ctx, projet)
+    for p in autres:
+        await annoncer_reglages(ctx, p.projet)
     if acces.service_revision is not None:
         await prevenir(ctx.pilote.synchroniser_passerelle())
     lu = await acces_lu(bd, ctx, acces)
@@ -1162,9 +1312,20 @@ async def lister_secrets(
     projet_id: uuid.UUID, bd: BdDep, ctx: CtxDep, _: ConnecteDep
 ) -> list[SecretLu]:
     await projet_ou_404(bd, ctx, projet_id)
+    siennes = (
+        select(CleAcces.secret_ref_id)
+        .join(Acces, Acces.cle_id == CleAcces.id)
+        .where(Acces.projet_id == projet_id, ACTIF)
+    )
+    d_un_acces = select(CleAcces.secret_ref_id).where(CleAcces.secret_ref_id.is_not(None))
     lignes = await bd.scalars(
         select(SecretRef)
-        .where(SecretRef.organisation_id == ctx.organisation_id, SecretRef.projet_id == projet_id)
+        .where(
+            SecretRef.organisation_id == ctx.organisation_id,
+            # Une clé se range avec le projet où elle a été saisie, mais sert où on l'a choisie.
+            SecretRef.id.in_(siennes)
+            | ((SecretRef.projet_id == projet_id) & SecretRef.id.not_in(d_un_acces)),
+        )
         .order_by(SecretRef.nom)
     )
     return [SecretLu.model_validate(s) for s in lignes]

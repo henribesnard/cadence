@@ -6,7 +6,7 @@ réussie). Ce que rien ne prouve est « à vérifier », pas « en service ».
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.contexte import Contexte
 from cadence.api.limites import limites_du_projet
 from cadence.api.schemas import AccesLu, EtatAccesLu
-from cadence.domaine.budgets import Blocage, blocage, premier_libere
+from cadence.catalogue.construction import modele_d_un_autre_editeur
+from cadence.domaine.budgets import Blocage, Perimetre, blocage, premier_libere
 from cadence.notifications.masquage import masquer
 from cadence.persistance.fournisseurs import nom_servi
 from cadence.persistance.modeles import Acces, Cout, Passe
@@ -42,6 +43,11 @@ class Constat:
     verifie_le: datetime | None = None
     derniere_reussite: datetime | None = None
     """Fin de la dernière passe terminée avec cet accès."""
+    revoquee: bool = False
+    etranger: str | None = None
+    """Modèle déclaré qui est celui d'un autre éditeur : jamais employé."""
+    aucun_des_siens: bool = False
+    """Tous ses modèles sont dans ce cas."""
     arrete: bool = False
     reprise: datetime | None = None
 
@@ -71,6 +77,14 @@ def _dans_la_passerelle(c: Constat) -> EtatAccesLu | None:
 
 
 def juger(c: Constat) -> EtatAccesLu:
+    if c.abonnement and c.revoquee:
+        return _hors_service("L'abonnement a été révoqué : enregistrez un nouveau jeton.")
+    etranger = (
+        f"« {c.etranger} » n'est pas un modèle de cet éditeur : Cadence ne s'en sert pas. "
+        "Retirez-le de cet accès."
+    )
+    if c.aucun_des_siens:
+        return _hors_service(etranger)
     if c.verification == "INVALIDE":
         return _hors_service(
             "L'abonnement a été refusé au dernier test."
@@ -81,6 +95,8 @@ def juger(c: Constat) -> EtatAccesLu:
         return empeche
     if c.arrete:
         return EtatAccesLu(etat="LIMITE_ATTEINTE", reprise=c.reprise)
+    if c.etranger is not None:
+        return EtatAccesLu(etat="A_VERIFIER", message=etranger)
     reussite = c.derniere_reussite is not None and (
         c.verifie_le is None or c.derniere_reussite > c.verifie_le
     )
@@ -102,21 +118,23 @@ def juger(c: Constat) -> EtatAccesLu:
 
 
 async def _dernieres_reussites(
-    bd: AsyncSession, organisation_id: uuid.UUID, projet_id: uuid.UUID
+    bd: AsyncSession, organisation_id: uuid.UUID, cles: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, datetime]:
+    """Dernière passe réussie avec chaque clé, quel que soit le projet."""
     lignes = await bd.execute(
-        select(Cout.acces_id, func.max(Passe.fin))
+        select(Acces.cle_id, func.max(Passe.fin))
+        .select_from(Cout)
         .join(Passe, Passe.id == Cout.passe_id)
+        .join(Acces, Acces.id == Cout.acces_id)
         .where(
             Cout.organisation_id == organisation_id,
-            Cout.projet_id == projet_id,
+            Acces.cle_id.in_(cles),
             Passe.etat == "TERMINEE",
             Passe.fin.is_not(None),
-            Cout.acces_id.is_not(None),
         )
-        .group_by(Cout.acces_id)
+        .group_by(Acces.cle_id)
     )
-    return {acces: fin for acces, fin in lignes if acces is not None and fin is not None}
+    return {cle: fin for cle, fin in lignes if fin is not None}
 
 
 async def avec_etats(
@@ -125,13 +143,20 @@ async def avec_etats(
     projet_id: uuid.UUID,
     lignes: Sequence[Acces],
     lus: Sequence[AccesLu],
+    *,
+    cles_seules: bool = False,
 ) -> list[AccesLu]:
-    """Les accès publiés, chacun avec son état."""
+    """Les accès publiés, chacun avec son état. `cles_seules` : sans la limite mensuelle propre au
+    projet, qui ne dit rien de la clé."""
     servis = await ctx.servis.lire(ctx.passerelle)
     _, toutes = await limites_du_projet(ctx, projet_id, datetime.now(UTC))
     # Le budget du projet n'est pas l'état d'un accès : seules ses propres limites comptent.
-    limites = [e for e in toutes if e.acces is not None]
-    reussites = await _dernieres_reussites(bd, ctx.organisation_id, projet_id)
+    limites = [
+        e
+        for e in toutes
+        if e.acces is not None and not (cles_seules and e.perimetre is Perimetre.ACCES_MENSUEL)
+    ]
+    reussites = await _dernieres_reussites(bd, ctx.organisation_id, [a.cle_id for a in lignes])
 
     def arret(a: Acces) -> Blocage | None:
         """Tous ses modèles sont arrêtés : celui qui reprend le premier."""
@@ -144,6 +169,7 @@ async def avec_etats(
     etats = []
     for a, lu in zip(lignes, lus, strict=True):
         arrete = arret(a)
+        etrangers = [m for m in a.modeles if modele_d_un_autre_editeur(a.fournisseur, m)]
         etats.append(
             juger(
                 Constat(
@@ -157,7 +183,10 @@ async def avec_etats(
                     else any((nom_servi(a, m) or "") in servis for m in a.modeles),
                     verification=a.verification,
                     verifie_le=a.verifie_le,
-                    derniere_reussite=reussites.get(a.id),
+                    derniere_reussite=reussites.get(a.cle_id),
+                    etranger=etrangers[0] if etrangers else None,
+                    aucun_des_siens=bool(etrangers) and len(etrangers) == len(a.modeles),
+                    revoquee=a.retrait_le is not None,
                     arrete=arrete is not None,
                     reprise=arrete.reprise if arrete is not None else None,
                 )

@@ -36,6 +36,7 @@ from cadence.domaine.budgets import (
     suivi_par_modele,
 )
 from cadence.domaine.fenetres import Fenetre, bornes
+from cadence.persistance.cles import ACTIF
 from cadence.persistance.modeles import Acces, Cout
 
 routeur = APIRouter(tags=["consommation"])
@@ -57,6 +58,8 @@ def _jauge(e: Enveloppe) -> JaugeLue:
         ancree=e.ancree,
         modele=e.cible,
         atteinte=e.atteinte,
+        partagee=e.partagee,
+        quantite_projet=e.quantite_projet,
         reinitialisation=e.reinitialisation,
         quantite=e.quantite,
         allocation=e.allocation,
@@ -77,7 +80,9 @@ async def lire_consommation(
     lignes = list(
         await bd.scalars(
             select(Acces)
-            .where(Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id)
+            .where(
+                Acces.organisation_id == ctx.organisation_id, Acces.projet_id == projet_id, ACTIF
+            )
             .order_by(Acces.nom)
         )
     )

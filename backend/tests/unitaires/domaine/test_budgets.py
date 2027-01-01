@@ -1,5 +1,6 @@
 """Budgets, coûts et seuils (session 08) : règles pures de `cadence.domaine.budgets`."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -608,3 +609,11 @@ def test_meme_modele_cle_api_et_abonnement_accepte() -> None:
                 acces=(abonnement, Acces("bis", TypeAcces.ABONNEMENT, modeles=frozenset({"m"})))
             )
         )
+
+
+def test_acces_du_modele_chez_son_fournisseur() -> None:
+    """Le même nom déclaré chez un autre fournisseur n'est pas le même modèle."""
+    ailleurs = replace(CLE, fournisseur="autre")
+    ici = replace(CLE, fournisseur="mistral")
+    assert acces_du_modele("dev-a", (ailleurs, ici), fournisseur="mistral") is ici
+    assert acces_du_modele("dev-a", (ailleurs,), fournisseur="mistral") is None

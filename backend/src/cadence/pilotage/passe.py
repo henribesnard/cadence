@@ -32,6 +32,10 @@ révoquée. Les activités qui créent quelque chose (passe en base, clé, conte
 sont abritées par `asyncio.shield` (mécanisme documenté du SDK) : une annulation reçue
 pendant l'une d'elles attend sa fin, pour que le nettoyage connaisse ce qu'elle a créé.
 
+Clé partagée sans marge libre (session 38, ADR 0033) : `ouvrir_cle_passe` est relancée par
+Temporal jusqu'à ce qu'une autre passe rende la sienne. Cette attente peut durer des heures :
+contrairement aux autres activités abritées, une annulation ou l'archivage l'interrompt.
+
 Le workflow ne décide rien : il rend une `IssuePasse` que `SessionWorkflow` traduit en
 événement de la machine à états. Aucune horloge, aucun aléa, aucune entrée-sortie hors
 activités : `workflow.now()` et les minuteries de Temporal seulement.
@@ -48,6 +52,7 @@ from typing import Any, TypeVar
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, is_cancelled_exception
+from temporalio.workflow import ActivityCancellationType, ActivityHandle
 
 with workflow.unsafe.imports_passed_through():
     from cadence.adaptateurs.interface import EtatPasse, PoigneePasse, ResultatPasse
@@ -102,6 +107,7 @@ TYPES_A_CI = frozenset({TypePasse.DEVELOPPEMENT, TypePasse.CORRECTION, TypePasse
 
 PATCH_ATTENTE_CI = "passe-attente-ci"
 PATCH_NON_VERIFIES = "passe-publication-non-verifies"
+PATCH_ATTENTE_MARGE = "passe-attente-marge"
 """Versions (`workflow.patched`) : une passe déjà en cours rejoue son historique tel quel."""
 
 
@@ -227,26 +233,64 @@ class PasseWorkflow:
         )
         self._ouverte = True
 
-    async def _ouvrir_cle(self, entree: EntreePasse) -> ClePasse | None:
-        ordre = entree.ordre
-        self._cle = await workflow.execute_activity(
+    def _demander_cle(self, demande: DemandeClePasse) -> ActivityHandle[ClePasse | None]:
+        return workflow.start_activity(
             "ouvrir_cle_passe",
-            DemandeClePasse(
-                passe_id=ordre.passe_id,
-                projet_id=entree.projet_id,
-                organisation_id=entree.organisation_id,
-                session_numero=ordre.session_numero,
-                modele=ordre.modele or ordre.agent,
-                budget_eur=budget_cle(entree.plafond_passe_eur, entree.marge_eur),
-                duree_max=entree.reglages.duree_max_passe,
-                instant=workflow.now(),
-                evenement_id=self._nouvel_id(),
-            ),
+            demande,
             result_type=ClePasse | None,  # type: ignore[arg-type]
             start_to_close_timeout=COURTE,
             retry_policy=RELANCES,
+            # Entre deux relances, l'annulation est immédiate ; pendant une tentative, sa fin est
+            # attendue : la clé qu'elle a pu créer est alors connue, donc révoquée.
+            cancellation_type=ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
         )
-        return self._cle
+
+    async def _ouvrir_cle(self, entree: EntreePasse) -> bool:
+        """Faux si l'archivage du projet a interrompu l'attente d'une clé partagée."""
+        ordre = entree.ordre
+        demande = DemandeClePasse(
+            passe_id=ordre.passe_id,
+            projet_id=entree.projet_id,
+            organisation_id=entree.organisation_id,
+            session_numero=ordre.session_numero,
+            modele=ordre.modele or ordre.agent,
+            budget_eur=budget_cle(entree.plafond_passe_eur, entree.marge_eur),
+            duree_max=entree.reglages.duree_max_passe,
+            instant=workflow.now(),
+            evenement_id=self._nouvel_id(),
+        )
+        ouverture = self._demander_cle(demande)
+        try:
+            await workflow.wait_condition(lambda: self._arret or ouverture.done())
+        except asyncio.CancelledError:
+            with contextlib.suppress(ActivityError):
+                await self._interrompre(ouverture, demande)
+            raise
+        if ouverture.done():
+            self._cle = ouverture.result()
+            return True
+        return await self._interrompre(ouverture, demande)
+
+    async def _interrompre(
+        self, ouverture: ActivityHandle[ClePasse | None], demande: DemandeClePasse
+    ) -> bool:
+        """Arrête l'attente d'une marge. Vrai si l'ouverture a quand même abouti : la clé est
+        retenue, pour être révoquée."""
+        if not ouverture.done() and workflow.patched(PATCH_ATTENTE_MARGE):
+            ouverture.cancel()
+        try:
+            self._cle = await ouverture
+        except ActivityError as erreur:
+            if is_cancelled_exception(erreur):
+                return False
+            raise
+        except asyncio.CancelledError:
+            if not ouverture.cancelled():
+                raise
+            # Finie à l'instant même de l'annulation : le SDK ne rend plus son résultat. La même
+            # demande retrouve la clé (activité idempotente).
+            self._cle = await self._demander_cle(demande)
+        return True
 
     async def _demarrer(self, entree: EntreePasse) -> PoigneePasse:
         self._poignee = await workflow.execute_activity(
@@ -278,12 +322,16 @@ class PasseWorkflow:
             retry_policy=RELANCES,
         )
         try:
-            await self._abriter(self._ouvrir_cle(entree))
+            ouverte = await self._ouvrir_cle(entree)
         except ActivityError as erreur:
             motif = f"clé de la passerelle LLM refusée : {erreur.cause or erreur}"
             await self._clore(entree, "ECHEC", None, motif)
             self._etat = EtatPasse.ECHEC
             return IssuePasse(Issue.ECHEC, motif=motif)
+        if not ouverte:
+            await self._clore(entree, "ANNULEE", None, MOTIF_ARCHIVAGE)
+            self._etat = EtatPasse.ECHEC
+            return IssuePasse(Issue.ECHEC, motif=MOTIF_ARCHIVAGE, arretee=True)
         if self._cle is not None:
             # Le moteur neutre (session 19) appelle la passerelle sous ce nom de modèle.
             ordre = dataclasses.replace(ordre, modele_passerelle=self._cle.modele_passerelle)

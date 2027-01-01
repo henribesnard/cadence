@@ -35,6 +35,9 @@ import type {
   SaisieProjet,
   SpecificationDeclaree,
   AccesModeles,
+  AccesReutilise,
+  CleReutilisable,
+  VersionMain,
   ConsommationAcces,
   EssaiAcces,
   ModelesDeLAcces,
@@ -163,6 +166,15 @@ export interface SourceDonnees {
   ) => Promise<AccesModeles>;
   testerCle: (projetId: string, accesId: string) => Promise<VerificationCle>;
   revoquerCle: (projetId: string, accesId: string) => Promise<AccesModeles>;
+  /** Efface le jeton saisi d'un abonnement : celui du serveur sert de nouveau, pour tous. */
+  reprendreJetonServeur: (projetId: string, accesId: string) => Promise<AccesModeles>;
+  /** Clés et abonnements déjà enregistrés dans l'organisation, sans leur valeur (session 38). */
+  listerCles: () => Promise<CleReutilisable[]>;
+  reutiliserAcces: (projetId: string, choix: AccesReutilise) => Promise<AccesModeles>;
+  /** Retire l'accès de ce projet ; la clé et les autres projets ne changent pas. */
+  retirerAcces: (projetId: string, accesId: string) => Promise<void>;
+  /** Dernier commit de `main` : rien n'est déclaré. */
+  lireVersionMain: (projetId: string, dossier: string) => Promise<VersionMain>;
   /** Limites, plafond et seuils d'arrêt d'un accès ; refus expliqué en français. */
   reglerLimites: (
     projetId: string,

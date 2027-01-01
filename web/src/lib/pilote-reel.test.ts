@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   erreurChemin,
+  avertissementCi,
   erreurCommit,
+  messageVersion,
   erreursProjet,
   FORMULAIRE_PROJET_VIDE,
   normaliserCommit,
@@ -135,5 +137,41 @@ describe("adresse de courriel des notifications (R6)", () => {
     expect(erreurCourriel("a@exemple.test", [...mobile, ...courriel])).toBeNull();
     expect(erreurCourriel("", mobile)).toBeNull();
     expect(erreurCourriel(undefined, [])).toBeNull();
+  });
+});
+
+describe("Session 38 : accès repris et dernière version de main", () => {
+  const VERSION = {
+    etat: "LUE",
+    commit_sha: "e".repeat(40),
+    date: null,
+    message: "",
+    controles: "PRETS",
+    artefact: "junit",
+  } as const;
+
+  it("envoie les accès choisis et leur limite, et refuse une limite illisible", () => {
+    const f = { ...FORMULAIRE_PROJET_VIDE, nom: "x", depot: "a/b", acces: { c1: "12,5", c2: "" } };
+    expect(saisieDe(f).acces).toEqual([
+      { cle_id: "c1", plafond_mensuel_eur: 12.5 },
+      { cle_id: "c2", plafond_mensuel_eur: null },
+    ]);
+    expect(erreursProjet(f)).toEqual({});
+    expect(erreursProjet({ ...f, acces: { c1: "douze" } }).acces).toBeDefined();
+  });
+
+  it("dit pourquoi une version ne peut pas être déclarée", () => {
+    expect(messageVersion(VERSION, "spec/")).toBeNull();
+    for (const etat of ["DEPOT_VIDE", "DOSSIER_ABSENT", "REFUSE", "PANNE"] as const) {
+      expect(messageVersion({ ...VERSION, etat }, "spec/")).toBeTruthy();
+    }
+    expect(messageVersion({ ...VERSION, etat: "DOSSIER_ABSENT" }, "docs/")).toContain("docs/");
+  });
+
+  it("prévient d'une CI absente ou muette, sans interdire de lancer", () => {
+    expect(avertissementCi(VERSION)).toBeNull();
+    for (const controles of ["ABSENTS", "SANS_RESULTATS", "EN_COURS", "INCONNUS"] as const) {
+      expect(avertissementCi({ ...VERSION, controles })).toContain("lancer quand même");
+    }
   });
 });

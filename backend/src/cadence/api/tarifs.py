@@ -17,7 +17,7 @@ from cadence.catalogue.fournisseurs import RELEVE, FournisseurCle
 from cadence.catalogue.sources import Prix
 from cadence.domaine.budgets import EUR, GrilleTarifaire
 from cadence.persistance.fournisseurs import grille_de
-from cadence.persistance.modeles import Acces, TarifModele
+from cadence.persistance.modeles import CleAcces, TarifModele
 
 SIX_DECIMALES = Decimal("0.000001")
 
@@ -172,13 +172,13 @@ async def confirmer_tarifs(
             .on_conflict_do_update(index_elements=list(cle), set_=valeurs)
         )
     await bd.execute(
-        update(Acces)
+        update(CleAcces)
         .where(
-            Acces.organisation_id == ctx.organisation_id,
-            Acces.fournisseur == f.identifiant,
-            Acces.type_acces == "cle_api",
-            Acces.service_revision.is_not(None),
+            CleAcces.organisation_id == ctx.organisation_id,
+            CleAcces.fournisseur == f.identifiant,
+            CleAcces.type_acces == "cle_api",
+            CleAcces.service_revision.is_not(None),
         )
-        .values(service_revision=Acces.service_revision + 1, service_erreur=None)
+        .values(service_revision=CleAcces.service_revision + 1, service_erreur=None)
         .execution_options(synchronize_session=False)
     )
