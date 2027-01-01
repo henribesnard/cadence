@@ -1,6 +1,7 @@
 """Suivi technique (ADR 0034) : qui le reverse proxy laisse passer vers l'interface de Temporal,
 et vers quel workflow mènent les liens d'un projet et d'une session."""
 
+import base64
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -17,6 +18,7 @@ from temporalio.client import Client
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 from aides.api import FauxPilote, application_de_test, client_http, connecter
+from aides.historiques_secrets import secrets_dans_l_historique
 from aides.temporal_propre import ServeurTemporal, serveur_temporal
 from cadence.api.pilote import PilotageInjoignable, PiloteTemporal
 from cadence.config import Configuration
@@ -269,6 +271,23 @@ async def test_workflow_a_suivre(temporal: Client) -> None:
     assert await pilote.workflow_a_suivre(projet) == id_cloture(projet)
     await temporal.get_workflow_handle(id_session(projet, "02")).terminate()
     assert await pilote.workflow_a_suivre(projet, "02") == id_session(projet, "02")
+
+
+@pytest.mark.parametrize("prefixe", ["", "a", "ab"])
+async def test_la_recherche_de_secrets_trouve_toutes_les_formes(
+    temporal: Client, prefixe: str
+) -> None:
+    """Le contrôle des historiques (essais de bout en bout) verrait une fuite s'il y en avait."""
+    valeur = 'factice"é-0123456789'
+    code = base64.b64encode(f"{prefixe}{valeur}suite".encode()).decode()
+    for ecrite, trouvee in ((valeur, True), (code, True), ("rien", False)):
+        handle = await temporal.start_workflow(
+            "Attente", 0, id=f"fuite-{uuid.uuid4()}", task_queue="personne"
+        )
+        await handle.signal("inconnu", {"note": ecrite})
+        lus = await secrets_dans_l_historique(handle, [valeur])
+        assert bool(lus) is trouvee, ecrite
+        await handle.terminate()
 
 
 async def test_temporal_injoignable() -> None:

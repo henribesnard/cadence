@@ -42,7 +42,13 @@ import { situationProjet } from "@/lib/livraison";
 import { useTheme, type ChoixTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-import { LienCatalogue, LiensNavigation, Logo, SelecteurProjet } from "./barre-laterale";
+import {
+  LienCatalogue,
+  LiensNavigation,
+  LienSuiviTechnique,
+  Logo,
+  SelecteurProjet,
+} from "./barre-laterale";
 import { useRaccourcis } from "./raccourcis";
 
 /** Fil d'Ariane construit à partir des `staticData.titre` des routes. */
@@ -337,7 +343,12 @@ export function BarreSuperieure() {
               }}
             />
           </div>
-          <div className="border-t p-3">
+          <div className="space-y-1 border-t p-3">
+            <LienSuiviTechnique
+              onNaviguer={() => {
+                setTiroir(false);
+              }}
+            />
             <LienCatalogue
               onNaviguer={() => {
                 setTiroir(false);

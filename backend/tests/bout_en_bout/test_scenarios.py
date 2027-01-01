@@ -21,6 +21,7 @@ from bout_en_bout.verifications import (
     passes_lancees,
     types,
     verifier_fusions,
+    verifier_historiques,
     verifier_journal,
 )
 from cadence.adaptateurs.simule import Comportement, Scenario
@@ -40,6 +41,7 @@ async def fin_verifiee(pile: Pile) -> tuple[list[Evenement], dict[str, dict[str,
     journal = await pile.journal()
     await verifier_fusions(pile, journal)
     await verifier_journal(pile, journal)
+    await verifier_historiques(pile)
     return journal, await pile.sessions()
 
 

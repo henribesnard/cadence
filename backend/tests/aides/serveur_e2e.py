@@ -168,6 +168,7 @@ def _configuration(tableau: str = "http://localhost:4173") -> Configuration:
         _environnement(),
         ORGANISATION_DEMO,
         CADENCE_DASHBOARD_URL=tableau,
+        CADENCE_SUIVI_TECHNIQUE="/temporal",
         CADENCE_GRILLE_TARIFAIRE=str(GRILLE_E2E),
         CADENCE_PASSERELLE_URL="http://passerelle.exemple.test",
         CADENCE_PASSERELLE_CLE_MAITRE="cle-maitre-factice",

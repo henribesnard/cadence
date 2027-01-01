@@ -25,6 +25,7 @@ import { BadgeEtat, PointEtat } from "@/composants/metier/badge-etat";
 import { BandeauEscalades, EnTeteEcran, Section } from "@/composants/metier/ecran";
 import { EtatErreur, SqueletteEcran } from "@/composants/metier/etats-ecran";
 import { FrisePasses } from "@/composants/metier/passes";
+import { LienSuivi } from "@/composants/metier/lien-suivi";
 import { TexteAgent } from "@/composants/metier/texte-agent";
 import { Champ, DepenseOuRien } from "@/composants/metier/valeurs";
 import {
@@ -407,6 +408,9 @@ export function ContenuFicheSession({
               {session.nb_recettes_refusees > 1 ? "s" : ""} sur {projet?.recettes_max ?? 3}{" "}
               autorisées
             </span>
+          ) : null}
+          {projet ? (
+            <LienSuivi projetId={projet.id} sessionId={session.id} className="ml-auto" />
           ) : null}
         </div>
         {session.attente ? (
