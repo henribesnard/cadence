@@ -6,3 +6,40 @@ Heures de Paris.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RS-1 | 2027-01-01 19:50 | mineur | Vue d'ensemble de Sentinelle des mairies | Consultation en lecture seule de l'activité récente et de l'état du projet. | Comprendre si l'échec demande une intervention ou sera repris après la pause. | « Rien ne vous attend » et aucune décision en attente, alors que l'activité récente signale une passe en échec. Le projet est en pause ; aucune passe n'est en cours. L'éventuelle reprise à la levée de la pause n'est pas vérifiée. | Événement affiché à 19:35:06 : « Passe en échec (session 01) : compte rendu absent ou invalide après relance : aucune sortie à lire. » | Ouvert ; comportement après reprise non vérifié. |
 | RS-2 | 2027-01-01 20:01 | bloquant | Critique et approbation du plan ; Escalades | Déclaration de la spécification au commit `bf1fc57`, puis lancement de la planification du projet d'essai. | La critique aboutit ou pose ses questions pour permettre la proposition d'un plan. | Première passe en échec ; aucun plan proposé. L'escalade indique que la planification est arrêtée jusqu'à une décision et propose de relancer. La cause de la disparition du conteneur n'est pas établie. | Passe de planification 1, moteur neutre, modèle `mistral-large-4`, durée 46 s, coût inférieur à 0,01 € : « conteneur de la passe introuvable (supprimé ou perdu) ». Escalade : « La passe critique du planificateur a échoué. » | Ouvert ; aucune relance effectuée, en attente du porteur et de la session pilote. |
+| RS-3 | 2027-01-01 20:01 | mineur | Vue d'ensemble, activité récente ; Journal | Lecture de l'activité autour d'une passe. | Des phrases en français compréhensibles. | Des identifiants internes d'événements sont affichés. | « Événement « passerelle.cle_ouverte ». » et « Événement « passerelle.cle_revoquee ». » | Ouvert. |
+| RS-4 | 2027-01-01 20:07 | mineur | Journal de Sentinelle des mairies | Lecture seule de la passe de recette en échec. | Un titre annonçant l'échec. | L'entrée est titrée « Passe terminée · Session 01 » alors que son texte dit « Passe en échec ». | Entrée de la passe de 19:35. | Ouvert. |
+
+## Constats complémentaires (lecture seule, avant toute relance)
+
+Source Temporal : historique des workflows, via « Suivi technique ». Heures de Paris. L'historique ne garde, pour une activité, que le début de sa dernière tentative, son numéro (Attempt) et l'échec précédent (Last Failure).
+
+### RS-2 — passe de critique du projet d'essai
+
+Workflow de passe : de 19:58:37.414 à 19:59:24.470, statut « Completed ». Le workflow de planification reste « Running », en attente de la décision.
+
+| Activité | Début | Fin | Attempt | Last Failure |
+| --- | --- | --- | --- | --- |
+| `demarrer_passe` | 19:58:39.439 | 19:58:41.273 | 1 | aucun |
+| `suivre_passe` | planifiée à 19:58:41.385 ; dernière tentative à 19:59:02.306 | 19:59:02.645 | **2** | `KeyError` : `<TypePasse.PLANIFICATION: 'PLANIFICATION'>` |
+| `resultat_passe` | 19:59:03.012 | 19:59:03.099 | 1 | aucun |
+
+- Aucun échec « heartbeat » ni « timeout ». Délais de `suivre_passe` : 90 s au plus, battement 30 s.
+- L'écran n'affiche que « conteneur de la passe introuvable » ; le `KeyError` n'apparaît que dans Temporal.
+- Hypothèse non vérifiée : la première tentative de `suivre_passe` échoue sur ce `KeyError` après la fin de l'agent, et la seconde ne retrouve plus le conteneur.
+
+### RS-1 — passe de recette de la session 01 de Sentinelle
+
+Fiche de session : « Recette · passe 2 », moteur neutre (OpenHands), accès « mistral-studio » (clé d'API), modèle `mistral-large-4`, « Échec », durée 2 min, coût 0,02 €, « compte rendu absent ou invalide après relance : aucune sortie à lire ».
+
+Journal : modèle choisi, passe de recette lancée, clé de passe ouverte, projet mis en pause par le porteur pendant la passe, clé révoquée, puis « Passe en échec (session 01) : compte rendu absent ou invalide après relance : aucune sortie à lire » (`mistral-large-4`, 0,02 €). La fiche n'offre pas d'autre journal propre à la passe.
+
+Workflow de passe : de 19:32:47.220 à 19:35:06.506, statut « Completed ». Le workflow de session reste « Running ».
+
+| Activité | Début | Fin | Attempt | Last Failure |
+| --- | --- | --- | --- | --- |
+| `demarrer_passe` | 19:32:49.841 | 19:32:51.546 | 1 | aucun |
+| `suivre_passe` (1er appel) | 19:32:51.669 | 19:33:22.606 | 1 | aucun |
+| `suivre_passe` (2e appel, après 1 min d'attente) | 19:34:23.488 | 19:34:44.353 | 1 | aucun |
+| `resultat_passe` | 19:34:44.422 | 19:34:44.457 | 1 | aucun |
+
+Aucun échec « heartbeat », « timeout » ni `KeyError` dans cet historique : la cause visible diffère de celle de RS-2.
