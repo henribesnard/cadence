@@ -166,4 +166,4 @@ def test_rien_de_temporal_ne_passe_avant_l_accord_de_l_api() -> None:
     # `route` garde l'ordre écrit : l'accord, puis le refus des écritures, puis l'interface.
     ordre = ["\troute {", "forward_auth api:8000", "error @ecriture 405", "reverse_proxy temporal"]
     assert [bloc.index(x) for x in ordre] == sorted(bloc.index(x) for x in ordre)
-    assert "@ecriture not method GET HEAD\n" in bloc
+    assert "@ecriture not method GET\n" in bloc

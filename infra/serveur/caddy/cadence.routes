@@ -37,7 +37,7 @@ handle @suivi {
 				error 503
 			}
 		}
-		@ecriture not method GET HEAD
+		@ecriture not method GET
 		error @ecriture 405
 		reverse_proxy temporal-ui:8080 {
 			# La session de Cadence reste à Cadence.
