@@ -109,7 +109,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
-| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 
 ## Jalons humains
@@ -701,6 +701,12 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | 2 | 2027-01-01 09:56 → 11:07 (UTC) | Recette n° 2 (complément) | Claude Code / CLOUD | #59 (`e18716d`, puis `7863ec0` relu) | VALIDÉE AVEC RÉSERVES | Mise à jour réelle d'un serveur `8a96786` (0019) vers `e18716d` (0020) : réussie, environ 45 s d'arrêt ; données, accès et conteneur de passe en cours intacts ; retour arrière réussi. npm s'ouvre par le seul réglage du projet, en gardant PyPI coché. Essai corrigé dans `7863ec0` : exclusion justifiée. Non essayé : une passe d'un vrai agent sur un vrai dépôt pendant la mise à jour. Restent R1 et R3, mineures. CI verte (15 sur 15). **Fusion à faire** : refusée à l'agent par les permissions de sa session. | [rapport](https://github.com/henribesnard/cadence/blob/session/39-corrections-lot-6/rapports/39-corrections-lot-6.recette.md) |
 | 2 | 2027-01-01 10:34 → 11:07 (UTC) | Correction d'un essai | Claude Code / CLOUD | #59 (`7863ec0`) | terminée, CI verte | CI rouge sur `a917293` (rapport de recette seul) : un essai de S-38, déjà sur `main`, comptait comme une alerte la question normale sur le nom de la livraison, selon l'ordre des passes. Essai précisé, aucun code du produit modifié. | [rapport](https://github.com/henribesnard/cadence/blob/session/39-corrections-lot-6/rapports/39-corrections-lot-6.md) |
 | — | 2027-01-01 11:35 (UTC) | Fusion | Claude Code / CLOUD (agent de pilotage, accord du porteur) | #59 → `d705e5a` (squash) | fusionnée | D'abord refusée à l'agent de recette par les permissions de sa session, faite après accord explicite du porteur, CI verte (15 sur 15). **Au porteur** : `sudo cadence mettre-a-jour`, puis `sudo cadence etat` (environ une minute d'arrêt) ; npm se choisit dans les réglages du projet. Suites : R1 de S-38 en tête du prochain lot, puis ses R2 à R4, et R1 et R3 de cette session. | [rapport](rapports/39-corrections-lot-6.recette.md) |
+
+### S-40 — Suivre Temporal depuis le navigateur
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 15:19 (UTC) | Développement | Claude Code / CLOUD | `session/40-suivi-temporal` | en cours | | |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
