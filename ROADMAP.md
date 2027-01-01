@@ -719,7 +719,8 @@ Cadrée le 2027-01-01 : [correction](sessions/correction-relance-planification.m
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2027-01-01 19:16 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
+| 1 | 2027-01-01 19:16 → 19:16 (UTC) | Développement | Claude Code / CLOUD | 3a478e5, abf737d, #64 | terminée | Tous les types de passe peuvent être relancés ; ordre de relance écrit avant la suppression du conteneur ; erreur annoncée par OpenHands dans le motif et le journal. Ni vrai conteneur ni Temporal réel : à la recette. | rapports/correction-relance-planification.md |
+| 1 | 2027-01-01 19:17 (UTC) | Recette n° 1 | Claude Code / CLOUD | #64 (abf737d) | en cours | | |
 
 ### S-40 — Suivre Temporal depuis le navigateur
 
