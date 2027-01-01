@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Réservé aux administrateurs · Cadence</title>
+    <!-- Page autonome : elle doit s'afficher même si l'API et l'interface sont arrêtées. -->
+    <style>
+      :root {
+        --fond: #f8fafc;
+        --carte: #ffffff;
+        --bord: #e2e8f0;
+        --texte: #0f172a;
+        --discret: #475569;
+        --accent: #4338ca;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fond: #0b1120;
+          --carte: #111827;
+          --bord: #334155;
+          --texte: #f1f5f9;
+          --discret: #a8b3c4;
+          --accent: #a5b4fc;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: var(--fond);
+        color: var(--texte);
+        font: 16px/1.6 system-ui, sans-serif;
+      }
+      main {
+        box-sizing: border-box;
+        width: min(28rem, calc(100vw - 2rem));
+        padding: 2rem;
+        background: var(--carte);
+        border: 1px solid var(--bord);
+        border-radius: 1rem;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.25rem;
+        line-height: 1.3;
+      }
+      p {
+        margin: 0 0 1rem;
+        color: var(--discret);
+      }
+      a {
+        color: var(--accent);
+        font-weight: 600;
+        display: inline-block;
+        padding: 0.25rem 0;
+        margin-right: 1.25rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Réservé aux administrateurs</h1>
+      <p>Le suivi technique montre le moteur de Cadence. Votre compte permet de suivre les projets, pas d'ouvrir cette page.</p>
+      <a href="/">Revenir à Cadence</a>
+    </main>
+  </body>
+</html>

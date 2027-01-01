@@ -98,6 +98,11 @@ class Moi(BaseModel):
     login: str
     role: str
     categories: list[str]
+    suivi_technique: str | None = Field(
+        default=None,
+        description="Chemin de l'interface de Temporal sur ce serveur ; `null` si elle n'est pas "
+        "servie, ou si le compte n'est pas administrateur.",
+    )
 
 
 def _etat_connecte(request: Request, ctx: Contexte, login: str, expire: float) -> EtatConnexion:
@@ -112,13 +117,13 @@ def _etat_connecte(request: Request, ctx: Contexte, login: str, expire: float) -
     )
 
 
-def _url_tableau(ctx: Contexte, chemin: str, **recherche: str | None) -> str:
+def url_tableau(ctx: Contexte, chemin: str, **recherche: str | None) -> str:
     parametres = urlencode({n: v for n, v in recherche.items() if v is not None})
     suite = f"?{parametres}" if parametres else ""
     return ctx.configuration.dashboard_url.rstrip("/") + chemin + suite
 
 
-def _ecran_demande(suite: str | None) -> str | None:
+def ecran_demande(suite: str | None) -> str | None:
     """Écran à rouvrir après la connexion : un chemin de l'interface, jamais un autre site. Court :
     il attend le retour de GitHub dans le cookie de session."""
     if (
@@ -145,7 +150,7 @@ def _adresse_reglee(request: Request, ctx: Contexte) -> str | None:
     if depart.port != regle.port:
         return None
     adresse = depart.replace(hostname=regle.hostname)
-    suite = _ecran_demande(request.query_params.get("suite"))
+    suite = ecran_demande(request.query_params.get("suite"))
     return str(adresse.include_query_params(suite=suite) if suite else adresse)
 
 
@@ -193,7 +198,7 @@ class _EnAttente:
     expire: float
 
 
-def _lire_attente(donnees: dict[str, object]) -> _EnAttente | None:
+def lire_attente(donnees: dict[str, object]) -> _EnAttente | None:
     expire, login = donnees.get("expire"), donnees.get("login")
     try:
         utilisateur_id = uuid.UUID(str(donnees.get("uid")))
@@ -211,7 +216,7 @@ def _lire_attente(donnees: dict[str, object]) -> _EnAttente | None:
 
 def _en_attente(request: Request) -> _EnAttente:
     """Session à l'étape du second facteur, non expirée ; sinon 401."""
-    attente = _lire_attente(dict(request.session))
+    attente = lire_attente(dict(request.session))
     if attente is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Connexion GitHub requise avant le second facteur."
@@ -230,7 +235,7 @@ async def connexion(
     if (adresse := _adresse_reglee(request, ctx)) is not None:
         return RedirectResponse(adresse, 303)
     # La session en place n'est pas effacée : seul un rappel réussi la remplace.
-    if ecran := _ecran_demande(suite):
+    if ecran := ecran_demande(suite):
         request.session["suite"] = ecran
     else:
         request.session.pop("suite", None)
@@ -246,9 +251,7 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
         await auditer_seul(
             ctx, "inconnu", "auth.connexion", resultat="REFUSEE", donnees={"motif": str(refus)}
         )
-        return RedirectResponse(
-            _url_tableau(ctx, "/connexion", erreur=refus.code, suite=suite), 303
-        )
+        return RedirectResponse(url_tableau(ctx, "/connexion", erreur=refus.code, suite=suite), 303)
     async with ctx.fabrique() as bd, bd.begin():
         utilisateur = await _par_identite(bd, ctx, identite)
         if utilisateur is None:
@@ -270,7 +273,7 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
             )
     if utilisateur is None:
         return RedirectResponse(
-            _url_tableau(ctx, "/connexion", erreur="non-autorise", suite=suite), 303
+            url_tableau(ctx, "/connexion", erreur="non-autorise", suite=suite), 303
         )
     request.session.clear()
     request.session.update(
@@ -281,7 +284,7 @@ async def rappel(request: Request, ctx: CtxDep) -> RedirectResponse:
             "expire": int(time.time()) + DUREE_ETAPE_SECOND_FACTEUR,
         }
     )
-    return RedirectResponse(_url_tableau(ctx, "/connexion/second-facteur", suite=suite), 303)
+    return RedirectResponse(url_tableau(ctx, "/connexion/second-facteur", suite=suite), 303)
 
 
 @routeur.get("/etat", summary="État de la connexion en cours")
@@ -290,7 +293,7 @@ async def etat(request: Request, ctx: CtxDep) -> EtatConnexion:
     connecte = await verifier_session(ctx, donnees)
     if connecte is not None:
         return _etat_connecte(request, ctx, connecte.login, connecte.expire)
-    attente = _lire_attente(donnees)
+    attente = lire_attente(donnees)
     if attente is None:
         return EtatConnexion(etape="anonyme")
     utilisateur = await _par_id(ctx, attente.utilisateur_id)
@@ -415,5 +418,10 @@ async def deconnexion(request: Request, ctx: CtxDep) -> Response:
 
 
 @routeur.get("/moi", summary="Utilisateur connecté")
-async def moi(connecte: ConnecteDep) -> Moi:
-    return Moi(login=connecte.login, role=connecte.role, categories=list(connecte.categories))
+async def moi(connecte: ConnecteDep, ctx: CtxDep) -> Moi:
+    return Moi(
+        login=connecte.login,
+        role=connecte.role,
+        categories=list(connecte.categories),
+        suivi_technique=ctx.configuration.suivi_technique if connecte.est_admin else None,
+    )

@@ -84,6 +84,18 @@ class FauxPilote:
         if self.injoignable:
             raise PilotageInjoignable
 
+    async def joignable(self) -> bool:
+        return not self.injoignable
+
+    workflow: str | None = None
+    """Workflow rendu pour « Suivi technique » ; `None` : Temporal n'en garde aucun."""
+
+    async def workflow_a_suivre(
+        self, projet_id: uuid.UUID, numero: str | None = None
+    ) -> str | None:
+        self._appeler("suivi", projet_id, numero)
+        return self.workflow
+
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
         self._appeler("projet", projet_id, signal, *arguments)
         return self.en_cours

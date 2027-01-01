@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from temporalio.client import (
     Client,
+    WorkflowExecutionDescription,
     WorkflowExecutionStatus,
     WorkflowFailureError,
     WorkflowUpdateFailedError,
@@ -79,6 +80,8 @@ SIGNAUX_COMMUNS = ("interrupteur_arret", "reglages_modifies")
 
 DELAI_SIGNAL = timedelta(seconds=10)
 """Relances du SDK comprises : au-delà, Temporal est tenu pour injoignable."""
+DELAI_LECTURE = timedelta(seconds=3)
+"""Lecture faite pendant qu'une page s'ouvre."""
 
 
 class PilotageInjoignable(Exception):
@@ -162,6 +165,17 @@ class EtatEssai(StrEnum):
 
 
 class Pilote(Protocol):
+    async def joignable(self) -> bool:
+        """Temporal répond."""
+        ...
+
+    async def workflow_a_suivre(
+        self, projet_id: uuid.UUID, numero: str | None = None
+    ) -> str | None:
+        """Identifiant du workflow à montrer pour une session, ou pour le projet ; `None` si
+        Temporal n'en garde aucun. Lève `PilotageInjoignable` si Temporal ne répond pas."""
+        ...
+
     async def signaler_projet(self, projet_id: uuid.UUID, signal: str, *arguments: Any) -> bool:
         """Envoie un signal au `ProjetWorkflow` (et à la livraison en cours, pour
         `SIGNAUX_COMMUNS`) ; `False` si personne ne l'a reçu. Lève `PilotageInjoignable` si
@@ -268,6 +282,39 @@ class PiloteTemporal:
         self.client = client
         self.file_de_taches = file_de_taches
         self.secret_webhook = secret_webhook
+
+    async def joignable(self) -> bool:
+        try:
+            return await self.client.service_client.check_health(timeout=DELAI_LECTURE)
+        except RPCError:
+            return False
+
+    async def _derniere_execution(self, workflow_id: str) -> WorkflowExecutionDescription | None:
+        try:
+            with joindre_temporal():
+                return await self.client.get_workflow_handle(workflow_id).describe(
+                    rpc_timeout=DELAI_LECTURE
+                )
+        except RPCError as erreur:
+            if erreur.status is RPCStatusCode.NOT_FOUND:
+                return None
+            raise
+
+    async def workflow_a_suivre(
+        self, projet_id: uuid.UUID, numero: str | None = None
+    ) -> str | None:
+        """Session : son workflow, sinon celui du projet, qui décide de la lancer. Projet : ce qui
+        tourne (sessions, livraison, planification, dans cet ordre), sinon le plus récent."""
+        if numero is not None:
+            session = id_session(projet_id, numero)
+            if await self._derniere_execution(session) is not None:
+                return session
+        candidats = (id_projet(projet_id), id_cloture(projet_id), id_planification(projet_id))
+        connues = [x for i in candidats if (x := await self._derniere_execution(i)) is not None]
+        en_cours = [x for x in connues if x.status is WorkflowExecutionStatus.RUNNING]
+        if en_cours:
+            return en_cours[0].id
+        return max(connues, key=lambda x: x.start_time).id if connues else None
 
     async def _signaler(self, workflow_id: str, signal: str, arguments: tuple[Any, ...]) -> bool:
         handle = self.client.get_workflow_handle(workflow_id)
