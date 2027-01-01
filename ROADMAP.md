@@ -717,6 +717,7 @@ Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [r
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 15:19 → 16:52 (UTC) | Développement | Claude Code / CLOUD | #61 (`6855e18`) | terminée, CI verte | Interface officielle de Temporal à `/temporal`, en lecture seule, pour un administrateur connecté ; « Suivi technique » dans Cadence, liens depuis un projet et une session. Mise à jour d'un serveur en service et retour arrière réussis en CI. Aucune migration, aucun port ni réglage de plus (ADR 0034). Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.md) |
+| 1 | 2027-01-01 16:53 (UTC) | Recette n° 1 | Claude Code / CLOUD | #61 (`6855e18`) | en cours | | rapports/40-suivi-temporal.recette.md |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
