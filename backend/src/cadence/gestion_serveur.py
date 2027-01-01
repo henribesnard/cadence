@@ -233,9 +233,28 @@ def _formes(valeur: str) -> set[str]:
     return formes
 
 
+_SUITE_SANS_FIN = re.compile(r"\S{500,}")
+LIGNE_LUE_MAX = 8_000
+
+
+def _raccourcir(texte: str) -> str:
+    """Rend le masquage court, quoi qu'un service ait écrit : chercher des formes de secret dans une
+    suite de milliers de caractères sans espace prend un temps qui croît avec son carré.
+
+    Rien n'est laissé à moitié : une suite démesurée disparaît entière, et une ligne démesurée est
+    coupée entre deux mots."""
+    return "\n".join(
+        ligne if len(ligne) <= LIGNE_LUE_MAX else f"{ligne[:LIGNE_LUE_MAX].rsplit(maxsplit=1)[0]} …"
+        for ligne in _SUITE_SANS_FIN.sub(MASQUE, texte).splitlines()
+    )
+
+
 def masquer_journaux(texte: str, valeurs: Iterable[str]) -> str:
     """Journaux d'un service sans valeur de secret : celles du serveur, puis les formes connues."""
-    texte = masquer(texte, valeurs)
+    for valeur in sorted(valeurs, key=len, reverse=True):
+        if len(valeur) >= LONGUEUR_MIN_VALEUR:
+            texte = texte.replace(valeur, MASQUE)
+    texte = masquer(_raccourcir(texte))
     texte = _AUTRES_JETONS.sub(MASQUE, texte)
     texte = _PARAMETRE.sub(lambda m: f"{m['debut']}{MASQUE}", texte)
     texte = _COOKIE.sub(lambda m: f"{m['debut']}{MASQUE}", texte)

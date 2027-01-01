@@ -4,6 +4,7 @@ import base64
 import io
 import re
 import stat
+import time
 from pathlib import Path
 from typing import get_args
 
@@ -18,6 +19,7 @@ from cadence.gestion_serveur import (
     ACTIONS_PAR_HEURE,
     DEMANDES,
     JOURNAUX_MAX,
+    LIGNE_LUE_MAX,
     LIGNE_MAX,
     LIGNES_MAX,
     REFUS_GARDES,
@@ -236,3 +238,22 @@ def test_commande_masquer_lit_les_reglages_du_serveur(
     assert main(["masquer", str(tmp_path)], entree) == 0
     dit = capsys.readouterr().out
     assert "cle-du" not in dit and "restic" not in dit and "visible" in dit
+
+
+@pytest.mark.parametrize("motif", ["z", "a.b-", "A1/", "eyJ", "sk-", "cle=", "password ", "a: "])
+def test_un_journal_demesure_se_masque_vite(motif: str) -> None:
+    """Un service qui écrit sans fin ne rend pas ses journaux illisibles."""
+    ligne = (motif * 9000)[:9000]
+    debut = time.monotonic()
+    rendu = borner(masquer_journaux("\n".join([ligne] * 300), {"valeur-secrete"}))
+    assert time.monotonic() - debut < 25
+    assert len(rendu) <= JOURNAUX_MAX
+
+
+def test_une_ligne_demesuree_ne_laisse_aucun_morceau_de_secret() -> None:
+    jeton = "gh" + "p_" + "a1B2" * 9
+    for place in range(LIGNE_LUE_MAX - 60, LIGNE_LUE_MAX + 5):
+        rendu = masquer_journaux("m " * (place // 2) + jeton + " suite " * 50, set())
+        assert "a1B2" not in rendu
+    rendu = masquer_journaux("x" * 600 + jeton + " fin", set())
+    assert "a1B2" not in rendu and rendu.endswith(" fin")
