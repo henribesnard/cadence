@@ -109,7 +109,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
-| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
+| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | 🟡 En recette | #61 |
 | 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 42 | [Recette de bout en bout sur le serveur, menée par Copilot](sessions/42-recette-serveur.md) | 38, 39, correction des intitulés longs | POSTE (navigateur ; session à lancer par le porteur, prompt fourni) | aucun | ⬜ À faire | |
 
@@ -716,7 +716,7 @@ Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [r
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2027-01-01 15:19 (UTC) | Développement | Claude Code / CLOUD | `session/40-suivi-temporal` | en cours | | |
+| 1 | 2027-01-01 15:19 → 16:52 (UTC) | Développement | Claude Code / CLOUD | #61 (`6855e18`) | terminée, CI verte | Interface officielle de Temporal à `/temporal`, en lecture seule, pour un administrateur connecté ; « Suivi technique » dans Cadence, liens depuis un projet et une session. Mise à jour d'un serveur en service et retour arrière réussis en CI. Aucune migration, aucun port ni réglage de plus (ADR 0034). Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.md) |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
