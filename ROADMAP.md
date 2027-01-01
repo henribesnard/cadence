@@ -111,7 +111,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
 | 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #61 |
 | 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
-| 42 | [Recette de bout en bout sur le serveur, menée par Copilot](sessions/42-recette-serveur.md) | 38, 39, correction des intitulés longs | POSTE (navigateur ; session à lancer par le porteur, prompt fourni) | aucun | ⬜ À faire | |
+| 42 | [Recette de bout en bout sur le serveur, menée par Copilot](sessions/42-recette-serveur.md) | 38, 39, correction des intitulés longs | POSTE (navigateur ; session à lancer par le porteur, prompt fourni) | aucun | 🔵 En cours | |
 
 ## Jalons humains
 
@@ -726,6 +726,12 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 18:01 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
+
+### S-42 — Recette de bout en bout sur le serveur
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 19:34 | Recette serveur | GitHub Copilot / POSTE | — | en cours | Contrôle du départ et connexion au serveur en attente. | [rapport](rapports/42-recette-serveur.md) |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
