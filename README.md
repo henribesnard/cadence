@@ -11,9 +11,9 @@ Cadence est indépendant des fournisseurs : clés d'API (Mistral, OpenRouter…)
 
 | Élément | Valeur |
 | --- | --- |
-| Phase en cours | F — Mise en service (24, 25, 26, 29, 30, 32, 33, 34, 35, 36, 38 et 39 fusionnées) |
-| Dernière session fusionnée | 39 — Corrections en attente, lot 6 (#59), puis correction transverse « intitulés longs du plan » (#62) |
-| Prochaine session à lancer | Recette de la 27 (#58), pendant le premier vrai projet |
+| Phase en cours | F — Mise en service (24, 25, 26, 29, 30, 32, 33, 34, 35, 36, 38, 39 et 40 fusionnées) |
+| Dernière session fusionnée | 40 — Suivre Temporal depuis le navigateur (#61) |
+| Prochaine session à lancer | 41 — Gérer le serveur depuis le navigateur ; recette de la 27 (#58), pendant le premier vrai projet |
 | Jalons humains ouverts | H04 |
 | Mise à jour | 2027-01-01 |
 <!-- ETAT:FIN -->

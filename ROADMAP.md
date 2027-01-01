@@ -109,7 +109,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 37 | [Assistant d'installation : GitHub connecté sans configuration à la main](sessions/37-assistant-installation.md) | 27, 36, 38 | CLOUD (Docker requis), maquette et licence à décider par le porteur, à lancer sur son accord après le premier vrai projet | aucun | ⬜ À faire | |
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
-| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | 🟡 En recette | #61 |
+| 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #61 |
 | 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
 | 42 | [Recette de bout en bout sur le serveur, menée par Copilot](sessions/42-recette-serveur.md) | 38, 39, correction des intitulés longs | POSTE (navigateur ; session à lancer par le porteur, prompt fourni) | aucun | ⬜ À faire | |
 
@@ -700,7 +700,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 16:27 → 16:31 (UTC) | Développement | Claude Code / CLOUD | 5e15960, #62 | terminée | Objet d'un jalon et titre d'une session sans limite de longueur (migration 0021) ; cause reproduite avec le plan réel, qui s'importe désormais en entier. | rapports/correction-intitules-longs.md |
 | 1 | 2027-01-01 16:32 → 17:13 (UTC) | Recette n° 1 | Claude Code / CLOUD | 5e15960, e7bf68e, #62 | VALIDÉE AVEC RÉSERVES | Temporal réel : l'approbation bloquée aboutit seule après la mise à jour, une seule fois ; CI verte. Suites : R1, octet nul du plan à refuser au contrôle ; R2, replier un intitulé de jalon très long. Fusion par la session pilote. | rapports/correction-intitules-longs.recette.md |
-| — | 2027-01-01 17:13 (UTC) | Fusion | Claude Code / CLOUD (session pilote) | #62 → 7c80017 (squash) | fusionnée | Avec l'accord du porteur. Serveur à mettre à jour ; l'approbation en attente doit aboutir seule. | |
+| — | 2027-01-01 17:13 (UTC) | Fusion | Claude Code / CLOUD (session pilote) | #62 → 7c80017 (squash) | fusionnée | Avec l'accord du porteur. Constaté en service le même jour : serveur mis à jour, 34 sessions créées et première session démarrée, sans nouvelle approbation. | |
 
 ### S-39 — Corrections en attente (lot 6)
 
@@ -719,6 +719,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 15:19 → 16:52 (UTC) | Développement | Claude Code / CLOUD | #61 (`6855e18`) | terminée, CI verte | Interface officielle de Temporal à `/temporal`, en lecture seule, pour un administrateur connecté ; « Suivi technique » dans Cadence, liens depuis un projet et une session. Mise à jour d'un serveur en service et retour arrière réussis en CI. Aucune migration, aucun port ni réglage de plus (ADR 0034). Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.md) |
 | 1 | 2027-01-01 16:53 → 17:25 (UTC) | Recette n° 1 | Claude Code / CLOUD | #61 (`6855e18`, rapport `5274980`) | VALIDÉE AVEC RÉSERVES | Pile de production complète, deux façades : rien de Temporal sans un administrateur connecté, aucune écriture acceptée, session jamais prolongée, aucun secret dans les historiques, mise à jour et retour arrière sans perte. Réserves mineures : R1, l'interface de Temporal redémarre sous une rafale d'environ 150 lectures simultanées ; R2, page « 404 » en anglais après certaines reconnexions. Fusion par la session pilote, avec l'accord du porteur. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.recette.md) |
+| — | 2027-01-01 18:00 (UTC) | Fusion | Claude Code / CLOUD (session pilote) | #61 → a4cf889 (squash) | fusionnée | Avec l'accord du porteur. Débloque la session 41. | |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
@@ -736,3 +737,4 @@ Relevé au 2027-01-01, dans l'ordre. Le point 7 est cadré par les sessions 40 e
 8. **Étape du pilotage qui échoue en boucle, sans que le porteur le sache** (constaté en service, 2027-01-01, RL-41) : un plan approuvé est resté plus d'une heure « vide » à l'écran pendant que Temporal relançait l'import. Attendu : au bout de quelques essais, un avertissement à l'écran et par courriel, avec la raison en clair.
 9. **Durcissement du traitement des textes libres**, accepté par le porteur le 2027-01-01 : correction à part, après la fusion de S-40. Détail transmis en privé par la session pilote à l'agent qui en sera chargé.
 10. Correction RL-41, R1 et R2 : refuser un octet nul dès le contrôle du plan ; replier à l'écran l'intitulé très long d'un jalon.
+11. S-40, R1 et R2 : limite de mémoire de l'interface de Temporal sous forte charge, et chiffre de l'ADR 0034 ; page « 404 » en anglais après une session expirée.
