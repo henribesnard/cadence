@@ -35,6 +35,7 @@ from cadence.bac_a_sable.runner import OrdreInvalide, Runner
 from cadence.catalogue.veille import ModeleSuivi, etat_en_json
 from cadence.domaine.budgets import GrilleTarifaire, TarifModele, enveloppes
 from cadence.domaine.etats import Etat, TypePasse
+from cadence.domaine.etats.modele import CategorieEscalade
 from cadence.github.faits import EtatVersion, VersionMain
 from cadence.github.faux_depot import FauxDepot
 from cadence.persistance.coffre import Coffre
@@ -602,9 +603,15 @@ async def _attend(monde: Monde, nombre: int = 1) -> None:
 
 
 async def _bilan(monde: Monde, projet: uuid.UUID) -> tuple[list[str], int]:
-    """États des passes du projet, et nombre d'escalades."""
+    """États des passes du projet, et nombre d'escalades. Le nom de la livraison, demandé à tout
+    projet dont le plan est terminé, n'en est pas une : il arrive selon l'ordre des passes."""
     async with monde.fabrique() as bd:
-        escalades = await bd.scalars(select(Escalade).where(Escalade.projet_id == projet))
+        escalades = await bd.scalars(
+            select(Escalade).where(
+                Escalade.projet_id == projet,
+                Escalade.categorie != CategorieEscalade.LIVRAISON.value,
+            )
+        )
         return [p.etat for _, p in await passes(monde.fabrique, projet)], len(list(escalades))
 
 
