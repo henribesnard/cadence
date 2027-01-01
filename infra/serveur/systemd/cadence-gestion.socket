@@ -1,0 +1,16 @@
+[Unit]
+Description=Cadence : demandes de l'écran « Serveur » (liste fermée, docs/adr/0035)
+After=local-fs.target
+
+[Socket]
+# Le dossier n'est ouvert qu'à l'API, seule à le monter (docker-compose.prod.yml).
+ListenStream=/opt/cadence/gestion/public/demande.sock
+SocketMode=0666
+Accept=yes
+# Une demande à la fois, et jamais plus de vitesse que n'en demande un écran.
+MaxConnections=2
+PollLimitIntervalSec=30s
+PollLimitBurst=15
+
+[Install]
+WantedBy=sockets.target

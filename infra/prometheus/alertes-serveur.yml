@@ -74,6 +74,15 @@ groups:
           resume: "La dernière sauvegarde ne se restaure pas"
           description: "L'essai de restauration a échoué : la copie n'est peut-être pas utilisable."
 
+      # Une mise à jour ou un retour arrêté en route, que Cadence n'a pas rattrapé seul (ADR 0035).
+      - alert: ServeurOperationCoupee
+        expr: cadence_operation_coupee == 1
+        for: 10m
+        labels: { severite: critique }
+        annotations:
+          resume: "Une mise à jour a été coupée avant la fin"
+          description: "La reprendre ou l'annuler depuis l'écran « Serveur », ou par : sudo cadence reprendre."
+
       - alert: ServeurRedemarrageAttendu
         expr: cadence_redemarrage_attendu == 1
         for: 3d

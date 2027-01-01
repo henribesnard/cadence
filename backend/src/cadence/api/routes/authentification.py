@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.contexte import (
     DUREE_ETAPE_SECOND_FACTEUR,
     ETAPE_SECOND_FACTEUR,
+    Connecte,
     ConnecteDep,
     Contexte,
     CtxDep,
@@ -46,6 +47,7 @@ from cadence.api.contexte import (
     verifier_session,
 )
 from cadence.api.identite import Identite, IdentiteRefusee
+from cadence.api.schemas import CodeSaisi
 from cadence.persistance.modeles import Audit, Utilisateur
 
 ESSAIS_SECOND_FACTEUR_MAX = 5
@@ -91,7 +93,7 @@ class Inscription2FA(BaseModel):
 
 
 class Code2FA(BaseModel):
-    code: Annotated[str, Field(min_length=6, max_length=8, description="Code à 6 chiffres.")]
+    code: CodeSaisi
 
 
 class Moi(BaseModel):
@@ -326,6 +328,81 @@ async def inscription(request: Request, ctx: CtxDep) -> Inscription2FA:
     return Inscription2FA(uri=ctx.coffre.uri(secret, utilisateur.login), secret=secret)
 
 
+async def evaluer_code(
+    bd: AsyncSession,
+    ctx: Contexte,
+    utilisateur: Utilisateur,
+    code: str,
+    *,
+    chiffre: str | None = None,
+    pour: str | None = None,
+) -> int | None:
+    """Essaie un code sur un compte **verrouillé** par l'appelant et consigne l'essai : `None` s'il
+    est bon, sinon le nombre d'essais restants. `chiffre` : secret pas encore enregistré. `pour` :
+    action confirmée par ce code, hors connexion ; les essais comptent ensemble."""
+    echecs = await bd.scalar(
+        select(func.count()).where(
+            Audit.organisation_id == ctx.organisation_id,
+            Audit.login == utilisateur.login,
+            Audit.action == ACTION_SECOND_FACTEUR,
+            Audit.resultat == "REFUSEE",
+            Audit.cree_le > func.now() - FENETRE_ESSAIS,
+        )
+    )
+    if (echecs or 0) >= ESSAIS_SECOND_FACTEUR_MAX:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Trop de codes faux : réessayez dans quinze minutes.",
+        )
+    chiffre = utilisateur.totp_chiffre or chiffre
+    secret = ctx.coffre.dechiffrer(chiffre) if chiffre else None
+    pas = ctx.coffre.verifier(secret, code) if secret is not None else None
+    rejoue = pas is not None and pas <= (utilisateur.totp_dernier_pas or -1)
+    donnees = {"pour": pour} if pour is not None else {}
+    if pas is None or rejoue:
+        await auditer(
+            bd,
+            ctx.organisation_id,
+            utilisateur.login,
+            ACTION_SECOND_FACTEUR,
+            resultat="REFUSEE",
+            donnees=donnees | ({"motif": "code déjà utilisé"} if rejoue else {}),
+        )
+        return max(ESSAIS_SECOND_FACTEUR_MAX - (echecs or 0) - 1, 0)
+    if utilisateur.totp_chiffre is None:
+        utilisateur.totp_chiffre = chiffre
+        utilisateur.totp_active_le = datetime.now(UTC)
+    utilisateur.totp_dernier_pas = pas
+    await auditer(
+        bd, ctx.organisation_id, utilisateur.login, ACTION_SECOND_FACTEUR, donnees=donnees
+    )
+    return None
+
+
+CODE_ABSENT = "Cette action demande le code à 6 chiffres de votre application."
+
+
+async def confirmer_par_code(
+    ctx: Contexte, connecte: Connecte, code: str | None, pour: str
+) -> None:
+    """Redemande le second facteur avant une action à effet, dans sa propre transaction : un code
+    ne sert qu'une fois, même si l'action échoue ensuite. 403, jamais 401 : la session reste."""
+    if code is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CODE_ABSENT)
+    async with ctx.fabrique() as bd, bd.begin():
+        utilisateur = await bd.get(Utilisateur, connecte.id, with_for_update=True)
+        if utilisateur is None or not utilisateur.actif or utilisateur.totp_chiffre is None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, CODE_ABSENT)
+        restants = await evaluer_code(bd, ctx, utilisateur, code, pour=pour)
+    if restants is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            _message_code_refuse(restants)
+            + (" Un code qui a déjà servi est refusé : attendez le suivant." if restants else ""),
+            headers={EN_TETE_ESSAIS_RESTANTS: str(restants)},
+        )
+
+
 @routeur.post("/second-facteur", summary="Valider le code du second facteur")
 async def second_facteur(request: Request, corps: Code2FA, ctx: CtxDep) -> EtatConnexion:
     attente = _en_attente(request)
@@ -343,46 +420,17 @@ async def second_facteur(request: Request, corps: Code2FA, ctx: CtxDep) -> EtatC
         )
         if utilisateur is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Compte non autorisé.")
-        echecs = await bd.scalar(
-            select(func.count()).where(
-                Audit.organisation_id == ctx.organisation_id,
-                Audit.login == utilisateur.login,
-                Audit.action == ACTION_SECOND_FACTEUR,
-                Audit.resultat == "REFUSEE",
-                Audit.cree_le > func.now() - FENETRE_ESSAIS,
-            )
-        )
-        if (echecs or 0) >= ESSAIS_SECOND_FACTEUR_MAX:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                "Trop de codes faux : réessayez dans quinze minutes.",
-            )
         en_attente = request.session.get("totp_en_attente")
-        chiffre = utilisateur.totp_chiffre or (en_attente if isinstance(en_attente, str) else None)
-        secret = ctx.coffre.dechiffrer(chiffre) if chiffre else None
-        pas = ctx.coffre.verifier(secret, corps.code) if secret is not None else None
-        rejoue = pas is not None and pas <= (utilisateur.totp_dernier_pas or -1)
-        if pas is None or rejoue:
-            await auditer(
-                bd,
-                ctx.organisation_id,
-                utilisateur.login,
-                ACTION_SECOND_FACTEUR,
-                resultat="REFUSEE",
-                donnees={"motif": "code déjà utilisé"} if rejoue else None,
-            )
-            echec = True
-        else:
-            maintenant = datetime.now(UTC)
-            if utilisateur.totp_chiffre is None:
-                utilisateur.totp_chiffre = chiffre
-                utilisateur.totp_active_le = maintenant
-            utilisateur.totp_dernier_pas = pas
-            utilisateur.derniere_connexion = maintenant
-            await auditer(bd, ctx.organisation_id, utilisateur.login, ACTION_SECOND_FACTEUR)
-            echec = False
-    if echec:
-        restants = max(ESSAIS_SECOND_FACTEUR_MAX - (echecs or 0) - 1, 0)
+        restants = await evaluer_code(
+            bd,
+            ctx,
+            utilisateur,
+            corps.code,
+            chiffre=en_attente if isinstance(en_attente, str) else None,
+        )
+        if restants is None:
+            utilisateur.derniere_connexion = datetime.now(UTC)
+    if restants is not None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             _message_code_refuse(restants),

@@ -34,6 +34,7 @@ from cadence.config import (
     charger_configuration,
     cle_pem,
 )
+from cadence.gestion_serveur import cle_des_demandes
 
 GRILLE = "grille-tarifaire.yaml"
 PASSERELLE = "passerelle.yaml"
@@ -499,6 +500,10 @@ def distribuer(
     ecrire(dossier / "metriques" / "jeton", valeurs.get("CADENCE_METRIQUES_JETON", ""), 0o644)
     ecrire(dossier / "alertes" / "alertmanager.yml", _alertmanager(valeurs), 0o644)
     ecrire(dossier / "alertes" / "mot-de-passe", valeurs.get("CADENCE_SMTP_PASSWORD", ""), 0o644)
+    # Clé qui reconnaît les demandes de l'écran « Serveur » : déduite, jamais choisie (ADR 0035).
+    prive = racine / "gestion" / "prive"
+    prive.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ecrire(prive / "cle", cle_des_demandes(valeurs.get("CADENCE_API_CLE_SESSION", "")).hex())
     if not (racine / "reglages" / PASSERELLE).exists():
         ecrire(racine / "reglages" / PASSERELLE, PASSERELLE_SANS_MODELE, 0o644)
 

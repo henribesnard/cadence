@@ -9,12 +9,18 @@
 # shellcheck disable=SC2015,SC2317  # « A && B || echec » : echec arrête ; fonctions des `trap`
 set -euo pipefail
 umask 077
+export HOME=${HOME:-/root}
 
 racine=${CADENCE_RACINE:-/opt/cadence}
 etat=${CADENCE_ETAT:-/var/lib/cadence}
 projet=${CADENCE_PROJET:-cadence}
 depot=$racine/depot
 installation=$racine/installation.env
+# Gestion du serveur depuis le navigateur (ADR 0035) : `prive` pour root, `public` lu par l'API.
+prive=$racine/gestion/prive
+public=$racine/gestion/public
+groupe_api=10001 # infra/images/service/Dockerfile
+unite_action=cadence-action
 socket_passes=$etat/docker-passes/docker.sock
 unites=${CADENCE_UNITES:-/etc/systemd/system}
 ip_passerelle=${CADENCE_IP_PASSERELLE:-10.213.7.2}
@@ -29,7 +35,35 @@ echec() {
   echo "ARRÊT : $*" >&2
   exit 1
 }
-etape() { echo "— $*"; }
+etape() {
+  echo "— $*"
+  avancer "$*" || true # un disque plein n'arrête pas l'action pour autant
+}
+
+# --- Ce que voit l'écran « Serveur » ------------------------------------------------------------------
+
+# Remplace un fichier d'un coup, depuis l'entrée ; lisible par l'API, jamais modifiable par elle.
+publier() {
+  local nouveau
+  nouveau=$(mktemp "$public/.nouveau.XXXXXX")
+  cat >"$nouveau"
+  chgrp "$groupe_api" "$nouveau"
+  chmod 640 "$nouveau"
+  mv -f "$nouveau" "$public/$1"
+}
+
+champ() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1; } # champ <fichier> <nom>
+
+une_ligne() { tr -s '\t\r\n' ' ' | cut -c1-600; }
+
+# Où en est l'action en cours : une étape, puis son détail. Sans action suivie : rien.
+avancer() {
+  [ -n "${CADENCE_ACTION:-}" ] && [ "$(champ "$public/action" id)" = "$CADENCE_ACTION" ] || return 0
+  {
+    grep -vE '^(etape|etape_le|detail)=' "$public/action"
+    printf 'etape=%s\netape_le=%s\ndetail=%s\n' "$1" "$(date +%s)" "${2:-}"
+  } | publier action
+}
 
 # --- Réglages de l'installation ---------------------------------------------------------------------
 
@@ -94,8 +128,12 @@ exiger_prepare() {
   docker info >/dev/null 2>&1 || echec "Docker ne répond pas. Voir : sudo systemctl status docker"
   docker_passes info >/dev/null 2>&1 ||
     echec "le Docker des passes ne répond pas. Lancer d'abord : sudo bash $depot/infra/serveur/preparer.sh"
-  mkdir -p "$racine/reglages" "$racine/sites" "$racine/etat" "$racine/sauvegardes" "$racine/secrets/sauvegarde"
+  mkdir -p "$racine/reglages" "$racine/sites" "$racine/etat" "$racine/sauvegardes" "$racine/secrets/sauvegarde" \
+    "$prive/journaux" "$public"
   chmod 755 "$racine" "$racine/reglages" "$racine/sites" "$racine/etat"
+  # Seule l'API monte ce dossier, en lecture ; aucun autre compte de la machine n'y entre.
+  chgrp "$groupe_api" "$public"
+  chmod 750 "$public"
 }
 
 verrouiller() {
@@ -264,8 +302,19 @@ essayer_courriel() {
 
 # --- Images -----------------------------------------------------------------------------------------
 
+# Garde le journal d'une construction et montre son avancement (« #8 [service 3/7] RUN … »).
+suivre_construction() {
+  local ligne
+  while IFS= read -r ligne || [ -n "$ligne" ]; do
+    printf '%s\n' "$ligne" >>"$racine/construction.log"
+    if [[ $ligne =~ ^#[0-9]+\ \[([^]]*\ )?([0-9]+)/([0-9]+)\] ]]; then
+      avancer "${titre_construction:-Construction}" "étape ${BASH_REMATCH[2]} sur ${BASH_REMATCH[3]}" || true
+    fi
+  done
+}
+
 batir() {
-  "$@" >>"$racine/construction.log" 2>&1 || {
+  "$@" 2>&1 | suivre_construction || {
     tail -n 15 "$racine/construction.log" >&2
     echec "la construction a échoué ; Cadence n'a pas été touché. Journal complet : $racine/construction.log"
   }
@@ -276,8 +325,10 @@ construire() {
   local version=$1 images=$depot/infra/images
   etape "Construction de la version $version (jusqu'à 20 minutes la première fois)"
   : >"$racine/construction.log"
+  titre_construction="Construction du service (1 sur 2)"
   batir docker build --cgroup-parent cadence.slice "${construire_options[@]}" -t "cadence-service:$version" \
     -f "$images/service/Dockerfile" "$depot"
+  titre_construction="Construction de l'interface (2 sur 2)"
   batir docker build --cgroup-parent cadence.slice "${construire_options[@]}" -t "cadence-web:$version" \
     -f "$images/web/Dockerfile" "$depot"
 }
@@ -285,6 +336,7 @@ construire() {
 construire_passes() {
   local images=$depot/infra/images nom contexte proxy
   etape "Images des agents (dans le Docker des passes)"
+  titre_construction="Images des agents"
   # Le proxy de sortie, à l'image demandée par le code installé.
   proxy=$(docker run --rm --network none "cadence-service:$(reglage CADENCE_VERSION)" \
     python -c 'from cadence.bac_a_sable.configuration import IMAGE_PROXY; print(IMAGE_PROXY)')
@@ -417,11 +469,29 @@ FIN
 
 poser_unites() {
   [ -d /run/systemd/system ] || return 0
-  cp "$depot"/infra/serveur/systemd/cadence-*.{service,timer} "$unites/"
-  chmod 644 "$unites"/cadence-*.{service,timer}
+  garder_ce_script
+  cp "$depot"/infra/serveur/systemd/cadence-*.{service,timer,socket} "$unites/"
+  chmod 644 "$unites"/cadence-*.{service,timer,socket}
   systemctl daemon-reload
   systemctl enable --quiet --now cadence-surveillance.timer cadence-sauvegarde.timer \
-    cadence-essai-restauration.timer
+    cadence-essai-restauration.timer cadence-gestion.socket
+  systemctl enable --quiet cadence-reprise.service
+}
+
+# Une version d'avant l'écran « Serveur » revient : ses unités s'en vont avec lui.
+ranger_unites() {
+  [ -d /run/systemd/system ] && [ ! -e "$depot/infra/serveur/systemd/cadence-gestion.socket" ] || return 0
+  systemctl disable --quiet --now cadence-gestion.socket cadence-reprise.service 2>/dev/null || true
+  rm -f "$unites"/cadence-gestion.socket "$unites"/cadence-gestion@.service "$unites"/cadence-reprise.service
+  systemctl daemon-reload
+}
+
+# Copie de ce script hors du dépôt : elle finit une action coupée même si le dépôt est déjà revenu
+# à une version qui ne sait pas le faire.
+garder_ce_script() {
+  cp "${BASH_SOURCE[0]}" "$prive/.cadence.sh.nouveau"
+  chmod 700 "$prive/.cadence.sh.nouveau"
+  mv -f "$prive/.cadence.sh.nouveau" "$prive/cadence.sh"
 }
 
 # --- Installer, migrer ------------------------------------------------------------------------------
@@ -545,56 +615,144 @@ abandonner() {
 
 # --- Mise à jour et retour ----------------------------------------------------------------------------
 
+# Une opération qui arrête Cadence note ici où elle en est. Coupée (connexion, programme tué,
+# redémarrage), elle se reprend ou s'annule d'après ces seules lignes.
+operation() { champ "$prive/operation" "$1"; }
+
+noter_operation() { # noter_operation <nom> <valeur>
+  {
+    [ ! -f "$prive/operation" ] || grep -v "^$1=" "$prive/operation" || true
+    echo "$1=$2"
+  } >"$prive/.operation.nouveau"
+  sync "$prive/.operation.nouveau"
+  mv -f "$prive/.operation.nouveau" "$prive/operation"
+}
+
+commencer_operation() { # commencer_operation <type>
+  rm -f "$prive/operation"
+  noter_operation type "$1"
+}
+
+finir_operation() { rm -f "$prive/operation"; }
+
+cadence_tourne() {
+  [ "$(pile ps --status running --services | grep -cxE 'api|worker')" = 2 ]
+}
+
+exiger_sans_coupure() {
+  case $(operation type) in
+  "") ;;
+  mise-a-jour) echec "une mise à jour a été coupée. La finir : sudo cadence reprendre ; ou revenir à la version d'avant : sudo cadence annuler" ;;
+  *) echec "une opération a été coupée. La finir : sudo cadence reprendre" ;;
+  esac
+}
+
 mettre_a_jour() {
   [ "$(situation)" = actif ] || echec "Cadence n'est pas actif ici (situation : $(situation))."
-  local ancienne cible
+  local ancienne cible libres
+  case $(operation type) in
+  mise-a-jour)
+    etape "Une mise à jour avait été coupée : elle reprend"
+    reprendre
+    return
+    ;;
+  sauvegarde) finir_operation ;; # la suite relance Cadence
+  esac
   ancienne=$(git -C "$depot" rev-parse HEAD)
-  git -C "$depot" fetch --quiet origin "$branche" || echec "GitHub ne répond pas. Rien n'a changé."
+  etape "Recherche de la dernière version"
+  timeout 300 git -C "$depot" fetch --quiet origin "$branche" || echec "GitHub ne répond pas. Rien n'a changé."
   cible=$(git -C "$depot" rev-parse FETCH_HEAD)
   if [ "$ancienne" = "$cible" ] && [ "$(reglage CADENCE_VERSION)" = "$(version_du_depot)" ]; then
+    finir_operation # un retour coupé, puis terminé autrement
+    noter_disponible "$cible"
     echo "Cadence est déjà à jour."
     return 0
   fi
+  libres=$(($(df --output=avail -BM "$racine" | tail -1 | tr -dc 0-9) / 1024))
+  [ "$libres" -ge 3 ] || echec "il ne reste que $libres Go sur le disque, il en faut 3 pour construire la nouvelle version. Rien n'a changé."
+  commencer_operation mise-a-jour
+  noter_operation ancienne "$ancienne"
+  noter_operation ancienne_version "$(reglage CADENCE_VERSION)"
+  noter_operation cible "$cible"
   poser_version "$cible"
   # La suite appartient à la nouvelle version, ce fichier compris. Le verrou suit (descripteur 9).
   exec "$depot/infra/serveur/cadence.sh" _mettre-a-jour "$ancienne"
 }
 
+# Une version d'avant l'écran « Serveur » appelle cette suite depuis la connexion du porteur, verrou
+# tenu. Le descripteur du verrou passe à l'unité détachée : il n'est libre à aucun moment.
+suite_de_mise_a_jour() {
+  local id
+  if [ -z "${CADENCE_ACTION:-}" ] && [ -d /run/systemd/system ]; then
+    poser_unites
+    id=$(nouvel_identifiant)
+    detacher --pipe _continuer "$id" "$(demandeur)" "$1" <&9 >/dev/null 2>&1 &
+    exec 9>&-
+    suivre "$id"
+    return
+  fi
+  finir_mise_a_jour "$1"
+}
+
+# Remet code, réglages et données d'avant. Relançable : ne s'appuie que sur l'opération notée.
+defaire_mise_a_jour() {
+  local ancienne ancienne_version copie_faite base_changee
+  ancienne=$(operation ancienne) ancienne_version=$(operation ancienne_version)
+  copie_faite=$(operation copie) base_changee=$(operation base_changee)
+  noter_operation sens annulation
+  # Les conteneurs de cette version vont disparaître, leurs journaux avec.
+  if [ "$base_changee" = oui ]; then
+    pile logs --tail 20 api worker >"$racine/echec-mise-a-jour.log" 2>&1
+    echo "Dernières lignes de cette version : $racine/echec-mise-a-jour.log" >&2
+  fi
+  avancer "Retour à la version d'avant" || true
+  poser_version "$ancienne"
+  regler_installation CADENCE_VERSION "$ancienne_version"
+  if [ -n "$copie_faite" ] || [ "$base_changee" = oui ] || ! cadence_tourne; then
+    # Le script d'avant, avec sa pile à lui.
+    if [ "$base_changee" = oui ]; then
+      arreter_cadence
+      base_prete
+      copies restaurer "$copie_faite" >/dev/null 2>&1
+      ecarter_passes_inconnues "$copie_faite" >&2
+    fi
+    pile down >/dev/null 2>&1
+    "$depot/infra/serveur/cadence.sh" _relancer
+  fi
+  ranger_unites
+  if cadence_tourne; then
+    finir_operation
+    echo "Cadence tourne de nouveau dans sa version d'avant ($ancienne_version). Rien n'est perdu." >&2
+  else
+    echo "Cadence n'a pas pu redémarrer. Réessayer : sudo cadence reprendre. Sinon, docs/EXPLOITATION.md, « Rien ne démarre »." >&2
+    return 1
+  fi
+}
+
+serveur_s_arrete() { [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; }
+
 finir_mise_a_jour() {
   local version
-  # Hors de toute fonction : le retour automatique, à la sortie, doit encore les connaître.
-  ancienne=$1 copie_faite="" base_changee=non
   version=$(version_du_depot)
-  ancienne_version=$(reglage CADENCE_VERSION)
-  annuler() {
+  if [ "$(operation type)" != mise-a-jour ]; then
+    # Commencée par une version qui ne notait rien : celle des services dit d'où l'on part, même si
+    # un premier essai coupé avait déjà changé le code.
+    commencer_operation mise-a-jour
+    noter_operation ancienne_version "$(reglage CADENCE_VERSION)"
+    noter_operation ancienne "$(git -C "$depot" rev-parse --verify --quiet "$(reglage CADENCE_VERSION)^{commit}" || echo "$1")"
+    noter_operation cible "$(git -C "$depot" rev-parse HEAD)"
+  fi
+  garder_ce_script
+  annuler_sur_echec() {
     trap - EXIT
     set +e
-    # Les conteneurs de cette version vont disparaître, leurs journaux avec.
-    if [ "$base_changee" = oui ]; then
-      pile logs --tail 20 api worker >"$racine/echec-mise-a-jour.log" 2>&1
-      echo "Dernières lignes de cette version : $racine/echec-mise-a-jour.log" >&2
-    fi
+    # Serveur qui s'éteint : l'annulation serait coupée elle aussi. Elle se fera au démarrage.
+    ! serveur_s_arrete || exit 1
     echo "La mise à jour a échoué, pour la raison écrite ci-dessus. Retour à la version d'avant…" >&2
-    poser_version "$ancienne"
-    regler_installation CADENCE_VERSION "$ancienne_version"
-    if [ -n "$copie_faite" ] || [ "$(pile ps --status running --services | grep -cxE 'api|worker')" != 2 ]; then
-      # Le script d'avant, avec sa pile à lui.
-      if [ "$base_changee" = oui ]; then
-        arreter_cadence
-        copies restaurer "$copie_faite" >/dev/null 2>&1
-        ecarter_passes_inconnues "$copie_faite" >&2
-      fi
-      pile down >/dev/null 2>&1
-      "$depot/infra/serveur/cadence.sh" _relancer
-    fi
-    if [ "$(pile ps --status running --services | grep -cxE 'api|worker')" = 2 ]; then
-      echo "Cadence tourne de nouveau dans sa version d'avant ($ancienne_version). Rien n'est perdu." >&2
-    else
-      echo "Cadence n'a pas pu redémarrer. Voir docs/EXPLOITATION.md, « Rien ne démarre »." >&2
-    fi
+    defaire_mise_a_jour
     exit 1
   }
-  trap annuler EXIT
+  trap annuler_sur_echec EXIT
   # Tout ce qui est long se fait pendant que Cadence tourne.
   construire "$version"
   regler_installation CADENCE_VERSION "$version"
@@ -603,20 +761,55 @@ finir_mise_a_jour() {
   etape "Arrêt court : les passes en cours continuent, la nouvelle version les reprendra"
   preparer_services
   arreter_cadence
-  faire_copie
-  copie_faite=$copie
-  base_changee=oui
+  # Reprise d'une mise à jour coupée : la copie d'avant la migration est la seule bonne.
+  if [ ! -d "$(operation copie)" ]; then
+    faire_copie
+    noter_operation copie "$copie"
+  fi
+  noter_operation base_changee oui
+  etape "Mise à jour des données"
   mettre_base_a_jour || exit 1
   # Conteneurs et réseaux refaits à neuf : Compose rebranche mal un conteneur gardé sur un réseau
   # dont la définition a changé.
   pile down >/dev/null 2>&1
   demarrer_services || exit 1
+  etape "Dernier contrôle"
   worker_tient || exit 1
   trap - EXIT
-  echo "$ancienne_version $ancienne $copie_faite" >"$racine/precedente"
+  echo "$(operation ancienne_version) $(operation ancienne) $(operation copie)" >"$racine/precedente"
+  finir_operation
   poser_unites
+  noter_disponible "$(git -C "$depot" rev-parse HEAD)"
   nettoyer_images
   echo "CADENCE EST À JOUR : version $version. Retour possible juste après : sudo cadence revenir"
+}
+
+# Finit ce qui a été coupé, dans le sens où c'était parti.
+reprendre() {
+  case $(operation type) in
+  mise-a-jour)
+    if [ "$(operation sens)" = annulation ]; then
+      annuler
+      return
+    fi
+    poser_version "$(operation cible)"
+    exec "$depot/infra/serveur/cadence.sh" _mettre-a-jour "$(operation ancienne)"
+    ;;
+  retour) finir_retour ;;
+  sauvegarde)
+    demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
+    finir_operation
+    echo "CADENCE EST RELANCÉ. La sauvegarde coupée reste à refaire : sudo cadence sauvegarder"
+    ;;
+  *) echec "rien n'a été coupé : rien à reprendre." ;;
+  esac
+}
+
+annuler() {
+  [ "$(operation type)" = mise-a-jour ] || echec "aucune mise à jour coupée à annuler."
+  etape "Retour à la version d'avant"
+  if ! defaire_mise_a_jour; then exit 1; fi
+  echo "MISE À JOUR ANNULÉE."
 }
 
 # Un worker qui s'arrête au bout de quelques secondes a pu paraître en bonne santé.
@@ -628,17 +821,294 @@ worker_tient() {
   [ "$avant" = "$apres" ] || { echo "Le worker redémarre sans cesse : sudo cadence journaux worker" >&2 && return 1; }
 }
 
-revenir() {
+annoncer_retour() {
   local version commit copie
+  exiger_sans_coupure
   [ -s "$racine/precedente" ] || echec "aucune version précédente connue."
+  # shellcheck disable=SC2034 # lu pour sa place dans la ligne
   read -r version commit copie <"$racine/precedente"
   [ -d "$copie" ] || echec "la copie d'avant la mise à jour n'est plus là. Choisir une copie dans « sudo cadence etat », puis : sudo cadence restaurer <dossier>"
   confirmer "Retour à la version $version, avec les données d'avant la mise à jour ($(basename "$copie")). Le travail fait depuis sera oublié par Cadence. L'état présent est d'abord copié."
-  arreter_cadence
-  poser_version "$commit"
-  regler_installation CADENCE_VERSION "$version"
+}
+
+revenir() {
+  local version commit copie
+  oui=oui annoncer_retour
+  read -r version commit copie <"$racine/precedente"
+  commencer_operation retour
+  noter_operation version "$version"
+  noter_operation commit "$commit"
+  noter_operation copie "$copie"
+  finir_retour
+}
+
+finir_retour() {
+  etape "Retour à la version d'avant"
+  arreter_cadence || true
+  poser_version "$(operation commit)"
+  regler_installation CADENCE_VERSION "$(operation version)"
   rm -f "$racine/precedente"
-  exec "$depot/infra/serveur/cadence.sh" _restaurer "$copie"
+  exec "$depot/infra/serveur/cadence.sh" _restaurer "$(operation copie)"
+}
+
+# --- Actions suivies : détachées de la connexion, visibles à l'écran ---------------------------------------
+
+nouvel_identifiant() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+demandeur() { [ "${CADENCE_SUR_PLACE:-}" = oui ] && echo automatique || echo "${SUDO_USER:-root} (SSH)"; }
+
+# Lance l'action dans une unité systemd à elle : la fin d'une connexion ne l'arrête pas. Une seule
+# unité de ce nom peut exister. À sa fin, même brutale, `_solder` écrit ce qu'il en est.
+detacher() { # detacher [option de systemd-run] <commande interne> <identifiant> <demandeur> [suite]
+  local options=() nom valeur
+  while [[ ${1:-} = --* ]]; do options+=("$1") && shift; done
+  garder_ce_script
+  # Réglages d'un serveur particulier : transmis par un fichier, jamais en argument.
+  for nom in HOME SUDO_USER HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy \
+    $(compgen -A export CADENCE_ | grep -vxE 'CADENCE_(ACTION|SUR_PLACE)' || true); do
+    valeur=${!nom:-}
+    valeur=${valeur//\\/\\\\}
+    [ -z "$valeur" ] || printf '%s="%s"\n' "$nom" "${valeur//\"/\\\"}"
+  done >"$prive/environnement"
+  systemd-run --quiet --collect --unit "$unite_action" --description "Cadence : action suivie" \
+    --property "EnvironmentFile=$prive/environnement" --property "ExecStopPost=$prive/cadence.sh _solder" --property TimeoutStopSec=20min \
+    "${options[@]}" "$prive/cadence.sh" "$@"
+}
+
+# Ligne de l'action terminée : identifiant, action, demandeur, début, fin, résultat, message.
+terminee() { awk -F'\t' -v id="$1" '$1 == id' "$public/historique" 2>/dev/null | tail -1; }
+
+# Affiche ce que fait l'action, puis rend son résultat. La fermer ne l'arrête pas.
+suivre() {
+  local id=$1 journal=$prive/journaux/$1 lu=0 taille dit="" nouveau essai
+  quitter_le_suivi() {
+    echo
+    echo "L'action continue seule. La suivre de nouveau : sudo cadence suivre"
+    exit 130
+  }
+  trap quitter_le_suivi INT
+  for essai in 1 2 3 4 5 6 7 8 9 10; do
+    [ ! -e "$journal" ] || break
+    sleep "0.$essai"
+  done
+  while true; do
+    nouveau=$(terminee "$id")
+    taille=$(stat -c %s "$journal" 2>/dev/null || echo 0)
+    if [ "$taille" -gt "$lu" ]; then
+      tail -c "+$((lu + 1))" "$journal" | head -c "$((taille - lu))"
+      lu=$taille
+    fi
+    [ -z "$nouveau" ] || break
+    if [ "$(champ "$public/action" id)" = "$id" ] && [ "$(champ "$public/action" detail)" != "$dit" ]; then
+      dit=$(champ "$public/action" detail)
+      [ -z "$dit" ] || echo "  $(champ "$public/action" etape), $dit"
+    fi
+    systemctl is-active --quiet "$unite_action" || { sleep 1 && solder && [ -n "$(terminee "$id")" ]; } ||
+      echec "l'action n'a pas démarré, ou a disparu. Voir : sudo cadence etat"
+    sleep 1
+  done
+  trap - INT
+  case $(cut -f6 <<<"$nouveau") in
+  reussie) return 0 ;;
+  interrompue) echec "$(cut -f7 <<<"$nouveau")" ;;
+  *) exit 1 ;;
+  esac
+}
+
+suivre_la_derniere() {
+  local id
+  id=$(champ "$public/action" id)
+  [ -n "$id" ] || echec "aucune action à suivre."
+  suivre "$id"
+}
+
+# Depuis une connexion : tout ce qui demande une réponse, puis l'action détachée, puis son suivi.
+demander() {
+  local id
+  [ "$1" != revenir ] || annoncer_retour
+  if [ "${CADENCE_SUR_PLACE:-}" = oui ] || [ ! -d /run/systemd/system ]; then
+    id=$(nouvel_identifiant)
+    # Pas de « || » ici : il couperait l'arrêt à la première erreur dans tout ce qui suit.
+    set +e
+    (executer_action "$1" "$id" "$(demandeur)")
+    set -e
+    cat "$prive/journaux/$id"
+    [ "$(terminee "$id" | cut -f6)" = reussie ] || exit 1
+    return 0
+  fi
+  libre || echec "une autre commande cadence est en cours (sauvegarde, mise à jour…). La suivre : sudo cadence suivre"
+  id=$(nouvel_identifiant)
+  detacher _executer "$1" "$id" "$(demandeur)" 9>&- || echec "l'action n'a pas pu être lancée. Voir : sudo cadence etat"
+  suivre "$id"
+}
+
+# Personne ne tient le verrou. Un essai sur un autre descripteur : rien n'est gardé.
+libre() { (flock --timeout 0.3 8) 8>>"$racine/.verrou"; }
+
+commencer_action() { # commencer_action <identifiant> <action> <demandeur>
+  printf 'id=%s\naction=%s\nacteur=%s\ndebut=%s\netape=Préparation\netape_le=%s\ndetail=\nresultat=en-cours\n' \
+    "$1" "$2" "$3" "$(date +%s)" "$(date +%s)" | publier action
+}
+
+terminer_action() { # terminer_action <résultat> <message>
+  local fin message
+  fin=$(date +%s)
+  message=$(une_ligne <<<"$2")
+  {
+    grep -vE '^(resultat|fin|message|detail)=' "$public/action"
+    printf 'resultat=%s\nfin=%s\nmessage=%s\n' "$1" "$fin" "$message"
+  } | publier action
+  {
+    tail -n 49 "$public/historique" 2>/dev/null || true
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(champ "$public/action" id)" "$(champ "$public/action" action)" \
+      "$(champ "$public/action" acteur)" "$(champ "$public/action" debut)" "$fin" "$1" "$message"
+  } | publier historique
+  find "$prive/journaux" -type f -mtime +30 -delete 2>/dev/null || true
+}
+
+# Ce que lira le porteur : une phrase, sans commande ni journal.
+message_de_fin() { # message_de_fin <action> <résultat> <journal>
+  local raison
+  if [ "$2" = reussie ]; then
+    case $1 in
+    mettre-a-jour)
+      grep -q "est déjà à jour" "$3" && echo "Cadence était déjà à jour." ||
+        echo "Version $(reglage CADENCE_VERSION) installée."
+      ;;
+    revenir) echo "Version $(reglage CADENCE_VERSION) et ses données remises." ;;
+    reprendre) echo "L'opération coupée est terminée. Version $(reglage CADENCE_VERSION)." ;;
+    annuler) echo "Cadence tourne dans sa version d'avant, $(reglage CADENCE_VERSION). Rien n'est perdu." ;;
+    sauvegarder)
+      grep -q "que sur ce serveur" "$3" && echo "Copie faite, mais seulement sur ce serveur : la sauvegarde extérieure n'est pas réglée." ||
+        echo "Copie chiffrée, envoyée hors du serveur et relue."
+      ;;
+    essayer-restauration) echo "La dernière copie se restaure, avec les mêmes données." ;;
+    essayer-courriel) echo "Message accepté par votre relais. Vérifiez qu'il est arrivé, au besoin dans les indésirables." ;;
+    esac
+    return 0
+  fi
+  raison=$(sed -n -e 's/^ARRÊT : //p' -e 's/^COURRIEL NON ENVOYÉ : /courriel non envoyé : /p' "$3" | head -1)
+  raison=${raison:-"la cause est dans le journal du serveur (sudo cadence suivre)."}
+  echo "Échec : $raison$(grep -o "Cadence tourne de nouveau dans sa version d'avant.*" "$3" | tail -1 | sed 's/^/ /')"
+}
+
+# Corps de l'unité détachée. Le résultat est écrit par ce script-ci, chargé en entier : une action
+# qui change la version installée ne change pas celui qui en rend compte.
+executer_action() {
+  local action=$1 id=$2 acteur=$3 ancienne=${4:-} journal code debut
+  journal=$prive/journaux/$id
+  [[ $id =~ ^[0-9a-f]{32}$ ]] || echec "identifiant refusé."
+  case $action in
+  sauvegarder | essayer-restauration) verrouiller 1800 ;;
+  _continuer)
+    action=mettre-a-jour
+    exec 9<&0 # le verrou, déjà tenu
+    flock --nonblock 9 || verrouiller 30
+    ;;
+  *) verrouiller 30 ;;
+  esac
+  export CADENCE_ACTION=$id
+  commencer_action "$id" "$action" "$acteur"
+  debut=$SECONDS
+  set +e
+  (
+    set -e
+    case $action in
+    mettre-a-jour) if [ -n "$ancienne" ]; then finir_mise_a_jour "$ancienne"; else mettre_a_jour; fi ;;
+    revenir) revenir ;;
+    reprendre) reprendre ;;
+    annuler) annuler ;;
+    sauvegarder) sauvegarder_ailleurs ;;
+    essayer-restauration)
+      exiger_sans_coupure
+      essayer_restauration
+      ;;
+    essayer-courriel) essayer_courriel ;;
+    *) echec "action inconnue." ;;
+    esac
+  ) >"$journal" 2>&1 </dev/null
+  code=$?
+  set -e
+  # Serveur qui s'éteint : le résultat se saura au démarrage.
+  ! serveur_s_arrete || [ "$code" = 0 ] || exit 1
+  ranger_unites
+  surveiller >/dev/null 2>&1 || true
+  [ "$code" = 0 ] && code=reussie || code=echouee
+  echo "  terminé en $(((SECONDS - debut) / 60)) min $(((SECONDS - debut) % 60)) s" >>"$journal"
+  terminer_action "$code" "$(message_de_fin "$action" "$code" "$journal")"
+  [ "$code" = reussie ]
+}
+
+# Une action dite « en cours » que plus personne ne fait : coupée. L'écrire, une fois.
+solder() {
+  [ "$(champ "$public/action" resultat)" = en-cours ] && libre || return 0
+  case $(operation type) in
+  "") terminer_action interrompue "Coupée avant la fin. Cadence n'a pas été changé : vous pouvez la relancer." ;;
+  sauvegarde) terminer_action interrompue "Coupée pendant la copie, Cadence arrêté : il va être relancé." ;;
+  *) terminer_action interrompue "Coupée à l'étape « $(champ "$public/action" etape) ». Elle peut être reprise ou annulée." ;;
+  esac
+}
+
+# Après la fin d'une unité, ou au démarrage du serveur. Cadence arrêté par une opération coupée :
+# personne ne verrait l'écran, il se remet donc en marche seul, dans sa version d'avant.
+reparer() {
+  local essais essai sens=reprendre
+  [ -f "$prive/operation" ] || return 0
+  for essai in $(seq 60); do
+    docker info >/dev/null 2>&1 && docker_passes info >/dev/null 2>&1 && break
+    sleep 5
+  done
+  while systemctl is-active --quiet "$unite_action"; do sleep 1; done
+  sleep 2
+  solder
+  libre && ! cadence_tourne || return 0
+  essais=$(operation essais)
+  [ "${essais:-0}" -lt 2 ] || return 0
+  noter_operation essais "$((${essais:-0} + 1))"
+  [ "$(operation type)" != mise-a-jour ] || sens=annuler
+  detacher _executer "$sens" "$(nouvel_identifiant)" automatique
+}
+
+# Demande venue de l'API par le socket de systemd (ADR 0035). Rien de ce qu'elle contient n'est
+# utilisé avant d'avoir été contrôlé, et l'action est encore comparée ici à une liste écrite.
+recevoir() {
+  local dit verdict action id acteur service
+  dit=$(timeout 10 head -c 1024 | docker run --rm --interactive --network none --read-only \
+    --cap-drop ALL --security-opt no-new-privileges --memory 256m --cgroup-parent cadence.slice \
+    --user 0:0 --volume "$prive:/prive" "cadence-service:$(reglage CADENCE_VERSION)" \
+    python -m cadence.gestion_serveur recevoir /prive 2>/dev/null) || dit=""
+  IFS=$'\t' read -r verdict action id acteur <<<"$dit"
+  refuser_demande() {
+    echo "demande refusée : $1" >&2 # journal de systemd
+    printf 'NON\n%s\n' "$1"
+    exit 0
+  }
+  [ "$verdict" = ACCEPTEE ] || refuser_demande "${action:-le serveur n\'a pas pu lire la demande}"
+  echo "demande acceptée : $action, par $acteur ($id)" >&2
+  case $action in
+  journaux-*)
+    service=${action#journaux-}
+    grep -qxF -- "$service" <<<"$(services_attendus)" || refuser_demande "ce service n'existe pas sur ce serveur"
+    printf 'OUI\n'
+    pile logs --no-color --no-log-prefix --timestamps --tail 300 "$service" 2>&1 |
+      docker run --rm --interactive --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --memory 512m --cgroup-parent cadence.slice --user 0:0 \
+        --volume "$racine/.env:/racine/.env:ro" --volume "$racine/secrets:/racine/secrets:ro" \
+        "cadence-service:$(reglage CADENCE_VERSION)" python -m cadence.gestion_serveur masquer /racine 2>/dev/null
+    ;;
+  mettre-a-jour | revenir | reprendre | annuler | sauvegarder | essayer-restauration | essayer-courriel)
+    libre && ! systemctl is-active --quiet "$unite_action" ||
+      refuser_demande "une autre action est en cours sur le serveur : attendez qu'elle se termine"
+    detacher _executer "$action" "$id" "$acteur" 1>&2 || refuser_demande "le serveur n'a pas pu lancer cette action"
+    for _ in $(seq 20); do
+      [ "$(champ "$public/action" id)" != "$id" ] || break
+      sleep 0.5
+    done
+    [ "$(champ "$public/action" id)" = "$id" ] || refuser_demande "l'action n'a pas démarré : une autre commande est peut-être en cours"
+    printf 'OUI\n'
+    ;;
+  *) refuser_demande "action inconnue" ;;
+  esac
 }
 
 # --- Copies ---------------------------------------------------------------------------------------------
@@ -666,7 +1136,18 @@ sauvegarder() {
   local debut=$SECONDS
   tournait=non
   [ "$(situation)" != actif ] || tournait=oui
-  relancer() { [ "$tournait" = non ] || demarrer_services >/dev/null || echo "Cadence n'a pas redémarré : sudo cadence demarrer" >&2; }
+  relancer() {
+    # Serveur qui s'éteint : l'opération notée sera finie au démarrage.
+    ! serveur_s_arrete || return 0
+    [ "$tournait" = oui ] || return 0
+    if demarrer_services >/dev/null; then
+      finir_operation
+    else
+      echo "Cadence n'a pas redémarré : sudo cadence reprendre" >&2
+    fi
+  }
+  exiger_sans_coupure
+  [ "$tournait" = non ] || commencer_operation sauvegarde
   trap relancer EXIT
   arreter_cadence || true
   faire_copie
@@ -725,6 +1206,7 @@ finir_restauration() {
   mettre_base_a_jour || echec "la base restaurée n'a pas pu être mise à jour."
   ecarter_passes_inconnues "$source" || echec "des passes lancées après cette copie n'ont pas pu être arrêtées."
   demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
+  finir_operation
   echo "RESTAURÉ."
 }
 
@@ -1000,7 +1482,8 @@ relever_usages() {
 
 # Relevé lu par Prometheus (node-exporter, dossier etat/), chaque minute.
 surveiller() {
-  local service nouveau=$racine/etat/.cadence.prom.$$ tournent tout=1 actif redemarrer=0 url
+  solder
+  local service nouveau=$racine/etat/.cadence.prom.$$ tournent tout=1 actif redemarrer=0 url coupee=0
   [ "$(situation)" != neuf ] || return 0
   tournent=$(pile ps --status running --format '{{.Service}} {{.Health}}')
   {
@@ -1019,6 +1502,9 @@ surveiller() {
       systemctl reload-or-restart cadence-pare-feu.service >/dev/null 2>&1 || { actif=0 && tout=0; }
     echo "cadence_service_actif{service=\"pare-feu\"} $actif"
     [ ! -e /var/run/reboot-required ] || redemarrer=1
+    [ ! -f "$prive/operation" ] || ! libre || coupee=1
+    echo "# TYPE cadence_operation_coupee gauge"
+    echo "cadence_operation_coupee $coupee"
     echo "# TYPE cadence_redemarrage_attendu gauge"
     echo "cadence_redemarrage_attendu $redemarrer"
     for service in sauvegarde restauration; do
@@ -1031,6 +1517,8 @@ surveiller() {
   } >"$nouveau"
   chmod 644 "$nouveau"
   mv -f "$nouveau" "$racine/etat/cadence.prom"
+  chercher_version || true
+  relever_etat
   # Autorités publiques mises à jour par le système.
   [ "$tout" = 0 ] || preparer_autorites || true
   # Appel d'un service de surveillance extérieur : s'il ne le reçoit plus, c'est lui qui prévient.
@@ -1040,9 +1528,64 @@ surveiller() {
   fi
 }
 
+# Dernier code publié, demandé une fois par heure. `ls-remote` ne change rien au dépôt.
+noter_disponible() {
+  echo "$(date +%s) ${1:0:12}" >"$prive/disponible"
+}
+
+chercher_version() {
+  local cible
+  [ -z "$(find "$prive/disponible" -mmin -60 2>/dev/null)" ] || return 0
+  cible=$(GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$depot" ls-remote --exit-code origin "refs/heads/$branche" 2>/dev/null | cut -f1)
+  [[ $cible =~ ^[0-9a-f]{40}$ ]] && noter_disponible "$cible"
+}
+
+# Ce que l'écran « Serveur » montre, écrit à côté de lui : l'API ne peut rien lire d'autre.
+relever_etat() {
+  local nom version disponible="" disponible_le="" precedente="" copie=""
+  version=$(reglage CADENCE_VERSION)
+  read -r disponible_le disponible <"$prive/disponible" 2>/dev/null || true
+  [ ! -s "$racine/precedente" ] || read -r precedente _ copie <"$racine/precedente"
+  [ -d "$copie" ] || precedente=""
+  {
+    echo "releve_le=$(date +%s)"
+    echo "version=$version"
+    echo "version_du=$(git -C "$depot" log -1 --format=%ct "$version" 2>/dev/null || true)"
+    echo "disponible=$disponible"
+    echo "disponible_le=$disponible_le"
+    echo "situation=$(situation)"
+    sed -n 's/^cadence_service_actif{service="\(.*\)"} \([01]\)$/service=\1 \2/p' "$racine/etat/cadence.prom"
+    df --output=size,avail -B1 "$racine" | tail -1 | awk '{print "disque_total=" $1 "\ndisque_libre=" $2}'
+    awk '$1 == "MemTotal:" {print "memoire_totale=" $2 * 1024} $1 == "MemAvailable:" {print "memoire_disponible=" $2 * 1024}' /proc/meminfo
+    echo "sauvegarde_reglee=$(sauvegarde_reglee && echo 1 || echo 0)"
+    echo "cle_gardee=$([ -e "$reglages_restic/cle-gardee" ] && echo 1 || echo 0)"
+    for nom in sauvegarde_reussie sauvegarde_echec restauration_reussie restauration_echec; do
+      echo "$nom=$(valeur $nom)"
+    done
+    echo "precedente=$precedente"
+    [ -z "$precedente" ] || echo "precedente_copie=$(date -r "$copie/postgres.dump" +%s 2>/dev/null || true)"
+    echo "redemarrage_attendu=$([ -e /var/run/reboot-required ] && echo 1 || echo 0)"
+    echo "operation_coupee=$([ ! -f "$prive/operation" ] || ! libre || operation type)"
+  } | publier etat
+}
+
 montrer_etat() {
   local service tournent age
   echo "Version $(reglage CADENCE_VERSION), $(reglage ADRESSE), situation : $(situation)"
+  solder
+  if ! libre; then
+    [ "$(champ "$public/action" resultat)" != en-cours ] ||
+      echo "EN COURS : $(champ "$public/action" action), étape « $(champ "$public/action" etape) ». sudo cadence suivre"
+  else
+    case $(operation type) in
+    mise-a-jour)
+      echo "MISE À JOUR COUPÉE avant la fin. La finir : sudo cadence reprendre"
+      echo "                                 Revenir à la version d'avant : sudo cadence annuler"
+      ;;
+    retour) echo "RETOUR À LA VERSION D'AVANT COUPÉ. Le finir : sudo cadence reprendre" ;;
+    sauvegarde) echo "SAUVEGARDE COUPÉE, Cadence arrêté. Le relancer : sudo cadence reprendre" ;;
+    esac
+  fi
   tournent=$(pile ps --status running --format '{{.Service}} {{.Health}}')
   services_attendus | while read -r service; do
     if grep -qE "^$service (healthy)?\$" <<<"$tournent"; then
@@ -1068,6 +1611,7 @@ montrer_etat() {
 
 regler() {
   [ -f "$racine/.env" ] || echec "pas encore de réglages : sudo cadence installer https://cadence.example.org"
+  exiger_sans_coupure
   "${EDITOR:-nano}" "$racine/.env"
   [ "$(situation)" != neuf ] || return 0
   appliquer
@@ -1099,6 +1643,8 @@ sudo cadence …
   activer | abandonner         après importer : commencer à travailler, ou rendre la main au poste
   demarrer | arreter           les données et les passes en cours sont gardées
   mettre-a-jour | revenir      dernière version, ou retour juste après
+  reprendre | annuler          après une coupure : finir la mise à jour, ou revenir à la version d'avant
+  suivre                       ce que fait l'action en cours, même après une coupure de connexion
   regler                       modifier les réglages et les appliquer
   configurer-sauvegarde        stockage chiffré hors du serveur
   donner-cle | confirmer-cle   clé des sauvegardes, à garder ailleurs
@@ -1128,7 +1674,8 @@ principal() {
   exiger_prepare
   case $commande in
   etat | surveiller | journaux | mesures | utilisateur | temporal | copies | donner-cle | confirmer-cle) ;;
-  sauvegarder | essayer-restauration) verrouiller 1800 ;;
+  # L'unité détachée prend le verrou elle-même.
+  mettre-a-jour | revenir | reprendre | annuler | sauvegarder | essayer-restauration | suivre) ;;
   _*) ;; # suite d'une commande qui tient déjà le verrou
   *) verrouiller 5 ;;
   esac
@@ -1136,7 +1683,12 @@ principal() {
   installer) installer "$@" ;;
   importer) importer "$@" ;;
   recuperer) recuperer "$@" ;;
-  _mettre-a-jour) finir_mise_a_jour "$@" ;;
+  _mettre-a-jour) suite_de_mise_a_jour "$@" ;;
+  _continuer) executer_action _continuer "$@" ;;
+  _executer) executer_action "$@" ;;
+  _solder) solder && systemctl start --no-block cadence-reprise.service 2>/dev/null || true ;;
+  _reparer) reparer ;;
+  _recevoir) recevoir ;;
   _restaurer) finir_restauration "$@" ;;
   _relancer) preparer_services && demarrer_services ;;
   regler) regler ;;
@@ -1147,10 +1699,14 @@ principal() {
     exiger_installe
     case $commande in
     activer) activer ;;
-    appliquer) appliquer ;;
+    appliquer)
+      exiger_sans_coupure
+      appliquer
+      ;;
     demarrer)
       [ "$(situation)" != importation ] || echec "l'importation n'est pas finie : relancer la même commande sudo cadence importer."
       [ "$(situation)" != abandonne ] || echec "ces données ont été rendues au poste (sudo cadence abandonner) : rien ne démarre ici."
+      exiger_sans_coupure
       preparer_services
       demarrer_services || echec "un service ne démarre pas. Voir : sudo cadence etat"
       ;;
@@ -1158,14 +1714,12 @@ principal() {
       pile down >/dev/null 2>&1
       echo "Cadence est arrêté. Les données sont gardées ; les passes en cours finissent seules."
       ;;
-    mettre-a-jour) mettre_a_jour ;;
-    revenir) revenir ;;
-    sauvegarder) sauvegarder_ailleurs ;;
+    mettre-a-jour | revenir | reprendre | annuler | sauvegarder | essayer-restauration) demander "$commande" ;;
+    suivre) suivre_la_derniere ;;
     restaurer) restaurer "$@" ;;
     configurer-sauvegarde) configurer_sauvegarde ;;
     donner-cle) donner_cle ;;
     confirmer-cle) confirmer_cle ;;
-    essayer-restauration) essayer_restauration ;;
     copies) restic snapshots --compact ;;
     etat) montrer_etat ;;
     sites) recharger_sites ;;

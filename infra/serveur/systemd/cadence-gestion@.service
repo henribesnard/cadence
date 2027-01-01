@@ -1,0 +1,12 @@
+[Unit]
+Description=Cadence : lecture d'une demande de l'écran « Serveur »
+After=docker.service
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cadence _recevoir
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+TimeoutStartSec=90s

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cadence.api.contexte import AdminDep, BdDep, ConnecteDep, Contexte, CtxDep, auditer
 from cadence.api.depenses import ActiviteAgent, activite_par_agent, depense_lue
 from cadence.api.modeles import agents_de, session_imposant
+from cadence.api.routes.authentification import confirmer_par_code
 from cadence.api.schemas import (
     AgentLu,
     AgentModification,
@@ -169,6 +170,7 @@ async def lister_utilisateurs(bd: BdDep, ctx: CtxDep, _: AdminDep) -> list[Utili
 async def ajouter_utilisateur(
     corps: UtilisateurCreation, bd: BdDep, ctx: CtxDep, admin: AdminDep
 ) -> UtilisateurLu:
+    await confirmer_par_code(ctx, admin, corps.code, "utilisateur.ajoute")
     utilisateur = Utilisateur(
         organisation_id=ctx.organisation_id,
         login=corps.login,
@@ -200,6 +202,9 @@ async def modifier_utilisateur(
     ctx: CtxDep,
     admin: AdminDep,
 ) -> UtilisateurLu:
+    # Donner un droit, ou de quoi en prendre un, se confirme ; en retirer un reste immédiat.
+    if corps.role == "ADMIN" or corps.actif or corps.reinitialiser_second_facteur:
+        await confirmer_par_code(ctx, admin, corps.code, "utilisateur.modifie")
     utilisateur = await bd.scalar(
         select(Utilisateur).where(
             Utilisateur.organisation_id == ctx.organisation_id, Utilisateur.id == utilisateur_id
