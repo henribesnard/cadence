@@ -161,6 +161,10 @@ def test_un_seul_bloc_ajoute_au_caddyfile(site: Site) -> None:
     assert "<html" in _site(site, "cadence.example.org")
     assert "<html" not in _site(site, "cadence.example.org", "/api/docs")
     assert _site(site, "application.example.org") == "application-en-place"
+    # Suivi technique : mêmes routes derrière ce Caddy, et rien sans connexion.
+    assert _site(site, "cadence.example.org", "/temporal") == (
+        '{"detail":"Authentification requise : connectez-vous."}'
+    )
 
 
 def test_ni_une_passe_ni_cadence_ne_genent_les_autres(site: Site) -> None:
@@ -227,7 +231,10 @@ def test_mesures_lisibles(site: Site) -> None:
 
     attendre(lues, "le relevé arrive dans Prometheus", 240)
     dit = serveur.reussir("cadence mesures 1")
-    for attendu in ("passerelle-llm", "postgres", "worker", "proxy-sortie", "docker-des-passes"):
+    for attendu in (
+        *("passerelle-llm", "postgres", "temporal-ui", "worker"),
+        *("proxy-sortie", "docker-des-passes"),
+    ):
         assert re.search(rf"^  {attendu} .* (Mo|Go) .* cœur$", dit, re.M), dit
     assert re.search(r"Disque : [1-9]\S* Go libres", dit), dit
     assert "passe(s) ensemble" in dit and "Une passe de plus" in dit

@@ -179,6 +179,7 @@ def test_seuls_ssh_et_le_reverse_proxy_repondent(site: Site) -> None:
         )
 
     assert code("/") == "200" and code("/api/sante") == "200"
+    assert code("/temporal") == "401"  # l'interface de Temporal attend une connexion
     for interne in ("/api/metrics", "/api/docs", "/api/openapi.json"):
         assert code(interne) == "404", interne
 
@@ -189,6 +190,7 @@ def test_une_passe_ne_voit_ni_secret_ni_reseau_de_production(site: Site) -> None
     for service, port in {
         "postgres": 5432,
         "temporal": 7233,
+        "temporal-ui": 8080,
         "api": 8000,
         "passerelle-llm": 4000,
         "prometheus": 9090,
