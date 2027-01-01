@@ -110,7 +110,7 @@ Objectif : le bout en bout simulé, l'observabilité, le pilote réel sur projet
 | 38 | [Démarrer un projet sans tout ressaisir](sessions/38-demarrer-un-projet.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #60 |
 | 39 | [Corrections en attente (lot 6)](sessions/39-corrections-lot-6.md) | 34, 35, 36 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #59 |
 | 40 | [Suivre Temporal depuis le navigateur](sessions/40-suivi-temporal.md) | 36, 38, 39 | CLOUD (Docker requis) | aucun | ✅ Fusionnée | #61 |
-| 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | ⬜ À faire | |
+| 41 | [Gérer le serveur depuis le navigateur](sessions/41-gestion-serveur.md) | 40 | CLOUD (Docker requis) | aucun | 🔵 En cours | |
 | 42 | [Recette de bout en bout sur le serveur, menée par Copilot](sessions/42-recette-serveur.md) | 38, 39, correction des intitulés longs | POSTE (navigateur ; session à lancer par le porteur, prompt fourni) | aucun | ⬜ À faire | |
 
 ## Jalons humains
@@ -720,6 +720,12 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | 1 | 2027-01-01 15:19 → 16:52 (UTC) | Développement | Claude Code / CLOUD | #61 (`6855e18`) | terminée, CI verte | Interface officielle de Temporal à `/temporal`, en lecture seule, pour un administrateur connecté ; « Suivi technique » dans Cadence, liens depuis un projet et une session. Mise à jour d'un serveur en service et retour arrière réussis en CI. Aucune migration, aucun port ni réglage de plus (ADR 0034). Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.md) |
 | 1 | 2027-01-01 16:53 → 17:25 (UTC) | Recette n° 1 | Claude Code / CLOUD | #61 (`6855e18`, rapport `5274980`) | VALIDÉE AVEC RÉSERVES | Pile de production complète, deux façades : rien de Temporal sans un administrateur connecté, aucune écriture acceptée, session jamais prolongée, aucun secret dans les historiques, mise à jour et retour arrière sans perte. Réserves mineures : R1, l'interface de Temporal redémarre sous une rafale d'environ 150 lectures simultanées ; R2, page « 404 » en anglais après certaines reconnexions. Fusion par la session pilote, avec l'accord du porteur. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.recette.md) |
 | — | 2027-01-01 18:00 (UTC) | Fusion | Claude Code / CLOUD (session pilote) | #61 → a4cf889 (squash) | fusionnée | Avec l'accord du porteur. Débloque la session 41. | |
+
+### S-41 — Gérer le serveur depuis le navigateur
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 18:01 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
