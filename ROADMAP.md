@@ -718,7 +718,7 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 15:19 → 16:52 (UTC) | Développement | Claude Code / CLOUD | #61 (`6855e18`) | terminée, CI verte | Interface officielle de Temporal à `/temporal`, en lecture seule, pour un administrateur connecté ; « Suivi technique » dans Cadence, liens depuis un projet et une session. Mise à jour d'un serveur en service et retour arrière réussis en CI. Aucune migration, aucun port ni réglage de plus (ADR 0034). Recette à lancer. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.md) |
-| 1 | 2027-01-01 16:53 (UTC) | Recette n° 1 | Claude Code / CLOUD | #61 (`6855e18`) | en cours | | rapports/40-suivi-temporal.recette.md |
+| 1 | 2027-01-01 16:53 → 17:25 (UTC) | Recette n° 1 | Claude Code / CLOUD | #61 (`6855e18`, rapport `5274980`) | VALIDÉE AVEC RÉSERVES | Pile de production complète, deux façades : rien de Temporal sans un administrateur connecté, aucune écriture acceptée, session jamais prolongée, aucun secret dans les historiques, mise à jour et retour arrière sans perte. Réserves mineures : R1, l'interface de Temporal redémarre sous une rafale d'environ 150 lectures simultanées ; R2, page « 404 » en anglais après certaines reconnexions. Fusion par la session pilote, avec l'accord du porteur. | [rapport](https://github.com/henribesnard/cadence/blob/session/40-suivi-temporal/rapports/40-suivi-temporal.recette.md) |
 
 ### À cadrer — prochain lot de corrections (lot 7)
 
