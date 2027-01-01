@@ -698,6 +698,7 @@ Cadrée le 2027-01-01 : [correction](sessions/correction-intitules-longs.md), [r
 | Passe | Début → fin | Type | Agent | PR | Résultat | Récapitulatif | Rapport |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2027-01-01 16:27 → 16:55 (UTC) | Développement | Claude Code / CLOUD | voir la PR de `session/correction-intitules-longs` | terminée | Objet d'un jalon et titre d'une session sans limite de longueur (migration 0021) ; cause reproduite avec le plan réel, qui s'importe désormais en entier. | rapports/correction-intitules-longs.md |
+| 1 | 2027-01-01 16:32 (UTC) | Recette n° 1 | Claude Code / CLOUD | 5e15960, #62 | en cours | | rapports/correction-intitules-longs.recette.md |
 
 ### S-39 — Corrections en attente (lot 6)
 
