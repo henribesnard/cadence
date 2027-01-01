@@ -713,6 +713,14 @@ Lancée par le porteur sur son serveur, partagé avec ses autres applications, t
 | 2 | 2027-01-01 10:34 → 11:07 (UTC) | Correction d'un essai | Claude Code / CLOUD | #59 (`7863ec0`) | terminée, CI verte | CI rouge sur `a917293` (rapport de recette seul) : un essai de S-38, déjà sur `main`, comptait comme une alerte la question normale sur le nom de la livraison, selon l'ordre des passes. Essai précisé, aucun code du produit modifié. | [rapport](https://github.com/henribesnard/cadence/blob/session/39-corrections-lot-6/rapports/39-corrections-lot-6.md) |
 | — | 2027-01-01 11:35 (UTC) | Fusion | Claude Code / CLOUD (agent de pilotage, accord du porteur) | #59 → `d705e5a` (squash) | fusionnée | D'abord refusée à l'agent de recette par les permissions de sa session, faite après accord explicite du porteur, CI verte (15 sur 15). **Au porteur** : `sudo cadence mettre-a-jour`, puis `sudo cadence etat` (environ une minute d'arrêt) ; npm se choisit dans les réglages du projet. Suites : R1 de S-38 en tête du prochain lot, puis ses R2 à R4, et R1 et R3 de cette session. | [rapport](rapports/39-corrections-lot-6.recette.md) |
 
+### Correction transverse — relance d'une passe de planification
+
+Cadrée le 2027-01-01 : [correction](sessions/correction-relance-planification.md), [recette](sessions/correction-relance-planification.recette.md). Défaut bloquant RS-2 : aucun plan proposé quand la critique finit sans compte rendu.
+
+| Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2027-01-01 19:16 (UTC) | Développement | Claude Code / CLOUD | — | en cours | | |
+
 ### S-40 — Suivre Temporal depuis le navigateur
 
 | Passe | Date et heure | Type | Agent / env. | Commits / PR | Résultat | Récapitulatif | Rapport |
