@@ -25,6 +25,11 @@ def _publier(site: Site, archive: Path, message: str) -> None:
     site.poser_code(message, "git rm -rqf . && tar -xzf /root/version.tgz")
 
 
+def _reglages(texte: str) -> dict[str, str]:
+    lignes = [x.split("=", 1) for x in texte.splitlines() if "=" in x and not x.startswith("#")]
+    return {nom: valeur for nom, valeur in lignes}
+
+
 def _workflow_intact(site: Site) -> bool:
     lu = json.loads(site.serveur.reussir(f"{TEMPORAL} describe -w {WORKFLOW} -o json"))
     return str(lu["workflowExecutionInfo"]["status"]).endswith("RUNNING")
@@ -69,7 +74,8 @@ def test_mise_a_jour_en_service_puis_retour(site: Site, tmp_path: Path) -> None:
     assert "CADENCE EST À JOUR" in serveur.reussir("cadence mettre-a-jour", delai=1500)
     attendre(lambda: sain(site), "tous les services en marche, interface de Temporal comprise")
     assert "en marche   temporal-ui" in serveur.reussir("cadence etat")
-    assert serveur.reussir(f"grep -v ^CADENCE_VERSION= {RACINE}/.env") == reglages_avant
+    intacts = serveur.reussir(f"grep -v ^CADENCE_VERSION= {RACINE}/.env") == reglages_avant
+    assert intacts, "le fichier des réglages a changé"  # sans l'imprimer : il porte des clés
     assert projets() == ["Essai"] and _workflow_intact(site)
 
     code, _ = demander(site, "/temporal", "", "-H", "Sec-Fetch-Mode: navigate")
@@ -121,6 +127,12 @@ def test_mise_a_jour_en_service_puis_retour(site: Site, tmp_path: Path) -> None:
         900,
     )
     attendre(lambda: sain(site), "nouvelle version en marche")
-    assert serveur.reussir(f"grep -v ^CADENCE_VERSION= {RACINE}/.env") == reglages_avant
+    # Le retour a remis les réglages sans leurs commentaires : chaque valeur est la même.
+    lus, avant_tout = (
+        _reglages(serveur.reussir(f"cat {RACINE}/.env")),
+        _reglages(reglages_avant),
+    )
+    changes = sorted(n for n in lus.keys() | avant_tout.keys() if lus.get(n) != avant_tout.get(n))
+    assert changes == ["CADENCE_VERSION"]
     assert projets() == ["Essai"] and _workflow_intact(site)
     assert json.loads(demander(site, "/api/serveur", cookie)[1])["action"]["resultat"] == "reussie"
