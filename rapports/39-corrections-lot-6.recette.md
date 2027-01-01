@@ -206,7 +206,8 @@ Un essai unitaire (`test_makefile.py`) a d'abord échoué parce que la suite ét
 - R2 (npm fermé par défaut) est levée : il s'ouvre dans les réglages du projet.
 - R4, nouvelle, présente sur `main` avant cette PR : `test_deux_projets_sans_plafond_de_passe_avancent_tour_a_tour` (S-38) est instable. Il a échoué une fois dans la CI de `a917293`, qui n'ajoutait que ce rapport.
   - **Cause** : l'ordre dans lequel les deux projets obtiennent la clé partagée varie. Si la recette finale du premier passe avant la recette du second, sa question normale, « Quel nom donner à la livraison 1 du projet ? », est déjà ouverte à la dernière assertion, qui attend zéro question.
-  - **Vérifié** : en laissant le worker tourner un peu plus longtemps, cette question s'ouvre dans les deux projets, à l'identique sur `04986de` et sur `e18716d`. Cadence se comporte comme prévu ; c'est l'essai qui est à corriger, en ne comptant pas les questions de livraison.
+  - **Vérifié** : en laissant le worker tourner un peu plus longtemps, cette question s'ouvre dans les deux projets, à l'identique sur `04986de` et sur `e18716d`. Cadence se comporte comme prévu ; c'est l'essai qui était à corriger.
+  - **Levée** par `7863ec0`, relu : l'essai ne compte plus les questions de livraison et compte toujours toutes les autres ; aucun code du produit modifié, CI verte (15 sur 15).
 
 ## Pour le porteur, après la fusion
 
