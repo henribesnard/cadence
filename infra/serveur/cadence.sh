@@ -455,7 +455,7 @@ installer() {
   essayer_courriel || true
   cat <<FIN
 CADENCE EST INSTALLÉ. Reste à faire :$(! facade_locale || printf '\n0. Relier le Caddy de ce serveur : sudo cadence relier-caddy')
-1. Dans l'App GitHub « Orchestrateur », adresse de retour : $adresse/api/auth/rappel
+1. Dans l'application OAuth GitHub de connexion, adresse de retour : $adresse/api/auth/rappel
 2. Autoriser votre compte GitHub : sudo cadence utilisateur ajouter <votre compte>
 3. sudo cadence configurer-sauvegarde
 FIN
@@ -511,7 +511,7 @@ importer() {
   cat <<FIN
 
 DONNÉES IMPORTÉES. Aucun travail n'a commencé.$(! facade_locale || printf '\n0. Relier le Caddy de ce serveur : sudo cadence relier-caddy')
-1. Dans l'App GitHub « Orchestrateur » : adresse de retour  $adresse/api/auth/rappel
+1. Dans l'application OAuth GitHub de connexion : adresse de retour  $adresse/api/auth/rappel
 2. Ouvrir $adresse, se connecter, vérifier vos projets. Ne rien décider ni lancer pour l'instant.
 3. Tout y est : sudo cadence activer          (à partir de là, plus de retour au poste)
    Un problème : sudo cadence abandonner      (donne le code qui rend la main au poste)
